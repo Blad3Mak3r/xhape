@@ -74,7 +74,7 @@ pub use model::{
     TrackKind, VIDEO_DIR, VideoAsset, VideoClip, VideoFit,
 };
 pub use preview::{AudioStamp, Preview};
-pub use session::{Document, ProjectState, SaveSnapshot, Session};
+pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};
 pub use tempo_map::{BarBeat, BeatSegment, TempoMap};
 pub use video_clips::VideoClipOp;
 pub use vj::{DropAt, DropSource, ProjectMode, VjOp};

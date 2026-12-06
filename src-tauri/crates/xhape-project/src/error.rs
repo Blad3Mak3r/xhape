@@ -17,6 +17,8 @@ pub enum ProjectError {
     UnsupportedVersion { found: u32, supported: u32 },
     #[error("media file is missing: {0}")]
     MissingAsset(String),
+    #[error("embedded media is still being unpacked: {0}")]
+    Extracting(String),
     #[error("invalid asset path: {0}")]
     InvalidAssetPath(String),
     #[error("invalid project: {0}")]

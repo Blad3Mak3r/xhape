@@ -1,9 +1,10 @@
 //! Reading the bytes of the assets, the media list and the stored waveforms.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use super::{ProjectState, Session, no_project};
 use crate::archive::{self, AssetSource};
@@ -11,6 +12,71 @@ use crate::error::{ProjectError, Result};
 use crate::media;
 use crate::model::{AudioAsset, VIDEO_DIR, VideoAsset};
 use crate::preview::{AudioStamp, Preview, StoredPreview};
+
+/// Where the file of a video is: ready, or still inside the archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VideoLookup {
+    Ready(PathBuf),
+    Extract(VideoExtract),
+}
+
+/// The copy of one embedded video out of its archive into the cache. It owns what it needs and takes
+/// no [`Session`], so it cannot run under the session lock by accident.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoExtract {
+    archive: PathBuf,
+    entry: String,
+    target: PathBuf,
+}
+
+/// The targets being copied now, so two threads never write the same file.
+static EXTRACTING: (Mutex<BTreeSet<PathBuf>>, Condvar) =
+    (Mutex::new(BTreeSet::new()), Condvar::new());
+
+impl VideoExtract {
+    /// The archive entry this copies.
+    pub fn entry(&self) -> &str {
+        &self.entry
+    }
+
+    /// Copies the entry (once: a thread that finds it being copied waits for that copy) and answers
+    /// with the file. Slow for a large video: never call it under a lock or on a render thread.
+    pub fn run(&self) -> Result<PathBuf> {
+        let (busy, done) = &EXTRACTING;
+        let mut busy_now = busy.lock().unwrap_or_else(PoisonError::into_inner);
+        while busy_now.contains(&self.target) {
+            busy_now = done.wait(busy_now).unwrap_or_else(PoisonError::into_inner);
+        }
+        if self.target.is_file() {
+            return Ok(self.target.clone());
+        }
+        busy_now.insert(self.target.clone());
+        drop(busy_now);
+        let copied = self.copy();
+        busy.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.target);
+        done.notify_all();
+        copied.map(|()| self.target.clone())
+    }
+
+    fn copy(&self) -> Result<()> {
+        if let Some(cache) = self.target.parent() {
+            fs::create_dir_all(cache)?;
+        }
+        let (_, mut archive) = archive::open(&self.archive)?;
+        // Written aside first, so a copy cut short is never taken for the video.
+        let mut partial = self.target.clone().into_os_string();
+        partial.push(".part");
+        let partial = PathBuf::from(partial);
+        std::io::copy(
+            &mut archive.video_reader(&self.entry)?,
+            &mut fs::File::create(&partial)?,
+        )?;
+        fs::rename(&partial, &self.target)?;
+        Ok(())
+    }
+}
 
 impl Session {
     /// The bytes of an asset, from wherever the session knows them to be.
@@ -30,41 +96,47 @@ impl Session {
         }
     }
 
-    /// A file FFmpeg can open for a video: the imported file itself, or the entry of the archive it
-    /// lives in, copied once into `cache` (named by the asset's id, which never changes its bytes).
-    pub fn video_path(&self, asset: &VideoAsset, cache: &Path) -> Result<PathBuf> {
+    /// Where the file of a video is, without ever copying anything: the imported file itself, the
+    /// copy of an embedded entry already in `cache`, or the job that makes that copy. Cheap, so it
+    /// is safe under the session lock; run the job ([`VideoExtract::run`]) after releasing it.
+    pub fn video_lookup(&self, asset: &VideoAsset, cache: &Path) -> Result<VideoLookup> {
         if let Some(link) = &asset.link {
             // Offline media is an error for this one video, which its caller shows as offline.
             return Path::new(&link.path)
                 .is_file()
-                .then(|| PathBuf::from(&link.path))
+                .then(|| VideoLookup::Ready(PathBuf::from(&link.path)))
                 .ok_or_else(|| ProjectError::MissingAsset(link.path.clone()));
         }
         match self.sources.get(&asset.id) {
-            Some(AssetSource::Disk(path)) => Ok(path.clone()),
+            Some(AssetSource::Disk(path)) => Ok(VideoLookup::Ready(path.clone())),
             Some(AssetSource::Archive(path)) => {
                 let name = asset.file.strip_prefix(VIDEO_DIR).unwrap_or(&asset.file);
                 let target = cache.join(name);
                 if target.is_file() {
-                    return Ok(target);
+                    return Ok(VideoLookup::Ready(target));
                 }
-                fs::create_dir_all(cache)?;
-                let (_, mut archive) = archive::open(path)?;
-                // Written aside first, so a copy cut short is never taken for the video.
-                let partial = cache.join(format!("{name}.part"));
-                std::io::copy(
-                    &mut archive.video_reader(&asset.file)?,
-                    &mut fs::File::create(&partial)?,
-                )?;
-                fs::rename(&partial, &target)?;
-                Ok(target)
+                Ok(VideoLookup::Extract(VideoExtract {
+                    archive: path.clone(),
+                    entry: asset.file.clone(),
+                    target,
+                }))
             }
             None => Err(ProjectError::MissingAsset(asset.id.clone())),
         }
     }
 
-    /// Like [`Self::video_path`], for a video of the document known by its id.
-    pub fn video_file(&self, id: &str, cache: &Path) -> Result<PathBuf> {
+    /// A file FFmpeg can open for a video, when it is ready: the imported file itself or the copy of
+    /// its archive entry in `cache`. An embedded video not copied yet is [`ProjectError::Extracting`]
+    /// instead of being copied here, so this never blocks (it is for the render and player threads).
+    pub fn video_path(&self, asset: &VideoAsset, cache: &Path) -> Result<PathBuf> {
+        match self.video_lookup(asset, cache)? {
+            VideoLookup::Ready(path) => Ok(path),
+            VideoLookup::Extract(job) => Err(ProjectError::Extracting(job.entry)),
+        }
+    }
+
+    /// Like [`Self::video_lookup`], for a video of the document known by its id.
+    pub fn video_lookup_id(&self, id: &str, cache: &Path) -> Result<VideoLookup> {
         let document = self.document.as_ref().ok_or_else(no_project)?;
         let asset = document
             .project
@@ -72,7 +144,31 @@ impl Session {
             .iter()
             .find(|video| video.id == id)
             .ok_or_else(|| ProjectError::MissingAsset(id.to_owned()))?;
-        self.video_path(asset, cache)
+        self.video_lookup(asset, cache)
+    }
+
+    /// Like [`Self::video_path`], for a video of the document known by its id.
+    pub fn video_file(&self, id: &str, cache: &Path) -> Result<PathBuf> {
+        match self.video_lookup_id(id, cache)? {
+            VideoLookup::Ready(path) => Ok(path),
+            VideoLookup::Extract(job) => Err(ProjectError::Extracting(job.entry)),
+        }
+    }
+
+    /// The copies the embedded videos of the document still need, for a background thread to make.
+    pub fn pending_video_extracts(&self, cache: &Path) -> Vec<VideoExtract> {
+        let Some(document) = &self.document else {
+            return Vec::new();
+        };
+        document
+            .project
+            .videos
+            .iter()
+            .filter_map(|video| match self.video_lookup(video, cache) {
+                Ok(VideoLookup::Extract(job)) => Some(job),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The media of the document, linked or embedded, and which of them are offline.
