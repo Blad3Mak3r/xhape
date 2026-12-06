@@ -210,6 +210,7 @@ impl VideoOutput {
             drawn: None,
             last_frame: None,
             frames: render_frames,
+            metrics: frame_stats::WindowMetrics::new(),
         };
         let thread = thread::Builder::new()
             .name("xhape-video-output".into())

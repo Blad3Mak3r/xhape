@@ -6,8 +6,9 @@
 //! Each window has a render thread that owns its GPU surface; every window shares one
 //! [`VideoDeck`], so a clip is decoded once however many screens show it. Each refresh a render
 //! thread reads where the transport is, asks the deck for the pictures at that frame and draws the
-//! top one; the decoding runs on the deck's own threads. Nothing here logs from the render loop: failures are counted and
-//! the status command reports them.
+//! top one; the decoding runs on the deck's own threads. The render loop logs nothing per frame: failures are counted and
+//! the status command reports them, and a window writes one summary line of its frame times
+//! every 10 s ([`frame_stats`]).
 
 use crate::commands::SharedSession;
 use crate::preferences;
@@ -29,6 +30,7 @@ use xhape_render::{GraphMedia, Mask, Picture, Pixels, Quad, Screen};
 use xhape_video::{Cue, VideoDeck};
 
 pub(crate) mod card;
+mod frame_stats;
 pub(crate) mod graph_feed;
 mod grid;
 pub(crate) mod menu;

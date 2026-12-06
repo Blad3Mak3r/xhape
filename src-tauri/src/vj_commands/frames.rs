@@ -47,6 +47,7 @@ impl StreamStats {
         self.ack = (self.ack.0 + ack, self.ack.1.max(ack));
         let trace = crate::video_output::trace::take();
         self.trace.lock_wait += trace.lock_wait;
+        self.trace.readback += trace.readback;
         self.trace.cached += trace.cached;
         self.trace.gpu += trace.gpu;
         self.trace.cpu += trace.cpu;
@@ -63,7 +64,7 @@ impl StreamStats {
         let (width, height) = self.size.unwrap_or_default();
         Some(format!(
             "VJ monitor {name}: {:.1} fps over {:.0} s, frame {width}x{height} {} KB; \
-             render avg {:.1} ms max {:.1} ms (lock wait avg {:.1} ms), \
+             render avg {:.1} ms max {:.1} ms (lock wait avg {:.1} ms, gpu draw+readback avg {:.1} ms), \
              ipc+paint avg {:.1} ms max {:.1} ms; frames gpu {} cpu {} cached {}",
             frames / secs,
             secs,
@@ -71,6 +72,7 @@ impl StreamStats {
             ms(self.render.0) / frames,
             ms(self.render.1),
             ms(self.trace.lock_wait) / frames,
+            ms(self.trace.readback) / frames,
             ms(self.ack.0) / frames,
             ms(self.ack.1),
             self.trace.gpu,
@@ -235,7 +237,7 @@ mod tests {
         assert_eq!(
             line,
             "VJ monitor Composition: 2.0 fps over 1 s, frame 480x270 518 KB; \
-             render avg 4.0 ms max 6.0 ms (lock wait avg 0.0 ms), \
+             render avg 4.0 ms max 6.0 ms (lock wait avg 0.0 ms, gpu draw+readback avg 0.0 ms), \
              ipc+paint avg 6.0 ms max 8.0 ms; frames gpu 0 cpu 0 cached 0"
         );
         assert!(
