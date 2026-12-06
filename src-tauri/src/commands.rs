@@ -143,6 +143,7 @@ pub async fn project_open(
         })
     })
     .await?;
+    crate::video_commands::extract_embedded_videos(&app, &session);
     log::info!("opened {}", opened.display());
     recents::remember(&app, &opened);
     Ok(state)

@@ -13,7 +13,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::commands::SharedSession;
 use crate::media_progress::Stage;
 use xhape_audio::{AudioError, Decoded, SharedAudio};
-use xhape_project::{Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp};
+use xhape_project::{
+    Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup,
+};
 
 /// What the timeline needs of a video: its length and rate, and what to say about it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,7 +54,7 @@ pub fn timeline_frames_of(
     asset: &VideoAsset,
     rate: xhape_project::FrameRate,
 ) -> Option<u64> {
-    let info = probe(session, &shared_probes(), asset, CACHE.get()?).ok()?;
+    let info = probe(session, &shared_probes(), asset, CACHE.get()?, false).ok()?;
     Some(xhape_video::timeline_frames(
         info.frames,
         xhape_video::Rate::new(info.rate_num, info.rate_den),
@@ -71,16 +73,38 @@ pub fn picture_size(session: &SharedSession) -> Option<(u32, u32)> {
         return Some((composition.width, composition.height));
     }
     let first = first?;
-    let info = probe(session, &shared_probes(), &first, CACHE.get()?).ok()?;
+    let info = probe(session, &shared_probes(), &first, CACHE.get()?, false).ok()?;
     Some((info.width, info.height))
 }
 
-/// Reads a video of the session with FFmpeg, or answers from what was read before.
+/// The file of `asset`, ready to open. An embedded video not copied out of its archive yet is
+/// copied here when `wait` allows it (never under the session lock), otherwise it is an error the
+/// caller shows as offline and asks again later.
+fn resolve_video(
+    session: &SharedSession,
+    asset: &VideoAsset,
+    cache: &std::path::Path,
+    wait: bool,
+) -> Result<PathBuf> {
+    let lookup = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .video_lookup(asset, cache)?;
+    match lookup {
+        VideoLookup::Ready(path) => Ok(path),
+        VideoLookup::Extract(job) if wait => job.run(),
+        VideoLookup::Extract(job) => Err(ProjectError::Extracting(job.entry().to_owned())),
+    }
+}
+
+/// Reads a video of the session with FFmpeg, or answers from what was read before. With `wait`, an
+/// embedded video still in its archive is copied out first.
 fn probe(
     session: &SharedSession,
     probes: &VideoProbes,
     asset: &VideoAsset,
     cache: &std::path::Path,
+    wait: bool,
 ) -> Result<VideoProbe> {
     if let Some(known) = probes
         .0
@@ -90,10 +114,7 @@ fn probe(
     {
         return Ok(known.clone());
     }
-    let path = session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .video_path(asset, cache)?;
+    let path = resolve_video(session, asset, cache, wait)?;
     let info = xhape_video::info(&path)
         .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
     let probe = VideoProbe {
@@ -141,7 +162,7 @@ pub fn known_probe(session: &SharedSession, asset: &VideoAsset) -> Option<VideoP
     }
     let (session, asset) = (Arc::clone(session), asset.clone());
     std::thread::spawn(move || {
-        if let Err(err) = probe(&session, &probes, &asset, &cache) {
+        if let Err(err) = probe(&session, &probes, &asset, &cache, true) {
             log::warn!("could not read video {}: {err}", asset.name);
         }
     });
@@ -177,6 +198,36 @@ pub fn video_cache(app: &AppHandle) -> Result<PathBuf> {
     Ok(CACHE.get_or_init(|| dir).clone())
 }
 
+/// Copies the videos embedded in the open project (formats before 16) out of its archive into the
+/// video cache on one background thread, so no player or render thread has to wait for a copy. Until
+/// a video is copied it reads as offline, and asks again.
+pub fn extract_embedded_videos(app: &AppHandle, session: &SharedSession) {
+    let Ok(cache) = video_cache(app) else {
+        return;
+    };
+    let jobs = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .pending_video_extracts(&cache);
+    if jobs.is_empty() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("xhape-media-extract".into())
+        .spawn(move || {
+            log::info!("unpacking {} embedded videos", jobs.len());
+            for job in jobs {
+                if let Err(err) = job.run() {
+                    log::warn!("could not unpack {}: {err}", job.entry());
+                }
+            }
+            log::info!("embedded videos unpacked");
+        });
+    if let Err(err) = spawned {
+        log::warn!("could not start the media extraction: {err}");
+    }
+}
+
 /// The key under which the sound of the video `id` is kept in the audio cache.
 pub fn audio_key(id: &str) -> String {
     format!("video:{id}")
@@ -188,16 +239,13 @@ pub fn video_file(session: &SharedSession, asset: &VideoAsset) -> Result<PathBuf
     let dir = CACHE
         .get()
         .ok_or_else(|| ProjectError::Io(io::Error::other("the video cache is not ready")))?;
-    session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .video_path(asset, dir)
+    resolve_video(session, asset, dir, true)
 }
 
 /// What FFmpeg reads of `asset`, reading it now if it was not read yet: only for a thread that may
 /// wait. `None` when it cannot be read, or before the app has said where its video cache is.
 pub fn read_probe(session: &SharedSession, asset: &VideoAsset) -> Option<VideoProbe> {
-    probe(session, &shared_probes(), asset, CACHE.get()?).ok()
+    probe(session, &shared_probes(), asset, CACHE.get()?, true).ok()
 }
 
 /// What FFmpeg read of the video `id`, if it did; never reads.
@@ -224,10 +272,7 @@ pub fn load_audio(
             let dir = CACHE
                 .get()
                 .ok_or_else(|| AudioError::Decode("the video cache is not ready".into()))?;
-            let path = session
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .video_path(asset, dir)?;
+            let path = resolve_video(session, asset, dir, true)?;
             let decoded = Arc::new(
                 match xhape_video::audio_wav(&path)
                     .map_err(|err| AudioError::Decode(err.to_string()))?
@@ -259,7 +304,7 @@ pub async fn video_probe(
     let (session, probes) = (Arc::clone(&session), Arc::clone(&probes));
     tauri::async_runtime::spawn_blocking(move || {
         let _stage = Stage::start(&app, &asset.id, "probe");
-        probe(&session, &probes, &asset, &cache)
+        probe(&session, &probes, &asset, &cache, true)
     })
     .await
     .map_err(|err| ProjectError::Io(io::Error::other(err)))?
@@ -286,7 +331,7 @@ pub async fn video_clip_edit(
             s.update(project)?;
             s.video_clip_asset(&id)?
         };
-        let info = probe(&session, &probes, &asset, &cache)?;
+        let info = probe(&session, &probes, &asset, &cache, true)?;
         let frames = xhape_video::timeline_frames(
             info.frames,
             xhape_video::Rate::new(info.rate_num, info.rate_den),
@@ -346,10 +391,7 @@ fn thumbs(
     let (jpeg, mut meta) = match cached {
         Some(found) => found,
         None => {
-            let path = session
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .video_path(asset, cache)?;
+            let path = resolve_video(session, asset, cache, true)?;
             let made = if vj {
                 xhape_video::poster(&path)
             } else {
@@ -435,10 +477,14 @@ pub async fn vj_media_hover(
     let cache = video_cache(&app)?;
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
-        let path = session
+        let lookup = session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .video_file(&asset, &cache)?;
+            .video_lookup_id(&asset, &cache)?;
+        let path = match lookup {
+            VideoLookup::Ready(path) => path,
+            VideoLookup::Extract(job) => job.run()?,
+        };
         hover_thumbs(&path, true)
     })
     .await
@@ -671,10 +717,7 @@ pub async fn video_convert_hap(
     log::info!("converting video {name} to HAP");
     let result = tauri::async_runtime::spawn_blocking(move || {
         let cache = cache?;
-        let src = session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .video_path(&asset, &cache)?;
+        let src = resolve_video(&session, &asset, &cache, true)?;
         let mut last = u64::MAX;
         let mut progress = |done: u64, total: u64| {
             let percent = done * 100 / total.max(1);

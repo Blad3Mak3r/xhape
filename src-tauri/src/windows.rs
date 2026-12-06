@@ -413,6 +413,7 @@ pub async fn window_open_original(
     recovery::transition(&session, &store, move |s| s.open(&original))
         .await
         .map_err(|err| err.to_string())?;
+    crate::video_commands::extract_embedded_videos(&app, &session);
     build(
         &app,
         EDITOR,
