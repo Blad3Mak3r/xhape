@@ -4,11 +4,11 @@
 import { fail } from "../state/fail";
 import { Channel } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { backendHolds, flushDocumentSync, markSynced, markUnsynced, syncMark } from "../state/persist";
+import { backendHolds, flushDocumentSync, markSynced, markUnsynced, queueProjectEdit, syncMark } from "../state/persist";
 import { dispatch, useDoc } from "../state/store";
 import { say } from "../state/ui";
 import { probeVideos } from "../state/video";
-import { watch } from "../watch";
+import { watch, watchVisible } from "../watch";
 import { picture } from "./picture";
 import {
   vjBeat,
@@ -30,7 +30,6 @@ import {
   vjAddMedia,
   vjDropMedia,
   vjImport,
-  vjModulationValues,
   vjStop,
   vjToggleBlackout,
 } from "./api";
@@ -49,6 +48,8 @@ export interface Importing {
 interface VjState {
   play: GridState;
   importing: Importing[];
+  /** File drops still waiting to be placed on the grid. */
+  gridImports: number;
   /** The clip the inspector shows. */
   clip: string | null;
   /** The empty slot selected instead of a clip (`layer/column`): the monitor and the inspector show nothing. */
@@ -71,8 +72,6 @@ interface VjState {
   modOpen: Record<string, true>;
   /** The modulated values now, while the inspector shows something modulated. */
   mod: ModValues;
-  /** Whether the Advanced Output is open. */
-  output: boolean;
 }
 
 const NO_MOD: ModValues = { effects: {}, layers: {}, clips: {}, knobs: {}, layerKnobs: {}, clipKnobs: {} };
@@ -82,6 +81,7 @@ export type MediaKind = "all" | "video" | "image";
 export const useVj = create<VjState>()(() => ({
   play: { playing: [], pending: [], hasPending: false, quantum: 0, column: null, crossfader: 0.5, master: 1, blackout: false, beats: 0, beatsPaused: false, linkPeers: null },
   importing: [],
+  gridImports: 0,
   clip: null,
   slot: null,
   layer: null,
@@ -93,14 +93,12 @@ export const useVj = create<VjState>()(() => ({
   folded: {},
   modOpen: {},
   mod: NO_MOD,
-  output: false,
 }));
 
-let editing = Promise.resolve(true);
 /** Applies an edit of the grid in the backend; the answer enters the undo history. `false` when the backend refused it. */
 export function edit(op: VjOp): Promise<boolean> {
   const previewed = moving;
-  editing = editing.then(async () => {
+  return queueProjectEdit(async () => {
     // A move still on its way must not land after the value kept.
     await previewed;
     await flushDocumentSync();
@@ -118,29 +116,37 @@ export function edit(op: VjOp): Promise<boolean> {
       return false;
     }
   });
-  return editing;
 }
 
 let imports = 0;
 /** Imports only what lands on the grid, within the same undo step as placement. */
-export function dropLibraryMedia(paths: string[], layer: string, at: DropAt): Promise<boolean> {
+export function dropGridMedia(paths: string[], layer: string, at: DropAt): Promise<boolean> {
   const previewed = moving;
-  editing = editing.then(async () => {
+  const projectId = useDoc.getState().project.meta.id;
+  useVj.setState((vj) => ({ gridImports: vj.gridImports + 1 }));
+  return queueProjectEdit(async () => {
     await previewed;
-    try {
-      const project = useDoc.getState().project;
-      const placed = await vjDropMedia(project, paths, layer, at);
-      dispatch({ type: "apply", project: placed.project, active: placed.active });
-      if (placed.skipped > 0) say("status.dropSkipped", { count: placed.skipped });
-      void probeVideos((placed.project.videos ?? []).filter((asset) =>
-        !project.videos?.some((old) => old.id === asset.id)));
-      return true;
-    } catch (error) {
-      fail(error);
-      return false;
-    }
+    await flushDocumentSync();
+    const project = useDoc.getState().project;
+    if (project.meta.id !== projectId) return false;
+    const mark = syncMark();
+    const placed = await vjDropMedia(project, paths, layer, at);
+    if (useDoc.getState().project.meta.id !== projectId) return false;
+    markSynced(placed.project, mark);
+    dispatch({ type: "apply", project: placed.project, active: placed.active });
+    const added = (placed.project.videos ?? []).filter((asset) =>
+      !project.videos?.some((old) => old.id === asset.id));
+    if (placed.skipped > 0) say("status.dropSkipped", { count: placed.skipped });
+    else if (added.length === 1) say("status.imported", { name: added[0].name });
+    else if (added.length > 1) say("status.importedMany", { count: added.length });
+    void probeVideos(added);
+    return true;
+  }).catch((error) => {
+    fail(error);
+    return false;
+  }).finally(() => {
+    useVj.setState((vj) => ({ gridImports: vj.gridImports - 1 }));
   });
-  return editing;
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -155,18 +161,20 @@ export async function importVideos(paths: string[], layer: string, column: strin
     const name = fileName(path);
     const cell = at === 0 ? column : null;
     useVj.setState((vj) => ({ importing: [...vj.importing, { key, name, layer, column: cell }] }));
-    try {
-      const before = useDoc.getState().project.videos ?? [];
-      const { project, active } = await vjImport(useDoc.getState().project, path, layer, cell);
-      dispatch({ type: "apply", project, active });
-      const added = (project.videos ?? []).filter((video) => !before.some((old) => old.id === video.id));
-      say("status.imported", { name });
-      void probeVideos(added);
-    } catch (err) {
-      fail(err);
-    } finally {
-      useVj.setState((vj) => ({ importing: vj.importing.filter((item) => item.key !== key) }));
-    }
+    await queueProjectEdit(async () => {
+      try {
+        const before = useDoc.getState().project.videos ?? [];
+        const { project, active } = await vjImport(useDoc.getState().project, path, layer, cell);
+        dispatch({ type: "apply", project, active });
+        const added = (project.videos ?? []).filter((video) => !before.some((old) => old.id === video.id));
+        say("status.imported", { name });
+        void probeVideos(added);
+      } catch (err) {
+        fail(err);
+      } finally {
+        useVj.setState((vj) => ({ importing: vj.importing.filter((item) => item.key !== key) }));
+      }
+    });
   }
 }
 
@@ -174,19 +182,21 @@ export async function importVideos(paths: string[], layer: string, column: strin
 export async function addMedia(paths: string[]): Promise<void> {
   const keys = paths.map((path) => ({ key: ++imports, name: fileName(path), layer: "", column: null }));
   useVj.setState((vj) => ({ importing: [...vj.importing, ...keys] }));
-  try {
-    const before = useDoc.getState().project.videos ?? [];
-    const { project, active, skipped } = await vjAddMedia(useDoc.getState().project, paths);
-    dispatch({ type: "apply", project, active });
-    const added = (project.videos ?? []).filter((video) => !before.some((old) => old.id === video.id));
-    if (skipped > 0) say("status.dropSkipped", { count: skipped });
-    else say("status.importedMany", { count: added.length });
-    void probeVideos(added);
-  } catch (err) {
-    fail(err);
-  } finally {
-    useVj.setState((vj) => ({ importing: vj.importing.filter((item) => !keys.some((k) => k.key === item.key)) }));
-  }
+  await queueProjectEdit(async () => {
+    try {
+      const before = useDoc.getState().project.videos ?? [];
+      const { project, active, skipped } = await vjAddMedia(useDoc.getState().project, paths);
+      dispatch({ type: "apply", project, active });
+      const added = (project.videos ?? []).filter((video) => !before.some((old) => old.id === video.id));
+      if (skipped > 0) say("status.dropSkipped", { count: skipped });
+      else say("status.importedMany", { count: added.length });
+      void probeVideos(added);
+    } catch (err) {
+      fail(err);
+    } finally {
+      useVj.setState((vj) => ({ importing: vj.importing.filter((item) => !keys.some((k) => k.key === item.key)) }));
+    }
+  });
 }
 
 /**
@@ -358,30 +368,11 @@ export function bindPlayState(): () => void {
   return watch<GridState>("vj_play_watch", (play) => useVj.setState({ play }), "onPlay");
 }
 
-/** How often the modulated values are asked for while the inspector shows something modulated: thirty times a second. */
-const MOD_EVERY = 1000 / 30;
-
-/** Asks the backend for the modulated values {@link MOD_EVERY}, to mark them on the controls. The UI never computes them. */
+/** Marks modulated values on the inspector controls as the backend sends them. */
 export function bindModulation(): () => void {
-  let stopped = false;
-  const tick = () => {
-    if (stopped) return;
-    if (document.hidden) {
-      window.setTimeout(tick, 100);
-      return;
-    }
-    vjModulationValues()
-      .then((mod) => {
-        if (!stopped) useVj.setState({ mod });
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!stopped) window.setTimeout(tick, MOD_EVERY);
-      });
-  };
-  tick();
+  const stop = watchVisible(() => watch<ModValues>("vj_modulation_watch", (mod) => useVj.setState({ mod })));
   return () => {
-    stopped = true;
+    stop();
     useVj.setState({ mod: NO_MOD });
   };
 }
@@ -389,6 +380,11 @@ export function bindModulation(): () => void {
 /** Draws the composition the backend sends while this window is visible. */
 export function bindOutput(draw: (picture: ImageData | null) => void): () => void {
   return bindFrames({ type: "composition" }, draw);
+}
+
+/** The larger composition for the Advanced Output canvas. */
+export function bindMapping(draw: (picture: ImageData | null) => void): () => void {
+  return bindFrames({ type: "mapping" }, draw);
 }
 
 /** Like {@link bindOutput}, for what one screen outputs: the composition through its slices and masks. */

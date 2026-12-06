@@ -5,6 +5,7 @@ import { pad2, parseDecimal } from "../format";
 import { useEffect, useRef, useState } from "react";
 import type { FocusEvent } from "react";
 import { PauseIcon, PlayIcon, StopIcon } from "../components/icons";
+import { Select } from "../components/Select";
 import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import type { VjClockSource, VjGrid } from "../project/types";
@@ -15,12 +16,12 @@ import { parseTimecode } from "../project/api";
 import { formatFrames } from "../timecode";
 import { pause, play, seek, stop } from "../transport/playback";
 import { selectFrame, selectMode, useTransport } from "../transport/store";
-import { vjAnalysisLevels } from "./api";
+import { watchAnalysisLevels } from "./api";
 import { stopRecording, useRecord } from "./record";
 import { mappable } from "./mapModel";
 import type { AnalysisLevels } from "./api";
 import { beatClock, edit, useVj } from "./store";
-import { closeTimecodeIn, useTimecodeIn } from "./timecodeIn";
+import { useTimecodeIn } from "./timecodeIn";
 import type { TimecodeInStatus } from "./timecodeIn";
 
 /** Selects a field's text once the click that focused it is over, so typing replaces it. */
@@ -138,11 +139,11 @@ function LaunchQuantization() {
   return (
     <label className="vj-lbl vj-quantize">
       {t("vj.quantize.label")}
-      <select aria-label={t("vj.quantize.label")} value={quantum > 1 ? "bars" : String(quantum)} onChange={(event) => void beatClock({ op: "quantum", beats: event.target.value === "bars" ? 4 : Number(event.target.value) })}>
+      <Select className="vj-quantize-select" aria-label={t("vj.quantize.label")} value={quantum > 1 ? "bars" : String(quantum)} onChange={(value) => void beatClock({ op: "quantum", beats: value === "bars" ? 4 : Number(value) })}>
         <option value="0">{t("vj.quantize.off")}</option>
         <option value="1">{t("vj.quantize.beat")}</option>
         <option value="bars">{t("vj.quantize.bars")}</option>
-      </select>
+      </Select>
       {quantum > 1 && <input type="number" min="1" max="64" step="1" aria-label={t("vj.quantize.bars")} value={bars ?? quantum / 4} onChange={(event) => setBars(event.target.value)} onBlur={commitBars} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setBars(null); event.currentTarget.blur(); } }} />}
     </label>
   );
@@ -178,10 +179,6 @@ export function TimecodeClock({ grid }: { grid: VjGrid }) {
   const [draft, setDraft] = useState<string | null>(null);
   const incoming = useTimecodeIn(internal ? null : source);
   const reading = incoming?.reading ?? null;
-  // The input stays open while the clock shows it, and closes when it goes back to Xhape's own.
-  useEffect(() => {
-    if (!internal) return () => void closeTimecodeIn();
-  }, [internal]);
   const playing = state === "playing";
   const editable = internal && !playing;
   const commit = () => {
@@ -298,8 +295,6 @@ function signalOf(status: TimecodeInStatus | null): Signal {
 
 /** The bands the analysis hears, as the backend reads them. */
 const BANDS = ["low", "mid", "high", "level"] as const;
-/** How often the meter asks: fifteen times a second is enough to see it move. */
-const METER_EVERY = 1000 / 15;
 
 /**
  * The audio analysis meter of the composition bar: the low, mid and high bands and the level that audio modulation
@@ -308,24 +303,7 @@ const METER_EVERY = 1000 / 15;
 export function AnalysisMeter() {
   const t = useT();
   const [levels, setLevels] = useState<AnalysisLevels | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    const tick = () => {
-      if (stopped) return;
-      if (document.hidden) {
-        window.setTimeout(tick, 200);
-        return;
-      }
-      vjAnalysisLevels()
-        .then((next) => !stopped && setLevels(next))
-        .catch(() => undefined)
-        .finally(() => !stopped && window.setTimeout(tick, METER_EVERY));
-    };
-    tick();
-    return () => {
-      stopped = true;
-    };
-  }, []);
+  useEffect(() => watchAnalysisLevels(setLevels), []);
   const state = levels?.state ?? "off";
   const word = t(`setup.analysis.state.${state}` as MessageKey);
   return (
