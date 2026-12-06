@@ -807,7 +807,7 @@ impl Screen {
                                     encoder,
                                 )
                             }
-                            None => self.upload(at, *picture),
+                            None => self.upload(at, *picture, encoder),
                         });
                 if ready {
                     let (source, size, block) = if let Some(route) = &route {
@@ -1039,7 +1039,12 @@ impl Screen {
     }
 
     /// Puts `picture` in the texture of layer `slot`; `false` when it cannot be shown.
-    fn upload(&mut self, slot: usize, picture: Picture<'_>) -> bool {
+    fn upload(
+        &mut self,
+        slot: usize,
+        picture: Picture<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
         if picture.width == 0
             || picture.height == 0
             || !picture.pixels.fits(picture.width, picture.height)
@@ -1079,9 +1084,9 @@ impl Screen {
                 .get_or_insert_with(|| yuv::Converter::new(&self.device))
                 .convert(
                     (&self.device, &self.queue),
+                    encoder,
                     slot,
-                    &view,
-                    (picture.width, picture.height),
+                    (&view, (picture.width, picture.height)),
                     planes,
                     format,
                 );

@@ -13,13 +13,15 @@ struct Planes {
     wide: bool,
     luma: wgpu::Texture,
     chroma: wgpu::Texture,
+    /// The matrix and levels of this picture alone, so conversions recorded in one encoder do not
+    /// overwrite each other's parameters before the single submit.
+    params: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
 
 pub(super) struct Converter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    params: wgpu::Buffer,
     sampler: wgpu::Sampler,
     /// The planes of each layer, kept while its size and sample width stay.
     planes: Vec<Option<Planes>>,
@@ -97,12 +99,6 @@ impl Converter {
             multiview_mask: None,
             cache: None,
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("yuv"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("chroma"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -112,7 +108,6 @@ impl Converter {
         Self {
             pipeline,
             layout,
-            params,
             sampler,
             planes: Vec::new(),
         }
@@ -146,13 +141,19 @@ impl Converter {
         };
         let luma = plane("luma", size.0, size.1, luma_format);
         let chroma = plane("chroma", cw, ch, chroma_format);
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("yuv"),
+            size: 48,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("yuv"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.params.as_entire_binding(),
+                    resource: params.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -177,19 +178,20 @@ impl Converter {
             wide,
             luma,
             chroma,
+            params,
             group,
         }
     }
 
     /// Draws `data` (see [`xhape_core::yuv420_len`]), `size` pixels, into `target`, a view of the
-    /// texture of layer `slot`, and submits it, so the planes of the next layer can reuse
-    /// the parameters.
+    /// texture of layer `slot`, recording the pass in `encoder`: the caller submits it with the
+    /// passes that read the texture, and each slot has parameters of its own.
     pub(super) fn convert(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
+        encoder: &mut wgpu::CommandEncoder,
         slot: usize,
-        target: &wgpu::TextureView,
-        size: (u32, u32),
+        (target, size): (&wgpu::TextureView, (u32, u32)),
         data: &[u8],
         format: Yuv420,
     ) {
@@ -233,8 +235,7 @@ impl Converter {
             rv, gu, gv, bu, scale, y_offset, y_span, c_centre, c_span, 0.0, 0.0, 0.0,
         ];
         let bytes: Vec<u8> = numbers.iter().flat_map(|n| n.to_ne_bytes()).collect();
-        queue.write_buffer(&self.params, 0, &bytes);
-        let mut encoder = device.create_command_encoder(&Default::default());
+        queue.write_buffer(&planes.params, 0, &bytes);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("yuv"),
@@ -253,7 +254,6 @@ impl Converter {
             pass.set_bind_group(0, &planes.group, &[]);
             pass.draw(0..3, 0..1);
         }
-        queue.submit(Some(encoder.finish()));
         self.planes[slot] = Some(planes);
     }
 }
