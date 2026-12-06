@@ -283,7 +283,7 @@ pub async fn video_clip_edit(
     tauri::async_runtime::spawn_blocking(move || {
         let (asset, rate) = {
             let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-            s.update(project);
+            s.update(project)?;
             s.video_clip_asset(&id)?
         };
         let info = probe(&session, &probes, &asset, &cache)?;
@@ -768,7 +768,7 @@ pub async fn project_replace_video(
         xhape_video::VideoFile::open(&path)
             .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
         let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.update(project);
+        s.update(project)?;
         // A copy in the video cache is kept in the project; any other is linked.
         let link = CACHE.get().is_none_or(|cache| !path.starts_with(cache));
         s.replace_video(&asset, &path, link)
