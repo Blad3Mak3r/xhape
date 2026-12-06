@@ -50,6 +50,36 @@ lane writes one line, at most each second, when that count grew or the memory of
 `VJ sound streaming: 3 blocks late (5 in total), 40 MiB of blocks in memory`. Blocks late on a fast scrub are expected; on
 steady playback they point at a slow disk or network drive.
 
+### VJ output frame times
+
+Each output window writes one line every 10 s while it presents frames (the render thread of the app crate; `xhape-render`
+only keeps counters, `video_output/frame_stats.rs` formats them):
+
+```
+VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20 ms p99 19.80 ms, missed 3 (period 16.7 ms); cpu per frame: lock 0.05 ms grid 0.40 ms stage 1.20 ms (upload 0.80 ms: 12 textures 24.0 MB, 12 yuv) encode 0.30 ms submit 0.20 ms (2.0 submits) present 0.10 ms, acquire 15.20 ms; compositions 1.00/frame; gpu median 2.10 ms p95 3.00 ms (n=300)
+```
+
+| Field | Means |
+| --- | --- |
+| `fps`, `frames` | Frames presented in the window and their rate. |
+| `frame median / p95 / p99` | Time between two consecutive presented frames. A pause (black or idle window) restarts the measure. |
+| `missed N (period P)` | Intervals longer than 1.5 periods. The period is the median interval, at most 16.67 ms: a 144 Hz display is judged by 6.9 ms, anything slower than 60 Hz by the 60 Hz budget (the surface's refresh rate is not read). |
+| `lock` | Refreshing the mapping from the session (its lock and the copy). |
+| `grid` | Taking the grid snapshot, with its locks and modulation. |
+| `stage` | Staging the frame: uploads (included), vertices, effect inputs. |
+| `upload` | Putting pictures in their textures; `textures` and MB count only pictures written (not those already there), `yuv` those a GPU pass converted from planes. |
+| `encode`, `submit`, `submits` | Recording the passes, finishing and submitting the encoder, and `Queue::submit` calls per frame (the frame's plus one per YUV conversion). |
+| `present` | Handing the frame to the display. |
+| `acquire` | Waiting for the next surface texture: the frame pacing, so large while the window keeps up. Not work. |
+| `compositions` | Frames that drew at least one picture, per frame: each window composes by itself today (one per window per tick). |
+| `gpu median / p95 (n)` | GPU time of the frame's encoder from timestamp queries, `gpu n/a` when the adapter has none. One measurement is in flight at a time and is read a frame or more later, so `n` is lower than the frames; the YUV conversions, submitted apart, are not in it. |
+
+The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback.
+
+To record a baseline: build in release (`npm run tauri build`), open the same project with the same media, play steadily
+for 60 s with the outputs and monitors you want to measure, then export the diagnostics zip from Help > Export
+diagnostics... and keep the `VJ output` lines (about six per window) with the GPU and OS named in `report.txt`.
+
 ## Help menu
 
 | Item | Command | Does |
