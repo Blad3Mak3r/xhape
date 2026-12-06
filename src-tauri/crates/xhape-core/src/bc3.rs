@@ -34,8 +34,16 @@ fn alphas(block: &[u8]) -> [u8; 16] {
 /// Decodes a BC3 texture to packed RGBA. `width` and `height` are multiples of 4; blocks missing
 /// from a short `blocks` decode as zeros.
 pub fn bc3_to_rgba(blocks: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    bc3_to_rgba_into(blocks, width, height, &mut out);
+    out
+}
+
+/// [`bc3_to_rgba`] into `out`, which is cleared and resized, so a caller can reuse one buffer.
+pub fn bc3_to_rgba_into(blocks: &[u8], width: u32, height: u32, out: &mut Vec<u8>) {
     let (w, h) = (width as usize, height as usize);
-    let mut out = vec![0; w * h * 4];
+    out.clear();
+    out.resize(w * h * 4, 0);
     let across = w / 4;
     for (n, block) in blocks
         .as_chunks::<16>()
@@ -65,7 +73,6 @@ pub fn bc3_to_rgba(blocks: &[u8], width: u32, height: u32) -> Vec<u8> {
             }
         }
     }
-    out
 }
 
 #[cfg(test)]
