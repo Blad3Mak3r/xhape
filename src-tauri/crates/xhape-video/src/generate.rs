@@ -193,7 +193,7 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         index,
         width,
         height,
-        rgba: xhape_text::rasterise(&block, width, height),
+        rgba: xhape_text::rasterise(&block, width, height).into(),
         alpha: true,
     }
 }
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(super::index(&solid, at(5000)), Some(index));
         let frame = picture(&solid, index, at(0));
         assert_eq!((frame.width, frame.height), (1, 1));
-        assert_eq!(frame.rgba, [255, 128, 0, 255]);
+        assert_eq!(&frame.rgba[..], [255, 128, 0, 255]);
         let other = Generator::Solid {
             colour: "#ff8001".into(),
         };
