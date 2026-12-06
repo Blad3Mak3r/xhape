@@ -1,0 +1,150 @@
+//! What a window's draws cost, kept as plain counters the app crate reads and logs: this crate
+//! never logs. The CPU times are taken with `Instant` on the drawing thread; the GPU time of a
+//! frame comes from timestamp queries where the adapter has them, read a frame or more later
+//! and never waited for.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+/// What [`crate::Screen::draw`] did since [`crate::Screen::take_stats`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawStats {
+    /// Frames presented.
+    pub frames: u32,
+    /// Frames that drew at least one picture: one composition each.
+    pub compositions: u32,
+    /// Waiting for the display's next surface texture (the frame pacing, not work).
+    pub acquire: Duration,
+    /// Staging the frame: the uploads (included in `upload`), vertices and passes' inputs.
+    pub stage: Duration,
+    /// Putting the pictures in their textures, converting YUV ones.
+    pub upload: Duration,
+    /// Pictures written to a texture (not those already there).
+    pub uploads: u32,
+    /// Bytes handed to the GPU by those uploads.
+    pub upload_bytes: u64,
+    /// Pictures a GPU pass converted from YUV planes.
+    pub yuv: u32,
+    /// Recording the composition and presenting passes.
+    pub encode: Duration,
+    /// Finishing the encoder and submitting it.
+    pub submit: Duration,
+    /// Calls to `Queue::submit` (the frame's, and one for each YUV conversion).
+    pub submits: u32,
+    /// Handing the frame to the display.
+    pub present: Duration,
+}
+
+const IDLE: u8 = 0;
+const PENDING: u8 = 1;
+const MAPPED: u8 = 2;
+const FAILED: u8 = 3;
+
+/// Times the whole frame's encoder on the GPU with two timestamps. One measurement is in flight
+/// at a time: a frame that finds the last one unread is not timed.
+pub(crate) struct GpuTimer {
+    queries: wgpu::QuerySet,
+    resolved: wgpu::Buffer,
+    read: wgpu::Buffer,
+    state: Arc<AtomicU8>,
+    /// Nanoseconds a timestamp tick lasts.
+    period: f32,
+    /// Whether the frame being encoded is timed.
+    active: bool,
+}
+
+impl GpuTimer {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let buffer = |label, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: 16,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            queries: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("frame time"),
+                ty: wgpu::QueryType::Timestamp,
+                count: 2,
+            }),
+            resolved: buffer(
+                "frame time resolved",
+                wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            ),
+            read: buffer(
+                "frame time read",
+                wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            ),
+            state: Arc::new(AtomicU8::new(IDLE)),
+            period: queue.get_timestamp_period(),
+            active: false,
+        }
+    }
+
+    /// The finished measurement, if the GPU has answered; never waits.
+    pub(crate) fn harvest(&mut self, device: &wgpu::Device) -> Option<Duration> {
+        if self.state.load(Ordering::Acquire) == PENDING {
+            // Mapping finishes inside a poll, which is not allowed to wait here.
+            let _ = device.poll(wgpu::PollType::Poll);
+        }
+        match self.state.load(Ordering::Acquire) {
+            MAPPED => {
+                let ticks = {
+                    let view = self.read.slice(..).get_mapped_range().ok()?;
+                    let tick = |at: usize| {
+                        let mut bytes = [0; 8];
+                        bytes.copy_from_slice(&view[at..at + 8]);
+                        u64::from_ne_bytes(bytes)
+                    };
+                    tick(8).wrapping_sub(tick(0))
+                };
+                self.read.unmap();
+                self.state.store(IDLE, Ordering::Release);
+                Some(Duration::from_nanos(
+                    (ticks as f64 * f64::from(self.period)) as u64,
+                ))
+            }
+            FAILED => {
+                self.state.store(IDLE, Ordering::Release);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Starts timing this frame's encoder, unless the last measurement is still out.
+    pub(crate) fn begin(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        self.active = self.state.load(Ordering::Acquire) == IDLE;
+        if self.active {
+            encoder.write_timestamp(&self.queries, 0);
+        }
+    }
+
+    /// Ends the timing, with the copy the CPU reads.
+    pub(crate) fn end(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        if self.active {
+            encoder.write_timestamp(&self.queries, 1);
+            encoder.resolve_query_set(&self.queries, 0..2, &self.resolved, 0);
+            encoder.copy_buffer_to_buffer(&self.resolved, 0, &self.read, 0, 16);
+        }
+    }
+
+    /// Asks for the result once the encoder is submitted.
+    pub(crate) fn submitted(&mut self) {
+        if std::mem::take(&mut self.active) {
+            self.state.store(PENDING, Ordering::Release);
+            let state = Arc::clone(&self.state);
+            self.read
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |result| {
+                    state.store(
+                        if result.is_ok() { MAPPED } else { FAILED },
+                        Ordering::Release,
+                    );
+                });
+        }
+    }
+}
