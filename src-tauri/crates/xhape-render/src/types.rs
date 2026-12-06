@@ -47,6 +47,29 @@ impl<'a> Pixels<'a> {
         }
     }
 
+    /// [`Self::rgba`] with a buffer to decode into, so a caller drawing every frame allocates once.
+    pub fn rgba_in<'s>(self, width: u32, height: u32, scratch: &'s mut Vec<u8>) -> &'s [u8]
+    where
+        'a: 's,
+    {
+        match self {
+            Self::Rgba(data) => data,
+            Self::Bc1(data) => {
+                xhape_core::bc1_to_rgba_into(data, width, height, scratch);
+                scratch
+            }
+            Self::Bc3(data) => {
+                xhape_core::bc3_to_rgba_into(data, width, height, scratch);
+                scratch
+            }
+            Self::Yuv(data, format) => {
+                xhape_core::yuv420_to_rgba_into(data, width, height, format, scratch);
+                scratch
+            }
+            Self::Routed(_) => &[],
+        }
+    }
+
     /// The pixels as RGBA, decoded on the CPU when they are not.
     pub fn rgba(self, width: u32, height: u32) -> std::borrow::Cow<'a, [u8]> {
         match self {
