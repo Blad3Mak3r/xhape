@@ -9,6 +9,8 @@ use std::time::Duration;
 pub(crate) struct MonitorTrace {
     /// Time spent waiting for the monitor or preview lock.
     pub lock_wait: Duration,
+    /// Time in the GPU capture and its readback (the wait included when the caller asked for it).
+    pub readback: Duration,
     /// Pictures served from the fresh-picture cache.
     pub cached: u32,
     /// Pictures that came from the GPU readback.
@@ -24,6 +26,11 @@ thread_local! {
 /// Adds the time spent acquiring a lock.
 pub(super) fn lock_waited(wait: Duration) {
     TRACE.with_borrow_mut(|trace| trace.lock_wait += wait);
+}
+
+/// Adds the time spent drawing on the GPU and reading the picture back.
+pub(super) fn read_back(time: Duration) {
+    TRACE.with_borrow_mut(|trace| trace.readback += time);
 }
 
 /// Counts a picture served from the cache.

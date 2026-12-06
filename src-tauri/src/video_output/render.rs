@@ -88,6 +88,8 @@ pub(super) struct Render {
     pub(super) last_frame: Option<Instant>,
     /// Successful surface presentations; incrementing it must be the render loop's only stats work.
     pub(super) frames: Arc<AtomicU64>,
+    /// Frame times and stage costs, written to the log every few seconds.
+    pub(super) metrics: frame_stats::WindowMetrics,
 }
 
 /// The size the test card is made at when the project has no video; the GPU scales it to each
@@ -100,6 +102,11 @@ impl Render {
             let (width, height) = unpack(self.size.load(Ordering::Relaxed));
             self.screen.resize(width, height);
             let drawn = self.step();
+            if self.metrics.due() {
+                let gpu = self.screen.take_gpu_times();
+                self.metrics.add(self.screen.take_stats(), &gpu);
+                self.metrics.report(&self.screen_id);
+            }
             if !drawn {
                 // Nothing on show, or a window the system is not showing: no need for every refresh.
                 thread::sleep(Duration::from_millis(20));
@@ -109,7 +116,11 @@ impl Render {
 
     /// Draws one refresh; `false` when it drew black or nothing.
     fn step(&mut self) -> bool {
-        if !self.refresh() {
+        let refreshing = Instant::now();
+        let refreshed = self.refresh();
+        self.metrics.lock += refreshing.elapsed();
+        if !refreshed {
+            self.metrics.paused();
             let _ = self
                 .screen
                 .draw(&[], self.card_size, &[], &[], &Default::default());
@@ -122,6 +133,7 @@ impl Render {
             .replace(at)
             .map_or(1.0 / 60.0, |last| at.duration_since(last).as_secs_f32());
         let vj = self.vj.clone();
+        let gridding = Instant::now();
         let frame = match &vj {
             Some(vj) => {
                 let frame = grid_frame(
@@ -154,6 +166,7 @@ impl Render {
                 ..Default::default()
             }),
         };
+        self.metrics.grid += gridding.elapsed();
         let GridFrame {
             shown,
             looks,
@@ -226,6 +239,7 @@ impl Render {
         // A lost device is replaced at once (counted by `xhape_render::device_resets`, which the
         // log lane writes); until it is, nothing is drawn and the next refresh tries again.
         if self.screen.device_lost() && self.screen.recover().is_err() {
+            self.metrics.paused();
             return false;
         }
         // A lost surface is configured again by the screen (counted by
@@ -240,6 +254,9 @@ impl Render {
             .unwrap_or(false);
         if presented {
             self.frames.fetch_add(1, Ordering::Relaxed);
+            self.metrics.presented(Instant::now());
+        } else {
+            self.metrics.paused();
         }
         presented && drawn
     }

@@ -100,10 +100,12 @@ impl MonitorGpu {
         let screen = self.screen.as_mut()?;
         self.tag += 1;
         self.pending.push((self.tag, key.to_owned()));
+        let reading = Instant::now();
         let mut frames = screen.capture(items, size, post, self.tag);
         if wait {
             frames.extend(screen.capture_finish());
         }
+        super::trace::read_back(reading.elapsed());
         for frame in frames {
             if let Some((_, scope)) = self.pending.iter().find(|(tag, _)| *tag == frame.tag)
                 && self
