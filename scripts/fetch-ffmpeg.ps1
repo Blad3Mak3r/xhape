@@ -9,7 +9,9 @@ $ErrorActionPreference = 'Stop'
 $name = 'ffmpeg-n8.1-latest-win64-lgpl-shared-8.1'
 $target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src-tauri\ffmpeg'))
 
-if (-not (Test-Path (Join-Path $target 'bin\avcodec-*.dll'))) {
+if (-not (Test-Path (Join-Path $target 'bin\avcodec-*.dll')) -or
+    -not (Test-Path (Join-Path $target 'include\libavutil\avutil.h')) -or
+    -not (Test-Path (Join-Path $target 'lib\avutil.lib'))) {
   $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
   $zip = Join-Path $temp "$name.zip"
   Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.zip" -OutFile $zip
