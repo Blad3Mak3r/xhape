@@ -69,6 +69,25 @@ pub struct GraphicsPrefs {
     pub dmabuf: Switch,
     /// The backend of the video output (Linux).
     pub output_backend: OutputBackend,
+    /// How many frames an output window may queue ahead of the display: 1 or 2, anything else
+    /// reads as 1. It applies to output windows opened after the change, with no restart.
+    #[serde(deserialize_with = "frame_latency_or_default")]
+    pub output_frame_latency: u32,
+}
+
+/// The values `output_frame_latency` accepts.
+pub const OUTPUT_FRAME_LATENCIES: [u32; 2] = [1, 2];
+
+fn clamp_latency(value: u32) -> u32 {
+    if OUTPUT_FRAME_LATENCIES.contains(&value) {
+        value
+    } else {
+        1
+    }
+}
+
+fn frame_latency_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    Ok(u32::deserialize(d).map_or(1, clamp_latency))
 }
 
 impl Default for GraphicsPrefs {
@@ -78,6 +97,7 @@ impl Default for GraphicsPrefs {
             api: GraphicsApi::Auto,
             dmabuf: Switch::Auto,
             output_backend: OutputBackend::Auto,
+            output_frame_latency: 1,
         }
     }
 }
@@ -157,6 +177,7 @@ pub fn normalize(prefs: GraphicsPrefs, platform: Platform) -> GraphicsPrefs {
         } else {
             OutputBackend::Auto
         },
+        output_frame_latency: clamp_latency(prefs.output_frame_latency),
     }
 }
 
@@ -493,6 +514,8 @@ pub struct GraphicsState {
     pub dmabuf_configurable: bool,
     /// The backends the video output can be told to use; `auto` alone means there is no choice.
     pub output_backends: Vec<OutputBackend>,
+    /// The values the output frame latency can take.
+    pub output_frame_latencies: Vec<u32>,
     /// What `auto` means for the DMA-BUF renderer here; `None` where it cannot be chosen.
     pub dmabuf_auto: Option<DmabufAuto>,
     /// What `auto` picks for the video output here; `None` where it cannot be chosen.
@@ -517,9 +540,17 @@ fn state_for(
         apis: platform.apis().to_vec(),
         dmabuf_configurable: platform.dmabuf_configurable(),
         output_backends: platform.output_backends().to_vec(),
+        output_frame_latencies: OUTPUT_FRAME_LATENCIES.to_vec(),
         dmabuf_auto: linux.then(|| dmabuf_auto(detection)),
         output_auto: linux.then(|| output_auto(detection)),
-        restart_needed: saved != effective.prefs,
+        // The frame latency is read when an output window opens, so it never needs a restart.
+        restart_needed: GraphicsPrefs {
+            output_frame_latency: 1,
+            ..saved
+        } != GraphicsPrefs {
+            output_frame_latency: 1,
+            ..effective.prefs
+        },
     }
 }
 
@@ -536,6 +567,14 @@ pub fn state() -> GraphicsState {
         &Detection::default()
     };
     state_for(saved, effective, platform, detection)
+}
+
+/// The saved output frame latency, read each time an output window opens (1 in safe mode).
+pub fn output_frame_latency() -> u32 {
+    if EFFECTIVE.get().is_some_and(|effective| effective.safe_mode) {
+        return 1;
+    }
+    prefs_file().map_or(1, |file| load(&file).output_frame_latency)
 }
 
 #[tauri::command]
@@ -753,6 +792,32 @@ mod tests {
     }
 
     #[test]
+    fn output_frame_latency_should_default_to_1_and_accept_only_1_or_2() {
+        let read = |json: &str| serde_json::from_str::<GraphicsPrefs>(json).unwrap();
+        assert_eq!(read("{}").output_frame_latency, 1);
+        assert_eq!(read(r#"{"outputFrameLatency":2}"#).output_frame_latency, 2);
+        assert_eq!(read(r#"{"outputFrameLatency":3}"#).output_frame_latency, 1);
+        assert_eq!(read(r#"{"outputFrameLatency":0}"#).output_frame_latency, 1);
+        assert_eq!(read(r#"{"outputFrameLatency":-1}"#).output_frame_latency, 1);
+        assert_eq!(
+            read(r#"{"outputFrameLatency":"x"}"#).output_frame_latency,
+            1
+        );
+        let wide = GraphicsPrefs {
+            output_frame_latency: 7,
+            ..GraphicsPrefs::default()
+        };
+        for platform in [Platform::Windows, Platform::Linux, Platform::Other] {
+            assert_eq!(normalize(wide, platform).output_frame_latency, 1);
+            let two = GraphicsPrefs {
+                output_frame_latency: 2,
+                ..GraphicsPrefs::default()
+            };
+            assert_eq!(normalize(two, platform).output_frame_latency, 2);
+        }
+    }
+
+    #[test]
     fn macos_should_set_nothing() {
         assert!(environment(prefs(false, GraphicsApi::D3d11), Platform::Other, true).is_empty());
     }
@@ -877,6 +942,14 @@ mod tests {
             )
             .restart_needed
         );
+        // The frame latency is read when an output window opens, so it asks for no restart.
+        let two = GraphicsPrefs {
+            output_frame_latency: 2,
+            ..GraphicsPrefs::default()
+        };
+        let latency = state_for(two, running, Platform::Windows, &Detection::default());
+        assert!(!latency.restart_needed);
+        assert_eq!(latency.output_frame_latencies, [1, 2]);
         // What the system cannot choose is not a difference.
         assert!(
             !state_for(

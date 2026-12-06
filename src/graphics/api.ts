@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type GraphicsApi = "auto" | "d3d11" | "d3d12" | "openGl" | "vulkan";
 
 export type Switch = "auto" | "on" | "off";
+export type FrameLatency = 1 | 2;
 export type OutputBackend = "auto" | "vulkan" | "openGl";
 export type DmabufReason = "oldIntel" | "nvidia" | "virtual" | "noRenderNode";
 
@@ -16,6 +17,8 @@ export interface GraphicsPrefs {
   dmabuf: Switch;
   /** The backend of the video output (Linux). */
   outputBackend: OutputBackend;
+  /** Frames an output window may queue ahead of the display; applies when an output window opens. */
+  outputFrameLatency: FrameLatency;
 }
 
 export interface GraphicsState {
@@ -32,6 +35,8 @@ export interface GraphicsState {
   dmabufConfigurable: boolean;
   /** The backends the video output can use; `auto` alone means there is no choice. */
   outputBackends: OutputBackend[];
+  /** The values `outputFrameLatency` accepts. */
+  outputFrameLatencies: FrameLatency[];
   /** What `auto` means for the DMA-BUF renderer here (Linux only). */
   dmabufAuto: { enabled: boolean; reason: DmabufReason | null } | null;
   /** What `auto` picks for the video output here (Linux only). */
@@ -45,6 +50,7 @@ export const DEFAULT_GRAPHICS: GraphicsPrefs = {
   api: "auto",
   dmabuf: "auto",
   outputBackend: "auto",
+  outputFrameLatency: 1,
 };
 
 export const graphicsGet = () => invoke<GraphicsState>("graphics_get");

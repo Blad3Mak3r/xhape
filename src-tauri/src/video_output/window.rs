@@ -211,26 +211,32 @@ impl VideoOutput {
             last_frame: None,
             frames: render_frames,
         };
+        let frame_latency = crate::graphics::output_frame_latency();
+        if frame_latency != 1 {
+            log::info!("video output: surface configured with frame latency {frame_latency}");
+        }
         let thread = thread::Builder::new()
             .name("xhape-video-output".into())
-            .spawn(move || match Screen::new(target, width, height) {
-                Ok(screen) => {
-                    if let Some(note) = xhape_render::backend_note() {
-                        log::info!("{note}");
+            .spawn(
+                move || match Screen::new(target, width, height, frame_latency) {
+                    Ok(screen) => {
+                        if let Some(note) = xhape_render::backend_note() {
+                            log::info!("{note}");
+                        }
+                        let adapter = screen.adapter();
+                        let gpu = xhape_hardware::Gpu {
+                            name: adapter.name.clone(),
+                            vendor: adapter.vendor,
+                            device: adapter.device,
+                        };
+                        let _ = ready_tx.send(Ok((screen.errors(), gpu)));
+                        render(screen).run();
                     }
-                    let adapter = screen.adapter();
-                    let gpu = xhape_hardware::Gpu {
-                        name: adapter.name.clone(),
-                        vendor: adapter.vendor,
-                        device: adapter.device,
-                    };
-                    let _ = ready_tx.send(Ok((screen.errors(), gpu)));
-                    render(screen).run();
-                }
-                Err(err) => {
-                    let _ = ready_tx.send(Err(err.to_string()));
-                }
-            })
+                    Err(err) => {
+                        let _ = ready_tx.send(Err(err.to_string()));
+                    }
+                },
+            )
             .map_err(|err| err.to_string())?;
         let started = ready_rx
             .recv_timeout(Duration::from_secs(30))
