@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::AppHandle;
 use uuid::Uuid;
+use xhape_app::Event;
 use xhape_project::graph::{
     CanvasEdit, CanvasEditResult, Library, Macro, Node, NodeKind, Patch, PatchKind, ScopeView,
     Spec, effect_presets, generator_presets, invalid, mixer_presets,
@@ -80,7 +81,8 @@ pub fn graph_template(kind: PatchKind) -> Patch {
 }
 
 #[tauri::command]
-pub async fn graph_project(session: State<'_, SharedSession>) -> Result<Option<String>> {
+pub async fn graph_project(core: crate::Core<'_>) -> Result<Option<String>> {
+    let session = core.session().clone();
     run(&session, |session| {
         Ok(session
             .project_state()
@@ -91,7 +93,8 @@ pub async fn graph_project(session: State<'_, SharedSession>) -> Result<Option<S
 }
 
 #[tauri::command]
-pub async fn graph_patches(session: State<'_, SharedSession>) -> Result<Vec<Patch>> {
+pub async fn graph_patches(core: crate::Core<'_>) -> Result<Vec<Patch>> {
+    let session = core.session().clone();
     run(&session, |s| {
         Ok(s.project_state()
             .map(|s| s.project.vj.graphs.patches)
@@ -109,7 +112,8 @@ pub struct MediaAsset {
 
 /// The project's videos and images, for the picker of a media node.
 #[tauri::command]
-pub async fn graph_media_assets(session: State<'_, SharedSession>) -> Result<Vec<MediaAsset>> {
+pub async fn graph_media_assets(core: crate::Core<'_>) -> Result<Vec<MediaAsset>> {
+    let session = core.session().clone();
     run(&session, |s| {
         Ok(s.project_state()
             .map(|s| {
@@ -128,9 +132,8 @@ pub async fn graph_media_assets(session: State<'_, SharedSession>) -> Result<Vec
 }
 
 #[tauri::command]
-pub async fn graph_active(
-    session: State<'_, SharedSession>,
-) -> Result<BTreeMap<PatchKind, String>> {
+pub async fn graph_active(core: crate::Core<'_>) -> Result<BTreeMap<PatchKind, String>> {
+    let session = core.session().clone();
     run(&session, |s| {
         Ok(s.project_state()
             .map(|s| s.project.vj.graphs.active)
@@ -156,12 +159,13 @@ async fn project_macros(session: &SharedSession) -> Result<Vec<Macro>> {
 
 #[tauri::command]
 pub async fn graph_canvas_edit(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     patch: Patch,
     selected: Vec<String>,
     edit: CanvasEdit,
     scope: Option<String>,
 ) -> Result<CanvasEditResult> {
+    let session = core.session().clone();
     // The library is only asked for by an edit that inserts a macro: a drag must not copy it.
     let macros = if edit.macro_id().is_some() {
         project_macros(&session).await?
@@ -174,16 +178,18 @@ pub async fn graph_canvas_edit(
 /// What the canvas draws of the draft: its top level, or the inside of the subgraph `scope`.
 #[tauri::command]
 pub async fn graph_view(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     patch: Patch,
     scope: Option<String>,
 ) -> Result<ScopeView> {
+    let session = core.session().clone();
     let macros = project_macros(&session).await?;
     patch.view(scope.as_deref(), &macros)
 }
 
 #[tauri::command]
-pub async fn graph_macros(session: State<'_, SharedSession>) -> Result<Vec<Macro>> {
+pub async fn graph_macros(core: crate::Core<'_>) -> Result<Vec<Macro>> {
+    let session = core.session().clone();
     project_macros(&session).await
 }
 
@@ -197,13 +203,14 @@ pub struct MacroSaved {
 /// Makes the subgraph `group` of the draft a macro, or updates the one it is linked to.
 #[tauri::command]
 pub async fn graph_macro_save(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     mut patch: Patch,
     group: String,
     name: String,
     project_id: Option<String>,
 ) -> Result<MacroSaved> {
+    let session = core.session().clone();
     run(&session, move |session| {
         let mut macros = Vec::new();
         change(session, &app, project_id, |library| {
@@ -218,12 +225,13 @@ pub async fn graph_macro_save(
 
 #[tauri::command]
 pub async fn graph_macro_rename(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     id: String,
     name: String,
     project_id: Option<String>,
 ) -> Result<Vec<Macro>> {
+    let session = core.session().clone();
     run(&session, move |session| {
         change(session, &app, project_id, |library| {
             library.rename_macro(&id, name)
@@ -236,11 +244,12 @@ pub async fn graph_macro_rename(
 /// Removes a macro; the copies of it stay as plain subgraphs.
 #[tauri::command]
 pub async fn graph_macro_remove(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     id: String,
     project_id: Option<String>,
 ) -> Result<Vec<Macro>> {
+    let session = core.session().clone();
     run(&session, move |session| {
         change(session, &app, project_id, |library| {
             library.remove_macro(&id)
@@ -265,7 +274,8 @@ pub fn graph_connectable(patch: Patch, from: String) -> Result<Vec<NodeKind>> {
 }
 
 #[tauri::command]
-pub async fn graph_import(session: State<'_, SharedSession>, path: PathBuf) -> Result<Patch> {
+pub async fn graph_import(core: crate::Core<'_>, path: PathBuf) -> Result<Patch> {
+    let session = core.session().clone();
     let macros = project_macros(&session).await?;
     file_job(move || {
         let mut patch = if is_isf(&path) {
@@ -374,20 +384,27 @@ fn change(
         xhape_project::vj_mapping::prune(&mut project.vj);
         xhape_render::validate_graph_library(&project.vj.graphs)
     })?;
-    let _ = app.emit("graph-patches-changed", &state.project.vj.graphs.patches);
-    let _ = app.emit("graph-macros-changed", &state.project.vj.graphs.macros);
-    let _ = app.emit("graph-project-changed", &state);
+    let events = crate::core(app);
+    let events = events.events();
+    events.emit(Event::GraphPatchesChanged(
+        state.project.vj.graphs.patches.clone(),
+    ));
+    events.emit(Event::GraphMacrosChanged(
+        state.project.vj.graphs.macros.clone(),
+    ));
+    events.emit(Event::GraphProjectChanged(Box::new(state)));
     Ok(())
 }
 
 #[tauri::command]
 pub async fn graph_save(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     mut patch: Patch,
     expected: Option<Patch>,
     project_id: Option<String>,
 ) -> Result<Patch> {
+    let session = core.session().clone();
     xhape_render::validate_graph(&patch)?;
     // Timed off the session's lock, which a save holds, and before it: a refused save changes
     // nothing, so the clips keep drawing the graph they had.
@@ -421,12 +438,13 @@ pub async fn graph_save(
 
 #[tauri::command]
 pub async fn graph_remove(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     id: String,
     expected: Patch,
     project_id: Option<String>,
 ) -> Result<()> {
+    let session = core.session().clone();
     run(&session, move |session| {
         change(session, &app, project_id, |library| {
             if library.patches.iter().find(|p| p.id == id) != Some(&expected) {
@@ -443,11 +461,12 @@ pub async fn graph_remove(
 
 #[tauri::command]
 pub async fn graph_activate(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     id: String,
     project_id: Option<String>,
 ) -> Result<()> {
+    let session = core.session().clone();
     run(&session, move |session| {
         change(session, &app, project_id, |library| {
             let patch = library
@@ -471,11 +490,12 @@ pub async fn graph_activate(
 
 #[tauri::command]
 pub async fn graph_deactivate(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     app: AppHandle,
     kind: PatchKind,
     project_id: Option<String>,
 ) -> Result<()> {
+    let session = core.session().clone();
     run(&session, move |session| {
         change(session, &app, project_id, |library| {
             library.active.remove(&kind);

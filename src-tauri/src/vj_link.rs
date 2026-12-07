@@ -14,7 +14,6 @@ use tauri::{AppHandle, Manager};
 use xhape_link::{Link, Tempo, sync_tempo};
 use xhape_project::VjOp;
 
-use crate::commands::SharedSession;
 use crate::vj_commands::SharedGrid;
 
 /// How often the session is looked at.
@@ -46,7 +45,7 @@ fn run(app: &AppHandle) {
     loop {
         thread::sleep(POLL);
         let (wanted, bpm) = {
-            let session = app.state::<SharedSession>();
+            let session = crate::core(app).session().clone();
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             (
                 session.grid_ref().is_some_and(|vj| vj.link),
@@ -103,8 +102,8 @@ fn follow(app: &AppHandle, session: &mut Joined, bpm: f64) {
             {
                 return;
             }
-            let edited = app
-                .state::<SharedSession>()
+            let edited = crate::core(app)
+                .session()
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .edit_vj(VjOp::SetBpm { bpm: tempo });

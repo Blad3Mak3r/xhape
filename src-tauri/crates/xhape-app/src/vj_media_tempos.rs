@@ -1,22 +1,18 @@
 //! The original tempos of linked VJ media, shared between projects on this computer.
+use crate::Paths;
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
-use tauri::{AppHandle, Manager};
 use xhape_project::{Project, ProjectError, ProjectState, Result, Session, VideoAsset};
 
 static LIBRARY: Mutex<()> = Mutex::new(());
 pub(crate) type Tempos = BTreeMap<String, f64>;
 
-fn file(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| ProjectError::Invalid(format!("there is no app data folder: {e}")))?
-        .join("vj-media-tempos.json"))
+fn file(paths: &Paths) -> PathBuf {
+    paths.data.join("vj-media-tempos.json")
 }
 
 fn key(path: &str) -> Option<String> {
@@ -52,11 +48,11 @@ fn asset_key(asset: &VideoAsset) -> Option<String> {
 }
 
 /// Save the explicit preparation before applying the project edit.
-pub(crate) fn remember(app: &AppHandle, asset: &VideoAsset) -> Result<()> {
+pub(crate) fn remember(paths: &Paths, asset: &VideoAsset) -> Result<()> {
     let Some(key) = asset_key(asset) else {
         return Ok(());
     };
-    let path = file(app)?;
+    let path = file(paths);
     let _guard = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
     let mut tempos = read(&path)?;
     if let Some(bpm) = asset.bpm {
@@ -68,8 +64,8 @@ pub(crate) fn remember(app: &AppHandle, asset: &VideoAsset) -> Result<()> {
 }
 
 /// Read before an import changes the project, so an unreadable library cannot leave a partial edit.
-pub(crate) fn load(app: &AppHandle) -> Result<Tempos> {
-    let path = file(app)?;
+pub(crate) fn load(paths: &Paths) -> Result<Tempos> {
+    let path = file(paths);
     let _guard = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
     let tempos = read(&path)?;
     if tempos.values().any(|bpm| !(20.0..=400.0).contains(bpm)) {
@@ -104,8 +100,8 @@ mod tests {
     use super::*;
     #[test]
     fn library_round_trips_and_reuses_canonical_file_path() {
-        let dir = std::env::temp_dir().join(format!("xhape-tempo-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let video = dir.join("clip.mov");
         fs::write(&video, []).unwrap();
         let path = dir.join("tempos.json");
@@ -118,6 +114,5 @@ mod tests {
                 .get(&key(video.to_str().unwrap()).unwrap()),
             Some(&127.5)
         );
-        fs::remove_dir_all(dir).unwrap();
     }
 }

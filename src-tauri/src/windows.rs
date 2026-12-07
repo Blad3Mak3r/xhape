@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, Webvi
 use xhape_project::ProjectMode;
 
 use crate::commands::SharedSession;
-use crate::recovery::{self, SharedRecoveries};
+use crate::commands::on_core;
 use crate::transport_commands::{SharedOutput, release};
 
 const LAUNCHER: &str = "launcher";
@@ -63,9 +63,10 @@ pub fn window_gone(app: &AppHandle, label: &str) {
 #[tauri::command]
 pub async fn window_open_graph(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     graph: State<'_, GraphWindow>,
 ) -> Result<(), String> {
+    let session = core.session().clone();
     let _opening = graph.0.lock().await;
     if !session
         .lock()
@@ -106,9 +107,10 @@ pub async fn window_close_graph(
 #[tauri::command]
 pub async fn window_open_advanced_output(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     tool: State<'_, AdvancedOutputWindow>,
 ) -> Result<(), String> {
+    let session = core.session().clone();
     let _opening = tool.0.lock().await;
     if !session
         .lock()
@@ -248,10 +250,10 @@ fn current_mode(session: &SharedSession) -> ProjectMode {
 #[tauri::command]
 pub async fn window_show_welcome(
     app: AppHandle,
+    core: crate::Core<'_>,
     pending: State<'_, PendingOpen>,
-    store: State<'_, SharedRecoveries>,
 ) -> Result<(), String> {
-    let dir = store.dir.clone();
+    let dir = core.recovery_dir().to_path_buf();
     let recoveries =
         tauri::async_runtime::spawn_blocking(move || xhape_project::recovery::list(&dir))
             .await
@@ -284,10 +286,9 @@ pub async fn window_show_welcome(
 #[tauri::command]
 pub async fn window_open_editor(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     output: State<'_, SharedOutput>,
     pending: State<'_, PendingOpen>,
-    store: State<'_, SharedRecoveries>,
     path: Option<PathBuf>,
     use_pending: Option<bool>,
     mode: Option<ProjectMode>,
@@ -297,9 +298,11 @@ pub async fn window_open_editor(
         return Err("the editor is already open".into());
     }
     // Only a reload of the same editor may restore its document. A new window must honor `path`.
-    recovery::transition(&session, &store, |s| {
-        s.clear();
-        Ok(())
+    on_core(&core, |app| {
+        app.recovery_transition(|s| {
+            s.clear();
+            Ok(())
+        })
     })
     .await
     .map_err(|err| err.to_string())?;
@@ -328,10 +331,10 @@ pub async fn window_open_editor(
 #[tauri::command]
 pub async fn window_close_editor(
     app: AppHandle,
-    session: State<'_, SharedSession>,
-    store: State<'_, SharedRecoveries>,
+    core: crate::Core<'_>,
     voice: State<'_, std::sync::Arc<crate::voice_commands::VoiceState>>,
 ) -> Result<(), String> {
+    let session = core.session().clone();
     // Leaving the editor closes the project: a locked show stays where it is.
     session
         .lock()
@@ -344,9 +347,11 @@ pub async fn window_close_editor(
         })?;
     let _voice_transition = voice.begin_transition().map_err(|e| e.to_string())?;
     build(&app, WELCOME, "/")?;
-    recovery::transition(&session, &store, |s| {
-        s.clear();
-        Ok(())
+    on_core(&core, |app| {
+        app.recovery_transition(|s| {
+            s.clear();
+            Ok(())
+        })
     })
     .await
     .map_err(|err| err.to_string())?;
@@ -357,15 +362,15 @@ pub async fn window_close_editor(
 #[tauri::command]
 pub async fn window_restore_recovery(
     app: AppHandle,
-    session: State<'_, SharedSession>,
-    store: State<'_, SharedRecoveries>,
+    core: crate::Core<'_>,
     pending: State<'_, PendingOpen>,
     id: String,
 ) -> Result<(), String> {
+    let session = core.session().clone();
     if app.get_webview_window(EDITOR).is_some() {
         return Err("the editor is already open".into());
     }
-    recovery::restore(&session, &store, id)
+    on_core(&core, move |app| app.recovery_restore(id))
         .await
         .map_err(|err| err.to_string())?;
     if let Err(err) = build(
@@ -373,9 +378,12 @@ pub async fn window_restore_recovery(
         EDITOR,
         &editor_url(None, current_mode(&session), None),
     ) {
-        recovery::abandon(&session, &store)
-            .await
-            .map_err(|error| error.to_string())?;
+        on_core(&core, |app| {
+            app.recovery_abandon();
+            Ok(())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
         return Err(err);
     }
     pending.take();
@@ -386,15 +394,15 @@ pub async fn window_restore_recovery(
 #[tauri::command]
 pub async fn window_open_original(
     app: AppHandle,
-    session: State<'_, SharedSession>,
-    store: State<'_, SharedRecoveries>,
+    core: crate::Core<'_>,
     pending: State<'_, PendingOpen>,
     id: String,
 ) -> Result<(), String> {
+    let session = core.session().clone();
     if app.get_webview_window(EDITOR).is_some() {
         return Err("the editor is already open".into());
     }
-    let dir = store.dir.clone();
+    let dir = core.recovery_dir().to_path_buf();
     let record_id = id.clone();
     let (original, _lease) = tauri::async_runtime::spawn_blocking(move || {
         let lease = xhape_project::recovery::claim(&dir, &record_id)?;
@@ -410,9 +418,11 @@ pub async fn window_open_original(
     .map_err(|err| err.to_string())?
     .map_err(|err| err.to_string())?;
     let recent = original.clone();
-    recovery::transition(&session, &store, move |s| s.open(&original))
-        .await
-        .map_err(|err| err.to_string())?;
+    on_core(&core, move |app| {
+        app.recovery_transition(move |s| s.open(&original))
+    })
+    .await
+    .map_err(|err| err.to_string())?;
     crate::video_commands::extract_embedded_videos(&app, &session);
     build(
         &app,
@@ -420,7 +430,7 @@ pub async fn window_open_original(
         &editor_url(None, current_mode(&session), None),
     )?;
     crate::core(&app).recents_remember(&recent);
-    let dir = store.dir.clone();
+    let dir = core.recovery_dir().to_path_buf();
     tauri::async_runtime::spawn_blocking(move || xhape_project::recovery::remove(&dir, &id))
         .await
         .map_err(|err| err.to_string())?

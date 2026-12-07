@@ -163,9 +163,8 @@ impl Dispatcher {
             log::debug!("remote control: no output is open");
             return;
         };
-        let timecode = self
-            .app
-            .state::<SharedSession>()
+        let timecode = crate::core(&self.app)
+            .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .active_timecode();
@@ -174,9 +173,8 @@ impl Dispatcher {
             return;
         };
         let fps = timecode.frame_rate.nominal_fps();
-        let markers = self
-            .app
-            .state::<SharedSession>()
+        let markers = crate::core(&self.app)
+            .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .active_timeline_copy()
@@ -207,7 +205,7 @@ impl Dispatcher {
             return;
         }
         let changed = {
-            let session = self.app.state::<SharedSession>();
+            let session = crate::core(&self.app).session().clone();
             let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
             match pick {
                 Pick::Step(delta) => session.step_timeline(delta),

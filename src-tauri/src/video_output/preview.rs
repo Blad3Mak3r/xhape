@@ -6,7 +6,7 @@ pub(super) const MONITOR_WIDTH: u32 = 480;
 /// A deck that opens the videos of the open project.
 fn new_deck(app: &AppHandle) -> Result<VideoDeck, String> {
     let cache = crate::video_commands::video_cache(app).map_err(|err| err.to_string())?;
-    let session = Arc::clone(&app.state::<SharedSession>());
+    let session = Arc::clone(crate::core(app).session());
     Ok(VideoDeck::new(move |asset| {
         session
             .lock()
@@ -209,7 +209,7 @@ impl VideoOutputs {
         scope: Option<&Scope>,
         mapping: bool,
     ) -> Result<Option<Vec<u8>>, String> {
-        let session = Arc::clone(&app.state::<SharedSession>());
+        let session = Arc::clone(crate::core(app).session());
         // The grid is copied again only when the session moved.
         let waiting = Instant::now();
         let monitor = if mapping {
@@ -362,7 +362,7 @@ impl VideoOutputs {
             preview.stop();
             return Ok(Vec::new());
         };
-        let session = Arc::clone(&app.state::<SharedSession>());
+        let session = Arc::clone(crate::core(app).session());
         let bpm = {
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             let (revision, active) = session.revision();

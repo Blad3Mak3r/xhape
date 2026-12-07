@@ -86,10 +86,11 @@ async fn blocking<T: Send + 'static>(
 /// The cues of the active timeline, in the order the show reaches them.
 #[tauri::command]
 pub async fn live_cues(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
 ) -> Result<Vec<Cue>, AudioError> {
+    let session = core.session().clone();
     let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
     blocking(move || {
         let timeline = active_timeline(&session, &project)?;
@@ -103,11 +104,12 @@ pub async fn live_cues(
 /// Where the show stands with the transport at `frame`, for when no output runs to say so.
 #[tauri::command]
 pub async fn live_state(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
     frame: u64,
 ) -> Result<LiveState, AudioError> {
+    let session = core.session().clone();
     let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
     blocking(move || {
         let timeline = active_timeline(&session, &project)?;
@@ -120,11 +122,12 @@ pub async fn live_state(
 /// window shows the list and goes to the one picked with the seek of a click on its row.
 #[tauri::command]
 pub async fn live_search(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
     query: String,
 ) -> Result<Vec<String>, AudioError> {
+    let session = core.session().clone();
     let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
     blocking(move || {
         let timeline = active_timeline(&session, &project)?;
@@ -136,7 +139,8 @@ pub async fn live_search(
 
 /// Whether the operator has locked the show.
 #[tauri::command]
-pub fn show_lock_get(session: State<'_, SharedSession>) -> bool {
+pub fn show_lock_get(core: crate::Core<'_>) -> bool {
+    let session = core.session().clone();
     show_lock(&session).load(Ordering::Acquire)
 }
 
@@ -144,7 +148,8 @@ pub fn show_lock_get(session: State<'_, SharedSession>) -> bool {
 /// change, open or close the project (see `Session::ensure_editable`), so the shortcuts and the
 /// remote control are held back too. The lock is session state: it is not saved and starts off.
 #[tauri::command]
-pub fn show_lock_set(session: State<'_, SharedSession>, locked: bool) -> bool {
+pub fn show_lock_set(core: crate::Core<'_>, locked: bool) -> bool {
+    let session = core.session().clone();
     show_lock(&session).store(locked, Ordering::Release);
     log::info!("show {}", if locked { "locked" } else { "unlocked" });
     locked
@@ -172,10 +177,8 @@ pub async fn midi_panic(app: tauri::AppHandle, project: Project) -> Result<Panic
 
 /// The panic of the open project, for the remote control and the OSC API.
 pub(crate) fn panic_from_app(app: &tauri::AppHandle) -> Result<PanicReport, String> {
-    use tauri::Manager;
-
-    let project = app
-        .state::<SharedSession>()
+    let project = crate::core(app)
+        .session()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .document()

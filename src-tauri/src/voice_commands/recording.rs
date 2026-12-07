@@ -23,12 +23,13 @@ pub async fn voice_inputs(driver: Option<String>) -> Result<Vec<xhape_engine::re
 #[tauri::command]
 pub async fn voice_record_start(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     state: State<'_, Arc<VoiceState>>,
     output: State<'_, SharedOutput>,
     project: Project,
     id: String,
 ) -> Result<()> {
+    let session = core.session().clone();
     project.validate().map_err(|_| Error::InvalidInput)?;
     let snapshot = snapshot(&project, &id, Some("recorded"))?;
     let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
@@ -183,9 +184,10 @@ pub async fn voice_record_cancel(state: State<'_, Arc<VoiceState>>) -> Result<()
 pub async fn voice_job_discard(
     app: AppHandle,
     state: State<'_, Arc<VoiceState>>,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     job_id: String,
 ) -> Result<()> {
+    let session = core.session().clone();
     let store = job_store(&app)?;
     let state = Arc::clone(&state);
     let session = Arc::clone(&session);

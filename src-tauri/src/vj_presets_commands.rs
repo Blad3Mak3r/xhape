@@ -9,8 +9,7 @@ use serde::Deserialize;
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
-use crate::commands::{SharedSession, run};
-use crate::recovery::{self, SharedRecoveries};
+use crate::commands::run;
 use crate::transport_commands::{SharedOutput, release};
 use xhape_audio::SharedAudio;
 use xhape_project::vj::{EffectTarget, VjOp};
@@ -118,11 +117,12 @@ pub async fn vj_preset_delete(app: AppHandle, id: String) -> Result<Vec<EffectPr
 #[tauri::command]
 pub async fn vj_preset_apply(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     id: String,
     to: PresetTo,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let preset = blocking(move || {
         let _guard = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
         Library::load(&library_file(&app)?)?.get(&id).cloned()
@@ -187,21 +187,17 @@ pub async fn vj_template_delete(app: AppHandle, id: String) -> Result<Vec<Templa
 }
 
 /// Starts a new VJ show with the structure of a template, as `project_new` starts a blank one.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "injected state and arguments of a command"
-)]
 #[tauri::command]
 pub async fn vj_template_new(
     app: AppHandle,
-    session: State<'_, SharedSession>,
-    store: State<'_, SharedRecoveries>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     output: State<'_, SharedOutput>,
     voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
     id: String,
     name: String,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     session
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -212,11 +208,13 @@ pub async fn vj_template_new(
     release(&output).await;
     audio.clear();
     log::info!("new show {name:?} from template {:?}", template.name);
-    recovery::transition(&session, &store, move |s| {
-        let project = s.new_project_from_template(&template, &name)?;
-        Ok(ProjectState {
-            project,
-            active: s.active(),
+    crate::commands::on_core(&core, move |app| {
+        app.recovery_transition(move |s| {
+            let project = s.new_project_from_template(&template, &name)?;
+            Ok(ProjectState {
+                project,
+                active: s.active(),
+            })
         })
     })
     .await

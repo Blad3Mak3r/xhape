@@ -13,7 +13,6 @@
 //! the execution. Executing needs the running output, the session and the window, so it is done on
 //! a thread of its own (`xhape-control`), the only one that logs.
 
-use crate::commands::SharedSession;
 use crate::graphics::IDENTIFIER;
 use crate::transport_commands::{
     SharedOutput, TIMELINE_ADVANCED, is_playing, light_snapshot, release, snapshot,

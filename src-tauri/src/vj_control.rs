@@ -23,7 +23,6 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::commands::SharedSession;
 use crate::vj_commands::{BeatOp, SharedGrid, beat, play};
 use xhape_engine::artnet::{self, DmxFrame, DmxLearn, DmxState};
 use xhape_engine::control::{KeyMsg, MidiMsg, OscMessage};
@@ -66,8 +65,8 @@ struct Controlled {
 /// Tells the window the project as it is, as a change of the backend's own (a controller, the
 /// Link session's tempo): `commit` closes the gesture, making the state a step of the undo history.
 pub(crate) fn tell(app: &AppHandle, commit: bool) {
-    let state = app
-        .state::<SharedSession>()
+    let state = crate::core(app)
+        .session()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .project_state();
@@ -235,8 +234,8 @@ impl VjRunner {
 
     /// Whether the open project is a VJ show, the only one that has mappings.
     fn is_vj(&self) -> bool {
-        self.app
-            .state::<SharedSession>()
+        crate::core(&self.app)
+            .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .is_vj()
@@ -273,7 +272,7 @@ impl VjRunner {
         if self.resolve(&heard, commands) {
             return true;
         }
-        let session = self.app.state::<SharedSession>();
+        let session = crate::core(&self.app).session().clone();
         let session = session.lock().unwrap_or_else(PoisonError::into_inner);
         let fixed = session
             .vj_project()
@@ -304,7 +303,7 @@ impl VjRunner {
             self.dmx_learn.reset();
         }
         let sources: Vec<Source> = {
-            let session = self.app.state::<SharedSession>();
+            let session = crate::core(&self.app).session().clone();
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             session.vj_project().map_or_else(Vec::new, |project| {
                 project
@@ -333,7 +332,7 @@ impl VjRunner {
     /// Adds the commands of the mappings `heard` is the source of; `true` when there are any
     /// mappings of it, even when a release asks nothing.
     fn resolve(&mut self, heard: &Heard, commands: &mut Vec<(Target, Command)>) -> bool {
-        let session = self.app.state::<SharedSession>();
+        let session = crate::core(&self.app).session().clone();
         let session = session.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(project) = session.vj_project() else {
             return false;
@@ -405,7 +404,7 @@ impl VjRunner {
     pub fn run(&mut self, commands: Vec<(Target, Command)>) {
         for (target, command) in coalesce(commands) {
             let planned = {
-                let session = self.app.state::<SharedSession>();
+                let session = crate::core(&self.app).session().clone();
                 let session = session.lock().unwrap_or_else(PoisonError::into_inner);
                 session
                     .vj_project()
@@ -431,7 +430,7 @@ impl VjRunner {
     fn edit(&mut self, op: VjOp) -> Result<(), ProjectError> {
         let preview = op.is_preview();
         {
-            let session = self.app.state::<SharedSession>();
+            let session = crate::core(&self.app).session().clone();
             let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
             if preview {
                 session.preview_vj(op)?;
@@ -465,7 +464,7 @@ impl VjRunner {
 
     fn play(&self, action: PlayAction) -> Result<(), ProjectError> {
         let app = &self.app;
-        let session = app.state::<SharedSession>();
+        let session = crate::core(app).session().clone();
         let grid = app.state::<SharedGrid>();
         let missing = |what: &str| ProjectError::Invalid(format!("no {what}"));
         match action {

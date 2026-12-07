@@ -2,13 +2,26 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use xhape_project::ProjectState;
+use xhape_project::graph::{Macro, Patch};
+
+use crate::media::CollectProgress;
 use crate::preferences::Preferences;
+use crate::progress::MediaProgress;
 use crate::startup::Step;
 
 #[derive(Debug, Clone)]
 pub enum Event {
     PreferencesChanged(Box<Preferences>),
     StartupStep(Step),
+    /// The patches of the VJ project's Graph Editor library changed outside its window.
+    GraphPatchesChanged(Vec<Patch>),
+    GraphMacrosChanged(Vec<Macro>),
+    GraphProjectChanged(Box<ProjectState>),
+    MediaProgress(MediaProgress),
+    MediaCollectProgress(CollectProgress),
+    /// The autosave failed; told once until it works again.
+    RecoveryError,
 }
 
 type Subscriber = Box<dyn Fn(&Event) + Send + Sync>;

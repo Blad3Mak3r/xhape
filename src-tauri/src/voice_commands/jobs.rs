@@ -13,13 +13,14 @@ pub(super) fn job_store(app: &AppHandle) -> Result<JobStore> {
 #[tauri::command]
 pub async fn voice_import(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     state: State<'_, Arc<VoiceState>>,
     output: State<'_, SharedOutput>,
     project: Project,
     id: String,
     path: std::path::PathBuf,
 ) -> Result<String> {
+    let session = core.session().clone();
     project.validate().map_err(|_| Error::InvalidInput)?;
     let snapshot = snapshot(&project, &id, Some("recorded"))?;
     let session_id = session
@@ -104,12 +105,13 @@ pub async fn voice_import(
 #[tauri::command]
 pub async fn voice_generate(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     state: State<'_, Arc<VoiceState>>,
     output: State<'_, SharedOutput>,
     project: Project,
     id: String,
 ) -> Result<String> {
+    let session = core.session().clone();
     if !transport_stopped(&output) {
         return Err(Error::Stopped);
     }
@@ -326,12 +328,13 @@ pub async fn voice_jobs(app: AppHandle, project: Project) -> Result<Vec<Recovera
 pub async fn voice_commit(
     app: AppHandle,
     state: State<'_, Arc<VoiceState>>,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     output: State<'_, SharedOutput>,
     project: Project,
     job_id: String,
     recover: bool,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     project.validate().map_err(|_| Error::InvalidInput)?;
     let store = job_store(&app)?;
     let state = Arc::clone(&state);

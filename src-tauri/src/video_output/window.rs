@@ -150,7 +150,7 @@ impl VideoOutput {
             Err(_) => return Err("the window did not answer".into()),
         };
 
-        let session = Arc::clone(&app.state::<SharedSession>());
+        let session = Arc::clone(crate::core(app).session());
         let cache = crate::video_commands::video_cache(app).map_err(|err| err.to_string())?;
         ensure_deck(&self.deck, app)?;
         let deck = Arc::clone(&self.deck);

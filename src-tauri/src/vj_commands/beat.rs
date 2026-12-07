@@ -18,10 +18,11 @@ pub enum BeatOp {
 #[tauri::command]
 pub async fn vj_beat(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     op: BeatOp,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     let (session, grid) = (Arc::clone(&session), Arc::clone(&grid));
     blocking(move || beat(&app, &session, &grid, op)).await
 }
@@ -81,11 +82,12 @@ impl PlayLane {
 #[tauri::command]
 pub fn vj_play_watch(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     watches: State<'_, Watches>,
     on_play: Channel<GridState>,
 ) {
+    let session = core.session().clone();
     let (session, grid) = (Arc::clone(&session), Arc::clone(&grid));
     let mut lane = PlayLane::default();
     watches.start(on_play, PLAY_EVERY, move || {

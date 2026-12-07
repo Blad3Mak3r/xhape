@@ -63,7 +63,7 @@ impl VideoOutputs {
         for output in gone {
             output.close();
         }
-        let session = app.state::<SharedSession>();
+        let session = crate::core(app).session().clone();
         for (output, route) in wanted.into_iter().zip(routes) {
             if self.closing.load(Ordering::Relaxed)
                 || session
@@ -85,7 +85,7 @@ impl VideoOutputs {
     fn status(&self, app: &AppHandle) -> VideoOutputStatus {
         let displays: Vec<Display> = displays(app).into_iter().map(|(d, _)| d).collect();
         let (document, screens) = {
-            let session = app.state::<SharedSession>();
+            let session = crate::core(app).session().clone();
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             (
                 session.document_id().map(str::to_owned),
@@ -181,7 +181,7 @@ pub(super) struct Route {
 /// Follows the open project and connected monitors. No project means no output windows.
 pub fn restore(app: &AppHandle) {
     let outputs = Arc::clone(&app.state::<SharedVideoOutput>());
-    let session = Arc::clone(&app.state::<SharedSession>());
+    let session = Arc::clone(crate::core(app).session());
     let mut document = None;
     let mut routes = Vec::new();
     let mut screens = Vec::new();

@@ -16,7 +16,6 @@ use xhape_engine::analysis::{self, Analyzer, InputTap, Ring, SharedBands};
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::Bands;
 
-use crate::commands::SharedSession;
 use crate::preferences::AnalysisSource;
 use crate::watch::{Changes, Watches};
 
@@ -180,7 +179,7 @@ fn run(app: &AppHandle, shared: &Analysis) {
         if looked.elapsed() >= LOOK {
             looked = Instant::now();
             // Only listen while a meter is open or a modulation of the grid follows the sound.
-            let session = app.state::<SharedSession>();
+            let session = crate::core(app).session().clone();
             let modulated = session
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

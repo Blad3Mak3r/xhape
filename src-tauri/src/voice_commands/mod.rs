@@ -4,7 +4,6 @@ pub(crate) mod recording;
 
 use crate::voice_jobs::{JobStore, Recording, Snapshot, StoredJob};
 use crate::{
-    commands::SharedSession,
     preferences,
     transport_commands::{SharedOutput, is_playing},
 };

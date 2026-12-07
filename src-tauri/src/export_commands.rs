@@ -15,7 +15,6 @@ use serde::Deserialize;
 use tauri::State;
 use tauri::ipc::Channel;
 
-use crate::commands::SharedSession;
 use crate::live_commands::{active_timeline, cue_list};
 use xhape_audio::{AudioError, SharedAudio};
 use xhape_engine::cue_sheet::{self, SheetLabels, SheetTimeline};
@@ -43,13 +42,14 @@ fn is_html(path: &Path) -> bool {
 /// A clip whose audio cannot be read is a cue without length, never an error.
 #[tauri::command]
 pub async fn cue_sheet_export(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
     scope: SheetScope,
     labels: SheetLabels,
     path: PathBuf,
 ) -> Result<(), AudioError> {
+    let session = core.session().clone();
     let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
     let exported = tauri::async_runtime::spawn_blocking(move || {
         let timelines = match scope {
@@ -167,13 +167,14 @@ fn write_ltc(
 /// over a second. Answers with the frames written.
 #[tauri::command]
 pub async fn ltc_export(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
     path: PathBuf,
     options: Option<LtcOptions>,
     on_progress: Channel<f32>,
 ) -> Result<u64, ProjectError> {
+    let session = core.session().clone();
     let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
     let exported = tauri::async_runtime::spawn_blocking(move || {
         let timeline = active_timeline(&session, &project)?;

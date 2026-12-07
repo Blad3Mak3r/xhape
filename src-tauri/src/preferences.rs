@@ -37,8 +37,8 @@ pub struct ResolvedOutputs {
 pub fn preferences_resolve(
     core: State<'_, Arc<xhape_app::App>>,
     project: xhape_project::Project,
-    session: State<'_, crate::commands::SharedSession>,
 ) -> Result<ResolvedOutputs, String> {
+    let session = core.session();
     project.validate().map_err(|e| e.to_string())?;
     let timeline = session
         .lock()

@@ -7,7 +7,7 @@ use std::sync::{Arc, PoisonError};
 use tauri::{AppHandle, State};
 
 use crate::commands::SharedSession;
-use crate::media_progress::Stage;
+use xhape_app::progress::Stage;
 use xhape_audio::{
     AudioError, Decoded, PEAKS_PER_SECOND, SharedAudio, decode_with, detect_bpm, peaks,
 };
@@ -79,13 +79,14 @@ fn analyze(
 #[tauri::command]
 pub async fn audio_analyze(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     cache: State<'_, SharedAudio>,
     asset: AudioAsset,
 ) -> Result<Preview, AudioError> {
+    let session = core.session().clone();
     let (session, cache) = (Arc::clone(&session), Arc::clone(&cache));
     tauri::async_runtime::spawn_blocking(move || {
-        let mut stage = Stage::start(&app, &asset.id, "decode");
+        let mut stage = Stage::start(&crate::core(&app), &asset.id, "decode");
         analyze(&session, &cache, &asset, &mut |f| stage.report(f))
     })
     .await
@@ -99,19 +100,20 @@ pub async fn audio_analyze(
 #[tauri::command]
 pub async fn audio_detect_bpm(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     cache: State<'_, SharedAudio>,
     asset: AudioAsset,
 ) -> Result<Option<f64>, AudioError> {
+    let session = core.session().clone();
     let (session, cache) = (Arc::clone(&session), Arc::clone(&cache));
     tauri::async_runtime::spawn_blocking(move || {
-        let mut stage = Stage::start(&app, &asset.id, "decode");
+        let mut stage = Stage::start(&crate::core(&app), &asset.id, "decode");
         let decoded = match cache.get(&asset.id) {
             Some(decoded) => decoded,
             None => Arc::new(decode_asset(&session, &asset, &mut |f| stage.report(f))?.1),
         };
         drop(stage);
-        let _tempo = Stage::start(&app, &asset.id, "tempo");
+        let _tempo = Stage::start(&crate::core(&app), &asset.id, "tempo");
         Ok(detect_bpm(&decoded))
     })
     .await
