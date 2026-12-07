@@ -6,7 +6,7 @@ working plan for VJ improvements: every agent (Claude Code, Codex) and every con
 GPU performance follow-up on 2026-12-05 (static review; no runtime measurements yet). The owner has approved keeping
 wgpu and the existing Tauri v2 + React/TypeScript desktop UI. Do not migrate to GPUI, replace wgpu with a Vulkan-only
 renderer, or change the project's public format as part of this plan. Native graphics interoperability may be explored
-behind the renderer/decoder abstraction when measurements justify it, with portable fallbacks.
+behind the renderer/decoder abstraction when measurements justify it, with portable fallbacks. On 2026-12-07 the owner decided to move the UI to Slint and drop Tauri: see [slint-migration.md](slint-migration.md); the rest of this plan still applies to the backend.
 
 ## Rules for working from this plan
 
