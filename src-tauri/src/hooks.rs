@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager};
-use xhape_app::hooks::{HardwareOutput, VideoLength};
+use xhape_app::hooks::{GraphShow, HardwareOutput, VideoLength};
 use xhape_app::{Hooks, SharedSession};
 use xhape_audio::{AudioError, Decoded, SharedAudio};
 use xhape_project::{FrameRate, ProjectError, VideoAsset};
@@ -65,6 +65,30 @@ impl Hooks for Pending {
         self.app
             .state::<crate::video_output::SharedVideoOutput>()
             .hardware_outputs()
+    }
+
+    fn composition_size(&self, session: &SharedSession) -> (u32, u32) {
+        crate::video_output::composition_size(session)
+    }
+
+    fn graph_show(&self, revision: u64) -> Option<Arc<dyn GraphShow>> {
+        let frame = self
+            .app
+            .state::<crate::video_output::SharedVideoOutput>()
+            .graph_feed
+            .sample(revision)?;
+        Some(frame)
+    }
+
+    fn graph_media(
+        &self,
+        patch: &xhape_project::graph::Patch,
+        size: (u32, u32),
+        stills: &mut xhape_video::Stills,
+        draw: &mut dyn FnMut(&[xhape_render::GraphMedia<'_>]),
+    ) {
+        let media = crate::video_output::preview_media(&self.app, patch, size, stills);
+        draw(&crate::video_output::media_pictures("preview", &media));
     }
 
     fn render_faults(&self) -> (u64, u64) {

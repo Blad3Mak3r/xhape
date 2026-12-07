@@ -7551,6 +7551,7 @@ dependencies = [
  "xhape-hardware",
  "xhape-link",
  "xhape-project",
+ "xhape-render",
  "xhape-text",
  "xhape-video",
  "xhape-voice",

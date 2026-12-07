@@ -1,12 +1,11 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, ipc::Response};
 use xhape_project::Result;
 use xhape_project::graph::{Library, Patch, PatchKind, invalid};
 use xhape_render::{Blend, Effects, Item, Picture, Post, Screen, Time};
 
-use crate::video_output::{self, SharedVideoOutput};
+use crate::App;
 
 #[derive(Default)]
 pub struct Preview(Mutex<Renderer>);
@@ -37,32 +36,25 @@ const WIDTH: u32 = 384;
 /// The width of a node thumbnail; its picture is 16:9. Twice what the canvas shows, for a dense screen.
 const THUMBNAIL_WIDTH: u32 = 192;
 
-pub(super) fn preview(app: &AppHandle, patch: Patch, show_input: bool) -> Result<Response> {
-    draw(
-        app,
-        &app.state::<Preview>().0,
-        patch,
-        show_input,
-        WIDTH,
-        None,
-    )
+pub(super) fn preview(app: &App, patch: Patch, show_input: bool) -> Result<Vec<u8>> {
+    draw(app, &app.graph_preview.0, patch, show_input, WIDTH, None)
 }
 
 /// The picture of `node` in `patch`, small: the patch is drawn with that node as its output, for
 /// this one picture only (the patch the caller holds is not changed).
 pub(super) fn thumbnail(
-    app: &AppHandle,
+    app: &App,
     mut patch: Patch,
     node: String,
     show_input: bool,
-) -> Result<Response> {
+) -> Result<Vec<u8>> {
     if !patch.nodes.iter().any(|n| n.id == node) {
         return Err(invalid("the graph node is missing"));
     }
     patch.output.clone_from(&node);
     draw(
         app,
-        &app.state::<Thumbnails>().0,
+        &app.graph_thumbnails.0,
         patch,
         show_input,
         THUMBNAIL_WIDTH,
@@ -71,33 +63,28 @@ pub(super) fn thumbnail(
 }
 
 fn draw(
-    app: &AppHandle,
+    app: &App,
     renderer: &Mutex<Renderer>,
     mut patch: Patch,
     show_input: bool,
     width: u32,
     thumbnail: Option<&str>,
-) -> Result<Response> {
+) -> Result<Vec<u8>> {
     // A thumbnail is read back before it answers: the next one may be of another node.
     let wait = thumbnail.is_some();
     let live: Vec<String> = patch.nodes.iter().map(|node| node.id.clone()).collect();
     let kind = patch.kind;
     let show_input = show_input && kind != PatchKind::Generator;
     let (bpm, revision) = {
-        let session = crate::core(app).session().clone();
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = app.session.lock().unwrap_or_else(PoisonError::into_inner);
         (session.tempo_bpm(), session.revision().0)
     };
+    let hooks = app.hooks();
     let show = show_input
-        .then(|| app.state::<SharedVideoOutput>().graph_feed.sample(revision))
+        .then(|| hooks.graph_show(revision))
         .flatten()
-        .filter(|frame| {
-            frame
-                .shown
-                .iter()
-                .any(|layer| layer.frame.is_some() || layer.graph.is_some())
-        });
-    let bands = crate::core(app).modulation().bands();
+        .filter(|frame| frame.has_picture());
+    let bands = app.modulation().bands();
     let mut renderer = renderer.lock().unwrap_or_else(PoisonError::into_inner);
     let switched = renderer
         .patch
@@ -148,7 +135,7 @@ fn draw(
         renderer.origin = None;
     }
     if show_input && show.is_none() {
-        return Ok(Response::new(vec![0]));
+        return Ok(vec![0]);
     }
 
     let seconds = renderer
@@ -161,7 +148,7 @@ fn draw(
             seconds,
             beats: seconds * bpm / 60.0,
         },
-        |frame| frame.time,
+        |frame| frame.time(),
     );
     let draft = &renderer.draft;
     let mut post = Post::default().with_graph_signals(bpm, bands);
@@ -190,52 +177,45 @@ fn draw(
 
     let samples = [sample()];
     let generator = (kind == PatchKind::Generator).then(|| draft.patches[0].clone());
-    let (items, media, stills, drawn);
-    let (pictures, size) = if let Some(frame) = &show {
-        media = video_output::graph_media(&frame.shown);
-        items = video_output::routed_items(
-            &frame.shown,
-            &media,
-            &frame.looks,
-            &frame.routes,
-            Some(frame.graphs()),
-            frame.size,
-            (time, post.has_graph_mixer()),
-            None,
-        );
-        let height = (width * frame.size.1 / frame.size.0.max(1)).max(1);
-        (&items[..], (width, height))
-    } else {
-        let size = (width, width * 9 / 16);
-        match &generator {
-            Some(patch) => {
-                stills = preview_media(app, patch, size, &mut renderer.stills);
-                drawn = video_output::media_pictures("preview", &stills);
-                // Placed in the picture slot of its node, behind pictures that are not drawn.
-                let slot = thumbnail.map_or(0, |node| {
-                    let slots = &mut renderer.thumbnail_slots;
-                    for held in slots.iter_mut() {
-                        if held.as_ref().is_some_and(|id| !live.contains(id)) {
-                            *held = None;
-                        }
-                    }
-                    let at = slots.iter().position(|held| held.as_deref() == Some(node));
-                    let at = at
-                        .or_else(|| slots.iter().position(Option::is_none))
-                        .unwrap_or(0);
-                    slots[at] = Some(node.to_owned());
-                    at
-                });
-                items = (0..slot)
-                    .map(|_| hidden())
-                    .chain([generator_item(patch, time, size, &drawn)])
-                    .collect();
-                (&items[..], size)
-            }
-            None => (&samples[..], size),
-        }
+    if let Some(frame) = &show {
+        let size = frame.size();
+        let height = (width * size.1 / size.0.max(1)).max(1);
+        let mut out = None;
+        frame.with_items(time, post.has_graph_mixer(), &mut |items| {
+            out = Some(renderer.capture(items, (width, height), &post, wait));
+        });
+        return out.unwrap_or_else(|| Ok(Vec::new()));
+    }
+    let size = (width, width * 9 / 16);
+    let Some(patch) = &generator else {
+        return renderer.capture(&samples, size, &post, wait);
     };
-    renderer.capture(pictures, size, &post, wait)
+    // Placed in the picture slot of its node, behind pictures that are not drawn.
+    let slot = thumbnail.map_or(0, |node| {
+        let slots = &mut renderer.thumbnail_slots;
+        for held in slots.iter_mut() {
+            if held.as_ref().is_some_and(|id| !live.contains(id)) {
+                *held = None;
+            }
+        }
+        let at = slots.iter().position(|held| held.as_deref() == Some(node));
+        let at = at
+            .or_else(|| slots.iter().position(Option::is_none))
+            .unwrap_or(0);
+        slots[at] = Some(node.to_owned());
+        at
+    });
+    let mut stills = std::mem::take(&mut renderer.stills);
+    let mut out = None;
+    hooks.graph_media(patch, size, &mut stills, &mut |drawn| {
+        let items: Vec<_> = (0..slot)
+            .map(|_| hidden())
+            .chain([generator_item(patch, time, size, drawn)])
+            .collect();
+        out = Some(renderer.capture(&items, size, &post, wait));
+    });
+    renderer.stills = stills;
+    out.unwrap_or_else(|| Ok(Vec::new()))
 }
 
 impl Renderer {
@@ -245,7 +225,7 @@ impl Renderer {
         size: (u32, u32),
         post: &Post,
         wait: bool,
-    ) -> Result<Response> {
+    ) -> Result<Vec<u8>> {
         // A lost device is replaced; if that fails the next call starts a screen again.
         if let Some(screen) = &mut self.screen
             && screen.device_lost()
@@ -284,14 +264,14 @@ impl Renderer {
             rgba.extend_from_slice(&(frame.width as u16).to_le_bytes());
             rgba.extend_from_slice(&(frame.height as u16).to_le_bytes());
             rgba.extend_from_slice(&frame.rgba);
-            Ok(Response::new(rgba))
+            Ok(rgba)
         } else if self.progress.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2)
         {
             self.screen = None;
             self.progress = None;
             Err(invalid("graph preview GPU readback timed out"))
         } else {
-            Ok(Response::new(Vec::new()))
+            Ok(Vec::new())
         }
     }
 }
@@ -365,45 +345,4 @@ fn sample() -> Item<'static> {
         projection: None,
         nearest: true,
     })
-}
-
-/// The pictures of the media nodes of `patch` for the editor's preview, from the deck the outputs
-/// draw from: a text block, the picture of a file, and a device only when a clip has it open.
-/// The files are decoded here, off the deck's lock, and kept in `stills`.
-fn preview_media(
-    app: &AppHandle,
-    patch: &Patch,
-    size: (u32, u32),
-    stills: &mut xhape_video::Stills,
-) -> Vec<xhape_video::ShownMedia> {
-    if patch.media_nodes().is_empty() {
-        return Vec::new();
-    }
-    let outputs = app.state::<SharedVideoOutput>();
-    if video_output::ensure_deck(outputs.deck(), app).is_err() {
-        return Vec::new();
-    }
-    let (mut media, wanted) = {
-        let mut deck = outputs
-            .deck()
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        deck.as_mut()
-            .map(|deck| deck.preview_media(patch, size, stills))
-            .unwrap_or_default()
-    };
-    for want in wanted {
-        let Some(frame) = xhape_video::decode_still(&want.path, want.offset) else {
-            continue;
-        };
-        let frame = std::sync::Arc::new(frame);
-        if stills.len() >= 16 {
-            stills.clear();
-        }
-        stills.insert((want.asset, want.offset.to_bits()), frame.clone());
-        if let Some(shown) = media.iter_mut().find(|m| m.node == want.node) {
-            shown.frame = Some(frame);
-        }
-    }
-    media
 }

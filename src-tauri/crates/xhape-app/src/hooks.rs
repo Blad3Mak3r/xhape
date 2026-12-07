@@ -37,6 +37,26 @@ pub struct HardwareOutput {
     pub gpu: xhape_hardware::Gpu,
 }
 
+/// S1.9: what the show is drawing, which the Graph Editor's preview shows through a graph's
+/// inputs.
+pub trait GraphShow {
+    /// The time of the show at that frame.
+    fn time(&self) -> xhape_render::Time;
+    /// The graphs the show draws with.
+    fn graphs(&self) -> &xhape_project::graph::Library;
+    /// The size of the composition.
+    fn size(&self) -> (u32, u32);
+    /// Whether any layer has a picture to show.
+    fn has_picture(&self) -> bool;
+    /// Gives `draw` the items of the show at `time`, the bottom first.
+    fn with_items(
+        &self,
+        time: xhape_render::Time,
+        keep_underlay: bool,
+        draw: &mut dyn FnMut(&[xhape_render::Item<'_>]),
+    );
+}
+
 pub trait Hooks: Send + Sync {
     /// S1.9: the frames of a timeline at `rate` that a video lasts; `None` when it cannot be read.
     fn video_frames(
@@ -95,6 +115,30 @@ pub trait Hooks: Send + Sync {
     /// S1.9: the output windows that are open, for the load sampling of the VJ status bar.
     fn video_outputs(&self) -> Vec<HardwareOutput> {
         Vec::new()
+    }
+
+    /// S1.9: the size of the composition the clips are sized into.
+    fn composition_size(&self, _session: &SharedSession) -> (u32, u32) {
+        (1920, 1080)
+    }
+
+    /// S1.9: the latest frame the show drew for the project `revision`, if the editor asked for it
+    /// recently and it is fresh.
+    fn graph_show(&self, _revision: u64) -> Option<Arc<dyn GraphShow>> {
+        None
+    }
+
+    /// S1.9: gives `draw` the pictures of the media nodes of `patch` for the editor's preview: a
+    /// text block, the picture of a file, and a device only when a clip has it open. The files are
+    /// decoded here and kept in `stills`.
+    fn graph_media(
+        &self,
+        _patch: &xhape_project::graph::Patch,
+        _size: (u32, u32),
+        _stills: &mut xhape_video::Stills,
+        draw: &mut dyn FnMut(&[xhape_render::GraphMedia<'_>]),
+    ) {
+        draw(&[]);
     }
 
     /// S1.9: how many times the graphics device and the output surface were lost.

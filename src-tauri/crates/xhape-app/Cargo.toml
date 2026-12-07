@@ -11,6 +11,7 @@ xhape-project = { path = "../xhape-project" }
 xhape-engine = { path = "../xhape-engine" }
 xhape-audio = { path = "../xhape-audio" }
 xhape-video = { path = "../xhape-video" }
+xhape-render = { path = "../xhape-render" }
 xhape-text = { path = "../xhape-text" }
 xhape-capture = { path = "../xhape-capture" }
 xhape-voice = { path = "../xhape-voice" }

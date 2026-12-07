@@ -25,6 +25,47 @@ pub(crate) fn ensure_deck(deck: &SharedDeck, app: &AppHandle) -> Result<(), Stri
     Ok(())
 }
 
+/// The pictures of the media nodes of `patch` for the Graph Editor's preview, from the deck the
+/// outputs draw from: a text block, the picture of a file, and a device only when a clip has it
+/// open. The files are decoded here, off the deck's lock, and kept in `stills`.
+pub(crate) fn preview_media(
+    app: &AppHandle,
+    patch: &xhape_project::graph::Patch,
+    size: (u32, u32),
+    stills: &mut xhape_video::Stills,
+) -> Vec<xhape_video::ShownMedia> {
+    if patch.media_nodes().is_empty() {
+        return Vec::new();
+    }
+    let outputs = app.state::<SharedVideoOutput>();
+    if ensure_deck(outputs.deck(), app).is_err() {
+        return Vec::new();
+    }
+    let (mut media, wanted) = {
+        let mut deck = outputs
+            .deck()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        deck.as_mut()
+            .map(|deck| deck.preview_media(patch, size, stills))
+            .unwrap_or_default()
+    };
+    for want in wanted {
+        let Some(frame) = xhape_video::decode_still(&want.path, want.offset) else {
+            continue;
+        };
+        let frame = std::sync::Arc::new(frame);
+        if stills.len() >= 16 {
+            stills.clear();
+        }
+        stills.insert((want.asset, want.offset.to_bits()), frame.clone());
+        if let Some(shown) = media.iter_mut().find(|m| m.node == want.node) {
+            shown.frame = Some(frame);
+        }
+    }
+    media
+}
+
 /// The monitor's picture of `shown` through the composition's effects: its width and height as
 /// two little-endian u16, then its RGBA pixels (no encoding to wait for on either side). The
 /// output and the preview monitors both come from here, so a clip looks the same in each.
