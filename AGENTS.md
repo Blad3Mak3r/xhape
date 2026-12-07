@@ -93,7 +93,6 @@ the task matches:
 | `impeccable` | Any UI work (design, critique, polish, layout, motion). Create `PRODUCT.md` with `init` and `DESIGN.md` with `document` when it asks for them. |
 | `rust-best-practices` | Writing or reviewing Rust code. |
 | `vercel-react-best-practices` | Writing or reviewing React code. Ignore Next.js-only advice: this is a Tauri SPA, not Next.js. |
-| `slint` | Any `.slint` file and its Rust glue (the Slint UI of the migration plan). |
 | `find-skills` | Discovering and installing further skills. |
 
 ## Agents
@@ -135,7 +134,6 @@ Agreed work plans live in `plans/`, one file per area. Before working on an area
 its rules, ids and order; when an item lands or is dropped, update its status in the same pull request.
 
 - VJ mode: [plans/vj-improvements.md](plans/vj-improvements.md).
-- Slint UI migration: [plans/slint-migration.md](plans/slint-migration.md).
 - Analytics and telemetry: [plans/analytics.md](plans/analytics.md).
 
 A plan describes features by what Xhape does or lacks, never by comparison with another product.

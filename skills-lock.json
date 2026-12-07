@@ -19,12 +19,6 @@
       "skillPath": "skills/rust-best-practices/SKILL.md",
       "computedHash": "5f050929b5b62c8c847b75955d7d773be9dc649d03778e6e94cd8db1101fb674"
     },
-    "slint": {
-      "source": "slint-ui/ai-plugins",
-      "sourceType": "github",
-      "skillPath": "skills/slint/SKILL.md",
-      "computedHash": "84c3dc9cbdeebfa5612d0abb0ce673a8c18c0f8ca47cf05fd5601fd704fc288f"
-    },
     "vercel-react-best-practices": {
       "source": "vercel-labs/agent-skills",
       "sourceType": "github",
