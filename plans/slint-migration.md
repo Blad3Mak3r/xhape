@@ -91,7 +91,7 @@ Streams that are a `tauri::ipc::Channel` today become a callback argument of the
 | --- | --- | --- | --- |
 | S1.1 | `xhape-app` crate: `App` state container, `AppError`, `Events` bus, `paths` (replaces the 15 `app.path()` calls); Tauri adapter that forwards events. Pilot: move `preferences`, `recents`, `startup`. | `lib.rs:67-90`, `preferences/`, `recents.rs`, `startup.rs` | done (this PR) |
 | S1.2 | Project session and editing: `commands.rs` (38 commands), `drop_commands`, `media_commands`, `media_progress`, `recovery`, `watch`. `Watches` (the `Channel` streaming of `watch.rs`) stays in the app crate until its users move (S1.4–S1.9); only `Changes` moved. | `commands.rs`, `recovery.rs` | done (this PR) |
-| S1.3 | Undo/redo history in the backend (project and video output histories), with tests; the React store calls it instead of keeping its own stacks. | `src/state/doc.ts`, `src/state/persist.ts` | open |
+| S1.3 | Undo/redo history ported to Rust (`xhape-app`), with the semantics and tests of `src/state/doc.ts` and `outputHistory.ts`: project history (limit 200), gestures, video output history, dirty state. The React UI keeps its own history until X1; the Slint UI uses this one. | `src/state/doc.ts`, `src/state/outputHistory.ts` | done (this PR) |
 | S1.4 | Transport, devices, audio routing, export, analysis, modulation, timecode in. | `transport_commands/`, `device_commands.rs`, `audio_commands.rs`, `export_commands.rs`, `analysis.rs`, `modulation.rs`, `timecode_in.rs` | open |
 | S1.5 | Show, Live, control (MIDI/OSC learn and dispatch), OSC API, DMX. | `show_commands.rs`, `live_commands.rs`, `control/`, `osc_api.rs` | open |
 | S1.6 | Voice. | `voice_commands/`, `voice_jobs.rs` | open |
