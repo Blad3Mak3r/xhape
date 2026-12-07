@@ -966,7 +966,7 @@ fn open_decoder(
 ) -> Result<(decoder::Video, Decoding), VideoError> {
     let mut context = CodecContext::from_parameters(parameters.clone())?;
     threaded(&mut context);
-    let device = accelerate
+    let device = (accelerate && !gpu_cannot_decode(&context))
         .then(|| gpu_device(context.id(), d3d12))
         .flatten();
     let Some((device, name)) = device else {
@@ -1003,6 +1003,16 @@ fn open_decoder(
         }
         Err(_) => open_decoder(parameters, false, false),
     }
+}
+
+/// Whether `context` is an H.264 profile that GPUs do not decode: High 4:2:2 (122), High 4:4:4
+/// Predictive (244, which lossless files use) and CAVLC 4:4:4 Intra (44). With the profile
+/// mismatch allowed, drivers accept them and give wrong pictures, so they decode on the CPU.
+fn gpu_cannot_decode(context: &CodecContext) -> bool {
+    const UNSUPPORTED: [i32; 3] = [44, 122, 244];
+    // SAFETY: the context is valid; `profile` is a plain field.
+    let profile = unsafe { (*context.as_ptr()).profile };
+    context.id() == codec::Id::H264 && UNSUPPORTED.contains(&profile)
 }
 
 /// A GPU device that the decoder of `codec` can decode on, with its name: the first of

@@ -63,7 +63,7 @@ fn settle(deck: &mut VideoDeck, timeline: &Timeline, cue: Cue) -> Vec<Shown> {
 
 fn level(index: u64) -> u8 {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gray25.mp4");
-    VideoFile::open(&path).unwrap().frame(index).unwrap().rgba[0]
+    VideoFile::open(&path).unwrap().frame(index).unwrap().rgba()[0]
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn the_picture_should_follow_the_position_through_play_seek_and_stop() {
         assert_eq!(shown.len(), 1);
         let expected = position - 100 + 4;
         assert_eq!(shown[0].layer.frame, expected);
-        assert_eq!(shown[0].frame.as_ref().unwrap().rgba[0], level(expected));
+        assert_eq!(shown[0].frame.as_ref().unwrap().rgba()[0], level(expected));
     }
 
     // A seek back and one forward land on their exact frames.
