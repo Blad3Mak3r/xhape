@@ -26,6 +26,11 @@ pub struct DrawStats {
     pub upload_bytes: u64,
     /// Pictures a GPU pass converted from YUV planes.
     pub yuv: u32,
+    /// Pictures a GPU pass read straight from the decoder's texture, with no copy to memory.
+    pub shared: u32,
+    /// Pictures that stayed in the decoder's texture but this screen could not open, so they were
+    /// copied to memory: another adapter or backend.
+    pub shared_fallbacks: u32,
     /// Recording the composition and presenting passes.
     pub encode: Duration,
     /// Finishing the encoder and submitting it.
@@ -34,6 +39,15 @@ pub struct DrawStats {
     pub submits: u32,
     /// Handing the frame to the display.
     pub present: Duration,
+    /// Draws that got no surface texture because the display did not give one in time.
+    pub timeouts: u32,
+    /// Draws that got none because the window is not on show (hidden, minimised, covered).
+    pub occluded: u32,
+    /// Draws that got none because the surface no longer fitted the window (it was configured again),
+    /// or was invalid.
+    pub outdated: u32,
+    /// Draws that found the surface lost.
+    pub lost: u32,
 }
 
 const IDLE: u8 = 0;

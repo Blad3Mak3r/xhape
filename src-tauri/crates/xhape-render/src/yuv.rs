@@ -229,31 +229,109 @@ impl Converter {
         let texel = sample as u32;
         write(&planes.luma, &data[..luma_len], size, texel);
         write(&planes.chroma, &data[luma_len..], (cw, ch), texel * 2);
-        let [rv, gu, gv, bu] = format.matrix.factors();
-        let [scale, y_offset, y_span, c_centre, c_span] = format.levels();
-        let numbers = [
-            rv, gu, gv, bu, scale, y_offset, y_span, c_centre, c_span, 0.0, 0.0, 0.0,
-        ];
-        let bytes: Vec<u8> = numbers.iter().flat_map(|n| n.to_ne_bytes()).collect();
-        queue.write_buffer(&planes.params, 0, &bytes);
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("yuv"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &planes.group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        queue.write_buffer(&planes.params, 0, &params(format, (cw, ch)));
+        self.draw(encoder, target, &planes.group);
         self.planes[slot] = Some(planes);
+    }
+
+    /// Like [`Self::convert`] for planes that are in textures already: `luma` and `chroma` are views
+    /// of them, which can be larger than the picture of `size` pixels (only its area is read).
+    pub(super) fn convert_views(
+        &self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        encoder: &mut wgpu::CommandEncoder,
+        (target, size): (&wgpu::TextureView, (u32, u32)),
+        (luma, chroma): (&wgpu::TextureView, &wgpu::TextureView),
+        format: Yuv420,
+    ) {
+        // The textures change from one picture to the next, so the group is made for each.
+        let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("yuv"),
+            size: 48,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &params_buffer,
+            0,
+            &params(format, xhape_core::chroma_size(size.0, size.1)),
+        );
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("yuv"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(luma),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(chroma),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        self.draw(encoder, target, &group);
+    }
+
+    fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        group: &wgpu::BindGroup,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("yuv"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// The shader's parameters for a picture whose chroma plane is `chroma` samples wide and high: its
+/// matrix and levels, and the chroma area it reads, which a texture larger than the picture exceeds.
+fn params(format: Yuv420, (cw, ch): (u32, u32)) -> Vec<u8> {
+    let [rv, gu, gv, bu] = format.matrix.factors();
+    let [scale, y_offset, y_span, c_centre, c_span] = format.levels();
+    let numbers = [
+        rv, gu, gv, bu, scale, y_offset, y_span, c_centre, c_span, cw as f32, ch as f32, 0.0,
+    ];
+    numbers.iter().flat_map(|n| n.to_ne_bytes()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_params_should_end_with_the_chroma_area_the_shader_reads() {
+        let format = Yuv420 {
+            wide: false,
+            matrix: xhape_core::YuvMatrix::Bt709,
+            range: xhape_core::YuvRange::Limited,
+        };
+        let bytes = params(format, (960, 540));
+        assert_eq!(bytes.len(), 48);
+        let float = |n: usize| f32::from_ne_bytes(bytes[n * 4..n * 4 + 4].try_into().unwrap());
+        assert_eq!((float(9), float(10), float(11)), (960.0, 540.0, 0.0));
+        assert_eq!(float(8), format.levels()[4]);
     }
 }
