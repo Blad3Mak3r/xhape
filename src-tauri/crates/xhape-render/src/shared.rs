@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use xhape_core::SharedPicture;
 
+use crate::timing::ImportRefusal;
+
 /// How many draws a picture stays held after the one that read it, for the GPU to be done with its
 /// texture before the decoder reuses it. A surface queues at most a few frames ahead.
 const KEEP_FRAMES: u64 = 4;
@@ -25,6 +27,12 @@ pub(crate) struct Imported {
 pub(crate) struct Shared {
     /// Counts the draws.
     frame: u64,
+    /// Pictures opened in place, and pictures this screen could not open (so were copied to memory),
+    /// since [`Self::take_counts`].
+    opened_count: u32,
+    copied_count: u32,
+    /// Why the first picture not opened since [`Self::take_counts`] was refused.
+    refusal: Option<ImportRefusal>,
     /// The pictures read lately, with the draw that read them.
     held: std::collections::VecDeque<(u64, Arc<dyn SharedPicture>)>,
     #[cfg(windows)]
@@ -37,10 +45,9 @@ struct Opened {
     used: u64,
 }
 
-/// DX12 for the windows when pictures are to be shared and the system has a DX12 adapter, decided
-/// once: only a DX12 device opens the decoder's textures, and wgpu picks Vulkan first on Windows.
-/// The offscreen screens (monitors) stay on wgpu's choice and read the pictures' copy: DX12 compiles
-/// shaders with FXC, which took seconds for a project's monitors where Vulkan took milliseconds.
+/// DX12 for every screen (windows and offscreen monitors) when pictures are to be shared and the
+/// system has a DX12 adapter, decided once: only a DX12 device opens the decoder's textures, and wgpu
+/// picks Vulkan first on Windows. A screen left on Vulkan copies every 4K picture to memory.
 /// `None` leaves wgpu's choice (and `WGPU_BACKEND` always wins).
 pub(crate) fn backend() -> Option<wgpu::Backends> {
     static CHOICE: std::sync::OnceLock<Option<wgpu::Backends>> = std::sync::OnceLock::new();
@@ -87,14 +94,42 @@ impl Shared {
             .retain(|_, opened| opened.used + 2 * KEEP_FRAMES >= frame);
     }
 
-    /// The planes of `picture` as views of its decoder's texture, `size` being its width and height;
-    /// `None` when this device cannot open them (not DX12, another adapter, a format it lacks).
-    #[cfg(windows)]
+    /// The pictures opened and the ones not opened since the last call.
+    pub(crate) fn take_counts(&mut self) -> (u32, u32, Option<ImportRefusal>) {
+        (
+            std::mem::take(&mut self.opened_count),
+            std::mem::take(&mut self.copied_count),
+            self.refusal.take(),
+        )
+    }
+
+    /// The planes of `picture` as views of its decoder's texture; `None` when this device cannot
+    /// open them (not DX12, another adapter, a format it lacks): the caller reads its copy then.
+    /// Counts the outcome either way.
     pub(crate) fn import(
         &mut self,
         device: &wgpu::Device,
         picture: &Arc<dyn SharedPicture>,
     ) -> Option<Imported> {
+        match self.try_import(device, picture) {
+            Ok(imported) => {
+                self.opened_count += 1;
+                Some(imported)
+            }
+            Err(refusal) => {
+                self.copied_count += 1;
+                self.refusal.get_or_insert(refusal);
+                None
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn try_import(
+        &mut self,
+        device: &wgpu::Device,
+        picture: &Arc<dyn SharedPicture>,
+    ) -> Result<Imported, ImportRefusal> {
         use wgpu::hal::api::Dx12;
         use windows::Win32::Foundation::HANDLE;
 
@@ -117,17 +152,20 @@ impl Shared {
         } else {
             wgpu::Features::TEXTURE_FORMAT_NV12
         }) {
-            return None;
+            return Err(ImportRefusal::MissingFormat);
         }
         // The raw device is cloned out so that wgpu's lock is not held while it makes the texture.
         // SAFETY: the guard is dropped at the end of the statement and the device only read.
-        let raw = unsafe { device.as_hal::<Dx12>() }?.raw_device().clone();
+        let raw = unsafe { device.as_hal::<Dx12>() }
+            .ok_or(ImportRefusal::NotDx12)?
+            .raw_device()
+            .clone();
         // SAFETY: plain query of the adapter.
         let luid = unsafe { raw.GetAdapterLuid() };
         if (u64::from(luid.HighPart as u32) << 32 | u64::from(luid.LowPart))
             != picture.adapter_luid()
         {
-            return None;
+            return Err(ImportRefusal::OtherAdapter);
         }
         let resource = match self.opened.get_mut(&picture.key()) {
             Some(opened) => {
@@ -139,8 +177,9 @@ impl Shared {
                 // SAFETY: the handle is a texture of a device on this adapter, kept open by the
                 // picture, which `held` keeps for as long as the texture is used.
                 unsafe { raw.OpenSharedHandle(HANDLE(picture.handle() as *mut _), &mut resource) }
-                    .ok()?;
-                let resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource = resource?;
+                    .map_err(|error| ImportRefusal::OpenFailed(error.code().0))?;
+                let resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource =
+                    resource.ok_or(ImportRefusal::OpenFailed(0))?;
                 self.opened.insert(
                     picture.key(),
                     Opened {
@@ -206,16 +245,16 @@ impl Shared {
             chroma: view(wgpu::TextureAspect::Plane1, chroma_format),
         };
         self.held.push_back((self.frame, Arc::clone(picture)));
-        Some(imported)
+        Ok(imported)
     }
 
     /// Only Windows opens pictures.
     #[cfg(not(windows))]
-    pub(crate) fn import(
+    fn try_import(
         &mut self,
         _device: &wgpu::Device,
         _picture: &Arc<dyn SharedPicture>,
-    ) -> Option<Imported> {
-        None
+    ) -> Result<Imported, ImportRefusal> {
+        Err(ImportRefusal::NotDx12)
     }
 }

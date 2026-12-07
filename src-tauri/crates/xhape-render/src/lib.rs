@@ -39,7 +39,7 @@ mod yuv;
 pub use geometry::*;
 use pipelines::*;
 pub use projection::Projection;
-pub use timing::DrawStats;
+pub use timing::{DrawStats, ImportRefusal};
 pub use types::*;
 
 #[cfg(test)]
@@ -324,14 +324,14 @@ pub fn backend_note() -> Option<&'static str> {
     )
 }
 
-/// The wgpu instance of a screen, of a window when `windowed`. `WGPU_BACKEND` wins over everything else.
-fn new_instance(windowed: bool) -> wgpu::Instance {
+/// The wgpu instance of a screen, windowed or offscreen. `WGPU_BACKEND` wins over everything else.
+fn new_instance() -> wgpu::Instance {
     // Without a display handle: Vulkan, DX12 and Metal take what they need from the window,
     // and the GL backend's handle check refuses some window systems' handles.
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     if let Some(backends) = wgpu::Backends::from_env()
         .or_else(gl_fallback)
-        .or_else(|| windowed.then(shared::backend).flatten())
+        .or_else(shared::backend)
     {
         descriptor.backends = backends;
     }
@@ -380,7 +380,7 @@ impl Screen {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let instance = new_instance(true);
+        let instance = new_instance();
         let window: std::sync::Arc<dyn Window> = std::sync::Arc::new(window);
         let surface = instance.create_surface(std::sync::Arc::clone(&window))?;
         Ok(Target {
@@ -444,7 +444,7 @@ impl Screen {
 
     /// Starts the GPU with no window, to draw the composition with [`Screen::capture`].
     pub fn offscreen() -> Result<Self, RenderError> {
-        let instance = new_instance(false);
+        let instance = new_instance();
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
@@ -784,7 +784,13 @@ impl Screen {
 
     /// What the draws cost since the last call.
     pub fn take_stats(&mut self) -> DrawStats {
-        std::mem::take(&mut self.stats)
+        let (shared, shared_fallbacks, shared_refusal) = self.shared.take_counts();
+        DrawStats {
+            shared,
+            shared_fallbacks,
+            shared_refusal,
+            ..std::mem::take(&mut self.stats)
+        }
     }
 
     /// The GPU time of the frames measured since the last call (none when the adapter has no
@@ -1225,7 +1231,6 @@ impl Screen {
                 if let Some(planes) = self.shared.import(&self.device, shared) {
                     let view = uploaded.texture.create_view(&Default::default());
                     self.stats.uploads += 1;
-                    self.stats.shared += 1;
                     self.yuv
                         .get_or_insert_with(|| yuv::Converter::new(&self.device))
                         .convert_views(
@@ -1241,7 +1246,6 @@ impl Screen {
                     });
                     return true;
                 }
-                self.stats.shared_fallbacks += 1;
                 let Some(planes) = shared.planes() else {
                     self.pictures[slot] = Some(uploaded);
                     return false;
@@ -1437,6 +1441,7 @@ impl Screen {
                     // A graph's media nodes take places of their own in the converter, after the layers'.
                     graph_passes::Upload {
                         yuv: Some(&mut self.yuv),
+                        shared: Some(&mut self.shared),
                         wide: self.wide_textures,
                         slot: MAX_DRAW_SLOTS + slot * xhape_project::graph::MAX_MEDIA_NODES,
                     },

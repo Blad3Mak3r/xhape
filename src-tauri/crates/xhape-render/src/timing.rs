@@ -7,6 +7,36 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
+/// Why a screen could not open a decoder's texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportRefusal {
+    /// The screen is not on DX12.
+    NotDx12,
+    /// The screen's adapter is not the decoder's.
+    OtherAdapter,
+    /// The adapter lacks the texture format (NV12, or P010 with 16-bit normalised textures).
+    MissingFormat,
+    /// Opening the shared handle failed with this HRESULT.
+    OpenFailed(i32),
+}
+
+impl std::fmt::Display for ImportRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotDx12 => f.write_str("the screen is not on DX12"),
+            Self::OtherAdapter => {
+                f.write_str("the screen's adapter is not the decoder's (LUID mismatch)")
+            }
+            Self::MissingFormat => {
+                f.write_str("the adapter lacks the NV12/P010 texture format feature")
+            }
+            Self::OpenFailed(code) => {
+                write!(f, "opening the shared handle failed (HRESULT {code:#010x})")
+            }
+        }
+    }
+}
+
 /// What [`crate::Screen::draw`] did since [`crate::Screen::take_stats`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawStats {
@@ -31,6 +61,8 @@ pub struct DrawStats {
     /// Pictures that stayed in the decoder's texture but this screen could not open, so they were
     /// copied to memory: another adapter or backend.
     pub shared_fallbacks: u32,
+    /// Why the first of those could not be opened.
+    pub shared_refusal: Option<ImportRefusal>,
     /// Recording the composition and presenting passes.
     pub encode: Duration,
     /// Finishing the encoder and submitting it.

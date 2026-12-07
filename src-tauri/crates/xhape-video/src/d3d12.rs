@@ -182,6 +182,7 @@ impl SharedPicture for Picture {
     fn planes(&self) -> Option<Arc<[u8]>> {
         self.planes
             .get_or_init(|| {
+                crate::decode::count_screen_copy();
                 let mut memory = frame::Video::empty();
                 // SAFETY: both frames are valid; FFmpeg allocates `memory`'s buffers.
                 let copied =

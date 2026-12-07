@@ -333,7 +333,8 @@ impl Render {
         if d3d12.clip_fallbacks != self.d3d12_fallbacks {
             self.d3d12_fallbacks = d3d12.clip_fallbacks;
             log::info!(
-                "video: D3D12VA decoding was asked for, but {} clip(s) could not use it and                  decode on D3D11VA or the CPU",
+                "video: D3D12VA decoding was asked for, but {} clip(s) could not use it and \
+                 decode on D3D11VA or the CPU",
                 d3d12.clip_fallbacks
             );
         }
@@ -342,10 +343,12 @@ impl Render {
             self.timing_logged = Instant::now();
             if d3d12.requested {
                 log::info!(
-                    "video: D3D12VA: {} clips, {} fell back, {} frames copied to memory",
+                    "video: D3D12VA: {} clips, {} fell back, {} frames copied to memory by the decoder, \
+                     {} copied to memory for CPU drawing",
                     d3d12.clips,
                     d3d12.clip_fallbacks,
-                    d3d12.frame_fallbacks
+                    d3d12.frame_fallbacks,
+                    d3d12.screen_copies
                 );
             }
             let timings = self

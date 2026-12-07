@@ -139,6 +139,7 @@ impl WindowMetrics {
         d.yuv += stats.yuv;
         d.shared += stats.shared;
         d.shared_fallbacks += stats.shared_fallbacks;
+        d.shared_refusal = d.shared_refusal.or(stats.shared_refusal);
         d.encode += stats.encode;
         d.submit += stats.submit;
         d.submits += stats.submits;
@@ -231,9 +232,13 @@ impl WindowMetrics {
             );
         }
         let fallbacks = self.draw.shared_fallbacks;
-        if fallbacks > 0 && !self.noted {
-            log::info!(
-                "VJ output {name}: {fallbacks} D3D12 pictures could not be opened by this screen                  (not DX12, or another adapter than the decoder's) and were copied to memory"
+        if fallbacks > 0
+            && !self.noted
+            && let Some(reason) = self.draw.shared_refusal
+        {
+            log::warn!(
+                "VJ output {name}: {fallbacks} D3D12 pictures could not be opened by this screen \
+                 and were copied to memory: {reason}"
             );
         }
         *self = Self {

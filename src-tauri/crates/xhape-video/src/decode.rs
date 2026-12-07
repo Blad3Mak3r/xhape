@@ -36,11 +36,13 @@ const EXTRA_D3D12_FRAMES: i32 = 16;
 /// FFmpeg's name of the D3D12VA device (see `XHAPE_D3D12_DECODE`).
 const D3D12: &str = "d3d12va";
 
-/// Clips opened on D3D12VA, clips that went on without it, and frames copied to memory by the
-/// slow way, since the app started.
+/// Clips opened on D3D12VA, clips that went on without it, and frames copied to memory (by the
+/// decoder when it could not share them, and by a screen that could not open them), since the app
+/// started.
 static D3D12_CLIPS: AtomicU64 = AtomicU64::new(0);
 static D3D12_CLIP_FALLBACKS: AtomicU64 = AtomicU64::new(0);
 static D3D12_FRAME_FALLBACKS: AtomicU64 = AtomicU64::new(0);
+static D3D12_SCREEN_COPIES: AtomicU64 = AtomicU64::new(0);
 
 /// What the D3D12VA decoding (`XHAPE_D3D12_DECODE=1`, Windows) has done, for the app to log: this
 /// crate never logs.
@@ -52,8 +54,16 @@ pub struct D3d12Stats {
     pub clips: u64,
     /// Clips that D3D12VA could not decode, which went on with D3D11VA or the CPU.
     pub clip_fallbacks: u64,
-    /// Frames of D3D12VA clips that were copied to memory instead of kept in the GPU.
+    /// Frames of D3D12VA clips that were copied to memory by the decoder instead of kept in the GPU.
     pub frame_fallbacks: u64,
+    /// Shared frames copied to memory by any CPU consumer (`SharedPicture::planes`): CPU-drawn monitors, cards, screens that could not open them.
+    pub screen_copies: u64,
+}
+
+/// A screen copied a shared frame to memory.
+#[cfg(windows)]
+pub(crate) fn count_screen_copy() {
+    D3D12_SCREEN_COPIES.fetch_add(1, AtomicOrdering::Relaxed);
 }
 
 /// What the D3D12VA decoding has done since the app started.
@@ -63,6 +73,7 @@ pub fn d3d12_stats() -> D3d12Stats {
         clips: D3D12_CLIPS.load(AtomicOrdering::Relaxed),
         clip_fallbacks: D3D12_CLIP_FALLBACKS.load(AtomicOrdering::Relaxed),
         frame_fallbacks: D3D12_FRAME_FALLBACKS.load(AtomicOrdering::Relaxed),
+        screen_copies: D3D12_SCREEN_COPIES.load(AtomicOrdering::Relaxed),
     }
 }
 
