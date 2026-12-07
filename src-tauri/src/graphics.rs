@@ -592,12 +592,8 @@ pub fn graphics_set(prefs: GraphicsPrefs) -> Result<GraphicsState, String> {
 
 /// Restarts the app, so the webview starts with the saved preferences.
 #[tauri::command]
-pub async fn graphics_restart(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    voice: tauri::State<'_, std::sync::Arc<crate::voice_commands::VoiceState>>,
-) -> Result<(), String> {
-    let _voice_transition = voice.begin_transition().map_err(|e| e.to_string())?;
+pub async fn graphics_restart(app: AppHandle, core: crate::Core<'_>) -> Result<(), String> {
+    let _voice_transition = core.voice_transition().map_err(|e| e.to_string())?;
     crate::commands::on_core(&core, |app| {
         app.recovery_transition(|s| {
             s.clear();

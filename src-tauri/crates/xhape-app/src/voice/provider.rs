@@ -30,29 +30,21 @@ pub struct KeyStatus {
     session_only: bool,
 }
 
-#[tauri::command]
-pub async fn voice_key_status(state: State<'_, Arc<VoiceState>>) -> Result<KeyStatus> {
-    let state = Arc::clone(&state);
-    worker(move || {
-        Ok(KeyStatus {
-            configured: key(&state).is_ok(),
-            session_only: *state
+impl App {
+    pub fn voice_key_status(&self) -> KeyStatus {
+        KeyStatus {
+            configured: key(&self.voice).is_ok(),
+            session_only: *self
+                .voice
                 .session_only
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner),
-        })
-    })
-    .await
-}
+        }
+    }
 
-#[tauri::command]
-pub async fn voice_key_set(
-    state: State<'_, Arc<VoiceState>>,
-    api_key: String,
-    session_only: bool,
-) -> Result<()> {
-    let state = Arc::clone(&state);
-    worker(move || {
+    /// Keeps the provider key in the system's secure store, or only for this session.
+    pub fn voice_key_set(&self, api_key: String, session_only: bool) -> Result<()> {
+        let state = &self.voice;
         if api_key.trim().is_empty() || api_key.len() > 1024 || api_key.contains(['\r', '\n']) {
             return Err(Error::InvalidInput);
         }
@@ -72,14 +64,10 @@ pub async fn voice_key_set(
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = session_only;
         Ok(())
-    })
-    .await
-}
+    }
 
-#[tauri::command]
-pub async fn voice_key_delete(state: State<'_, Arc<VoiceState>>) -> Result<()> {
-    let state = Arc::clone(&state);
-    worker(move || {
+    pub fn voice_key_delete(&self) -> Result<()> {
+        let state = &self.voice;
         state
             .voices
             .lock()
@@ -101,23 +89,22 @@ pub async fn voice_key_delete(state: State<'_, Arc<VoiceState>>) -> Result<()> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = false;
         Ok(())
-    })
-    .await
-}
+    }
 
-#[tauri::command]
-pub async fn voice_list(state: State<'_, Arc<VoiceState>>) -> Result<Vec<xhape_voice::Voice>> {
-    let state = Arc::clone(&state);
-    worker(move || {
-        let api_key = key(&state)?;
+    /// The voices the provider offers, remembering their names for the jobs.
+    pub fn voice_list(&self) -> Result<Vec<xhape_voice::Voice>> {
+        let api_key = key(&self.voice)?;
         let voices = xhape_voice::SpeechClient::new()
             .and_then(|client| client.voices(&api_key))
             .map_err(|error| Error::Provider { error })?;
-        *state.voices.lock().unwrap_or_else(PoisonError::into_inner) = voices
+        *self
+            .voice
+            .voices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = voices
             .iter()
             .map(|v| (v.voice_id.clone(), v.name.clone()))
             .collect();
         Ok(voices)
-    })
-    .await
+    }
 }

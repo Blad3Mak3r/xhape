@@ -1,32 +1,29 @@
-//! Credentials and speech workers. Provider responses and secrets never reach diagnostics.
-pub(crate) mod preview;
-pub(crate) mod recording;
+//! Credentials and speech workers. Provider responses and secrets never reach diagnostics. The
+//! methods block (they read files, call the provider or open a device): the caller picks the thread.
 
+use crate::App;
+use crate::transport::SharedOutput;
 use crate::voice_jobs::{JobStore, Recording, Snapshot, StoredJob};
-use crate::{
-    preferences,
-    transport_commands::{SharedOutput, is_playing},
-};
 use serde::Serialize;
 use std::sync::{
     Arc, Mutex, PoisonError,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use tauri::{AppHandle, Manager, State};
 use xhape_project::{GeneratedVoice, OperatorOp, Project, ProjectState, TrackKind, VoiceView};
 
-pub(crate) mod activity;
-pub(crate) mod jobs;
-pub(crate) mod operator;
-pub(crate) mod provider;
+pub use xhape_voice::Voice;
+
+pub mod activity;
+pub mod jobs;
+pub mod operator;
+pub mod preview;
+pub mod provider;
+pub mod recording;
 mod transport;
 
 use self::jobs::*;
-use self::operator::*;
 use self::provider::*;
-pub(crate) use self::transport::send_show;
 use self::transport::*;
-pub use self::transport::{send_transport, stop_preview};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "code", rename_all = "camelCase")]
@@ -47,8 +44,10 @@ pub enum Error {
     Provider { error: xhape_voice::Error },
 }
 
-type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = std::result::Result<T, Error>;
 
+/// What the voice work holds: the provider key, the take being recorded, the job being made and
+/// the audition that sounds. One lock orders them (`control`).
 #[derive(Default)]
 pub struct VoiceState {
     key: Mutex<Option<String>>,
@@ -116,7 +115,7 @@ impl VoiceState {
         Ok(token)
     }
 
-    pub fn begin_transition(&self) -> xhape_project::Result<VoiceTransition<'_>> {
+    pub(crate) fn begin_transition(&self) -> xhape_project::Result<VoiceTransition<'_>> {
         let _gate = self.control.lock().unwrap_or_else(PoisonError::into_inner);
         if self
             .pending
@@ -134,6 +133,7 @@ impl VoiceState {
     }
 }
 
+/// Held while a document is replaced or closed: voice work cannot start meanwhile.
 pub struct VoiceTransition<'a>(&'a VoiceState);
 
 impl Drop for VoiceTransition<'_> {
@@ -182,10 +182,12 @@ fn snapshot(project: &Project, id: &str, local: Option<&str>) -> Result<Snapshot
     Err(Error::Obsolete)
 }
 
-async fn worker<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|_| Error::Storage)?
+impl App {
+    /// Starts replacing or closing the project: fails while voice work is unsaved and keeps any
+    /// more from starting until the guard drops.
+    pub fn voice_transition(&self) -> xhape_project::Result<VoiceTransition<'_>> {
+        self.voice.begin_transition()
+    }
 }
 
 #[cfg(test)]

@@ -9,12 +9,8 @@ use tauri::AppHandle;
 
 use tauri::Manager;
 use xhape_app::control::{SharedLearn, VjInput};
-use xhape_app::transport::SharedOutput;
 use xhape_app::{Hooks, SharedSession};
 use xhape_audio::{AudioError, Decoded, SharedAudio};
-use xhape_engine::output::OutputError;
-use xhape_engine::show::ShowCommand;
-use xhape_engine::transport::Command;
 use xhape_project::vj_feedback::{self, Lights as PadLights, Pad};
 use xhape_project::{FrameRate, VideoAsset};
 
@@ -41,20 +37,8 @@ impl Hooks for Pending {
         crate::video_commands::load_audio(session, audio, video)
     }
 
-    fn send_transport(&self, output: &SharedOutput, command: Command) -> Result<(), OutputError> {
-        crate::voice_commands::send_transport(
-            &self.app.state::<Arc<crate::voice_commands::VoiceState>>(),
-            output,
-            command,
-        )
-    }
-
-    fn send_show(&self, output: &SharedOutput, command: ShowCommand) -> Result<(), OutputError> {
-        crate::voice_commands::send_show(
-            &self.app.state::<Arc<crate::voice_commands::VoiceState>>(),
-            output,
-            command,
-        )
+    fn display_connected(&self, id: &str) -> bool {
+        crate::video_output::connected(&self.app, id)
     }
 
     fn vj_runner(&self, learn: SharedLearn, port: String) -> Box<dyn VjInput> {

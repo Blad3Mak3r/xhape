@@ -1,56 +1,44 @@
 use super::*;
 
-pub(super) fn job_store(app: &AppHandle) -> Result<JobStore> {
-    Ok(JobStore::new(
-        app.path()
-            .app_data_dir()
-            .map_err(|_| Error::Storage)?
-            .join("generated-voice")
-            .join("jobs"),
-    ))
-}
+impl App {
+    pub(super) fn job_store(&self) -> JobStore {
+        JobStore::new(self.paths.data.join("generated-voice").join("jobs"))
+    }
 
-#[tauri::command]
-pub async fn voice_import(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    state: State<'_, Arc<VoiceState>>,
-    project: Project,
-    id: String,
-    path: std::path::PathBuf,
-) -> Result<String> {
-    let session = core.session().clone();
-    let output = Arc::clone(core.output());
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let snapshot = snapshot(&project, &id, Some("recorded"))?;
-    let session_id = session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .recovery_revision()
-        .0
-        .to_owned();
-    let store = job_store(&app)?;
-    let state = Arc::clone(&state);
-    let token = {
-        let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
-        if !transport_stopped(&output) {
-            return Err(Error::Stopped);
-        }
-        if session
+    /// Imports the audio file at `path` as the recording of the order `id`; answers with the job.
+    pub fn voice_import(
+        &self,
+        project: Project,
+        id: String,
+        path: std::path::PathBuf,
+    ) -> Result<String> {
+        let (session, output) = (&self.session, &self.output);
+        let state = &self.voice;
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let snapshot = snapshot(&project, &id, Some("recorded"))?;
+        let session_id = session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .document()
-            .is_none_or(|d| d.project != project)
-        {
-            return Err(Error::Obsolete);
-        }
-        state.reserve()?
-    };
-    worker(move || {
-        let _reservation = Reservation {
-            state: &state,
-            token,
+            .recovery_revision()
+            .0
+            .to_owned();
+        let store = self.job_store();
+        let token = {
+            let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
+            if !transport_stopped(output) {
+                return Err(Error::Stopped);
+            }
+            if session
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .document()
+                .is_none_or(|d| d.project != project)
+            {
+                return Err(Error::Obsolete);
+            }
+            state.reserve()?
         };
+        let _reservation = Reservation { state, token };
         let result = (|| {
             let extension = path
                 .extension()
@@ -97,61 +85,47 @@ pub async fn voice_import(
                 }
             }
         }
-        persist_pending(&state, &store)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn voice_generate(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    state: State<'_, Arc<VoiceState>>,
-    project: Project,
-    id: String,
-) -> Result<String> {
-    let session = core.session().clone();
-    let output = Arc::clone(core.output());
-    if !transport_stopped(&output) {
-        return Err(Error::Stopped);
+        persist_pending(state, &store)
     }
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let snapshot = snapshot(&project, &id, local_voice(&app)?.as_deref())?;
-    let session_id = {
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        if session
-            .document()
-            .is_none_or(|d| d.project.meta.id != snapshot.project || d.active != snapshot.timeline)
-        {
-            return Err(Error::Obsolete);
-        }
-        session.recovery_revision().0.to_owned()
-    };
-    let store = job_store(&app)?;
-    let state = Arc::clone(&state);
-    let token = {
-        let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
-        if !transport_stopped(&output) {
+
+    /// Has the provider speak the dialogue of the order `id`; answers with the job.
+    pub fn voice_generate(&self, project: Project, id: String) -> Result<String> {
+        let (session, output) = (&self.session, &self.output);
+        let state = &self.voice;
+        if !transport_stopped(output) {
             return Err(Error::Stopped);
         }
-        if session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .recovery_revision()
-            .0
-            != session_id
-        {
-            return Err(Error::Obsolete);
-        }
-        state.reserve()?
-    };
-    worker(move || {
-        let _reservation = Reservation {
-            state: &state,
-            token,
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let snapshot = snapshot(&project, &id, self.local_voice()?.as_deref())?;
+        let session_id = {
+            let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+            if session.document().is_none_or(|d| {
+                d.project.meta.id != snapshot.project || d.active != snapshot.timeline
+            }) {
+                return Err(Error::Obsolete);
+            }
+            session.recovery_revision().0.to_owned()
         };
+        let store = self.job_store();
+        let token = {
+            let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
+            if !transport_stopped(output) {
+                return Err(Error::Stopped);
+            }
+            if session
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recovery_revision()
+                .0
+                != session_id
+            {
+                return Err(Error::Obsolete);
+            }
+            state.reserve()?
+        };
+        let _reservation = Reservation { state, token };
         let result = (|| {
-            let api_key = key(&state)?;
+            let api_key = key(state)?;
             let bytes = xhape_voice::SpeechClient::new()
                 .and_then(|c| {
                     c.generate(
@@ -200,9 +174,8 @@ pub async fn voice_generate(
                 }
             }
         }
-        persist_pending(&state, &store)
-    })
-    .await
+        persist_pending(state, &store)
+    }
 }
 
 pub(super) fn persist_pending(state: &VoiceState, store: &JobStore) -> Result<String> {
@@ -244,22 +217,21 @@ pub(super) fn persist_pending(state: &VoiceState, store: &JobStore) -> Result<St
     }
 }
 
-#[tauri::command]
-pub fn voice_pending(state: State<'_, Arc<VoiceState>>) -> bool {
-    state
-        .pending
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .and_then(|p| p.unsaved.as_ref())
-        .is_some()
-}
+impl App {
+    /// Whether a finished voice waits to be saved.
+    pub fn voice_pending(&self) -> bool {
+        self.voice
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|p| p.unsaved.as_ref())
+            .is_some()
+    }
 
-#[tauri::command]
-pub async fn voice_retry_save(app: AppHandle, state: State<'_, Arc<VoiceState>>) -> Result<String> {
-    let state = Arc::clone(&state);
-    let store = job_store(&app)?;
-    worker(move || persist_pending(&state, &store)).await
+    pub fn voice_retry_save(&self) -> Result<String> {
+        persist_pending(&self.voice, &self.job_store())
+    }
 }
 
 #[derive(Serialize)]
@@ -277,12 +249,12 @@ pub struct RecoverableJob {
     origin: xhape_project::operator::RecordingOrigin,
 }
 
-#[tauri::command]
-pub async fn voice_jobs(app: AppHandle, project: Project) -> Result<Vec<RecoverableJob>> {
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let local = local_voice(&app)?;
-    let store = job_store(&app)?;
-    worker(move || {
+impl App {
+    /// The jobs saved for the project that its orders do not carry.
+    pub fn voice_jobs(&self, project: Project) -> Result<Vec<RecoverableJob>> {
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let local = self.local_voice()?;
+        let store = self.job_store();
         Ok(store
             .list(&project.meta.id)
             .map_err(|_| Error::Storage)?
@@ -320,27 +292,18 @@ pub async fn voice_jobs(app: AppHandle, project: Project) -> Result<Vec<Recovera
                 })
             })
             .collect())
-    })
-    .await
-}
+    }
 
-#[tauri::command]
-pub async fn voice_commit(
-    app: AppHandle,
-    state: State<'_, Arc<VoiceState>>,
-    core: crate::Core<'_>,
-    project: Project,
-    job_id: String,
-    recover: bool,
-) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let output = Arc::clone(core.output());
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let store = job_store(&app)?;
-    let state = Arc::clone(&state);
-    let session = Arc::clone(&session);
-    let output = Arc::clone(&output);
-    worker(move || {
+    /// Attaches the saved job to its order, in the project the window shows.
+    pub fn voice_commit(
+        &self,
+        project: Project,
+        job_id: String,
+        recover: bool,
+    ) -> Result<ProjectState> {
+        let (state, session, output) = (&self.voice, &self.session, &self.output);
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let store = self.job_store();
         let job = store.read(&job_id).map_err(|_| Error::Storage)?;
         let audio = store.audio(&job_id).map_err(|_| Error::Storage)?;
         let decoded = decode_recording(
@@ -352,10 +315,10 @@ pub async fn voice_commit(
         }
         drop(decoded);
         let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
-        if !transport_stopped(&output) {
+        if !transport_stopped(output) {
             return Err(Error::Stopped);
         }
-        let local = local_voice(&app)?;
+        let local = self.local_voice()?;
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
         attach_recording(
             &mut session,
@@ -365,8 +328,7 @@ pub async fn voice_commit(
             local.as_deref(),
             recover,
         )
-    })
-    .await
+    }
 }
 
 fn job_matches(project: &Project, job: &StoredJob, local: Option<&str>) -> bool {

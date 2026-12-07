@@ -47,7 +47,6 @@ mod vj_presets_commands;
 mod vj_record;
 mod vj_stream;
 mod voice_commands;
-mod voice_jobs;
 mod watch;
 mod windows;
 
@@ -78,7 +77,6 @@ pub fn run() {
         .manage(graph_commands::Preview::default())
         .manage(graph_commands::Thumbnails::default())
         .manage(vj_commands::frames::FrameStreams::default())
-        .manage(std::sync::Arc::new(voice_commands::VoiceState::default()))
         .manage(video_output::SharedVideoOutput::default())
         .manage(vj_record::SharedRecording::default())
         .manage(vj_commands::SharedGrid::default())
@@ -90,6 +88,7 @@ pub fn run() {
             let paths = xhape_app::Paths {
                 data: app.path().app_data_dir()?,
                 logs: app.path().app_log_dir()?,
+                cache: app.path().app_cache_dir()?,
             };
             let core = Arc::new(xhape_app::App::new(paths));
             core.set_hooks(Arc::new(hooks::Pending {
@@ -143,32 +142,32 @@ pub fn run() {
             graph_commands::graph_deactivate,
             update_commands::update_check,
             update_commands::update_install,
-            voice_commands::provider::voice_key_status,
-            voice_commands::provider::voice_key_set,
-            voice_commands::provider::voice_key_delete,
-            voice_commands::provider::voice_list,
-            voice_commands::operator::operator_views,
-            voice_commands::operator::operator_preflight,
-            voice_commands::operator::operator_edit,
-            voice_commands::jobs::voice_generate,
-            voice_commands::jobs::voice_commit,
-            voice_commands::jobs::voice_jobs,
-            voice_commands::jobs::voice_import,
-            voice_commands::recording::voice_inputs,
-            voice_commands::recording::voice_record_start,
-            voice_commands::recording::voice_record_watch,
-            voice_commands::recording::voice_record_stop,
-            voice_commands::recording::voice_record_cancel,
-            voice_commands::recording::voice_job_discard,
-            voice_commands::activity::voice_activity,
-            voice_commands::activity::voice_cache,
-            voice_commands::activity::operator_freeze,
-            voice_commands::preview::voice_test_output,
-            voice_commands::preview::voice_job_preview,
-            voice_commands::jobs::voice_pending,
-            voice_commands::jobs::voice_retry_save,
-            voice_commands::preview::voice_preview,
-            voice_commands::preview::voice_preview_stop,
+            voice_commands::voice_key_status,
+            voice_commands::voice_key_set,
+            voice_commands::voice_key_delete,
+            voice_commands::voice_list,
+            voice_commands::operator_views,
+            voice_commands::operator_preflight,
+            voice_commands::operator_edit,
+            voice_commands::voice_generate,
+            voice_commands::voice_commit,
+            voice_commands::voice_jobs,
+            voice_commands::voice_import,
+            voice_commands::voice_inputs,
+            voice_commands::voice_record_start,
+            voice_commands::voice_record_watch,
+            voice_commands::voice_record_stop,
+            voice_commands::voice_record_cancel,
+            voice_commands::voice_job_discard,
+            voice_commands::voice_activity,
+            voice_commands::voice_cache,
+            voice_commands::operator_freeze,
+            voice_commands::voice_test_output,
+            voice_commands::voice_job_preview,
+            voice_commands::voice_pending,
+            voice_commands::voice_retry_save,
+            voice_commands::voice_preview,
+            voice_commands::voice_preview_stop,
             show_commands::show_state,
             show_commands::show_watch,
             show_commands::show_overview,

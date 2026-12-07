@@ -11,13 +11,16 @@ pub struct Paths {
     pub data: PathBuf,
     /// The rotating `xhape.log`.
     pub logs: PathBuf,
+    /// What can be made again: the microphone takes before they are saved.
+    pub cache: PathBuf,
 }
 
 impl Paths {
-    /// The folders Tauri v2's path resolver gives `IDENTIFIER` (`app_data_dir`, `app_log_dir`).
+    /// The folders Tauri v2's path resolver gives `IDENTIFIER` (`app_data_dir`, `app_log_dir`, `app_cache_dir`).
     pub fn system() -> Option<Self> {
         Some(Self {
             data: dirs::data_dir()?.join(IDENTIFIER),
+            cache: dirs::cache_dir()?.join(IDENTIFIER),
             #[cfg(target_os = "macos")]
             logs: dirs::home_dir()?.join("Library/Logs").join(IDENTIFIER),
             #[cfg(not(target_os = "macos"))]
@@ -37,6 +40,7 @@ mod tests {
         };
 
         assert_eq!(paths.data, dirs::data_dir().unwrap().join(IDENTIFIER));
+        assert_eq!(paths.cache, dirs::cache_dir().unwrap().join(IDENTIFIER));
         #[cfg(target_os = "macos")]
         assert_eq!(
             paths.logs,

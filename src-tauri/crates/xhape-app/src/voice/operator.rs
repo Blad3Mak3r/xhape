@@ -1,49 +1,34 @@
 use super::*;
 
-pub(super) fn local_voice(app: &AppHandle) -> Result<Option<String>> {
-    preferences::get(app)
-        .map(|p| p.voice)
-        .map_err(|_| Error::Storage)
-}
-
-#[tauri::command]
-pub fn operator_views(app: AppHandle, project: Project) -> Result<Vec<VoiceView>> {
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    Ok(xhape_project::operator::views(
-        &project,
-        local_voice(&app)?.as_deref(),
-    ))
-}
-
-#[tauri::command]
-pub fn operator_edit(
-    core: crate::Core<'_>,
-    project: Project,
-    op: OperatorOp,
-) -> Result<ProjectState> {
-    let session = core.session().clone();
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-    session.sync(project).map_err(|_| Error::Obsolete)?;
-    session.operator_edit(op).map_err(|_| Error::InvalidInput)
-}
-
-#[tauri::command]
-pub async fn operator_preflight(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    project: Project,
-) -> Result<xhape_engine::preflight::Report> {
-    let session = core.session().clone();
-    let output = Arc::clone(core.output());
-    if !transport_stopped(&output) {
-        return Err(Error::Stopped);
+impl App {
+    pub(super) fn local_voice(&self) -> Result<Option<String>> {
+        self.preferences_get()
+            .map(|p| p.voice)
+            .map_err(|_| Error::Storage)
     }
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
 
-    let session = Arc::clone(&session);
-    worker(move || {
+    pub fn operator_views(&self, project: Project) -> Result<Vec<VoiceView>> {
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        Ok(xhape_project::operator::views(
+            &project,
+            self.local_voice()?.as_deref(),
+        ))
+    }
+
+    pub fn operator_edit(&self, project: Project, op: OperatorOp) -> Result<ProjectState> {
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        session.sync(project).map_err(|_| Error::Obsolete)?;
+        session.operator_edit(op).map_err(|_| Error::InvalidInput)
+    }
+
+    pub fn operator_preflight(&self, project: Project) -> Result<xhape_engine::preflight::Report> {
+        if !transport_stopped(&self.output) {
+            return Err(Error::Stopped);
+        }
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let prefs = self.preferences_get().map_err(|_| Error::Storage)?;
+        let session = &self.session;
         let mut routes = std::collections::HashMap::new();
         for timeline in &project.timelines {
             let resolved = prefs.resolve_project(&project, timeline, false);
@@ -101,15 +86,12 @@ pub async fn operator_preflight(
             .filter(|screen| screen.enabled)
             .filter_map(|screen| screen.display)
             .collect();
-        let missing = chosen
-            .iter()
-            .find(|id| !crate::video_output::connected(&app, id));
+        let missing = chosen.iter().find(|id| !self.hooks().display_connected(id));
         report.check_video(
             uses_video,
             missing.or(chosen.first()).map(String::as_str),
             missing.is_none(),
         );
         Ok(report)
-    })
-    .await
+    }
 }

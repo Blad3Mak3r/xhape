@@ -190,6 +190,7 @@ impl App {
 
     /// Closes the project. The caller holds the voice transition (S1.6).
     pub fn project_close(&self) -> Result<()> {
+        let _voice = self.voice_transition()?;
         self.recovery_transition(|session| {
             session.ensure_editable()?;
             session.clear();
