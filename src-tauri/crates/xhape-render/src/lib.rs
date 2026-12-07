@@ -348,8 +348,14 @@ impl Screen {
     }
 
     /// Starts the GPU on `target`, whose drawable area is `width` x `height` pixels. Blocks until
-    /// the device is ready, which can take a moment.
-    pub fn new(target: Target, width: u32, height: u32) -> Result<Self, RenderError> {
+    /// the device is ready, which can take a moment. `frame_latency` is how many frames the window's
+    /// surface may queue ahead of the display (1 is the lowest latency).
+    pub fn new(
+        target: Target,
+        width: u32,
+        height: u32,
+        frame_latency: u32,
+    ) -> Result<Self, RenderError> {
         let Target {
             instance,
             surface,
@@ -365,6 +371,7 @@ impl Screen {
             &adapter,
             Some(surface),
             (width, height),
+            frame_latency,
             Errors::default(),
         )?;
         screen.window = Some(window);
@@ -399,7 +406,7 @@ impl Screen {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))?;
-        Self::start(&instance, &adapter, None, (1, 1), Errors::default())
+        Self::start(&instance, &adapter, None, (1, 1), 1, Errors::default())
     }
 
     /// Whether the graphics device was lost, which leaves the screen drawing nothing until
@@ -424,6 +431,7 @@ impl Screen {
             &adapter,
             self.surface.take(),
             size,
+            self.config.desired_maximum_frame_latency,
             self.errors(),
         )?;
         fresh.window = self.window.take();
@@ -437,6 +445,7 @@ impl Screen {
         adapter: &wgpu::Adapter,
         surface: Option<wgpu::Surface<'static>>,
         (width, height): (u32, u32),
+        frame_latency: u32,
         errors: Errors,
     ) -> Result<Self, RenderError> {
         let info = adapter.get_info();
@@ -505,7 +514,7 @@ impl Screen {
                     height: height.max(1),
                     // Waits for the display: one picture per refresh, never torn.
                     present_mode: wgpu::PresentMode::Fifo,
-                    desired_maximum_frame_latency: 1,
+                    desired_maximum_frame_latency: frame_latency.max(1),
                     alpha_mode: caps.alpha_modes[0],
                     view_formats: vec![],
                     color_space: wgpu::SurfaceColorSpace::Auto,

@@ -10,7 +10,7 @@ import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import type { FrameRate } from "../project/types";
 import { DEFAULT_GRAPHICS, graphicsGet, graphicsRestart, graphicsSet } from "../graphics/api";
-import type { GraphicsApi, GraphicsPrefs, GraphicsState, OutputBackend, Switch } from "../graphics/api";
+import type { FrameLatency, GraphicsApi, GraphicsPrefs, GraphicsState, OutputBackend, Switch } from "../graphics/api";
 import { projectSetAutosave } from "../project/api";
 import { editItem } from "../state/items";
 import { isDirty } from "../state/doc";
@@ -217,6 +217,18 @@ export function GraphicsPage() {
           ))}
         </SelectField>
       )}
+      <SelectField
+        label={t("setup.graphics.latency")}
+        value={String(saved.outputFrameLatency)}
+        hint={t("setup.graphics.latencyNote")}
+        onChange={(latency) => change({ ...saved, outputFrameLatency: Number(latency) as FrameLatency })}
+      >
+        {state.outputFrameLatencies.map((latency) => (
+          <option key={latency} value={latency}>
+            {t(`setup.graphics.latency.${latency}`)}
+          </option>
+        ))}
+      </SelectField>
       {state.restartNeeded && (
         <div className="setup-refresh">
           <button
@@ -244,7 +256,8 @@ export function GraphicsPage() {
               DEFAULT_GRAPHICS.hardwareAcceleration &&
             saved.api === DEFAULT_GRAPHICS.api &&
             saved.dmabuf === DEFAULT_GRAPHICS.dmabuf &&
-            saved.outputBackend === DEFAULT_GRAPHICS.outputBackend
+            saved.outputBackend === DEFAULT_GRAPHICS.outputBackend &&
+            saved.outputFrameLatency === DEFAULT_GRAPHICS.outputFrameLatency
           }
           onClick={() => change(DEFAULT_GRAPHICS)}
         >
