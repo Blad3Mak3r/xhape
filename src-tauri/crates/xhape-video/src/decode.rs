@@ -129,7 +129,7 @@ pub struct Frame {
     pub index: u64,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgba: Arc<[u8]>,
     /// The picture as blocks of the GPU's own format, for it to take as they are.
     pub texture: Option<(Texture, Arc<[u8]>)>,
     /// It has an alpha channel: where it is not opaque, what is below it shows.
@@ -470,8 +470,8 @@ impl VideoFile {
             index,
             width,
             height,
-            rgba: Vec::new(),
-            texture: Some((texture, blocks.into())),
+            rgba: Arc::default(),
+            texture: Some((texture, blocks)),
             alpha: texture == Texture::Bc3,
         })
     }
@@ -616,8 +616,10 @@ impl VideoFile {
             && matches!(picture.format(), Pixel::RGBA | Pixel::RGBZ)
         {
             let mut rgba = pack_rows(picture.data(0), picture.stride(0), row, height as usize);
-            if picture.format() == Pixel::RGBZ {
-                rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+            if picture.format() == Pixel::RGBZ
+                && let Some(bytes) = Arc::get_mut(&mut rgba)
+            {
+                bytes.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
             }
             return Ok(Frame {
                 texture: None,
@@ -685,8 +687,8 @@ fn yuv_frame(index: u64, picture: &frame::Video) -> Option<Frame> {
         index,
         width,
         height,
-        rgba: Vec::new(),
-        texture: Some((Texture::Yuv(format), planes.into())),
+        rgba: Arc::default(),
+        texture: Some((Texture::Yuv(format), planes)),
         alpha: false,
     })
 }
@@ -726,21 +728,16 @@ fn pack_semi_planar(
     strides: [usize; 2],
     (width, height): (u32, u32),
     wide: bool,
-) -> Vec<u8> {
+) -> Arc<[u8]> {
     let sample = if wide { 2 } else { 1 };
     let (cw, ch) = xhape_core::chroma_size(width, height);
-    let mut packed = pack_rows(
-        planes[0],
-        strides[0],
-        width as usize * sample,
-        height as usize,
-    );
-    packed.extend(pack_rows(
-        planes[1],
-        strides[1],
-        cw as usize * 2 * sample,
-        ch as usize,
-    ));
+    let (luma, chroma) = (width as usize * sample, cw as usize * 2 * sample);
+    let mut packed = zeroed(luma * height as usize + chroma * ch as usize);
+    if let Some(bytes) = Arc::get_mut(&mut packed) {
+        let (first, second) = bytes.split_at_mut(luma * height as usize);
+        pack_into(first, planes[0], strides[0], luma);
+        pack_into(second, planes[1], strides[1], chroma);
+    }
     packed
 }
 
@@ -793,12 +790,29 @@ fn threaded(context: &mut CodecContext) {
 }
 
 /// Packs `height` rows of `row` bytes out of a plane with `stride` bytes per line.
-fn pack_rows(data: &[u8], stride: usize, row: usize, height: usize) -> Vec<u8> {
-    let mut packed = Vec::with_capacity(row * height);
-    for y in 0..height {
-        packed.extend_from_slice(&data[y * stride..y * stride + row]);
+/// Written once into the shared slice, which is the frame's final buffer.
+fn pack_rows(data: &[u8], stride: usize, row: usize, height: usize) -> Arc<[u8]> {
+    let mut packed = zeroed(row * height);
+    if let Some(bytes) = Arc::get_mut(&mut packed) {
+        pack_into(bytes, data, stride, row);
     }
     packed
+}
+
+/// Copies the rows of a plane with `stride` bytes per line into `out`, `row` bytes each.
+fn pack_into(out: &mut [u8], data: &[u8], stride: usize, row: usize) {
+    if row == 0 {
+        return;
+    }
+    for (y, line) in out.chunks_exact_mut(row).enumerate() {
+        line.copy_from_slice(&data[y * stride..y * stride + row]);
+    }
+}
+
+/// A zeroed shared slice, filled in place before anyone else holds it.
+fn zeroed(len: usize) -> Arc<[u8]> {
+    // SAFETY: zero is a valid `u8`.
+    unsafe { Arc::<[u8]>::new_zeroed_slice(len).assume_init() }
 }
 
 /// A decoder for a stream of `parameters`, on the GPU when `accelerate` and this computer has a
@@ -902,7 +916,7 @@ mod tests {
         let chroma = [10, 11, 12, 13, 9, 9, 14, 15, 16, 17, 9, 9];
         let packed = pack_semi_planar([&luma, &chroma], [4, 6], (3, 3), false);
         assert_eq!(
-            packed,
+            &packed[..],
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
         );
         assert_eq!(
@@ -921,7 +935,7 @@ mod tests {
         let luma = [1u8, 0, 2, 0, 9, 9, 3, 0, 4, 0, 9, 9];
         let chroma = [5u8, 0, 6, 0, 9, 9];
         let packed = pack_semi_planar([&luma, &chroma], [6, 6], (2, 2), true);
-        assert_eq!(packed, [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0]);
+        assert_eq!(&packed[..], [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0]);
     }
 
     #[test]
@@ -1018,7 +1032,7 @@ mod tests {
     #[test]
     fn pack_rows_should_drop_the_stride_padding() {
         let data = [1, 2, 3, 9, 9, 4, 5, 6, 9, 9];
-        assert_eq!(pack_rows(&data, 5, 3, 2), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(&pack_rows(&data, 5, 3, 2)[..], [1, 2, 3, 4, 5, 6]);
     }
 
     #[test]

@@ -130,7 +130,7 @@ fn shown(vj: &Vj, play: &GridPlay, tick: Tick) -> Vec<Shown> {
                 index: layer.frame,
                 width: 1920,
                 height: 800,
-                rgba: Vec::new(),
+                rgba: Arc::default(),
                 alpha: false,
             })),
             layer,

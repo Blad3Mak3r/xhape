@@ -29,7 +29,7 @@ fn the_direct_path_should_match_ffmpeg_byte_for_byte() {
         let want = reference.frame(index).unwrap();
         let got = direct.frame(index).unwrap();
         assert!(got.rgba.is_empty() && got.texture.is_some());
-        assert_eq!(got.rgba(), want.rgba, "frame {index}");
+        assert_eq!(got.rgba(), &want.rgba[..], "frame {index}");
     }
 }
 

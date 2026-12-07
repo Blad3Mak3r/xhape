@@ -221,6 +221,8 @@ pub struct Screen {
     route_size: (u32, u32),
     routes: Vec<Option<std::sync::Arc<compose::RouteTexture>>>,
     ordered_effects: Option<graph_effects::Renderer>,
+    /// Where a BC or YUV picture is decoded to RGBA on the CPU, reused by every upload.
+    decoded: Vec<u8>,
     errors: Errors,
     shader: wgpu::ShaderModule,
     pipeline_layouts: [wgpu::PipelineLayout; 2],
@@ -583,6 +585,7 @@ impl Screen {
             route_size: (0, 0),
             routes: Vec::new(),
             ordered_effects: None,
+            decoded: Vec::new(),
             errors,
             shader,
             pipeline_layouts,
@@ -1163,13 +1166,15 @@ impl Screen {
             });
             return true;
         }
-        let decoded;
         let (data, bytes_per_row, rows) = match compressed {
             Some((blocks, bytes)) => (blocks, picture.width / 4 * bytes, picture.height / 4),
-            None => {
-                decoded = picture.pixels.rgba(picture.width, picture.height);
-                (&decoded[..], picture.width * 4, picture.height)
-            }
+            None => (
+                picture
+                    .pixels
+                    .rgba_in(picture.width, picture.height, &mut self.decoded),
+                picture.width * 4,
+                picture.height,
+            ),
         };
         self.stats.uploads += 1;
         self.stats.upload_bytes += data.len() as u64;
