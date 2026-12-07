@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::Instant;
 
 use ffmpeg_next::codec::context::Context as CodecContext;
@@ -27,6 +28,70 @@ const DECODE_AHEAD: u64 = 48;
 /// and one decoded past it are held while a frame is chosen, and a fixed pool (D3D11VA) would
 /// otherwise run out.
 const EXTRA_HW_FRAMES: i32 = 4;
+
+/// The same for D3D12VA, whose frames stay in the GPU for the screens to read: each is held by the
+/// frames in flight, the screens' last draws and the newest one decoded.
+const EXTRA_D3D12_FRAMES: i32 = 16;
+
+/// FFmpeg's name of the D3D12VA device (see `XHAPE_D3D12_DECODE`).
+const D3D12: &str = "d3d12va";
+
+/// Clips opened on D3D12VA, clips that went on without it, and frames copied to memory (by the
+/// decoder when it could not share them, and by a screen that could not open them), since the app
+/// started.
+static D3D12_CLIPS: AtomicU64 = AtomicU64::new(0);
+static D3D12_CLIP_FALLBACKS: AtomicU64 = AtomicU64::new(0);
+static D3D12_FRAME_FALLBACKS: AtomicU64 = AtomicU64::new(0);
+static D3D12_SCREEN_COPIES: AtomicU64 = AtomicU64::new(0);
+
+/// What the D3D12VA decoding (`XHAPE_D3D12_DECODE=1`, Windows) has done, for the app to log: this
+/// crate never logs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct D3d12Stats {
+    /// D3D12VA was asked for.
+    pub requested: bool,
+    /// Clips opened on D3D12VA.
+    pub clips: u64,
+    /// Clips that D3D12VA could not decode, which went on with D3D11VA or the CPU.
+    pub clip_fallbacks: u64,
+    /// Frames of D3D12VA clips that were copied to memory by the decoder instead of kept in the GPU.
+    pub frame_fallbacks: u64,
+    /// Shared frames copied to memory by any CPU consumer (`SharedPicture::planes`): CPU-drawn monitors, cards, screens that could not open them.
+    pub screen_copies: u64,
+}
+
+/// A screen copied a shared frame to memory.
+#[cfg(windows)]
+pub(crate) fn count_screen_copy() {
+    D3D12_SCREEN_COPIES.fetch_add(1, AtomicOrdering::Relaxed);
+}
+
+/// What the D3D12VA decoding has done since the app started.
+pub fn d3d12_stats() -> D3d12Stats {
+    D3d12Stats {
+        requested: d3d12_requested(),
+        clips: D3D12_CLIPS.load(AtomicOrdering::Relaxed),
+        clip_fallbacks: D3D12_CLIP_FALLBACKS.load(AtomicOrdering::Relaxed),
+        frame_fallbacks: D3D12_FRAME_FALLBACKS.load(AtomicOrdering::Relaxed),
+        screen_copies: D3D12_SCREEN_COPIES.load(AtomicOrdering::Relaxed),
+    }
+}
+
+/// Whether D3D12VA decoding was asked for (`XHAPE_D3D12_DECODE=1`, Windows only).
+fn d3d12_requested() -> bool {
+    xhape_core::d3d12_decode_requested()
+}
+
+/// A D3D12VA device whose frames other devices can open.
+#[cfg(windows)]
+fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+    crate::d3d12::device()
+}
+
+#[cfg(not(windows))]
+fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+    None
+}
 
 /// The GPU decoders tried on this system, best first.
 #[cfg(target_os = "windows")]
@@ -133,6 +198,9 @@ pub struct Frame {
     pub rgba: Arc<[u8]>,
     /// The picture as blocks of the GPU's own format, for it to take as they are.
     pub texture: Option<(Texture, Arc<[u8]>)>,
+    /// The picture still in the GPU texture it was decoded into (D3D12VA), with `rgba` empty: the
+    /// screens that can open it do, and [`Frame::rgba`] copies it to memory for the rest.
+    pub shared: Option<Arc<dyn xhape_core::SharedPicture>>,
     /// It has an alpha channel: where it is not opaque, what is below it shows.
     pub alpha: bool,
 }
@@ -140,6 +208,14 @@ pub struct Frame {
 impl Frame {
     /// The pixels as packed RGBA, decoded on the CPU when the frame is a texture.
     pub fn rgba(&self) -> Cow<'_, [u8]> {
+        if let Some(shared) = &self.shared {
+            return Cow::Owned(match shared.planes() {
+                Some(planes) => {
+                    xhape_core::yuv420_to_rgba(&planes, self.width, self.height, shared.format())
+                }
+                None => vec![0; self.width as usize * self.height as usize * 4],
+            });
+        }
         match &self.texture {
             Some((Texture::Bc1, blocks)) => {
                 Cow::Owned(xhape_core::bc1_to_rgba(blocks, self.width, self.height))
@@ -190,6 +266,9 @@ pub struct VideoFile {
     ahead_packet: Option<(u64, Vec<u8>)>,
     /// Nanoseconds the last decoded frame spent in the GPU-to-memory copy; 0 without one.
     transfer_nanos: u64,
+    /// Keeps the frames of a D3D12VA decoder in the GPU, as shared pictures.
+    #[cfg(windows)]
+    sharer: Option<crate::d3d12::Sharer>,
 }
 
 impl VideoFile {
@@ -262,7 +341,7 @@ impl VideoFile {
                 },
                 Decoding::Software,
             ),
-            None => open_decoder(parameters, accelerate)?,
+            None => open_decoder(parameters, accelerate, d3d12_requested())?,
         };
         let codec = decoder.id().name().to_owned();
         let has_audio = input.streams().best(Type::Audio).is_some();
@@ -308,6 +387,8 @@ impl VideoFile {
             direct,
             ahead_packet: None,
             transfer_nanos: 0,
+            #[cfg(windows)]
+            sharer: (decoding == Decoding::Hardware(D3D12)).then(Default::default),
         })
     }
 
@@ -321,15 +402,20 @@ impl VideoFile {
         self.transfer_nanos
     }
 
-    /// Goes on decoding on the CPU after the GPU failed: the next frame is found by a seek.
-    fn fall_back_to_software(&mut self) -> Result<(), VideoError> {
+    /// Goes on decoding after the GPU failed, on the other GPU decoders when `hardware` (D3D12VA
+    /// hands over to D3D11VA) and on the CPU when not: the next frame is found by a seek.
+    fn fall_back(&mut self, hardware: bool) -> Result<(), VideoError> {
         let parameters = self
             .input
             .stream(self.stream)
             .ok_or(VideoError::NoVideo)?
             .parameters();
-        (self.decoder, self.decoding) = open_decoder(parameters, false)?;
-        self.gpu = false;
+        (self.decoder, self.decoding) = open_decoder(parameters, hardware, false)?;
+        self.gpu = hardware && self.decoding != Decoding::Software;
+        #[cfg(windows)]
+        {
+            self.sharer = None;
+        }
         self.scaler = None;
         self.ahead = None;
         self.decoded = None;
@@ -380,8 +466,19 @@ impl VideoFile {
         self.transfer_nanos = 0;
         let frame = match self.decode(index) {
             Err(VideoError::Ffmpeg(_)) if self.gpu => {
-                self.fall_back_to_software()?;
-                self.decode(index)?
+                let d3d12 = self.decoding == Decoding::Hardware(D3D12);
+                self.fall_back(d3d12)?;
+                match self.decode(index) {
+                    Err(VideoError::Ffmpeg(_)) if d3d12 && self.gpu => {
+                        D3D12_CLIP_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
+                        self.fall_back(false)?;
+                        self.decode(index)?
+                    }
+                    decoded => {
+                        D3D12_CLIP_FALLBACKS.fetch_add(u64::from(d3d12), AtomicOrdering::Relaxed);
+                        decoded?
+                    }
+                }
             }
             decoded => decoded?,
         };
@@ -482,6 +579,7 @@ impl VideoFile {
             height,
             rgba: Arc::default(),
             texture: Some((texture, blocks)),
+            shared: None,
             alpha: texture == Texture::Bc3,
         })
     }
@@ -489,7 +587,7 @@ impl VideoFile {
     fn seek(&mut self, index: u64) -> Result<(), VideoError> {
         // FFmpeg tries the GPU again after every seek: once it has refused the stream, it is let go.
         if self.gpu && self.decoding == Decoding::Software {
-            self.fall_back_to_software()?;
+            self.fall_back(false)?;
         }
         let pts = self.start_pts + index_to_ticks(index, self.time_base, self.info.rate);
         let ts = rescale(pts, self.time_base, Rational::new(1, AV_TIME_BASE as i32));
@@ -592,11 +690,22 @@ impl VideoFile {
     }
 
     fn convert(&mut self, index: u64, picture: &frame::Video) -> Result<Frame, VideoError> {
+        // A D3D12VA frame stays in its texture, for the screens to open.
+        #[cfg(windows)]
+        if self.output.is_none()
+            && let Some(frame) = self.share(index, picture)
+        {
+            return Ok(frame);
+        }
         // A frame on the GPU is copied into memory first, in the GPU's own layout (NV12, P010).
         let copied;
         // SAFETY: `picture` is a valid frame; its `hw_frames_ctx` is only read.
         let picture = if unsafe { (*picture.as_ptr()).hw_frames_ctx.is_null() } {
-            // FFmpeg goes on on the CPU by itself when the GPU cannot take this stream.
+            // FFmpeg goes on on the CPU by itself when the GPU cannot take this stream; a D3D12VA
+            // decoder that did is an error, so that D3D11VA gets its turn (see `Self::frame`).
+            if self.decoding == Decoding::Hardware(D3D12) {
+                return Err(ffmpeg_next::Error::DecoderNotFound.into());
+            }
             self.decoding = Decoding::Software;
             picture
         } else {
@@ -635,6 +744,7 @@ impl VideoFile {
             }
             return Ok(Frame {
                 texture: None,
+                shared: None,
                 index,
                 width,
                 height,
@@ -671,11 +781,39 @@ impl VideoFile {
         let packed = pack_rows(rgba.data(0), rgba.stride(0), row, height as usize);
         Ok(Frame {
             texture: None,
+            shared: None,
             index,
             width,
             height,
             rgba: packed,
             alpha: has_alpha(picture.format()),
+        })
+    }
+}
+
+impl VideoFile {
+    /// `picture` kept in its D3D12 texture; `None` when it is copied to memory instead.
+    #[cfg(windows)]
+    fn share(&mut self, index: u64, picture: &frame::Video) -> Option<Frame> {
+        let sharer = self.sharer.as_mut()?;
+        let started = Instant::now();
+        let (width, height) = (picture.width(), picture.height());
+        let shared = sharer.share(picture, |wide| {
+            yuv_format(picture.color_space(), picture.color_range(), height, wide)
+        });
+        self.transfer_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let Some(shared) = shared else {
+            D3D12_FRAME_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
+            return None;
+        };
+        Some(Frame {
+            index,
+            width,
+            height,
+            rgba: Arc::default(),
+            texture: None,
+            shared: Some(shared),
+            alpha: false,
         })
     }
 }
@@ -701,6 +839,7 @@ fn yuv_frame(index: u64, picture: &frame::Video) -> Option<Frame> {
         height,
         rgba: Arc::default(),
         texture: Some((Texture::Yuv(format), planes)),
+        shared: None,
         alpha: false,
     })
 }
@@ -735,7 +874,7 @@ fn yuv_format(
 
 /// The luma plane then the chroma plane of a `width` x `height` picture, each row without the
 /// padding of its stride; `wide` samples are two bytes.
-fn pack_semi_planar(
+pub(crate) fn pack_semi_planar(
     planes: [&[u8]; 2],
     strides: [usize; 2],
     (width, height): (u32, u32),
@@ -829,22 +968,34 @@ fn zeroed(len: usize) -> Arc<[u8]> {
 
 /// A decoder for a stream of `parameters`, on the GPU when `accelerate` and this computer has a
 /// GPU decoder for its codec, and on the CPU otherwise.
+///
+/// With `d3d12`, D3D12VA is tried before the others (see [`d3d12_requested`]).
 fn open_decoder(
     parameters: codec::Parameters,
     accelerate: bool,
+    d3d12: bool,
 ) -> Result<(decoder::Video, Decoding), VideoError> {
     let mut context = CodecContext::from_parameters(parameters.clone())?;
     threaded(&mut context);
-    let device = accelerate.then(|| gpu_device(context.id())).flatten();
+    let device = (accelerate && !gpu_cannot_decode(&context))
+        .then(|| gpu_device(context.id(), d3d12))
+        .flatten();
     let Some((device, name)) = device else {
         return Ok((context.decoder().video()?, Decoding::Software));
     };
+    if d3d12 && name != D3D12 {
+        D3D12_CLIP_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
+    }
     let h264 = context.id() == codec::Id::H264;
     // SAFETY: the context is not open yet; it takes over the device reference and frees it.
     unsafe {
         let raw = context.as_mut_ptr();
         (*raw).hw_device_ctx = device;
-        (*raw).extra_hw_frames = EXTRA_HW_FRAMES;
+        (*raw).extra_hw_frames = if name == D3D12 {
+            EXTRA_D3D12_FRAMES
+        } else {
+            EXTRA_HW_FRAMES
+        };
         if h264 {
             // Phone videos are tagged Baseline (not Constrained Baseline) without using FMO or
             // ASO, so GPUs decode them; FFmpeg's hwaccels refuse the profile unless told not to
@@ -853,17 +1004,38 @@ fn open_decoder(
         }
     }
     match context.decoder().video() {
-        Ok(decoder) => Ok((decoder, Decoding::Hardware(name))),
-        Err(_) => open_decoder(parameters, false),
+        Ok(decoder) => {
+            D3D12_CLIPS.fetch_add(u64::from(name == D3D12), AtomicOrdering::Relaxed);
+            Ok((decoder, Decoding::Hardware(name)))
+        }
+        Err(_) if name == D3D12 => {
+            D3D12_CLIP_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
+            open_decoder(parameters, true, false)
+        }
+        Err(_) => open_decoder(parameters, false, false),
     }
 }
 
+/// Whether `context` is an H.264 profile that GPUs do not decode: High 4:2:2 (122), High 4:4:4
+/// Predictive (244, which lossless files use) and CAVLC 4:4:4 Intra (44). With the profile
+/// mismatch allowed, drivers accept them and give wrong pictures, so they decode on the CPU.
+fn gpu_cannot_decode(context: &CodecContext) -> bool {
+    const UNSUPPORTED: [i32; 3] = [44, 122, 244];
+    // SAFETY: the context is valid; `profile` is a plain field.
+    let profile = unsafe { (*context.as_ptr()).profile };
+    context.id() == codec::Id::H264 && UNSUPPORTED.contains(&profile)
+}
+
 /// A GPU device that the decoder of `codec` can decode on, with its name: the first of
-/// [`DEVICES`] that the decoder supports and that opens on this computer.
-fn gpu_device(codec: codec::Id) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &'static str)> {
+/// [`DEVICES`] that the decoder supports and that opens on this computer, after D3D12VA if `d3d12`.
+fn gpu_device(
+    codec: codec::Id,
+    d3d12: bool,
+) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &'static str)> {
     let decoder = ffmpeg_next::decoder::find(codec)?;
     let method = ffmpeg_next::ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
-    DEVICES.iter().find_map(|&kind| {
+    let first = d3d12.then_some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA);
+    first.iter().chain(DEVICES).find_map(|&kind| {
         // SAFETY: the configurations are static and read until the first null one.
         let supported = (0..).map_while(|i| unsafe {
             ffmpeg_next::ffi::avcodec_get_hw_config(decoder.as_ptr(), i).as_ref()
@@ -874,20 +1046,25 @@ fn gpu_device(codec: codec::Id) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &
         {
             return None;
         }
-        let mut device = std::ptr::null_mut();
-        // SAFETY: on success `device` is a new reference that the caller owns.
-        let opened = unsafe {
-            ffmpeg_next::ffi::av_hwdevice_ctx_create(
-                &mut device,
-                kind,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                0,
-            )
+        let device = if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA {
+            d3d12_device()?
+        } else {
+            let mut device = std::ptr::null_mut();
+            // SAFETY: on success `device` is a new reference that the caller owns.
+            let opened = unsafe {
+                ffmpeg_next::ffi::av_hwdevice_ctx_create(
+                    &mut device,
+                    kind,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            if opened < 0 || device.is_null() {
+                return None;
+            }
+            device
         };
-        if opened < 0 || device.is_null() {
-            return None;
-        }
         // SAFETY: FFmpeg's names of device types are static strings.
         let name =
             unsafe { std::ffi::CStr::from_ptr(ffmpeg_next::ffi::av_hwdevice_get_type_name(kind)) };

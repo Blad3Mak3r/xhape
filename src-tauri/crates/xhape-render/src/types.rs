@@ -14,6 +14,10 @@ pub enum Pixels<'a> {
     /// Opaque luma and interleaved chroma planes (NV12 or P010, see [`xhape_core::yuv420_len`]),
     /// which the GPU converts to RGBA itself: half the data of RGBA to upload.
     Yuv(&'a [u8], xhape_core::Yuv420),
+    /// Luma and chroma planes still in the GPU texture they were decoded into (D3D12 on Windows):
+    /// a screen on the same adapter reads them from there, with no copy to memory, and any other
+    /// reads them as [`Pixels::Yuv`] after one copy.
+    Shared(&'a std::sync::Arc<dyn xhape_core::SharedPicture>),
     /// A composition-sized texture produced by an earlier routing pass in this frame.
     Routed(usize),
 }
@@ -34,6 +38,7 @@ impl<'a> Pixels<'a> {
                     && data.len() == xhape_core::bc3_len(width, height)
             }
             Self::Yuv(data, format) => data.len() == xhape_core::yuv420_len(width, height, *format),
+            Self::Shared(_) => true,
             Self::Routed(_) => false,
         }
     }
@@ -41,7 +46,7 @@ impl<'a> Pixels<'a> {
     /// The blocks and the bytes of each, for a compressed texture.
     pub(super) fn blocks(self) -> Option<(&'a [u8], u32)> {
         match self {
-            Self::Rgba(_) | Self::Yuv(..) | Self::Routed(_) => None,
+            Self::Rgba(_) | Self::Yuv(..) | Self::Shared(_) | Self::Routed(_) => None,
             Self::Bc1(data) => Some((data, 8)),
             Self::Bc3(data) => Some((data, 16)),
         }
@@ -66,6 +71,24 @@ impl<'a> Pixels<'a> {
                 xhape_core::yuv420_to_rgba_into(data, width, height, format, scratch);
                 scratch
             }
+            Self::Shared(shared) => {
+                match shared.planes() {
+                    Some(planes) => {
+                        xhape_core::yuv420_to_rgba_into(
+                            &planes,
+                            width,
+                            height,
+                            shared.format(),
+                            scratch,
+                        );
+                    }
+                    None => {
+                        scratch.clear();
+                        scratch.resize(width as usize * height as usize * 4, 0);
+                    }
+                }
+                scratch
+            }
             Self::Routed(_) => &[],
         }
     }
@@ -83,6 +106,10 @@ impl<'a> Pixels<'a> {
             Self::Yuv(data, format) => {
                 std::borrow::Cow::Owned(xhape_core::yuv420_to_rgba(data, width, height, format))
             }
+            Self::Shared(shared) => std::borrow::Cow::Owned(match shared.planes() {
+                Some(planes) => xhape_core::yuv420_to_rgba(&planes, width, height, shared.format()),
+                None => vec![0; width as usize * height as usize * 4],
+            }),
             Self::Routed(_) => std::borrow::Cow::Borrowed(&[]),
         }
     }

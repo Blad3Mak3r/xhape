@@ -4,6 +4,8 @@
 //! of its own.
 
 mod audio;
+#[cfg(windows)]
+mod d3d12;
 mod deck;
 mod decode;
 mod dxv;
@@ -22,7 +24,9 @@ pub use deck::{
     PRELOAD_FRAMES, PlayerDecoding, PlayerTiming, Shown, ShownMedia, StillWanted, Stills,
     VideoDeck, decode_still,
 };
-pub use decode::{Decoding, Frame, Texture, VideoError, VideoFile, VideoInfo};
+pub use decode::{
+    D3d12Stats, Decoding, Frame, Texture, VideoError, VideoFile, VideoInfo, d3d12_stats,
+};
 pub use grid::{Fade, GridPlay, Launched, Leaving, frame_at, video_seconds};
 pub use hap::{convert_to_hap, hap_available};
 pub use layers::{Cue, GroupLook, Layer, Probe, TransitionMix, layers, upcoming};

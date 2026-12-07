@@ -4,12 +4,14 @@
 mod bc1;
 mod bc3;
 mod clock;
+mod shared;
 mod timecode;
 mod yuv;
 
 pub use bc1::{bc1_len, bc1_to_rgba, bc1_to_rgba_into};
 pub use bc3::{bc3_len, bc3_to_rgba, bc3_to_rgba_into};
 pub use clock::Clock;
+pub use shared::{SharedPicture, d3d12_decode_requested};
 pub use timecode::{FrameRate, Timecode, TimecodeError};
 pub use yuv::{
     Yuv420, YuvMatrix, YuvRange, chroma_size, yuv420_len, yuv420_to_rgba, yuv420_to_rgba_into,

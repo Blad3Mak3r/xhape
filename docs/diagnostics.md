@@ -74,7 +74,22 @@ VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20
 | `compositions` | Frames that drew at least one picture, per frame: each window composes by itself today (one per window per tick). |
 | `gpu median / p95 (n)` | GPU time of the frame's encoder from timestamp queries, `gpu n/a` when the adapter has none. One measurement is in flight at a time and is read a frame or more later, so `n` is lower than the frames; it includes the YUV conversions. |
 
-The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback.
+The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback, and ends with `decoded pictures shared N, copied N`: the GPU-decoded pictures its GPU drew in place from the decoder's texture, and those that were copied to memory first.
+
+In the output line, `upload` also counts `N shared`: pictures drawn in place from the decoder's D3D12 texture (see `XHAPE_D3D12_DECODE` below).
+
+Other lines of the VJ output and monitor:
+
+| Line | Means |
+| --- | --- |
+| `video output NAME: GPU ready in N ms on BACKEND (ADAPTER), shader compiler DXC` or `FXC ...` | Once per screen, when its GPU is ready. On DX12 it says which shader compiler it has; FXC (no `dxcompiler.dll` beside the executable) takes seconds, see [video.md](video.md). `VJ monitor: GPU ready in ...` is the same for the editor monitors. |
+| `draws with no frame: N timeout, N occluded, N outdated, N lost, N failed` | The draws of the last 10 s that gave no picture, by why. It ends every output line. |
+| `VJ output NAME: no frame presented in N s (N drawn); draws with no frame: ...` | Written once instead of the output line when a window presented nothing for a whole interval (white or black window). It says why. |
+| `video: D3D12VA: N clips, N fell back, N frames copied to memory by the decoder, N copied to memory for CPU drawing` | Every 30 s while `XHAPE_D3D12_DECODE=1`: clips decoded on D3D12VA, clips that D3D11VA or the CPU decoded instead, pictures the decoder copied to memory, and shared pictures a screen copied to memory to draw them on the CPU. |
+| `video: D3D12VA decoding was asked for, but N clip(s) could not use it ...` | When the count of clips that fell back changes. |
+| warn `... D3D12 pictures could not be opened by this screen and were copied to memory: REASON` | Once per screen (`VJ monitor: a D3D12 picture could not be opened ...` for the monitors): its GPU could not open the decoder's texture, so pictures are copied. |
+
+`XHAPE_D3D12_DECODE=1` is an opt-in, Windows only, still being measured. It decodes on D3D12VA into textures that the screens draw in place, selects the DX12 backend of wgpu, and falls back to D3D11VA and then to the transfer, per clip, when D3D12VA cannot decode it. `WGPU_BACKEND` still wins over the backend it selects. H.264 profiles that GPUs do not decode (High 4:2:2, High 4:4:4 Predictive, CAVLC 4:4:4 Intra, as in lossless files) always decode on the CPU.
 
 Each clip's decode line (`file (codec profile WxH) on device: N frames in 30 s, decode avg X ms max Y ms`) ends with `, transfer avg X ms max Y ms` when the clip is decoded on the GPU: the part of the decode spent copying each frame from the GPU to memory (`av_hwframe_transfer_data`), so the rest is waiting for the decoder. Software and DXV clips have no such copy and print no suffix.
 

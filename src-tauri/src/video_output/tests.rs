@@ -127,6 +127,7 @@ fn shown(vj: &Vj, play: &GridPlay, tick: Tick) -> Vec<Shown> {
             media: Vec::new(),
             frame: Some(Arc::new(xhape_video::Frame {
                 texture: None,
+                shared: None,
                 index: layer.frame,
                 width: 1920,
                 height: 800,
