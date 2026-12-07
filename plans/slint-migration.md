@@ -83,10 +83,11 @@ Each item moves a group of command modules out of `src-tauri/src` into `xhape-ap
 one-line call. The Tauri app keeps working and its tests pass after every item. Order: foundations first, then from
 the least to the most coupled; the video output and monitor items go last because the VJ performance work (R10/R11
 of the VJ plan) is changing them now: coordinate with it before starting S1.9.
+`xhape-app` methods are blocking; the caller (the Tauri adapter now, the Slint glue later) chooses the thread.
 
 | Id | Item | Evidence (2026-12-07) | Status |
 | --- | --- | --- | --- |
-| S1.1 | `xhape-app` crate: `App` state container, `AppError`, `Events` bus, `paths` (replaces the 15 `app.path()` calls), a worker pool replacing `tauri::async_runtime::spawn_blocking` (~73 call sites); Tauri adapter that forwards events. Pilot: move `preferences`, `recents`, `startup`. | `lib.rs:67-90`, `preferences/`, `recents.rs`, `startup.rs` | open |
+| S1.1 | `xhape-app` crate: `App` state container, `AppError`, `Events` bus, `paths` (replaces the 15 `app.path()` calls); Tauri adapter that forwards events. Pilot: move `preferences`, `recents`, `startup`. | `lib.rs:67-90`, `preferences/`, `recents.rs`, `startup.rs` | done (this PR) |
 | S1.2 | Project session and editing: `commands.rs` (38 commands), `drop_commands`, `media_commands`, `media_progress`, `recovery`, `watch`. | `commands.rs`, `recovery.rs` | open |
 | S1.3 | Undo/redo history in the backend (project and video output histories), with tests; the React store calls it instead of keeping its own stacks. | `src/state/doc.ts`, `src/state/persist.ts` | open |
 | S1.4 | Transport, devices, audio routing, export, analysis, modulation, timecode in. | `transport_commands/`, `device_commands.rs`, `audio_commands.rs`, `export_commands.rs`, `analysis.rs`, `modulation.rs`, `timecode_in.rs` | open |

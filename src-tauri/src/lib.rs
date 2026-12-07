@@ -1,5 +1,12 @@
 use std::sync::Arc;
 
+use tauri::Manager;
+
+/// The application API, created in `setup` before anything runs.
+pub(crate) fn core(app: &tauri::AppHandle) -> Arc<xhape_app::App> {
+    Arc::clone(&app.state::<Arc<xhape_app::App>>())
+}
+
 mod analysis;
 mod audio_commands;
 mod commands;
@@ -7,6 +14,7 @@ mod control;
 mod device_commands;
 mod diagnostics;
 mod drop_commands;
+mod events;
 mod export_commands;
 mod graph_commands;
 mod graphics;
@@ -73,7 +81,6 @@ pub fn run() {
         .manage(commands::SharedSession::default())
         .manage(watch::Watches::default())
         .manage(vj_commands::frames::FrameStreams::default())
-        .manage(preferences::Store::default())
         .manage(std::sync::Arc::new(voice_commands::VoiceState::default()))
         .manage(xhape_audio::SharedAudio::default())
         .manage(transport_commands::SharedOutput::default())
@@ -89,6 +96,13 @@ pub fn run() {
         .manage(windows::GraphWindow::default())
         .manage(windows::AdvancedOutputWindow::default())
         .setup(move |app| {
+            let paths = xhape_app::Paths {
+                data: app.path().app_data_dir()?,
+                logs: app.path().app_log_dir()?,
+            };
+            let core = Arc::new(xhape_app::App::new(paths));
+            events::forward(&core, app.handle());
+            app.manage(core);
             recovery::start(app.handle())?;
             diagnostics::start(app.handle());
             log::info!("{}", graphics::describe());
@@ -182,9 +196,9 @@ pub fn run() {
             commands::items_extent,
             commands::output_signal_edit,
             commands::audio_routing_edit,
-            preferences::commands::preferences_get,
-            preferences::commands::preferences_change,
-            preferences::commands::preferences_resolve,
+            preferences::preferences_get,
+            preferences::preferences_change,
+            preferences::preferences_resolve,
             commands::timeline_add,
             commands::timeline_rename,
             commands::timeline_remove,

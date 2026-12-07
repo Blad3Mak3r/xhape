@@ -74,6 +74,7 @@ The logic lives in `src-tauri/crates/`, none of which depends on Tauri:
 | `xhape-capture` | Live video inputs (cameras, capture cards) through FFmpeg's libavdevice: listing devices and a thread that keeps the newest picture, for the Live input generator. |
 | `xhape-hardware` | Sampling of the computer load (CPU, memory, GPU) shown beside the VJ output; a counter a platform cannot report stays absent. |
 | `xhape-svg` | SVG files as pictures: parsed once and rasterised as vectors at whatever size they are drawn (`resvg`). |
+| `xhape-app` | The application API the UI calls: runtime state, one method per operation, the event bus, platform paths. Being filled from the Tauri app crate (plans/slint-migration.md, S1). |
 | `xhape-voice` | The blocking client of the speech provider that generates voices, called on a worker thread. |
 
 New heavy or native dependencies (e.g. video) go in a crate of their own. The app crate only wires commands to them.

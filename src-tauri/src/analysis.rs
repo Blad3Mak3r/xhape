@@ -17,7 +17,7 @@ use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::Bands;
 
 use crate::commands::SharedSession;
-use crate::preferences::{self, AnalysisSource};
+use crate::preferences::AnalysisSource;
 use crate::watch::{Changes, Watches};
 
 /// How long to wait before trying again to open an input that failed.
@@ -194,7 +194,7 @@ fn run(app: &AppHandle, shared: &Analysis) {
                 thread::sleep(LOOK);
                 continue;
             }
-            let choice = preferences::analysis_source(app);
+            let choice = crate::core(app).analysis_source();
             let retry = listening
                 .as_ref()
                 .is_some_and(|l| l.retry_at.is_some_and(|at| Instant::now() >= at));

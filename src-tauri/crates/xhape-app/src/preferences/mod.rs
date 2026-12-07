@@ -1,4 +1,5 @@
 //! Per-installation routing and language. Nothing here belongs to an undo history.
+use crate::App;
 use xhape_project::{
     AudioOutput, LtcOutput, MetronomeOutput, MidiClockOutput, MtcOutput, OutputConfig, ShowOutputs,
 };
@@ -10,14 +11,12 @@ use std::{
     path::Path,
     sync::{Mutex, PoisonError},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
 
 mod change;
-pub(crate) mod commands;
+mod methods;
 mod store;
 
 pub use self::change::Change;
-pub use self::commands::{analysis_source, preferences_get};
 use self::store::*;
 pub use xhape_project::UNASSIGNED_DEVICE as UNASSIGNED;
 
@@ -97,6 +96,7 @@ pub enum Locale {
     Es,
 }
 
+/// The preferences once loaded, kept by the `App`.
 #[derive(Default)]
 pub struct Store(pub Mutex<Option<Preferences>>);
 

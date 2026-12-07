@@ -419,7 +419,7 @@ pub async fn window_open_original(
         EDITOR,
         &editor_url(None, current_mode(&session), None),
     )?;
-    crate::recents::remember(&app, &recent);
+    crate::core(&app).recents_remember(&recent);
     let dir = store.dir.clone();
     tauri::async_runtime::spawn_blocking(move || xhape_project::recovery::remove(&dir, &id))
         .await

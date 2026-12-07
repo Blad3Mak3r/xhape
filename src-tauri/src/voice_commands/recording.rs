@@ -31,8 +31,7 @@ pub async fn voice_record_start(
 ) -> Result<()> {
     project.validate().map_err(|_| Error::InvalidInput)?;
     let snapshot = snapshot(&project, &id, Some("recorded"))?;
-    let prefs = preferences::preferences_get(app.clone(), app.state::<preferences::Store>())
-        .map_err(|_| Error::Storage)?;
+    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
     let mic = prefs.microphone.ok_or(Error::InvalidInput)?;
     let directory = app
         .path()

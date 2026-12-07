@@ -1,10 +1,9 @@
 use super::*;
+use crate::Paths;
+use std::path::PathBuf;
 
-pub(super) fn file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|p| p.join("preferences.json"))
-        .map_err(|e| e.to_string())
+pub(super) fn file(paths: &Paths) -> PathBuf {
+    paths.data.join("preferences.json")
 }
 
 pub(super) fn load(path: &Path) -> Preferences {

@@ -20,8 +20,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 const FILE_NAME: &str = "graphics.json";
-/// The app's identifier (`tauri.conf.json`), which names its folder in the system's app data.
-pub(crate) const IDENTIFIER: &str = "app.xhape.desktop";
+pub(crate) use xhape_app::paths::IDENTIFIER;
 
 /// The graphics API the webview draws through, on the systems that let one be chosen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

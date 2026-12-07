@@ -162,11 +162,7 @@ pub async fn video_output_snapshot(
     let output = Arc::clone(&output);
     let worker_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let chosen = preferences::preferences_get(
-            worker_app.clone(),
-            worker_app.state::<preferences::Store>(),
-        )?
-        .snapshot_dir;
+        let chosen = preferences::get(&worker_app)?.snapshot_dir;
         let data = worker_app
             .path()
             .app_data_dir()

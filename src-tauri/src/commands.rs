@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::live_commands::samples_of;
-use crate::recents;
 use crate::recovery::{self, SharedRecoveries};
 use crate::transport_commands::{SharedOutput, is_playing, release};
 use xhape_audio::{ENGINE_RATE, SharedAudio};
@@ -145,7 +144,7 @@ pub async fn project_open(
     .await?;
     crate::video_commands::extract_embedded_videos(&app, &session);
     log::info!("opened {}", opened.display());
-    recents::remember(&app, &opened);
+    crate::core(&app).recents_remember(&opened);
     Ok(state)
 }
 
@@ -795,7 +794,7 @@ pub async fn project_save(
     let saved = path.clone();
     let project = recovery::save(&session, &store, project, path).await?;
     log::info!("saved {}", saved.display());
-    recents::remember(&app, &saved);
+    crate::core(&app).recents_remember(&saved);
     Ok(project)
 }
 
@@ -827,7 +826,7 @@ pub async fn project_delete(app: AppHandle, path: PathBuf) -> Result<()> {
         .await
         .map_err(|err| ProjectError::Io(io::Error::other(err)))??;
     log::info!("deleted {}", deleted.display());
-    recents::remove(&app, &deleted);
+    crate::core(&app).recents_forget(&deleted);
     Ok(())
 }
 
