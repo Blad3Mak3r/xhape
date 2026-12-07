@@ -76,6 +76,8 @@ VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20
 
 The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback.
 
+Each clip's decode line (`file (codec profile WxH) on device: N frames in 30 s, decode avg X ms max Y ms`) ends with `, transfer avg X ms max Y ms` when the clip is decoded on the GPU: the part of the decode spent copying each frame from the GPU to memory (`av_hwframe_transfer_data`), so the rest is waiting for the decoder. Software and DXV clips have no such copy and print no suffix.
+
 To record a baseline: build in release (`npm run tauri build`), open the same project with the same media, play steadily
 for 60 s with the outputs and monitors you want to measure, then export the diagnostics zip from Help > Export
 diagnostics... and keep the `VJ output` lines (about six per window) with the GPU and OS named in `report.txt`.
