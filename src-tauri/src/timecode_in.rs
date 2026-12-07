@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use xhape_engine::chase::{Latest, LtcReader, MtcReader, Reading};
 use xhape_engine::control_in::ListenError;
 
-use crate::preferences::{Microphone, commands::timecode_inputs};
+use crate::preferences::Microphone;
 use crate::watch::{Changes, Watches};
 
 /// How long to wait before trying again to open an input that failed.
@@ -164,7 +164,7 @@ pub fn timecode_in_watch(
 }
 
 fn status_of(app: &AppHandle, source: Source) -> InputStatus {
-    let (ltc, mtc) = timecode_inputs(app);
+    let (ltc, mtc) = crate::core(app).timecode_inputs();
     let inputs = app.state::<SharedTimecodeIn>();
     let mut inputs = inputs.lock().unwrap_or_else(PoisonError::into_inner);
     match source {

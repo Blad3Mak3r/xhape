@@ -12,7 +12,6 @@ use super::*;
 pub async fn output_start(
     app: AppHandle,
     state: State<'_, SharedOutput>,
-    prefs: State<'_, crate::preferences::Store>,
     session: State<'_, SharedSession>,
     audio: State<'_, SharedAudio>,
     project: Project,
@@ -26,8 +25,7 @@ pub async fn output_start(
 ) -> Result<OutputInfo, OutputError> {
     project.validate()?;
     let app_again = app.clone();
-    let prefs =
-        crate::preferences::preferences_get(app.clone(), prefs).map_err(OutputError::Stream)?;
+    let prefs = crate::preferences::get(&app).map_err(OutputError::Stream)?;
     let audition = audition && prefs.preview.is_some();
     let (state, session, audio) = (Arc::clone(&state), Arc::clone(&session), Arc::clone(&audio));
     let started = tauri::async_runtime::spawn_blocking(move || {
@@ -167,7 +165,6 @@ fn watch_audio_service(app: &AppHandle, err: &OutputError) {
 pub async fn output_reconfigure(
     audio: State<'_, SharedAudio>,
     app: AppHandle,
-    prefs: State<'_, crate::preferences::Store>,
     state: State<'_, SharedOutput>,
     session: State<'_, SharedSession>,
     project: Project,
@@ -182,7 +179,7 @@ pub async fn output_reconfigure(
         });
     }
     let app_again = app.clone();
-    let prefs = crate::preferences::preferences_get(app, prefs).map_err(OutputError::Stream)?;
+    let prefs = crate::preferences::get(&app).map_err(OutputError::Stream)?;
     let audition = audition && prefs.preview.is_some();
     let (state, session, audio) = (Arc::clone(&state), Arc::clone(&session), Arc::clone(&audio));
     let done = tauri::async_runtime::spawn_blocking(move || {

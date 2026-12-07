@@ -333,7 +333,6 @@ pub(crate) async fn prepare(app: AppHandle, setlist_id: String) -> Result<(), St
         app.state(),
         app.state(),
         app.state(),
-        app.state(),
         project,
         false,
         false,
@@ -404,7 +403,6 @@ pub(crate) async fn prepare_timeline(app: AppHandle, timeline_id: &str) -> Resul
     };
     transport_commands::output_start(
         app.clone(),
-        app.state(),
         app.state(),
         app.state(),
         app.state(),

@@ -163,12 +163,8 @@ fn show_lock(session: &SharedSession) -> Arc<AtomicBool> {
 /// on every channel of every MIDI port it uses. Works with the output stopped; the ports are opened
 /// for the burst.
 #[tauri::command]
-pub async fn midi_panic(
-    app: tauri::AppHandle,
-    prefs: State<'_, crate::preferences::Store>,
-    project: Project,
-) -> Result<PanicReport, String> {
-    let prefs = crate::preferences::preferences_get(app, prefs)?;
+pub async fn midi_panic(app: tauri::AppHandle, project: Project) -> Result<PanicReport, String> {
+    let prefs = crate::preferences::get(&app)?;
     tauri::async_runtime::spawn_blocking(move || panic_now(&prefs, &project))
         .await
         .map_err(|err| err.to_string())
@@ -185,7 +181,7 @@ pub(crate) fn panic_from_app(app: &tauri::AppHandle) -> Result<PanicReport, Stri
         .document()
         .map(|document| document.project)
         .ok_or_else(|| "noProject".to_string())?;
-    let prefs = crate::preferences::preferences_get(app.clone(), app.state())?;
+    let prefs = crate::preferences::get(app)?;
     Ok(panic_now(&prefs, &project))
 }
 

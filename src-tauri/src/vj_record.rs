@@ -363,9 +363,7 @@ fn start(app: &AppHandle, recording: &SharedRecording) -> Result<RecordState, St
             session.recovery_revision().0.to_owned(),
         )
     };
-    let chosen =
-        crate::preferences::preferences_get(app.clone(), app.state::<crate::preferences::Store>())?
-            .recordings_dir;
+    let chosen = crate::preferences::get(app)?.recordings_dir;
     let data = app.path().app_data_dir().map_err(|err| err.to_string())?;
     let dir = folder(chosen.as_deref(), dirs::video_dir(), &data);
     std::fs::create_dir_all(&dir)

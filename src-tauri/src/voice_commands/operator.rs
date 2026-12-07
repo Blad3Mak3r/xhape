@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn local_voice(app: &AppHandle) -> Result<Option<String>> {
-    preferences::preferences_get(app.clone(), app.state::<preferences::Store>())
+    preferences::get(app)
         .map(|p| p.voice)
         .map_err(|_| Error::Storage)
 }
@@ -38,8 +38,7 @@ pub async fn operator_preflight(
         return Err(Error::Stopped);
     }
     project.validate().map_err(|_| Error::InvalidInput)?;
-    let prefs = preferences::preferences_get(app.clone(), app.state::<preferences::Store>())
-        .map_err(|_| Error::Storage)?;
+    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
 
     let session = Arc::clone(&session);
     worker(move || {

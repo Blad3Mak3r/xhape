@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{commands::SharedSession, preferences, transport_commands::SharedOutput};
 use std::sync::{Arc, PoisonError, atomic::Ordering};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use xhape_project::{Project, TrackKind};
 
 fn preview_epoch(state: &VoiceState, output: &SharedOutput) -> Result<u64> {
@@ -76,8 +76,7 @@ pub async fn voice_test_output(
     output: State<'_, SharedOutput>,
 ) -> Result<()> {
     let epoch = preview_epoch(&state, &output)?;
-    let prefs = preferences::preferences_get(app.clone(), app.state::<preferences::Store>())
-        .map_err(|_| Error::Storage)?;
+    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
     let route = match output_id.as_deref().unwrap_or("operator") {
         "programme" => prefs.audio.clone().or_else(|| {
             Some(xhape_project::AudioOutput {
@@ -115,8 +114,7 @@ pub async fn voice_job_preview(
     job_id: String,
 ) -> Result<()> {
     let epoch = preview_epoch(&state, &output)?;
-    let prefs = preferences::preferences_get(app.clone(), app.state::<preferences::Store>())
-        .map_err(|_| Error::Storage)?;
+    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
     let route = prefs
         .preview
         .or(prefs.audio)
@@ -160,8 +158,7 @@ pub async fn voice_preview(
         .recovery_revision()
         .0
         .to_owned();
-    let prefs = preferences::preferences_get(app.clone(), app.state::<preferences::Store>())
-        .map_err(|_| Error::Storage)?;
+    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
     let route = prefs
         .preview
         .or(prefs.audio)
