@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ffmpeg_next::codec::context::Context as CodecContext;
 use ffmpeg_next::format::{Pixel, context::Input};
@@ -187,6 +188,8 @@ pub struct VideoFile {
     direct: bool,
     /// Like `ahead`, for `direct`: the packet of a frame past the one asked for.
     ahead_packet: Option<(u64, Vec<u8>)>,
+    /// Nanoseconds the last decoded frame spent in the GPU-to-memory copy; 0 without one.
+    transfer_nanos: u64,
 }
 
 impl VideoFile {
@@ -304,12 +307,18 @@ impl VideoFile {
             gpu: !direct && decoding != Decoding::Software,
             direct,
             ahead_packet: None,
+            transfer_nanos: 0,
         })
     }
 
     /// Where the frames are decoded now.
     pub fn decoding(&self) -> Decoding {
         self.decoding
+    }
+
+    /// How long the last frame took to copy from the GPU to memory, 0 when it did not.
+    pub fn transfer_nanos(&self) -> u64 {
+        self.transfer_nanos
     }
 
     /// Goes on decoding on the CPU after the GPU failed: the next frame is found by a seek.
@@ -368,6 +377,7 @@ impl VideoFile {
                 });
             }
         }
+        self.transfer_nanos = 0;
         let frame = match self.decode(index) {
             Err(VideoError::Ffmpeg(_)) if self.gpu => {
                 self.fall_back_to_software()?;
@@ -592,9 +602,11 @@ impl VideoFile {
         } else {
             let mut memory = frame::Video::empty();
             // SAFETY: both frames are valid; FFmpeg allocates `memory`'s buffers.
+            let started = Instant::now();
             let result = unsafe {
                 ffmpeg_next::ffi::av_hwframe_transfer_data(memory.as_mut_ptr(), picture.as_ptr(), 0)
             };
+            self.transfer_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
             if result < 0 {
                 return Err(ffmpeg_next::Error::from(result).into());
             }

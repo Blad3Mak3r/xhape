@@ -28,6 +28,9 @@ pub struct DecodeTiming {
     pub frames: u64,
     pub total_nanos: u64,
     pub max_nanos: u64,
+    /// Of `total_nanos`, the GPU-to-memory copy of hardware-decoded frames.
+    pub transfer_nanos: u64,
+    pub transfer_max_nanos: u64,
 }
 
 #[derive(Debug, Default)]
@@ -35,11 +38,19 @@ struct TimingCounters {
     frames: AtomicU64,
     total_nanos: AtomicU64,
     max_nanos: AtomicU64,
+    transfer_nanos: AtomicU64,
+    transfer_max_nanos: AtomicU64,
 }
 
 impl PlayerStats {
-    /// Counts a frame that took `nanos` to decode.
-    fn record_decode(&self, nanos: u64) {
+    /// Counts a frame that took `nanos` to decode, `transfer` of them copying it from the GPU.
+    fn record_decode(&self, nanos: u64, transfer: u64) {
+        self.timing
+            .transfer_nanos
+            .fetch_add(transfer, Ordering::Relaxed);
+        self.timing
+            .transfer_max_nanos
+            .fetch_max(transfer, Ordering::Relaxed);
         self.timing.frames.fetch_add(1, Ordering::Relaxed);
         self.timing.total_nanos.fetch_add(nanos, Ordering::Relaxed);
         self.timing.max_nanos.fetch_max(nanos, Ordering::Relaxed);
@@ -51,6 +62,8 @@ impl PlayerStats {
             frames: self.timing.frames.swap(0, Ordering::Relaxed),
             total_nanos: self.timing.total_nanos.swap(0, Ordering::Relaxed),
             max_nanos: self.timing.max_nanos.swap(0, Ordering::Relaxed),
+            transfer_nanos: self.timing.transfer_nanos.swap(0, Ordering::Relaxed),
+            transfer_max_nanos: self.timing.transfer_max_nanos.swap(0, Ordering::Relaxed),
         }
     }
 }
@@ -230,7 +243,7 @@ fn run(
             Ok(frame) => {
                 *latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(frame));
                 stats.decoded.fetch_add(1, Ordering::Relaxed);
-                stats.record_decode(nanos);
+                stats.record_decode(nanos, file.transfer_nanos());
             }
             Err(_) => {
                 stats.errors.fetch_add(1, Ordering::Relaxed);
@@ -262,14 +275,16 @@ mod tests {
     #[test]
     fn timing_is_read_and_reset() {
         let stats = PlayerStats::default();
-        stats.record_decode(4_000_000);
-        stats.record_decode(10_000_000);
+        stats.record_decode(4_000_000, 1_000_000);
+        stats.record_decode(10_000_000, 3_000_000);
         assert_eq!(
             stats.take_timing(),
             DecodeTiming {
                 frames: 2,
                 total_nanos: 14_000_000,
-                max_nanos: 10_000_000
+                max_nanos: 10_000_000,
+                transfer_nanos: 4_000_000,
+                transfer_max_nanos: 3_000_000
             }
         );
         assert_eq!(stats.take_timing(), DecodeTiming::default());

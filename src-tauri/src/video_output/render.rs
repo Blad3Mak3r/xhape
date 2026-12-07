@@ -472,8 +472,18 @@ pub(super) fn timing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> Str
         .as_ref()
         .map_or(String::new(), |p| format!(" {p}"));
     let avg = timing.total_nanos as f64 / timing.frames.max(1) as f64 / 1e6;
+    // Only a hardware-decoded frame has a GPU-to-memory copy to time.
+    let transfer = if timing.transfer_nanos > 0 {
+        format!(
+            ", transfer avg {:.1} ms max {:.1} ms",
+            timing.transfer_nanos as f64 / timing.frames.max(1) as f64 / 1e6,
+            timing.transfer_max_nanos as f64 / 1e6
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{} ({}{} {}x{}) on {}: {} frames in {} s, decode avg {:.1} ms max {:.1} ms",
+        "{} ({}{} {}x{}) on {}: {} frames in {} s, decode avg {:.1} ms max {:.1} ms{}",
         report.file,
         report.codec,
         profile,
@@ -483,7 +493,8 @@ pub(super) fn timing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> Str
         timing.frames,
         seconds,
         avg,
-        timing.max_nanos as f64 / 1e6
+        timing.max_nanos as f64 / 1e6,
+        transfer
     )
 }
 
@@ -599,11 +610,37 @@ mod decoding_line_tests {
                 frames: 742,
                 total_nanos: 742 * 6_300_000,
                 max_nanos: 14_100_000,
+                ..Default::default()
             },
         };
         assert_eq!(
             timing_line(&clip, 30),
             "VP_x.mov (dxv 1920x1080) on cpu: 742 frames in 30 s, decode avg 6.3 ms max 14.1 ms"
+        );
+    }
+
+    #[test]
+    fn the_timing_line_adds_the_hardware_transfer() {
+        let clip = xhape_video::PlayerTiming {
+            player: xhape_video::PlayerDecoding {
+                profile: Some("High".into()),
+                file: "a-2160p.mp4".into(),
+                codec: "h264".into(),
+                width: 3840,
+                height: 2160,
+                ..report(None, xhape_video::Decoding::Hardware("d3d11va"))
+            },
+            timing: xhape_video::DecodeTiming {
+                frames: 900,
+                total_nanos: 900 * 16_500_000,
+                max_nanos: 65_400_000,
+                transfer_nanos: 900 * 9_000_000,
+                transfer_max_nanos: 31_000_000,
+            },
+        };
+        assert_eq!(
+            timing_line(&clip, 30),
+            "a-2160p.mp4 (h264 High 3840x2160) on d3d11va: 900 frames in 30 s, decode avg 16.5 ms max 65.4 ms, transfer avg 9.0 ms max 31.0 ms"
         );
     }
 }
