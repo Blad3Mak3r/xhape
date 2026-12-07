@@ -3,6 +3,7 @@
 
 pub mod dropped;
 pub mod events;
+pub mod history;
 pub mod media;
 pub mod paths;
 pub mod preferences;
