@@ -6,12 +6,14 @@ use xhape_project::ProjectState;
 use xhape_project::graph::{Macro, Patch};
 
 use xhape_engine::control::MidiTrigger;
+use xhape_project::vj_mapping::Source;
 
 use crate::control::WindowAction;
 use crate::media::CollectProgress;
 use crate::preferences::Preferences;
 use crate::progress::MediaProgress;
 use crate::startup::Step;
+use crate::vj::control::Controlled;
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -34,6 +36,12 @@ pub enum Event {
     ControlAction(WindowAction),
     /// The trigger the user touched while learning a binding.
     ControlLearned(MidiTrigger),
+    /// A controller or the Link session changed the VJ project; `commit` closes a gesture.
+    VjControl(Box<Controlled>),
+    /// The control the user touched while learning the source of a VJ mapping.
+    VjLearned(Source),
+    /// The key the learn refused because the app uses it.
+    VjLearnRefused(Source),
 }
 
 type Subscriber = Box<dyn Fn(&Event) + Send + Sync>;

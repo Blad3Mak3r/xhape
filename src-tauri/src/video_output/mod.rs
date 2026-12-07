@@ -203,12 +203,7 @@ pub enum Scope {
 
 pub type SharedVideoOutput = Arc<VideoOutputs>;
 
-/// The cheap part of an open output that the hardware watch samples.
-pub(crate) struct HardwareOutput {
-    pub screen: String,
-    pub frames: u64,
-    pub gpu: xhape_hardware::Gpu,
-}
+pub(crate) use xhape_app::hooks::HardwareOutput;
 
 fn display_id(monitor: &Monitor) -> String {
     monitor.name().cloned().unwrap_or_else(|| {

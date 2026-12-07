@@ -1,4 +1,4 @@
-//! The dockable layout of the VJ screen, kept per machine (see `src-tauri/src/vj_layout_commands.rs`),
+//! The dockable layout of the VJ screen, kept per machine (see `src-tauri/crates/xhape-app/src/vj/layout.rs`),
 //! not in the show. The screen is a tree: splits (a row or a column of children with their shares),
 //! tab groups of panels, and one fixed leaf, the deck (clip grid with its crossfader), which can be
 //! docked around but never moved, closed or tabbed. The BPM bar is not in the tree: the frontend

@@ -173,7 +173,7 @@ pub(super) fn open(
             app: Arc::clone(app),
             bindings: prefs.midi.bindings.clone(),
             learning: Arc::clone(learning),
-            vj: app.hooks().vj_runner(Arc::clone(vj_learn), port),
+            vj: VjRunner::new(Arc::clone(app), Arc::clone(vj_learn), port),
         };
         running.worker = thread::Builder::new()
             .name("xhape-control".into())

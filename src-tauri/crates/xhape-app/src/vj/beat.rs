@@ -1,5 +1,5 @@
 use super::*;
-use crate::watch::StartOnChannel;
+use crate::App;
 
 /// What the operator does to the beat clock: runtime state of the grid, never saved.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -15,32 +15,43 @@ pub enum BeatOp {
     Nudge { direction: i8 },
 }
 
-/// Pauses, resyncs or nudges the beat clock, and answers with what the grid plays.
-#[tauri::command]
-pub async fn vj_beat(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    grid: State<'_, SharedGrid>,
-    op: BeatOp,
-) -> Result<GridState> {
-    let session = core.session().clone();
-    let (session, grid) = (Arc::clone(&session), Arc::clone(&grid));
-    blocking(move || beat(&app, &session, &grid, op)).await
+impl App {
+    /// Pauses, resyncs or nudges the beat clock, and answers with what the grid plays. A controller
+    /// mapped to a tempo button does the same.
+    pub fn vj_beat(&self, op: BeatOp) -> Result<GridState> {
+        beat(self, op)
+    }
+
+    /// Sends what the grid plays down `sink` whenever it changes, until the watch `id` is stopped.
+    pub fn vj_play_watch(
+        self: &Arc<Self>,
+        id: u32,
+        sink: impl FnMut(GridState) -> bool + Send + 'static,
+    ) {
+        let app = Arc::clone(self);
+        let mut lane = PlayLane::default();
+        self.watches().start(
+            id,
+            PLAY_EVERY,
+            move || {
+                play(&app, |_, _, _| Ok(()))
+                    .ok()
+                    .and_then(|state| lane.next(state))
+            },
+            sink,
+        );
+    }
 }
 
-/// Does `op` to the beat clock, as [`vj_beat`] and a controller mapped to a tempo button do.
-pub(crate) fn beat(
-    app: &AppHandle,
-    session: &SharedSession,
-    grid: &SharedGrid,
-    op: BeatOp,
-) -> Result<GridState> {
-    let bpm = session
+/// Does `op` to the beat clock.
+pub(crate) fn beat(app: &App, op: BeatOp) -> Result<GridState> {
+    let bpm = app
+        .session()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .tempo_bpm();
     {
-        let mut grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut grid = app.grid().lock().unwrap_or_else(PoisonError::into_inner);
         match op {
             BeatOp::Pause { on } => grid.set_paused(on, bpm),
             BeatOp::Resync => grid.resync(bpm),
@@ -52,7 +63,7 @@ pub(crate) fn beat(
             BeatOp::Nudge { direction } => grid.nudge(direction, bpm),
         }
     }
-    play(app, session, grid, |_, _, _| Ok(()))
+    play(app, |_, _, _| Ok(()))
 }
 
 /// How often the window is told what plays, at most: thirty times a second.
@@ -79,34 +90,15 @@ impl PlayLane {
     }
 }
 
-/// Sends what the grid plays down `on_play` whenever it changes, until [`crate::watch::watch_stop`].
-#[tauri::command]
-pub fn vj_play_watch(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    grid: State<'_, SharedGrid>,
-    on_play: Channel<GridState>,
-) {
-    let session = core.session().clone();
-    let (session, grid) = (Arc::clone(&session), Arc::clone(&grid));
-    let mut lane = PlayLane::default();
-    core.watches().start_on(on_play, PLAY_EVERY, move || {
-        play(&app, &session, &grid, |_, _, _| Ok(()))
-            .ok()
-            .and_then(|state| lane.next(state))
-    });
-}
-
 /// The colours a pad gets on a controller before the user changes them, and the name of the colour
 /// table its velocities pick from, if it has one (see `xhape_project::vj_feedback`).
 #[derive(serde::Serialize)]
 pub struct LightsPreset {
-    lights: xhape_project::vj_feedback::Lights,
-    palette: Option<&'static str>,
+    pub lights: xhape_project::vj_feedback::Lights,
+    pub palette: Option<&'static str>,
 }
 
-#[tauri::command]
-pub fn vj_lights_preset(port: Option<String>) -> LightsPreset {
+pub fn lights_preset(port: Option<String>) -> LightsPreset {
     use xhape_project::vj_feedback::Lights;
     let port = port.unwrap_or_default();
     LightsPreset {

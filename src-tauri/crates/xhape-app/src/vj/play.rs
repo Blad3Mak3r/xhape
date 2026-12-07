@@ -1,4 +1,5 @@
 use super::*;
+use crate::{App, Hooks};
 
 fn grid_of(session: &SharedSession) -> Result<Arc<Vj>> {
     session
@@ -8,43 +9,32 @@ fn grid_of(session: &SharedSession) -> Result<Arc<Vj>> {
         .ok_or_else(|| ProjectError::Invalid("only a VJ project has a grid".into()))
 }
 
-/// [`play`] on the blocking pool, for the commands of the window.
-pub(crate) async fn play_off(
-    app: AppHandle,
-    session: &SharedSession,
-    grid: &SharedGrid,
-    change: impl FnOnce(&mut GridPlay, &Vj, Tick) -> Result<()> + Send + 'static,
-) -> Result<GridState> {
-    let (session, grid) = (Arc::clone(session), Arc::clone(grid));
-    blocking(move || play(&app, &session, &grid, change)).await
-}
-
 /// Applies `change` to what the grid plays, with the grid as the project has it, and answers with
 /// the new state.
 pub(crate) fn play(
-    app: &AppHandle,
-    session: &SharedSession,
-    grid: &SharedGrid,
+    app: &App,
     change: impl FnOnce(&mut GridPlay, &Vj, Tick) -> Result<()>,
 ) -> Result<GridState> {
+    let session = app.session();
+    let hooks = app.hooks();
     let vj = grid_of(session)?;
     let bpm = session
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .tempo_bpm();
-    let mut grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut grid = app.grid().lock().unwrap_or_else(PoisonError::into_inner);
     let before = grid.play.clone();
     grid.play.retain(&vj);
-    let now = grid.tick(&vj, bpm);
+    let now = grid.tick(&vj, bpm, &|id| hooks.video_probed(id));
     grid.play.retime(&vj, now.time);
     change(&mut grid.play, &vj, now)?;
-    let answer = state(session, &vj, &grid, now, bpm);
+    let answer = state(session, hooks.as_ref(), &vj, &grid, now, bpm);
     let advanced = grid.take_advanced();
     let changed = advanced || grid.play != before;
     drop(grid);
     // The window asks for the state all the time; the sound changes only when what plays does.
     if changed {
-        crate::vj_audio::refresh(app);
+        app.vj_refresh_sound();
     }
     Ok(answer)
 }
@@ -98,6 +88,7 @@ impl Report {
 
 pub(super) fn state(
     session: &SharedSession,
+    hooks: &dyn Hooks,
     vj: &Vj,
     grid: &Grid,
     tick: Tick,
@@ -124,12 +115,12 @@ pub(super) fn state(
                     .unwrap_or_else(PoisonError::into_inner)
                     .video_copy(&clip.asset);
                 asset
-                    .and_then(|asset| known_probe(session, &asset))
+                    .and_then(|asset| hooks.video_known(session, &asset))
                     .map(|probe| {
                         if probe.still {
                             duration
                         } else {
-                            video_seconds(Rate::new(probe.rate_num, probe.rate_den), probe.frames)
+                            probe.seconds()
                         }
                     })
             };

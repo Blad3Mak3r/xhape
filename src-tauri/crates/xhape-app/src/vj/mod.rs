@@ -1,27 +1,37 @@
-//! Playing the VJ grid of a VJ project: launching clips and columns, stopping layers and moving the
-//! crossfader. What plays is the running show's and is never stored; the video output's render
-//! threads read it on every refresh (see `video_output/`).
+//! The VJ grid of a VJ project: launching clips and columns, stopping layers, moving the
+//! crossfader, the beat clock, the Link session, the mappings a controller runs, the sound, the
+//! OSC feedback, the layouts, the media library and the presets. What plays is the running show's
+//! and is never stored; the video output's render threads read it on every refresh.
 
-use crate::commands::{SharedSession, blocking};
-use crate::video_commands::known_probe;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+
+use serde::{Deserialize, Serialize};
 use xhape_project::playhead::{Playhead, Tick};
 use xhape_project::vj::{CUES, Playback, Region, Vj};
+use xhape_project::vj_modulation::Clock;
 use xhape_project::{ProjectError, Result};
-use xhape_video::{GridPlay, Rate, video_seconds};
+use xhape_video::GridPlay;
 
-pub(crate) mod beat;
-pub(crate) mod frames;
-pub(crate) mod launch;
+use crate::SharedSession;
+use crate::hooks::VideoLength;
+
+pub(crate) mod audio;
+pub mod beat;
+pub mod control;
+pub mod hardware;
+mod launch;
+pub mod layout;
+mod library;
+pub(crate) mod link;
+pub(crate) mod osc_feedback;
 mod play;
+pub mod presets;
+pub mod stream;
 
-pub use self::beat::BeatOp;
 pub(crate) use self::beat::beat;
-pub(crate) use self::play::{play, play_off};
+pub use self::beat::{BeatOp, LightsPreset, lights_preset};
+pub(crate) use self::play::play;
 
 /// What the grid plays, and the clock its clips play on.
 pub struct Grid {
@@ -133,18 +143,15 @@ impl Grid {
     /// The grid's clock now, with the beats it counted, after the playing clips followed the
     /// grid `vj` as it is: a clip whose speed, direction, tempo or region changed goes on from
     /// where it was. Every screen and the sound ask for it before they look at what plays.
-    pub fn tick(&mut self, vj: &Vj, bpm: f64) -> Tick {
+    pub fn tick(&mut self, vj: &Vj, bpm: f64, video: &dyn Fn(&str) -> Option<VideoLength>) -> Tick {
         let time = self.now();
         let tick = Tick {
             time,
             beats: self.count(time, bpm),
         };
         let length = |asset: &str| {
-            let probe = crate::video_commands::probed(asset)?;
-            Some((
-                video_seconds(Rate::new(probe.rate_num, probe.rate_den), probe.frames),
-                probe.still,
-            ))
+            let probe = video(asset)?;
+            Some((probe.seconds(), probe.still))
         };
         self.advanced |= self.play.advance_pending(vj, tick);
         self.play.follow(vj, tick, &length);
@@ -160,6 +167,20 @@ impl Grid {
 }
 
 pub type SharedGrid = Arc<Mutex<Grid>>;
+
+/// The composition's clock now: its seconds and the beats it has counted.
+pub fn clock(session: &SharedSession, grid: &SharedGrid) -> Clock {
+    let bpm = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tempo_bpm();
+    let mut grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
+    let seconds = grid.now().as_secs_f64();
+    Clock {
+        seconds,
+        beats: grid.beats(bpm),
+    }
+}
 
 /// What the grid plays, for the window to draw.
 #[derive(Debug, Clone, PartialEq, Serialize)]

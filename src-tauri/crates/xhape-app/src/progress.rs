@@ -28,8 +28,13 @@ pub struct Stage {
 
 impl Stage {
     pub fn start(app: &App, asset: &str, stage: &'static str) -> Self {
+        Self::on(app.events(), asset, stage)
+    }
+
+    /// As [`Self::start`], for a thread that keeps the [`Events`] and not the app.
+    pub fn on(events: &Events, asset: &str, stage: &'static str) -> Self {
         let this = Self {
-            events: app.events().clone(),
+            events: events.clone(),
             asset: asset.to_owned(),
             stage,
             last: Instant::now(),

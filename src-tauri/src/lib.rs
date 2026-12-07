@@ -24,7 +24,6 @@ mod graphics;
 mod hooks;
 mod live_commands;
 mod media_commands;
-mod modulation;
 mod preferences;
 mod recents;
 mod show_commands;
@@ -35,17 +34,11 @@ mod transport_commands;
 mod update_commands;
 mod video_commands;
 mod video_output;
-mod vj_audio;
 mod vj_commands;
-mod vj_control;
-mod vj_hardware;
 mod vj_layout_commands;
 mod vj_library_commands;
-mod vj_link;
-mod vj_osc_feedback;
 mod vj_presets_commands;
 mod vj_record;
-mod vj_stream;
 mod voice_commands;
 mod watch;
 mod windows;
@@ -79,7 +72,6 @@ pub fn run() {
         .manage(vj_commands::frames::FrameStreams::default())
         .manage(video_output::SharedVideoOutput::default())
         .manage(vj_record::SharedRecording::default())
-        .manage(vj_commands::SharedGrid::default())
         .manage(video_commands::shared_probes())
         .manage(windows::PendingOpen::from_args(std::env::args_os().skip(1)))
         .manage(windows::GraphWindow::default())
@@ -105,8 +97,6 @@ pub fn run() {
             }
             // The fonts a text block can use, read before the first one is drawn.
             xhape_text::warm();
-            vj_link::start(app.handle());
-            vj_osc_feedback::start(app.handle());
             let video = app.handle().clone();
             let control = Arc::clone(&core);
             tauri::async_runtime::spawn_blocking(move || control.control_start());
@@ -214,7 +204,7 @@ pub fn run() {
             commands::vj_effect_catalog,
             commands::vj_fonts,
             commands::vj_capture_devices,
-            commands::vj_capture_watch,
+            vj_commands::vj_capture_watch,
             vj_layout_commands::vj_layout_get,
             vj_layout_commands::vj_layout_move,
             vj_layout_commands::vj_layout_reorder,
@@ -240,30 +230,30 @@ pub fn run() {
             vj_presets_commands::vj_template_rename,
             vj_presets_commands::vj_template_delete,
             vj_presets_commands::vj_template_new,
-            vj_commands::launch::vj_launch,
-            vj_commands::beat::vj_lights_preset,
-            vj_commands::launch::vj_launch_column,
-            vj_commands::launch::vj_launch_group_column,
-            vj_commands::launch::vj_scrub,
-            vj_commands::launch::vj_cue,
-            vj_commands::launch::vj_release,
-            vj_commands::launch::vj_stop,
-            vj_commands::launch::vj_crossfader,
-            vj_commands::launch::vj_crossfader_reset,
-            vj_commands::launch::vj_master,
-            vj_commands::launch::vj_toggle_blackout,
-            vj_commands::beat::vj_play_watch,
-            vj_hardware::vj_hardware_watch,
+            vj_commands::vj_launch,
+            vj_commands::vj_lights_preset,
+            vj_commands::vj_launch_column,
+            vj_commands::vj_launch_group_column,
+            vj_commands::vj_scrub,
+            vj_commands::vj_cue,
+            vj_commands::vj_release,
+            vj_commands::vj_stop,
+            vj_commands::vj_crossfader,
+            vj_commands::vj_crossfader_reset,
+            vj_commands::vj_master,
+            vj_commands::vj_toggle_blackout,
+            vj_commands::vj_play_watch,
+            vj_commands::vj_hardware_watch,
             watch::watch_stop,
             vj_record::vj_record_start,
             vj_record::vj_record_stop,
             vj_record::vj_record_watch,
-            vj_commands::beat::vj_beat,
-            vj_control::vj_learn,
+            vj_commands::vj_beat,
+            vj_commands::vj_learn,
             vj_commands::frames::vj_frames_watch,
             vj_commands::frames::vj_frames_ready,
             vj_commands::frames::vj_frames_stop,
-            modulation::vj_modulation_watch,
+            vj_commands::vj_modulation_watch,
             analysis::vj_analysis_watch,
             video_commands::video_probe,
             video_commands::video_clip_edit,
@@ -273,7 +263,7 @@ pub fn run() {
             vj_library_commands::vj_media_library,
             vj_library_commands::vj_library_hover,
             video_commands::video_sound,
-            vj_audio::vj_prepare_sound,
+            vj_commands::vj_prepare_sound,
             video_commands::video_mapping_edit,
             video_commands::video_mapping_preview,
             video_commands::video_mapping_transform,

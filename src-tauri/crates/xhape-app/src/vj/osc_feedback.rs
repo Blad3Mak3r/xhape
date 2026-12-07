@@ -5,17 +5,16 @@
 //! waits for it).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
 use xhape_engine::fire::Sink;
 use xhape_engine::osc::{OscSink, encode};
 use xhape_project::vj_osc_feedback::{self as feedback, Live, Message, Throttle, Value};
 use xhape_project::{OscArg, OscDestination};
 
-use crate::vj_commands::SharedGrid;
+use crate::App;
 
 /// How long to wait when no destination is named.
 const IDLE_EVERY: Duration = Duration::from_millis(250);
@@ -32,10 +31,9 @@ struct Target {
 
 /// What the grid shows now, read in one go: the messages of every address, or `None` while the
 /// session is busy or has no VJ show.
-fn look(app: &AppHandle) -> Option<(Vec<String>, Vec<Message>)> {
+fn look(app: &App) -> Option<(Vec<String>, Vec<Message>)> {
     let (playing, column, crossfader, master, blackout, paused) = {
-        let grid = app.state::<SharedGrid>();
-        let grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
+        let grid = app.grid().lock().unwrap_or_else(PoisonError::into_inner);
         let playing: HashSet<String> = grid
             .play
             .playing()
@@ -51,8 +49,7 @@ fn look(app: &AppHandle) -> Option<(Vec<String>, Vec<Message>)> {
             grid.paused(),
         )
     };
-    let session = crate::core(app).session().clone();
-    let session = session.try_lock().ok()?;
+    let session = app.session().try_lock().ok()?;
     let project = session.vj_project()?;
     if project.vj.osc_feedback.is_empty() {
         return Some((Vec::new(), Vec::new()));
@@ -91,14 +88,17 @@ fn connect(destination: &str) -> Result<OscSink, String> {
 }
 
 /// Starts the thread, which runs for as long as the app does.
-pub fn start(app: &AppHandle) {
-    let app = app.clone();
+pub(crate) fn start(app: &Arc<App>) {
+    let weak = Arc::downgrade(app);
     let _ = thread::Builder::new()
         .name("xhape-vj-osc-feedback".into())
         .spawn(move || {
             let started = Instant::now();
             let mut targets: HashMap<String, Target> = HashMap::new();
             loop {
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
                 let Some((destinations, messages)) = look(&app) else {
                     thread::sleep(feedback::MIN_INTERVAL);
                     continue;

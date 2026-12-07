@@ -13,7 +13,6 @@ use tauri::AppHandle;
 
 use crate::Core;
 use crate::transport_commands::{SharedOutput, is_playing, release};
-use crate::watch::StartOnChannel;
 use xhape_app::App;
 use xhape_project::{
     BeatSegment, ClipOp, CueEdited, CueOp, Document, Extent, FrameRate, ItemOp, ItemsOp, MarksOp,
@@ -298,16 +297,11 @@ pub async fn project_import_image(
 
 #[tauri::command]
 pub async fn vj_edit(
-    app: AppHandle,
     core: Core<'_>,
     project: Option<Project>,
     op: xhape_project::VjOp,
 ) -> Result<ProjectState> {
-    let state = on_core(&core, move |app| app.vj_edit(project, op)).await?;
-    // S1.7: a level, a side, a bypass or a solo changes how loud the playing clips are.
-    crate::modulation::wake();
-    crate::vj_audio::refresh(&app);
-    Ok(state)
+    on_core(&core, move |app| app.vj_edit(project, op)).await
 }
 
 #[tauri::command]
@@ -341,14 +335,8 @@ pub async fn vj_mappings_import(
 }
 
 #[tauri::command]
-pub async fn vj_preview(app: AppHandle, core: Core<'_>, op: xhape_project::VjOp) -> Result<()> {
-    // A look-only move cannot change what is heard, so the audio mix is not rebuilt for it.
-    let look_only = op.is_look_only();
-    on_core(&core, move |core| core.vj_preview(op)).await?;
-    if !look_only {
-        crate::vj_audio::refresh(&app);
-    }
-    Ok(())
+pub async fn vj_preview(core: Core<'_>, op: xhape_project::VjOp) -> Result<()> {
+    on_core(&core, move |core| core.vj_preview(op)).await
 }
 
 #[tauri::command]
@@ -370,21 +358,6 @@ pub async fn vj_capture_devices(app: AppHandle) -> Vec<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(move || core.vj_capture_devices())
         .await
         .unwrap_or_default()
-}
-
-/// Sends the open capture's state whenever it changes, including format fallback.
-#[tauri::command]
-pub fn vj_capture_watch(
-    core: Core<'_>,
-    device: String,
-    on_state: tauri::ipc::Channel<serde_json::Value>,
-) {
-    // S1.7: the capture poll moves with the VJ commands.
-    core.watches().start_on(
-        on_state,
-        std::time::Duration::from_millis(1500),
-        core.vj_capture_poll(device),
-    );
 }
 
 #[tauri::command]

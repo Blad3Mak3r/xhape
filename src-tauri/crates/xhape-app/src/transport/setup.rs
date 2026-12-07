@@ -116,7 +116,7 @@ impl App {
             sinks,
         )?);
         // The grid goes on playing across a restart of the output.
-        self.hooks().grid_sound_changed();
+        self.vj_refresh_sound();
         Ok(info)
     }
 

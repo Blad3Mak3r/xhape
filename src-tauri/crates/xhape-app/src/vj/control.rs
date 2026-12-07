@@ -17,29 +17,21 @@
 //! MIDI callback or the socket threads: they only decode and send, and this thread reports.
 
 use std::collections::HashSet;
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
 
-use crate::vj_commands::{BeatOp, SharedGrid, beat, play};
-use xhape_app::control::VjInput;
+use super::{BeatOp, beat, play};
+use crate::control::SharedLearn;
+use crate::{App, Event};
 use xhape_engine::artnet::{self, DmxFrame, DmxLearn, DmxState};
 use xhape_engine::control::{KeyMsg, MidiMsg, OscMessage};
+use xhape_project::vj_feedback::{self, Lights as PadLights, Pad};
 use xhape_project::vj_mapping::{
     Command, Heard, Plan, PlayAction, Source, Target, coalesce, osc_command, osc_level, plan, react,
 };
 use xhape_project::{Project, ProjectError, VjOp};
-
-/// The event with the project after a mapping changed it.
-pub const VJ_CONTROL: &str = "vj-control";
-
-/// The event with the mapping a learn just made.
-pub const VJ_LEARNED: &str = "vj-learned";
-
-/// The event with a key the learn refused because the app uses it (the source that was heard).
-pub const VJ_REFUSED: &str = "vj-learn-refused";
 
 /// The least time between two states sent while a control moves.
 const EMIT_EVERY: Duration = Duration::from_millis(33);
@@ -50,22 +42,20 @@ const COMMIT_AFTER: Duration = Duration::from_millis(500);
 /// How many taps the tempo is read from.
 const TAPS: usize = 16;
 
-pub use xhape_app::control::SharedLearn;
-
-/// What the window hears with [`VJ_CONTROL`].
+/// What the window hears with [`Event::VjControl`].
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Controlled {
-    project: Project,
-    active: String,
+pub struct Controlled {
+    pub project: Project,
+    pub active: String,
     /// The gesture is over: this state is the one for the undo history.
-    commit: bool,
+    pub commit: bool,
 }
 
 /// Tells the window the project as it is, as a change of the backend's own (a controller, the
 /// Link session's tempo): `commit` closes the gesture, making the state a step of the undo history.
-pub(crate) fn tell(app: &AppHandle, commit: bool) {
-    let state = crate::core(app)
+pub(crate) fn tell(app: &App, commit: bool) {
+    let state = app
         .session()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -76,9 +66,7 @@ pub(crate) fn tell(app: &AppHandle, commit: bool) {
             active: state.active,
             commit,
         };
-        if let Err(err) = app.emit(VJ_CONTROL, controlled) {
-            log::warn!("vj control: the window could not be told: {err}");
-        }
+        app.events().emit(Event::VjControl(Box::new(controlled)));
     }
 }
 
@@ -147,9 +135,10 @@ impl Gesture {
     }
 }
 
-/// What the `xhape-control` thread keeps to run the mappings.
+/// What the `xhape-control` thread keeps to run the mappings: the messages it takes and the
+/// commands it runs.
 pub struct VjRunner {
-    app: AppHandle,
+    app: Arc<App>,
     learn: SharedLearn,
     /// The name of the MIDI port the controller is on.
     port: String,
@@ -166,7 +155,7 @@ pub struct VjRunner {
 }
 
 impl VjRunner {
-    pub fn new(app: AppHandle, learn: SharedLearn, port: String) -> Self {
+    pub fn new(app: Arc<App>, learn: SharedLearn, port: String) -> Self {
         Self {
             app,
             learn,
@@ -234,7 +223,7 @@ impl VjRunner {
 
     /// Whether the open project is a VJ show, the only one that has mappings.
     fn is_vj(&self) -> bool {
-        crate::core(&self.app)
+        self.app
             .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -272,8 +261,11 @@ impl VjRunner {
         if self.resolve(&heard, commands) {
             return true;
         }
-        let session = crate::core(&self.app).session().clone();
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self
+            .app
+            .session()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let fixed = session
             .vj_project()
             .and_then(|project| osc_command(&project.vj, &message.address, &message.args));
@@ -303,8 +295,11 @@ impl VjRunner {
             self.dmx_learn.reset();
         }
         let sources: Vec<Source> = {
-            let session = crate::core(&self.app).session().clone();
-            let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+            let session = self
+                .app
+                .session()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             session.vj_project().map_or_else(Vec::new, |project| {
                 project
                     .vj
@@ -332,8 +327,11 @@ impl VjRunner {
     /// Adds the commands of the mappings `heard` is the source of; `true` when there are any
     /// mappings of it, even when a release asks nothing.
     fn resolve(&mut self, heard: &Heard, commands: &mut Vec<(Target, Command)>) -> bool {
-        let session = crate::core(&self.app).session().clone();
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self
+            .app
+            .session()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let Some(project) = session.vj_project() else {
             return false;
         };
@@ -375,7 +373,7 @@ impl VjRunner {
                 .is_some()
         {
             log::info!("vj control: {source:?} is used by the app, not learned");
-            let _ = self.app.emit(VJ_REFUSED, &source);
+            self.app.events().emit(Event::VjLearnRefused(source));
             return true;
         }
         let Some(target) = self
@@ -393,7 +391,7 @@ impl VjRunner {
         match self.edit(op) {
             Ok(()) => {
                 log::info!("vj control: learned {source:?}");
-                let _ = self.app.emit(VJ_LEARNED, &source);
+                self.app.events().emit(Event::VjLearned(source));
             }
             Err(err) => log::warn!("vj control: the control was not learned: {err}"),
         }
@@ -404,8 +402,11 @@ impl VjRunner {
     pub fn run(&mut self, commands: Vec<(Target, Command)>) {
         for (target, command) in coalesce(commands) {
             let planned = {
-                let session = crate::core(&self.app).session().clone();
-                let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+                let session = self
+                    .app
+                    .session()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 session
                     .vj_project()
                     .and_then(|project| plan(&project.vj, &target, command))
@@ -430,8 +431,11 @@ impl VjRunner {
     fn edit(&mut self, op: VjOp) -> Result<(), ProjectError> {
         let preview = op.is_preview();
         {
-            let session = crate::core(&self.app).session().clone();
-            let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut session = self
+                .app
+                .session()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if preview {
                 session.preview_vj(op)?;
             } else {
@@ -440,7 +444,7 @@ impl VjRunner {
         }
         // A level, a side, a bypass or a solo changes how loud the playing clips are.
         crate::modulation::wake();
-        crate::vj_audio::refresh(&self.app);
+        self.app.vj_refresh_sound();
         if preview {
             self.gesture.moved(Instant::now());
         } else {
@@ -463,91 +467,90 @@ impl VjRunner {
     }
 
     fn play(&self, action: PlayAction) -> Result<(), ProjectError> {
-        let app = &self.app;
-        let session = crate::core(app).session().clone();
-        let grid = app.state::<SharedGrid>();
+        let app = &*self.app;
         let missing = |what: &str| ProjectError::Invalid(format!("no {what}"));
         match action {
-            PlayAction::Launch(clip) => play(app, &session, &grid, |play, vj, now| {
+            PlayAction::Launch(clip) => play(app, |play, vj, now| {
                 play.request_clip(vj, &clip, now)
                     .then_some(())
                     .ok_or_else(|| missing("clip"))
             }),
-            PlayAction::Release(clip) => play(app, &session, &grid, |play, vj, now| {
+            PlayAction::Release(clip) => play(app, |play, vj, now| {
                 play.release(vj, &clip, now)
                     .then_some(())
                     .ok_or_else(|| missing("clip"))
             }),
-            PlayAction::LaunchColumn(column) => play(app, &session, &grid, |play, vj, now| {
+            PlayAction::LaunchColumn(column) => play(app, |play, vj, now| {
                 play.request_column(vj, &column, None, now)
                     .then_some(())
                     .ok_or_else(|| missing("column"))
             }),
-            PlayAction::Stop(layer) => play(app, &session, &grid, |play, vj, now| {
+            PlayAction::Stop(layer) => play(app, |play, vj, now| {
                 play.stop(vj, layer.as_deref(), now);
                 Ok(())
             }),
-            PlayAction::Crossfader(position) => play(app, &session, &grid, |play, _, _| {
+            PlayAction::Crossfader(position) => play(app, |play, _, _| {
                 play.set_crossfader(position);
                 Ok(())
             }),
-            PlayAction::CompositionMaster(value) => play(app, &session, &grid, |play, _, _| {
+            PlayAction::CompositionMaster(value) => play(app, |play, _, _| {
                 play.set_master(value);
                 Ok(())
             }),
-            PlayAction::Blackout(on) => play(app, &session, &grid, |play, _, _| {
+            PlayAction::Blackout(on) => play(app, |play, _, _| {
                 play.set_blackout(on);
                 Ok(())
             }),
             PlayAction::BeatPause(on) => {
                 let on = on.unwrap_or_else(|| {
-                    !grid.lock().unwrap_or_else(PoisonError::into_inner).paused()
+                    !app.grid()
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .paused()
                 });
-                beat(app, &session, &grid, BeatOp::Pause { on })
+                beat(app, BeatOp::Pause { on })
             }
-            PlayAction::Resync => beat(app, &session, &grid, BeatOp::Resync),
-            PlayAction::Nudge(direction) => beat(app, &session, &grid, BeatOp::Nudge { direction }),
+            PlayAction::Resync => beat(app, BeatOp::Resync),
+            PlayAction::Nudge(direction) => beat(app, BeatOp::Nudge { direction }),
         }
         .map(|_| ())
     }
 }
 
-/// The thread of the remote control runs the mappings through this (see `xhape_app::control`).
-impl VjInput for VjRunner {
-    fn wait(&self) -> Option<Duration> {
-        VjRunner::wait(self)
+impl App {
+    /// The pads of the VJ mappings with what they show now, and the colours of the grid. The
+    /// playing clips are read first and the session is only tried, so the window never waits for
+    /// the lights. Empty with no VJ project open, which puts every pad out.
+    pub(crate) fn vj_pads(&self) -> (Vec<Pad>, Option<PadLights>) {
+        let (playing, paused, blackout) = {
+            let grid = self.grid().lock().unwrap_or_else(PoisonError::into_inner);
+            let clips: HashSet<String> = grid
+                .play
+                .playing()
+                .values()
+                .filter_map(|launched| launched.clip.clone())
+                .collect();
+            (clips, grid.paused(), grid.play.blackout())
+        };
+        let Ok(session) = self.session().try_lock() else {
+            return (Vec::new(), None);
+        };
+        session.vj_project().map_or((Vec::new(), None), |project| {
+            (
+                vj_feedback::pads(&project.vj, &|id| playing.contains(id), paused, blackout),
+                project.vj.lights,
+            )
+        })
     }
-    fn finish(&mut self) {
-        VjRunner::finish(self);
-    }
-    fn tick(&mut self) {
-        VjRunner::tick(self);
-    }
-    fn midi(&mut self, message: &MidiMsg, commands: &mut Vec<(Target, Command)>) -> bool {
-        VjRunner::midi(self, message, commands)
-    }
-    fn osc(&mut self, message: &OscMessage, commands: &mut Vec<(Target, Command)>) -> bool {
-        VjRunner::osc(self, message, commands)
-    }
-    fn dmx(&mut self, frame: &DmxFrame, commands: &mut Vec<(Target, Command)>) {
-        VjRunner::dmx(self, frame, commands);
-    }
-    fn key(&mut self, message: &KeyMsg, commands: &mut Vec<(Target, Command)>) {
-        VjRunner::key(self, message, commands);
-    }
-    fn run(&mut self, commands: Vec<(Target, Command)>) {
-        VjRunner::run(self, commands);
-    }
-}
 
-/// Waits for the next control the user touches, or the next OSC message, and makes it the source
-/// of `target`; `None` stops waiting. The window asks while it is in map mode.
-#[tauri::command]
-pub fn vj_learn(core: crate::Core<'_>, target: Option<Target>) {
-    *core
-        .vj_learn()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = target;
+    /// Waits for the next control the user touches, or the next OSC message, and makes it the
+    /// source of `target`; `None` stops waiting. The window asks while it is in map mode.
+    pub fn vj_learn_set(&self, target: Option<Target>) {
+        *self
+            .vj_learn()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = target;
+    }
 }
 
 #[cfg(test)]

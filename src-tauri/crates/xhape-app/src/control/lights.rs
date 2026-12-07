@@ -66,7 +66,7 @@ fn light_vj_pads(
     ports: &mut HashMap<String, PadPort>,
     failed_sends: &mut u64,
 ) {
-    let (pads, grid_lights) = app.hooks().vj_pads();
+    let (pads, grid_lights) = app.vj_pads();
     let groups = by_port(&pads, default_port);
     for (hint, group) in &groups {
         let entry = ports.entry(hint.clone()).or_insert_with(|| PadPort {

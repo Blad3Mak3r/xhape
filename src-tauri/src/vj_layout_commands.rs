@@ -1,125 +1,98 @@
-//! Where the VJ screen's dock layout is kept (one `vj-layout.json` in the app data folder, per
-//! machine) and the commands that edit it. Every command answers with the whole state so the UI
-//! only draws it. The rules are in `xhape_project::vj_layout`.
+//! Tauri commands of the VJ screen's dock layout, kept per machine. The logic is
+//! `xhape_app::vj::layout`; every command answers with the whole state so the UI only draws it.
 
-use std::sync::{Mutex, PoisonError};
+use xhape_project::Result;
+use xhape_project::vj_layout::{ClipSize, MonitorKind, State, Target};
 
-use tauri::{AppHandle, Manager};
-
-use xhape_project::vj_layout::{ClipSize, Layout, MonitorKind, State, Store, Target};
-use xhape_project::{ProjectError, Result};
-
-/// Commands read and rewrite the whole file, and windows can ask at the same time.
-static STORE: Mutex<()> = Mutex::new(());
-
-/// Reads the store, lets `edit` change it and writes it back (only when `edit` succeeds); answers
-/// with what the UI shows plus whatever `edit` returned.
-fn edit<T>(app: &AppHandle, edit: impl FnOnce(&mut Store) -> Result<T>) -> Result<(State, T)> {
-    let _guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
-    let file = app
-        .path()
-        .app_data_dir()
-        .map_err(|err| ProjectError::Invalid(format!("there is no app data folder: {err}")))?
-        .join("vj-layout.json");
-    let mut store = Store::load(&file)?;
-    let out = edit(&mut store)?;
-    store.save(&file)?;
-    Ok((store.state(), out))
-}
-
-fn on_current(app: &AppHandle, op: impl FnOnce(&mut Layout) -> Result<()>) -> Result<State> {
-    edit(app, |store| op(&mut store.current)).map(|(state, ())| state)
+#[tauri::command]
+pub fn vj_layout_get(core: crate::Core<'_>) -> Result<State> {
+    core.vj_layout_get()
 }
 
 #[tauri::command]
-pub fn vj_layout_get(app: AppHandle) -> Result<State> {
-    on_current(&app, |_| Ok(()))
+pub fn vj_layout_move(core: crate::Core<'_>, panel: String, target: Target) -> Result<State> {
+    core.vj_layout_move(&panel, &target)
 }
 
 #[tauri::command]
-pub fn vj_layout_move(app: AppHandle, panel: String, target: Target) -> Result<State> {
-    on_current(&app, |layout| layout.move_panel(&panel, &target))
+pub fn vj_layout_reorder(
+    core: crate::Core<'_>,
+    group: String,
+    from: usize,
+    to: usize,
+) -> Result<State> {
+    core.vj_layout_reorder(&group, from, to)
 }
 
 #[tauri::command]
-pub fn vj_layout_reorder(app: AppHandle, group: String, from: usize, to: usize) -> Result<State> {
-    on_current(&app, |layout| layout.reorder_tab(&group, from, to))
+pub fn vj_layout_activate(core: crate::Core<'_>, group: String, index: usize) -> Result<State> {
+    core.vj_layout_activate(&group, index)
 }
 
 #[tauri::command]
-pub fn vj_layout_activate(app: AppHandle, group: String, index: usize) -> Result<State> {
-    on_current(&app, |layout| layout.activate(&group, index))
+pub fn vj_layout_close(core: crate::Core<'_>, panel: String) -> Result<State> {
+    core.vj_layout_close(&panel)
 }
 
-#[tauri::command]
-pub fn vj_layout_close(app: AppHandle, panel: String) -> Result<State> {
-    on_current(&app, |layout| layout.close_panel(&panel))
-}
-
-/// Opens a closed fixed panel, or a new monitor when `panel` is `"monitor"` (with its `monitor`
-/// kind, preview by default).
+/// Opens a closed fixed panel, or a new monitor when `panel` is `"monitor"`.
 #[tauri::command]
 pub fn vj_layout_open(
-    app: AppHandle,
+    core: crate::Core<'_>,
     panel: String,
     monitor: Option<MonitorKind>,
 ) -> Result<State> {
-    on_current(&app, |layout| layout.open_panel(&panel, monitor).map(drop))
+    core.vj_layout_open(&panel, monitor)
 }
 
 #[tauri::command]
-pub fn vj_layout_resize(app: AppHandle, split: String, sizes: Vec<f32>) -> Result<State> {
-    on_current(&app, |layout| layout.resize(&split, sizes))
+pub fn vj_layout_resize(core: crate::Core<'_>, split: String, sizes: Vec<f32>) -> Result<State> {
+    core.vj_layout_resize(&split, sizes)
 }
 
 #[tauri::command]
-pub fn vj_layout_equalize(app: AppHandle, split: String) -> Result<State> {
-    on_current(&app, |layout| layout.equalize(&split))
+pub fn vj_layout_equalize(core: crate::Core<'_>, split: String) -> Result<State> {
+    core.vj_layout_equalize(&split)
 }
 
 #[tauri::command]
-pub fn vj_layout_set_monitor(app: AppHandle, id: String, kind: MonitorKind) -> Result<State> {
-    on_current(&app, |layout| layout.set_monitor(&id, kind))
+pub fn vj_layout_set_monitor(
+    core: crate::Core<'_>,
+    id: String,
+    kind: MonitorKind,
+) -> Result<State> {
+    core.vj_layout_set_monitor(&id, kind)
 }
 
 /// Makes a built-in (`default`, `performance`, `monitors`) or saved layout the current one.
 #[tauri::command]
-pub fn vj_layout_apply(app: AppHandle, id: String) -> Result<State> {
-    edit(&app, |store| store.apply(&id)).map(|(state, ())| state)
+pub fn vj_layout_apply(core: crate::Core<'_>, id: String) -> Result<State> {
+    core.vj_layout_apply(&id)
 }
 
 /// Keeps the current layout under `name`; the same name is overwritten.
 #[tauri::command]
-pub fn vj_layout_save(app: AppHandle, name: String) -> Result<State> {
-    edit(&app, |store| store.save_as(&name)).map(|(state, ())| state)
+pub fn vj_layout_save(core: crate::Core<'_>, name: String) -> Result<State> {
+    core.vj_layout_save(&name)
 }
 
 #[tauri::command]
-pub fn vj_layout_rename(app: AppHandle, id: String, name: String) -> Result<State> {
-    edit(&app, |store| store.rename(&id, &name)).map(|(state, ())| state)
+pub fn vj_layout_rename(core: crate::Core<'_>, id: String, name: String) -> Result<State> {
+    core.vj_layout_rename(&id, &name)
 }
 
 #[tauri::command]
-pub fn vj_layout_delete(app: AppHandle, id: String) -> Result<State> {
-    edit(&app, |store| store.delete(&id)).map(|(state, ())| state)
+pub fn vj_layout_delete(core: crate::Core<'_>, id: String) -> Result<State> {
+    core.vj_layout_delete(&id)
 }
 
 /// Puts the default layout back as the current one.
 #[tauri::command]
-pub fn vj_layout_reset(app: AppHandle) -> Result<State> {
-    edit(&app, |store| {
-        store.reset();
-        Ok(())
-    })
-    .map(|(state, ())| state)
+pub fn vj_layout_reset(core: crate::Core<'_>) -> Result<State> {
+    core.vj_layout_reset()
 }
 
 /// Sets how big the grid's clips are drawn; it is kept with the layouts, per machine.
 #[tauri::command]
-pub fn vj_layout_set_clip_size(app: AppHandle, size: ClipSize) -> Result<State> {
-    edit(&app, |store| {
-        store.clip_size = size;
-        Ok(())
-    })
-    .map(|(state, ())| state)
+pub fn vj_layout_set_clip_size(core: crate::Core<'_>, size: ClipSize) -> Result<State> {
+    core.vj_layout_set_clip_size(size)
 }
