@@ -871,7 +871,7 @@ impl Screen {
                                     encoder,
                                 )
                             }
-                            None => self.upload(at, *picture),
+                            None => self.upload(at, *picture, encoder),
                         });
                 if ready {
                     let (source, size, block) = if let Some(route) = &route {
@@ -1103,14 +1103,24 @@ impl Screen {
     }
 
     /// Puts `picture` in the texture of layer `slot`; `false` when it cannot be shown.
-    fn upload(&mut self, slot: usize, picture: Picture<'_>) -> bool {
+    fn upload(
+        &mut self,
+        slot: usize,
+        picture: Picture<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
         let started = std::time::Instant::now();
-        let shown = self.upload_picture(slot, picture);
+        let shown = self.upload_picture(slot, picture, encoder);
         self.stats.upload += started.elapsed();
         shown
     }
 
-    fn upload_picture(&mut self, slot: usize, picture: Picture<'_>) -> bool {
+    fn upload_picture(
+        &mut self,
+        slot: usize,
+        picture: Picture<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
         if picture.width == 0
             || picture.height == 0
             || !picture.pixels.fits(picture.width, picture.height)
@@ -1149,14 +1159,13 @@ impl Screen {
             self.stats.uploads += 1;
             self.stats.upload_bytes += planes.len() as u64;
             self.stats.yuv += 1;
-            self.stats.submits += 1;
             self.yuv
                 .get_or_insert_with(|| yuv::Converter::new(&self.device))
                 .convert(
                     (&self.device, &self.queue),
+                    encoder,
                     slot,
-                    &view,
-                    (picture.width, picture.height),
+                    (&view, (picture.width, picture.height)),
                     planes,
                     format,
                 );
