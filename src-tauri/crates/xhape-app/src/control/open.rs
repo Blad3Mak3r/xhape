@@ -1,11 +1,6 @@
 use super::*;
 
 impl Control {
-    /// What the window is waiting to map, while it is in map mode.
-    pub fn vj_learn(&self) -> &SharedLearn {
-        &self.vj_learn
-    }
-
     /// Sends a key of the window to the thread that runs the mappings.
     pub fn key(&self, message: KeyMsg) {
         let keys = self.lock().running.keys.clone();
@@ -43,12 +38,10 @@ impl Control {
 
     /// Makes `prefs` the ones in use: keeps them and opens the inputs they ask for. The previous
     /// inputs are closed first, so that the same UDP port can be bound again.
-    pub(super) fn apply(&self, app: &AppHandle, prefs: ControlPrefs) {
+    pub(super) fn apply(&self, app: &Arc<App>, prefs: ControlPrefs) {
         let prefs = normalize(prefs);
-        match prefs_file().map(|file| save(&file, &prefs)) {
-            Some(Err(err)) => log::warn!("the remote control preferences were not saved: {err}"),
-            None => log::warn!("the remote control preferences were not saved: no data folder"),
-            Some(Ok(())) => {}
+        if let Err(err) = save(&app.control_file(), &prefs) {
+            log::warn!("the remote control preferences were not saved: {err}");
         }
         self.learning.store(false, Ordering::Relaxed);
         let mut engine = self.lock();
@@ -67,7 +60,7 @@ impl Control {
 /// Opens the inputs `prefs` ask for and starts the thread that executes them. The state of each
 /// is reported and logged here, on the caller's thread.
 pub(super) fn open(
-    app: &AppHandle,
+    app: &Arc<App>,
     prefs: &ControlPrefs,
     learning: &Arc<AtomicBool>,
     vj_learn: &SharedLearn,
@@ -99,8 +92,8 @@ pub(super) fn open(
     };
 
     let osc = if prefs.osc.enabled {
-        match crate::osc_api::OscServer::bind(
-            app.clone(),
+        match OscServer::bind(
+            Arc::clone(app),
             &prefs.osc.bind_address,
             prefs.osc.port,
             prefs.osc.tcp_enabled,
@@ -160,7 +153,7 @@ pub(super) fn open(
     if prefs.midi.enabled && prefs.midi.feedback {
         running.lights = prefs.midi.port_name.as_ref().and_then(|name| {
             Lights::start(
-                app.clone(),
+                Arc::clone(app),
                 name.clone(),
                 prefs.midi.port_index,
                 prefs.midi.bindings.clone(),
@@ -177,10 +170,10 @@ pub(super) fn open(
             _ => String::new(),
         };
         let dispatcher = Dispatcher {
-            app: app.clone(),
+            app: Arc::clone(app),
             bindings: prefs.midi.bindings.clone(),
             learning: Arc::clone(learning),
-            vj: VjRunner::new(app.clone(), Arc::clone(vj_learn), port),
+            vj: app.hooks().vj_runner(Arc::clone(vj_learn), port),
         };
         running.worker = thread::Builder::new()
             .name("xhape-control".into())

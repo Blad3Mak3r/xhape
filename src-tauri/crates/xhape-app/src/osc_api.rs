@@ -1,5 +1,5 @@
 //! OSC show operation over UDP and length-prefixed TCP. Network work never reaches an audio callback.
-use crate::{show_commands, transport_commands};
+use crate::{App, show, transport};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, VecDeque},
@@ -13,7 +13,6 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
 use xhape_engine::{
     control::{OscMessage, decode_osc},
     control_in::Input,
@@ -33,7 +32,7 @@ pub struct OscServer {
 }
 impl OscServer {
     pub fn bind(
-        app: AppHandle,
+        app: Arc<App>,
         address: &str,
         port: u16,
         tcp: bool,
@@ -245,7 +244,7 @@ impl RequestCache {
 }
 
 struct Server {
-    app: AppHandle,
+    app: Arc<App>,
     legacy: Sender<Input>,
     cache: RequestCache,
     subscriptions: HashMap<SocketAddr, Subscription>,
@@ -295,12 +294,12 @@ impl Server {
     }
 
     fn snapshot(&self) -> Value {
-        let output = crate::core(&self.app).output().clone();
-        if let Some(state) = show_commands::state(&output) {
+        let output = self.app.output().clone();
+        if let Some(state) = show::state(&output) {
             json!({"setlistId":state.setlist_id,"entryId":state.entry_id,"timelineId":state.timeline_id,"name":state.name,"next":state.next,
-                "status":state.tick.status,"go":state.tick.go,"turn":state.tick.turn,"devampPending":state.tick.devamp_pending,"position":state.position,"frameRate":state.frame_rate,"currentCue":state.live.current,"nextCue":state.live.next,"running":state.live.running,"outputs":transport_commands::show_reader(&output).map(|r|r.audio_routes()),"tracks":self.track_snapshot()})
+                "status":state.tick.status,"go":state.tick.go,"turn":state.tick.turn,"devampPending":state.tick.devamp_pending,"position":state.position,"frameRate":state.frame_rate,"currentCue":state.live.current,"nextCue":state.live.next,"running":state.live.running,"outputs":transport::show_reader(&output).map(|r|r.audio_routes()),"tracks":self.track_snapshot()})
         } else {
-            json!({"position":transport_commands::show_reader(&output).map(|r|r.position())})
+            json!({"position":transport::show_reader(&output).map(|r|r.position())})
         }
     }
 
@@ -316,7 +315,7 @@ impl Server {
             Some(OscArg::String(s)) => Ok(s.clone()),
             _ => Err("stringArgumentRequired".to_string()),
         };
-        let output = crate::core(&self.app).output().clone();
+        let output = self.app.output().clone();
         match message.address.as_str() {
             "/xhape/v1/state/get" => {
                 return Ok(json!({"revision":self.revision,"state":self.snapshot()}));
@@ -324,7 +323,7 @@ impl Server {
             "/xhape/v1/setlists/get" => return Ok(json!(self.project()?.setlists)),
             "/xhape/v1/outputs/get" => {
                 return Ok(
-                    json!({"info":transport_commands::running_info(&output),"audio":transport_commands::show_reader(&output).map(|r|r.audio_routes()),"position":transport_commands::show_reader(&output).map(|r|r.position())}),
+                    json!({"info":transport::running_info(&output),"audio":transport::show_reader(&output).map(|r|r.audio_routes()),"position":transport::show_reader(&output).map(|r|r.position())}),
                 );
             }
             "/xhape/v1/tracks/get" => return Ok(self.track_snapshot()),
@@ -338,17 +337,14 @@ impl Server {
                 ));
             }
             "/xhape/v1/timeline/select" => {
-                tauri::async_runtime::block_on(show_commands::prepare_timeline(
-                    self.app.clone(),
-                    &text(0)?,
-                ))?;
+                self.app.show_prepare_timeline(&text(0)?)?;
             }
             "/xhape/v1/cues/get" => {
-                let (_, cues) = transport_commands::snapshot(&output).ok_or("outputNotRunning")?;
+                let (_, cues) = transport::snapshot(&output).ok_or("outputNotRunning")?;
                 return Ok(json!(cues.cues()));
             }
             "/xhape/v1/cue/goto" => {
-                let (_, cues) = transport_commands::snapshot(&output).ok_or("outputNotRunning")?;
+                let (_, cues) = transport::snapshot(&output).ok_or("outputNotRunning")?;
                 let cue_id = text(0)?;
                 let cue = cues
                     .cues()
@@ -358,31 +354,31 @@ impl Server {
                 self.transport(Command::Seek(cue.frame))?;
             }
             "/xhape/v1/setlist/select" => {
-                tauri::async_runtime::block_on(show_commands::prepare(self.app.clone(), text(0)?))?;
+                self.app.show_prepare(&text(0)?)?;
             }
-            "/xhape/v1/entry/prepare" => show_commands::execute(
-                &self.app,
-                &output,
-                show_commands::Action::Prepare { entry_id: text(0)? },
-            )
-            .map_err(|e| e.to_string())?,
-            "/xhape/v1/go" => show_commands::execute(&self.app, &output, show_commands::Action::Go)
+            "/xhape/v1/entry/prepare" => self
+                .app
+                .show_action(show::Action::Prepare { entry_id: text(0)? })
                 .map_err(|e| e.to_string())?,
-            "/xhape/v1/devamp" => {
-                show_commands::execute(&self.app, &output, show_commands::Action::Devamp)
-                    .map_err(|e| e.to_string())?
-            }
-            "/xhape/v1/devamp/cancel" => {
-                show_commands::execute(&self.app, &output, show_commands::Action::CancelDevamp)
-                    .map_err(|e| e.to_string())?
-            }
+            "/xhape/v1/go" => self
+                .app
+                .show_action(show::Action::Go)
+                .map_err(|e| e.to_string())?,
+            "/xhape/v1/devamp" => self
+                .app
+                .show_action(show::Action::Devamp)
+                .map_err(|e| e.to_string())?,
+            "/xhape/v1/devamp/cancel" => self
+                .app
+                .show_action(show::Action::CancelDevamp)
+                .map_err(|e| e.to_string())?,
             "/xhape/v1/transport/play" => self.transport(Command::Play)?,
             "/xhape/v1/transport/pause" => self.transport(Command::Pause)?,
             "/xhape/v1/transport/stop" => self.transport(Command::Stop)?,
             "/xhape/v1/panic" => {
                 // Stops like Stop does (no output running is fine), then silences the MIDI gear.
                 let _ = self.transport(Command::Stop);
-                return Ok(json!(crate::live_commands::panic_from_app(&self.app)?));
+                return Ok(json!(self.app.panic_from_open_project()?));
             }
             "/xhape/v1/transport/seek" => {
                 self.transport(Command::Seek(integer(args.first())? as u64))?
@@ -390,12 +386,8 @@ impl Server {
             "/xhape/v1/track/gain" | "/xhape/v1/track/mute" => {
                 let track_id = text(0)?;
                 let value = number(args.get(1))?;
-                crate::show_commands::track_level(
-                    &self.app,
-                    &track_id,
-                    value,
-                    message.address.ends_with("mute"),
-                )?;
+                self.app
+                    .show_track_level(&track_id, value, message.address.ends_with("mute"))?;
             }
             "/xhape/v1/subscribe" => {
                 let hz = match args.first() {
@@ -440,17 +432,11 @@ impl Server {
     }
 
     fn transport(&self, command: Command) -> Result<(), String> {
-        crate::voice_commands::send_transport(
-            &self.app.state::<Arc<crate::voice_commands::VoiceState>>(),
-            &crate::core(&self.app).output().clone(),
-            command,
-        )
-        .map_err(|e| e.to_string())
+        self.app.send_transport(command).map_err(|e| e.to_string())
     }
     fn track_snapshot(&self) -> Value {
-        let output = crate::core(&self.app).output().clone();
-        if let Some((plan, tick)) = transport_commands::show_reader(&output).and_then(|r| r.show())
-        {
+        let output = self.app.output().clone();
+        if let Some((plan, tick)) = transport::show_reader(&output).and_then(|r| r.show()) {
             let mix = plan
                 .mix
                 .lock()
@@ -471,14 +457,14 @@ impl Server {
             )
         } else {
             self.project().ok().and_then(|p| {
-                let active = crate::core(&self.app).session().lock().unwrap_or_else(std::sync::PoisonError::into_inner).active();
+                let active = self.app.session().lock().unwrap_or_else(std::sync::PoisonError::into_inner).active();
                 p.timeline(&active).map(|t|json!(t.tracks.iter().map(|t|json!({"id":t.id,"name":t.name,"gainDb":t.gain_db,"muted":t.muted})).collect::<Vec<_>>()))
             }).unwrap_or(Value::Null)
         }
     }
 
     fn project(&self) -> Result<xhape_project::Project, String> {
-        crate::core(&self.app)
+        self.app
             .session()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

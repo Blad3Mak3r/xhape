@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use xhape_project::ProjectState;
 use xhape_project::graph::{Macro, Patch};
 
+use xhape_engine::control::MidiTrigger;
+
+use crate::control::WindowAction;
 use crate::media::CollectProgress;
 use crate::preferences::Preferences;
 use crate::progress::MediaProgress;
@@ -26,6 +29,11 @@ pub enum Event {
     TimelineAdvanced(Box<ProjectState>),
     /// The programme's audio device, lost while the output ran, can be opened again.
     OutputDeviceBack,
+    /// What only the window can do, asked by the remote control: open the output to play, switch
+    /// the view.
+    ControlAction(WindowAction),
+    /// The trigger the user touched while learning a binding.
+    ControlLearned(MidiTrigger),
 }
 
 type Subscriber = Box<dyn Fn(&Event) + Send + Sync>;

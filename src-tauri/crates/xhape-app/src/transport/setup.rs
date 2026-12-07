@@ -50,7 +50,7 @@ impl App {
         drop(previous);
 
         let show = if let Some(id) = &setlist_id {
-            Some(self.hooks().prepare_show(self, &project, id)?)
+            Some(crate::show::prepare_plan(self, &project, id)?)
         } else {
             None
         };

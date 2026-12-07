@@ -3,6 +3,7 @@
 
 pub mod analysis;
 pub mod audio;
+pub mod control;
 pub mod cues;
 pub mod devices;
 pub mod dropped;
@@ -10,14 +11,17 @@ pub mod events;
 pub mod export;
 pub mod history;
 pub mod hooks;
+pub mod live;
 pub mod media;
 pub mod modulation;
+pub mod osc_api;
 pub mod paths;
 pub mod preferences;
 pub mod progress;
 pub mod recents;
 pub mod recovery;
 pub mod session;
+pub mod show;
 pub mod startup;
 pub mod timecode_in;
 pub mod transport;
@@ -43,6 +47,7 @@ pub struct App {
     analysis: analysis::SharedAnalysis,
     modulation: modulation::SharedModulation,
     timecode_in: timecode_in::SharedTimecodeIn,
+    control: control::SharedControl,
     watches: watch::Watches,
     hooks: RwLock<Arc<dyn Hooks>>,
 }
@@ -62,6 +67,7 @@ impl App {
             modulation: Arc::new(modulation::Modulation::new(Arc::clone(&analysis))),
             analysis,
             timecode_in: timecode_in::SharedTimecodeIn::default(),
+            control: control::SharedControl::default(),
             watches: watch::Watches::default(),
             hooks: RwLock::new(Arc::new(hooks::NoHooks)),
         }

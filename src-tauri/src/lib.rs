@@ -13,7 +13,7 @@ pub(crate) type Core<'a> = tauri::State<'a, Arc<xhape_app::App>>;
 mod analysis;
 mod audio_commands;
 mod commands;
-mod control;
+mod control_commands;
 mod device_commands;
 mod diagnostics;
 mod drop_commands;
@@ -25,7 +25,6 @@ mod hooks;
 mod live_commands;
 mod media_commands;
 mod modulation;
-mod osc_api;
 mod preferences;
 mod recents;
 mod show_commands;
@@ -84,7 +83,6 @@ pub fn run() {
         .manage(vj_record::SharedRecording::default())
         .manage(vj_commands::SharedGrid::default())
         .manage(video_commands::shared_probes())
-        .manage(control::SharedControl::default())
         .manage(windows::PendingOpen::from_args(std::env::args_os().skip(1)))
         .manage(windows::GraphWindow::default())
         .manage(windows::AdvancedOutputWindow::default())
@@ -100,7 +98,7 @@ pub fn run() {
             events::forward(&core, app.handle());
             core.start_recovery()?;
             core.start_background();
-            app.manage(core);
+            app.manage(Arc::clone(&core));
             diagnostics::start(app.handle());
             log::info!("{}", graphics::describe());
             if let Err(err) = video_commands::video_cache(app.handle()) {
@@ -110,9 +108,9 @@ pub fn run() {
             xhape_text::warm();
             vj_link::start(app.handle());
             vj_osc_feedback::start(app.handle());
-            let app = app.handle().clone();
-            let video = app.clone();
-            tauri::async_runtime::spawn_blocking(move || control::start(&app));
+            let video = app.handle().clone();
+            let control = Arc::clone(&core);
+            tauri::async_runtime::spawn_blocking(move || control.control_start());
             // Follows the project's screens for as long as the app runs.
             let _ = std::thread::Builder::new()
                 .name("xhape-video-screens".into())
@@ -327,13 +325,13 @@ pub fn run() {
             device_commands::devices_list_midi,
             device_commands::devices_find_audio,
             device_commands::devices_find_midi,
-            control::commands::control_get,
-            control::commands::control_watch,
+            control_commands::control_get,
+            control_commands::control_watch,
             timecode_in::timecode_in_watch,
             timecode_in::timecode_midi_inputs,
-            control::commands::control_set,
-            control::commands::control_learn,
-            control::commands::control_key,
+            control_commands::control_set,
+            control_commands::control_learn,
+            control_commands::control_key,
             graphics::graphics_get,
             graphics::graphics_set,
             graphics::graphics_restart,

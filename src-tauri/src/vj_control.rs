@@ -17,13 +17,14 @@
 //! MIDI callback or the socket threads: they only decode and send, and this thread reports.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::vj_commands::{BeatOp, SharedGrid, beat, play};
+use xhape_app::control::VjInput;
 use xhape_engine::artnet::{self, DmxFrame, DmxLearn, DmxState};
 use xhape_engine::control::{KeyMsg, MidiMsg, OscMessage};
 use xhape_project::vj_mapping::{
@@ -49,8 +50,7 @@ const COMMIT_AFTER: Duration = Duration::from_millis(500);
 /// How many taps the tempo is read from.
 const TAPS: usize = 16;
 
-/// The target the next control touched is to be mapped to, while the window is in map mode.
-pub type SharedLearn = Arc<Mutex<Option<Target>>>;
+pub use xhape_app::control::SharedLearn;
 
 /// What the window hears with [`VJ_CONTROL`].
 #[derive(Debug, Clone, Serialize)]
@@ -512,11 +512,39 @@ impl VjRunner {
     }
 }
 
+/// The thread of the remote control runs the mappings through this (see `xhape_app::control`).
+impl VjInput for VjRunner {
+    fn wait(&self) -> Option<Duration> {
+        VjRunner::wait(self)
+    }
+    fn finish(&mut self) {
+        VjRunner::finish(self);
+    }
+    fn tick(&mut self) {
+        VjRunner::tick(self);
+    }
+    fn midi(&mut self, message: &MidiMsg, commands: &mut Vec<(Target, Command)>) -> bool {
+        VjRunner::midi(self, message, commands)
+    }
+    fn osc(&mut self, message: &OscMessage, commands: &mut Vec<(Target, Command)>) -> bool {
+        VjRunner::osc(self, message, commands)
+    }
+    fn dmx(&mut self, frame: &DmxFrame, commands: &mut Vec<(Target, Command)>) {
+        VjRunner::dmx(self, frame, commands);
+    }
+    fn key(&mut self, message: &KeyMsg, commands: &mut Vec<(Target, Command)>) {
+        VjRunner::key(self, message, commands);
+    }
+    fn run(&mut self, commands: Vec<(Target, Command)>) {
+        VjRunner::run(self, commands);
+    }
+}
+
 /// Waits for the next control the user touches, or the next OSC message, and makes it the source
 /// of `target`; `None` stops waiting. The window asks while it is in map mode.
 #[tauri::command]
-pub fn vj_learn(control: tauri::State<'_, crate::control::SharedControl>, target: Option<Target>) {
-    *control
+pub fn vj_learn(core: crate::Core<'_>, target: Option<Target>) {
+    *core
         .vj_learn()
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = target;

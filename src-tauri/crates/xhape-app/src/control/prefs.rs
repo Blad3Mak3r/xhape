@@ -38,10 +38,6 @@ pub fn normalize(mut prefs: ControlPrefs) -> ControlPrefs {
     prefs
 }
 
-pub(super) fn prefs_file() -> Option<PathBuf> {
-    Some(dirs::data_dir()?.join(IDENTIFIER).join(FILE_NAME))
-}
-
 /// The preferences in `file`, or the defaults when there are none or they cannot be read.
 pub(super) fn load(file: &Path) -> ControlPrefs {
     let prefs = fs::read_to_string(file)

@@ -18,6 +18,8 @@ pub(crate) fn forward(core: &Arc<App>, app: &AppHandle) {
             Event::RecoveryError => app.emit("recovery-error", ()),
             Event::TimelineAdvanced(state) => app.emit("timeline-advanced", state),
             Event::OutputDeviceBack => app.emit("output-device-back", ()),
+            Event::ControlAction(action) => app.emit("control-action", action),
+            Event::ControlLearned(trigger) => app.emit("control-learned", trigger),
         };
     });
 }

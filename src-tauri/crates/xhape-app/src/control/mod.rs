@@ -11,14 +11,15 @@
 //! reopened on every timeline change. The decoding and mapping are in [`xhape_engine::control`] and
 //! the sockets in [`xhape_engine::control_in`]; what is here is the lifecycle, the preferences and
 //! the execution. Executing needs the running output, the session and the window, so it is done on
-//! a thread of its own (`xhape-control`), the only one that logs.
+//! a thread of its own (`xhape-control`), the only one that logs. The threads hold the [`App`], which
+//! lives as long as the process.
 
-use crate::graphics::IDENTIFIER;
-use crate::transport_commands::{SharedOutput, is_playing, light_snapshot, release, snapshot};
-use crate::vj_commands::SharedGrid;
-use crate::vj_control::{SharedLearn, VjRunner};
+use crate::osc_api::OscServer;
+use crate::transport::{SharedOutput, is_playing, light_snapshot, release, snapshot};
+use crate::watch::Changes;
+use crate::{App, Event};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,26 +28,25 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
-use xhape_engine::control::KeyMsg;
+use xhape_engine::artnet::DmxFrame;
 use xhape_engine::control::{
-    Binding, ControlAction, Feedback, MidiTrigger, action_for, dedup, marker_target, osc_action,
-    seek_target,
+    Binding, ControlAction, Feedback, KeyMsg, MidiMsg, MidiTrigger, OscMessage, action_for, dedup,
+    marker_target, osc_action, seek_target,
 };
 use xhape_engine::control_in::{ARTNET_UDP_PORT, ArtnetListener, Input, ListenError, MidiListener};
 use xhape_engine::control_light::{Facts, Lamps, LightPort, by_port};
 use xhape_engine::devices::{self, MidiPort};
 use xhape_engine::output::OutputError;
 use xhape_engine::transport::{Command, TransportState};
-use xhape_project::vj_feedback::{self, Lights as PadLights, Pad};
+use xhape_project::vj_feedback::Lights as PadLights;
 use xhape_project::vj_mapping::{Command as VjCommand, Target};
 
-pub(crate) mod commands;
 mod dispatch;
 mod lights;
 mod open;
 mod prefs;
 
+pub use self::dispatch::WindowAction;
 use self::dispatch::*;
 use self::lights::*;
 pub use self::prefs::normalize;
@@ -57,11 +57,44 @@ const FILE_NAME: &str = "control.json";
 /// UDP port the OSC input listens on until the user picks another.
 pub const DEFAULT_OSC_PORT: u16 = 9000;
 
-/// The event the window hears for what only it can do: open the output to play, switch the view.
-pub const CONTROL_ACTION: &str = "control-action";
+/// What runs the mappings of a VJ show on the `xhape-control` thread. The VJ grid is not here yet,
+/// so [`crate::Hooks::vj_runner`] gives it.
+// S1.7: moves in with the grid and the mappings.
+pub trait VjInput: Send {
+    /// How long the thread may wait for the next message before it has to look at the runner.
+    fn wait(&self) -> Option<Duration>;
+    /// The inputs were closed: what is still open is closed.
+    fn finish(&mut self);
+    /// Sends or closes the gesture if its time has come.
+    fn tick(&mut self);
+    /// Takes a MIDI message for the VJ show; `true` when it was taken.
+    fn midi(&mut self, message: &MidiMsg, commands: &mut Vec<(Target, VjCommand)>) -> bool;
+    /// Takes an OSC message for the VJ show; `true` when it was taken.
+    fn osc(&mut self, message: &OscMessage, commands: &mut Vec<(Target, VjCommand)>) -> bool;
+    fn dmx(&mut self, frame: &DmxFrame, commands: &mut Vec<(Target, VjCommand)>);
+    fn key(&mut self, message: &KeyMsg, commands: &mut Vec<(Target, VjCommand)>);
+    fn run(&mut self, commands: Vec<(Target, VjCommand)>);
+}
 
-/// The event with the trigger the user touched while learning a binding.
-pub const CONTROL_LEARNED: &str = "control-learned";
+/// The runner of an app with no VJ grid: it takes nothing.
+pub(crate) struct NoVj;
+
+impl VjInput for NoVj {
+    fn wait(&self) -> Option<Duration> {
+        None
+    }
+    fn finish(&mut self) {}
+    fn tick(&mut self) {}
+    fn midi(&mut self, _: &MidiMsg, _: &mut Vec<(Target, VjCommand)>) -> bool {
+        false
+    }
+    fn osc(&mut self, _: &OscMessage, _: &mut Vec<(Target, VjCommand)>) -> bool {
+        false
+    }
+    fn dmx(&mut self, _: &DmxFrame, _: &mut Vec<(Target, VjCommand)>) {}
+    fn key(&mut self, _: &KeyMsg, _: &mut Vec<(Target, VjCommand)>) {}
+    fn run(&mut self, _: Vec<(Target, VjCommand)>) {}
+}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -162,7 +195,7 @@ pub struct ControlView {
 #[derive(Default)]
 struct Running {
     midi: Option<MidiListener>,
-    osc: Option<crate::osc_api::OscServer>,
+    osc: Option<OscServer>,
     artnet: Option<ArtnetListener>,
     /// Where the window's keys go. The worker ends when this and the inputs are dropped.
     keys: Option<mpsc::Sender<Input>>,
@@ -205,11 +238,60 @@ pub struct Control {
 
 pub type SharedControl = Arc<Control>;
 
-/// Opens the inputs the saved preferences ask for. Called once the app is up.
-pub fn start(app: &AppHandle) {
-    let prefs = prefs_file().map_or_else(ControlPrefs::default, |file| load(&file));
-    let control = Arc::clone(&app.state::<SharedControl>());
-    control.apply(app, prefs);
+/// The target of a VJ mapping the next control touched is to be learned for.
+pub type SharedLearn = Arc<Mutex<Option<Target>>>;
+
+impl App {
+    /// Opens the inputs the saved preferences ask for. Called once the app is up.
+    pub fn control_start(self: &Arc<Self>) {
+        let prefs = load(&self.control_file());
+        self.control.apply(self, prefs);
+    }
+
+    /// How each input is doing and what can be chosen. Listing the MIDI ports can block.
+    pub fn control_view(&self) -> ControlView {
+        self.control.view()
+    }
+
+    /// Sends the view to `sink` whenever it changes (the Art-Net packet counter moves by itself),
+    /// until the watch with `id` is stopped.
+    pub fn control_watch(&self, id: u32, sink: impl FnMut(ControlView) -> bool + Send + 'static) {
+        let control = Arc::clone(&self.control);
+        let mut changes = Changes::default();
+        self.watches.start(
+            id,
+            Duration::from_secs(1),
+            move || changes.next(control.view()),
+            sink,
+        );
+    }
+
+    /// Keeps `prefs`, opens the inputs they ask for and answers with how that went. Sending the same
+    /// preferences again retries a port that was not connected. Opening a MIDI port can block.
+    pub fn control_set(self: &Arc<Self>, prefs: ControlPrefs) -> ControlView {
+        self.control.apply(self, prefs);
+        self.control.view()
+    }
+
+    /// A key the window heard in a VJ show, pressed or let go, for the mappings (or to learn).
+    pub fn control_key(&self, key: KeyMsg) {
+        self.control.key(key);
+    }
+
+    /// Starts or cancels waiting for a trigger to learn: the next one is announced with
+    /// [`Event::ControlLearned`] and not executed.
+    pub fn control_learn(&self, on: bool) {
+        self.control.learning.store(on, Ordering::Relaxed);
+    }
+
+    /// What the window is waiting to map, while it is in map mode.
+    pub fn vj_learn(&self) -> &SharedLearn {
+        &self.control.vj_learn
+    }
+
+    pub(crate) fn control_file(&self) -> PathBuf {
+        self.paths.data.join(FILE_NAME)
+    }
 }
 
 #[cfg(test)]
