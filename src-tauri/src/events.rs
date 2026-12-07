@@ -16,6 +16,8 @@ pub(crate) fn forward(core: &Arc<App>, app: &AppHandle) {
             Event::MediaProgress(progress) => app.emit("media-progress", progress),
             Event::MediaCollectProgress(progress) => app.emit("media-collect-progress", progress),
             Event::RecoveryError => app.emit("recovery-error", ()),
+            Event::TimelineAdvanced(state) => app.emit("timeline-advanced", state),
+            Event::OutputDeviceBack => app.emit("output-device-back", ()),
         };
     });
 }

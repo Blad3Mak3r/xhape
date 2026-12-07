@@ -1,8 +1,5 @@
 //! OSC show operation over UDP and length-prefixed TCP. Network work never reaches an audio callback.
-use crate::{
-    show_commands,
-    transport_commands::{self, SharedOutput},
-};
+use crate::{show_commands, transport_commands};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, VecDeque},
@@ -298,7 +295,7 @@ impl Server {
     }
 
     fn snapshot(&self) -> Value {
-        let output = self.app.state::<SharedOutput>();
+        let output = crate::core(&self.app).output().clone();
         if let Some(state) = show_commands::state(&output) {
             json!({"setlistId":state.setlist_id,"entryId":state.entry_id,"timelineId":state.timeline_id,"name":state.name,"next":state.next,
                 "status":state.tick.status,"go":state.tick.go,"turn":state.tick.turn,"devampPending":state.tick.devamp_pending,"position":state.position,"frameRate":state.frame_rate,"currentCue":state.live.current,"nextCue":state.live.next,"running":state.live.running,"outputs":transport_commands::show_reader(&output).map(|r|r.audio_routes()),"tracks":self.track_snapshot()})
@@ -319,7 +316,7 @@ impl Server {
             Some(OscArg::String(s)) => Ok(s.clone()),
             _ => Err("stringArgumentRequired".to_string()),
         };
-        let output = self.app.state::<SharedOutput>();
+        let output = crate::core(&self.app).output().clone();
         match message.address.as_str() {
             "/xhape/v1/state/get" => {
                 return Ok(json!({"revision":self.revision,"state":self.snapshot()}));
@@ -445,13 +442,13 @@ impl Server {
     fn transport(&self, command: Command) -> Result<(), String> {
         crate::voice_commands::send_transport(
             &self.app.state::<Arc<crate::voice_commands::VoiceState>>(),
-            &self.app.state::<SharedOutput>(),
+            &crate::core(&self.app).output().clone(),
             command,
         )
         .map_err(|e| e.to_string())
     }
     fn track_snapshot(&self) -> Value {
-        let output = self.app.state::<SharedOutput>();
+        let output = crate::core(&self.app).output().clone();
         if let Some((plan, tick)) = transport_commands::show_reader(&output).and_then(|r| r.show())
         {
             let mix = plan

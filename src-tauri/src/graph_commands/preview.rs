@@ -97,7 +97,7 @@ fn draw(
                 .iter()
                 .any(|layer| layer.frame.is_some() || layer.graph.is_some())
         });
-    let bands = app.state::<crate::modulation::SharedModulation>().bands();
+    let bands = crate::core(app).modulation().bands();
     let mut renderer = renderer.lock().unwrap_or_else(PoisonError::into_inner);
     let switched = renderer
         .patch

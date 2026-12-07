@@ -14,9 +14,7 @@
 //! a thread of its own (`xhape-control`), the only one that logs.
 
 use crate::graphics::IDENTIFIER;
-use crate::transport_commands::{
-    SharedOutput, TIMELINE_ADVANCED, is_playing, light_snapshot, release, snapshot,
-};
+use crate::transport_commands::{SharedOutput, is_playing, light_snapshot, release, snapshot};
 use crate::vj_commands::SharedGrid;
 use crate::vj_control::{SharedLearn, VjRunner};
 use serde::{Deserialize, Serialize};

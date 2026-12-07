@@ -1,4 +1,5 @@
-//! The log lane: turns what a running output reports into log lines.
+//! The log lane: turns what a running output reports into log lines, and the lines for how an
+//! output opened.
 //!
 //! It runs on a lane thread, never in an audio callback. The callbacks only set flags and bump
 //! counters, and this compares them with what it saw last time.
@@ -7,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use log::Level;
 
-use xhape_engine::output::{Faults, Position};
+use xhape_engine::output::{Faults, OutputInfo, Position};
 
 /// Faults are logged at most this often, so a device that keeps failing does not flood the log.
 const FAULT_INTERVAL: Duration = Duration::from_secs(1);
@@ -149,6 +150,35 @@ fn lost_lines(what: &str, before: u32, now: u32) -> impl Iterator<Item = (Level,
             _ => None,
         }
     })
+}
+
+/// Logs the output that was just opened: where each part ended up, and what did not open.
+pub fn output_started(info: &OutputInfo) {
+    log_output("output started", info);
+}
+
+/// Logs how the output ended up after a change of the settings that did not reopen it.
+pub fn output_reconfigured(info: &OutputInfo) {
+    log_output("output reconfigured", info);
+}
+
+fn log_output(what: &str, info: &OutputInfo) {
+    let resolved = OutputInfo {
+        warnings: Vec::new(),
+        ..info.clone()
+    };
+    match serde_json::to_string(&resolved) {
+        Ok(json) => log::info!("{what}: {json}"),
+        Err(err) => log::info!("{what} on {} ({err})", info.device),
+    }
+    log_warnings(&info.warnings);
+}
+
+/// Logs what did not stop the output but the user should know about.
+pub fn log_warnings(warnings: &[String]) {
+    for warning in warnings {
+        log::warn!("output warning: {warning}");
+    }
 }
 
 #[cfg(test)]

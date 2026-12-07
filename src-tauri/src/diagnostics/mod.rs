@@ -1,22 +1,19 @@
 //! The log file and the diagnostics the user can reach from the Help menu.
 
-mod lane;
 mod logger;
-
-pub use lane::{LogLane, StreamLane};
 
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 use thiserror::Error;
 use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-use crate::transport_commands::{SharedOutput, running_info};
+use xhape_app::transport::running_info;
 use xhape_engine::devices;
 use xhape_engine::output::OutputInfo;
 
@@ -36,35 +33,6 @@ pub fn start(app: &AppHandle) {
             std::env::consts::ARCH
         ),
         Err(err) => eprintln!("xhape: no log file, {err}"),
-    }
-}
-
-/// Logs the output that was just opened: where each part ended up, and what did not open.
-pub fn output_started(info: &OutputInfo) {
-    log_output("output started", info);
-}
-
-/// Logs how the output ended up after a change of the settings that did not reopen it.
-pub fn output_reconfigured(info: &OutputInfo) {
-    log_output("output reconfigured", info);
-}
-
-fn log_output(what: &str, info: &OutputInfo) {
-    let resolved = OutputInfo {
-        warnings: Vec::new(),
-        ..info.clone()
-    };
-    match serde_json::to_string(&resolved) {
-        Ok(json) => log::info!("{what}: {json}"),
-        Err(err) => log::info!("{what} on {} ({err})", info.device),
-    }
-    log_warnings(&info.warnings);
-}
-
-/// Logs what did not stop the output but the user should know about.
-pub fn log_warnings(warnings: &[String]) {
-    for warning in warnings {
-        log::warn!("output warning: {warning}");
     }
 }
 
@@ -104,12 +72,12 @@ pub async fn diagnostics_open_log_dir(app: AppHandle) -> Result<(), DiagnosticsE
 #[tauri::command]
 pub async fn diagnostics_export(
     app: AppHandle,
-    output: State<'_, SharedOutput>,
+    core: crate::Core<'_>,
     path: PathBuf,
 ) -> Result<(), DiagnosticsError> {
     let dir = log_dir(&app)?;
-    let routing = crate::transport_commands::routing_snapshot(&output);
-    let output = running_info(&output);
+    let routing = xhape_app::transport::routing_snapshot(core.output());
+    let output = running_info(core.output());
     let exported = tauri::async_runtime::spawn_blocking(move || {
         let mut report = report(&dir, output.as_ref());
         if let Some(routing) = routing {

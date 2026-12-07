@@ -10,7 +10,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 use crate::commands::SharedSession;
-use crate::transport_commands::SharedOutput;
 use crate::video_commands::{probed, read_probe, video_cache, video_file};
 use crate::vj_commands::SharedGrid;
 use crate::vj_stream::{self, Found};
@@ -21,8 +20,6 @@ use xhape_project::playhead::{Playhead, Tick};
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::Clock;
 
-use crate::modulation::SharedModulation;
-
 /// The videos whose sound is being prepared now.
 static LOADING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
@@ -32,7 +29,7 @@ static DECODING: Mutex<()> = Mutex::new(());
 /// Rebuilds the grid's sound and gives it to the running output, if there is one. Never waits for
 /// a video: one not decoded yet is decoded on a thread of its own, which calls this again.
 pub fn refresh(app: &AppHandle) {
-    let output = app.state::<SharedOutput>();
+    let output = Arc::clone(crate::core(app).output());
     if output
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -84,7 +81,7 @@ fn build(app: &AppHandle, session: &SharedSession, grid: &SharedGrid) -> GridMix
         seconds: now.as_secs_f64(),
         beats: tick.beats,
     };
-    let modulation = Arc::clone(&app.state::<SharedModulation>());
+    let modulation = Arc::clone(crate::core(app).modulation());
     let stored = vj;
     let vj = modulation.apply(&stored, clock);
     for (layer_id, launched) in grid.play.playing() {

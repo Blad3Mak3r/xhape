@@ -157,10 +157,10 @@ impl VideoOutput {
         let shared_frame = Arc::clone(&self.frame);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (width, height) = unpack(size.load(Ordering::Relaxed));
-        let transport = Arc::clone(&app.state::<SharedOutput>());
+        let transport = Arc::clone(crate::core(app).output());
         let grid = Arc::clone(&app.state::<crate::vj_commands::SharedGrid>());
         let graph_feed = Arc::clone(&app.state::<SharedVideoOutput>().graph_feed);
-        let modulation = Arc::clone(&app.state::<crate::modulation::SharedModulation>());
+        let modulation = Arc::clone(crate::core(app).modulation());
         let render_stop = Arc::clone(&stop);
         let frames = Arc::new(AtomicU64::new(0));
         let render_frames = Arc::clone(&frames);

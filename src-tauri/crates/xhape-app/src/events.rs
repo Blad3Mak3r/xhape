@@ -1,6 +1,6 @@
 //! What the application announces; each front end subscribes and shows it its own way.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use xhape_project::ProjectState;
 use xhape_project::graph::{Macro, Patch};
@@ -22,12 +22,17 @@ pub enum Event {
     MediaCollectProgress(CollectProgress),
     /// The autosave failed; told once until it works again.
     RecoveryError,
+    /// The show ended and the next timeline was made the active one; the project after the change.
+    TimelineAdvanced(Box<ProjectState>),
+    /// The programme's audio device, lost while the output ran, can be opened again.
+    OutputDeviceBack,
 }
 
 type Subscriber = Box<dyn Fn(&Event) + Send + Sync>;
 
-#[derive(Default)]
-pub struct Events(Mutex<Vec<Subscriber>>);
+/// A handle to the subscribers: a clone reaches the same ones, so a thread can keep its own.
+#[derive(Default, Clone)]
+pub struct Events(Arc<Mutex<Vec<Subscriber>>>);
 
 impl Events {
     pub fn subscribe(&self, subscriber: impl Fn(&Event) + Send + Sync + 'static) {

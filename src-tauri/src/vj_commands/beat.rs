@@ -1,4 +1,5 @@
 use super::*;
+use crate::watch::StartOnChannel;
 
 /// What the operator does to the beat clock: runtime state of the grid, never saved.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -84,13 +85,12 @@ pub fn vj_play_watch(
     app: AppHandle,
     core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
-    watches: State<'_, Watches>,
     on_play: Channel<GridState>,
 ) {
     let session = core.session().clone();
     let (session, grid) = (Arc::clone(&session), Arc::clone(&grid));
     let mut lane = PlayLane::default();
-    watches.start(on_play, PLAY_EVERY, move || {
+    core.watches().start_on(on_play, PLAY_EVERY, move || {
         play(&app, &session, &grid, |_, _, _| Ok(()))
             .ok()
             .and_then(|state| lane.next(state))

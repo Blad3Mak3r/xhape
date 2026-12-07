@@ -9,6 +9,7 @@ edition = "2024"
 xhape-core = { path = "../xhape-core" }
 xhape-project = { path = "../xhape-project" }
 xhape-engine = { path = "../xhape-engine" }
+xhape-audio = { path = "../xhape-audio" }
 xhape-video = { path = "../xhape-video" }
 xhape-text = { path = "../xhape-text" }
 xhape-capture = { path = "../xhape-capture" }

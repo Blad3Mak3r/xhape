@@ -32,10 +32,10 @@ pub fn operator_edit(
 pub async fn operator_preflight(
     app: AppHandle,
     core: crate::Core<'_>,
-    output: State<'_, SharedOutput>,
     project: Project,
 ) -> Result<xhape_engine::preflight::Report> {
     let session = core.session().clone();
+    let output = Arc::clone(core.output());
     if !transport_stopped(&output) {
         return Err(Error::Stopped);
     }

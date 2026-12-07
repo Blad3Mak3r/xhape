@@ -41,14 +41,10 @@ fn reattached_position_lane_should_send_an_unchanged_position_to_the_new_page() 
     let (subscriptions, pending) = mpsc::channel();
     let (old_tx, old_rx) = mpsc::channel();
     let (new_tx, new_rx) = mpsc::channel();
-    let channel = |tx: Sender<u64>| {
-        Channel::<Position>::new(move |body| {
-            let json = body.deserialize::<serde_json::Value>().unwrap();
-            tx.send(json["frame"].as_u64().unwrap()).unwrap();
-            Ok(())
-        })
+    let sink = |tx: Sender<u64>| -> Sink<Position> {
+        Arc::new(move |position| tx.send(position.frame).is_ok())
     };
-    let mut step = report(pending, channel(old_tx), |lane: &mut PositionLane| {
+    let mut step = report(pending, sink(old_tx), |lane: &mut PositionLane| {
         lane.next(at(17))
     });
     step();
@@ -56,7 +52,7 @@ fn reattached_position_lane_should_send_an_unchanged_position_to_the_new_page() 
     step();
     assert!(old_rx.try_recv().is_err());
 
-    subscriptions.send(channel(new_tx)).unwrap();
+    subscriptions.send(sink(new_tx)).unwrap();
     step();
     assert_eq!(new_rx.try_recv(), Ok(17));
     assert!(old_rx.try_recv().is_err());

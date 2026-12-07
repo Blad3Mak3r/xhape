@@ -73,8 +73,9 @@ pub async fn voice_test_output(
     app: AppHandle,
     output_id: Option<String>,
     state: State<'_, Arc<VoiceState>>,
-    output: State<'_, SharedOutput>,
+    core: crate::Core<'_>,
 ) -> Result<()> {
+    let output = Arc::clone(core.output());
     let epoch = preview_epoch(&state, &output)?;
     let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
     let route = match output_id.as_deref().unwrap_or("operator") {
@@ -110,9 +111,10 @@ pub async fn voice_test_output(
 pub async fn voice_job_preview(
     app: AppHandle,
     state: State<'_, Arc<VoiceState>>,
-    output: State<'_, SharedOutput>,
+    core: crate::Core<'_>,
     job_id: String,
 ) -> Result<()> {
+    let output = Arc::clone(core.output());
     let epoch = preview_epoch(&state, &output)?;
     let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
     let route = prefs
@@ -145,12 +147,11 @@ pub async fn voice_preview(
     app: AppHandle,
     state: State<'_, Arc<VoiceState>>,
     core: crate::Core<'_>,
-    cache: State<'_, xhape_audio::SharedAudio>,
-    output: State<'_, SharedOutput>,
     project: Project,
     id: String,
 ) -> Result<()> {
     let session = core.session().clone();
+    let output = Arc::clone(core.output());
     project.validate().map_err(|_| Error::InvalidInput)?;
     let epoch = preview_epoch(&state, &output)?;
     let session_id = session
@@ -169,7 +170,7 @@ pub async fn voice_preview(
         });
     let state = Arc::clone(&state);
     let session = Arc::clone(&session);
-    let cache = Arc::clone(&cache);
+    let cache = Arc::clone(core.audio());
     let output = Arc::clone(&output);
     worker(move || {
         let mut timeline = project.timelines.iter().find(|t| t.tracks.iter().any(|track| matches!(&track.kind, TrackKind::Operator { orders, .. } if orders.iter().any(|o| o.id == id)))).cloned().ok_or(Error::Obsolete)?;
@@ -189,7 +190,7 @@ pub async fn voice_preview(
             false
         });
         if samples == 0 { return Err(Error::Audio); }
-        let mut programme = xhape_engine::mixer::build(&project, &timeline, |a| crate::audio_commands::load(&session, &cache, a));
+        let mut programme = xhape_engine::mixer::build(&project, &timeline, |a| xhape_app::audio::load(&session, &cache, a));
         if !programme.warnings.is_empty() { return Err(Error::Audio); }
         programme.set = programme.set.with_end(Some(samples));
         let config = xhape_project::OutputConfig { audio_routes: Vec::new(), track_routes: Vec::new(), driver: prefs.driver, audio: Some(route.clone()), operator: Some(route), ..Default::default() };

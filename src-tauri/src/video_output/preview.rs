@@ -270,7 +270,7 @@ impl VideoOutputs {
             .unwrap_or_else(PoisonError::into_inner)
             .tempo_bpm();
         let (play, now, clock) = tick_grid(&app.state::<crate::vj_commands::SharedGrid>(), vj, bpm);
-        let modulation = Arc::clone(&app.state::<crate::modulation::SharedModulation>());
+        let modulation = Arc::clone(crate::core(app).modulation());
         let drawn = modulation.draw(vj, &mut frames.drawn, clock);
         let size = composition_size(&session);
         let mut shown = self
@@ -413,7 +413,7 @@ impl VideoOutputs {
             seconds: tick.time.as_secs_f64(),
             beats: tick.beats,
         };
-        let modulation = Arc::clone(&app.state::<crate::modulation::SharedModulation>());
+        let modulation = Arc::clone(crate::core(app).modulation());
         let drawn = modulation.draw(vj, &mut preview.drawn, clock);
         let size = composition_size(&session);
         let shown = preview

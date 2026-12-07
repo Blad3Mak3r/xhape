@@ -1,10 +1,17 @@
 //! The application API the UI calls: runtime state, one method per operation, the event bus and
 //! platform paths. It knows no toolkit; its methods block, and the caller chooses the thread.
 
+pub mod analysis;
+pub mod audio;
+pub mod cues;
+pub mod devices;
 pub mod dropped;
 pub mod events;
+pub mod export;
 pub mod history;
+pub mod hooks;
 pub mod media;
+pub mod modulation;
 pub mod paths;
 pub mod preferences;
 pub mod progress;
@@ -12,12 +19,18 @@ pub mod recents;
 pub mod recovery;
 pub mod session;
 pub mod startup;
+pub mod timecode_in;
+pub mod transport;
 pub mod vj_media_tempos;
 pub mod watch;
 
+use std::sync::{Arc, PoisonError, RwLock};
+
 pub use events::{Event, Events};
+pub use hooks::Hooks;
 pub use paths::Paths;
 pub use session::SharedSession;
+pub use xhape_audio::SharedAudio;
 
 pub struct App {
     paths: Paths,
@@ -25,19 +38,69 @@ pub struct App {
     preferences: preferences::Store,
     session: SharedSession,
     recoveries: recovery::SharedRecoveries,
+    audio: SharedAudio,
+    output: transport::SharedOutput,
+    analysis: analysis::SharedAnalysis,
+    modulation: modulation::SharedModulation,
+    timecode_in: timecode_in::SharedTimecodeIn,
+    watches: watch::Watches,
+    hooks: RwLock<Arc<dyn Hooks>>,
 }
 
 impl App {
     pub fn new(paths: Paths) -> Self {
-        let recoveries =
-            std::sync::Arc::new(recovery::Recoveries::new(paths.data.join("recovery")));
+        let recoveries = Arc::new(recovery::Recoveries::new(paths.data.join("recovery")));
+        let analysis = analysis::SharedAnalysis::default();
         Self {
             paths,
             events: Events::default(),
             preferences: preferences::Store::default(),
             session: SharedSession::default(),
             recoveries,
+            audio: SharedAudio::default(),
+            output: transport::SharedOutput::default(),
+            modulation: Arc::new(modulation::Modulation::new(Arc::clone(&analysis))),
+            analysis,
+            timecode_in: timecode_in::SharedTimecodeIn::default(),
+            watches: watch::Watches::default(),
+            hooks: RwLock::new(Arc::new(hooks::NoHooks)),
         }
+    }
+
+    /// Starts the threads that run for as long as the app lives: the audio analysis and the timer
+    /// of the grid's modulated sound. They end when the app is dropped.
+    pub fn start_background(self: &Arc<Self>) {
+        analysis::start(self);
+        modulation::start(self);
+    }
+
+    /// Gives the app what it still asks of the code that has not moved here (see [`Hooks`]).
+    pub fn set_hooks(&self, hooks: Arc<dyn Hooks>) {
+        *self.hooks.write().unwrap_or_else(PoisonError::into_inner) = hooks;
+    }
+
+    pub(crate) fn hooks(&self) -> Arc<dyn Hooks> {
+        Arc::clone(&self.hooks.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The decoded audio, kept for playback and the lengths of clips.
+    pub fn audio(&self) -> &SharedAudio {
+        &self.audio
+    }
+
+    /// The running output, if any, and the transport it carries.
+    pub fn output(&self) -> &transport::SharedOutput {
+        &self.output
+    }
+
+    /// The smoothing of the VJ grid's modulation, shared by every screen and the sound.
+    pub fn modulation(&self) -> &modulation::SharedModulation {
+        &self.modulation
+    }
+
+    /// The state watches that run, which a window closes by the id of its stream.
+    pub fn watches(&self) -> &watch::Watches {
+        &self.watches
     }
 
     pub fn paths(&self) -> &Paths {

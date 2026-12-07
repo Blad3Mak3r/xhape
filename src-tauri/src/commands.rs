@@ -12,11 +12,9 @@ use std::sync::{Arc, PoisonError};
 use tauri::{AppHandle, State};
 
 use crate::Core;
-use crate::live_commands::samples_of;
 use crate::transport_commands::{SharedOutput, is_playing, release};
+use crate::watch::StartOnChannel;
 use xhape_app::App;
-use xhape_app::session::MediaLengths;
-use xhape_audio::SharedAudio;
 use xhape_project::{
     BeatSegment, ClipOp, CueEdited, CueOp, Document, Extent, FrameRate, ItemOp, ItemsOp, MarksOp,
     Project, ProjectError, ProjectState, Result,
@@ -46,7 +44,7 @@ where
     blocking(move || op(&core)).await
 }
 
-/// Runs `op` on the session for the parts of the app that are not moved yet (S1.4 to S1.9).
+/// Runs `op` on the session for the parts of the app that are not moved yet (S1.5 to S1.9).
 pub(crate) async fn run<T, F>(session: &SharedSession, op: F) -> Result<T>
 where
     T: Send + 'static,
@@ -74,18 +72,16 @@ pub async fn project_sync(core: Core<'_>, project: Project) -> Result<String> {
 #[tauri::command]
 pub async fn project_new(
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
-    output: State<'_, SharedOutput>,
     name: String,
     frame_rate: FrameRate,
     mode: Option<xhape_project::ProjectMode>,
     voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
 ) -> Result<ProjectState> {
     core.project_ensure_editable()?;
-    // S1.6: the voice transition. S1.4: the output and the audio cache.
+    // S1.6: the voice transition.
     let _voice_transition = voice.begin_transition()?;
-    release(&output).await;
-    audio.clear();
+    release(core.output()).await;
+    core.audio().clear();
     on_core(&core, move |app| app.project_new(name, frame_rate, mode)).await
 }
 
@@ -93,16 +89,14 @@ pub async fn project_new(
 pub async fn project_open(
     app: AppHandle,
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
-    output: State<'_, SharedOutput>,
     path: PathBuf,
     voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
 ) -> Result<ProjectState> {
     core.project_ensure_editable()?;
-    // S1.6: the voice transition. S1.4: the output and the audio cache.
+    // S1.6: the voice transition.
     let _voice_transition = voice.begin_transition()?;
-    release(&output).await;
-    audio.clear();
+    release(core.output()).await;
+    core.audio().clear();
     let state = on_core(&core, move |app| app.project_open(path)).await?;
     // S1.9: the video cache.
     crate::video_commands::extract_embedded_videos(&app, core.session());
@@ -120,26 +114,21 @@ fn ensure_stopped(output: &SharedOutput) -> Result<()> {
 }
 
 /// Runs a change of the active timeline or of its timecode. The show cannot be playing: the output
-/// was opened with the old timecode, so it is released and the window opens it again (S1.4).
-async fn retime<T, F>(core: &Core<'_>, output: &SharedOutput, op: F) -> Result<T>
+/// was opened with the old timecode, so it is released and the window opens it again.
+async fn retime<T, F>(core: &Core<'_>, op: F) -> Result<T>
 where
     T: Send + 'static,
     F: FnOnce(&App) -> Result<T> + Send + 'static,
 {
-    ensure_stopped(output)?;
+    ensure_stopped(core.output())?;
     let value = on_core(core, op).await?;
-    release(output).await;
+    release(core.output()).await;
     Ok(value)
 }
 
 #[tauri::command]
-pub async fn timeline_add(
-    core: Core<'_>,
-    output: State<'_, SharedOutput>,
-    project: Project,
-    label: String,
-) -> Result<ProjectState> {
-    retime(&core, &output, move |app| app.timeline_add(project, &label)).await
+pub async fn timeline_add(core: Core<'_>, project: Project, label: String) -> Result<ProjectState> {
+    retime(&core, move |app| app.timeline_add(project, &label)).await
 }
 
 #[tauri::command]
@@ -153,23 +142,13 @@ pub async fn timeline_rename(
 }
 
 #[tauri::command]
-pub async fn timeline_remove(
-    core: Core<'_>,
-    output: State<'_, SharedOutput>,
-    project: Project,
-    id: String,
-) -> Result<ProjectState> {
-    retime(&core, &output, move |app| app.timeline_remove(project, &id)).await
+pub async fn timeline_remove(core: Core<'_>, project: Project, id: String) -> Result<ProjectState> {
+    retime(&core, move |app| app.timeline_remove(project, &id)).await
 }
 
 #[tauri::command]
-pub async fn timeline_select(
-    core: Core<'_>,
-    output: State<'_, SharedOutput>,
-    project: Project,
-    id: String,
-) -> Result<ProjectState> {
-    retime(&core, &output, move |app| app.timeline_select(project, &id)).await
+pub async fn timeline_select(core: Core<'_>, project: Project, id: String) -> Result<ProjectState> {
+    retime(&core, move |app| app.timeline_select(project, &id)).await
 }
 
 /// Moving a timeline changes neither the active timeline nor any timecode, so the output stays
@@ -177,24 +156,22 @@ pub async fn timeline_select(
 #[tauri::command]
 pub async fn timeline_move(
     core: Core<'_>,
-    output: State<'_, SharedOutput>,
     project: Project,
     id: String,
     to: usize,
 ) -> Result<ProjectState> {
-    ensure_stopped(&output)?;
+    ensure_stopped(core.output())?;
     on_core(&core, move |app| app.timeline_move(project, &id, to)).await
 }
 
 #[tauri::command]
 pub async fn timeline_set_timecode(
     core: Core<'_>,
-    output: State<'_, SharedOutput>,
     project: Project,
     frame_rate: FrameRate,
     start: u64,
 ) -> Result<ProjectState> {
-    retime(&core, &output, move |app| {
+    retime(&core, move |app| {
         app.timeline_set_timecode(project, frame_rate, start)
     })
     .await
@@ -203,20 +180,12 @@ pub async fn timeline_set_timecode(
 #[tauri::command]
 pub async fn clip_edit(
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
     project: Project,
     id: String,
     op: ClipOp,
     frame: u64,
 ) -> Result<ProjectState> {
-    let audio = Arc::clone(&audio);
-    // S1.4: the decoded audio gives the length of an asset.
-    on_core(&core, move |app| {
-        app.clip_edit(project, &id, op, frame, &|asset| {
-            samples_of(app.session(), &audio, asset)
-        })
-    })
-    .await
+    on_core(&core, move |app| app.clip_edit(project, &id, op, frame)).await
 }
 
 #[tauri::command]
@@ -224,33 +193,9 @@ pub async fn item_edit(core: Core<'_>, project: Project, op: ItemOp) -> Result<C
     on_core(&core, move |app| app.item_edit(project, op)).await
 }
 
-/// The lengths of media come from the decoded audio and the video probes (S1.4, S1.9).
-fn lengths_with<T>(
-    app: &App,
-    audio: &SharedAudio,
-    with: impl FnOnce(&MediaLengths) -> Result<T>,
-) -> Result<T> {
-    let session = app.session();
-    with(&MediaLengths {
-        audio_samples: &|asset| samples_of(session, audio, asset),
-        video_frames: &|video, rate| {
-            crate::video_commands::timeline_frames_of(session, video, rate)
-        },
-    })
-}
-
 #[tauri::command]
-pub async fn items_edit(
-    core: Core<'_>,
-    audio: State<'_, SharedAudio>,
-    project: Project,
-    op: ItemsOp,
-) -> Result<ProjectState> {
-    let audio = Arc::clone(&audio);
-    on_core(&core, move |app| {
-        lengths_with(app, &audio, |media| app.items_edit(project, op, media))
-    })
-    .await
+pub async fn items_edit(core: Core<'_>, project: Project, op: ItemsOp) -> Result<ProjectState> {
+    on_core(&core, move |app| app.items_edit(project, op)).await
 }
 
 #[tauri::command]
@@ -282,15 +227,10 @@ pub fn marker_step_at(
 #[tauri::command]
 pub async fn items_extent(
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
     project: Project,
     ids: Vec<String>,
 ) -> Result<Option<Extent>> {
-    let audio = Arc::clone(&audio);
-    on_core(&core, move |app| {
-        lengths_with(app, &audio, |media| app.items_extent(project, &ids, media))
-    })
-    .await
+    on_core(&core, move |app| app.items_extent(project, &ids)).await
 }
 
 #[tauri::command]
@@ -453,11 +393,10 @@ pub async fn vj_capture_devices(app: AppHandle) -> Vec<serde_json::Value> {
 pub fn vj_capture_watch(
     core: Core<'_>,
     device: String,
-    watches: State<'_, crate::watch::Watches>,
     on_state: tauri::ipc::Channel<serde_json::Value>,
 ) {
-    // S1.x: the thread of a watch moves with the other commands that use `Watches`.
-    watches.start(
+    // S1.7: the capture poll moves with the VJ commands.
+    core.watches().start_on(
         on_state,
         std::time::Duration::from_millis(1500),
         core.vj_capture_poll(device),

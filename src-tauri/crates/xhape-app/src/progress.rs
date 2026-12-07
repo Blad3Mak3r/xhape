@@ -1,12 +1,11 @@
 //! Progress of the slow steps that follow an import (probing, thumbnails, decoding, tempo), told as
 //! [`Event::MediaProgress`] so the clips of an asset can draw a loading bar.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::{App, Event};
+use crate::{App, Event, Events};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,16 +20,16 @@ pub struct MediaProgress {
 /// One step of one asset: announced when it starts, updated by [`Stage::report`] at most ten times
 /// a second, and closed when dropped (also when the step fails).
 pub struct Stage {
-    app: Arc<App>,
+    events: Events,
     asset: String,
     stage: &'static str,
     last: Instant,
 }
 
 impl Stage {
-    pub fn start(app: &Arc<App>, asset: &str, stage: &'static str) -> Self {
+    pub fn start(app: &App, asset: &str, stage: &'static str) -> Self {
         let this = Self {
-            app: Arc::clone(app),
+            events: app.events().clone(),
             asset: asset.to_owned(),
             stage,
             last: Instant::now(),
@@ -47,7 +46,7 @@ impl Stage {
     }
 
     fn emit(&self, fraction: Option<f32>, done: bool) {
-        self.app.events().emit(Event::MediaProgress(MediaProgress {
+        self.events.emit(Event::MediaProgress(MediaProgress {
             asset: self.asset.clone(),
             stage: self.stage,
             fraction,
