@@ -9,7 +9,10 @@
       "ffmpeg/bin/avutil-*.dll": "./",
       "ffmpeg/bin/swresample-*.dll": "./",
       "ffmpeg/bin/swscale-*.dll": "./",
-      "ffmpeg/LICENSE.txt": "ffmpeg/LICENSE.txt"
+      "ffmpeg/LICENSE.txt": "ffmpeg/LICENSE.txt",
+      "dxc/dxcompiler.dll": "./",
+      "dxc/dxil.dll": "./",
+      "dxc/LICENSE-*.txt": "dxc/"
     }
   }
 }
