@@ -7534,6 +7534,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "xhape-app"
+version = "0.7.0"
+dependencies = [
+ "dirs",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "xhape-core",
+ "xhape-engine",
+ "xhape-project",
+]
+
+[[package]]
 name = "xhape-audio"
 version = "0.7.0"
 dependencies = [
@@ -7580,6 +7594,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "xhape-app",
  "xhape-audio",
  "xhape-capture",
  "xhape-core",
