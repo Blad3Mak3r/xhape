@@ -1,22 +1,29 @@
 //! Recovery I/O has its own worker and gate, never an engine or audio lane.
 
-use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, State};
-use xhape_project::{Document, Project, ProjectError, Result, Session, recovery};
+use xhape_project::{Document, Project, Result, Session, recovery};
 
-use crate::commands::SharedSession;
+use crate::{App, Event, SharedSession};
 
 pub struct Recoveries {
     pub dir: PathBuf,
     // Lifecycle operations and writes take this before the session lock. Edits do not take it.
-    gate: Mutex<Option<(String, std::fs::File)>>,
+    pub(crate) gate: Mutex<Option<(String, std::fs::File)>>,
 }
 
 pub type SharedRecoveries = Arc<Recoveries>;
+
+impl Recoveries {
+    pub(crate) fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            gate: Mutex::new(None),
+        }
+    }
+}
 
 #[derive(Default)]
 struct Schedule {
@@ -110,100 +117,129 @@ impl Worker {
     }
 }
 
-pub fn start(app: &AppHandle) -> Result<()> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-        .join("recovery");
-    let store = Arc::new(Recoveries {
-        dir,
-        gate: Mutex::new(None),
-    });
-    app.manage(Arc::clone(&store));
-    let session = Arc::downgrade(&app.state::<SharedSession>());
-    let store = Arc::downgrade(&store);
-    let app = app.clone();
-    std::thread::Builder::new()
-        .name("xhape-recovery".into())
-        .spawn(move || {
-            let mut worker = Worker::default();
-            let mut failed = false;
-            loop {
-                std::thread::sleep(Duration::from_millis(250));
-                let (Some(store), Some(session)) = (store.upgrade(), session.upgrade()) else {
-                    break;
-                };
-                match worker.poll(&store, &session, Instant::now()) {
-                    Ok(true) => failed = false,
-                    Ok(false) => {}
-                    Err(err) => {
-                        if !failed {
-                            log::warn!("autosave failed: {err}");
-                            let _ = app.emit("recovery-error", ());
+impl App {
+    /// Starts the thread that writes the autosave of the open project, which ends with the app.
+    pub fn start_recovery(self: &Arc<Self>) -> Result<()> {
+        let app = Arc::downgrade(self);
+        std::thread::Builder::new()
+            .name("xhape-recovery".into())
+            .spawn(move || {
+                let mut worker = Worker::default();
+                let mut failed = false;
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    let Some(app) = app.upgrade() else {
+                        break;
+                    };
+                    match worker.poll(&app.recoveries, &app.session, Instant::now()) {
+                        Ok(true) => failed = false,
+                        Ok(false) => {}
+                        Err(err) => {
+                            if !failed {
+                                log::warn!("autosave failed: {err}");
+                                app.events.emit(Event::RecoveryError);
+                            }
+                            failed = true;
                         }
-                        failed = true;
                     }
                 }
-            }
-        })?;
-    Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// The folder the recovery records are kept in.
+    pub fn recovery_dir(&self) -> &Path {
+        &self.recoveries.dir
+    }
+
+    /// Runs `op` on the session as one replacement of the project (see [`transition`]).
+    pub fn recovery_transition<T>(&self, op: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        transition(&self.session, &self.recoveries, op)
+    }
+
+    pub fn recovery_save(&self, project: Project, path: PathBuf) -> Result<Project> {
+        save(&self.session, &self.recoveries, project, path)
+    }
+
+    pub fn recovery_restore(&self, id: String) -> Result<Document> {
+        restore(&self.session, &self.recoveries, id)
+    }
+
+    pub fn recovery_abandon(&self) {
+        abandon(&self.session, &self.recoveries);
+    }
+
+    pub fn recovery_list(&self) -> Result<Vec<recovery::Summary>> {
+        let _gate = self
+            .recoveries
+            .gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        recovery::list(&self.recoveries.dir)
+    }
+
+    pub fn recovery_discard(&self, id: &str) -> Result<()> {
+        let _gate = self
+            .recoveries
+            .gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let _lease = recovery::claim(&self.recoveries.dir, id)?;
+        recovery::remove(&self.recoveries.dir, id)
+    }
+
+    /// Closes the project. The caller holds the voice transition (S1.6).
+    pub fn project_close(&self) -> Result<()> {
+        self.recovery_transition(|session| {
+            session.ensure_editable()?;
+            session.clear();
+            Ok(())
+        })
+    }
 }
 
 /// A successful save/replacement discards only the previous session's recovery. A failed operation
 /// leaves it intact. The gate prevents a worker snapshot from resurrecting it afterwards.
-pub async fn transition<T, F>(session: &SharedSession, store: &SharedRecoveries, op: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut Session) -> Result<T> + Send + 'static,
-{
-    let session = Arc::clone(session);
-    let store = Arc::clone(store);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let (previous, result) = {
-            let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-            let previous = session.recovery_revision().0.to_owned();
-            (previous, op(&mut session)?)
-        };
-        remove_previous(&store, &previous);
-        *lease = None;
-        Ok(result)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+fn transition<T>(
+    session: &SharedSession,
+    store: &Recoveries,
+    op: impl FnOnce(&mut Session) -> Result<T>,
+) -> Result<T> {
+    let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let (previous, result) = {
+        let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let previous = session.recovery_revision().0.to_owned();
+        (previous, op(&mut session)?)
+    };
+    remove_previous(store, &previous);
+    *lease = None;
+    Ok(result)
 }
 
-pub async fn save(
+fn save(
     session: &SharedSession,
-    store: &SharedRecoveries,
+    store: &Recoveries,
     project: Project,
     path: PathBuf,
 ) -> Result<Project> {
-    let session = Arc::clone(session);
-    let store = Arc::clone(store);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let (id, snapshot) = {
-            let session = session.lock().unwrap_or_else(PoisonError::into_inner);
-            (
-                session.recovery_revision().0.to_owned(),
-                session.prepare_save(project, &path)?,
-            )
-        };
-        let publish = snapshot.write()?;
-        let (saved, dirty) = {
-            let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-            (publish(&mut session)?, session.is_dirty())
-        };
-        if !dirty {
-            remove_previous(&store, &id);
-            *lease = None;
-        }
-        Ok(saved)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+    let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let (id, snapshot) = {
+        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            session.recovery_revision().0.to_owned(),
+            session.prepare_save(project, &path)?,
+        )
+    };
+    let publish = snapshot.write()?;
+    let (saved, dirty) = {
+        let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        (publish(&mut session)?, session.is_dirty())
+    };
+    if !dirty {
+        remove_previous(store, &id);
+        *lease = None;
+    }
+    Ok(saved)
 }
 
 fn remove_previous(store: &Recoveries, id: &str) {
@@ -214,88 +250,33 @@ fn remove_previous(store: &Recoveries, id: &str) {
     }
 }
 
-#[tauri::command]
-pub async fn recovery_list(store: State<'_, SharedRecoveries>) -> Result<Vec<recovery::Summary>> {
-    let store = Arc::clone(&store);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _gate = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        recovery::list(&store.dir)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-}
-
-#[tauri::command]
-pub async fn recovery_discard(store: State<'_, SharedRecoveries>, id: String) -> Result<()> {
-    let store = Arc::clone(&store);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _gate = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let _lease = recovery::claim(&store.dir, &id)?;
-        recovery::remove(&store.dir, &id)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-}
-
-#[tauri::command]
-pub async fn project_close(
-    session: State<'_, SharedSession>,
-    store: State<'_, SharedRecoveries>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-) -> Result<()> {
-    let _voice_transition = voice.begin_transition()?;
-    transition(&session, &store, |session| {
-        session.ensure_editable()?;
-        session.clear();
-        Ok(())
-    })
-    .await
-}
-
-pub async fn restore(
-    session: &SharedSession,
-    store: &SharedRecoveries,
-    id: String,
-) -> Result<Document> {
-    let dir = store.dir.clone();
+fn restore(session: &SharedSession, store: &Recoveries, id: String) -> Result<Document> {
     // Restoring keeps the record until an explicit save/discard, including a second crash.
-    let session = Arc::clone(session);
-    let store = Arc::clone(store);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let claimed = recovery::claim(&dir, &id)?;
-        let record = recovery::read(&dir, &id)?;
-        let restored = session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .restore_recovery(record)?;
-        *lease = Some((id, claimed));
-        Ok(restored)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+    let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let claimed = recovery::claim(&store.dir, &id)?;
+    let record = recovery::read(&store.dir, &id)?;
+    let restored = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .restore_recovery(record)?;
+    *lease = Some((id, claimed));
+    Ok(restored)
 }
 
 /// Undo a failed editor-window creation without discarding the recovery we just installed.
-pub async fn abandon(session: &SharedSession, store: &SharedRecoveries) -> Result<()> {
-    let session = Arc::clone(session);
-    let store = Arc::clone(store);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        *lease = None;
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))
+fn abandon(session: &SharedSession, store: &Recoveries) {
+    let mut lease = store.gate.lock().unwrap_or_else(PoisonError::into_inner);
+    session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    *lease = None;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xhape_project::FrameRate;
+    use xhape_project::{FrameRate, ProjectError};
 
     #[test]
     #[ignore = "subprocess fixture for killed_process_should_leave_a_restorable_edit"]
@@ -403,18 +384,16 @@ mod tests {
 
     #[test]
     fn failed_window_creation_should_release_the_session_without_discarding_recovery() {
-        tauri::async_runtime::block_on(async {
-            let (_dir, store, session) = setup();
-            let record = session.lock().unwrap().recovery().unwrap();
-            recovery::write(&store.dir, &record).unwrap();
-            session.lock().unwrap().clear();
-            restore(&session, &store, record.id.clone()).await.unwrap();
-            assert!(recovery::list(&store.dir).unwrap().is_empty());
-            abandon(&session, &store).await.unwrap();
-            assert!(session.lock().unwrap().document().is_none());
-            assert_eq!(listed_once_released(&store.dir), 1);
-            assert!(recovery::read(&store.dir, &record.id).is_ok());
-        });
+        let (_dir, store, session) = setup();
+        let record = session.lock().unwrap().recovery().unwrap();
+        recovery::write(&store.dir, &record).unwrap();
+        session.lock().unwrap().clear();
+        restore(&session, &store, record.id.clone()).unwrap();
+        assert!(recovery::list(&store.dir).unwrap().is_empty());
+        abandon(&session, &store);
+        assert!(session.lock().unwrap().document().is_none());
+        assert_eq!(listed_once_released(&store.dir), 1);
+        assert!(recovery::read(&store.dir, &record.id).is_ok());
     }
 
     /// How many records `list` offers once the lease of `restore` is released. A lock is held
@@ -450,39 +429,36 @@ mod tests {
 
     #[test]
     fn worker_should_keep_disabled_recovery_and_not_recreate_it_after_close() {
-        tauri::async_runtime::block_on(async {
-            let (_dir, store, session) = setup();
-            let id = session.lock().unwrap().recovery().unwrap().id;
-            let start = Instant::now();
-            let mut worker = Worker::default();
-            assert!(!worker.poll(&store, &session, start).unwrap());
-            assert!(
-                worker
-                    .poll(&store, &session, start + Duration::from_secs(2))
-                    .unwrap()
-            );
-            let mut project = session.lock().unwrap().document().unwrap().project;
-            project.autosave.enabled = false;
-            session.lock().unwrap().update(project).unwrap();
-            assert!(
-                !worker
-                    .poll(&store, &session, start + Duration::from_secs(60))
-                    .unwrap()
-            );
-            assert!(recovery::read(&store.dir, &id).is_ok());
-            transition(&session, &store, |s| {
-                s.clear();
-                Ok(())
-            })
-            .await
-            .unwrap();
-            assert!(
-                !worker
-                    .poll(&store, &session, start + Duration::from_secs(120))
-                    .unwrap()
-            );
-            assert!(recovery::read(&store.dir, &id).is_err());
-        });
+        let (_dir, store, session) = setup();
+        let id = session.lock().unwrap().recovery().unwrap().id;
+        let start = Instant::now();
+        let mut worker = Worker::default();
+        assert!(!worker.poll(&store, &session, start).unwrap());
+        assert!(
+            worker
+                .poll(&store, &session, start + Duration::from_secs(2))
+                .unwrap()
+        );
+        let mut project = session.lock().unwrap().document().unwrap().project;
+        project.autosave.enabled = false;
+        session.lock().unwrap().update(project).unwrap();
+        assert!(
+            !worker
+                .poll(&store, &session, start + Duration::from_secs(60))
+                .unwrap()
+        );
+        assert!(recovery::read(&store.dir, &id).is_ok());
+        transition(&session, &store, |s| {
+            s.clear();
+            Ok(())
+        })
+        .unwrap();
+        assert!(
+            !worker
+                .poll(&store, &session, start + Duration::from_secs(120))
+                .unwrap()
+        );
+        assert!(recovery::read(&store.dir, &id).is_err());
     }
 
     #[test]
@@ -515,10 +491,10 @@ mod tests {
             );
             std::thread::spawn(move || {
                 barrier.wait();
-                tauri::async_runtime::block_on(transition(&session, &store, |s| {
+                transition(&session, &store, |s| {
                     s.clear();
                     Ok(())
-                }))
+                })
                 .unwrap();
             })
         };
@@ -533,35 +509,32 @@ mod tests {
 
     #[test]
     fn save_and_project_replacement_should_not_reuse_a_pending_snapshot() {
-        tauri::async_runtime::block_on(async {
-            let (dir, store, session) = setup();
-            let start = Instant::now();
-            let mut worker = Worker::default();
-            worker.poll(&store, &session, start).unwrap();
-            worker
-                .poll(&store, &session, start + Duration::from_secs(2))
-                .unwrap();
-            let id = session.lock().unwrap().recovery().unwrap().id;
-            let path = dir.path().join("show.xhape");
-            let project = session.lock().unwrap().document().unwrap().project;
-            save(&session, &store, project, path).await.unwrap();
-            worker
-                .poll(&store, &session, start + Duration::from_secs(3))
-                .unwrap();
-            assert!(recovery::read(&store.dir, &id).is_err());
-            transition(&session, &store, |s| {
-                s.new_project("Other", FrameRate::Fps25);
-                Ok(())
-            })
-            .await
+        let (dir, store, session) = setup();
+        let start = Instant::now();
+        let mut worker = Worker::default();
+        worker.poll(&store, &session, start).unwrap();
+        worker
+            .poll(&store, &session, start + Duration::from_secs(2))
             .unwrap();
-            assert!(
-                !worker
-                    .poll(&store, &session, start + Duration::from_secs(60))
-                    .unwrap()
-            );
-            assert!(recovery::list(&store.dir).unwrap().is_empty());
-        });
+        let id = session.lock().unwrap().recovery().unwrap().id;
+        let path = dir.path().join("show.xhape");
+        let project = session.lock().unwrap().document().unwrap().project;
+        save(&session, &store, project, path).unwrap();
+        worker
+            .poll(&store, &session, start + Duration::from_secs(3))
+            .unwrap();
+        assert!(recovery::read(&store.dir, &id).is_err());
+        transition(&session, &store, |s| {
+            s.new_project("Other", FrameRate::Fps25);
+            Ok(())
+        })
+        .unwrap();
+        assert!(
+            !worker
+                .poll(&store, &session, start + Duration::from_secs(60))
+                .unwrap()
+        );
+        assert!(recovery::list(&store.dir).unwrap().is_empty());
     }
 
     #[test]
@@ -592,33 +565,29 @@ mod tests {
 
     #[test]
     fn successful_transition_should_clean_and_failed_transition_should_preserve() {
-        tauri::async_runtime::block_on(async {
-            let dir = tempfile::tempdir().unwrap();
-            let store = Arc::new(Recoveries {
-                dir: dir.path().into(),
-                gate: Mutex::new(None),
-            });
-            let session = SharedSession::default();
-            session
-                .lock()
-                .unwrap()
-                .new_project("Show", FrameRate::Fps25);
-            let record = session.lock().unwrap().recovery().unwrap();
-            recovery::write(&store.dir, &record).unwrap();
-            let failed: Result<()> = transition(&session, &store, |_| {
-                Err(ProjectError::Invalid("save failed".into()))
-            })
-            .await;
-            assert!(failed.is_err());
-            assert_eq!(recovery::list(&store.dir).unwrap().len(), 1);
-            transition(&session, &store, |s| {
-                s.clear();
-                Ok(())
-            })
-            .await
-            .unwrap();
-            assert!(recovery::list(&store.dir).unwrap().is_empty());
-            assert!(session.lock().unwrap().recovery().is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Recoveries {
+            dir: dir.path().into(),
+            gate: Mutex::new(None),
         });
+        let session = SharedSession::default();
+        session
+            .lock()
+            .unwrap()
+            .new_project("Show", FrameRate::Fps25);
+        let record = session.lock().unwrap().recovery().unwrap();
+        recovery::write(&store.dir, &record).unwrap();
+        let failed: Result<()> = transition(&session, &store, |_| {
+            Err(ProjectError::Invalid("save failed".into()))
+        });
+        assert!(failed.is_err());
+        assert_eq!(recovery::list(&store.dir).unwrap().len(), 1);
+        transition(&session, &store, |s| {
+            s.clear();
+            Ok(())
+        })
+        .unwrap();
+        assert!(recovery::list(&store.dir).unwrap().is_empty());
+        assert!(session.lock().unwrap().recovery().is_none());
     }
 }

@@ -7,6 +7,9 @@ pub(crate) fn core(app: &tauri::AppHandle) -> Arc<xhape_app::App> {
     Arc::clone(&app.state::<Arc<xhape_app::App>>())
 }
 
+/// The application API as a command receives it.
+pub(crate) type Core<'a> = tauri::State<'a, Arc<xhape_app::App>>;
+
 mod analysis;
 mod audio_commands;
 mod commands;
@@ -20,12 +23,10 @@ mod graph_commands;
 mod graphics;
 mod live_commands;
 mod media_commands;
-mod media_progress;
 mod modulation;
 mod osc_api;
 mod preferences;
 mod recents;
-mod recovery;
 mod show_commands;
 mod snapshot;
 mod startup;
@@ -41,7 +42,6 @@ mod vj_hardware;
 mod vj_layout_commands;
 mod vj_library_commands;
 mod vj_link;
-mod vj_media_tempos;
 mod vj_osc_feedback;
 mod vj_presets_commands;
 mod vj_record;
@@ -78,7 +78,6 @@ pub fn run() {
         .manage(update_commands::PendingUpdate::default())
         .manage(graph_commands::Preview::default())
         .manage(graph_commands::Thumbnails::default())
-        .manage(commands::SharedSession::default())
         .manage(watch::Watches::default())
         .manage(vj_commands::frames::FrameStreams::default())
         .manage(std::sync::Arc::new(voice_commands::VoiceState::default()))
@@ -102,8 +101,8 @@ pub fn run() {
             };
             let core = Arc::new(xhape_app::App::new(paths));
             events::forward(&core, app.handle());
+            core.start_recovery()?;
             app.manage(core);
-            recovery::start(app.handle())?;
             diagnostics::start(app.handle());
             log::info!("{}", graphics::describe());
             if let Err(err) = video_commands::video_cache(app.handle()) {
@@ -308,9 +307,9 @@ pub fn run() {
             video_commands::video_output_preset_import,
             commands::project_save,
             commands::project_set_autosave,
-            recovery::recovery_list,
-            recovery::recovery_discard,
-            recovery::project_close,
+            commands::recovery_list,
+            commands::recovery_discard,
+            commands::project_close,
             windows::window_restore_recovery,
             windows::window_open_original,
             commands::project_delete,

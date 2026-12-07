@@ -15,7 +15,6 @@ use xhape_engine::osc::{OscSink, encode};
 use xhape_project::vj_osc_feedback::{self as feedback, Live, Message, Throttle, Value};
 use xhape_project::{OscArg, OscDestination};
 
-use crate::commands::SharedSession;
 use crate::vj_commands::SharedGrid;
 
 /// How long to wait when no destination is named.
@@ -52,7 +51,7 @@ fn look(app: &AppHandle) -> Option<(Vec<String>, Vec<Message>)> {
             grid.paused(),
         )
     };
-    let session = app.state::<SharedSession>();
+    let session = crate::core(app).session().clone();
     let session = session.try_lock().ok()?;
     let project = session.vj_project()?;
     if project.vj.osc_feedback.is_empty() {

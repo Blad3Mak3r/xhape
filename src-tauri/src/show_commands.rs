@@ -278,10 +278,11 @@ pub fn show_action(
 
 #[tauri::command]
 pub async fn show_edit(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     op: ShowEdit,
 ) -> Result<ProjectState, String> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -296,13 +297,14 @@ pub async fn show_edit(
 
 #[tauri::command]
 pub async fn show_control_add(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     timeline_id: String,
     frame: u64,
     kind: xhape_project::show::ShowControlKind,
     name: String,
 ) -> Result<xhape_project::CueEdited, String> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -318,8 +320,8 @@ pub async fn show_control_add(
 
 /// Used by OSC without needing a browser window or subscriptions.
 pub(crate) async fn prepare(app: AppHandle, setlist_id: String) -> Result<(), String> {
-    let project = app
-        .state::<SharedSession>()
+    let project = crate::core(&app)
+        .session()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .document()
@@ -394,7 +396,7 @@ pub(crate) fn track_level(app: &AppHandle, id: &str, value: f32, mute: bool) -> 
 
 pub(crate) async fn prepare_timeline(app: AppHandle, timeline_id: &str) -> Result<(), String> {
     let state = {
-        let session = app.state::<SharedSession>();
+        let session = crate::core(&app).session().clone();
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
         session.ensure_editable().map_err(show_edit_error)?;
         session

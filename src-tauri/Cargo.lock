@@ -7542,9 +7542,12 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "xhape-capture",
  "xhape-core",
  "xhape-engine",
  "xhape-project",
+ "xhape-text",
+ "xhape-video",
 ]
 
 [[package]]

@@ -1,6 +1,5 @@
 //! OSC show operation over UDP and length-prefixed TCP. Network work never reaches an audio callback.
 use crate::{
-    commands::SharedSession,
     show_commands,
     transport_commands::{self, SharedOutput},
 };
@@ -475,15 +474,15 @@ impl Server {
             )
         } else {
             self.project().ok().and_then(|p| {
-                let active = self.app.state::<SharedSession>().lock().unwrap_or_else(std::sync::PoisonError::into_inner).active();
+                let active = crate::core(&self.app).session().lock().unwrap_or_else(std::sync::PoisonError::into_inner).active();
                 p.timeline(&active).map(|t|json!(t.tracks.iter().map(|t|json!({"id":t.id,"name":t.name,"gainDb":t.gain_db,"muted":t.muted})).collect::<Vec<_>>()))
             }).unwrap_or(Value::Null)
         }
     }
 
     fn project(&self) -> Result<xhape_project::Project, String> {
-        self.app
-            .state::<SharedSession>()
+        crate::core(&self.app)
+            .session()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .document()

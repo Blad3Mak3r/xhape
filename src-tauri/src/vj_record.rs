@@ -350,7 +350,7 @@ fn start(app: &AppHandle, recording: &SharedRecording) -> Result<RecordState, St
     if slot.is_some() {
         return Err("a recording is already running".into());
     }
-    let session = Arc::clone(&app.state::<SharedSession>());
+    let session = Arc::clone(crate::core(app).session());
     let (name, rate, document) = {
         let session = session.lock().unwrap_or_else(PoisonError::into_inner);
         let project = session.vj_project().ok_or("recording needs a VJ project")?;
@@ -454,10 +454,11 @@ pub async fn vj_record_start(
 /// `project` has it.
 #[tauri::command]
 pub async fn vj_record_stop(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     recording: State<'_, SharedRecording>,
     project: Project,
 ) -> Result<RecordStop, String> {
+    let session = core.session().clone();
     let active = recording
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

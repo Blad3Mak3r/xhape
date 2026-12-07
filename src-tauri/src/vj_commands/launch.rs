@@ -4,10 +4,11 @@ use super::*;
 #[tauri::command]
 pub async fn vj_launch(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     clip: String,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, vj, now| {
         if play.request_clip(vj, &clip, now) {
             Ok(())
@@ -23,11 +24,12 @@ pub async fn vj_launch(
 #[tauri::command]
 pub async fn vj_scrub(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     layer: String,
     position: f64,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     if !position.is_finite() {
         return Err(ProjectError::Invalid("a position is a number".into()));
     }
@@ -46,11 +48,12 @@ pub async fn vj_scrub(
 #[tauri::command]
 pub async fn vj_cue(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     clip: String,
     index: usize,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, vj, now| {
         play.cue(vj, &clip, index, now)
             .ok_or_else(|| ProjectError::Invalid(format!("clip {clip} has no cue {}", index + 1)))
@@ -62,10 +65,11 @@ pub async fn vj_cue(
 #[tauri::command]
 pub async fn vj_release(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     clip: String,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, vj, now| {
         if play.release(vj, &clip, now) {
             Ok(())
@@ -80,10 +84,11 @@ pub async fn vj_release(
 #[tauri::command]
 pub async fn vj_launch_column(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     column: String,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, vj, now| {
         if play.request_column(vj, &column, None, now) {
             Ok(())
@@ -98,11 +103,12 @@ pub async fn vj_launch_column(
 #[tauri::command]
 pub async fn vj_launch_group_column(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     group: String,
     column: String,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, vj, now| {
         if play.request_column(vj, &column, Some(&group), now) {
             Ok(())
@@ -119,10 +125,11 @@ pub async fn vj_launch_group_column(
 #[tauri::command]
 pub async fn vj_stop(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     layer: Option<String>,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, vj, now| {
         play.stop(vj, layer.as_deref(), now);
         Ok(())
@@ -134,10 +141,11 @@ pub async fn vj_stop(
 #[tauri::command]
 pub async fn vj_crossfader(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     position: f32,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, _, _| {
         play.set_crossfader(position);
         Ok(())
@@ -149,9 +157,10 @@ pub async fn vj_crossfader(
 #[tauri::command]
 pub async fn vj_crossfader_reset(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, _, _| {
         play.set_crossfader(GridPlay::CROSSFADER_DEFAULT);
         Ok(())
@@ -163,10 +172,11 @@ pub async fn vj_crossfader_reset(
 #[tauri::command]
 pub async fn vj_master(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     value: f32,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, _, _| {
         play.set_master(value);
         Ok(())
@@ -178,9 +188,10 @@ pub async fn vj_master(
 #[tauri::command]
 pub async fn vj_toggle_blackout(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
 ) -> Result<GridState> {
+    let session = core.session().clone();
     play_off(app, &session, &grid, move |play, _, _| {
         play.set_blackout(None);
         Ok(())

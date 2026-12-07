@@ -3,7 +3,7 @@ use super::{
     Error, Result, VoiceState, decode_recording, invalidate_preview, job_store, stop_preview,
     transport_stopped, worker,
 };
-use crate::{commands::SharedSession, preferences, transport_commands::SharedOutput};
+use crate::{preferences, transport_commands::SharedOutput};
 use std::sync::{Arc, PoisonError, atomic::Ordering};
 use tauri::{AppHandle, State};
 use xhape_project::{Project, TrackKind};
@@ -144,12 +144,13 @@ pub async fn voice_job_preview(
 pub async fn voice_preview(
     app: AppHandle,
     state: State<'_, Arc<VoiceState>>,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     cache: State<'_, xhape_audio::SharedAudio>,
     output: State<'_, SharedOutput>,
     project: Project,
     id: String,
 ) -> Result<()> {
+    let session = core.session().clone();
     project.validate().map_err(|_| Error::InvalidInput)?;
     let epoch = preview_epoch(&state, &output)?;
     let session_id = session

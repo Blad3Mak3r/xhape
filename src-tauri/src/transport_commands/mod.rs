@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, IpcResponse};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use xhape_audio::SharedAudio;
 use xhape_engine::cues::{CueList, LiveState, SharedCues};
 use xhape_engine::mixer::{self, Programme, TrackPeak};

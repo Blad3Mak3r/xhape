@@ -10,6 +10,12 @@ pub(crate) fn forward(core: &Arc<App>, app: &AppHandle) {
         let _ = match event {
             Event::PreferencesChanged(prefs) => app.emit("preferences-changed", prefs),
             Event::StartupStep(step) => app.emit("startup-step", step),
+            Event::GraphPatchesChanged(patches) => app.emit("graph-patches-changed", patches),
+            Event::GraphMacrosChanged(macros) => app.emit("graph-macros-changed", macros),
+            Event::GraphProjectChanged(state) => app.emit("graph-project-changed", state),
+            Event::MediaProgress(progress) => app.emit("media-progress", progress),
+            Event::MediaCollectProgress(progress) => app.emit("media-collect-progress", progress),
+            Event::RecoveryError => app.emit("recovery-error", ()),
         };
     });
 }

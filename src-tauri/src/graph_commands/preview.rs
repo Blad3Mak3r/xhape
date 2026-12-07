@@ -6,7 +6,6 @@ use xhape_project::Result;
 use xhape_project::graph::{Library, Patch, PatchKind, invalid};
 use xhape_render::{Blend, Effects, Item, Picture, Post, Screen, Time};
 
-use crate::commands::SharedSession;
 use crate::video_output::{self, SharedVideoOutput};
 
 #[derive(Default)]
@@ -85,7 +84,7 @@ fn draw(
     let kind = patch.kind;
     let show_input = show_input && kind != PatchKind::Generator;
     let (bpm, revision) = {
-        let session = app.state::<SharedSession>();
+        let session = crate::core(app).session().clone();
         let session = session.lock().unwrap_or_else(PoisonError::into_inner);
         (session.tempo_bpm(), session.revision().0)
     };

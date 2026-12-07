@@ -142,7 +142,7 @@ impl CardPreview {
 
 impl VideoOutputs {
     fn card_preview(&self, app: &AppHandle, screen: &str, revision: u32) -> Vec<u8> {
-        let session = Arc::clone(&app.state::<SharedSession>());
+        let session = Arc::clone(crate::core(app).session());
         let size = composition_size(&session);
         let screens = session
             .lock()

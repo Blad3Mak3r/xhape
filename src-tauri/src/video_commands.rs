@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands::SharedSession;
-use crate::media_progress::Stage;
+use xhape_app::progress::Stage;
 use xhape_audio::{AudioError, Decoded, SharedAudio};
 use xhape_project::{
     Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup,
@@ -296,14 +296,15 @@ pub fn load_audio(
 #[tauri::command]
 pub async fn video_probe(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     probes: State<'_, SharedProbes>,
     asset: VideoAsset,
 ) -> Result<VideoProbe> {
+    let session = core.session().clone();
     let cache = video_cache(&app)?;
     let (session, probes) = (Arc::clone(&session), Arc::clone(&probes));
     tauri::async_runtime::spawn_blocking(move || {
-        let _stage = Stage::start(&app, &asset.id, "probe");
+        let _stage = Stage::start(&crate::core(&app), &asset.id, "probe");
         probe(&session, &probes, &asset, &cache, true)
     })
     .await
@@ -316,13 +317,14 @@ pub async fn video_probe(
 #[tauri::command]
 pub async fn video_clip_edit(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     probes: State<'_, SharedProbes>,
     project: Project,
     id: String,
     op: VideoClipOp,
     frame: u64,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let cache = video_cache(&app)?;
     let (session, probes) = (Arc::clone(&session), Arc::clone(&probes));
     tauri::async_runtime::spawn_blocking(move || {
@@ -422,13 +424,14 @@ fn thumbs(
 #[tauri::command]
 pub async fn video_thumbnails(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     asset: VideoAsset,
 ) -> Result<VideoThumbs> {
+    let session = core.session().clone();
     let cache = video_cache(&app)?;
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut stage = Stage::start(&app, &asset.id, "thumbs");
+        let mut stage = Stage::start(&crate::core(&app), &asset.id, "thumbs");
         thumbs(&session, &asset, &cache, &mut |f| stage.report(f))
     })
     .await
@@ -471,9 +474,10 @@ pub fn vj_find_media(
 #[tauri::command]
 pub async fn vj_media_hover(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     asset: String,
 ) -> Result<VideoThumbs> {
+    let session = core.session().clone();
     let cache = video_cache(&app)?;
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
@@ -524,19 +528,20 @@ pub struct VideoSound {
 #[tauri::command]
 pub async fn video_sound(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     asset: VideoAsset,
 ) -> std::result::Result<Option<VideoSound>, AudioError> {
+    let session = core.session().clone();
     video_cache(&app)?;
     let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
     tauri::async_runtime::spawn_blocking(move || {
-        let sound = Stage::start(&app, &asset.id, "sound");
+        let sound = Stage::start(&crate::core(&app), &asset.id, "sound");
         let Some(decoded) = load_audio(&session, &audio, &asset)? else {
             return Ok(None);
         };
         drop(sound);
-        let _tempo = Stage::start(&app, &asset.id, "tempo");
+        let _tempo = Stage::start(&crate::core(&app), &asset.id, "tempo");
         Ok(Some(VideoSound {
             duration_seconds: decoded.duration_seconds(),
             peaks_per_second: xhape_audio::PEAKS_PER_SECOND,
@@ -552,11 +557,12 @@ pub async fn video_sound(
 /// is the project with the edit made.
 #[tauri::command]
 pub async fn video_mapping_edit(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     screen: String,
     op: xhape_project::mapping::MappingOp,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -570,11 +576,12 @@ pub async fn video_mapping_edit(
 /// Adds, moves or removes a mask of a screen of the video output.
 #[tauri::command]
 pub async fn video_mask_edit(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     screen: String,
     op: xhape_project::mapping::MaskOp,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -597,11 +604,12 @@ pub fn video_mapping_preview(
 /// Commits the mapping gesture as one project edit.
 #[tauri::command]
 pub async fn video_mapping_transform(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     screen: String,
     transform: xhape_project::mapping::MappingTransform,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -616,11 +624,12 @@ pub async fn video_mapping_transform(
 /// first video's size.
 #[tauri::command]
 pub async fn video_composition_set(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     width: String,
     height: String,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -634,10 +643,11 @@ pub async fn video_composition_set(
 /// Edits a screen of the video output; its window follows the project.
 #[tauri::command]
 pub async fn video_screen_edit(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     op: xhape_project::mapping::ScreenOp,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -661,10 +671,11 @@ pub async fn video_output_preset_export(project: Project, path: PathBuf) -> Resu
 /// Replaces the open project's video output with the preset as one project edit.
 #[tauri::command]
 pub async fn video_output_preset_import(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     path: PathBuf,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         let preset = xhape_project::mapping::OutputPreset::read(&path)?;
@@ -704,9 +715,10 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 #[tauri::command]
 pub async fn video_convert_hap(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     asset: VideoAsset,
 ) -> Result<PathBuf> {
+    let session = core.session().clone();
     if CONVERTING.swap(true, Ordering::SeqCst) {
         return Err(ProjectError::Invalid("a video is being converted".into()));
     }
@@ -801,11 +813,12 @@ pub fn video_convert_cancel() {
 /// `asset` in every clip that shows it. FFmpeg reads it first.
 #[tauri::command]
 pub async fn project_replace_video(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     asset: String,
     path: PathBuf,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
         xhape_video::VideoFile::open(&path)

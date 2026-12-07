@@ -72,7 +72,7 @@ fn vj_pads(app: &AppHandle) -> (Vec<Pad>, Option<PadLights>) {
             .collect();
         (clips, grid.paused(), grid.play.blackout())
     };
-    let session = app.state::<SharedSession>();
+    let session = crate::core(app).session().clone();
     let Ok(session) = session.try_lock() else {
         return (Vec::new(), None);
     };
@@ -176,7 +176,7 @@ fn run_lights(app: &AppHandle, name: &str, index: usize, bindings: &[Binding], s
             }
         }
         if let Some(open) = port.as_mut() {
-            if let Ok(session) = app.state::<SharedSession>().try_lock() {
+            if let Ok(session) = crate::core(app).session().try_lock() {
                 timeline = session.timeline_place();
                 timecode = session.active_timecode();
             }

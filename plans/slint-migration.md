@@ -11,6 +11,7 @@ item ids (`S1`, `U4`…) in the branch description, the commits' body and the PR
 
 ## Rules for working from this plan
 
+- All migration work goes to the `native-ui` branch: every PR of this plan targets `native-ui` (stacked PRs target the branch below them), and `native-ui` merges into `main` only at the switch-over ([S9](#phase-s9-switch-over-and-removal)). Keep `native-ui` up to date by merging `main` into it.
 - Re-check the evidence first: file and line references are from 2026-12-07 and will move.
 - When an item lands, set its **Status** to `done (#PR)`; when the owner drops it, `dropped` with one line of why.
 - Until [S9](#phase-s9-switch-over-and-removal) the Tauri app stays the shipped app and keeps working after every PR.
@@ -84,16 +85,17 @@ one-line call. The Tauri app keeps working and its tests pass after every item. 
 the least to the most coupled; the video output and monitor items go last because the VJ performance work (R10/R11
 of the VJ plan) is changing them now: coordinate with it before starting S1.9.
 `xhape-app` methods are blocking; the caller (the Tauri adapter now, the Slint glue later) chooses the thread.
+Streams that are a `tauri::ipc::Channel` today become a callback argument of the `App` method.
 
 | Id | Item | Evidence (2026-12-07) | Status |
 | --- | --- | --- | --- |
 | S1.1 | `xhape-app` crate: `App` state container, `AppError`, `Events` bus, `paths` (replaces the 15 `app.path()` calls); Tauri adapter that forwards events. Pilot: move `preferences`, `recents`, `startup`. | `lib.rs:67-90`, `preferences/`, `recents.rs`, `startup.rs` | done (this PR) |
-| S1.2 | Project session and editing: `commands.rs` (38 commands), `drop_commands`, `media_commands`, `media_progress`, `recovery`, `watch`. | `commands.rs`, `recovery.rs` | open |
+| S1.2 | Project session and editing: `commands.rs` (38 commands), `drop_commands`, `media_commands`, `media_progress`, `recovery`, `watch`. `Watches` (the `Channel` streaming of `watch.rs`) stays in the app crate until its users move (S1.4–S1.9); only `Changes` moved. | `commands.rs`, `recovery.rs` | done (this PR) |
 | S1.3 | Undo/redo history in the backend (project and video output histories), with tests; the React store calls it instead of keeping its own stacks. | `src/state/doc.ts`, `src/state/persist.ts` | open |
 | S1.4 | Transport, devices, audio routing, export, analysis, modulation, timecode in. | `transport_commands/`, `device_commands.rs`, `audio_commands.rs`, `export_commands.rs`, `analysis.rs`, `modulation.rs`, `timecode_in.rs` | open |
 | S1.5 | Show, Live, control (MIDI/OSC learn and dispatch), OSC API, DMX. | `show_commands.rs`, `live_commands.rs`, `control/`, `osc_api.rs` | open |
 | S1.6 | Voice. | `voice_commands/`, `voice_jobs.rs` | open |
-| S1.7 | VJ grid, launch, beat clock, Link, layouts, library, presets, media tempos, audio, OSC feedback, hardware. | `vj_commands/`, `vj_*.rs` | open |
+| S1.7 | VJ grid, launch, beat clock, Link, layouts, library, presets, media tempos (`vj_media_tempos` already moved in S1.2), audio, OSC feedback, hardware. | `vj_commands/`, `vj_*.rs` | open |
 | S1.8 | Graph Editor commands and preview/thumbnail renderers. | `graph_commands.rs`, `graph_commands/` | open |
 | S1.9 | Video: probes, cache, conversion, output windows, cards, monitors, recording. The output window code takes a raw window handle (`HasWindowHandle + HasDisplayHandle`) instead of a Tauri `Window`. | `video_commands.rs`, `video_output/`, `vj_record.rs`, `vj_commands/frames.rs` | open |
 | S1.10 | Diagnostics, graphics detection, updater behind a trait (Tauri plugin now, `cargo-packager-updater` later), windows bookkeeping. | `diagnostics/`, `graphics.rs`, `update_commands.rs`, `windows.rs` | open |

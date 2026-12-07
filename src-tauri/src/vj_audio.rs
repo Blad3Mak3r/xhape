@@ -7,14 +7,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 
 use crate::commands::SharedSession;
-use crate::media_progress::Stage;
 use crate::transport_commands::SharedOutput;
 use crate::video_commands::{probed, read_probe, video_cache, video_file};
 use crate::vj_commands::SharedGrid;
 use crate::vj_stream::{self, Found};
+use xhape_app::progress::Stage;
 use xhape_engine::grid_audio::{GridMix, GridVoice, Ramp};
 use xhape_project::VideoAsset;
 use xhape_project::playhead::{Playhead, Tick};
@@ -40,7 +40,7 @@ pub fn refresh(app: &AppHandle) {
     {
         return;
     }
-    let session = app.state::<SharedSession>();
+    let session = crate::core(app).session().clone();
     let mix = build(app, &session, &app.state::<SharedGrid>());
     if let Some(running) = output
         .lock()
@@ -216,7 +216,7 @@ fn prepare_now(app: &AppHandle, session: &SharedSession, asset: &VideoAsset) {
             Some(probe) if probe.still => false,
             Some(_) if !matches!(vj_stream::get(&asset.id), Found::Unknown) => false,
             Some(_) => {
-                let _stage = Stage::start(app, &asset.id, "sound");
+                let _stage = Stage::start(&crate::core(app), &asset.id, "sound");
                 let opened = video_file(session, asset)
                     .map_err(|err| err.to_string())
                     .and_then(|path| {
@@ -250,9 +250,10 @@ fn prepare_now(app: &AppHandle, session: &SharedSession, asset: &VideoAsset) {
 #[tauri::command]
 pub async fn vj_prepare_sound(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     asset: VideoAsset,
 ) -> Result<(), ()> {
+    let session = core.session().clone();
     if video_cache(&app).is_err() {
         return Ok(());
     }

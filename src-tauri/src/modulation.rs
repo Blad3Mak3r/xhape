@@ -15,7 +15,7 @@ use std::thread;
 use std::time::Duration;
 
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::{self, Bands, Clock, Modulator, Values};
 
@@ -107,12 +107,13 @@ pub fn clock(session: &SharedSession, grid: &SharedGrid) -> Clock {
 /// a VJ project or when nothing is modulated.
 #[tauri::command]
 pub fn vj_modulation_watch(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     grid: State<'_, SharedGrid>,
     modulation: State<'_, SharedModulation>,
     watches: State<'_, Watches>,
     on_state: Channel<Values>,
 ) {
+    let session = core.session().clone();
     let (session, grid, modulation) = (
         Arc::clone(&session),
         Arc::clone(&grid),
@@ -168,7 +169,7 @@ pub fn start(app: &AppHandle) {
                 } else {
                     thread::park_timeout(IDLE_EVERY);
                 }
-                let session = app.state::<SharedSession>();
+                let session = crate::core(&app).session().clone();
                 let session = session.lock().unwrap_or_else(PoisonError::into_inner);
                 let modulated = session.grid_ref().is_some_and(Vj::is_sound_modulated);
                 // A clip that lasts a number of beats sounds at the speed the tempo makes of it.

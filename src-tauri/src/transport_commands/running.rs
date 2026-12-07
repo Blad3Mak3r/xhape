@@ -86,7 +86,7 @@ impl Running {
         )?;
 
         let (reader, cues) = (running.output.reader(), running.cues.clone());
-        let live_session = Arc::clone(&app.state::<SharedSession>());
+        let live_session = Arc::clone(crate::core(&app).session());
         running.spawn_lane(
             "xhape-live",
             report(live_rx, on_live, move |lane: &mut LiveLane| {

@@ -319,7 +319,7 @@ Opening a file while Xhape already runs starts a second instance; the macOS even
 
 ## Tauri commands
 
-Defined in `src-tauri/src/commands.rs`, typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
+The operations are `App` methods in `src-tauri/crates/xhape-app/src/session.rs`; the Tauri commands in `src-tauri/src/commands.rs` are thin wrappers. Typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
 `src/project/types.ts`. They run blocking I/O off the main thread and report errors as message strings.
 
 | Command | Arguments | Result |

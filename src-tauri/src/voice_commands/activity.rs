@@ -35,9 +35,10 @@ pub async fn voice_cache(
 #[tauri::command]
 pub fn operator_freeze(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     project.validate().map_err(|_| Error::InvalidInput)?;
     let local = local_voice(&app)?;
     let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);

@@ -119,10 +119,11 @@ pub fn video_output_toggle(
 #[tauri::command]
 pub async fn video_output_fullscreen(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: xhape_project::Project,
     display: Option<u32>,
 ) -> xhape_project::Result<xhape_project::ProjectState> {
+    let session = core.session().clone();
     use xhape_project::{ProjectError, mapping};
     let session = Arc::clone(&session);
     tauri::async_runtime::spawn_blocking(move || {
@@ -182,7 +183,7 @@ pub async fn video_output_snapshot(
 impl VideoOutputs {
     /// The composition through the screen's slices and masks, black while the screen is off.
     pub(crate) fn screen_frame(&self, app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
-        let session = Arc::clone(&app.state::<SharedSession>());
+        let session = Arc::clone(crate::core(app).session());
         let Some(found) = session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

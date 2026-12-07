@@ -17,10 +17,11 @@ pub fn operator_views(app: AppHandle, project: Project) -> Result<Vec<VoiceView>
 
 #[tauri::command]
 pub fn operator_edit(
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     op: OperatorOp,
 ) -> Result<ProjectState> {
+    let session = core.session().clone();
     project.validate().map_err(|_| Error::InvalidInput)?;
     let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
     session.sync(project).map_err(|_| Error::Obsolete)?;
@@ -30,10 +31,11 @@ pub fn operator_edit(
 #[tauri::command]
 pub async fn operator_preflight(
     app: AppHandle,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     output: State<'_, SharedOutput>,
     project: Project,
 ) -> Result<xhape_engine::preflight::Report> {
+    let session = core.session().clone();
     if !transport_stopped(&output) {
         return Err(Error::Stopped);
     }

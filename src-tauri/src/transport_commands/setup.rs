@@ -12,7 +12,7 @@ use super::*;
 pub async fn output_start(
     app: AppHandle,
     state: State<'_, SharedOutput>,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
     advance: bool,
@@ -23,6 +23,7 @@ pub async fn output_start(
     on_live: Channel<LiveState>,
     on_audio_routing: Channel<AudioRoutingState>,
 ) -> Result<OutputInfo, OutputError> {
+    let session = core.session().clone();
     project.validate()?;
     let app_again = app.clone();
     let prefs = crate::preferences::get(&app).map_err(OutputError::Stream)?;
@@ -166,10 +167,11 @@ pub async fn output_reconfigure(
     audio: State<'_, SharedAudio>,
     app: AppHandle,
     state: State<'_, SharedOutput>,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     project: Project,
     audition: bool,
 ) -> Result<Reconfigured, OutputError> {
+    let session = core.session().clone();
     project.validate()?;
     if let Some(running) = lock(&state).as_ref()
         && running.output.reader().show().is_some()
@@ -326,10 +328,11 @@ pub(crate) fn programme(
 #[tauri::command]
 pub async fn output_set_clips(
     state: State<'_, SharedOutput>,
-    session: State<'_, SharedSession>,
+    core: crate::Core<'_>,
     audio: State<'_, SharedAudio>,
     project: Project,
 ) -> Result<Vec<String>, OutputError> {
+    let session = core.session().clone();
     if lock(&state)
         .as_ref()
         .is_some_and(|r| r.output.reader().show().is_some())

@@ -594,14 +594,15 @@ pub fn graphics_set(prefs: GraphicsPrefs) -> Result<GraphicsState, String> {
 #[tauri::command]
 pub async fn graphics_restart(
     app: AppHandle,
-    session: tauri::State<'_, crate::commands::SharedSession>,
-    store: tauri::State<'_, crate::recovery::SharedRecoveries>,
+    core: crate::Core<'_>,
     voice: tauri::State<'_, std::sync::Arc<crate::voice_commands::VoiceState>>,
 ) -> Result<(), String> {
     let _voice_transition = voice.begin_transition().map_err(|e| e.to_string())?;
-    crate::recovery::transition(&session, &store, |s| {
-        s.clear();
-        Ok(())
+    crate::commands::on_core(&core, |app| {
+        app.recovery_transition(|s| {
+            s.clear();
+            Ok(())
+        })
     })
     .await
     .map_err(|err| err.to_string())?;
