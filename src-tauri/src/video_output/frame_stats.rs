@@ -78,6 +78,13 @@ pub(super) struct WindowMetrics {
     /// The renderer's own counters, summed.
     draw: DrawStats,
     gpu: Vec<f32>,
+    /// The window's pictures that could not be opened from the decoder's texture were logged.
+    noted: bool,
+    /// The last interval presented nothing and said so, so that a window that stays black does not
+    /// repeat itself.
+    quiet: bool,
+    /// Draws that returned an error.
+    failed: u32,
 }
 
 impl WindowMetrics {
@@ -90,6 +97,9 @@ impl WindowMetrics {
             grid: Duration::ZERO,
             draw: DrawStats::default(),
             gpu: Vec::new(),
+            noted: false,
+            quiet: false,
+            failed: 0,
         }
     }
 
@@ -100,6 +110,11 @@ impl WindowMetrics {
         {
             self.intervals.push(ms(now.duration_since(last)));
         }
+    }
+
+    /// A draw returned an error (the surface or the device, which the renderer reports apart).
+    pub(super) fn failed(&mut self) {
+        self.failed += 1;
     }
 
     /// Nothing was presented (idle or black): the next interval starts afresh.
@@ -122,10 +137,16 @@ impl WindowMetrics {
         d.uploads += stats.uploads;
         d.upload_bytes += stats.upload_bytes;
         d.yuv += stats.yuv;
+        d.shared += stats.shared;
+        d.shared_fallbacks += stats.shared_fallbacks;
         d.encode += stats.encode;
         d.submit += stats.submit;
         d.submits += stats.submits;
         d.present += stats.present;
+        d.timeouts += stats.timeouts;
+        d.occluded += stats.occluded;
+        d.outdated += stats.outdated;
+        d.lost += stats.lost;
         self.gpu.extend(gpu.iter().map(|&time| ms(time)));
     }
 
@@ -158,9 +179,9 @@ impl WindowMetrics {
             "VJ output {name}: {:.1} fps over {:.0} s ({frames} frames), \
              frame median {:.2} ms p95 {:.2} ms p99 {:.2} ms, missed {missed} (period {period:.1} ms); \
              cpu per frame: lock {:.2} ms grid {:.2} ms stage {:.2} ms \
-             (upload {:.2} ms: {} textures {:.1} MB, {} yuv) encode {:.2} ms \
+             (upload {:.2} ms: {} textures {:.1} MB, {} yuv, {} shared) encode {:.2} ms \
              submit {:.2} ms ({:.1} submits) present {:.2} ms, acquire {:.2} ms; \
-             compositions {:.2}/frame; {gpu}",
+             compositions {:.2}/frame; {}; {gpu}",
             n / seconds,
             seconds,
             times.median,
@@ -173,13 +194,24 @@ impl WindowMetrics {
             d.uploads,
             d.upload_bytes as f64 / 1e6,
             d.yuv,
+            d.shared,
             per(d.encode),
             per(d.submit),
             d.submits as f32 / n,
             per(d.present),
             per(d.acquire),
             d.compositions as f32 / n,
+            self.refused(),
         ))
+    }
+
+    /// The draws that gave no frame since the last line, by why.
+    fn refused(&self) -> String {
+        let d = &self.draw;
+        format!(
+            "draws with no frame: {} timeout, {} occluded, {} outdated, {} lost, {} failed",
+            d.timeouts, d.occluded, d.outdated, d.lost, self.failed
+        )
     }
 
     /// Writes the line and starts a new window, keeping the last present so the interval across
@@ -187,9 +219,27 @@ impl WindowMetrics {
     pub(super) fn report(&mut self, name: &str) {
         if let Some(line) = self.line(name) {
             log::info!("{line}");
+            self.quiet = false;
+        } else if !self.quiet {
+            // A window that stays white or black says why once, instead of saying nothing.
+            self.quiet = true;
+            log::info!(
+                "VJ output {name}: no frame presented in {:.0} s ({} drawn); {}",
+                self.since.elapsed().as_secs_f32(),
+                self.draw.frames,
+                self.refused()
+            );
+        }
+        let fallbacks = self.draw.shared_fallbacks;
+        if fallbacks > 0 && !self.noted {
+            log::info!(
+                "VJ output {name}: {fallbacks} D3D12 pictures could not be opened by this screen                  (not DX12, or another adapter than the decoder's) and were copied to memory"
+            );
         }
         *self = Self {
             last_present: self.last_present,
+            noted: self.noted || fallbacks > 0,
+            quiet: self.quiet,
             ..Self::new()
         };
     }
@@ -263,6 +313,7 @@ mod tests {
         assert!(line.contains("4 textures 2.0 MB"), "{line}");
         assert!(line.contains("(2.0 submits)"), "{line}");
         assert!(line.contains("compositions 1.00/frame"), "{line}");
+        assert!(line.contains("0 timeout, 0 occluded"), "{line}");
         assert!(line.ends_with("gpu n/a"), "{line}");
         metrics.add(DrawStats::default(), &[Duration::from_micros(2500)]);
         assert!(

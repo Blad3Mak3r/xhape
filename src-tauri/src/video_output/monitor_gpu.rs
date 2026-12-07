@@ -89,8 +89,19 @@ impl MonitorGpu {
             self.screen = None;
         }
         if self.screen.is_none() {
+            let creating = Instant::now();
             match Screen::offscreen() {
-                Ok(screen) => self.screen = Some(screen),
+                Ok(screen) => {
+                    let adapter = screen.adapter();
+                    log::info!(
+                        "VJ monitor: GPU ready in {} ms on {} ({}){}",
+                        creating.elapsed().as_millis(),
+                        adapter.backend,
+                        adapter.name,
+                        super::window::compiler_note(&adapter.backend)
+                    );
+                    self.screen = Some(screen);
+                }
                 Err(error) => {
                     self.fallback(error);
                     return None;

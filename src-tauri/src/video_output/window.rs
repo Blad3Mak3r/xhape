@@ -203,6 +203,7 @@ impl VideoOutput {
             decoding: None,
             players: Default::default(),
             timing_logged: Instant::now(),
+            d3d12_fallbacks: 0,
             grid,
             graph_feed,
             modulation,
@@ -216,15 +217,24 @@ impl VideoOutput {
         if frame_latency != 1 {
             log::info!("video output: surface configured with frame latency {frame_latency}");
         }
+        let screen_name = self.screen.clone();
         let thread = thread::Builder::new()
             .name("xhape-video-output".into())
-            .spawn(
-                move || match Screen::new(target, width, height, frame_latency) {
+            .spawn(move || {
+                let creating = Instant::now();
+                match Screen::new(target, width, height, frame_latency) {
                     Ok(screen) => {
                         if let Some(note) = xhape_render::backend_note() {
                             log::info!("{note}");
                         }
                         let adapter = screen.adapter();
+                        log::info!(
+                            "video output {screen_name}: GPU ready in {} ms on {} ({}){}",
+                            creating.elapsed().as_millis(),
+                            adapter.backend,
+                            adapter.name,
+                            compiler_note(&adapter.backend)
+                        );
                         let gpu = xhape_hardware::Gpu {
                             name: adapter.name.clone(),
                             vendor: adapter.vendor,
@@ -236,8 +246,8 @@ impl VideoOutput {
                     Err(err) => {
                         let _ = ready_tx.send(Err(err.to_string()));
                     }
-                },
-            )
+                }
+            })
             .map_err(|err| err.to_string())?;
         let started = ready_rx
             .recv_timeout(Duration::from_secs(30))
@@ -286,5 +296,15 @@ impl VideoOutput {
             .clone()
             .or(gpu_error);
         (open, error)
+    }
+}
+
+/// What to add to the line that says a GPU is ready: on DX12, which shader compiler it has (DXC is
+/// fast, the FXC it falls back to without `dxcompiler.dll` next to the executable takes seconds).
+pub(super) fn compiler_note(backend: &str) -> &'static str {
+    match (backend, xhape_render::dxc_beside_exe()) {
+        ("Dx12", true) => ", shader compiler DXC",
+        ("Dx12", false) => ", shader compiler FXC (no dxcompiler.dll beside the executable)",
+        _ => "",
     }
 }
