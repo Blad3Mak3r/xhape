@@ -140,6 +140,7 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         .collect();
     Frame {
         texture: None,
+        shared: None,
         index,
         width,
         height,
@@ -190,6 +191,7 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     };
     Frame {
         texture: None,
+        shared: None,
         index,
         width,
         height,
@@ -342,6 +344,7 @@ fn chaser(colour: &str, lit: &[(Rect, u8)], index: u64, moment: Moment<'_>) -> F
     let [r, g, b] = rgb(colour).unwrap_or([255, 255, 255]);
     Frame {
         texture: None,
+        shared: None,
         index,
         width,
         height,
@@ -408,6 +411,7 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     let [r, g, b] = rgb(colour).unwrap_or([255, 255, 255]);
     Frame {
         texture: None,
+        shared: None,
         index,
         width,
         height,

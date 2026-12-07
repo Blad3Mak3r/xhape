@@ -228,6 +228,7 @@ impl SvgClip {
         let index = self.frame.as_ref().map_or(0, |frame| frame.index + 1);
         let frame = Arc::new(Frame {
             texture: None,
+            shared: None,
             index,
             width: size.0,
             height: size.1,
@@ -615,6 +616,7 @@ impl VideoDeck {
             if current != Some(new.index) {
                 live.frame = Some(Arc::new(Frame {
                     texture: None,
+                    shared: None,
                     index: new.index,
                     width: new.width,
                     height: new.height,
