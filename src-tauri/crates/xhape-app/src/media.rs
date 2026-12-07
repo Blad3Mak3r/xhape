@@ -46,7 +46,7 @@ impl App {
 
     /// Links the media `id` to the file at `path`, and the other offline media found by name
     /// beside it. What was learned of the media while it was offline is the caller's to forget
-    /// (S1.4, S1.9).
+    /// (S1.9: the video probes).
     pub fn media_relink(&self, project: Project, id: &str, path: &Path) -> Result<Relinked> {
         log::info!("relinking media to {}", path.display());
         self.run(|s| {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::Event;
 
 impl Running {
     /// Gives the output the sound of the VJ grid (see [`crate::vj_audio`]).
@@ -11,23 +12,21 @@ impl Running {
         self.output.reader()
     }
 
-    // The lanes need every subscriber and the setup they were opened for; they cannot be narrower.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the setup, the injected app and the channels of the output"
-    )]
     pub(super) fn new(
         output: Output,
         setup: OutputSetup,
         preferences: crate::preferences::Preferences,
         cues: SharedCues,
-        app: AppHandle,
+        context: Context,
         advance: Option<Advance>,
-        on_position: Channel<Position>,
-        on_levels: Channel<Vec<TrackPeak>>,
-        on_live: Channel<LiveState>,
-        on_audio_routing: Channel<AudioRoutingState>,
+        sinks: OutputSinks,
     ) -> Result<Self, OutputError> {
+        let OutputSinks {
+            position: on_position,
+            levels: on_levels,
+            live: on_live,
+            routing: on_audio_routing,
+        } = sinks.clone();
         let (position_tx, position_rx) = mpsc::channel();
         let (levels_tx, levels_rx) = mpsc::channel();
         let (live_tx, live_rx) = mpsc::channel();
@@ -36,13 +35,8 @@ impl Running {
         let mut running = Self {
             pending_audio: None,
             stationary_requested: false,
-            channels: OutputChannels {
-                position: on_position.clone(),
-                levels: on_levels.clone(),
-                live: on_live.clone(),
-                routing: on_audio_routing.clone(),
-            },
-            app: app.clone(),
+            sinks,
+            context: context.clone(),
             advance: advance.clone(),
             desired_audio: Arc::new(Mutex::new(setup.output.clone())),
             on_audio_routing: audio_tx,
@@ -86,7 +80,7 @@ impl Running {
         )?;
 
         let (reader, cues) = (running.output.reader(), running.cues.clone());
-        let live_session = Arc::clone(crate::core(&app).session());
+        let live_session = Arc::clone(&context.session);
         running.spawn_lane(
             "xhape-live",
             report(live_rx, on_live, move |lane: &mut LiveLane| {
@@ -114,37 +108,37 @@ impl Running {
         }
 
         let (reader, device) = (running.output.reader(), running.output.programme_device());
+        let events = context.events.clone();
         let mut back = DeviceLane::default();
         running.spawn_lane("xhape-device", move || {
             let lost = reader.position().device_lost;
             if back.back(lost, Instant::now(), || device.is_present()) {
                 log::info!("audio device is back");
-                let _ = app.emit(OUTPUT_DEVICE_BACK, ());
+                events.emit(Event::OutputDeviceBack);
             }
         })?;
 
         let reader = running.output.reader();
-        let mut log = LogLane::default();
-        let mut streaming = StreamLane::default();
-        let mut reset_logged = xhape_render::device_resets();
-        let mut surface_logged = xhape_render::surface_losses();
+        let mut log = logging::LogLane::default();
+        let mut streaming = logging::StreamLane::default();
+        let hooks = Arc::clone(&context.hooks);
+        let (mut reset_logged, mut surface_logged) = hooks.render_faults();
         let mut previous_routes: Vec<xhape_engine::audio_routing::AudioRouteState> = Vec::new();
         running.spawn_lane("xhape-log", move || {
             for (level, line) in log.next(reader.position(), reader.faults(), Instant::now()) {
                 log::log!(level, "{line}");
             }
-            let resets = xhape_render::device_resets();
+            let (resets, losses) = hooks.render_faults();
             if resets != reset_logged {
                 log::warn!("video: the graphics device was lost and replaced ({resets} so far)");
                 reset_logged = resets;
             }
-            let losses = xhape_render::surface_losses();
             if losses != surface_logged {
                 log::warn!("video output: surface lost, reconfigured ({losses} so far)");
                 surface_logged = losses;
             }
-            let stats = crate::vj_stream::stats();
-            if let Some((level, line)) = streaming.next(stats.misses, stats.bytes, Instant::now()) {
+            let (misses, bytes) = hooks.stream_stats();
+            if let Some((level, line)) = streaming.next(misses, bytes, Instant::now()) {
                 log::log!(level, "{line}");
             }
             let routes = reader.audio_routes();
@@ -198,19 +192,19 @@ impl Running {
 }
 
 /// A new subscriber receives the first reading even when nothing moved since the last tick.
-pub(super) fn report<T: IpcResponse, L: Default>(
-    subscriptions: mpsc::Receiver<Channel<T>>,
-    mut channel: Channel<T>,
+pub(super) fn report<T, L: Default>(
+    subscriptions: mpsc::Receiver<Sink<T>>,
+    mut sink: Sink<T>,
     mut next: impl FnMut(&mut L) -> Option<T>,
 ) -> impl FnMut() {
     let mut lane = L::default();
     move || {
         if let Some(replacement) = subscriptions.try_iter().last() {
-            channel = replacement;
+            sink = replacement;
             lane = L::default();
         }
         if let Some(value) = next(&mut lane) {
-            let _ = channel.send(value);
+            let _ = sink(value);
         }
     }
 }

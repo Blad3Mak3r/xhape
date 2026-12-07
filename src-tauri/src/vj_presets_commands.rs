@@ -10,8 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
 use crate::commands::run;
-use crate::transport_commands::{SharedOutput, release};
-use xhape_audio::SharedAudio;
+use crate::transport_commands::release;
 use xhape_project::vj::{EffectTarget, VjOp};
 use xhape_project::vj_presets::{self, EffectPreset, Library, Template, TemplateInfo};
 use xhape_project::{Project, ProjectError, ProjectState, Result};
@@ -191,8 +190,6 @@ pub async fn vj_template_delete(app: AppHandle, id: String) -> Result<Vec<Templa
 pub async fn vj_template_new(
     app: AppHandle,
     core: crate::Core<'_>,
-    audio: State<'_, SharedAudio>,
-    output: State<'_, SharedOutput>,
     voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
     id: String,
     name: String,
@@ -205,8 +202,8 @@ pub async fn vj_template_new(
     let _voice_transition = voice.begin_transition()?;
     let dir = templates_dir(&app)?;
     let template = blocking(move || vj_presets::load_template(&dir, &id)).await?;
-    release(&output).await;
-    audio.clear();
+    release(core.output()).await;
+    core.audio().clear();
     log::info!("new show {name:?} from template {:?}", template.name);
     crate::commands::on_core(&core, move |app| {
         app.recovery_transition(move |s| {

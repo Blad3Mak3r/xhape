@@ -1,4 +1,5 @@
 use super::*;
+use crate::watch::StartOnChannel;
 
 /// What the Output menu shows of the output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -86,14 +87,15 @@ impl VideoOutputs {
 pub fn video_output_watch(
     app: AppHandle,
     output: State<'_, SharedVideoOutput>,
-    watches: State<'_, crate::watch::Watches>,
+    core: crate::Core<'_>,
     on_state: tauri::ipc::Channel<OutputState>,
 ) {
     let output = Arc::clone(&output);
     let mut changes = crate::watch::Changes::default();
-    watches.start(on_state, Duration::from_millis(1500), move || {
-        changes.next(output.output_state(&app))
-    });
+    core.watches()
+        .start_on(on_state, Duration::from_millis(1500), move || {
+            changes.next(output.output_state(&app))
+        });
 }
 
 /// Flips Disable Output or Show Test Card, and answers the state.

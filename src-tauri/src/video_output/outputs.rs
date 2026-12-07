@@ -1,4 +1,5 @@
 use super::*;
+use crate::watch::StartOnChannel;
 
 impl VideoOutputs {
     /// The deck every screen draws from, which the recorder shares.
@@ -249,12 +250,13 @@ pub fn restore(app: &AppHandle) {
 pub fn video_output_status_watch(
     app: AppHandle,
     output: State<'_, SharedVideoOutput>,
-    watches: State<'_, crate::watch::Watches>,
+    core: crate::Core<'_>,
     on_state: tauri::ipc::Channel<VideoOutputStatus>,
 ) {
     let output = Arc::clone(&output);
     let mut changes = crate::watch::Changes::default();
-    watches.start(on_state, Duration::from_secs(2), move || {
-        changes.next(output.status(&app))
-    });
+    core.watches()
+        .start_on(on_state, Duration::from_secs(2), move || {
+            changes.next(output.status(&app))
+        });
 }

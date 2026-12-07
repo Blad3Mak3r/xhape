@@ -1,11 +1,5 @@
 use super::*;
 
-#[tauri::command]
-pub async fn output_stop(state: State<'_, SharedOutput>) -> Result<(), OutputError> {
-    release(&state).await;
-    Ok(())
-}
-
 /// Serializes hardware transitions with transport commands, including remote control.
 static OUTPUT_TRANSITION: Mutex<()> = Mutex::new(());
 
@@ -37,8 +31,8 @@ pub(super) fn apply_pending(state: &SharedOutput) -> Result<(), OutputError> {
         advance: running.setup.advance,
         audition: pending.audition,
     };
-    let channels = running.channels.clone();
-    let app = running.app.clone();
+    let sinks = running.sinks.clone();
+    let context = running.context.clone();
     let advance = running.advance.clone();
     let cues = running.cues.clone();
     let old = guard.take();
@@ -54,24 +48,21 @@ pub(super) fn apply_pending(state: &SharedOutput) -> Result<(), OutputError> {
         samples: position.position_samples,
         paused: position.state == TransportState::Paused,
     })?;
-    diagnostics::output_reconfigured(output.info());
+    logging::output_reconfigured(output.info());
     let running = Running::new(
         output,
         setup,
         pending.preferences,
         cues,
-        app,
+        context,
         advance,
-        channels.position,
-        channels.levels,
-        channels.live,
-        channels.routing,
+        sinks,
     )?;
     *lock(state) = Some(running);
     Ok(())
 }
 
-pub(crate) fn send(state: &SharedOutput, command: Command) -> Result<(), OutputError> {
+pub fn send(state: &SharedOutput, command: Command) -> Result<(), OutputError> {
     let _transition = transition();
     if matches!(command, Command::Play) {
         for _ in 0..200 {
@@ -114,74 +105,42 @@ pub(crate) fn send(state: &SharedOutput, command: Command) -> Result<(), OutputE
     }
     if matches!(command, Command::Pause | Command::Stop) {
         let state = Arc::clone(state);
-        tauri::async_runtime::spawn_blocking(move || {
-            // Wait for the callback to consume Pause/Stop before closing any stream.
-            for _ in 0..200 {
-                thread::sleep(Duration::from_millis(5));
-                let _transition = transition();
-                let stationary = lock(&state)
-                    .as_ref()
-                    .is_none_or(|r| r.output.reader().position().state != TransportState::Playing);
-                if stationary {
-                    if let Err(error) = apply_pending(&state) {
-                        log::warn!("pending audio routing could not apply: {error}");
+        let _ = thread::Builder::new()
+            .name("xhape-apply-pending".into())
+            .spawn(move || {
+                // Wait for the callback to consume Pause/Stop before closing any stream.
+                for _ in 0..200 {
+                    thread::sleep(Duration::from_millis(5));
+                    let _transition = transition();
+                    let stationary = lock(&state).as_ref().is_none_or(|r| {
+                        r.output.reader().position().state != TransportState::Playing
+                    });
+                    if stationary {
+                        if let Err(error) = apply_pending(&state) {
+                            log::warn!("pending audio routing could not apply: {error}");
+                        }
+                        break;
                     }
-                    break;
                 }
-            }
-        });
+            });
     }
     Ok(())
 }
 
-#[tauri::command(async)]
-pub fn transport_play(
-    state: State<'_, SharedOutput>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, &state, Command::Play)
+impl App {
+    /// The current position, or `None` when no output is running.
+    pub fn transport_position(&self) -> Option<Position> {
+        lock(&self.output)
+            .as_ref()
+            .map(|running| running.output.reader().position())
+    }
 }
 
-#[tauri::command(async)]
-pub fn transport_pause(
-    state: State<'_, SharedOutput>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, &state, Command::Pause)
-}
-
-/// Stops and goes back to the start of the timeline.
-#[tauri::command(async)]
-pub fn transport_stop(
-    state: State<'_, SharedOutput>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, &state, Command::Stop)
-}
-
-/// Moves to a timecode given as a frame count.
-#[tauri::command(async)]
-pub fn transport_seek(
-    state: State<'_, SharedOutput>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-    frame: u64,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, &state, Command::Seek(frame))
-}
-
-/// The current position, or `null` when no output is running.
-#[tauri::command(async)]
-pub fn transport_position(state: State<'_, SharedOutput>) -> Option<Position> {
-    lock(&state)
-        .as_ref()
-        .map(|running| running.output.reader().position())
-}
-
-pub(crate) fn show_reader(state: &SharedOutput) -> Option<xhape_engine::output::PositionReader> {
+pub fn show_reader(state: &SharedOutput) -> Option<xhape_engine::output::PositionReader> {
     Some(lock(state).as_ref()?.output.reader())
 }
 
-pub(crate) fn show_send(
+pub fn show_send(
     state: &SharedOutput,
     command: xhape_engine::show::ShowCommand,
 ) -> Result<(), OutputError> {

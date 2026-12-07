@@ -90,7 +90,7 @@ impl Dispatcher {
 
     fn execute(&self, action: ControlAction) {
         log::debug!("remote control: {action:?}");
-        let output = self.app.state::<SharedOutput>();
+        let output = crate::core(&self.app).output().clone();
         match action {
             ControlAction::Go | ControlAction::Devamp | ControlAction::CancelDevamp => {
                 let action = match action {
@@ -215,7 +215,9 @@ impl Dispatcher {
         match changed {
             Ok(Some(state)) => {
                 tauri::async_runtime::block_on(release(output));
-                let _ = self.app.emit(TIMELINE_ADVANCED, state);
+                crate::core(&self.app)
+                    .events()
+                    .emit(xhape_app::Event::TimelineAdvanced(Box::new(state)));
             }
             Ok(None) => log::info!("remote control: there is no such timeline"),
             Err(err) => log::warn!("remote control: the timeline could not be changed: {err}"),

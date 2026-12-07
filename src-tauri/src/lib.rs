@@ -21,6 +21,7 @@ mod events;
 mod export_commands;
 mod graph_commands;
 mod graphics;
+mod hooks;
 mod live_commands;
 mod media_commands;
 mod modulation;
@@ -70,7 +71,6 @@ pub fn run() {
     // Before the first window: the webview reads these once, when it starts.
     graphics::apply_early();
 
-    let analysis = analysis::SharedAnalysis::default();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -78,19 +78,13 @@ pub fn run() {
         .manage(update_commands::PendingUpdate::default())
         .manage(graph_commands::Preview::default())
         .manage(graph_commands::Thumbnails::default())
-        .manage(watch::Watches::default())
         .manage(vj_commands::frames::FrameStreams::default())
         .manage(std::sync::Arc::new(voice_commands::VoiceState::default()))
-        .manage(xhape_audio::SharedAudio::default())
-        .manage(transport_commands::SharedOutput::default())
         .manage(video_output::SharedVideoOutput::default())
         .manage(vj_record::SharedRecording::default())
         .manage(vj_commands::SharedGrid::default())
-        .manage(Arc::clone(&analysis))
-        .manage(Arc::new(modulation::Modulation::new(analysis)))
         .manage(video_commands::shared_probes())
         .manage(control::SharedControl::default())
-        .manage(timecode_in::SharedTimecodeIn::default())
         .manage(windows::PendingOpen::from_args(std::env::args_os().skip(1)))
         .manage(windows::GraphWindow::default())
         .manage(windows::AdvancedOutputWindow::default())
@@ -100,8 +94,12 @@ pub fn run() {
                 logs: app.path().app_log_dir()?,
             };
             let core = Arc::new(xhape_app::App::new(paths));
+            core.set_hooks(Arc::new(hooks::Pending {
+                app: app.handle().clone(),
+            }));
             events::forward(&core, app.handle());
             core.start_recovery()?;
+            core.start_background();
             app.manage(core);
             diagnostics::start(app.handle());
             log::info!("{}", graphics::describe());
@@ -110,8 +108,6 @@ pub fn run() {
             }
             // The fonts a text block can use, read before the first one is drawn.
             xhape_text::warm();
-            analysis::start(app.handle());
-            modulation::start(app.handle());
             vj_link::start(app.handle());
             vj_osc_feedback::start(app.handle());
             let app = app.handle().clone();
@@ -351,18 +347,18 @@ pub fn run() {
             live_commands::show_lock_set,
             live_commands::midi_panic,
             export_commands::ltc_export,
-            transport_commands::setup::output_start,
-            transport_commands::setup::output_attach,
-            transport_commands::setup::output_set_clips,
-            transport_commands::setup::output_reconfigure,
-            transport_commands::setup::output_set_track_gain,
-            transport_commands::setup::output_set_tempo,
-            transport_commands::playback::output_stop,
-            transport_commands::playback::transport_play,
-            transport_commands::playback::transport_pause,
-            transport_commands::playback::transport_stop,
-            transport_commands::playback::transport_seek,
-            transport_commands::playback::transport_position,
+            transport_commands::output_start,
+            transport_commands::output_attach,
+            transport_commands::output_set_clips,
+            transport_commands::output_reconfigure,
+            transport_commands::output_set_track_gain,
+            transport_commands::output_set_tempo,
+            transport_commands::output_stop,
+            transport_commands::transport_play,
+            transport_commands::transport_pause,
+            transport_commands::transport_stop,
+            transport_commands::transport_seek,
+            transport_commands::transport_position,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

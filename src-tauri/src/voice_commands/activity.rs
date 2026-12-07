@@ -17,11 +17,8 @@ pub fn voice_activity(state: State<'_, Arc<VoiceState>>) -> Activity {
 }
 
 #[tauri::command]
-pub async fn voice_cache(
-    audio: State<'_, xhape_audio::SharedAudio>,
-    clear: bool,
-) -> Result<String> {
-    let audio = Arc::clone(&audio);
+pub async fn voice_cache(core: crate::Core<'_>, clear: bool) -> Result<String> {
+    let audio = Arc::clone(core.audio());
     tauri::async_runtime::spawn_blocking(move || {
         if clear {
             audio.clear();

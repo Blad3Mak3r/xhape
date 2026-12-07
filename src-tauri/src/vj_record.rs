@@ -15,8 +15,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::commands::SharedSession;
-use crate::transport_commands::SharedOutput;
 use crate::video_output::{self, GridSources, SharedVideoOutput};
+use crate::watch::StartOnChannel;
 use xhape_engine::analysis::{self, Ring};
 use xhape_project::{Project, ProjectState};
 use xhape_render::Screen;
@@ -373,8 +373,8 @@ fn start(app: &AppHandle, recording: &SharedRecording) -> Result<RecordState, St
 
     let size = video_output::composition_size(&session);
     // The sound exists only while an audio output runs.
-    let audio = app
-        .state::<SharedOutput>()
+    let audio = crate::core(app)
+        .output()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .is_some();
@@ -393,7 +393,7 @@ fn start(app: &AppHandle, recording: &SharedRecording) -> Result<RecordState, St
         session,
         sources: Sources {
             grid: Arc::clone(&app.state::<crate::vj_commands::SharedGrid>()),
-            modulation: Arc::clone(&app.state::<crate::modulation::SharedModulation>()),
+            modulation: Arc::clone(crate::core(app).modulation()),
             deck: Arc::clone(outputs.deck()),
         },
         recorder,
@@ -502,12 +502,12 @@ const STATE_EVERY: Duration = Duration::from_millis(500);
 #[tauri::command]
 pub fn vj_record_watch(
     recording: State<'_, SharedRecording>,
-    watches: State<'_, crate::watch::Watches>,
+    core: crate::Core<'_>,
     on_state: tauri::ipc::Channel<RecordState>,
 ) {
     let recording = Arc::clone(&recording);
     let mut changes = crate::watch::Changes::default();
-    watches.start(on_state, STATE_EVERY, move || {
+    core.watches().start_on(on_state, STATE_EVERY, move || {
         changes.next(
             recording
                 .lock()

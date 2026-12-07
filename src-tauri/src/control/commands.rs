@@ -1,4 +1,5 @@
 use super::*;
+use crate::watch::StartOnChannel;
 
 /// Opening a MIDI port can block, so the commands run off the main thread.
 async fn blocking<T: Send + 'static>(op: impl FnOnce() -> T + Send + 'static) -> T {
@@ -18,14 +19,15 @@ pub async fn control_get(control: State<'_, SharedControl>) -> Result<ControlVie
 #[tauri::command]
 pub fn control_watch(
     control: State<'_, SharedControl>,
-    watches: State<'_, crate::watch::Watches>,
+    core: crate::Core<'_>,
     on_view: tauri::ipc::Channel<ControlView>,
 ) {
     let control = Arc::clone(&control);
     let mut changes = crate::watch::Changes::default();
-    watches.start(on_view, Duration::from_secs(1), move || {
-        changes.next(control.view())
-    });
+    core.watches()
+        .start_on(on_view, Duration::from_secs(1), move || {
+            changes.next(control.view())
+        });
 }
 
 /// Keeps `prefs`, opens the inputs they ask for and answers with how that went. Sending the same

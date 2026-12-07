@@ -180,7 +180,7 @@ fn run_lights(app: &AppHandle, name: &str, index: usize, bindings: &[Binding], s
                 timeline = session.timeline_place();
                 timecode = session.active_timecode();
             }
-            let snapshot = light_snapshot(&app.state::<SharedOutput>());
+            let snapshot = light_snapshot(crate::core(app).output());
             let (position, cues, show) = match &snapshot {
                 Some((position, cues, show)) => (Some(position), cues.cues(), *show),
                 None => (None, &[][..], None),

@@ -9,7 +9,7 @@ use tauri::State;
 use tauri::ipc::Channel;
 
 use crate::video_output::SharedVideoOutput;
-use crate::watch::{Changes, Watches};
+use crate::watch::{Changes, StartOnChannel};
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 
@@ -28,14 +28,14 @@ pub struct VjHardwareStats {
 #[tauri::command]
 pub fn vj_hardware_watch(
     output: State<'_, SharedVideoOutput>,
-    watches: State<'_, Watches>,
+    core: crate::Core<'_>,
     on_stats: Channel<VjHardwareStats>,
 ) {
     let output = Arc::clone(&output);
     let mut system = xhape_hardware::Sampler::default();
     let mut fps = xhape_hardware::Fps::default();
     let mut changes = Changes::default();
-    watches.start(on_stats, SAMPLE_EVERY, move || {
+    core.watches().start_on(on_stats, SAMPLE_EVERY, move || {
         let outputs = output.hardware_outputs();
         let mut seen = HashSet::new();
         let gpus: Vec<_> = outputs

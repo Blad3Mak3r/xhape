@@ -5,7 +5,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use xhape_project::OutputConfig;
 
-pub(crate) use xhape_app::preferences::{AnalysisSource, Change, Microphone, Preferences};
+pub(crate) use xhape_app::preferences::{Change, Preferences};
 
 /// The preferences now, for the code that is not a command.
 pub(crate) fn get(app: &AppHandle) -> Result<Preferences, String> {

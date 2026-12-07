@@ -1,16 +1,13 @@
 //! Setlist preparation and operation. UI, MIDI and OSC share these entry points.
 use crate::{
-    commands::SharedSession,
-    live_commands::cue_list,
     transport_commands::{self, SharedOutput},
-    watch::{Changes, Watches},
+    watch::{Changes, StartOnChannel},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
-use xhape_audio::SharedAudio;
+use tauri::{AppHandle, Manager};
 use xhape_core::Clock;
 use xhape_engine::{
     output::OutputError,
@@ -19,16 +16,16 @@ use xhape_engine::{
 use xhape_project::{ControlKind, Project, ProjectState, ShowEdit};
 
 pub(crate) fn prepare_plan(
+    app: &xhape_app::App,
     project: &Project,
     id: &str,
-    session: &SharedSession,
-    audio: &SharedAudio,
 ) -> Result<Arc<ShowPlan>, OutputError> {
     let setlist = project
         .setlists
         .iter()
         .find(|s| s.id == id)
         .ok_or_else(|| OutputError::Stream("show.error.setlist".into()))?;
+    let session = app.session();
     let mut entries: Vec<PreparedEntry> = Vec::new();
     for entry in setlist.entries.iter().filter(|e| !e.omitted) {
         let timeline = project
@@ -45,7 +42,7 @@ pub(crate) fn prepare_plan(
             });
             continue;
         }
-        let cues = cue_list(project, timeline, session, audio);
+        let cues = app.cue_list(project, timeline);
         for track in timeline.tracks.iter().filter(|t| !t.muted) {
             if let xhape_project::TrackKind::Operator { orders, .. } = &track.kind {
                 for order in orders {
@@ -73,7 +70,7 @@ pub(crate) fn prepare_plan(
                 track.muted = false;
             }
         }
-        let programme = transport_commands::programme(project, &audible, session, audio, &cues);
+        let programme = app.programme(project, &audible, &cues);
         for track in timeline.tracks.iter().filter(|t| t.muted) {
             programme.set.levels().set_gain_db(&track.id, -60.0);
         }
@@ -199,8 +196,8 @@ pub(crate) fn state(output: &SharedOutput) -> Option<ShowState> {
 }
 
 #[tauri::command]
-pub fn show_state(output: State<'_, SharedOutput>) -> Option<ShowState> {
-    state(&output)
+pub fn show_state(core: crate::Core<'_>) -> Option<ShowState> {
+    state(core.output())
 }
 
 /// How often the show is looked at for a change.
@@ -209,14 +206,11 @@ const SHOW_EVERY: Duration = Duration::from_millis(100);
 /// Sends the state of the show (`None` while none is prepared) down `on_state` whenever it changes,
 /// until [`crate::watch::watch_stop`].
 #[tauri::command]
-pub fn show_watch(
-    output: State<'_, SharedOutput>,
-    watches: State<'_, Watches>,
-    on_state: Channel<Option<ShowState>>,
-) {
-    let output = Arc::clone(&output);
+pub fn show_watch(core: crate::Core<'_>, on_state: Channel<Option<ShowState>>) {
+    let output = Arc::clone(core.output());
     let mut changes = Changes::default();
-    watches.start(on_state, SHOW_EVERY, move || changes.next(state(&output)));
+    core.watches()
+        .start_on(on_state, SHOW_EVERY, move || changes.next(state(&output)));
 }
 
 #[tauri::command]
@@ -270,10 +264,10 @@ pub(crate) fn execute(
 #[tauri::command]
 pub fn show_action(
     app: AppHandle,
-    output: State<'_, SharedOutput>,
+    core: crate::Core<'_>,
     action: Action,
 ) -> Result<(), OutputError> {
-    execute(&app, &output, action)
+    execute(&app, core.output(), action)
 }
 
 #[tauri::command]
@@ -327,25 +321,13 @@ pub(crate) async fn prepare(app: AppHandle, setlist_id: String) -> Result<(), St
         .document()
         .ok_or("no project is open")?
         .project;
-    if transport_commands::is_playing(&app.state::<SharedOutput>()) {
+    let core = crate::core(&app);
+    if transport_commands::is_playing(core.output()) {
         return Err("stop the show first".into());
     }
-    transport_commands::output_start(
-        app.clone(),
-        app.state(),
-        app.state(),
-        app.state(),
-        project,
-        false,
-        false,
-        Some(setlist_id),
-        tauri::ipc::Channel::new(|_| Ok(())),
-        tauri::ipc::Channel::new(|_| Ok(())),
-        tauri::ipc::Channel::new(|_| Ok(())),
-        tauri::ipc::Channel::new(|_| Ok(())),
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    transport_commands::start_silent(core, project, Some(setlist_id))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -356,8 +338,8 @@ pub(crate) fn track_level(app: &AppHandle, id: &str, value: f32, mute: bool) -> 
     {
         return Err("invalidTrackLevel".into());
     }
-    let output = app.state::<SharedOutput>();
-    let reader = transport_commands::show_reader(&output).ok_or("outputNotRunning")?;
+    let reader =
+        transport_commands::show_reader(crate::core(app).output()).ok_or("outputNotRunning")?;
     if let Some((plan, tick)) = reader.show() {
         let track = plan.entries[tick.entry]
             .timeline
@@ -403,24 +385,12 @@ pub(crate) async fn prepare_timeline(app: AppHandle, timeline_id: &str) -> Resul
             .select_timeline(timeline_id)
             .map_err(|e| e.to_string())?
     };
-    transport_commands::output_start(
-        app.clone(),
-        app.state(),
-        app.state(),
-        app.state(),
-        state.project.clone(),
-        false,
-        false,
-        None,
-        tauri::ipc::Channel::new(|_| Ok(())),
-        tauri::ipc::Channel::new(|_| Ok(())),
-        tauri::ipc::Channel::new(|_| Ok(())),
-        tauri::ipc::Channel::new(|_| Ok(())),
-    )
-    .await
-    .map_err(|e| e.to_string())?;
-    use tauri::Emitter;
-    let _ = app.emit(transport_commands::TIMELINE_ADVANCED, state);
+    let core = crate::core(&app);
+    transport_commands::start_silent(Arc::clone(&core), state.project.clone(), None)
+        .await
+        .map_err(|e| e.to_string())?;
+    core.events()
+        .emit(xhape_app::Event::TimelineAdvanced(Box::new(state)));
     Ok(())
 }
 

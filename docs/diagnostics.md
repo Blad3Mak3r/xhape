@@ -38,7 +38,7 @@ Audio callbacks must not allocate or wait, so they never log. The stream error c
 | `mtc_errors` | MIDI messages that could not be sent. |
 | `cue_errors` | Messages of the MIDI and OSC cue tracks that could not be sent (`xhape-midi`, `xhape-osc`). |
 
-The `xhape-log` lane (`diagnostics/lane.rs`) compares them every ~33 ms and writes one line at most each second, e.g.
+The `xhape-log` lane (`xhape-app/src/transport/logging.rs`) compares them every ~33 ms and writes one line at most each second, e.g.
 `3 audio dropouts, 1 MIDI messages not sent`. cpal has no counter for late callbacks beyond `Xrun`; the existing
 real-time pace check (`clock_unpaced`) covers a device that runs ahead of the clock.
 

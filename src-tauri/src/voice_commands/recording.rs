@@ -1,5 +1,6 @@
 //! Microphone takes use the same durable job and attachment path as imported speech.
 use super::*;
+use crate::watch::StartOnChannel;
 
 pub(super) struct ActiveRecording {
     capture: xhape_engine::recording::Capture,
@@ -25,11 +26,11 @@ pub async fn voice_record_start(
     app: AppHandle,
     core: crate::Core<'_>,
     state: State<'_, Arc<VoiceState>>,
-    output: State<'_, SharedOutput>,
     project: Project,
     id: String,
 ) -> Result<()> {
     let session = core.session().clone();
+    let output = Arc::clone(core.output());
     project.validate().map_err(|_| Error::InvalidInput)?;
     let snapshot = snapshot(&project, &id, Some("recorded"))?;
     let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
@@ -98,12 +99,12 @@ const STATUS_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 #[tauri::command]
 pub fn voice_record_watch(
     state: State<'_, Arc<VoiceState>>,
-    watches: State<'_, crate::watch::Watches>,
+    core: crate::Core<'_>,
     on_status: tauri::ipc::Channel<Option<xhape_engine::recording::Status>>,
 ) {
     let state = Arc::clone(&state);
     let mut changes = crate::watch::Changes::default();
-    watches.start(on_status, STATUS_EVERY, move || {
+    core.watches().start_on(on_status, STATUS_EVERY, move || {
         let status = state
             .recording
             .lock()

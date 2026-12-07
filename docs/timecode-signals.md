@@ -179,7 +179,7 @@ not opened a second time: it counts in `sent` and in `via_output`, and only a po
 (`ControlAction::Panic`, `/xhape/panic`), the OSC API (`/xhape/v1/panic`) and Ctrl+Shift+P, each stopping the transport first.
 A setlist run keeps its own cue thread, which is not marked: its ports are opened for the burst like any other. The messages are pure (`midi_panic::messages`, `midi_panic::ports`) and tested with a recording port.
 
-### LTC to WAV (`ltc_wav.rs`, `export_commands.rs`)
+### LTC to WAV (`ltc_wav.rs`, `xhape-app/src/export.rs`)
 
 File > Export > LTC to WAV… renders the LTC of the active timeline offline. `ltc_export(project, path, options, on_progress)` uses
 the same `LtcStream` as the output, started at the timeline origin, so the file is the signal Xhape would send frame for
@@ -195,7 +195,7 @@ lasted over a second. A timeline with no cues has no length (`show.error.ltcEmpt
 a WAV file (`show.error.ltcTooLong`), and a render that fails leaves no half-written file. The tests decode the frames back from the
 bits of the file and compare them with the timecode of each frame at every frame rate.
 
-### Cue sheet (`cue_sheet.rs`, `export_commands.rs`)
+### Cue sheet (`cue_sheet.rs`, `xhape-app/src/export.rs`)
 
 `cue_sheet_export(project, scope, labels, path)` writes the same cues as a file for people who do not look at Xhape.
 `scope` is `active` (the timeline the backend has active) or `all`. The extension of `path` picks the format: `.html` / `.htm`
@@ -303,7 +303,7 @@ drum patterns, not on a library of real recordings.
 With no offset set, frame N starts exactly where the transport reaches frame N. Each LTC and MTC output can run ahead
 of or behind the transport by an offset of its own (below).
 
-## Output and transport commands (`output.rs`, `transport_commands/`)
+## Output and transport commands (`output.rs`, `xhape-app/src/transport/`)
 
 `output_start(project, onPosition, onLevels, onLive)` opens the devices `project.output` names and starts a stopped transport at
 `project.timecode.start`; it replaces a running output. TS wrappers are in `src/transport/api.ts`.

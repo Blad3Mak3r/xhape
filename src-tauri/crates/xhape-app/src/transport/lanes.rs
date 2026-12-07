@@ -1,4 +1,5 @@
 use super::*;
+use crate::Event;
 
 /// The device lane: says once when the programme's device is back after it was lost.
 #[derive(Default)]
@@ -79,7 +80,7 @@ impl EndLane {
 /// its start, and the window is told.
 #[derive(Clone)]
 pub(super) struct Advance {
-    pub(super) app: AppHandle,
+    pub(super) events: Events,
     pub(super) session: SharedSession,
 }
 
@@ -93,7 +94,7 @@ impl Advance {
         match next {
             Ok(Some(state)) => {
                 log::info!("show ended, the next timeline is the active one");
-                let _ = self.app.emit(TIMELINE_ADVANCED, state);
+                self.events.emit(Event::TimelineAdvanced(Box::new(state)));
             }
             Ok(None) => log::info!("show ended"),
             Err(err) => log::warn!("show ended, the next timeline could not be selected: {err}"),

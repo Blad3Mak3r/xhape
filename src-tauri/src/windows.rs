@@ -13,7 +13,7 @@ use xhape_project::ProjectMode;
 
 use crate::commands::SharedSession;
 use crate::commands::on_core;
-use crate::transport_commands::{SharedOutput, release};
+use crate::transport_commands::release;
 
 const LAUNCHER: &str = "launcher";
 const WELCOME: &str = "welcome";
@@ -279,15 +279,10 @@ pub async fn window_show_welcome(
 
 /// Replaces the welcome window with the editor, which opens `path` or starts a new show of the
 /// kind `mode` (a timeline show when absent), or from the VJ template `template`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "injected state and arguments of a command"
-)]
 #[tauri::command]
 pub async fn window_open_editor(
     app: AppHandle,
     core: crate::Core<'_>,
-    output: State<'_, SharedOutput>,
     pending: State<'_, PendingOpen>,
     path: Option<PathBuf>,
     use_pending: Option<bool>,
@@ -306,7 +301,7 @@ pub async fn window_open_editor(
     })
     .await
     .map_err(|err| err.to_string())?;
-    release(&output).await;
+    release(core.output()).await;
     let requested = pending.path();
     let path = if use_pending == Some(true) {
         requested

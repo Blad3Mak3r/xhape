@@ -12,7 +12,7 @@ use serde::{Serialize, Serializer};
 use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::transport_commands::{SharedOutput, is_playing};
+use crate::transport_commands::is_playing;
 
 /// The release found by [`update_check`], waiting for [`update_install`].
 #[derive(Default)]
@@ -68,9 +68,9 @@ pub async fn update_check(
 pub async fn update_install(
     app: AppHandle,
     pending: State<'_, PendingUpdate>,
-    output: State<'_, SharedOutput>,
+    core: crate::Core<'_>,
 ) -> Result<(), UpdateError> {
-    if is_playing(&output) {
+    if is_playing(core.output()) {
         return Err(UpdateError::Playing);
     }
     // Taken out so the lock is not held while downloading.

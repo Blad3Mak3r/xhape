@@ -11,24 +11,12 @@ use xhape_core::{Clock, ENGINE_RATE};
 use xhape_project::{
     AudioAsset, BeatSegment, ClipOp, CueEdited, CueOp, Document, Extent, FrameRate, ItemOp,
     ItemsOp, Lengths, MarksOp, Project, ProjectError, ProjectMode, ProjectState, Result, Session,
-    TempoMap, VideoAsset, marker_step,
+    TempoMap, marker_step,
 };
 
 use crate::{App, Event, vj_media_tempos};
 
 pub type SharedSession = Arc<Mutex<Session>>;
-
-/// How long the audio of an asset lasts, in samples at the engine rate; `None` when it cannot be
-/// read. Decoding it is the app's (S1.4), so the caller says how.
-pub type AudioSamples<'a> = &'a dyn Fn(&AudioAsset) -> Option<u64>;
-
-/// How long the media of the clips lasts. Decoding and probing are not moved here yet (S1.4, S1.9),
-/// so the caller says how.
-pub struct MediaLengths<'a> {
-    pub audio_samples: AudioSamples<'a>,
-    /// The frames of a timeline at the given rate that a video lasts.
-    pub video_frames: &'a dyn Fn(&VideoAsset, FrameRate) -> Option<u64>,
-}
 
 /// What importing a mappings file answers: the project with them and how many were taken.
 #[derive(Serialize)]
@@ -70,7 +58,7 @@ impl App {
             .ensure_editable()
     }
 
-    /// Replaces the project with a new one. The caller stopped what played it (S1.4, S1.6).
+    /// Replaces the project with a new one. The caller stopped what played it.
     pub fn project_new(
         &self,
         name: String,
@@ -89,7 +77,7 @@ impl App {
     }
 
     /// Replaces the project with the one in `path`. The caller stopped what played the old one
-    /// (S1.4, S1.6) and unpacks the embedded videos afterwards (S1.9).
+    /// and the voice (S1.6), and unpacks the embedded videos afterwards (S1.9).
     pub fn project_open(&self, path: PathBuf) -> Result<ProjectState> {
         let opened = path.clone();
         let voice_directory = self.paths.data.join("generated-voice");
@@ -156,7 +144,7 @@ impl App {
 
     // The timeline operations take the project the window shows and make it the document first, so
     // they act on what the user sees even when the window's last edit has not been synced yet. The
-    // caller makes sure the show is not playing where it must not (S1.4).
+    // caller makes sure the show is not playing where it must not.
 
     /// Adds a timeline named `"{label} N"` and makes it the active one.
     pub fn timeline_add(&self, project: Project, label: &str) -> Result<ProjectState> {
@@ -216,14 +204,13 @@ impl App {
         id: &str,
         op: ClipOp,
         frame: u64,
-        samples: AudioSamples,
     ) -> Result<ProjectState> {
         let (asset, rate) = {
             let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
             s.update(project)?;
             s.clip_asset(id)?
         };
-        let samples = samples(&asset).ok_or_else(|| {
+        let samples = self.samples_of(&asset).ok_or_else(|| {
             ProjectError::Invalid(format!("the audio of {} cannot be read", asset.name))
         })?;
         let asset_frames = Clock::new(ENGINE_RATE, rate).samples_to_frames(samples);
@@ -243,7 +230,7 @@ impl App {
 
     /// How long the media of the clips of the active timeline lasts, in frames of it, for those
     /// that play all of their media. What cannot be read counts as lasting nothing.
-    fn clip_lengths(&self, media: &MediaLengths) -> Result<Lengths> {
+    fn clip_lengths(&self) -> Result<Lengths> {
         let (audio_assets, videos, rate) = self
             .session
             .lock()
@@ -252,14 +239,14 @@ impl App {
         let clock = Clock::new(ENGINE_RATE, rate);
         let mut lengths = Lengths::default();
         for asset in audio_assets {
-            if let Some(samples) = (media.audio_samples)(&asset) {
+            if let Some(samples) = self.samples_of(&asset) {
                 lengths
                     .audio
                     .insert(asset.id, clock.samples_to_frames(samples));
             }
         }
         for video in videos {
-            if let Some(frames) = (media.video_frames)(&video, rate) {
+            if let Some(frames) = self.hooks().video_frames(&self.session, &video, rate) {
                 lengths.video.insert(video.id, frames);
             }
         }
@@ -268,18 +255,13 @@ impl App {
 
     /// Moves or removes many items of the active timeline at once, with ripple if asked (see
     /// [`ItemsOp`]); the answer is the project with the edit made.
-    pub fn items_edit(
-        &self,
-        project: Project,
-        op: ItemsOp,
-        media: &MediaLengths,
-    ) -> Result<ProjectState> {
+    pub fn items_edit(&self, project: Project, op: ItemsOp) -> Result<ProjectState> {
         self.session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .update(project)?;
         let lengths = if op.needs_lengths() {
-            self.clip_lengths(media)?
+            self.clip_lengths()?
         } else {
             Lengths::default()
         };
@@ -324,17 +306,12 @@ impl App {
 
     /// The stretch of the active timeline that the items `ids` cover, or all its content when none
     /// are given; `None` when there is nothing. The window turns it into a zoom.
-    pub fn items_extent(
-        &self,
-        project: Project,
-        ids: &[String],
-        media: &MediaLengths,
-    ) -> Result<Option<Extent>> {
+    pub fn items_extent(&self, project: Project, ids: &[String]) -> Result<Option<Extent>> {
         self.session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .update(project)?;
-        let lengths = self.clip_lengths(media)?;
+        let lengths = self.clip_lengths()?;
         self.session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

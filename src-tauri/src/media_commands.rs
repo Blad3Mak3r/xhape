@@ -11,7 +11,6 @@ use crate::Core;
 use crate::commands::on_core;
 use crate::video_output::SharedVideoOutput;
 use xhape_app::media::{Collected, Relinked};
-use xhape_audio::SharedAudio;
 use xhape_project::media::MediaList;
 use xhape_project::{Project, ProjectError, Result};
 
@@ -37,7 +36,7 @@ fn forget_thumbnails(app: &AppHandle, before: &Project, after: &Project) {
 }
 
 /// What was learned of media while it was offline is wrong now: decode, read and draw it again.
-fn media_changed(audio: &SharedAudio, output: &SharedVideoOutput) {
+fn media_changed(audio: &xhape_app::SharedAudio, output: &SharedVideoOutput) {
     audio.clear();
     crate::video_commands::media_changed();
     output.retry_media();
@@ -55,7 +54,6 @@ pub async fn media_list(core: Core<'_>, project: Project) -> Result<MediaList> {
 pub async fn media_relink(
     app: AppHandle,
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
     output: State<'_, SharedVideoOutput>,
     project: Project,
     id: String,
@@ -64,7 +62,7 @@ pub async fn media_relink(
     let before = project.clone();
     let relinked = on_core(&core, move |app| app.media_relink(project, &id, &path)).await?;
     forget_thumbnails(&app, &before, &relinked.state.project);
-    media_changed(&audio, &output);
+    media_changed(core.audio(), &output);
     Ok(relinked)
 }
 
@@ -72,7 +70,6 @@ pub async fn media_relink(
 pub async fn media_search_folder(
     app: AppHandle,
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
     output: State<'_, SharedVideoOutput>,
     project: Project,
     folder: PathBuf,
@@ -80,7 +77,7 @@ pub async fn media_search_folder(
     let before = project.clone();
     let relinked = on_core(&core, move |app| app.media_search_folder(project, &folder)).await?;
     forget_thumbnails(&app, &before, &relinked.state.project);
-    media_changed(&audio, &output);
+    media_changed(core.audio(), &output);
     Ok(relinked)
 }
 
@@ -89,7 +86,6 @@ pub async fn media_search_folder(
 pub async fn media_collect(
     app: AppHandle,
     core: Core<'_>,
-    audio: State<'_, SharedAudio>,
     output: State<'_, SharedVideoOutput>,
     project: Project,
 ) -> Result<Collected> {
@@ -98,6 +94,6 @@ pub async fn media_collect(
     if let Ok(done) = &collected {
         forget_thumbnails(&app, &before, &done.state.project);
     }
-    media_changed(&audio, &output);
+    media_changed(core.audio(), &output);
     collected
 }

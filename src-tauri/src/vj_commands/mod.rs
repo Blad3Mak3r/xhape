@@ -4,7 +4,6 @@
 
 use crate::commands::{SharedSession, blocking};
 use crate::video_commands::known_probe;
-use crate::watch::Watches;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};

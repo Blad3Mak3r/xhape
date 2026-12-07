@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use serde::Serialize;
+use xhape_audio::SharedAudio;
 use xhape_core::{Clock, ENGINE_RATE};
 use xhape_project::{
     DropAt, Dropped, FrameRate, MediaKind, Project, ProjectError, ProjectState, Result, Staged,
     media_kind,
 };
 
-use crate::session::AudioSamples;
+use crate::cues::samples_of;
 use crate::{App, SharedSession, vj_media_tempos};
 
 /// What a drop answers: the project with the files placed and how many were left out.
@@ -25,14 +26,13 @@ pub struct DropPlaced {
 impl App {
     /// Places audio and video files on the active timeline from frame `at` (from its start), one
     /// after another: on the track `track` when it takes them, else on a new track of the right
-    /// kind. How long audio lasts is for `samples` to say (S1.4).
+    /// kind.
     pub fn project_drop_timeline(
         &self,
         project: Project,
         paths: &[PathBuf],
         track: Option<&str>,
         at: u64,
-        samples: AudioSamples,
     ) -> Result<DropPlaced> {
         log::info!("{} files dropped on the timeline", paths.len());
         let rate = {
@@ -47,7 +47,7 @@ impl App {
         for path in paths {
             let file = match media_kind(path) {
                 Some(kind @ (MediaKind::Audio | MediaKind::Video)) => {
-                    stage(&self.session, samples, path, kind, rate)
+                    stage(&self.session, &self.audio, path, kind, rate)
                 }
                 _ => None,
             };
@@ -110,7 +110,7 @@ impl App {
 /// Registers a file and finds how long it lasts on a timeline at `rate`; `None` when it cannot be read.
 fn stage(
     session: &SharedSession,
-    samples: AudioSamples,
+    audio: &SharedAudio,
     path: &Path,
     kind: MediaKind,
     rate: FrameRate,
@@ -127,7 +127,9 @@ fn stage(
         .stage_drop(path, kind)
         .ok()?;
     let frames = match &media {
-        Dropped::Audio(asset) => Clock::new(ENGINE_RATE, rate).samples_to_frames(samples(asset)?),
+        Dropped::Audio(asset) => {
+            Clock::new(ENGINE_RATE, rate).samples_to_frames(samples_of(session, audio, asset)?)
+        }
         Dropped::Video(_) => frames,
     };
     Some(Staged { media, frames })

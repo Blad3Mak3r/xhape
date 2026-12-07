@@ -8,7 +8,7 @@ pub fn is_playing(state: &SharedOutput) -> bool {
 }
 
 /// Where the transport of the running output is and the cues it plays, for the remote control.
-pub(crate) fn snapshot(state: &SharedOutput) -> Option<(Position, Arc<CueList>)> {
+pub fn snapshot(state: &SharedOutput) -> Option<(Position, Arc<CueList>)> {
     lock(state).as_ref().map(|running| {
         let reader = running.output.reader();
         if let Some((plan, tick, position)) = reader.show_snapshot() {
@@ -22,7 +22,7 @@ pub(crate) fn snapshot(state: &SharedOutput) -> Option<(Position, Arc<CueList>)>
 /// What the pads of a MIDI controller light from: the transport, the cues and the tick of the
 /// prepared setlist, read the way the Live view reads them (`show_commands::state`): a lost audio
 /// device stops the transport and takes GO away.
-pub(crate) fn light_snapshot(
+pub fn light_snapshot(
     state: &SharedOutput,
 ) -> Option<(Position, Arc<CueList>, Option<xhape_engine::show::ShowTick>)> {
     lock(state).as_ref().map(|running| {
@@ -67,18 +67,13 @@ pub fn routing_snapshot(state: &SharedOutput) -> Option<AudioRoutingState> {
 }
 
 /// Closes the running output, if any. Taken first and dropped after: stopping waits for threads,
-/// and the lock must be free for the `transport_*` commands, which run on the main thread, in the
-/// meantime.
-pub async fn release(state: &SharedOutput) {
-    let state = Arc::clone(state);
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        let _transition = transition();
-        let previous = lock(&state).take();
-        let running = previous.is_some();
-        drop(previous);
-        if running {
-            log::info!("output stopped");
-        }
-    })
-    .await;
+/// and the lock must be free for the transport commands in the meantime.
+pub fn release(state: &SharedOutput) {
+    let _transition = transition();
+    let previous = lock(state).take();
+    let running = previous.is_some();
+    drop(previous);
+    if running {
+        log::info!("output stopped");
+    }
 }

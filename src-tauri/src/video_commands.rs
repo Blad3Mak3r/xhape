@@ -529,12 +529,11 @@ pub struct VideoSound {
 pub async fn video_sound(
     app: AppHandle,
     core: crate::Core<'_>,
-    audio: State<'_, SharedAudio>,
     asset: VideoAsset,
 ) -> std::result::Result<Option<VideoSound>, AudioError> {
     let session = core.session().clone();
     video_cache(&app)?;
-    let (session, audio) = (Arc::clone(&session), Arc::clone(&audio));
+    let (session, audio) = (Arc::clone(&session), Arc::clone(core.audio()));
     tauri::async_runtime::spawn_blocking(move || {
         let sound = Stage::start(&crate::core(&app), &asset.id, "sound");
         let Some(decoded) = load_audio(&session, &audio, &asset)? else {

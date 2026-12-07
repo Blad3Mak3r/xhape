@@ -15,12 +15,12 @@ pub async fn voice_import(
     app: AppHandle,
     core: crate::Core<'_>,
     state: State<'_, Arc<VoiceState>>,
-    output: State<'_, SharedOutput>,
     project: Project,
     id: String,
     path: std::path::PathBuf,
 ) -> Result<String> {
     let session = core.session().clone();
+    let output = Arc::clone(core.output());
     project.validate().map_err(|_| Error::InvalidInput)?;
     let snapshot = snapshot(&project, &id, Some("recorded"))?;
     let session_id = session
@@ -107,11 +107,11 @@ pub async fn voice_generate(
     app: AppHandle,
     core: crate::Core<'_>,
     state: State<'_, Arc<VoiceState>>,
-    output: State<'_, SharedOutput>,
     project: Project,
     id: String,
 ) -> Result<String> {
     let session = core.session().clone();
+    let output = Arc::clone(core.output());
     if !transport_stopped(&output) {
         return Err(Error::Stopped);
     }
@@ -329,12 +329,12 @@ pub async fn voice_commit(
     app: AppHandle,
     state: State<'_, Arc<VoiceState>>,
     core: crate::Core<'_>,
-    output: State<'_, SharedOutput>,
     project: Project,
     job_id: String,
     recover: bool,
 ) -> Result<ProjectState> {
     let session = core.session().clone();
+    let output = Arc::clone(core.output());
     project.validate().map_err(|_| Error::InvalidInput)?;
     let store = job_store(&app)?;
     let state = Arc::clone(&state);
