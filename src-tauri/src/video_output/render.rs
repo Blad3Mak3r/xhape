@@ -75,6 +75,8 @@ pub(super) struct Render {
     pub(super) players: std::collections::HashMap<String, xhape_video::Decoding>,
     /// When the decode timings were last written to the log.
     pub(super) timing_logged: Instant,
+    /// Clips that D3D12VA could not decode, as last logged.
+    pub(super) d3d12_fallbacks: u64,
     /// What the VJ grid plays, and the grid copied from the session for a VJ project, which
     /// shows its grid instead of a timeline.
     pub(super) grid: xhape_app::vj::SharedGrid,
@@ -251,7 +253,10 @@ impl Render {
         let presented = self
             .screen
             .draw(&pictures, self.card_size, &self.quads, &self.masks, post)
-            .unwrap_or(false);
+            .unwrap_or_else(|_| {
+                self.metrics.failed();
+                false
+            });
         if presented {
             self.frames.fetch_add(1, Ordering::Relaxed);
             self.metrics.presented(Instant::now());
@@ -324,9 +329,28 @@ impl Render {
                 log::info!("video: {}", decoding_line(&report));
             }
         }
+        let d3d12 = xhape_video::d3d12_stats();
+        if d3d12.clip_fallbacks != self.d3d12_fallbacks {
+            self.d3d12_fallbacks = d3d12.clip_fallbacks;
+            log::info!(
+                "video: D3D12VA decoding was asked for, but {} clip(s) could not use it and \
+                 decode on D3D11VA or the CPU",
+                d3d12.clip_fallbacks
+            );
+        }
         if self.timing_logged.elapsed() >= TIMING_EVERY {
             let seconds = self.timing_logged.elapsed().as_secs();
             self.timing_logged = Instant::now();
+            if d3d12.requested {
+                log::info!(
+                    "video: D3D12VA: {} clips, {} fell back, {} frames copied to memory by the decoder, \
+                     {} copied to memory for CPU drawing",
+                    d3d12.clips,
+                    d3d12.clip_fallbacks,
+                    d3d12.frame_fallbacks,
+                    d3d12.screen_copies
+                );
+            }
             let timings = self
                 .deck
                 .lock()

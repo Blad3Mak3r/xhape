@@ -20,8 +20,9 @@ fn fixture(name: &str) -> PathBuf {
 fn level(file: &mut VideoFile, index: u64) -> u8 {
     let frame = file.frame(index).unwrap();
     assert_eq!(frame.index, index);
-    assert_eq!(frame.rgba.len(), 64 * 36 * 4);
-    frame.rgba[0]
+    let rgba = frame.rgba();
+    assert_eq!(rgba.len(), 64 * 36 * 4);
+    rgba[0]
 }
 
 fn levels_in_order(name: &str) -> Vec<u8> {
@@ -97,7 +98,8 @@ fn a_webm_with_an_alpha_track_should_keep_its_transparency() {
     assert_eq!((info.codec.as_str(), info.frames), ("vp9", 10));
     let frame = file.frame(4).unwrap();
     assert!(frame.alpha);
-    let pixel = |x: usize| &frame.rgba[x * 4..x * 4 + 4];
+    let rgba = frame.rgba();
+    let pixel = |x: usize| &rgba[x * 4..x * 4 + 4];
     assert!(pixel(5)[0] > 250 && pixel(5)[3] == 255, "{:?}", pixel(5));
     assert_eq!(pixel(50)[3], 0);
     // Without an alpha track nothing changes.
@@ -140,7 +142,7 @@ fn the_player_should_end_on_the_newest_request() {
         assert!(Instant::now() < deadline, "frame 30 never arrived");
         std::thread::sleep(Duration::from_millis(5));
     };
-    assert_eq!(frame.rgba[0], played[30]);
+    assert_eq!(frame.rgba()[0], played[30]);
 }
 
 #[test]

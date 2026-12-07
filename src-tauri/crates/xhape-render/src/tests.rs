@@ -189,3 +189,50 @@ fn intel_gen7_should_match_only_intel_gen7() {
     assert!(!super::intel_gen7(0x8086, 0x1916), "Skylake");
     assert!(!super::intel_gen7(0x1002, 0x0A26), "AMD");
 }
+
+/// A picture "in a texture" whose copy is made on request, as a decoder's is.
+#[derive(Debug)]
+struct Fake(Option<std::sync::Arc<[u8]>>);
+
+impl xhape_core::SharedPicture for Fake {
+    fn handle(&self) -> isize {
+        0
+    }
+    fn key(&self) -> u64 {
+        1
+    }
+    fn adapter_luid(&self) -> u64 {
+        0
+    }
+    fn texture_size(&self) -> (u32, u32, u32) {
+        (2, 2, 1)
+    }
+    fn array_layer(&self) -> u32 {
+        0
+    }
+    fn format(&self) -> xhape_core::Yuv420 {
+        xhape_core::Yuv420 {
+            wide: false,
+            matrix: xhape_core::YuvMatrix::Bt709,
+            range: xhape_core::YuvRange::Full,
+        }
+    }
+    fn planes(&self) -> Option<std::sync::Arc<[u8]>> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn a_shared_picture_should_read_as_its_copy_and_as_black_without_one() {
+    use super::Pixels;
+    let planes: std::sync::Arc<[u8]> = vec![200, 200, 200, 200, 128, 128].into();
+    let shared: std::sync::Arc<dyn xhape_core::SharedPicture> =
+        std::sync::Arc::new(Fake(Some(planes.clone())));
+    let pixels = Pixels::Shared(&shared);
+    assert!(pixels.fits(2, 2) && pixels.blocks().is_none());
+    let want = Pixels::Yuv(&planes, shared.format()).rgba(2, 2);
+    assert_eq!(pixels.rgba(2, 2), want);
+    assert_eq!(pixels.rgba_in(2, 2, &mut Vec::new()), &want[..]);
+    let lost: std::sync::Arc<dyn xhape_core::SharedPicture> = std::sync::Arc::new(Fake(None));
+    assert_eq!(Pixels::Shared(&lost).rgba(2, 1), vec![0; 8]);
+}

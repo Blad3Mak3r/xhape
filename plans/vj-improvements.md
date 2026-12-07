@@ -77,7 +77,7 @@ not reopen that approach.
 | R7 | Legacy embedded media (format < 16) is copied whole to disk under the session lock on first use, from the render path. | `xhape-project/src/session/assets.rs:51-59` | done (this PR): a background thread unpacks embedded videos on open; render and player paths get "not ready" instead of copying under the lock |
 | R8 | No end-to-end frame budget or GPU pass timing baseline to identify the actual bottleneck. | `video_output/trace.rs`, `video_output/render.rs`, `xhape-render/src/lib.rs`, `capture.rs` | in progress: instrumentation in #270 (per-output frame times, stages, uploads, submits, optional GPU timestamps); baseline runs on Windows and Linux pending |
 | R9 | Each output draws its own GPU composition even when the CPU-side grid snapshot is shared. Offscreen monitors and recording can also recompose. | `video_output/grid.rs` (`SharedFrame`, `grid_frame`), `video_output/render.rs` (`Render::step`), `xhape-render/src/lib.rs` (`Screen::draw`), `capture.rs` | open: compose once per compatible adapter, composition scope and tick; reuse the GPU result for output-specific mapping, previews and recording. Depends on R2. |
-| R10 | Hardware-decoded frames are transferred back to CPU-accessible memory before texture upload. NV12/P010 reduces traffic but does not remove this round trip. | `xhape-video/src/decode.rs` (`av_hwframe_transfer_data`), `xhape-render/src/lib.rs` (`upload`), `yuv.rs` | open: investigate native GPU frame import and zero-copy per platform; retain current transfer/upload fallback. |
+| R10 | Hardware-decoded frames are transferred back to CPU-accessible memory before texture upload. NV12/P010 reduces traffic but does not remove this round trip. | `xhape-video/src/decode.rs` (`av_hwframe_transfer_data`), `xhape-render/src/lib.rs` (`upload`), `yuv.rs` | in progress: Windows D3D12VA shared-texture import behind `XHAPE_D3D12_DECODE=1` in this PR (zero-copy decode → wgpu DX12; DXC shipped beside the exe). Measured with 3x 4K H.264 on an RTX 4080: decode avg ~10 → 0.5 ms/frame, transfer ~6 → 0 ms, re-upload ~1.1 GB/s → 0, output p99 5–6 → 4.35 ms at 250 Hz. Linux (VA-API/DMA-BUF) and macOS (IOSurface) pending. |
 | R11 | Live monitors render offscreen, read RGBA back to CPU, package it for Tauri IPC and draw it in the webview. This can compete with the stage output and UI. | `video_output/monitor_gpu.rs`, `xhape-render/src/capture.rs`, `src/vj/store.ts` (`bindFrames`) | open: reuse the compositor's matching textures, cap preview work to visible demand, reduce readback/copies and investigate native presentation without replacing React. |
 | R12 | YUV conversion submits a separate command buffer per newly uploaded YUV frame, before the final composition submit. | `xhape-render/src/yuv.rs` (`Converter::convert`), `xhape-render/src/lib.rs` (`upload`, `stage`, `draw`), `capture.rs` | done (#273): conversions are recorded in the frame encoder, each with its own parameter buffer, and submitted once; submit timing to be compared with R8 metrics on hardware. |
 | R13 | FIFO with desired maximum frame latency 1 may constrain CPU/GPU overlap on some drivers. | `xhape-render/src/lib.rs` (`Screen::start`, `SurfaceConfiguration`) | in progress: Preferences > Graphics > Output frame latency (1 default, 2) in this PR for the A/B test; default stays 1. Windows baseline (240 Hz, latency 1): acquire 0.05 ms, p99 ~6 ms, so no gain expected there; Linux pending |
@@ -110,6 +110,28 @@ not reopen that approach.
   is a useful intermediate result but must not be labelled zero-copy. Verify colour range, matrix, bit depth,
   alpha, seeking, transitions, decoder fallback and device recovery. Do not introduce a Vulkan-only engine
   or Vulkan Video dependency without a separate owner decision.
+  - *R10 spike, Windows (opt-in `XHAPE_D3D12_DECODE=1`, default off).* H.264/HEVC clips of the output decode with
+    D3D12VA into shared-heap textures; each DX12 screen on the same adapter opens them with `OpenSharedHandle` and
+    the YUV pass reads the NV12/P010 planes, so `av_hwframe_transfer_data` is gone. Anything else keeps today's
+    path: a clip D3D12VA cannot decode falls back to D3D11VA and then the CPU, and a frame that cannot be shared, or
+    a screen that cannot open it (not DX12, another adapter), copies it once (`SharedPicture::planes`). Facts:
+    - FFmpeg honours `AVD3D12VADeviceContext.heap_flags` on the device context, so Xhape creates the device
+      (`av_hwdevice_ctx_alloc` + `D3D12CreateDevice` on DXGI's high performance adapter) with
+      `D3D12_HEAP_FLAG_SHARED` before `av_hwdevice_ctx_init`.
+    - An RTX 4080 gives one texture per frame (not an array) of exactly the picture's size; the shader clamps chroma
+      to the picture's area for drivers that align the texture.
+    - The decoder thread waits on the frame's fence before handing the picture out (the decode log's `transfer`). A
+      picture holds an `av_frame_ref`, and a screen keeps it 4 draws after reading it; the pool has 16 extra frames
+      (`EXTRA_D3D12_FRAMES`), and if more are in flight the decoder errors and the clip falls back.
+    - Resource state: FFmpeg leaves the texture in `COMMON`; the wgpu texture is created per picture as
+      uninitialised, so wgpu's first barrier is `COMMON` to shader resource and no state is cached across pictures.
+      Not checked against the D3D12 debug layer.
+    - wgpu picks Vulkan before DX12 on Windows and only DX12 can open the textures, so the flag makes the windows ask
+      for DX12 (`WGPU_BACKEND` still wins). Shader compilation took 4.9 s per screen with FXC and 0.45 s with DXC, so
+      DXC is shipped beside the exe (`scripts/fetch-dxc.ps1`). Offscreen monitors stay on Vulkan and read the copy.
+      A window presents one black frame as soon as its device is up.
+    - The output matches the CPU conversion within 1 of 255 on all three clips.
+    Not covered: Vulkan/Linux/macOS interop, a screen on another adapter (it copies), graph media nodes (they copy).
 - **R11 — editor monitors.** Retain Tauri and React, existing binary channels, acknowledgement/backpressure,
   hidden-window suspension and CPU fallback. Reuse matching completed textures and scale on GPU before
   readback; use panel physical size and a bounded preview refresh budget, avoid needless readbacks when

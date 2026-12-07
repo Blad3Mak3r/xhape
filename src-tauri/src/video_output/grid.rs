@@ -617,6 +617,9 @@ pub(crate) fn media_pictures<'a>(
 }
 
 fn frame_pixels(frame: &xhape_video::Frame) -> Pixels<'_> {
+    if let Some(shared) = &frame.shared {
+        return Pixels::Shared(shared);
+    }
     match &frame.texture {
         Some((xhape_video::Texture::Bc1, blocks)) => Pixels::Bc1(blocks),
         Some((xhape_video::Texture::Bc3, blocks)) => Pixels::Bc3(blocks),

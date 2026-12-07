@@ -51,6 +51,8 @@ pub(super) struct MonitorGpu {
     cooldown: Cooldown,
     /// Whether this screen has delivered a picture; the first readback is allowed longer.
     warmed: bool,
+    /// A picture this screen could not open from the decoder's texture was logged.
+    refusal_noted: bool,
     tag: u64,
     pending: Vec<(u64, String)>,
     ready: HashMap<String, Captured>,
@@ -89,8 +91,19 @@ impl MonitorGpu {
             self.screen = None;
         }
         if self.screen.is_none() {
+            let creating = Instant::now();
             match Screen::offscreen() {
-                Ok(screen) => self.screen = Some(screen),
+                Ok(screen) => {
+                    let adapter = screen.adapter();
+                    log::info!(
+                        "VJ monitor: GPU ready in {} ms on {} ({}){}",
+                        creating.elapsed().as_millis(),
+                        adapter.backend,
+                        adapter.name,
+                        super::window::compiler_note(&adapter.backend)
+                    );
+                    self.screen = Some(screen);
+                }
                 Err(error) => {
                     self.fallback(error);
                     return None;
@@ -106,6 +119,15 @@ impl MonitorGpu {
             frames.extend(screen.capture_finish());
         }
         super::trace::read_back(reading.elapsed());
+        let stats = screen.take_stats();
+        super::trace::shared(stats.shared, stats.shared_fallbacks);
+        if let Some(reason) = stats.shared_refusal
+            && !std::mem::replace(&mut self.refusal_noted, true)
+        {
+            log::warn!(
+                "VJ monitor: a D3D12 picture could not be opened by this screen and was copied to memory: {reason}"
+            );
+        }
         for frame in frames {
             if let Some((_, scope)) = self.pending.iter().find(|(tag, _)| *tag == frame.tag)
                 && self

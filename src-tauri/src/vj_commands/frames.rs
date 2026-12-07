@@ -56,6 +56,8 @@ impl StreamStats {
         self.trace.cached += trace.cached;
         self.trace.gpu += trace.gpu;
         self.trace.cpu += trace.cpu;
+        self.trace.shared += trace.shared;
+        self.trace.copied += trace.copied;
     }
 
     /// The summary line, or `None` when no frame was sent.
@@ -70,7 +72,8 @@ impl StreamStats {
         Some(format!(
             "VJ monitor {name}: {:.1} fps over {:.0} s, frame {width}x{height} {} KB; \
              render avg {:.1} ms max {:.1} ms (lock wait avg {:.1} ms, gpu draw+readback avg {:.1} ms), \
-             ipc+paint avg {:.1} ms max {:.1} ms; frames gpu {} cpu {} cached {}",
+             ipc+paint avg {:.1} ms max {:.1} ms; frames gpu {} cpu {} cached {}; \
+             decoded pictures shared {}, copied {}",
             frames / secs,
             secs,
             self.bytes / self.frames as usize / 1000,
@@ -83,6 +86,8 @@ impl StreamStats {
             self.trace.gpu,
             self.trace.cpu,
             self.trace.cached,
+            self.trace.shared,
+            self.trace.copied,
         ))
     }
 
@@ -243,7 +248,8 @@ mod tests {
             line,
             "VJ monitor Composition: 2.0 fps over 1 s, frame 480x270 518 KB; \
              render avg 4.0 ms max 6.0 ms (lock wait avg 0.0 ms, gpu draw+readback avg 0.0 ms), \
-             ipc+paint avg 6.0 ms max 8.0 ms; frames gpu 0 cpu 0 cached 0"
+             ipc+paint avg 6.0 ms max 8.0 ms; frames gpu 0 cpu 0 cached 0; \
+             decoded pictures shared 0, copied 0"
         );
         assert!(
             StreamStats::new()

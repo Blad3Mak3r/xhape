@@ -31,6 +31,7 @@ pub use graph_effects::GraphEffects;
 mod geometry;
 mod pipelines;
 mod projection;
+mod shared;
 mod timing;
 mod types;
 mod yuv;
@@ -38,7 +39,7 @@ mod yuv;
 pub use geometry::*;
 use pipelines::*;
 pub use projection::Projection;
-pub use timing::DrawStats;
+pub use timing::{DrawStats, ImportRefusal};
 pub use types::*;
 
 #[cfg(test)]
@@ -216,6 +217,8 @@ pub struct Screen {
     wide_textures: bool,
     /// Turns YUV pictures into RGBA, made by the first.
     yuv: Option<yuv::Converter>,
+    /// The decoder textures this screen reads pictures from (see [`shared`]).
+    shared: shared::Shared,
     /// The texture of each layer, from the bottom.
     pictures: Vec<Option<Uploaded>>,
     route_size: (u32, u32),
@@ -271,6 +274,8 @@ pub struct Adapter {
     pub name: String,
     pub vendor: u32,
     pub device: u32,
+    /// The graphics API it is reached through (`Vulkan`, `Dx12`, `Metal`, `Gl`).
+    pub backend: String,
 }
 
 /// The last error the GPU reported while drawing, shared with whoever reports it. A GPU error never
@@ -319,15 +324,53 @@ pub fn backend_note() -> Option<&'static str> {
     )
 }
 
-/// The wgpu instance of a screen. `WGPU_BACKEND` wins over everything else.
+/// The wgpu instance of a screen, windowed or offscreen. `WGPU_BACKEND` wins over everything else.
 fn new_instance() -> wgpu::Instance {
     // Without a display handle: Vulkan, DX12 and Metal take what they need from the window,
     // and the GL backend's handle check refuses some window systems' handles.
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    if let Some(backends) = wgpu::Backends::from_env().or_else(gl_fallback) {
+    if let Some(backends) = wgpu::Backends::from_env()
+        .or_else(gl_fallback)
+        .or_else(shared::backend)
+    {
         descriptor.backends = backends;
     }
     wgpu::Instance::new(descriptor)
+}
+
+/// Presents one cleared black frame of `surface`, which needs no pipeline.
+fn show_black(device: &wgpu::Device, queue: &wgpu::Queue, surface: &wgpu::Surface<'_>) {
+    if let wgpu::CurrentSurfaceTexture::Success(frame)
+    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) = surface.get_current_texture()
+    {
+        let view = frame.texture.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("black"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        }));
+        queue.submit([encoder.finish()]);
+        queue.present(frame);
+    }
+}
+
+/// Whether `dxcompiler.dll` sits next to the executable, which is where wgpu's DX12 backend looks
+/// for the fast shader compiler (it falls back to the slow FXC without it).
+pub fn dxc_beside_exe() -> bool {
+    cfg!(windows)
+        && std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("dxcompiler.dll")))
+            .is_some_and(|dll| dll.exists())
 }
 
 impl Screen {
@@ -469,6 +512,7 @@ impl Screen {
         if wide_textures {
             required_features |= wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
         }
+        required_features |= shared::features(adapter);
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("xhape-render"),
@@ -520,6 +564,9 @@ impl Screen {
                     color_space: wgpu::SurfaceColorSpace::Auto,
                 };
                 surface.configure(&device, &config);
+                // Before the pipelines below, which can take seconds to compile: the window shows
+                // black, not the system's white, while they are made.
+                show_black(&device, &queue, surface);
                 config
             }
             None => wgpu::SurfaceConfiguration {
@@ -590,6 +637,7 @@ impl Screen {
             bc_textures,
             wide_textures,
             yuv: None,
+            shared: Default::default(),
             pictures: (0..MAX_DRAW_SLOTS).map(|_| None).collect(),
             route_size: (0, 0),
             routes: Vec::new(),
@@ -606,6 +654,7 @@ impl Screen {
                 name: info.name,
                 vendor: info.vendor,
                 device: info.device,
+                backend: format!("{:?}", info.backend),
             },
             instance: instance.clone(),
             lost,
@@ -668,11 +717,17 @@ impl Screen {
                 self.lost_run.drawn();
                 frame
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.stats.timeouts += 1;
+                return Ok(false);
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                self.stats.occluded += 1;
                 return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Validation => {
                 surface.configure(&self.device, &self.config);
+                self.stats.outdated += 1;
                 return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Lost => {
@@ -680,6 +735,7 @@ impl Screen {
                 surface.configure(&self.device, &self.config);
                 SURFACE_LOSSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 self.lost_run.lost();
+                self.stats.lost += 1;
                 return Ok(false);
             }
         };
@@ -728,7 +784,13 @@ impl Screen {
 
     /// What the draws cost since the last call.
     pub fn take_stats(&mut self) -> DrawStats {
-        std::mem::take(&mut self.stats)
+        let (shared, shared_fallbacks, shared_refusal) = self.shared.take_counts();
+        DrawStats {
+            shared,
+            shared_fallbacks,
+            shared_refusal,
+            ..std::mem::take(&mut self.stats)
+        }
     }
 
     /// The GPU time of the frames measured since the last call (none when the adapter has no
@@ -748,6 +810,7 @@ impl Screen {
         post: &Post,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Staged<'a> {
+        self.shared.begin_frame();
         self.queue.write_buffer(
             &self.masks,
             0,
@@ -1160,6 +1223,41 @@ impl Screen {
         });
         let uploaded =
             reuse.unwrap_or_else(|| self.picture_texture(size, picture.nearest, None, block));
+        // A picture still in its decoder's texture is read from it where this screen can open it;
+        // elsewhere it is copied to memory, and goes on as planes.
+        let copied;
+        let picture = match picture.pixels {
+            Pixels::Shared(shared) => {
+                if let Some(planes) = self.shared.import(&self.device, shared) {
+                    let view = uploaded.texture.create_view(&Default::default());
+                    self.stats.uploads += 1;
+                    self.yuv
+                        .get_or_insert_with(|| yuv::Converter::new(&self.device))
+                        .convert_views(
+                            (&self.device, &self.queue),
+                            encoder,
+                            (&view, (picture.width, picture.height)),
+                            (&planes.luma, &planes.chroma),
+                            shared.format(),
+                        );
+                    self.pictures[slot] = Some(Uploaded {
+                        id: picture.id,
+                        ..uploaded
+                    });
+                    return true;
+                }
+                let Some(planes) = shared.planes() else {
+                    self.pictures[slot] = Some(uploaded);
+                    return false;
+                };
+                copied = planes;
+                Picture {
+                    pixels: Pixels::Yuv(&copied, shared.format()),
+                    ..picture
+                }
+            }
+            _ => picture,
+        };
         // Planes the GPU converts into the texture; a GPU without 16-bit textures leaves P010 to the CPU.
         if let Pixels::Yuv(planes, format) = picture.pixels
             && (self.wide_textures || !format.wide)
@@ -1343,6 +1441,7 @@ impl Screen {
                     // A graph's media nodes take places of their own in the converter, after the layers'.
                     graph_passes::Upload {
                         yuv: Some(&mut self.yuv),
+                        shared: Some(&mut self.shared),
                         wide: self.wide_textures,
                         slot: MAX_DRAW_SLOTS + slot * xhape_project::graph::MAX_MEDIA_NODES,
                     },

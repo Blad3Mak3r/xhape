@@ -8,7 +8,8 @@ struct Params {
     factors: vec4f,
     // What a sample of 1.0 is in the picture's units, the luma offset and span, the chroma centre.
     levels: vec4f,
-    // The chroma span.
+    // The chroma span, then the size of the picture's chroma plane: a texture can be larger than the
+    // picture (decoders align it), and its padding is not read.
     chroma: vec4f,
 };
 
@@ -31,7 +32,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // Chroma is sited on the even luma columns and between two luma rows (MPEG-2), and read with
     // bilinear weights; `xhape_core::yuv420_to_rgba` does the same.
     let site = vec2f(f32(at.x) * 0.5, (f32(at.y) - 0.5) * 0.5) + 0.5;
-    let uv = site / vec2f(textureDimensions(chroma));
+    let uv = clamp(site, vec2f(0.5), params.chroma.yz - 0.5) / vec2f(textureDimensions(chroma));
     let c = (textureSampleLevel(chroma, chroma_sampler, uv, 0.0).rg * params.levels.x - params.levels.w)
         / params.chroma.x;
     let rgb = vec3f(

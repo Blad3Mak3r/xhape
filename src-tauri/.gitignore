@@ -8,3 +8,6 @@
 
 # FFmpeg for Windows builds, fetched by scripts/fetch-ffmpeg.ps1
 /ffmpeg/
+
+# The DirectX Shader Compiler for Windows builds, fetched by scripts/fetch-dxc.ps1
+/dxc/
