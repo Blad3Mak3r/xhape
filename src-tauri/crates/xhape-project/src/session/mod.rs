@@ -17,6 +17,7 @@ use crate::archive::AssetSource;
 use crate::error::{ProjectError, Result};
 use crate::model::{AudioClip, Project, Timeline, TrackKind};
 use crate::preview::StoredPreview;
+pub use assets::{VideoExtract, VideoLookup};
 pub use lifecycle::SaveSnapshot;
 
 /// The document being edited, as the backend last heard of it. The window that edits it can be

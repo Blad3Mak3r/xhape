@@ -36,9 +36,12 @@ fn logo_for(session: &SharedSession, cache: &Path, id: &str) -> Option<Logo> {
     let path = session
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .video_file(id, cache)
-        .ok();
-    let logo = path.and_then(|path| {
+        .video_file(id, cache);
+    // An embedded image still being unpacked is asked again, not remembered as unreadable.
+    if matches!(path, Err(xhape_project::ProjectError::Extracting(_))) {
+        return None;
+    }
+    let logo = path.ok().and_then(|path| {
         let frame = xhape_video::first_frame(&path, LOGO_LONGEST).ok()?;
         Some(Logo {
             id: id.to_owned(),
