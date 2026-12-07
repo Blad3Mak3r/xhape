@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use tempfile::TempDir;
 
+use super::super::assets::VideoLookup;
 use super::super::*;
 use super::{AUDIO_BYTES, imported_project};
 use crate::archive::{self, AssetSource};
@@ -293,7 +294,7 @@ fn replace_video_should_refuse_an_unknown_video() {
 }
 
 #[test]
-fn video_path_should_copy_a_saved_video_out_of_the_archive_once() {
+fn video_path_should_wait_for_the_extraction_of_a_saved_video() {
     let dir = TempDir::new().unwrap();
     let mp4 = write_file(dir.path(), "intro.mp4", b"frames");
     let mut session = Session::default();
@@ -312,11 +313,28 @@ fn video_path_should_copy_a_saved_video_out_of_the_archive_once() {
     session.save(&state.project, &path).unwrap();
     let mut reopened = Session::default();
     reopened.open(&path).unwrap();
-    let copied = reopened.video_path(&asset, &cache).unwrap();
+    // The lookup never copies: the video is not ready until its extraction ran.
+    assert!(matches!(
+        reopened.video_path(&asset, &cache),
+        Err(ProjectError::Extracting(_))
+    ));
+    assert!(!cache.exists());
+    let VideoLookup::Extract(job) = reopened.video_lookup(&asset, &cache).unwrap() else {
+        panic!("the video should still be in the archive");
+    };
+    assert_eq!(reopened.pending_video_extracts(&cache), vec![job.clone()]);
+    // The job owns its data: it runs with no session at all, so never under its lock.
+    drop(reopened);
+    let copied = job.run().unwrap();
 
     assert!(copied.starts_with(&cache));
     assert_eq!(fs::read(&copied).unwrap(), b"frames");
-    assert_eq!(reopened.video_path(&asset, &cache).unwrap(), copied);
+    assert_eq!(job.run().unwrap(), copied);
+    assert!(!cache.join("intro.mp4.part").exists());
+    let mut again = Session::default();
+    again.open(&path).unwrap();
+    assert_eq!(again.video_path(&asset, &cache).unwrap(), copied);
+    assert!(again.pending_video_extracts(&cache).is_empty());
 }
 
 #[test]
@@ -381,6 +399,10 @@ fn publishing_a_snapshot_should_preserve_an_embedded_video_restored_by_undo() {
     let (saved, _) = archive::open(&path).unwrap();
     assert_eq!(saved, opened);
     assert_eq!(session.document().unwrap().project, opened);
-    let restored = session.video_path(&opened.videos[0], dir.path()).unwrap();
+    let VideoLookup::Extract(job) = session.video_lookup(&opened.videos[0], dir.path()).unwrap()
+    else {
+        panic!("the video should still be in the archive");
+    };
+    let restored = job.run().unwrap();
     assert_eq!(std::fs::read(restored).unwrap(), b"h264");
 }

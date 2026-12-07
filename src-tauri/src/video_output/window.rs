@@ -210,6 +210,7 @@ impl VideoOutput {
             drawn: None,
             last_frame: None,
             frames: render_frames,
+            metrics: frame_stats::WindowMetrics::new(),
         };
         let frame_latency = crate::graphics::output_frame_latency();
         if frame_latency != 1 {

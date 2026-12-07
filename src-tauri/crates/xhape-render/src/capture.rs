@@ -495,6 +495,72 @@ mod tests {
         }
     }
 
+    /// Two YUV pictures with other matrices and ranges in one frame are converted in the frame's
+    /// encoder and submitted once: each keeps its own parameters.
+    #[test]
+    fn yuv_pictures_in_one_frame_should_each_keep_their_parameters() {
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: capture test skipped");
+            return;
+        };
+        use xhape_core::{Yuv420, YuvMatrix, YuvRange};
+        let (width, height) = (6u32, 4u32);
+        let formats = [
+            Yuv420 {
+                wide: false,
+                matrix: YuvMatrix::Bt709,
+                range: YuvRange::Limited,
+            },
+            Yuv420 {
+                wide: false,
+                matrix: YuvMatrix::Bt601,
+                range: YuvRange::Full,
+            },
+        ];
+        let datas: Vec<Vec<u8>> = formats
+            .iter()
+            .enumerate()
+            .map(|(n, format)| {
+                let len = xhape_core::yuv420_len(width, height, *format);
+                (0..len)
+                    .map(|i| (50 + (i * (37 + n * 20)) % 180) as u8)
+                    .collect()
+            })
+            .collect();
+        let picture = |n: usize| crate::Picture {
+            id: n as u64 + 1,
+            width,
+            height,
+            pixels: crate::Pixels::Yuv(&datas[n], formats[n]),
+            place: [n as f32 * 0.5, 0.0, 0.5, 1.0],
+            opacity: 1.0,
+            blend: crate::Blend::Alpha,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            projection: None,
+            nearest: true,
+        };
+        let items = [Item::Picture(picture(0)), Item::Picture(picture(1))];
+        let mut frames = screen.capture(&items, (width * 2, height), &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        assert!(screen.errors().lock().unwrap().is_none());
+        let frame = frames.first().expect("the frame arrives");
+        for n in 0..2 {
+            let cpu = crate::Pixels::Yuv(&datas[n], formats[n]).rgba(width, height);
+            for y in 0..height as usize {
+                for x in 0..width as usize {
+                    let at = (y * width as usize * 2 + n * width as usize + x) * 4;
+                    let want = &cpu[(y * width as usize + x) * 4..][..4];
+                    for (g, c) in frame.rgba[at..at + 4].iter().zip(want) {
+                        assert!(g.abs_diff(*c) <= 2, "picture {n} at ({x},{y}): {g} vs {c}");
+                    }
+                }
+            }
+        }
+    }
+
     /// A solid red picture drawn offscreen comes back red, with the size asked for; skipped when
     /// the machine has no graphics adapter.
     #[test]

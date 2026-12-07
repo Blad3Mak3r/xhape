@@ -52,7 +52,7 @@ pub fn first_frame(path: &Path, longest: u32) -> Result<Frame, VideoError> {
         index: 0,
         width,
         height,
-        rgba: svg.rasterise(width, height, true),
+        rgba: svg.rasterise(width, height, true).into(),
         alpha: true,
     })
 }

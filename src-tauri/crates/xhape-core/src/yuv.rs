@@ -79,10 +79,24 @@ pub fn yuv420_len(width: u32, height: u32, format: Yuv420) -> usize {
 /// `data` (see [`yuv420_len`]) as packed RGBA, every pixel opaque, with the values the GPU's
 /// conversion gives (sRGB encoded as the picture is, not light).
 pub fn yuv420_to_rgba(data: &[u8], width: u32, height: u32, format: Yuv420) -> Vec<u8> {
+    let mut out = Vec::new();
+    yuv420_to_rgba_into(data, width, height, format, &mut out);
+    out
+}
+
+/// [`yuv420_to_rgba`] into `out`, which is cleared and resized, so a caller can reuse one buffer.
+pub fn yuv420_to_rgba_into(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    format: Yuv420,
+    out: &mut Vec<u8>,
+) {
     let (w, h) = (width as usize, height as usize);
-    let mut out = vec![255u8; w * h * 4];
+    out.clear();
+    out.resize(w * h * 4, 255);
     if data.len() != yuv420_len(width, height, format) {
-        return out;
+        return;
     }
     let [_, y_offset, y_span, c_centre, c_span] = format.levels();
     let [rv, gu, gv, bu] = format.matrix.factors();
@@ -127,7 +141,6 @@ pub fn yuv420_to_rgba(data: &[u8], width: u32, height: u32, format: Yuv420) -> V
             }
         }
     }
-    out
 }
 
 #[cfg(test)]

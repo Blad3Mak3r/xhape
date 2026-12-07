@@ -31,12 +31,14 @@ pub use graph_effects::GraphEffects;
 mod geometry;
 mod pipelines;
 mod projection;
+mod timing;
 mod types;
 mod yuv;
 
 pub use geometry::*;
 use pipelines::*;
 pub use projection::Projection;
+pub use timing::DrawStats;
 pub use types::*;
 
 #[cfg(test)]
@@ -168,6 +170,9 @@ impl SurfaceMaker {
     }
 }
 
+/// The most GPU frame times kept between two reads by the app.
+const MAX_GPU_TIMES: usize = 4096;
+
 /// How many refreshes in a row may find the surface lost and be answered by configuring it again
 /// before it is made anew from the window.
 const LOST_BEFORE_NEW: u32 = 3;
@@ -216,6 +221,8 @@ pub struct Screen {
     route_size: (u32, u32),
     routes: Vec<Option<std::sync::Arc<compose::RouteTexture>>>,
     ordered_effects: Option<graph_effects::Renderer>,
+    /// Where a BC or YUV picture is decoded to RGBA on the CPU, reused by every upload.
+    decoded: Vec<u8>,
     errors: Errors,
     shader: wgpu::ShaderModule,
     pipeline_layouts: [wgpu::PipelineLayout; 2],
@@ -233,6 +240,12 @@ pub struct Screen {
     /// The window of `surface`, to make the surface again when it stays lost; `None` offscreen.
     window: Option<std::sync::Arc<dyn Window>>,
     lost_run: LostRun,
+    /// What the draws cost since [`Screen::take_stats`].
+    stats: DrawStats,
+    /// Times the frame on the GPU when the adapter can.
+    gpu_timer: Option<timing::GpuTimer>,
+    /// The GPU times of the frames read since [`Screen::take_gpu_times`], bounded.
+    gpu_times: Vec<std::time::Duration>,
 }
 
 /// How many times the window's surface was found lost and configured again, for the app to log.
@@ -443,6 +456,13 @@ impl Screen {
             .features()
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
         let mut required_features = wgpu::Features::empty();
+        // Asked for only where the adapter has them: the frame's GPU time is then measured.
+        let timestamps =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timed = adapter.features().contains(timestamps);
+        if timed {
+            required_features |= timestamps;
+        }
         if bc_textures {
             required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
         }
@@ -554,6 +574,7 @@ impl Screen {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let gpu_timer = timed.then(|| timing::GpuTimer::new(&device, &queue));
         Ok(Self {
             surface,
             device,
@@ -573,6 +594,7 @@ impl Screen {
             route_size: (0, 0),
             routes: Vec::new(),
             ordered_effects: None,
+            decoded: Vec::new(),
             errors,
             shader,
             pipeline_layouts,
@@ -589,6 +611,9 @@ impl Screen {
             lost,
             window: None,
             lost_run: LostRun::default(),
+            stats: DrawStats::default(),
+            gpu_timer,
+            gpu_times: Vec::new(),
         })
     }
 
@@ -636,6 +661,7 @@ impl Screen {
         let Some(surface) = &self.surface else {
             return Ok(false);
         };
+        let started = std::time::Instant::now();
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -657,9 +683,22 @@ impl Screen {
                 return Ok(false);
             }
         };
+        let acquired = std::time::Instant::now();
+        self.stats.acquire += acquired.duration_since(started);
+        if let Some(timer) = &mut self.gpu_timer
+            && let Some(time) = timer.harvest(&self.device)
+            && self.gpu_times.len() < MAX_GPU_TIMES
+        {
+            self.gpu_times.push(time);
+        }
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.begin(&mut encoder);
+        }
         let staged = self.stage(items, composition, quads, masks, post, &mut encoder);
+        let staged_at = std::time::Instant::now();
+        self.stats.stage += staged_at.duration_since(acquired);
         self.draw_composition(
             &mut encoder,
             &staged.steps,
@@ -668,9 +707,34 @@ impl Screen {
             composition,
         );
         self.present_pass(&mut encoder, &view, items, staged.result);
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.end(&mut encoder);
+        }
+        let encoded = std::time::Instant::now();
+        self.stats.encode += encoded.duration_since(staged_at);
         self.queue.submit([encoder.finish()]);
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.submitted();
+        }
+        let submitted = std::time::Instant::now();
+        self.stats.submit += submitted.duration_since(encoded);
+        self.stats.submits += 1;
         self.queue.present(frame);
+        self.stats.present += submitted.elapsed();
+        self.stats.frames += 1;
+        self.stats.compositions += u32::from(!items.is_empty());
         Ok(true)
+    }
+
+    /// What the draws cost since the last call.
+    pub fn take_stats(&mut self) -> DrawStats {
+        std::mem::take(&mut self.stats)
+    }
+
+    /// The GPU time of the frames measured since the last call (none when the adapter has no
+    /// timestamp queries); a frame is measured only once the last result has been read.
+    pub fn take_gpu_times(&mut self) -> Vec<std::time::Duration> {
+        std::mem::take(&mut self.gpu_times)
     }
 
     /// Uploads the pictures and writes the vertices, masks and effects of a frame: what the
@@ -816,7 +880,7 @@ impl Screen {
                                     encoder,
                                 )
                             }
-                            None => self.upload(at, *picture),
+                            None => self.upload(at, *picture, encoder),
                         });
                 if ready {
                     let (source, size, block) = if let Some(route) = &route {
@@ -1048,7 +1112,24 @@ impl Screen {
     }
 
     /// Puts `picture` in the texture of layer `slot`; `false` when it cannot be shown.
-    fn upload(&mut self, slot: usize, picture: Picture<'_>) -> bool {
+    fn upload(
+        &mut self,
+        slot: usize,
+        picture: Picture<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
+        let started = std::time::Instant::now();
+        let shown = self.upload_picture(slot, picture, encoder);
+        self.stats.upload += started.elapsed();
+        shown
+    }
+
+    fn upload_picture(
+        &mut self,
+        slot: usize,
+        picture: Picture<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
         if picture.width == 0
             || picture.height == 0
             || !picture.pixels.fits(picture.width, picture.height)
@@ -1084,13 +1165,16 @@ impl Screen {
             && (self.wide_textures || !format.wide)
         {
             let view = uploaded.texture.create_view(&Default::default());
+            self.stats.uploads += 1;
+            self.stats.upload_bytes += planes.len() as u64;
+            self.stats.yuv += 1;
             self.yuv
                 .get_or_insert_with(|| yuv::Converter::new(&self.device))
                 .convert(
                     (&self.device, &self.queue),
+                    encoder,
                     slot,
-                    &view,
-                    (picture.width, picture.height),
+                    (&view, (picture.width, picture.height)),
                     planes,
                     format,
                 );
@@ -1100,14 +1184,18 @@ impl Screen {
             });
             return true;
         }
-        let decoded;
         let (data, bytes_per_row, rows) = match compressed {
             Some((blocks, bytes)) => (blocks, picture.width / 4 * bytes, picture.height / 4),
-            None => {
-                decoded = picture.pixels.rgba(picture.width, picture.height);
-                (&decoded[..], picture.width * 4, picture.height)
-            }
+            None => (
+                picture
+                    .pixels
+                    .rgba_in(picture.width, picture.height, &mut self.decoded),
+                picture.width * 4,
+                picture.height,
+            ),
         };
+        self.stats.uploads += 1;
+        self.stats.upload_bytes += data.len() as u64;
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &uploaded.texture,

@@ -231,7 +231,10 @@ impl SvgClip {
             index,
             width: size.0,
             height: size.1,
-            rgba: self.svg.rasterise(size.0, size.1, fit != VideoFit::Stretch),
+            rgba: self
+                .svg
+                .rasterise(size.0, size.1, fit != VideoFit::Stretch)
+                .into(),
             alpha: true,
         });
         self.size = size;
@@ -615,7 +618,7 @@ impl VideoDeck {
                     index: new.index,
                     width: new.width,
                     height: new.height,
-                    rgba: new.rgba.clone(),
+                    rgba: Arc::from(new.rgba.as_slice()),
                     alpha: false,
                 }));
             }
@@ -924,7 +927,7 @@ mod tests {
     fn a_live_input_without_a_device_shows_black_and_opens_nothing() {
         let mut deck = VideoDeck::new(|_| None);
         let none = deck.live("", Request::default(), (0, 0)).unwrap();
-        assert_eq!(none.rgba, [0, 0, 0, 255]);
+        assert_eq!(&none.rgba[..], [0, 0, 0, 255]);
         assert!(deck.lives.is_empty());
     }
 
@@ -934,7 +937,7 @@ mod tests {
         let shown = deck
             .live("/dev/xhape-no-such-camera", Request::default(), (0, 0))
             .unwrap();
-        assert_eq!(shown.rgba, [0, 0, 0, 255]);
+        assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
         assert_eq!(deck.lives.len(), 1);
         // No layer shows it any more.
         deck.pictures(Vec::new(), (0, 0), &Default::default(), &[]);

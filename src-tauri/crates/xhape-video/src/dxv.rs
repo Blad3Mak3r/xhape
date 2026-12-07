@@ -5,6 +5,8 @@
 //! follows FFmpeg's `dxv` decoder (libavcodec 6.1); YCG6, YG10 and sizes that are not multiples of 4
 //! are left to it (see [`blocks`]).
 
+use std::sync::Arc;
+
 use crate::decode::{Texture, VideoError};
 
 /// The tags of the new header, a FourCC read as a little endian number.
@@ -50,15 +52,14 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// A texture's kind and its blocks, shared as they are.
+pub type Blocks = (Texture, Arc<[u8]>);
+
 /// The blocks of a DXV packet of a `width` x `height` video, row by row of blocks, and their kind.
 ///
 /// `None` when the packet is not for this path: not DXT1 or DXT5 (YCG6, YG10, an old header of
 /// another kind) or a size that is not a multiple of 4. Those go through FFmpeg.
-pub fn blocks(
-    packet: &[u8],
-    width: u32,
-    height: u32,
-) -> Option<Result<(Texture, Vec<u8>), VideoError>> {
+pub fn blocks(packet: &[u8], width: u32, height: u32) -> Option<Result<Blocks, VideoError>> {
     if width == 0 || height == 0 || !width.is_multiple_of(4) || !height.is_multiple_of(4) {
         return None;
     }
@@ -90,7 +91,7 @@ fn new_header(
     mut reader: Reader,
     texture: Texture,
     tex_size: usize,
-) -> Result<Vec<u8>, VideoError> {
+) -> Result<Arc<[u8]>, VideoError> {
     reader.take(1)?; // version major
     reader.take(1)?; // version minor
     let raw = reader.u8()? != 0;
@@ -113,22 +114,23 @@ fn old_header(
     size: u32,
     raw: bool,
     tex_size: usize,
-) -> Result<Vec<u8>, VideoError> {
+) -> Result<Arc<[u8]>, VideoError> {
     if size as usize != reader.left() {
         return Err(invalid("the size in the header is not the packet's"));
     }
     if raw {
         copy_raw(reader, tex_size)
     } else {
-        lzf(reader.0, tex_size)
+        lzf(reader.0, tex_size).map(Into::into)
     }
 }
 
-fn copy_raw(reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> {
+/// The raw texture, copied once, straight into the shared slice.
+fn copy_raw(reader: Reader, tex_size: usize) -> Result<Arc<[u8]>, VideoError> {
     reader
         .0
         .get(..tex_size)
-        .map(<[u8]>::to_vec)
+        .map(Arc::from)
         .ok_or_else(|| invalid("the texture is cut short"))
 }
 
@@ -209,26 +211,38 @@ impl Operations {
     }
 }
 
+/// A zeroed shared slice, filled in place so it is never copied into its final home.
+fn zeroed(len: usize) -> Arc<[u8]> {
+    // SAFETY: zero is a valid `u8`.
+    unsafe { Arc::<[u8]>::new_zeroed_slice(len).assume_init() }
+}
+
+/// The bytes of a slice nobody else holds yet.
+fn unique(shared: &mut Arc<[u8]>) -> &mut [u8] {
+    Arc::get_mut(shared).unwrap_or(&mut [])
+}
+
 fn word(tex: &[u8], at: usize) -> [u8; 4] {
     tex[at * 4..at * 4 + 4].try_into().unwrap_or([0; 4])
 }
 
-fn opcodes(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> {
+fn opcodes(mut reader: Reader, tex_size: usize) -> Result<Arc<[u8]>, VideoError> {
     let words = tex_size / 4;
-    let mut tex = vec![0u8; tex_size];
+    let mut shared = zeroed(tex_size);
+    let tex = unique(&mut shared);
     tex[..8].copy_from_slice(reader.take(8)?);
     let (mut pos, mut ops) = (2usize, Operations::default());
     while pos + 2 <= words {
         if ops.next(&mut reader, pos, 2)? != 0 {
             for _ in 0..2 {
-                let copied = word(&tex, pos - ops.back);
+                let copied = word(tex, pos - ops.back);
                 tex[pos * 4..pos * 4 + 4].copy_from_slice(&copied);
                 pos += 1;
             }
         } else {
             for _ in 0..2 {
                 let copied = if ops.next(&mut reader, pos, 2)? != 0 {
-                    word(&tex, pos - ops.back)
+                    word(tex, pos - ops.back)
                 } else {
                     reader.take(4)?.try_into().unwrap_or([0; 4])
                 };
@@ -237,7 +251,7 @@ fn opcodes(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> {
             }
         }
     }
-    Ok(tex)
+    Ok(shared)
 }
 
 /// The DXT5 opcode scheme (FFmpeg's `dxv_decompress_dxt5`, "DXTR5"). After the first four words,
@@ -246,9 +260,10 @@ fn opcodes(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> {
 /// 0 a long copy of `(byte + 1)` groups of four words from 4 back (a byte of 255 adds 16-bit
 /// counts for as long as they are 0xFFFF), 1 a run (a byte, extended the same way) of further
 /// rounds that copy from 4 back, 2 two words from `8 + u16` back, 3 two new words.
-fn opcodes5(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> {
+fn opcodes5(mut reader: Reader, tex_size: usize) -> Result<Arc<[u8]>, VideoError> {
     let words = tex_size / 4;
-    let mut tex = vec![0u8; tex_size];
+    let mut shared = zeroed(tex_size);
+    let tex = unique(&mut shared);
     tex[..16].copy_from_slice(reader.take(16)?);
     let (mut pos, mut ops, mut run) = (4usize, Operations::default(), 0u64);
     // Copies `n` words from `back` words before `pos`, one at a time (the source may overlap).
@@ -277,7 +292,7 @@ fn opcodes5(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> 
     while pos + 2 <= words {
         if run > 0 {
             run -= 1;
-            copy(&mut tex, &mut pos, 4, 2);
+            copy(tex, &mut pos, 4, 2);
         } else {
             if reader.left() < 1 {
                 return Err(invalid("the packet is cut short"));
@@ -287,21 +302,21 @@ fn opcodes5(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> 
                     // One more than the count.
                     let mut groups = count(&mut reader)? + 1;
                     while groups > 0 && pos + 4 <= words {
-                        copy(&mut tex, &mut pos, 4, 4);
+                        copy(tex, &mut pos, 4, 4);
                         groups -= 1;
                     }
                     continue;
                 }
                 1 => {
                     run = count(&mut reader)?;
-                    copy(&mut tex, &mut pos, 4, 2);
+                    copy(tex, &mut pos, 4, 2);
                 }
                 2 => {
                     let back = 8 + usize::from(reader.u16()?);
                     if back > pos {
                         return Err(invalid("a copy reaches before the start"));
                     }
-                    copy(&mut tex, &mut pos, back, 2);
+                    copy(tex, &mut pos, back, 2);
                 }
                 _ => {
                     for _ in 0..2 {
@@ -317,11 +332,11 @@ fn opcodes5(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> 
             return Err(invalid("the texture is cut short"));
         }
         if op != 0 {
-            copy(&mut tex, &mut pos, ops.back, 2);
+            copy(tex, &mut pos, ops.back, 2);
         } else {
             for _ in 0..2 {
                 if ops.next(&mut reader, pos, 4)? != 0 {
-                    copy(&mut tex, &mut pos, ops.back, 1);
+                    copy(tex, &mut pos, ops.back, 1);
                 } else {
                     let new = reader.take(4)?.try_into().unwrap_or([0; 4]);
                     tex[pos * 4..pos * 4 + 4].copy_from_slice(&new);
@@ -330,7 +345,7 @@ fn opcodes5(mut reader: Reader, tex_size: usize) -> Result<Vec<u8>, VideoError> 
             }
         }
     }
-    Ok(tex)
+    Ok(shared)
 }
 
 #[cfg(test)]
@@ -342,7 +357,7 @@ mod tests {
         blocks(packet, width, height).map(|got| {
             got.map(|(texture, data)| {
                 assert_eq!(texture, Texture::Bc1);
-                data
+                data.to_vec()
             })
         })
     }
@@ -410,11 +425,11 @@ mod tests {
     fn a_dxt5_packet_should_give_bc3_blocks() {
         let packet = new_packet(b"5TXD", true, &texture5());
         let (kind, data) = blocks(&packet, 8, 4).unwrap().unwrap();
-        assert_eq!((kind, data), (Texture::Bc3, texture5()));
+        assert_eq!((kind, data.to_vec()), (Texture::Bc3, texture5()));
         // The old header: DXT5 (0x40), RAW (0x80), version 2.
         let packet = old_packet(0x80 | 0x40 | 3, &texture5());
         let (kind, data) = blocks(&packet, 8, 4).unwrap().unwrap();
-        assert_eq!((kind, data), (Texture::Bc3, texture5()));
+        assert_eq!((kind, data.to_vec()), (Texture::Bc3, texture5()));
         // Not a BC3 texture's size.
         let packet = new_packet(b"5TXD", true, &texture());
         assert!(blocks(&packet, 8, 4).unwrap().is_err());
@@ -457,7 +472,7 @@ mod tests {
         from(&mut w, 4, 2); // 18, 19
         from(&mut w, 4, 4); // 20..24
         assert_eq!(
-            got,
+            got.to_vec(),
             w.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>()
         );
     }

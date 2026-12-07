@@ -829,7 +829,13 @@ impl State {
 
     /// Puts the picture of each media node `names` in its texture, when it is not already there;
     /// a node with no picture, or one the GPU cannot take, reads nothing.
-    fn fill_media(&mut self, names: &[String], media: &[GraphMedia<'_>], upload: &mut Upload<'_>) {
+    fn fill_media(
+        &mut self,
+        names: &[String],
+        media: &[GraphMedia<'_>],
+        upload: &mut Upload<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
         let limit = self.device.limits().max_texture_dimension_2d;
         for (at, name) in names.iter().enumerate() {
             let Some(picture) = media.iter().find(|m| m.node == name).filter(|m| {
@@ -879,9 +885,9 @@ impl State {
                         .get_or_insert_with(|| yuv::Converter::new(&self.device))
                         .convert(
                             (&self.device, &self.queue),
+                            encoder,
                             upload.slot + at,
-                            &media.view,
-                            size,
+                            (&media.view, size),
                             planes,
                             format,
                         );
@@ -960,7 +966,7 @@ impl State {
             dt,
         ]);
         fill_controls(&mut settings, patch, values, 0);
-        self.fill_media(&program.plan.media, media, upload);
+        self.fill_media(&program.plan.media, media, upload, encoder);
         self.queue.write_buffer(
             &self.uniform,
             0,
