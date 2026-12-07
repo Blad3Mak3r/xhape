@@ -44,7 +44,7 @@ real-time pace check (`clock_unpaced`) covers a device that runs ahead of the cl
 
 ### Streamed sound
 
-The sound of the VJ grid's clips is read from their files while it plays (`xhape-sound` thread, `vj_stream.rs`). The audio
+The sound of the VJ grid's clips is read from their files while it plays (`xhape-sound` thread, `xhape-app/src/vj/stream.rs`). The audio
 callback only counts the reads that found their one-second block not loaded yet (and played silence for), and the `xhape-log`
 lane writes one line, at most each second, when that count grew or the memory of the blocks changed by 16 MiB or more:
 `VJ sound streaming: 3 blocks late (5 in total), 40 MiB of blocks in memory`. Blocks late on a fast scrub are expected; on

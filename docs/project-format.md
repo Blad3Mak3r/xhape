@@ -700,7 +700,7 @@ to leave as they are). It answers with the project (one undo step) and `imported
 ## VJ presets and templates
 
 Effect presets and show templates are the user's, not a show's, so they are not in a `.xhape`: they live in the app data
-folder, as versioned JSON (code: `xhape-project/src/vj_presets.rs`, commands in `src-tauri/src/vj_presets_commands.rs`).
+folder, as versioned JSON (code: `xhape-project/src/vj_presets.rs`, commands in `src-tauri/crates/xhape-app/src/vj/presets.rs`).
 A show copies a preset or a template when it uses one and never refers back to it.
 
 | File | Holds |
