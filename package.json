@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
     "test": "node --test \"src/**/*.test.mjs\" \"scripts/**/*.test.mjs\"",
     "test:ui": "vitest run",
     "lint:css": "stylelint \"src/**/*.css\" \"site/src/**/*.css\" \"docs/.vitepress/theme/**/*.css\"",

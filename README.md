@@ -216,8 +216,12 @@ Product intent and visual language live in [PRODUCT.md](PRODUCT.md) and [DESIGN.
 - [Node.js](https://nodejs.org/) and npm
 - The [Rust toolchain](https://rustup.rs/) (edition 2024)
 - The [Tauri v2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your platform
-- FFmpeg's development files, for video (see [Video decoding](docs/video.md#building); on Windows, `pwsh scripts/fetch-ffmpeg.ps1`)
+- FFmpeg's development files, for video (see [Video decoding](docs/video.md#building); on Windows, PowerShell 7 (`pwsh`) is needed to download the SDK automatically)
 - For real output: an audio interface, a MIDI interface and/or displays, depending on the mode
+
+On Windows, `npm run tauri dev` and `npm run tauri build` use the project-local FFmpeg SDK,
+overriding any inherited `FFMPEG_DIR`. For direct Cargo commands, run `pwsh scripts/fetch-ffmpeg.ps1`
+and set `$env:FFMPEG_DIR = "$PWD\src-tauri\ffmpeg"` from the repository root first.
 
 **Run it, build a bundle, check your changes**
 
