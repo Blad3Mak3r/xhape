@@ -6,8 +6,8 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    BeatSegment, ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple,
-    VideoClipOp,
+    BeatSegment, ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple, ShowEdit,
+    TimelineControl, VideoClipOp, show::ShowControlKind,
 };
 
 use super::lanes::{Kind, Lanes};
@@ -625,6 +625,24 @@ pub enum Request {
         timeline: String,
         at: u64,
     },
+    /// An edit of the markers, regions and tempo changes (see [`MarksOp`]).
+    Marks(MarksOp),
+    /// Sets a wait or a loop of `timeline`, which is added when its id is not there.
+    PutControl {
+        timeline: String,
+        control: TimelineControl,
+    },
+    RemoveControl {
+        timeline: String,
+        id: String,
+    },
+    /// A wait, or a loop of a second, `at` frames from the origin.
+    AddControl {
+        timeline: String,
+        at: u64,
+        looped: bool,
+        name: String,
+    },
 }
 
 impl App {
@@ -747,6 +765,35 @@ impl App {
                     },
                 )
                 .map(|edited| edited.state)
+            }
+            Request::Marks(op) => self.marks_edit(project, op).map(|edited| edited.state),
+            Request::PutControl { timeline, control } => self.control_edit(
+                project,
+                ShowEdit::PutControl {
+                    timeline_id: timeline,
+                    control,
+                },
+            ),
+            Request::RemoveControl { timeline, id } => self.control_edit(
+                project,
+                ShowEdit::RemoveControl {
+                    timeline_id: timeline,
+                    id,
+                },
+            ),
+            Request::AddControl {
+                timeline,
+                at,
+                looped,
+                name,
+            } => {
+                let start = project.timeline(&timeline).map_or(0, |t| t.timecode.start);
+                let kind = if looped {
+                    ShowControlKind::Loop
+                } else {
+                    ShowControlKind::Wait
+                };
+                self.control_add(project, &timeline, start + at, kind, name)
             }
             Request::TrackGain { track, db } => self
                 .item_edit(
@@ -1094,5 +1141,71 @@ mod tests {
         let changes = &change.project.timelines[0].tempo_changes;
         assert_eq!(changes.len(), 1);
         assert_eq!((changes[0].bpm, changes[0].beat_unit), (100.0, 8));
+    }
+
+    #[test]
+    fn the_rail_requests_should_edit_the_marks_and_the_controls() {
+        let scratch = std::env::temp_dir().join("xhape-timeline-rails-test");
+        let app = App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        });
+        let project = Project::new("Show", FrameRate::Fps25);
+        let id = project.timelines[0].id.clone();
+        let marked = app
+            .timeline_edit(
+                project,
+                Request::Marks(MarksOp::AddMarker {
+                    at: 40,
+                    label: "Marker".into(),
+                }),
+            )
+            .unwrap();
+        assert_eq!(marked.project.timelines[0].markers[0].name, "Marker 1");
+        let added = app
+            .timeline_edit(
+                marked.project,
+                Request::AddControl {
+                    timeline: id.clone(),
+                    at: 100,
+                    looped: true,
+                    name: "Loop".into(),
+                },
+            )
+            .unwrap();
+        let control = added.project.timelines[0].controls[0].clone();
+        assert_eq!(
+            (control.at, &control.kind),
+            (
+                100,
+                &xhape_project::ControlKind::Loop {
+                    end: 125,
+                    turns: None
+                }
+            )
+        );
+        let mut moved = control.clone();
+        moved.at = 50;
+        let put = app
+            .timeline_edit(
+                added.project,
+                Request::PutControl {
+                    timeline: id.clone(),
+                    control: moved,
+                },
+            )
+            .unwrap();
+        assert_eq!(put.project.timelines[0].controls[0].at, 50);
+        let gone = app
+            .timeline_edit(
+                put.project,
+                Request::RemoveControl {
+                    timeline: id,
+                    id: control.id,
+                },
+            )
+            .unwrap();
+        assert!(gone.project.timelines[0].controls.is_empty());
     }
 }
