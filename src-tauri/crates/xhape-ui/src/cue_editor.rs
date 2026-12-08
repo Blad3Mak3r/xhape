@@ -24,8 +24,9 @@ use xhape_project::{OutputConfig, Project, ProjectMode};
 
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::shell::{Shell, on_editor, show};
-use crate::timeline::{TimelineView, media_of};
+use crate::timeline::{Mods, TimelineView, media_of};
 use crate::{EditorWindow, Words, links};
+use xhape_app::timeline_view::edit::{self, Request};
 
 /// How often the UI thread looks for a new position.
 const FRAME: Duration = Duration::from_millis(16);
@@ -77,6 +78,8 @@ pub struct CueEditor {
     /// The playhead slide of the follow is not done: another frame is due.
     sliding: Cell<bool>,
     bar_playing: Cell<bool>,
+    /// A slow edit (it reads audio) is in flight: another waits until it answers.
+    editing: Cell<bool>,
     began: Instant,
     last_levels: Cell<Instant>,
 }
@@ -224,6 +227,7 @@ impl CueEditor {
             timeline: RefCell::default(),
             sliding: Cell::new(false),
             bar_playing: Cell::new(false),
+            editing: Cell::new(false),
             began: Instant::now(),
             last_levels: Cell::new(Instant::now()),
         });
@@ -311,6 +315,7 @@ impl CueEditor {
             }
         });
         self.wire_timeline();
+        self.wire_edit();
         // Its tools belong to the editor: they go with it.
         let weak = Rc::downgrade(self);
         w.window().on_close_requested(move || {
@@ -398,6 +403,289 @@ impl CueEditor {
         });
     }
 
+    /// The editing controls of the timeline: the pointer over the lanes, the toolbar and the track headers.
+    fn wire_edit(self: &Rc<Self>) {
+        use crate::TimelineData;
+        let data = self.window.global::<TimelineData>();
+        let weak = Rc::downgrade(self);
+        data.on_lane_pressed(move |x, y, shift, ctrl, alt| {
+            if let Some(e) = weak.upgrade() {
+                if e.state.borrow().show_locked {
+                    return;
+                }
+                let mods = Mods { shift, ctrl, alt };
+                e.timeline
+                    .borrow_mut()
+                    .press(&e.window, f64::from(x), f64::from(y), mods);
+                e.after_edit_state();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_lane_moved(move |x, y, alt| {
+            if let Some(e) = weak.upgrade() {
+                let (x, y) = (f64::from(x), f64::from(y));
+                let scroll = e.timeline.borrow().scroll().0;
+                let frame = e.timeline.borrow_mut().hover(&e.window, x + scroll);
+                let (rate, start) = Self::rate_and_start(&e.state.borrow());
+                e.window
+                    .global::<TimelineData>()
+                    .set_cursor(editor::readout(start + frame, rate).into());
+                e.timeline.borrow_mut().pointer(&e.window, x, y, alt);
+                if e.timeline.borrow().dragging() {
+                    e.sync_panel();
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_lane_released(move || {
+            if let Some(e) = weak.upgrade() {
+                let request = e.timeline.borrow_mut().release(&e.window);
+                if let Some(request) = request {
+                    e.edit(request);
+                }
+                e.after_edit_state();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_lane_double_clicked(move |x, y| {
+            if let Some(e) = weak.upgrade() {
+                let spot = e.timeline.borrow().note_spot(f64::from(x), f64::from(y));
+                if let Some((track, at)) = spot {
+                    let track_name = e.say("track.kind.notes");
+                    e.edit(Request::AddNote {
+                        track,
+                        at,
+                        track_name,
+                    });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_snap_toggled(move || {
+            if let Some(e) = weak.upgrade() {
+                e.run(Run::ToggleSnap);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_ripple_cycled(move || {
+            if let Some(e) = weak.upgrade() {
+                e.run(Run::CycleRipple);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_click_toggled(move || {
+            if let Some(e) = weak.upgrade() {
+                let state = e.state.borrow();
+                let project = state.document.project();
+                let click = project
+                    .timeline(state.document.active())
+                    .is_some_and(|t| t.tempo.click);
+                let has_output = project.output.metronome.is_some();
+                drop(state);
+                if has_output {
+                    e.edit(Request::Tempo {
+                        bpm: None,
+                        beats_per_bar: None,
+                        click: Some(!click),
+                    });
+                } else {
+                    e.tell("tempo.click.setup");
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_bpm_committed(move |text| {
+            if let Some(e) = weak.upgrade() {
+                match edit::parse_bpm(text.as_str()) {
+                    Some(bpm) => e.edit(Request::Tempo {
+                        bpm: Some(bpm),
+                        beats_per_bar: None,
+                        click: None,
+                    }),
+                    None => {
+                        e.window.global::<TimelineData>().set_bpm_invalid(true);
+                        e.tell("tempo.bpm.invalid");
+                    }
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_beats_picked(move |i| {
+            if let Some(e) = weak.upgrade() {
+                e.edit(Request::Tempo {
+                    bpm: None,
+                    beats_per_bar: u8::try_from(i + 1).ok(),
+                    click: None,
+                });
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_unit_picked(move |i| {
+            if let Some(e) = weak.upgrade()
+                && let Some(&unit) = usize::try_from(i)
+                    .ok()
+                    .and_then(|i| edit::BEAT_UNITS.get(i))
+            {
+                let timeline = e.state.borrow().document.active().to_owned();
+                e.edit(Request::BeatUnit { timeline, unit });
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_tempo_change_added(move || {
+            if let Some(e) = weak.upgrade() {
+                let timeline = e.state.borrow().document.active().to_owned();
+                let at = e.timeline.borrow().playhead_frame().max(0.0) as u64;
+                e.edit(Request::TempoChange { timeline, at });
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_mute_toggled(move |i| {
+            if let Some(e) = weak.upgrade() {
+                let track = usize::try_from(i)
+                    .ok()
+                    .and_then(|i| e.timeline.borrow().track_id(i).map(str::to_owned));
+                if let Some(track) = track {
+                    e.edit(Request::ToggleMute { track });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_gain_committed(move |i, position| {
+            if let Some(e) = weak.upgrade() {
+                let track = usize::try_from(i)
+                    .ok()
+                    .and_then(|i| e.timeline.borrow().track_id(i).map(str::to_owned));
+                if let Some(track) = track {
+                    let db = xhape_app::timeline_view::meter::fader_to_db(position);
+                    e.edit(Request::TrackGain { track, db });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_timeline_added(move || {
+            if let Some(e) = weak.upgrade() {
+                e.add_timeline();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_picked(move |i| {
+            if let Some(e) = weak.upgrade() {
+                e.select_timeline(i);
+            }
+        });
+    }
+
+    /// Says something on the status line, by key.
+    fn tell(&self, key: &str) {
+        let text = self.say(key);
+        self.window
+            .global::<crate::TimelineData>()
+            .set_message(text.into());
+    }
+
+    /// The selection or the editing switches changed: the panel and the menus follow.
+    fn after_edit_state(&self) {
+        self.sync_panel();
+        self.refresh();
+    }
+
+    /// The SELECTION panel: the item selected, or how many are.
+    fn sync_panel(&self) {
+        let (rate, start) = Self::rate_and_start(&self.state.borrow());
+        self.timeline.borrow().show_selection(
+            &self.window,
+            rate,
+            start,
+            &|count| self.say1("inspector.manySelected", &count.to_string()),
+            &self.say("inspector.manyHint"),
+        );
+    }
+
+    /// Makes `request` on the timeline: one step of undo. What reads audio runs off the UI thread.
+    pub fn edit(self: &Rc<Self>, request: Request) {
+        if self.state.borrow().show_locked || self.editing.get() {
+            return;
+        }
+        let project = self.state.borrow().document.project().clone();
+        let slow = matches!(
+            request,
+            Request::Trim { .. }
+                | Request::Split { .. }
+                | Request::Remove {
+                    ripple: xhape_project::Ripple::Track | xhape_project::Ripple::All,
+                    ..
+                }
+        );
+        if !slow {
+            let answer = self.app.timeline_edit(project, request);
+            self.edited(answer.map_err(|err| err.to_string()));
+            return;
+        }
+        self.editing.set(true);
+        self.background(
+            move |app| {
+                app.timeline_edit(project, request)
+                    .map_err(|err| err.to_string())
+            },
+            |editor, answer| {
+                editor.editing.set(false);
+                editor.edited(answer);
+            },
+        );
+    }
+
+    /// The backend answered an edit: the project is the document's next step, or the status line says why not.
+    fn edited(self: &Rc<Self>, answer: Result<xhape_project::ProjectState, String>) {
+        match answer {
+            Ok(state) => {
+                self.state
+                    .borrow_mut()
+                    .document
+                    .apply(state.project, state.active);
+                self.reload_timeline();
+                self.after_edit_state();
+            }
+            Err(err) => {
+                log::warn!("the edit was refused: {err}");
+                self.window
+                    .global::<crate::TimelineData>()
+                    .set_message(err.into());
+            }
+        }
+    }
+
+    fn add_timeline(self: &Rc<Self>) {
+        if self.playing() {
+            self.tell("timeline.lockedPlaying");
+            return;
+        }
+        let project = self.state.borrow().document.project().clone();
+        let label = self.say("timeline.default");
+        let answer = self.app.timeline_add(project, &label);
+        self.edited(answer.map_err(|err| err.to_string()));
+    }
+
+    fn select_timeline(self: &Rc<Self>, index: i32) {
+        if self.playing() {
+            return;
+        }
+        let (project, id) = {
+            let state = self.state.borrow();
+            let project = state.document.project();
+            let id = usize::try_from(index)
+                .ok()
+                .and_then(|i| project.timelines.get(i))
+                .map(|t| t.id.clone());
+            (project.clone(), id)
+        };
+        let Some(id) = id else { return };
+        if id == self.state.borrow().document.active() {
+            return;
+        }
+        let answer = self.app.timeline_select(project, &id);
+        self.edited(answer.map_err(|err| err.to_string()));
+    }
+
     /// Moves the playhead to a frame counted from the start of the timeline.
     fn seek_to_offset(self: &Rc<Self>, offset: u64) {
         let frame = Self::rate_and_start(&self.state.borrow()).1 + offset;
@@ -442,8 +730,27 @@ impl CueEditor {
     fn load_media(self: &Rc<Self>) {
         let project = self.state.borrow().document.project().clone();
         self.background(
-            move |app| media_of(app, &project),
-            |editor, media| {
+            move |app| {
+                let media = media_of(app, &project);
+                // The tempo of the songs that have none: derived from the audio, not an edit.
+                let tempos: Vec<(String, f64)> = project
+                    .assets
+                    .iter()
+                    .filter(|asset| asset.bpm.is_none())
+                    .filter_map(|asset| {
+                        let bpm = app.audio_detect_bpm(asset).ok().flatten()?;
+                        Some((asset.id.clone(), (bpm * 100.0).round() / 100.0))
+                    })
+                    .collect();
+                (media, tempos)
+            },
+            |editor, (media, tempos)| {
+                {
+                    let mut state = editor.state.borrow_mut();
+                    for (id, bpm) in tempos {
+                        state.document.derived_bpm(&id, bpm);
+                    }
+                }
                 editor.timeline.borrow_mut().set_media(media);
                 editor.reload_timeline();
                 editor
@@ -680,8 +987,25 @@ impl CueEditor {
                 &|key, value| self.say1(key, value),
             );
             let active = state.document.active();
+            let view = self.timeline.borrow();
+            let edit = editor::EditMenu {
+                has_selection: !view.selection().is_empty(),
+                snap: view.snap_on(),
+                sources: {
+                    let s = view.sources();
+                    [s.grid, s.items, s.playhead, s.markers]
+                },
+                ripple: match view.ripple() {
+                    xhape_project::Ripple::Off => 0,
+                    xhape_project::Ripple::Track => 1,
+                    xhape_project::Ripple::All => 2,
+                },
+                follow: view.follow(),
+            };
+            drop(view);
             (
                 MenuState {
+                    edit,
                     can_undo: state.document.can_undo(),
                     can_redo: state.document.can_redo(),
                     playing,
@@ -770,6 +1094,58 @@ impl CueEditor {
             Run::SecondForward => self.seek_by(1, true),
             Run::ViewEdit => self.set_view(false),
             Run::ViewLive => self.set_view(true),
+            Run::SelectAll => {
+                self.timeline.borrow_mut().select_all(&self.window);
+                self.after_edit_state();
+            }
+            Run::Deselect => {
+                self.timeline.borrow_mut().deselect(&self.window);
+                self.after_edit_state();
+            }
+            Run::Delete => {
+                let request = self.timeline.borrow().delete_request();
+                if let Some(request) = request {
+                    self.edit(request);
+                }
+            }
+            Run::Split => {
+                let request = self.timeline.borrow().split_request();
+                match request {
+                    Ok(request) => self.edit(request),
+                    Err(key) => self.tell(key),
+                }
+            }
+            Run::ToggleSnap => {
+                self.timeline.borrow_mut().toggle_snap(&self.window);
+                self.after_edit_state();
+            }
+            Run::SnapSource(which) => {
+                self.timeline.borrow_mut().toggle_source(which);
+                self.after_edit_state();
+            }
+            Run::Ripple(mode) => {
+                let ripple = match mode {
+                    0 => xhape_project::Ripple::Off,
+                    1 => xhape_project::Ripple::Track,
+                    _ => xhape_project::Ripple::All,
+                };
+                self.timeline.borrow_mut().set_ripple(&self.window, ripple);
+                self.after_edit_state();
+            }
+            Run::CycleRipple => {
+                self.timeline.borrow_mut().cycle_ripple(&self.window);
+                self.after_edit_state();
+            }
+            Run::ZoomIn => self.timeline.borrow_mut().zoom_in(&self.window),
+            Run::ZoomOut => self.timeline.borrow_mut().zoom_out(&self.window),
+            Run::ZoomFit => self.timeline.borrow_mut().fit(&self.window),
+            Run::Follow => {
+                let mut view = self.timeline.borrow_mut();
+                let on = !view.follow();
+                view.set_follow(&self.window, on);
+                drop(view);
+                self.refresh();
+            }
             Run::About => self.with_shell(|shell| shell.show_about()),
             Run::OpenDocs => links::open("docs", ""),
             Run::ReportIssue => links::open("issues", ""),

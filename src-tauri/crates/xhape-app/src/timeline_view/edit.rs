@@ -1,0 +1,937 @@
+//! Editing the timeline with the pointer: what a press hits, which items a box or a shift-click picks, and
+//! where a drag lands (the magnet). The maths of `src/timeline/snap.ts`, `src/state/snap.ts` and
+//! `src/state/selection.ts`; the window only forwards the pointer and draws what this answers.
+//! What an edit does to the project is `App::items_edit` and `App::clip_edit`, not here.
+
+use std::collections::HashSet;
+
+use xhape_project::{
+    ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple, VideoClipOp,
+};
+
+use super::lanes::{Kind, Lanes};
+use super::marks::{Mark, MarkKind};
+use super::scale::{frame_x, pick_ticks};
+use crate::App;
+
+/// How close, in pixels, a position must be to a line for the magnet to take it.
+pub const SNAP_PX: f64 = 8.0;
+/// Pixels at each edge of a clip that trim it.
+pub const EDGE_PX: f64 = 6.0;
+/// The least a clip is hit wide, as it is drawn.
+const MIN_CLIP_PX: f64 = 24.0;
+const TAG_MIN_PX: f64 = 24.0;
+const TAG_MAX_PX: f64 = 260.0;
+/// Pixels a character of a tag is wide, for finding where a tag ends.
+const TAG_CHAR_PX: f64 = 6.5;
+/// A tag with a neighbour closer than this is only a line.
+const TAG_LOD_PX: f64 = 30.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Body,
+    /// The left edge of a clip: trims its start.
+    Start,
+    /// The right edge of a clip: trims its end.
+    End,
+}
+
+/// What is under a point of the lanes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hit {
+    pub lane: usize,
+    /// The item and the part of it, `None` on the empty part of the lane.
+    pub item: Option<(String, Part)>,
+}
+
+/// Orders are the voice operator's and are picked alone, never in a group.
+pub fn pickable(kind: Kind) -> bool {
+    kind != Kind::Voice
+}
+
+impl Lanes {
+    /// The lane at `y` pixels from the top of the lanes.
+    pub fn lane_at(&self, y: f64) -> Option<usize> {
+        if y < 0.0 {
+            return None;
+        }
+        self.lanes.iter().position(|lane| y < lane.y + lane.h)
+    }
+
+    /// Where an item is drawn, in content pixels: its left and width. A tag is as wide as its words.
+    pub fn extent_px(&self, lane: usize, index: usize, px: f64) -> (f64, f64) {
+        let lane = &self.lanes[lane];
+        let item = &lane.items[index];
+        let x = frame_x(item.start, px);
+        let w = if lane.kind.is_clip() || item.timed {
+            (item.len * px).max(MIN_CLIP_PX)
+        } else if lane
+            .items
+            .get(index + 1)
+            .is_some_and(|next| (next.start - item.start) * px < TAG_LOD_PX)
+        {
+            1.0
+        } else {
+            let chars = item.label.chars().count() + item.detail.chars().count();
+            (chars as f64 * TAG_CHAR_PX + 24.0).clamp(TAG_MIN_PX, TAG_MAX_PX)
+        };
+        (x, w)
+    }
+
+    /// What is at the content point (`x` pixels from the origin, `y` from the top of the lanes). The last
+    /// item to start in reach wins, as it is the one drawn on top.
+    pub fn hit(&self, px: f64, x: f64, y: f64) -> Option<Hit> {
+        let at = self.lane_at(y)?;
+        let lane = &self.lanes[at];
+        let frame = x / px;
+        let reach = TAG_MAX_PX / px;
+        for index in lane.span(frame - reach, frame).rev() {
+            let (left, width) = self.extent_px(at, index, px);
+            if x < left || x > left + width.max(1.0) + 1.0 {
+                continue;
+            }
+            let clip = lane.kind.is_clip();
+            // Edges only on a clip wide enough to keep a body between them.
+            let part = if clip && width >= 3.0 * EDGE_PX {
+                if x <= left + EDGE_PX {
+                    Part::Start
+                } else if x >= left + width - EDGE_PX {
+                    Part::End
+                } else {
+                    Part::Body
+                }
+            } else {
+                Part::Body
+            };
+            return Some(Hit {
+                lane: at,
+                item: Some((lane.items[index].id.clone(), part)),
+            });
+        }
+        Some(Hit {
+            lane: at,
+            item: None,
+        })
+    }
+
+    /// The ids of every pickable item, in lane order.
+    pub fn all_ids(&self) -> Vec<String> {
+        self.lanes
+            .iter()
+            .filter(|lane| pickable(lane.kind))
+            .flat_map(|lane| lane.items.iter().map(|item| item.id.clone()))
+            .collect()
+    }
+
+    /// The pickable items that touch frames `from` to `to`, on the lanes that the content rows `top` to `bottom`
+    /// cross. A point counts when it is inside, a clip when any of it is.
+    pub fn in_box(&self, from: f64, to: f64, top: f64, bottom: f64) -> Vec<String> {
+        let mut found = Vec::new();
+        for lane in &self.lanes {
+            if !pickable(lane.kind) || lane.y + lane.h <= top || lane.y >= bottom {
+                continue;
+            }
+            for index in lane.span(from, to) {
+                let item = &lane.items[index];
+                if item.start <= to && item.start + item.len >= from {
+                    found.push(item.id.clone());
+                }
+            }
+        }
+        found
+    }
+
+    /// Every item of the lane of `target` between `anchor` and it by start, ends included, the target last.
+    pub fn range(&self, anchor: &str, target: &str) -> Option<Vec<String>> {
+        let (lane, a) = *self.index.get(anchor)?;
+        let (other, t) = *self.index.get(target)?;
+        if lane != other || !pickable(self.lanes[lane].kind) {
+            return None;
+        }
+        let items = &self.lanes[lane].items;
+        let (from, to) = (
+            items[a].start.min(items[t].start),
+            items[a].start.max(items[t].start),
+        );
+        let mut ids: Vec<String> = items
+            .iter()
+            .filter(|item| item.start >= from && item.start <= to && item.id != target)
+            .map(|item| item.id.clone())
+            .collect();
+        ids.push(target.to_owned());
+        Some(ids)
+    }
+
+    /// The earliest start among `ids`: how far the group can go back.
+    pub fn group_start(&self, ids: &[String]) -> f64 {
+        ids.iter()
+            .filter_map(|id| self.index.get(id))
+            .map(|&(l, i)| self.lanes[l].items[i].start)
+            .fold(f64::INFINITY, f64::min)
+    }
+}
+
+/// The picked ids after a ctrl-click on `id`: in when it was out, out when it was in.
+pub fn toggled(picked: &[String], id: &str) -> Vec<String> {
+    if picked.iter().any(|p| p == id) {
+        picked.iter().filter(|p| *p != id).cloned().collect()
+    } else {
+        picked.iter().cloned().chain([id.to_owned()]).collect()
+    }
+}
+
+/// `base` with `hit` added, the box's items last; what a box adds to the selection it started from.
+pub fn with_box(base: &[String], hit: Vec<String>) -> Vec<String> {
+    let mut kept: Vec<String> = base
+        .iter()
+        .filter(|id| !hit.contains(id))
+        .cloned()
+        .collect();
+    kept.extend(hit);
+    kept
+}
+
+// ---- The magnet ----
+
+/// What a position can be pulled onto besides the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Items,
+    Origin,
+    Playhead,
+    Markers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Target {
+    pub frame: f64,
+    pub source: Source,
+}
+
+/// Which sources the magnet uses; the user chooses them in the Snap options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sources {
+    pub grid: bool,
+    pub items: bool,
+    pub playhead: bool,
+    pub markers: bool,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            grid: true,
+            items: true,
+            playhead: true,
+            markers: true,
+        }
+    }
+}
+
+/// The frames of the markers and the edges of the regions.
+pub fn mark_frames(marks: &[Mark]) -> Vec<f64> {
+    marks
+        .iter()
+        .flat_map(|m| match m.kind {
+            MarkKind::Marker => vec![m.start],
+            MarkKind::Region => vec![m.start, m.end],
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// Every target, ordered by frame; two on one frame keep the first one's source. `exclude` is what is
+/// being moved, which must not snap onto itself.
+pub fn targets(
+    lanes: &Lanes,
+    exclude: &HashSet<&str>,
+    playhead: Option<f64>,
+    marks: &[f64],
+    sources: Sources,
+) -> Vec<Target> {
+    let mut found = Vec::new();
+    if sources.items {
+        found.push(Target {
+            frame: 0.0,
+            source: Source::Origin,
+        });
+    }
+    if let Some(frame) = playhead.filter(|f| sources.playhead && *f >= 0.0) {
+        found.push(Target {
+            frame: frame.round(),
+            source: Source::Playhead,
+        });
+    }
+    if sources.items {
+        for item in lanes.lanes.iter().flat_map(|lane| &lane.items) {
+            if exclude.contains(item.id.as_str()) {
+                continue;
+            }
+            found.push(Target {
+                frame: item.start,
+                source: Source::Items,
+            });
+            if item.len > 0.0 {
+                found.push(Target {
+                    frame: item.start + item.len,
+                    source: Source::Items,
+                });
+            }
+        }
+    }
+    if sources.markers {
+        found.extend(marks.iter().map(|&frame| Target {
+            frame,
+            source: Source::Markers,
+        }));
+    }
+    found.sort_by(|a, b| a.frame.total_cmp(&b.frame));
+    found.dedup_by(|b, a| a.frame == b.frame);
+    found
+}
+
+/// Frames between the lines of the grid the ruler draws at this zoom, for the time view.
+pub fn grid_spacing(px: f64, nominal_fps: u64) -> f64 {
+    let ticks = pick_ticks(px, nominal_fps);
+    ticks.minor.unwrap_or(ticks.major) as f64
+}
+
+/// Where a position landed: `onto` is `None` when nothing was in reach and `frame` is as it was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Snapped {
+    pub frame: f64,
+    pub onto: Option<Option<Source>>,
+}
+
+impl Snapped {
+    /// Whether it landed on something (a target or the grid).
+    pub fn landed(&self) -> bool {
+        self.onto.is_some()
+    }
+}
+
+fn nearest(frame: f64, targets: &[Target]) -> Option<(Target, f64)> {
+    let at = targets.partition_point(|t| t.frame < frame);
+    let after = targets.get(at).copied();
+    let before = at.checked_sub(1).and_then(|i| targets.get(i)).copied();
+    match (before, after) {
+        (None, None) => None,
+        (Some(b), None) => Some((b, frame - b.frame)),
+        (None, Some(a)) => Some((a, a.frame - frame)),
+        (Some(b), Some(a)) => Some(if frame - b.frame <= a.frame - frame {
+            (b, frame - b.frame)
+        } else {
+            (a, a.frame - frame)
+        }),
+    }
+}
+
+/// `frame` moved onto whatever is closest within [`SNAP_PX`]: a target, or a line of the grid (`grid` frames
+/// apart). On a tie a target wins, because it is something the user can see and the grid is everywhere.
+pub fn snap_point(frame: f64, targets: &[Target], grid: Option<f64>, px: f64) -> Snapped {
+    let reach = SNAP_PX / px;
+    let item = nearest(frame, targets).filter(|(_, d)| *d <= reach);
+    let line = grid
+        .filter(|g| *g > 0.0)
+        .map(|g| (frame / g).round() * g)
+        .filter(|l| (l - frame).abs() <= reach)
+        .map(f64::round);
+    match (item, line) {
+        (Some((t, d)), l) if l.is_none_or(|l| d <= (l - frame).abs()) => Snapped {
+            frame: t.frame,
+            onto: Some(Some(t.source)),
+        },
+        (_, Some(l)) => Snapped {
+            frame: l,
+            onto: Some(None),
+        },
+        _ => Snapped { frame, onto: None },
+    }
+}
+
+/// A block that starts at `start` and lasts `len` frames, moved so that its start or its end lands on a target
+/// or a grid line, whichever of the two is nearer. The second value is the frame that landed, where the guide goes.
+pub fn snap_move(
+    start: f64,
+    len: f64,
+    targets: &[Target],
+    grid: Option<f64>,
+    px: f64,
+) -> (f64, Option<f64>) {
+    let head = snap_point(start, targets, grid, px);
+    let tail = if len > 0.0 {
+        snap_point(start + len, targets, grid, px)
+    } else {
+        Snapped {
+            frame: start + len,
+            onto: None,
+        }
+    };
+    let head_shift = if head.landed() {
+        (head.frame - start).abs()
+    } else {
+        f64::INFINITY
+    };
+    let tail_shift = if tail.landed() {
+        (tail.frame - (start + len)).abs()
+    } else {
+        f64::INFINITY
+    };
+    if head_shift.is_infinite() && tail_shift.is_infinite() {
+        (start, None)
+    } else if head_shift <= tail_shift {
+        (head.frame, Some(head.frame))
+    } else {
+        (tail.frame - len, Some(tail.frame))
+    }
+}
+
+/// The magnet as the window has it set: on or off, and Alt turns it the other way for a gesture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Magnet {
+    pub on: bool,
+    pub sources: Sources,
+    /// Frames between the grid's lines, `None` for none (the bars view has its own).
+    pub grid: Option<f64>,
+    pub px: f64,
+}
+
+impl Magnet {
+    fn active(&self, alt: bool) -> bool {
+        self.on != alt
+    }
+
+    /// A single position (a trim edge), and the guide when it landed.
+    pub fn point(&self, frame: f64, targets: &[Target], alt: bool) -> (f64, Option<f64>) {
+        if !self.active(alt) {
+            return (frame, None);
+        }
+        let grid = self.sources.grid.then_some(self.grid).flatten();
+        let snapped = snap_point(frame, targets, grid, self.px);
+        (snapped.frame, snapped.landed().then_some(snapped.frame))
+    }
+
+    /// A block's start.
+    pub fn block(&self, start: f64, len: f64, targets: &[Target], alt: bool) -> (f64, Option<f64>) {
+        if !self.active(alt) {
+            return (start, None);
+        }
+        let grid = self.sources.grid.then_some(self.grid).flatten();
+        snap_move(start, len, targets, grid, self.px)
+    }
+}
+
+/// A drag of the items `ids` that began on the one that starts at `start` and lasts `len`.
+#[derive(Debug, Clone)]
+pub struct Drag {
+    pub ids: Vec<String>,
+    pub start: f64,
+    pub len: f64,
+    /// The earliest start among the group: how far it can go back.
+    pub floor: f64,
+    pub targets: Vec<Target>,
+}
+
+impl Drag {
+    /// How many frames the group moves for a pointer that is `dx` pixels from where it was pressed, and the
+    /// guide to show. The group stops where its first item reaches the start of the timeline.
+    pub fn delta(&self, dx: f64, magnet: &Magnet, alt: bool) -> (i64, Option<f64>) {
+        let frames = (dx / magnet.px).round();
+        let (to, guide) = magnet.block(self.start + frames, self.len, &self.targets, alt);
+        let by = (to - self.start).max(-self.floor);
+        (by as i64, guide)
+    }
+}
+
+/// The tempo typed in the BPM field: a decimal point or comma, within what a tempo can be.
+pub fn parse_bpm(text: &str) -> Option<f64> {
+    let bpm: f64 = text.trim().replace(',', ".").parse().ok()?;
+    (xhape_project::MIN_BPM..=xhape_project::MAX_BPM)
+        .contains(&bpm)
+        .then_some(bpm)
+}
+
+/// The beat units a signature can have, as the fields list them.
+pub const BEAT_UNITS: [u8; 5] = [1, 2, 4, 8, 16];
+
+// ---- What an edit asks of the project ----
+
+/// An edit of the active timeline that the pointer or a key asked for. `App::timeline_edit` makes it and answers
+/// with the project as it is now, which the window puts into its history as one step.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    /// Moves the items by `delta` frames, with ripple if asked.
+    Move {
+        ids: Vec<String>,
+        delta: i64,
+        ripple: Ripple,
+    },
+    Remove {
+        ids: Vec<String>,
+        ripple: Ripple,
+    },
+    /// Moves the start or the end edge of a clip to `frame`.
+    Trim {
+        id: String,
+        video: bool,
+        end: bool,
+        frame: u64,
+    },
+    /// Cuts a clip in two at `frame`.
+    Split {
+        id: String,
+        video: bool,
+        frame: u64,
+    },
+    ToggleMute {
+        track: String,
+    },
+    /// An empty note at `at` on a notes track.
+    AddNote {
+        track: String,
+        at: u64,
+        track_name: String,
+    },
+    TrackGain {
+        track: String,
+        db: f32,
+    },
+    /// The tempo of the timeline, its signature or its metronome.
+    Tempo {
+        bpm: Option<f64>,
+        beats_per_bar: Option<u8>,
+        click: Option<bool>,
+    },
+    /// The beat unit of the signature, for the whole timeline.
+    BeatUnit {
+        timeline: String,
+        unit: u8,
+    },
+    /// A tempo change at the bar nearest `at`, starting from the tempo and signature that are there now.
+    TempoChange {
+        timeline: String,
+        at: u64,
+    },
+}
+
+impl App {
+    /// Makes `request` on the active timeline of `project`; the answer is the project with the edit made.
+    pub fn timeline_edit(&self, project: Project, request: Request) -> Result<ProjectState> {
+        match request {
+            Request::Move { ids, delta, ripple } => {
+                self.items_edit(project, ItemsOp::Move { ids, delta, ripple })
+            }
+            Request::Remove { ids, ripple } => {
+                self.items_edit(project, ItemsOp::Remove { ids, ripple })
+            }
+            Request::Trim {
+                id,
+                video: false,
+                end,
+                frame,
+            } => self.clip_edit(
+                project,
+                &id,
+                if end {
+                    ClipOp::TrimEnd
+                } else {
+                    ClipOp::TrimStart
+                },
+                frame,
+            ),
+            Request::Trim {
+                id,
+                video: true,
+                end,
+                frame,
+            } => self.video_clip_edit(
+                project,
+                &id,
+                if end {
+                    VideoClipOp::TrimEnd
+                } else {
+                    VideoClipOp::TrimStart
+                },
+                frame,
+            ),
+            Request::Split {
+                id,
+                video: false,
+                frame,
+            } => self.clip_edit(project, &id, ClipOp::Split, frame),
+            Request::Split {
+                id,
+                video: true,
+                frame,
+            } => self.video_clip_edit(project, &id, VideoClipOp::Split, frame),
+            Request::AddNote {
+                track,
+                at,
+                track_name,
+            } => self
+                .item_edit(
+                    project,
+                    ItemOp::AddNote {
+                        track_id: Some(track),
+                        at: at as f64,
+                        track_name,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::ToggleMute { track } => self
+                .item_edit(project, ItemOp::ToggleMute { id: track })
+                .map(|edited| edited.state),
+            Request::Tempo {
+                bpm,
+                beats_per_bar,
+                click,
+            } => self
+                .marks_edit(
+                    project,
+                    MarksOp::SetTempo {
+                        bpm,
+                        beats_per_bar,
+                        click,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::BeatUnit { timeline, unit } => {
+                let tempo = project
+                    .timeline(&timeline)
+                    .map_or_else(Default::default, |t| t.tempo);
+                self.marks_edit(
+                    project,
+                    MarksOp::SetTempoAt {
+                        at: 0,
+                        bpm: tempo.bpm,
+                        beats_per_bar: tempo.beats_per_bar,
+                        beat_unit: unit,
+                    },
+                )
+                .map(|edited| edited.state)
+            }
+            Request::TempoChange { timeline, at } => {
+                let segments = self.tempo_segments(&project, &timeline);
+                let Some(here) = segments
+                    .iter()
+                    .rev()
+                    .find(|segment| segment.start_frame <= at as f64)
+                    .or(segments.first())
+                    .copied()
+                else {
+                    return Ok(ProjectState {
+                        project,
+                        active: timeline,
+                    });
+                };
+                self.marks_edit(
+                    project,
+                    MarksOp::SetTempoAt {
+                        at,
+                        bpm: here.bpm,
+                        beats_per_bar: here.beats_per_bar,
+                        beat_unit: here.beat_unit,
+                    },
+                )
+                .map(|edited| edited.state)
+            }
+            Request::TrackGain { track, db } => self
+                .item_edit(
+                    project,
+                    ItemOp::SetTrackGain {
+                        id: track,
+                        gain_db: db,
+                    },
+                )
+                .map(|edited| edited.state),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use xhape_core::FrameRate;
+    use xhape_project::{AudioClip, Note, Timeline, Track, TrackKind};
+
+    use super::super::lanes::{Media, Words};
+    use super::*;
+
+    fn clip(id: &str, start: u64, length: u64) -> AudioClip {
+        let mut clip = AudioClip::new(id, "a", start);
+        clip.length = Some(length);
+        clip
+    }
+
+    fn track(id: &str, kind: TrackKind) -> Track {
+        Track {
+            audio_output: Default::default(),
+            id: id.into(),
+            name: id.into(),
+            muted: false,
+            gain_db: None,
+            color: None,
+            kind,
+        }
+    }
+
+    fn lanes() -> Lanes {
+        let mut timeline = Timeline::new("t", FrameRate::Fps25);
+        timeline.tracks.push(track(
+            "t1",
+            TrackKind::Audio {
+                clips: vec![
+                    clip("c1", 100, 200),
+                    clip("c2", 400, 100),
+                    clip("c3", 600, 50),
+                ],
+            },
+        ));
+        timeline.tracks.push(track(
+            "t2",
+            TrackKind::Notes {
+                notes: vec![Note {
+                    id: "n1".into(),
+                    at: 250,
+                    text: "hello".into(),
+                    length: None,
+                }],
+            },
+        ));
+        let say = |key: &str| key.to_owned();
+        Lanes::build(
+            &timeline,
+            &Default::default(),
+            &Default::default(),
+            &Media::default(),
+            &Words { say: &say },
+        )
+    }
+
+    #[test]
+    fn a_press_should_find_the_clip_and_the_part_of_it() {
+        let lanes = lanes();
+        let px = 1.0;
+        let hit = |x, y| lanes.hit(px, x, y).unwrap().item;
+        assert_eq!(hit(200.0, 10.0), Some(("c1".into(), Part::Body)));
+        assert_eq!(hit(102.0, 10.0), Some(("c1".into(), Part::Start)));
+        assert_eq!(hit(298.0, 10.0), Some(("c1".into(), Part::End)));
+        assert_eq!(hit(350.0, 10.0), None);
+        assert_eq!(hit(260.0, 130.0), Some(("n1".into(), Part::Body)));
+        assert!(lanes.hit(px, 10.0, 9_999.0).is_none());
+    }
+
+    #[test]
+    fn a_narrow_clip_should_have_no_edges() {
+        let lanes = lanes();
+        // c3 is 50 frames at 0.2 px a frame: 10 px, drawn 24 wide.
+        let hit = lanes.hit(0.2, 600.0 * 0.2 + 12.0, 10.0).unwrap().item;
+        assert_eq!(hit, Some(("c3".into(), Part::Body)));
+    }
+
+    #[test]
+    fn a_box_should_pick_what_it_touches_on_the_lanes_it_crosses() {
+        let lanes = lanes();
+        assert_eq!(lanes.in_box(280.0, 420.0, 0.0, 10.0), vec!["c1", "c2"]);
+        assert_eq!(lanes.in_box(0.0, 1_000.0, 130.0, 140.0), vec!["n1"]);
+        assert_eq!(lanes.in_box(0.0, 1_000.0, 0.0, 140.0).len(), 4);
+        assert_eq!(lanes.all_ids().len(), 4);
+    }
+
+    #[test]
+    fn shift_should_pick_the_range_of_a_lane_and_ctrl_should_toggle() {
+        let lanes = lanes();
+        assert_eq!(lanes.range("c1", "c3").unwrap(), vec!["c1", "c2", "c3"]);
+        assert_eq!(lanes.range("c3", "c2").unwrap(), vec!["c3", "c2"]);
+        assert!(lanes.range("c1", "n1").is_none());
+        let picked = vec!["c1".to_owned()];
+        assert_eq!(toggled(&picked, "c2"), vec!["c1", "c2"]);
+        assert_eq!(toggled(&toggled(&picked, "c2"), "c1"), vec!["c2"]);
+        assert_eq!(
+            with_box(&["a".into(), "b".into()], vec!["b".into(), "c".into()]),
+            vec!["a", "b", "c"]
+        );
+    }
+
+    #[test]
+    fn the_magnet_should_land_on_targets_before_the_grid() {
+        let lanes = lanes();
+        let none = HashSet::new();
+        let all = targets(&lanes, &none, Some(50.0), &[], Sources::default());
+        assert_eq!(all[0].source, Source::Origin);
+        let mut exclude = HashSet::new();
+        exclude.insert("c2");
+        let rest = targets(&lanes, &exclude, None, &[], Sources::default());
+        assert!(rest.iter().all(|t| t.frame != 400.0 && t.frame != 500.0));
+        // 3 frames from the end of c1 at 1 px a frame: within 8 px.
+        let snapped = snap_point(303.0, &all, None, 1.0);
+        assert_eq!(
+            (snapped.frame, snapped.onto),
+            (300.0, Some(Some(Source::Items)))
+        );
+        // Far from everything: as it was, and the grid takes it only within reach.
+        assert!(!snap_point(350.0, &all, None, 1.0).landed());
+        assert_eq!(snap_point(353.0, &[], Some(10.0), 1.0).frame, 350.0);
+        assert_eq!(snap_point(356.0, &[], Some(10.0), 1.0).frame, 360.0);
+    }
+
+    #[test]
+    fn a_block_should_land_by_its_end_when_that_is_nearer() {
+        let all = [Target {
+            frame: 500.0,
+            source: Source::Items,
+        }];
+        // A block 100 long starting at 396 ends at 496: its end is 4 away, its start has nothing.
+        assert_eq!(
+            snap_move(396.0, 100.0, &all, None, 1.0),
+            (400.0, Some(500.0))
+        );
+        assert_eq!(snap_move(0.0, 100.0, &all, None, 1.0), (0.0, None));
+    }
+
+    #[test]
+    fn a_group_should_stop_at_the_start_of_the_timeline_and_alt_should_turn_the_magnet_over() {
+        let magnet = Magnet {
+            on: true,
+            sources: Sources::default(),
+            grid: Some(10.0),
+            px: 1.0,
+        };
+        let drag = Drag {
+            ids: vec!["c1".into()],
+            start: 100.0,
+            len: 200.0,
+            floor: 100.0,
+            targets: Vec::new(),
+        };
+        assert_eq!(drag.delta(-500.0, &magnet, false).0, -100);
+        // 33 px right: the grid takes the start to 130; with Alt it stays where the pointer put it.
+        assert_eq!(drag.delta(33.0, &magnet, false), (30, Some(130.0)));
+        assert_eq!(drag.delta(33.0, &magnet, true), (33, None));
+        let off = Magnet {
+            on: false,
+            ..magnet
+        };
+        assert_eq!(drag.delta(33.0, &off, false), (33, None));
+        assert_eq!(drag.delta(33.0, &off, true), (30, Some(130.0)));
+    }
+
+    #[test]
+    fn the_bpm_field_should_take_a_decimal_point_or_comma_within_range() {
+        assert_eq!(parse_bpm(" 124.5 "), Some(124.5));
+        assert_eq!(parse_bpm("98,25"), Some(98.25));
+        assert_eq!(parse_bpm("19"), None);
+        assert_eq!(parse_bpm("401"), None);
+        assert_eq!(parse_bpm("fast"), None);
+        assert_eq!(parse_bpm(""), None);
+    }
+
+    #[test]
+    fn the_grid_should_follow_the_ruler() {
+        // At 1.6 px a frame the minor ticks of the ruler are the spacing.
+        assert!(grid_spacing(1.6, 25) >= 1.0);
+    }
+
+    #[test]
+    fn an_edit_request_should_answer_with_the_project_changed() {
+        let scratch = std::env::temp_dir().join("xhape-timeline-edit-test");
+        let app = App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        });
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        let note = |id: &str, at| Note {
+            id: id.into(),
+            at,
+            text: id.into(),
+            length: None,
+        };
+        project.timelines[0].tracks.push(track(
+            "t",
+            TrackKind::Notes {
+                notes: vec![note("n1", 100), note("n2", 200)],
+            },
+        ));
+        let notes = |state: &ProjectState| match &state.project.timelines[0].tracks[0].kind {
+            TrackKind::Notes { notes } => notes
+                .iter()
+                .map(|n| (n.id.clone(), n.at))
+                .collect::<Vec<_>>(),
+            _ => unreachable!(),
+        };
+        let moved = app
+            .timeline_edit(
+                project,
+                Request::Move {
+                    ids: vec!["n1".into()],
+                    delta: 50,
+                    ripple: Ripple::Off,
+                },
+            )
+            .unwrap();
+        assert_eq!(notes(&moved), vec![("n1".into(), 150), ("n2".into(), 200)]);
+        let removed = app
+            .timeline_edit(
+                moved.project,
+                Request::Remove {
+                    ids: vec!["n1".into()],
+                    ripple: Ripple::Off,
+                },
+            )
+            .unwrap();
+        assert_eq!(notes(&removed), vec![("n2".into(), 200)]);
+        let muted = app
+            .timeline_edit(removed.project, Request::ToggleMute { track: "t".into() })
+            .unwrap();
+        assert!(muted.project.timelines[0].tracks[0].muted);
+    }
+
+    #[test]
+    fn the_tempo_requests_should_change_the_timeline() {
+        let scratch = std::env::temp_dir().join("xhape-timeline-tempo-test");
+        let app = App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        });
+        let project = Project::new("Show", FrameRate::Fps25);
+        let id = project.timelines[0].id.clone();
+        let set = app
+            .timeline_edit(
+                project,
+                Request::Tempo {
+                    bpm: Some(100.0),
+                    beats_per_bar: Some(3),
+                    click: Some(true),
+                },
+            )
+            .unwrap();
+        let tempo = set.project.timelines[0].tempo;
+        assert_eq!(
+            (tempo.bpm, tempo.beats_per_bar, tempo.click),
+            (100.0, 3, true)
+        );
+        let unit = app
+            .timeline_edit(
+                set.project,
+                Request::BeatUnit {
+                    timeline: id.clone(),
+                    unit: 8,
+                },
+            )
+            .unwrap();
+        assert_eq!(unit.project.timelines[0].tempo.beat_unit, 8);
+        let change = app
+            .timeline_edit(
+                unit.project,
+                Request::TempoChange {
+                    timeline: id,
+                    at: 500,
+                },
+            )
+            .unwrap();
+        let changes = &change.project.timelines[0].tempo_changes;
+        assert_eq!(changes.len(), 1);
+        assert_eq!((changes[0].bpm, changes[0].beat_unit), (100.0, 8));
+    }
+}

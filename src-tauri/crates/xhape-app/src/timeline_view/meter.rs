@@ -30,6 +30,19 @@ pub fn db_to_fader(db: f32) -> f32 {
     1.0
 }
 
+/// The gain, to a tenth of a dB, of a fader at `position` (0 to 1).
+pub fn fader_to_db(position: f32) -> f32 {
+    let position = position.clamp(0.0, 1.0);
+    for pair in TAPER.windows(2) {
+        let ((p0, d0), (p1, d1)) = (pair[0], pair[1]);
+        if position <= p1 {
+            let db = d0 + (position - p0) / (p1 - p0) * (d1 - d0);
+            return (db * 10.0).round() / 10.0;
+        }
+    }
+    FADER_MAX_DB
+}
+
 /// "+3.0", "-6.0", "0.0", and "-inf" at the bottom of the fader.
 pub fn format_db(db: f32) -> String {
     if db.is_nan() || db <= FADER_MIN_DB {
@@ -108,5 +121,13 @@ mod tests {
         assert_eq!(bar.step(0.0, 16.0), 24);
         let fell = bar.step(f32::NEG_INFINITY, 1000.0);
         assert!(fell < 24 && fell > 12);
+    }
+
+    #[test]
+    fn the_fader_should_give_back_the_gain_it_was_put_at() {
+        for db in [-30.0, -12.0, -3.5, 0.0, 3.0] {
+            assert!((fader_to_db(db_to_fader(db)) - db).abs() <= 0.1, "{db}");
+        }
+        assert_eq!(fader_to_db(1.0), FADER_MAX_DB);
     }
 }

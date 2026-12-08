@@ -50,7 +50,7 @@ impl Kind {
     }
 
     /// The items are boxes as long as their media; the others are a line with a tag.
-    fn is_clip(self) -> bool {
+    pub fn is_clip(self) -> bool {
         matches!(self, Self::Audio | Self::Video)
     }
 }
@@ -83,6 +83,8 @@ pub struct Media {
 /// One clip, note or event of a lane. Frames count from the timeline's origin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
+    /// The id of the clip, note, event or order in the project.
+    pub id: String,
     pub start: f64,
     pub len: f64,
     pub label: String,
@@ -112,6 +114,13 @@ pub struct Lane {
 }
 
 impl Lane {
+    /// Frame of the first item that can reach `frame` and one past the last that starts by `to`.
+    pub(super) fn span(&self, from: f64, to: f64) -> std::ops::Range<usize> {
+        let lo = self.ends.partition_point(|end| *end < from);
+        let hi = self.items.partition_point(|item| item.start <= to);
+        lo..hi.max(lo)
+    }
+
     /// How many slots the window keeps for this lane.
     pub fn pool(&self) -> usize {
         self.items.len().next_power_of_two().clamp(4, 256)
@@ -134,6 +143,8 @@ pub struct Lanes {
     pub end: f64,
     /// Height of all the lanes.
     pub rows_h: f64,
+    /// Where each item is, by id: the lane and the index in its items.
+    pub index: HashMap<String, (usize, usize)>,
 }
 
 pub fn hex(color: &str) -> Option<[u8; 3]> {
@@ -206,6 +217,7 @@ impl Lanes {
                         .collect::<Vec<_>>()
                         .join("  ");
                         items.push(Item {
+                            id: clip.id.clone(),
                             start: clip.start as f64,
                             len,
                             label: clip.name.clone().unwrap_or(name),
@@ -242,6 +254,7 @@ impl Lanes {
                             .cloned()
                             .unwrap_or(clip.asset.clone());
                         items.push(Item {
+                            id: clip.id.clone(),
                             start: clip.start as f64,
                             len,
                             label: clip.name.clone().unwrap_or(name),
@@ -266,6 +279,7 @@ impl Lanes {
                                 .to_owned()
                         };
                         items.push(Item {
+                            id: note.id.clone(),
                             start: note.at as f64,
                             len: note.length.unwrap_or(0) as f64,
                             label: if text.trim().is_empty() {
@@ -284,13 +298,19 @@ impl Lanes {
                 }
                 TrackKind::Midi { events, .. } => {
                     for event in events {
-                        items.push(point(event.at, (words.say)(midi_tag(&event.message)), ""));
+                        items.push(point(
+                            &event.id,
+                            event.at,
+                            (words.say)(midi_tag(&event.message)),
+                            "",
+                        ));
                     }
                     Kind::Midi
                 }
                 TrackKind::Osc { events, .. } => {
                     for event in events {
                         items.push(point(
+                            &event.id,
                             event.at,
                             (words.say)("event.tag.osc"),
                             &event.address,
@@ -300,7 +320,12 @@ impl Lanes {
                 }
                 TrackKind::Dmx { scenes, .. } => {
                     for scene in scenes {
-                        let mut item = point(scene.at, (words.say)("event.tag.dmx"), &scene.name);
+                        let mut item = point(
+                            &scene.id,
+                            scene.at,
+                            (words.say)("event.tag.dmx"),
+                            &scene.name,
+                        );
                         item.len = scene.fade as f64;
                         items.push(item);
                     }
@@ -308,7 +333,7 @@ impl Lanes {
                 }
                 TrackKind::Operator { orders, .. } => {
                     for order in orders {
-                        items.push(point(order.at, order.dialogue.clone(), ""));
+                        items.push(point(&order.id, order.at, order.dialogue.clone(), ""));
                     }
                     Kind::Voice
                 }
@@ -344,6 +369,16 @@ impl Lanes {
             });
             y += h;
         }
+        let index = lanes
+            .iter()
+            .enumerate()
+            .flat_map(|(l, lane)| {
+                lane.items
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, item)| (item.id.clone(), (l, i)))
+            })
+            .collect();
         Self {
             fps,
             nominal_fps,
@@ -351,6 +386,7 @@ impl Lanes {
             lanes,
             end,
             rows_h: y,
+            index,
         }
     }
 
@@ -361,8 +397,9 @@ impl Lanes {
     }
 }
 
-fn point(at: u64, label: String, detail: &str) -> Item {
+fn point(id: &str, at: u64, label: String, detail: &str) -> Item {
     Item {
+        id: id.to_owned(),
         start: at as f64,
         len: 0.0,
         label,
@@ -400,6 +437,8 @@ pub struct Layer {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Slot {
     pub shown: bool,
+    /// The item the slot shows; empty for a merged block.
+    pub id: String,
     pub kind: Kind,
     /// Items merged into one plain block, for a lane too busy to draw each.
     pub dense: bool,
@@ -412,6 +451,8 @@ pub struct Slot {
     pub detail: String,
     pub offline: bool,
     pub timed: bool,
+    /// Set by the window, which holds the selection.
+    pub selected: bool,
     pub wave: Option<Layer>,
     pub thumbs: Option<Layer>,
 }
@@ -509,6 +550,7 @@ impl Lanes {
         };
         let mut slot = Slot {
             shown: true,
+            id: item.id.clone(),
             kind: lane.kind,
             dense: false,
             lod,

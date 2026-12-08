@@ -5,9 +5,11 @@
 //! - [`lanes`]: the tracks with their items sorted, and the pool of slots of the items in view.
 //! - [`tiles`]: the waveforms and thumbnails over clip blocks, drawn on the CPU.
 //! - [`marks`]: markers, regions, tempo changes, loops and waits.
+//! - [`edit`]: what a press hits, the picks of a box, and the magnet of a drag.
 //! - [`follow`]: the scroll that keeps the playhead in view while playing.
 //! - [`meter`]: the fader taper and the segments of a level meter.
 
+pub mod edit;
 pub mod follow;
 pub mod lanes;
 pub mod marks;

@@ -129,6 +129,11 @@ export global Words {
         if key == "event.tag.dmx" { return @tr("event.tag.dmx" => "DMX"); }
         if key == "note.empty" { return @tr("note.empty" => "Empty note"); }
         if key == "status.ready" { return @tr("status.ready" => "Ready"); }
+        if key == "status.splitNeedsClip" { return @tr("status.splitNeedsClip" => "Select a clip to split it"); }
+        if key == "tempo.click.setup" { return @tr("tempo.click.setup" => "Choose where the metronome plays in Preferences first."); }
+        if key == "tempo.bpm.invalid" { return @tr("tempo.bpm.invalid" => "The tempo must be between {0} and {1} BPM.", "20", "400"); }
+        if key == "track.kind.notes" { return @tr("track.kind.notes" => "Notes"); }
+        if key == "inspector.manyHint" { return @tr("inspector.manyHint" => "Drag any of them to move them all. Arrow keys nudge the group, Delete removes it, Esc clears the selection."); }
         if key == "status.analysed" { return @tr("status.analysed" => "Audio ready"); }
         if key == "tempo.ruler.time" { return @tr("tempo.ruler.time" => "Time"); }
         if key == "tempo.ruler.bars" { return @tr("tempo.ruler.bars" => "Bars (BPM)"); }
@@ -141,6 +146,7 @@ export global Words {
     public pure function label1(key: string, value: string) -> string {
         if key == "readout.start" { return @tr("readout.start" => "Start {0}", value); }
         if key == "output.channel" { return @tr("output.channel" => "Ch {0}", value); }
+        if key == "inspector.manySelected" { return @tr("inspector.manySelected" => "{0} items selected", value); }
         if key == "output.count" { return @tr("output.count" => "{0} outputs", value); }
         return key;
     }

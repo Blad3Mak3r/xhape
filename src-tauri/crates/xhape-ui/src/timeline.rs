@@ -3,13 +3,16 @@
 //! the maths is the backend's. What it does own is the toolkit's side: the models that are written only where
 //! they changed, and the cache of the pictures over the clips.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
     VecModel,
+};
+use xhape_app::timeline_view::edit::{
+    self, BEAT_UNITS, Drag, Magnet, Part, Request, Sources, grid_spacing, mark_frames, pickable,
 };
 use xhape_app::timeline_view::follow::Follower;
 use xhape_app::timeline_view::lanes::{
@@ -24,7 +27,9 @@ use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
 use xhape_project::{BeatSegment, Project, TempoMap, Timeline};
 
 use crate::editor;
-use crate::{ClipSlot, EditorWindow, HeaderRow, LaneRow, MarkRow, TickMark, TimelineData};
+use xhape_project::Ripple;
+
+use crate::{ClipSlot, EditorWindow, Ghost, HeaderRow, LaneRow, MarkRow, TickMark, TimelineData};
 use crate::{MenuEntry, MenuKind, TabItem};
 
 /// Each wheel step of Ctrl+wheel and each press of a zoom button changes the zoom by this much.
@@ -137,6 +142,61 @@ pub struct TimelineView {
     controls_model: Rc<VecModel<MarkRow>>,
     controls_shown: Vec<MarkSlot>,
     scratch: Vec<Slot>,
+    // Editing: what is selected, the gesture under the pointer, and the magnet and ripple.
+    selected: Vec<String>,
+    picked: HashSet<String>,
+    gesture: Gesture,
+    snap_on: bool,
+    sources: Sources,
+    ripple: Ripple,
+    mark_frames: Vec<f64>,
+}
+
+/// What a click that did not move does once released, for an item that was already in a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Click {
+    None,
+    /// The group becomes the one item.
+    Collapse,
+    /// The item leaves the group.
+    Toggle,
+}
+
+/// The pointer gesture in progress on the lanes. Positions are content pixels.
+#[derive(Default)]
+enum Gesture {
+    #[default]
+    None,
+    Drag {
+        press_x: f64,
+        id: String,
+        drag: Drag,
+        click: Click,
+        by: i64,
+    },
+    Trim {
+        id: String,
+        video: bool,
+        end: bool,
+        edge: f64,
+        to: f64,
+        other: f64,
+        targets: Vec<edit::Target>,
+    },
+    Box {
+        x0: f64,
+        y0: f64,
+        base: Vec<String>,
+    },
+}
+
+/// The modifier keys held with a press.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Mods {
+    pub shift: bool,
+    /// Ctrl, or Cmd on a Mac.
+    pub ctrl: bool,
+    pub alt: bool,
 }
 
 impl Default for TimelineView {
@@ -180,6 +240,13 @@ impl Default for TimelineView {
             controls_model: Rc::default(),
             controls_shown: Vec::new(),
             scratch: Vec::new(),
+            selected: Vec::new(),
+            picked: HashSet::new(),
+            gesture: Gesture::None,
+            snap_on: true,
+            sources: Sources::default(),
+            ripple: Ripple::Off,
+            mark_frames: Vec::new(),
         }
     }
 }
@@ -235,6 +302,10 @@ impl TimelineView {
         let (num, den) = timeline.timecode.frame_rate.fraction();
         self.segments = TempoMap::of(timeline).beat_segments(num as f64 / den as f64);
         (self.marks, self.controls) = marks::of(timeline);
+        self.mark_frames = mark_frames(&self.marks);
+        self.gesture = Gesture::None;
+        self.selected.retain(|id| self.lanes.index.contains_key(id));
+        self.picked = self.selected.iter().cloned().collect();
         self.pools.clear();
         self.shadow.clear();
         self.bars_meter = vec![Bar::default(); self.lanes.lanes.len()];
@@ -318,6 +389,9 @@ impl TimelineView {
                 continue;
             }
             self.lanes.fill(lane, &view, &self.media, &mut self.scratch);
+            for slot in &mut self.scratch {
+                slot.selected = !slot.id.is_empty() && self.picked.contains(&slot.id);
+            }
             for (index, slot) in self.scratch.iter().enumerate() {
                 if self.shadow[at][index] != *slot {
                     let row = Self::row(slot, &mut self.cache, &self.media, self.scale);
@@ -355,6 +429,7 @@ impl TimelineView {
             detail: slot.detail.as_str().into(),
             offline: slot.offline,
             timed: slot.timed,
+            selected: slot.selected,
             wave_x: wave.as_ref().map_or(0.0, |(l, _)| len(l.x)),
             wave_w: wave.as_ref().map_or(0.0, wide),
             thumbs_x: thumbs.as_ref().map_or(0.0, |(l, _)| len(l.x)),
@@ -571,6 +646,449 @@ impl TimelineView {
         frame
     }
 
+    // ---- Editing ----
+
+    fn magnet(&self) -> Magnet {
+        Magnet {
+            on: self.snap_on,
+            sources: self.sources,
+            // The bars view has its own lines, which the magnet leaves out for now.
+            grid: (!self.bars).then(|| grid_spacing(self.px, self.lanes.nominal_fps)),
+            px: self.px,
+        }
+    }
+
+    /// The ids selected, the last being the one the panel shows.
+    pub fn selection(&self) -> &[String] {
+        &self.selected
+    }
+
+    pub fn set_selection(&mut self, window: &EditorWindow, ids: Vec<String>) {
+        if ids == self.selected {
+            return;
+        }
+        self.picked = ids.iter().cloned().collect();
+        self.selected = ids;
+        self.update(window);
+    }
+
+    pub fn select_all(&mut self, window: &EditorWindow) {
+        let all = self.lanes.all_ids();
+        self.set_selection(window, all);
+    }
+
+    pub fn deselect(&mut self, window: &EditorWindow) {
+        self.set_selection(window, Vec::new());
+    }
+
+    /// The label and the start and end (as frames from the origin) of the item `id`, for the panel.
+    pub fn describe(&self, id: &str) -> Option<(String, f64, f64)> {
+        let &(l, i) = self.lanes.index.get(id)?;
+        let item = &self.lanes.lanes[l].items[i];
+        Some((item.label.clone(), item.start, item.start + item.len))
+    }
+
+    /// Writes what the SELECTION panel says: the item selected with where it lies, or how many are.
+    pub fn show_selection(
+        &self,
+        window: &EditorWindow,
+        rate: xhape_core::FrameRate,
+        start: u64,
+        many: &dyn Fn(usize) -> String,
+        hint: &str,
+    ) {
+        let (title, detail) = match self.selected.as_slice() {
+            [] => (String::new(), String::new()),
+            [id] => self
+                .describe(id)
+                .map_or_else(Default::default, |(label, a, b)| {
+                    let at = |frame: f64| editor::readout(start + frame as u64, rate);
+                    let detail = if b > a {
+                        format!("{} - {}", at(a), at(b))
+                    } else {
+                        at(a)
+                    };
+                    (label, detail)
+                }),
+            more => (many(more.len()), hint.to_owned()),
+        };
+        let data = window.global::<TimelineData>();
+        data.set_selection_title(title.into());
+        data.set_selection_detail(detail.into());
+    }
+
+    pub fn snap_on(&self) -> bool {
+        self.snap_on
+    }
+
+    pub fn toggle_snap(&mut self, window: &EditorWindow) {
+        self.snap_on = !self.snap_on;
+        window.global::<TimelineData>().set_snap_on(self.snap_on);
+    }
+
+    pub fn sources(&self) -> Sources {
+        self.sources
+    }
+
+    /// Turns a source of the magnet on or off: 0 grid, 1 items, 2 playhead, 3 markers.
+    pub fn toggle_source(&mut self, which: u8) {
+        let s = &mut self.sources;
+        match which {
+            0 => s.grid = !s.grid,
+            1 => s.items = !s.items,
+            2 => s.playhead = !s.playhead,
+            _ => s.markers = !s.markers,
+        }
+    }
+
+    pub fn ripple(&self) -> Ripple {
+        self.ripple
+    }
+
+    pub fn set_ripple(&mut self, window: &EditorWindow, ripple: Ripple) {
+        self.ripple = ripple;
+        window
+            .global::<TimelineData>()
+            .set_ripple_mode(match ripple {
+                Ripple::Off => 0,
+                Ripple::Track => 1,
+                Ripple::All => 2,
+            });
+    }
+
+    pub fn cycle_ripple(&mut self, window: &EditorWindow) {
+        let next = match self.ripple {
+            Ripple::Off => Ripple::Track,
+            Ripple::Track => Ripple::All,
+            Ripple::All => Ripple::Off,
+        };
+        self.set_ripple(window, next);
+    }
+
+    /// The track at `index` of the lanes.
+    pub fn track_id(&self, index: usize) -> Option<&str> {
+        self.lanes.lanes.get(index).map(|lane| lane.id.as_str())
+    }
+
+    pub fn track_muted(&self, index: usize) -> bool {
+        self.lanes.lanes.get(index).is_some_and(|lane| lane.muted)
+    }
+
+    /// Delete: the selected items go, with ripple if it is on.
+    pub fn delete_request(&self) -> Option<Request> {
+        let ids: Vec<String> = self
+            .selected
+            .iter()
+            .filter(|id| {
+                self.lanes
+                    .index
+                    .get(*id)
+                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+            })
+            .cloned()
+            .collect();
+        (!ids.is_empty()).then_some(Request::Remove {
+            ids,
+            ripple: self.ripple,
+        })
+    }
+
+    /// Split: the selected clip is cut at the playhead. `Err` is the key of what to tell the user.
+    pub fn split_request(&self) -> Result<Request, &'static str> {
+        let Some(&(l, i)) = self.selected.last().and_then(|id| self.lanes.index.get(id)) else {
+            return Err("status.splitNeedsClip");
+        };
+        let lane = &self.lanes.lanes[l];
+        if !lane.kind.is_clip() {
+            return Err("status.splitNeedsClip");
+        }
+        Ok(Request::Split {
+            id: lane.items[i].id.clone(),
+            video: lane.kind == Kind::Video,
+            frame: self.playhead.max(0.0) as u64,
+        })
+    }
+
+    /// The press of the primary button in the clip area at (`x`, `y`) of it.
+    pub fn press(&mut self, window: &EditorWindow, x: f64, y: f64, mods: Mods) {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        self.gesture = Gesture::None;
+        let hit = self.lanes.hit(self.px, cx, cy).and_then(|hit| hit.item);
+        let Some((id, part)) = hit else {
+            let base = if mods.shift || mods.ctrl {
+                self.selected.clone()
+            } else {
+                self.set_selection(window, Vec::new());
+                Vec::new()
+            };
+            self.gesture = Gesture::Box {
+                x0: cx,
+                y0: cy,
+                base,
+            };
+            return;
+        };
+        let Some(&(l, i)) = self.lanes.index.get(&id) else {
+            return;
+        };
+        let lane = &self.lanes.lanes[l];
+        let (kind, item) = (lane.kind, &lane.items[i]);
+        let (start, len) = (item.start, item.len);
+        if part != Part::Body {
+            self.set_selection(window, vec![id.clone()]);
+            let exclude: HashSet<&str> = [id.as_str()].into();
+            let targets = edit::targets(
+                &self.lanes,
+                &exclude,
+                Some(self.playhead),
+                &self.mark_frames,
+                self.sources,
+            );
+            let end = part == Part::End;
+            let edge = if end { start + len } else { start };
+            self.gesture = Gesture::Trim {
+                id,
+                video: kind == Kind::Video,
+                end,
+                edge,
+                to: edge,
+                other: if end { start } else { start + len },
+                targets,
+            };
+            return;
+        }
+        let pick = pickable(kind);
+        if pick && mods.shift {
+            let range = self
+                .selected
+                .last()
+                .and_then(|anchor| self.lanes.range(anchor, &id));
+            self.set_selection(window, range.unwrap_or_else(|| vec![id]));
+            return;
+        }
+        let mut click = Click::None;
+        if pick && mods.ctrl {
+            if self.picked.contains(&id) {
+                click = Click::Toggle;
+            } else {
+                let more = edit::toggled(&self.selected, &id);
+                self.set_selection(window, more);
+            }
+        } else if pick && self.selected.len() >= 2 && self.picked.contains(&id) {
+            click = Click::Collapse;
+        } else {
+            self.set_selection(window, vec![id.clone()]);
+        }
+        if !pick {
+            return;
+        }
+        let group = self.selected.len() >= 2 && self.picked.contains(&id);
+        let ids = if group {
+            self.selected.clone()
+        } else {
+            vec![id.clone()]
+        };
+        let exclude: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let targets = edit::targets(
+            &self.lanes,
+            &exclude,
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        let floor = if group {
+            self.lanes.group_start(&ids)
+        } else {
+            start
+        };
+        self.gesture = Gesture::Drag {
+            press_x: cx,
+            id,
+            drag: Drag {
+                ids,
+                start,
+                len,
+                floor,
+                targets,
+            },
+            click,
+            by: 0,
+        };
+    }
+
+    /// The pointer moved over the clip area, with a gesture or without.
+    pub fn pointer(&mut self, window: &EditorWindow, x: f64, y: f64, alt: bool) {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let data = window.global::<TimelineData>();
+        let magnet = self.magnet();
+        let mut gesture = std::mem::take(&mut self.gesture);
+        match &mut gesture {
+            Gesture::None => {
+                let cursor = match self.lanes.hit(self.px, cx, cy).and_then(|h| h.item) {
+                    Some((_, Part::Body)) => 1,
+                    Some(_) => 2,
+                    None => 0,
+                };
+                data.set_lane_cursor(cursor);
+            }
+            Gesture::Drag {
+                press_x, drag, by, ..
+            } => {
+                let (delta, guide) = drag.delta(cx - *press_x, &magnet, alt);
+                *by = delta;
+                let ghosts = if delta == 0 {
+                    Vec::new()
+                } else {
+                    self.ghosts(&drag.ids, delta)
+                };
+                data.set_ghosts(ModelRc::new(VecModel::from(ghosts)));
+                data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+            }
+            Gesture::Trim {
+                other,
+                to,
+                targets,
+                id,
+                ..
+            } => {
+                let raw = (cx / self.px).round().max(0.0);
+                let (snapped, guide) = magnet.point(raw, targets, alt);
+                *to = snapped.max(0.0);
+                let lane = self.lanes.index.get(id).map(|&(l, _)| &self.lanes.lanes[l]);
+                let ghost = Ghost {
+                    x: len(frame_x(to.min(*other), self.px)),
+                    y: lane.map_or(0.0, |lane| len(lane.y + 6.0)),
+                    w: len((*to - *other).abs() * self.px),
+                    h: lane.map_or(0.0, |lane| len(lane.h - 12.0)),
+                };
+                data.set_ghosts(ModelRc::new(VecModel::from(vec![ghost])));
+                data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+            }
+            Gesture::Box { x0, y0, base } => {
+                let (left, right) = (x0.min(cx), x0.max(cx));
+                let (top, bottom) = (y0.min(cy), y0.max(cy));
+                data.set_box_x(len(left - self.scroll_x));
+                data.set_box_y(len(top - self.scroll_y));
+                data.set_box_w(len(right - left));
+                data.set_box_h(len(bottom - top));
+                data.set_box_on(true);
+                let hit = self.lanes.in_box(
+                    (left / self.px).floor(),
+                    (right / self.px).ceil(),
+                    top,
+                    bottom,
+                );
+                let all = edit::with_box(base, hit);
+                if all != self.selected {
+                    self.picked = all.iter().cloned().collect();
+                    self.selected = all;
+                    self.update(window);
+                }
+            }
+        }
+        self.gesture = gesture;
+    }
+
+    /// The boxes the items `ids` would fill moved by `delta` frames.
+    fn ghosts(&self, ids: &[String], delta: i64) -> Vec<Ghost> {
+        ids.iter()
+            .filter_map(|id| self.lanes.index.get(id))
+            .map(|&(l, i)| {
+                let lane = &self.lanes.lanes[l];
+                let (x, w) = self.lanes.extent_px(l, i, self.px);
+                // The box the item fills in its lane: a clip nearly all of it, a tag its strip.
+                let (top, h) = if lane.kind.is_clip() {
+                    (6.0, lane.h - 12.0)
+                } else {
+                    (8.0, 20.0)
+                };
+                Ghost {
+                    x: len(x + delta as f64 * self.px),
+                    y: len(lane.y + top),
+                    w: len(w),
+                    h: len(h),
+                }
+            })
+            .collect()
+    }
+
+    /// The button went up: what the gesture asks of the project, if anything.
+    pub fn release(&mut self, window: &EditorWindow) -> Option<Request> {
+        let data = window.global::<TimelineData>();
+        data.set_ghosts(ModelRc::new(VecModel::<Ghost>::default()));
+        data.set_guide_x(-1.0);
+        data.set_box_on(false);
+        match std::mem::take(&mut self.gesture) {
+            Gesture::Drag {
+                id,
+                drag,
+                click,
+                by,
+                ..
+            } => {
+                if by != 0 {
+                    return Some(Request::Move {
+                        ids: drag.ids,
+                        delta: by,
+                        ripple: self.ripple,
+                    });
+                }
+                match click {
+                    Click::Collapse => self.set_selection(window, vec![id]),
+                    Click::Toggle => {
+                        let rest = edit::toggled(&self.selected, &id);
+                        self.set_selection(window, rest);
+                    }
+                    Click::None => {}
+                }
+                None
+            }
+            Gesture::Trim {
+                id,
+                video,
+                end,
+                edge,
+                to,
+                ..
+            } => (to != edge).then_some(Request::Trim {
+                id,
+                video,
+                end,
+                frame: to.max(0.0) as u64,
+            }),
+            Gesture::Box { .. } | Gesture::None => None,
+        }
+    }
+
+    pub fn dragging(&self) -> bool {
+        !matches!(self.gesture, Gesture::None)
+    }
+
+    /// A double click at (`x`, `y`) of the clip area on the empty part of a notes lane: the track and the frame.
+    pub fn note_spot(&self, x: f64, y: f64) -> Option<(String, u64)> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let hit = self.lanes.hit(self.px, cx, cy)?;
+        let lane = &self.lanes.lanes[hit.lane];
+        if hit.item.is_some() || lane.kind != Kind::Notes {
+            return None;
+        }
+        let frame = edit::snap_point(
+            (cx / self.px).round().max(0.0),
+            &[],
+            self.sources
+                .grid
+                .then(|| grid_spacing(self.px, self.lanes.nominal_fps)),
+            self.px,
+        )
+        .frame;
+        Some((lane.id.clone(), frame as u64))
+    }
+
+    /// The playhead as frames from the origin.
+    pub fn playhead_frame(&self) -> f64 {
+        self.playhead
+    }
+
     // ---- The transport ----
 
     /// The playhead at `frame` from the origin. With the follow on the scroll goes after it, sliding when it
@@ -679,11 +1197,42 @@ impl TimelineView {
             entry("tempo.ruler.bars"),
         ])));
         data.set_ruler_mode(i32::from(self.bars));
+        let plain = |text: String| MenuEntry {
+            kind: MenuKind::Item,
+            label: text.into(),
+            shortcut: SharedString::new(),
+            checked: false,
+            disabled: false,
+            sub: ModelRc::default(),
+        };
+        data.set_beats_options(ModelRc::new(VecModel::from(
+            (1..=xhape_project::MAX_BEATS_PER_BAR)
+                .map(|n| plain(n.to_string()))
+                .collect::<Vec<_>>(),
+        )));
+        data.set_unit_options(ModelRc::new(VecModel::from(
+            BEAT_UNITS
+                .iter()
+                .map(|n| plain(n.to_string()))
+                .collect::<Vec<_>>(),
+        )));
+        data.set_snap_on(self.snap_on);
+        data.set_ripple_mode(match self.ripple {
+            Ripple::Off => 0,
+            Ripple::Track => 1,
+            Ripple::All => 2,
+        });
         if let Some(timeline) = project.timeline(active) {
             data.set_bpm(timeline.tempo.bpm.to_string().into());
-            data.set_beats(timeline.tempo.beats_per_bar.to_string().into());
-            data.set_unit(timeline.tempo.beat_unit.to_string().into());
+            data.set_beats_mode(i32::from(timeline.tempo.beats_per_bar) - 1);
+            data.set_unit_mode(
+                BEAT_UNITS
+                    .iter()
+                    .position(|u| *u == timeline.tempo.beat_unit)
+                    .map_or(-1, |i| i as i32),
+            );
             data.set_click(timeline.tempo.click);
+            data.set_bpm_invalid(false);
         }
     }
 
