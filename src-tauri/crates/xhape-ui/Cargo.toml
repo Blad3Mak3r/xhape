@@ -34,3 +34,11 @@ slint-build = "~1.19"
 
 [dev-dependencies]
 i-slint-backend-testing = "~1.19"
+# The screenshot tests draw with the software renderer, which needs no display or GPU.
+slint = { version = "~1.19", default-features = false, features = [
+    "std",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "software-renderer-path",
+] }
+png = "0.18"

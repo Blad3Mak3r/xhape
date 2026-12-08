@@ -1,0 +1,203 @@
+import { Theme } from "../theme.slint";
+import { FocusRing, KeyFocus, Legend } from "base.slint";
+
+// A labelled control (`.field`): the label above, a note (or the error) below.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> note;
+    in property <bool> invalid;
+    spacing: Theme.space-s;
+    Legend { text: root.label.to-uppercase(); }
+    @children
+    if root.note != "": Text {
+        text: root.note;
+        color: root.invalid ? Theme.signal : Theme.ink-dim;
+        font-size: Theme.text-status;
+        font-weight: root.invalid ? Theme.weight-semibold : Theme.weight-regular;
+        wrap: word-wrap;
+    }
+}
+
+// `.field input`: text that is only applied on Enter or when focus leaves it, so typing never makes half-valid
+// history entries. Escape puts `value` back. `committed` says what was typed; whether it is valid is the
+// backend's answer, which the glue gives back as `invalid` (and `value`, when it was taken).
+export component TextField inherits Rectangle {
+    in property <string> value;
+    in property <bool> invalid;
+    in property <bool> monospace;
+    in property <bool> enabled: true;
+    in property <string> placeholder;
+    // For the gallery and tests: draw the focused state without the keyboard.
+    in property <bool> preview-focus;
+    callback committed(string);
+    out property <bool> has-focus: input.has-focus;
+
+    height: Theme.control-h;
+    min-width: 60px;
+    background: Theme.screen;
+    border-width: Theme.rule-width;
+    border-color: root.invalid ? Theme.signal : Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: text-input;
+    accessible-value: input.text;
+    accessible-enabled: root.enabled;
+
+    function commit() {
+        if input.text != root.value { root.committed(input.text); }
+    }
+    init => { input.text = root.value; }
+    changed value => { if !input.has-focus || input.text == root.value { input.text = root.value; } }
+
+    HorizontalLayout {
+        padding-left: Theme.space-sm - Theme.rule-width;
+        padding-right: Theme.space-sm - Theme.rule-width;
+        input := TextInput {
+            accessible-role: none;
+            enabled: root.enabled;
+            color: Theme.ink;
+            font-family: root.monospace ? Theme.font-measure : Theme.font-ui;
+            font-size: Theme.text-body;
+            vertical-alignment: center;
+            selection-background-color: Theme.phosphor;
+            selection-foreground-color: Theme.panel-lo;
+            single-line: true;
+            accepted => { root.commit(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    self.text = root.value;
+                    self.clear-focus();
+                    return accept;
+                }
+                reject
+            }
+            changed has-focus => { if !self.has-focus { root.commit(); } }
+        }
+    }
+    if input.text == "" && root.placeholder != "": Text {
+        x: Theme.space-sm;
+        text: root.placeholder;
+        color: Theme.ink-faint;
+        font-size: Theme.text-body;
+        vertical-alignment: center;
+    }
+    FocusRing { shown: input.has-focus || root.preview-focus; }
+}
+
+// A timecode as the project writes it (the start offset included). It is only shown and typed here: what a
+// typed text means is parsed by the backend (`xhape_core`), which answers with a new `value` or `invalid`.
+export component TimecodeField inherits TextField {
+    callback edited(string);
+    monospace: true;
+    committed(text) => { root.edited(text); }
+}
+
+// `.vj-scrub`: a number set by dragging its label, typing, or the arrow keys (one unit, ten with Shift).
+// What the number is, and how far a pixel moves it, is the backend's: this only says what the user did.
+export component NumberField inherits Rectangle {
+    in property <string> label;
+    in property <string> unit;
+    // The number as it is shown, already formatted.
+    in property <string> text;
+    in property <bool> enabled: true;
+    // Dragging the label: the distance from where it began, and whether Shift (fine) is held.
+    callback scrub-moved(length, bool);
+    callback scrub-ended(length, bool);
+    callback scrub-cancelled();
+    callback stepped(int, bool);
+    callback typed(string);
+    callback reset();
+    private property <length> origin;
+    private property <bool> dragging;
+
+    height: 28px;
+    min-width: 96px;
+    background: Theme.vj-well;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: spinbox;
+    accessible-label: root.label;
+    accessible-value: root.text;
+
+    init => { input.text = root.text; }
+    changed text => { if !input.has-focus { input.text = root.text; } }
+
+    HorizontalLayout {
+        Rectangle {
+            width: grip.preferred-width + 2 * Theme.space-s;
+            grip := Text {
+                text: root.label;
+                color: handle.has-hover || root.dragging ? Theme.ink : Theme.ink-faint;
+                font-size: Theme.text-legend;
+                vertical-alignment: center;
+            }
+            handle := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: MouseCursor.ew-resize;
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        root.origin = self.absolute-position.x + self.mouse-x;
+                        root.dragging = true;
+                    } else if event.kind == PointerEventKind.move && root.dragging {
+                        root.scrub-moved(self.absolute-position.x + self.mouse-x - root.origin, event.modifiers.shift);
+                    } else if event.kind == PointerEventKind.up && root.dragging {
+                        root.dragging = false;
+                        root.scrub-ended(self.absolute-position.x + self.mouse-x - root.origin, event.modifiers.shift);
+                    } else if event.kind == PointerEventKind.cancel && root.dragging {
+                        root.dragging = false;
+                        root.scrub-cancelled();
+                    }
+                }
+                double-clicked => { root.reset(); }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            border-width: Theme.rule-width;
+            border-color: input.has-focus ? Theme.phosphor : Theme.vj-line;
+            HorizontalLayout {
+                padding-left: 2px;
+                padding-right: 2px;
+                input := TextInput {
+                    accessible-role: none;
+                    enabled: root.enabled;
+                    color: Theme.ink;
+                    font-family: Theme.font-measure;
+                    font-size: 12.5px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    input-type: InputType.text;
+                    selection-background-color: Theme.phosphor;
+                    selection-foreground-color: Theme.panel-lo;
+                    accepted => { root.typed(self.text); self.clear-focus(); }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
+                            self.text = root.text;
+                            self.clear-focus();
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                            root.stepped(event.text == Key.UpArrow ? 1 : -1, event.modifiers.shift);
+                            return accept;
+                        }
+                        reject
+                    }
+                    changed has-focus => {
+                        if self.has-focus { self.select-all(); }
+                        else if self.text != root.text { root.typed(self.text); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: tail.preferred-width + Theme.space-sm + 3px;
+            tail := Text {
+                x: 3px;
+                text: root.unit;
+                color: Theme.ink-faint;
+                font-size: Theme.text-legend;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

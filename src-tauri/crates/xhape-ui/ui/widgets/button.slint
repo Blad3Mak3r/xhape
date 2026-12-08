@@ -1,0 +1,122 @@
+import { Theme, Motion } from "../theme.slint";
+import { FocusRing, KeyFocus, TipBubble } from "base.slint";
+import { Icon } from "icon.slint";
+
+export enum ButtonVariant { neutral, primary, danger }
+
+// `.button`: 32px, filled; `primary` is phosphor, `danger` an ink outline on a clear ground.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <ButtonVariant> variant: ButtonVariant.neutral;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    // For the gallery and tests: draw the hovered and the keyboard-focused states without a pointer or keys.
+    in property <bool> preview-hover;
+    in property <bool> preview-focus;
+    callback clicked();
+    private property <bool> primary: root.variant == ButtonVariant.primary;
+    private property <bool> hot: (touch.has-hover || root.preview-hover) && root.enabled;
+
+    height: Theme.control-h;
+    preferred-width: row.preferred-width + 2 * Theme.space-md;
+    min-width: self.preferred-width;
+    background: root.primary ? (root.hot ? Theme.phosphor-hover : Theme.phosphor)
+        : root.variant == ButtonVariant.danger ? transparent
+        : root.hot ? Theme.panel-hover : Theme.panel-hi;
+    border-width: Theme.rule-width;
+    border-color: root.primary ? Theme.phosphor : root.variant == ButtonVariant.danger ? Theme.ink : Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+    accessible-role: button;
+    accessible-label: root.text != "" ? root.text : root.tooltip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    row := HorizontalLayout {
+        x: Theme.space-md;
+        width: parent.width - 2 * Theme.space-md;
+        spacing: Theme.space-sm;
+        alignment: center;
+        if root.icon != "": Icon {
+            name: root.icon;
+            tint: root.primary ? Theme.panel-lo : Theme.ink;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.primary ? Theme.panel-lo : Theme.ink;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+    FocusRing { shown: keys.ring || root.preview-focus; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.default : MouseCursor.not-allowed;
+        clicked => { root.clicked(); }
+    }
+    if root.tooltip != "": Tooltip { TipBubble { text: root.tooltip; } }
+}
+
+// `.icon-button`: 28px square, quiet until pointed at; `pressed` is a toggle that is on.
+// In the menu bar it is `Theme.menubar-button-h` square; on the Live bar the hover is a white veil.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> pressed;
+    in property <bool> enabled: true;
+    in property <bool> bar;
+    in property <bool> live;
+    in property <string> tooltip;
+    in property <bool> preview-hover;
+    in property <bool> preview-focus;
+    callback clicked();
+    private property <bool> hot: (touch.has-hover || root.preview-hover) && root.enabled;
+
+    width: root.bar ? Theme.menubar-button-h : Theme.icon-button-h;
+    height: root.bar ? Theme.menubar-button-h : Theme.icon-button-h;
+    background: root.pressed ? Theme.panel-lo : root.hot ? (root.live ? Theme.veil-hover : Theme.panel-hi) : transparent;
+    border-width: Theme.rule-width;
+    border-color: root.pressed ? Theme.ink-dim : root.hot ? (root.live ? Theme.veil-border : Theme.rule) : transparent;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.tooltip;
+    accessible-checkable: true;
+    accessible-checked: root.pressed;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    Icon {
+        name: root.icon;
+        tint: root.pressed || root.hot ? Theme.ink : Theme.ink-dim;
+    }
+    FocusRing { shown: keys.ring || root.preview-focus; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.default : MouseCursor.not-allowed;
+        clicked => { root.clicked(); }
+    }
+    if root.tooltip != "": Tooltip { TipBubble { text: root.tooltip; } }
+}

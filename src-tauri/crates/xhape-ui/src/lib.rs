@@ -4,6 +4,7 @@
 pub mod events;
 pub mod gpu;
 pub mod language;
+pub mod menu;
 pub mod shell;
 pub mod theme;
 pub mod windowing;

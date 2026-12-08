@@ -1,0 +1,304 @@
+import { Theme } from "../theme.slint";
+import { KeyFocus } from "base.slint";
+import { Icon } from "icon.slint";
+
+export enum MenuKind { item, rule, heading, submenu }
+
+// A row of a submenu: the same as a `MenuEntry` but for the submenu itself, which does not nest further.
+export struct MenuLeaf {
+    kind: MenuKind,
+    label: string,
+    shortcut: string,
+    checked: bool,
+    disabled: bool,
+}
+
+// A row of a menu: an item, a rule, a heading naming the group below it, or an item that opens `sub`.
+// `checked` draws the tick in the column that every row keeps, so the labels line up.
+export struct MenuEntry {
+    kind: MenuKind,
+    label: string,
+    shortcut: string,
+    checked: bool,
+    disabled: bool,
+    sub: [MenuLeaf],
+}
+
+// Which row the keys move to is the glue's answer (`xhape_ui::menu`), not Slint's: `.slint` has no loops, and
+// what a key does belongs to the backend side. Each window installs both handlers. From `-1` forwards it is the
+// first row that can be chosen, from the length backwards the last; `-1` for no row can be chosen.
+export global MenuNav {
+    pure callback next(entries: [MenuEntry], from: int, direction: int) -> int;
+    pure callback next-leaf(rows: [MenuLeaf], from: int, direction: int) -> int;
+}
+
+// One row (`.menu-item`): 30px, the focused row recessed. Rules and headings are not rows the focus stops on.
+component MenuRow inherits Rectangle {
+    in property <MenuKind> kind;
+    in property <string> label;
+    in property <string> shortcut;
+    in property <bool> checked;
+    in property <bool> disabled;
+    in property <bool> focused;
+    callback pointed();
+    callback chosen();
+
+    height: root.kind == MenuKind.rule ? 13px : root.kind == MenuKind.heading ? 22px : 30px;
+    background: root.focused && root.kind != MenuKind.rule && root.kind != MenuKind.heading ? Theme.panel-lo : transparent;
+    opacity: root.disabled ? 0.45 : 1;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: root.checked;
+    accessible-checked: root.checked;
+    accessible-enabled: !root.disabled;
+    accessible-action-default => { if !root.disabled { root.chosen(); } }
+
+    if root.kind == MenuKind.rule: Rectangle {
+        y: 6px;
+        height: Theme.rule-width;
+        background: Theme.rule;
+    }
+    if root.kind == MenuKind.heading: Text {
+        x: 32px;
+        y: 6px;
+        width: parent.width - 48px;
+        text: root.label.to-uppercase();
+        color: Theme.ink-faint;
+        font-size: Theme.text-key;
+        font-weight: Theme.weight-bold;
+        letter-spacing: 0.12 * Theme.text-key;
+        overflow: elide;
+    }
+    if root.kind == MenuKind.item || root.kind == MenuKind.submenu: HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-lg;
+        spacing: Theme.space-sm;
+        Rectangle {
+            width: 16px;
+            if root.checked: Icon { name: "check"; tint: Theme.ink; }
+        }
+        Text {
+            text: root.label;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.shortcut != "": Text {
+            text: root.shortcut;
+            color: Theme.ink-faint;
+            font-family: Theme.font-measure;
+            font-size: Theme.text-legend;
+            vertical-alignment: center;
+        }
+        if root.kind == MenuKind.submenu: Icon {
+            name: "chevron-right";
+            tint: Theme.ink;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    if root.kind == MenuKind.item || root.kind == MenuKind.submenu: TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: root.disabled ? MouseCursor.not-allowed : MouseCursor.default;
+        changed has-hover => { if self.has-hover { root.pointed(); } }
+        clicked => { root.chosen(); }
+    }
+}
+
+// The frame of a menu (`.menu`): panel-hi, a strong 1px rule, 6px above and below the rows.
+component MenuFrame inherits Rectangle {
+    in property <length> min-inner-width: 232px;
+    background: Theme.panel-hi;
+    border-width: Theme.rule-width;
+    border-color: Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    min-width: root.min-inner-width;
+    max-width: 320px;
+    @children
+}
+
+// The rows of a submenu, which hangs off its row.
+export component SubPanel inherits MenuFrame {
+    in property <[MenuLeaf]> rows;
+    in-out property <int> cursor: -1;
+    callback chosen(int);
+    callback left();
+    preferred-height: col.preferred-height + 2 * Theme.space-s + 2 * Theme.rule-width;
+    init => { keys.focus(); }
+
+    function step(direction: int) {
+        let at = MenuNav.next-leaf(root.rows, root.cursor, direction);
+        if at >= 0 { root.cursor = at; }
+    }
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.DownArrow { root.step(1); return accept; }
+            if event.text == Key.UpArrow { root.step(-1); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.Escape { root.left(); return accept; }
+            if (event.text == Key.Return || event.text == " ") && root.cursor >= 0 { root.chosen(root.cursor); return accept; }
+            reject
+        }
+    }
+    col := VerticalLayout {
+        padding-top: Theme.space-s;
+        padding-bottom: Theme.space-s;
+        for leaf[i] in root.rows: MenuRow {
+            kind: leaf.kind;
+            label: leaf.label;
+            shortcut: leaf.shortcut;
+            checked: leaf.checked;
+            disabled: leaf.disabled;
+            focused: i == root.cursor;
+            pointed => { root.cursor = i; }
+            chosen => { root.chosen(i); }
+        }
+    }
+}
+
+// What a menu shows (`.menu`): the rows of `entries`. Up and Down move along the rows that can be chosen, Home and End
+// go to the first and last, Enter and Space choose, Right opens a submenu and Left leaves it. A menu that is a
+// select list sets `min-inner-width` to the width of its button and starts on `cursor` (the current option).
+// `activated(row, sub)` is what was chosen: `sub` is -1 for a row of the menu itself.
+export component MenuPanel inherits MenuFrame {
+    in property <[MenuEntry]> entries;
+    in-out property <int> cursor: -1;
+    // Which submenu is open, as a row of `entries`; -1 for none.
+    in-out property <int> open-sub: -1;
+    private property <bool> sub-by-key;
+    callback activated(int, int);
+    callback dismissed();
+    // Left or Right at the top level of a menu of a menu bar: the neighbour title opens.
+    callback sideways(int);
+    preferred-height: min(col.preferred-height + 2 * Theme.space-s + 2 * Theme.rule-width, root.max-height);
+    min-height: self.preferred-height;
+    accessible-role: list;
+
+    // Takes the keyboard, as a menu does when it opens.
+    public function grab() { keys.focus(); }
+    function step(direction: int) { root.step-from(root.cursor, direction); }
+    function step-from(from: int, direction: int) {
+        let at = MenuNav.next(root.entries, from, direction);
+        if at >= 0 { root.cursor = at; }
+    }
+    function choose(index: int) {
+        if root.entries[index].kind == MenuKind.submenu { root.sub-by-key = true; root.open-sub = index; }
+        else { root.activated(index, -1); }
+    }
+    keys := KeyFocus {
+        capture-key-pressed(event) => {
+            if root.open-sub >= 0 { return reject; }
+            if event.text == Key.DownArrow { root.step(1); return accept; }
+            if event.text == Key.UpArrow { root.step(-1); return accept; }
+            if event.text == Key.Home { root.step-from(-1, 1); return accept; }
+            if event.text == Key.End { root.step-from(root.entries.length, -1); return accept; }
+            if event.text == Key.RightArrow && root.cursor >= 0 && root.entries[root.cursor].kind == MenuKind.submenu {
+                root.sub-by-key = true;
+                root.open-sub = root.cursor;
+                return accept;
+            }
+            if event.text == Key.RightArrow { root.sideways(1); return accept; }
+            if (event.text == Key.Return || event.text == " ") && root.cursor >= 0 {
+                root.choose(root.cursor);
+                return accept;
+            }
+            if event.text == Key.LeftArrow { root.sideways(-1); return accept; }
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            reject
+        }
+    }
+    flick := Flickable {
+        x: Theme.rule-width;
+        y: Theme.rule-width;
+        width: parent.width - 2 * Theme.rule-width;
+        height: parent.height - 2 * Theme.rule-width;
+        content-height: col.preferred-height + 2 * Theme.space-s;
+        col := VerticalLayout {
+            y: Theme.space-s;
+            width: flick.width;
+            for entry[i] in root.entries: Rectangle {
+                // Keeps the row the keys moved to in view when the list scrolls.
+                private property <bool> current: i == root.cursor;
+                height: row.height;
+                changed current => {
+                    if self.current {
+                        if self.y + flick.content-y < 0 { flick.content-y = -self.y; }
+                        else if self.y + self.height + flick.content-y > flick.height - 2 * Theme.space-s { flick.content-y = -(self.y + self.height - flick.height + 2 * Theme.space-s); }
+                    }
+                }
+                row := MenuRow {
+                    width: parent.width;
+                    kind: entry.kind;
+                    label: entry.label;
+                    shortcut: entry.shortcut;
+                    checked: entry.checked;
+                    disabled: entry.disabled;
+                    focused: i == root.cursor;
+                    pointed => {
+                        root.cursor = i;
+                        if root.open-sub != i {
+                            root.open-sub = entry.kind == MenuKind.submenu ? i : -1;
+                            root.sub-by-key = false;
+                            keys.focus();
+                        }
+                    }
+                    chosen => { root.choose(i); }
+                }
+                // A submenu hangs off its row, in a popup of its own so the list's scrolling does not clip it.
+                subpop := PopupWindow {
+                    x: parent.width - 2px;
+                    y: -Theme.space-s + 1px;
+                    close-policy: no-auto-close;
+                    SubPanel {
+                        width: 232px;
+                        rows: entry.sub;
+                        cursor: root.sub-by-key ? 0 : -1;
+                        chosen(leaf) => { subpop.close(); root.activated(i, leaf); }
+                        left => { root.open-sub = -1; keys.focus(); }
+                    }
+                }
+                private property <int> shown-sub: root.open-sub;
+                changed shown-sub => {
+                    if entry.kind == MenuKind.submenu {
+                        if self.shown-sub == i { subpop.show(); } else { subpop.close(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A drop-down list from a point: a `MenuPanel` in a popup that closes on a click outside it or Escape.
+// `entries` of a context menu are the rows; right click (or `open()`) shows it where the pointer is.
+export component ContextMenu inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    in property <bool> enabled: true;
+    callback activated(int, int);
+    private property <length> at-x;
+    private property <length> at-y;
+
+    public function open(x: length, y: length) {
+        root.at-x = x;
+        root.at-y = y;
+        popup.show();
+    }
+    TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.open(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+    @children
+    popup := PopupWindow {
+        x: root.at-x;
+        y: root.at-y;
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            entries: root.entries;
+            activated(row, sub) => { popup.close(); root.activated(row, sub); }
+            dismissed => { popup.close(); }
+            init => { self.grab(); }
+        }
+    }
+}
