@@ -2694,6 +2694,8 @@ impl CueEditor {
                     }
                 },
             ),
+            // The VJ screen's own rows; its window answers them.
+            _ => {}
         }
     }
 

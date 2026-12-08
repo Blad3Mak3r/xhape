@@ -1,0 +1,1864 @@
+import { Theme, Motion } from "theme.slint";
+import { BaseWindow } from "base-window.slint";
+import { BrandMark } from "brand.slint";
+import { UnsavedDialog } from "dialogs.slint";
+import { WindowButton } from "window-buttons.slint";
+import { ContextMenu, DockTabs, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TabItem, TipBubble } from "widgets.slint";
+import { StatusBar } from "timeline.slint";
+
+// The VJ screen (plan item V1): the composition bar, the decks, the layer headers and the crossfader, as
+// `src/vj/*.tsx` and `src/vj/styles/*.css` draw them. The panels the later items fill (the clip grid V2, the
+// monitors V3, the inspectors V4, the browsers V5) are drawn as empty regions of the size they have, so the
+// layout is already the final one. Everything shown is what the glue (`src/vj.rs`) writes into `VjData`; what the
+// user does is said back through its callbacks, and what it means is `xhape_app::vj_view`'s.
+
+// The inks the CSS writes inline (oklch of the rule that uses them).
+global VjTone {
+    out property <color> on-amber: #1d1406;       // oklch(0.2 0.03 78): text on the amber of a held key
+    out property <color> bypass-ink: #311d03;     // oklch(0.25 0.05 70): the B key when on
+    out property <color> solo-ink: #141f03;       // oklch(0.22 0.05 128): the S key when on
+    out property <color> on-signal: #180806;      // oklch(0.16 0.03 32): the play key when on
+    out property <color> handle: #c1bdb5;         // oklch(0.8 0.012 85): the foot of the crossfader handle
+    out property <color> handle-rule: #2a2e33;    // oklch(0.3 0.01 250): the line in it
+    out property <color> input-line: #51cade66;   // oklch(0.78 0.11 210 / 0.4): the timecode input key
+    out property <color> badge-ground: #020306b3; // oklch(0.1 0.01 250 / 0.7): the FX badge
+}
+
+export struct VjLayer {
+    number: int,
+    name: string,
+    // The clip on air, or empty.
+    clip: string,
+    has-clip: bool,
+    global: bool,
+    collapsed: bool,
+    bypass: bool,
+    solo: bool,
+    // The crossfader side: 0 neither, 1 A, 2 B.
+    side: int,
+    fx: int,
+    // The short word of the autopilot, or empty.
+    autopilot: string,
+    master: float,
+    audio: float,
+    video: float,
+    transition: float,
+    // Where the layer's transition is while it runs, or -1.
+    progress: float,
+    // Where the clip is in its region, or -1, and the time it has left.
+    bar: float,
+    left: string,
+    // The row of `VjData.blends` that is on.
+    blend: int,
+    playing: bool,
+    stopping: bool,
+    // The first deck layer under a global one: a line is drawn over it.
+    split: bool,
+}
+
+export struct VjDeck {
+    name: string,
+    columns: int,
+    on: bool,
+}
+
+export struct VjColumn {
+    number: int,
+    name: string,
+}
+
+export global VjData {
+    // ---- The grid ----
+    in-out property <[VjLayer]> layers;
+    in-out property <[VjDeck]> decks;
+    in-out property <[VjColumn]> columns;
+    in-out property <[MenuEntry]> blends;
+    in-out property <[MenuEntry]> menu;
+    // 0 small, 1 medium, 2 large.
+    in-out property <int> clip-size: 1;
+    in-out property <string> importing;
+    in-out property <float> crossfader: 0.5;
+    in-out property <string> side-a;
+    in-out property <string> side-b;
+    in-out property <float> master: 1;
+    in-out property <bool> blackout;
+    in-out property <bool> can-stop;
+    // The layer or the deck whose name is typed in place, or -1.
+    in-out property <int> renaming-layer: -1;
+    in-out property <int> renaming-deck: -1;
+    in-out property <string> message;
+    // ---- The composition bar ----
+    in-out property <string> bpm;
+    in-out property <int> beat;
+    in-out property <bool> held;
+    // 0 immediate, 1 beat, 2 bars.
+    in-out property <int> quantum;
+    in-out property <string> bars;
+    in-out property <bool> link;
+    in-out property <int> peers;
+    // 0 internal, 1 LTC, 2 MTC.
+    in-out property <int> source;
+    in-out property <string> timecode;
+    in-out property <string> rate;
+    in-out property <bool> clock-playing;
+    // The state of the incoming timecode: 0 unset, 1 missing, 2 error, 3 waiting, 4 stopped, 5 running.
+    in-out property <int> signal;
+    in-out property <string> analysis-state;
+    in-out property <[float]> meter: [0, 0, 0, 0];
+    in-out property <int> fx;
+    in-out property <bool> fx-bypass;
+
+    callback layer-toggled(int, int);
+    callback layer-stopped(int);
+    callback layer-menu(int);
+    callback layer-selected(int);
+    callback layer-renamed(int, string);
+    callback layer-blend-picked(int, int);
+    callback fader-moved(int, int, float);
+    callback fader-set(int, int, float);
+    callback fader-nudged(int, int, int);
+    callback fader-reset(int, int);
+    callback deck-picked(int);
+    callback deck-step(int);
+    callback deck-added();
+    callback deck-menu(int);
+    callback deck-renamed(int, string);
+    callback menu-chosen(int, int);
+    callback crossfader-moved(float);
+    callback crossfader-reset();
+    callback master-moved(float);
+    callback master-reset();
+    callback stop-all();
+    callback blackout-toggled();
+    callback layer-added(bool);
+    callback column-added();
+    callback clip-size-picked(int);
+    callback bpm-typed(string);
+    callback bpm-step(int);
+    callback nudge(int);
+    callback tapped();
+    callback resynced();
+    callback hold-toggled();
+    callback quantum-picked(int);
+    callback bars-typed(string);
+    callback link-toggled();
+    callback source-picked(int);
+    callback timecode-typed(string);
+    callback clock-toggled();
+    callback clock-stopped();
+    callback input-clicked();
+    callback meter-clicked();
+    callback fx-bypass-toggled();
+}
+
+// What a layer's size of clips is, as `--vj-clip-w` says.
+global VjSize {
+    public pure function clip-w(size: int) -> length {
+        if Theme.compact { return size == 0 ? 80px : size == 2 ? 144px : 104px; }
+        return size == 0 ? 88px : size == 2 ? 160px : 116px;
+    }
+}
+
+// ---- Small controls ----
+
+// `.vj-bpm-k button`, `.vj-tap` and `.vj-tc-keys button`: a small key of the composition bar. `accent` is the amber
+// capitals of Tap, `on` the filled amber of a held key, `live` the vermilion of a playing one.
+component VjKey inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> accent;
+    in property <bool> on;
+    in property <bool> live;
+    in property <length> grow: 0px;
+    // `held` keys act on the press and again on the release (a nudge, a tap), the others on a click.
+    in property <bool> on-press;
+    callback clicked();
+    callback pressed();
+    callback released();
+    private property <bool> down: touch.pressed;
+
+    height: Theme.compact ? 24px : 26px;
+    min-width: self.accent ? 44px : 26px;
+    preferred-width: max(self.min-width, label.preferred-width + 12px + root.grow);
+    background: root.live ? Theme.signal : root.on || (root.accent && root.down) ? Theme.vj-master : touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.tip != "" ? root.tip : root.text;
+    accessible-checkable: root.on;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) && !event.repeat {
+                if root.on-press { root.pressed(); } else { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+        key-released(event) => {
+            if (event.text == " " || event.text == Key.Return) && root.on-press { root.released(); return accept; }
+            reject
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        if root.icon != "": Icon {
+            name: root.icon;
+            tint: root.live ? VjTone.on-signal : touch.has-hover ? Theme.ink : Theme.ink-dim;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+        label := Text {
+            text: root.accent ? root.text.to-uppercase() : root.text;
+            color: root.live ? VjTone.on-signal
+                : root.on || (root.accent && root.down) ? VjTone.on-amber
+                : root.accent ? Theme.vj-master
+                : touch.has-hover ? Theme.ink : Theme.ink-dim;
+            font-size: 12px;
+            font-weight: Theme.weight-semibold;
+            letter-spacing: root.accent ? 0.06 * 12px : 0px;
+            vertical-alignment: center;
+        }
+    }
+    FocusRing { shown: keys.ring; }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.button != PointerEventButton.left { return; }
+            if event.kind == PointerEventKind.down && root.on-press { keys.focus(); root.pressed(); }
+            else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.on-press { root.released(); }
+        }
+        clicked => { if !root.on-press { root.clicked(); } }
+    }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
+// `.vj-bpm-v` and `.vj-tc-v`: a typed value in the well of the bar. Enter or leaving the field applies it, Escape
+// puts the shown value back; the text is selected when the field gets the focus.
+component VjInput inherits Rectangle {
+    in property <string> value;
+    in property <color> ink: Theme.vj-master;
+    in property <TextHorizontalAlignment> align: right;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    callback committed(string);
+    out property <bool> has-focus: input.has-focus;
+
+    height: Theme.compact ? 26px : 30px;
+    background: Theme.vj-well;
+    border-width: Theme.rule-width;
+    border-color: input.has-focus ? Theme.phosphor : Theme.vj-line;
+    border-radius: Theme.radius-control;
+    accessible-role: text-input;
+    accessible-label: root.tip;
+    accessible-value: input.text;
+
+    init => { input.text = root.value; }
+    changed value => { if !input.has-focus { input.text = root.value; } }
+    HorizontalLayout {
+        padding-left: 8px - Theme.rule-width;
+        padding-right: 8px - Theme.rule-width;
+        input := TextInput {
+            accessible-role: none;
+            enabled: root.enabled;
+            color: root.ink;
+            font-family: Theme.font-measure;
+            font-size: 16px;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: root.align;
+            vertical-alignment: center;
+            single-line: true;
+            selection-background-color: Theme.phosphor;
+            selection-foreground-color: Theme.panel-lo;
+            accepted => { root.committed(self.text); self.clear-focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { self.text = root.value; self.clear-focus(); return accept; }
+                reject
+            }
+            changed has-focus => {
+                if self.has-focus { self.select-all(); }
+                else if self.text != root.value { root.committed(self.text); self.text = root.value; }
+            }
+        }
+    }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
+// `.vj-beat`: the beat in its bar of four, and a square that flashes on each beat; dim while the beats are held.
+component BeatLamp inherits Rectangle {
+    in property <int> beat;
+    in property <bool> held;
+    private property <bool> lit;
+    width: 14px + 4 * 6px + 4 * 3px;
+    height: 14px;
+    accessible-role: image;
+    accessible-label: @tr("vj.beat.label" => "Beat {0} of 4", root.beat + 1);
+
+    changed beat => { root.lit = true; }
+    Timer {
+        interval: 30ms;
+        running: root.lit;
+        triggered => { root.lit = false; }
+    }
+    HorizontalLayout {
+        spacing: 3px;
+        Rectangle {
+            width: 14px;
+            background: root.held ? Theme.vj-ctl : Theme.phosphor;
+            border-radius: Theme.radius-chip;
+            opacity: root.held ? 1 : root.lit ? 1 : 0.25;
+            animate opacity { duration: root.lit ? 0ms : 220ms; easing: ease-out; }
+        }
+        for n in 4: Rectangle {
+            width: 6px;
+            background: n == root.beat ? (root.held ? Theme.ink-faint : Theme.phosphor) : Theme.vj-ctl;
+            border-radius: Theme.radius-chip;
+        }
+    }
+}
+
+// `.vj-meter`: the low, mid and high bands and the level of the analysis, as little bars. A click opens the page that
+// chooses what is listened to.
+component AnalysisMeter inherits Rectangle {
+    in property <[float]> levels;
+    in property <string> state-word;
+    in property <bool> fault;
+    in property <bool> off;
+    callback clicked();
+    height: Theme.vj-meter-h;
+    width: 4 * 12px + 3 * 3px + 2 * 5px + 2px;
+    background: Theme.vj-well;
+    border-width: Theme.rule-width;
+    border-color: root.fault ? Theme.signal : touch.has-hover ? Theme.rule-strong : Theme.vj-line;
+    border-radius: Theme.radius-control;
+    opacity: root.off ? 0.6 : 1;
+    accessible-role: button;
+    accessible-label: @tr("vj.mod.meterOpen" => "Audio analysis: {0}. Click to choose what it listens to.", root.state-word);
+
+    HorizontalLayout {
+        padding: 3px + Theme.rule-width;
+        padding-left: 5px;
+        padding-right: 5px;
+        spacing: 3px;
+        for name[i] in [
+            @tr("vj.mod.meter.low" => "L"),
+            @tr("vj.mod.meter.mid" => "M"),
+            @tr("vj.mod.meter.high" => "H"),
+            @tr("vj.mod.meter.level" => "Lv"),
+        ]: Rectangle {
+            width: 12px;
+            Rectangle {
+                y: parent.height - self.height;
+                height: max(1px, parent.height * clamp(root.levels[i], 0, 1));
+                background: i == 3 ? Theme.vj-master : Theme.phosphor;
+                border-radius: Theme.radius-chip;
+            }
+            Text {
+                y: -2px;
+                width: parent.width;
+                text: name;
+                color: Theme.ink-dim;
+                font-family: Theme.font-measure;
+                font-size: 8px;
+                font-weight: Theme.weight-semibold;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Tooltip { TipBubble { text: @tr("vj.mod.meterOpen" => "Audio analysis: {0}. Click to choose what it listens to.", root.state-word); } }
+}
+
+// ---- The composition bar ----
+
+// `.vj-quantize-select`: Immediate, Beat or Bars, in the bar's own small select.
+component QuantizeSelect inherits Rectangle {
+    private property <[MenuEntry]> options: [
+        { kind: MenuKind.item, label: @tr("vj.quantize.off" => "Immediate"), shortcut: "", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: @tr("vj.quantize.beat" => "Beat"), shortcut: "", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: @tr("vj.quantize.bars" => "Bars"), shortcut: "", checked: false, disabled: false, sub: [] },
+    ];
+    height: Theme.compact ? 24px : 26px;
+    width: 12px + label.preferred-width + 6px + 12px + 8px;
+    background: touch.has-hover || popup.is-open ? Theme.vj-ctl-hi : Theme.vj-ctl;
+    border-radius: Theme.radius-control;
+    accessible-role: combobox;
+    accessible-label: @tr("vj.quantize.label" => "Launch");
+    accessible-value: root.options[VjData.quantum].label;
+
+    label := Text {
+        x: 6px;
+        width: 86px;
+        text: root.options[VjData.quantum].label;
+        color: touch.has-hover ? Theme.ink : Theme.ink-dim;
+        font-size: 12px;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: center;
+    }
+    Icon { x: parent.width - 18px; y: (parent.height - self.height) / 2; name: "chevron-down"; tint: Theme.ink-dim; width: 12px; height: 12px; }
+    touch := TouchArea { clicked => { popup.show(); } }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: 140px;
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            min-inner-width: root.width;
+            entries: root.options;
+            cursor: VjData.quantum;
+            activated(row, sub) => { popup.close(); VjData.quantum-picked(row); }
+            dismissed => { popup.close(); }
+            init => { self.grab(); }
+        }
+    }
+}
+
+// `.vj-bpm`: the show's tempo: typed, nudged, halved, doubled or tapped; its beats paused, resynced or nudged; the launch
+// interval; and the Link session.
+component Tempo inherits HorizontalLayout {
+    spacing: 6px;
+    alignment: start;
+
+    BeatLamp {
+        beat: VjData.beat;
+        held: VjData.held;
+        y: (parent.height - self.height) / 2;
+    }
+    Text {
+        text: "BPM";
+        color: Theme.ink-faint;
+        font-size: 11px;
+        font-weight: Theme.weight-semibold;
+        letter-spacing: 0.08 * 11px;
+        vertical-alignment: center;
+    }
+    VjInput {
+        width: 76px;
+        value: VjData.bpm;
+        tip: @tr("vj.tempo.label" => "Tempo");
+        committed(text) => { VjData.bpm-typed(text); }
+    }
+    HorizontalLayout {
+        spacing: 2px;
+        VjKey { text: "−"; tip: @tr("vj.tempo.down" => "One BPM slower"); clicked => { VjData.bpm-step(0); } }
+        VjKey { text: "+"; tip: @tr("vj.tempo.up" => "One BPM faster"); clicked => { VjData.bpm-step(1); } }
+        VjKey { text: "÷2"; tip: @tr("vj.tempo.half" => "Half the tempo"); clicked => { VjData.bpm-step(2); } }
+        VjKey { text: "×2"; tip: @tr("vj.tempo.double" => "Double the tempo"); clicked => { VjData.bpm-step(3); } }
+    }
+    HorizontalLayout {
+        spacing: 2px;
+        VjKey {
+            text: "|◀";
+            tip: @tr("vj.beat.nudgeBack" => "Hold to run the beats slower");
+            on-press: true;
+            pressed => { VjData.nudge(-1); }
+            released => { VjData.nudge(0); }
+        }
+        VjKey {
+            text: "▶|";
+            tip: @tr("vj.beat.nudgeForward" => "Hold to run the beats faster");
+            on-press: true;
+            pressed => { VjData.nudge(1); }
+            released => { VjData.nudge(0); }
+        }
+    }
+    VjKey {
+        text: @tr("vj.tempo.tap" => "Tap");
+        tip: @tr("vj.tempo.tapNote" => "Tap on the beat: the tempo follows your last taps");
+        accent: true;
+        on-press: true;
+        pressed => { VjData.tapped(); }
+    }
+    VjKey {
+        text: @tr("vj.beat.resync" => "Resync");
+        tip: @tr("vj.beat.resyncNote" => "Make this moment the first beat of a bar");
+        accent: true;
+        clicked => { VjData.resynced(); }
+    }
+    VjKey {
+        text: @tr("vj.beat.pause" => "Pause");
+        tip: @tr("vj.beat.pauseNote" => "Hold the beats; press again to go on from the same phase");
+        accent: true;
+        on: VjData.held;
+        clicked => { VjData.hold-toggled(); }
+    }
+    // `.vj-quantize`: the shared clock boundary at which manual launches take effect.
+    Text {
+        text: @tr("vj.quantize.label" => "Launch");
+        color: Theme.ink-faint;
+        font-size: 11px;
+        font-weight: Theme.weight-semibold;
+        letter-spacing: 0.08 * 11px;
+        vertical-alignment: center;
+    }
+    QuantizeSelect { }
+    if VjData.quantum == 2: VjInput {
+        width: 44px;
+        value: VjData.bars;
+        align: center;
+        ink: Theme.ink;
+        tip: @tr("vj.quantize.bars" => "Bars");
+        committed(text) => { VjData.bars-typed(text); }
+    }
+    VjKey {
+        text: @tr("vj.link.name" => "Link") + (VjData.link ? "  " + VjData.peers : "");
+        tip: VjData.link
+            ? @tr("vj.link.on" => "In a Link session. {0} other applications. Click to leave", VjData.peers)
+            : @tr("vj.link.off" => "Join an Ableton Link session: share the tempo and the beat phase with the other applications on the network");
+        accent: true;
+        on: VjData.link;
+        clicked => { VjData.link-toggled(); }
+    }
+}
+
+
+// `.vj-tc`: the show's timecode. On the internal clock it is Xhape's transport, played, paused and taken back to the
+// start here, and typed while it does not run. From LTC or MTC it shows what comes in, and nothing here moves it.
+component TimecodeClock inherits HorizontalLayout {
+    private property <bool> internal: VjData.source == 0;
+    private property <string> source-name: VjData.source == 1 ? @tr("vj.clock.short.ltc" => "LTC") : @tr("vj.clock.short.mtc" => "MTC");
+    spacing: 8px;
+    alignment: center;
+
+    Segments {
+        height: Theme.compact ? 24px : 26px;
+        y: (parent.height - self.height) / 2;
+        compact-width: true;
+        current: VjData.source;
+        options: [
+            { text: @tr("vj.clock.short.internal" => "INT"), icon: "", enabled: true },
+            { text: @tr("vj.clock.short.ltc" => "LTC"), icon: "", enabled: true },
+            { text: @tr("vj.clock.short.mtc" => "MTC"), icon: "", enabled: true },
+        ];
+        picked(index) => { VjData.source-picked(index); }
+    }
+    if root.internal && !VjData.clock-playing: VjInput {
+        width: 134px;
+        value: VjData.timecode;
+        align: center;
+        ink: Theme.ink;
+        tip: @tr("vj.clock.edit" => "Type a timecode and press Enter to go there");
+        committed(text) => { VjData.timecode-typed(text); }
+    }
+    if !root.internal || VjData.clock-playing: Rectangle {
+        width: 134px;
+        height: Theme.compact ? 26px : 30px;
+        background: Theme.vj-well;
+        border-width: Theme.rule-width;
+        border-color: Theme.vj-line;
+        border-radius: Theme.radius-control;
+        accessible-role: text;
+        accessible-label: VjData.timecode;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: VjData.timecode;
+            color: root.internal ? Theme.signal
+                : VjData.signal == 5 ? Theme.vj-video
+                : VjData.signal == 4 ? Theme.ink
+                : Theme.ink-faint;
+            font-family: Theme.font-measure;
+            font-size: 16px;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if !root.internal: Tooltip { TipBubble { text: @tr("vj.clock.externalNote" => "The clock follows the {0} coming in and cannot be moved here.", root.source-name); } }
+    }
+    Text {
+        text: VjData.rate;
+        color: Theme.ink-faint;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    if root.internal: HorizontalLayout {
+        spacing: 2px;
+        VjKey {
+            icon: VjData.clock-playing ? "pause" : "play";
+            grow: 4px;
+            on-press: false;
+            live: VjData.clock-playing;
+            tip: VjData.clock-playing ? @tr("vj.clock.pause" => "Pause the timecode") : @tr("vj.clock.play" => "Play the timecode");
+            clicked => { VjData.clock-toggled(); }
+        }
+        VjKey {
+            icon: "stop";
+            grow: 4px;
+            tip: @tr("vj.clock.stop" => "Stop and go back to the start");
+            clicked => { VjData.clock-stopped(); }
+        }
+    }
+    if !root.internal: Rectangle {
+        height: 22px;
+        width: lamp-row.preferred-width + 16px + 2px;
+        y: (parent.height - self.height) / 2;
+        background: touch.has-hover ? Theme.vj-ctl : transparent;
+        border-width: Theme.rule-width;
+        border-color: VjData.signal == 5 || VjData.signal == 4 || VjData.signal == 3 ? VjTone.input-line : Theme.rule;
+        border-radius: Theme.radius-control;
+        accessible-role: button;
+        accessible-label: @tr("vj.clock.in" => "{0} in", root.source-name);
+        lamp-row := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+            Rectangle {
+                width: Theme.lamp-key-size;
+                height: Theme.lamp-key-size;
+                y: (parent.height - self.height) / 2;
+                background: VjData.signal == 5 ? Theme.phosphor : VjData.signal == 1 || VjData.signal == 2 ? Theme.signal : Theme.lamp-off;
+                border-radius: 1px;
+            }
+            Text {
+                text: @tr("vj.clock.in" => "{0} in", root.source-name).to-uppercase();
+                color: VjData.signal <= 2 ? Theme.ink-dim : Theme.vj-video;
+                font-size: 11px;
+                font-weight: Theme.weight-semibold;
+                letter-spacing: 0.06 * 11px;
+                vertical-alignment: center;
+            }
+        }
+        touch := TouchArea { clicked => { VjData.input-clicked(); } }
+        Tooltip { TipBubble { text: @tr("vj.clock.chooseInput" => "Click to choose the input in Preferences"); } }
+    }
+}
+
+// `.vj-comp`: the bar under the grid. Wide, it is one row: the title, the tempo and the clock in the middle; under
+// 1640 px the tempo takes a row of its own, so none of its keys is cut off.
+component CompositionBar inherits Rectangle {
+    in property <bool> wide;
+    private property <length> pad-y: Theme.compact ? 4px : 6px;
+    private property <length> row-h: Theme.compact ? 26px : 30px;
+    height: root.wide ? 52px : 2 * root.pad-y + 2 * root.row-h + (Theme.compact ? 4px : 6px) + 1px;
+    border-width: 0px;
+
+    Rectangle { height: 1px; background: Theme.vj-ground; }
+    // `.vj-cl`
+    title := HorizontalLayout {
+        x: 12px;
+        y: root.wide ? (parent.height - self.height) / 2 : root.pad-y + 1px;
+        height: root.row-h;
+        spacing: 14px;
+        alignment: start;
+        Text {
+            text: @tr("vj.composition" => "Composition");
+            color: Theme.ink;
+            font-size: Theme.text-body;
+            font-weight: Theme.weight-bold;
+            vertical-alignment: center;
+        }
+        AnalysisMeter {
+            y: (parent.height - self.height) / 2;
+            levels: VjData.meter;
+            state-word: VjData.analysis-state;
+            fault: VjData.analysis-state == @tr("setup.analysis.state.missing" => "Not connected") || VjData.analysis-state == @tr("setup.analysis.state.error" => "Cannot be read");
+            off: VjData.analysis-state == @tr("setup.analysis.state.off" => "Not listening");
+            clicked => { VjData.meter-clicked(); }
+        }
+        if VjData.fx > 0: Rectangle {
+            width: fx-row.preferred-width;
+            HorizontalLayout {
+                fx-row := HorizontalLayout {
+                    spacing: 4px;
+                    Rectangle {
+                        width: fx-label.preferred-width + 10px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                        background: VjTone.badge-ground;
+                        border-width: Theme.rule-width;
+                        border-color: VjData.fx-bypass ? Theme.rule-strong : Theme.phosphor-dim;
+                        border-radius: Theme.radius-control;
+                        fx-label := Text {
+                            text: "FX " + VjData.fx;
+                            color: VjData.fx-bypass ? Theme.ink-faint : Theme.phosphor;
+                            font-family: Theme.font-measure;
+                            font-size: 9.5px;
+                            font-weight: Theme.weight-semibold;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        Tooltip { TipBubble { text: @tr("vj.composition.badge" => "{0} composition effects", VjData.fx); } }
+                    }
+                    Rectangle {
+                        width: 24px;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        background: VjData.fx-bypass ? Theme.amber : fx-touch.has-hover ? Theme.vj-ctl : transparent;
+                        border-radius: Theme.radius-control;
+                        accessible-role: button;
+                        accessible-label: @tr("vj.composition.bypass" => "Bypass the composition effects");
+                        Icon {
+                            name: VjData.fx-bypass ? "eye-off" : "eye";
+                            tint: VjData.fx-bypass ? VjTone.bypass-ink : fx-touch.has-hover ? Theme.ink : Theme.ink-dim;
+                            width: 14px;
+                            height: 14px;
+                        }
+                        fx-touch := TouchArea { clicked => { VjData.fx-bypass-toggled(); } }
+                        Tooltip { TipBubble { text: VjData.fx-bypass ? @tr("vj.composition.bypassed" => "Composition effects bypassed") : @tr("vj.composition.bypass" => "Bypass the composition effects"); } }
+                    }
+                }
+            }
+        }
+    }
+    tempo := Tempo {
+        x: root.wide ? Theme.vj-header-w + 20px : 12px;
+        y: root.wide ? (parent.height - self.height) / 2 : root.pad-y + root.row-h + (Theme.compact ? 4px : 6px) + 1px;
+        height: root.row-h;
+    }
+    clock := TimecodeClock {
+        height: root.row-h;
+        y: root.wide ? (parent.height - self.height) / 2 : root.pad-y + 1px;
+        // Centred in what is left of the row after the header column and the tempo.
+        x: root.wide
+            ? tempo.x + tempo.preferred-width + 20px + (parent.width - 8px - 20px - (tempo.x + tempo.preferred-width + 20px) - self.preferred-width) / 2
+            : Theme.vj-header-w + 20px + (parent.width - 8px - 20px - (Theme.vj-header-w + 20px) - self.preferred-width) / 2;
+        width: self.preferred-width;
+    }
+}
+
+// ---- The decks ----
+
+// `.vj-xt`: the crossfader, a well with its ticks and a handle; a drag moves it, a right click or a double click
+// brings it back to the middle.
+component Crossfader inherits Rectangle {
+    private property <float> shown: held >= 0 ? held : VjData.crossfader;
+    private property <float> held: -1;
+    height: 26px;
+    accessible-role: slider;
+    accessible-label: "Crossfader";
+    accessible-value: "\{round(root.shown * 100)}";
+
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { VjData.crossfader-moved(clamp(VjData.crossfader + 0.05, 0, 1)); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { VjData.crossfader-moved(clamp(VjData.crossfader - 0.05, 0, 1)); return accept; }
+            reject
+        }
+    }
+    // The track and its three ticks.
+    Rectangle {
+        y: (parent.height - 6px) / 2;
+        height: 6px;
+        background: Theme.vj-well;
+        border-radius: 3px;
+        border-width: Theme.rule-width;
+        border-color: Theme.vj-line;
+    }
+    for x[i] in [0, 0.5, 1]: Rectangle {
+        x: root.width * x - (i == 2 ? 1px : 0px);
+        y: (parent.height - 6px) / 2 - 6px;
+        width: 1px;
+        height: 18px;
+        background: i == 1 ? Theme.ink-faint : Theme.rule-strong;
+    }
+    // The handle: 30 x 26 with a line in its middle.
+    Rectangle {
+        x: (root.width - 30px) * 0 + root.width * root.shown - 15px;
+        y: (parent.height - 6px) / 2 - 10px;
+        width: 30px;
+        height: 26px;
+        background: @linear-gradient(180deg, Theme.ink 0%, VjTone.handle 100%);
+        border-radius: Theme.radius-control;
+        Rectangle { x: 14px; y: 4px; width: 2px; height: parent.height - 8px; background: VjTone.handle-rule; }
+    }
+    FocusRing { shown: keys.ring; }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                keys.focus();
+                root.held = clamp(self.mouse-x / self.width, 0, 1);
+                VjData.crossfader-moved(root.held);
+            } else if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.held = -1;
+                VjData.crossfader-reset();
+            } else if event.kind == PointerEventKind.move && root.held >= 0 {
+                root.held = clamp(self.mouse-x / self.width, 0, 1);
+                VjData.crossfader-moved(root.held);
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.held >= 0 {
+                root.held = -1;
+            }
+        }
+        double-clicked => { root.held = -1; VjData.crossfader-reset(); }
+    }
+    Tooltip { TipBubble { text: @tr("vj.fader.reset" => "Right-click: reset"); } }
+}
+
+// A name typed in place: Enter keeps it, Escape or leaving the field puts it away.
+component InlineName inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    in property <length> font-size: 12.5px;
+    callback committed(string);
+    callback finished();
+    background: Theme.vj-well;
+    border-width: Theme.rule-width;
+    border-color: Theme.phosphor;
+    border-radius: Theme.radius-control;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    init => { input.text = root.value; input.focus(); input.select-all(); }
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        input := TextInput {
+            accessible-role: none;
+            color: Theme.ink;
+            font-size: root.font-size;
+            vertical-alignment: center;
+            single-line: true;
+            selection-background-color: Theme.phosphor;
+            selection-foreground-color: Theme.panel-lo;
+            accepted => { root.committed(self.text); root.finished(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.finished(); return accept; }
+                reject
+            }
+            changed has-focus => { if !self.has-focus { root.finished(); } }
+        }
+    }
+}
+
+// `.vj-deck`: a tab of the decks strip: the name and the number of columns. A double click renames it in place and
+// a right click lists Rename and Remove.
+component DeckTab inherits Rectangle {
+    in property <VjDeck> deck;
+    in property <int> index;
+    private property <bool> renaming: VjData.renaming-deck == root.index;
+    height: Theme.vj-deck-h;
+    min-width: 0px;
+    max-width: 200px;
+    preferred-width: row.preferred-width + 24px;
+    background: root.deck.on ? Theme.vj-ctl-hi : Theme.vj-well;
+    border-radius: Theme.radius-control;
+    accessible-role: tab;
+    accessible-label: root.deck.name;
+    accessible-checkable: true;
+    accessible-checked: root.deck.on;
+    accessible-action-default => { VjData.deck-picked(root.index); }
+
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        if !root.renaming: Text {
+            text: root.deck.name;
+            color: root.deck.on ? Theme.ink : Theme.ink-dim;
+            font-size: 12.5px;
+            font-weight: root.deck.on ? Theme.weight-semibold : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.renaming: InlineName {
+            width: 90px;
+            value: root.deck.name;
+            label: @tr("vj.deck.rename" => "Rename deck");
+            committed(text) => { VjData.deck-renamed(root.index, text); }
+            finished => { VjData.renaming-deck = -1; }
+        }
+        Text {
+            text: root.deck.columns;
+            color: Theme.ink-faint;
+            font-family: Theme.font-measure;
+            font-size: 10.5px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.renaming;
+        pointer-event(event) => {
+            if event.kind != PointerEventKind.down { return; }
+            if event.button == PointerEventButton.left && !root.deck.on { VjData.deck-picked(root.index); }
+            else if event.button == PointerEventButton.right { VjData.deck-menu(root.index); VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+        }
+        double-clicked => { VjData.renaming-deck = root.index; }
+    }
+}
+
+// The one place the context menus of the screen open from: they ask for it by coordinates of the window.
+export global VjMenu {
+    in-out property <int> serial;
+    in-out property <length> at-x;
+    in-out property <length> at-y;
+    public function open(x: length, y: length) {
+        VjMenu.at-x = x;
+        VjMenu.at-y = y;
+        VjMenu.serial += 1;
+    }
+}
+
+// `.vj-decks`: the crossfader under the layer headers, and the tabs of the decks beside it.
+component DeckStrip inherits Rectangle {
+    height: Theme.vj-decks-h;
+    // `.vj-xf`
+    Rectangle {
+        x: 0;
+        y: Theme.compact ? 4px : 4px;
+        width: Theme.vj-header-w;
+        height: parent.height - 4px;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 6px;
+            spacing: 10px;
+            Rectangle {
+                width: 24px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.vj-ctl;
+                border-radius: Theme.radius-control;
+                Text { text: "A"; color: Theme.ink; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Crossfader { y: (parent.height - self.height) / 2; horizontal-stretch: 1; }
+            Rectangle {
+                width: 24px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.vj-ctl;
+                border-radius: Theme.radius-control;
+                Text { text: "B"; color: Theme.ink; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        Tooltip { TipBubble { text: @tr("vj.crossfader.sides" => "A: {0} · B: {1}", VjData.side-a, VjData.side-b); } }
+    }
+    // `.vj-deck-tabs`
+    HorizontalLayout {
+        x: Theme.vj-header-w + 3px;
+        y: 4px;
+        height: parent.height - 4px;
+        width: parent.width - self.x - 6px;
+        spacing: 2px;
+        alignment: start;
+        for step in [-1, 1]: Rectangle {
+            width: 8px + 8px + 4px;
+            height: Theme.vj-deck-h;
+            y: (parent.height - self.height) / 2;
+            background: Theme.vj-well;
+            border-radius: Theme.radius-control;
+            accessible-role: button;
+            accessible-label: step < 0 ? @tr("vj.menu.previousDeck" => "Previous deck") : @tr("vj.menu.nextDeck" => "Next deck");
+            accessible-action-default => { VjData.deck-step(step); }
+            Text {
+                text: step < 0 ? "‹" : "›";
+                color: step-touch.has-hover ? Theme.ink : Theme.ink-faint;
+                font-size: 12.5px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            step-touch := TouchArea { clicked => { VjData.deck-step(step); } }
+            Tooltip { TipBubble { text: step < 0 ? @tr("vj.menu.previousDeck" => "Previous deck") : @tr("vj.menu.nextDeck" => "Next deck"); } }
+        }
+        for deck[i] in VjData.decks: DeckTab {
+            y: (parent.height - self.height) / 2;
+            deck: deck;
+            index: i;
+        }
+        Rectangle {
+            width: 12px + 12px + 16px;
+            height: Theme.vj-deck-h;
+            y: (parent.height - self.height) / 2;
+            background: Theme.vj-well;
+            border-radius: Theme.radius-control;
+            accessible-role: button;
+            accessible-label: @tr("vj.deck.add" => "Add deck");
+            accessible-action-default => { VjData.deck-added(); }
+            Icon { name: "plus"; tint: add-touch.has-hover ? Theme.ink : Theme.ink-faint; width: 12px; height: 12px; }
+            add-touch := TouchArea { clicked => { VjData.deck-added(); } }
+            Tooltip { TipBubble { text: @tr("vj.deck.add" => "Add deck"); } }
+        }
+    }
+}
+
+// ---- The layers ----
+
+// A compact select for a layer's blend (`.vj-select`): the rows are `VjData.blends`, which list the groups of
+// blends and the mixer graphs; the row that is on is the layer's.
+component BlendSelect inherits Rectangle {
+    in property <int> current;
+    in property <bool> short;
+    in property <string> tip;
+    callback picked(int);
+    height: 20px;
+    background: Theme.vj-well;
+    border-radius: Theme.radius-control;
+    accessible-role: combobox;
+    accessible-label: root.tip;
+    accessible-value: root.current >= 0 ? VjData.blends[root.current].label : "";
+
+    HorizontalLayout {
+        padding-left: root.short ? 1px : 4px;
+        padding-right: root.short ? 1px : 4px;
+        spacing: 2px;
+        Text {
+            text: root.current >= 0 ? VjData.blends[root.current].label : "";
+            color: Theme.ink-dim;
+            font-size: root.short ? 9.5px : 11px;
+            vertical-alignment: center;
+            horizontal-alignment: root.short ? center : left;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if !root.short: Icon { name: "chevron-down"; tint: Theme.ink-dim; width: 9px; height: 9px; y: (parent.height - self.height) / 2; }
+    }
+    touch := TouchArea { clicked => { popup.show(); } }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: max(root.width, 150px);
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            min-inner-width: 150px;
+            max-height: 360px;
+            entries: VjData.blends;
+            cursor: root.current;
+            activated(row, sub) => { popup.close(); root.picked(row); }
+            dismissed => { popup.close(); }
+            init => { self.grab(); }
+        }
+    }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
+// `.vj-fader`: a fader of a layer header. While it is dragged it follows the pointer; the backend's value takes over
+// when it is let go.
+component HeaderFader inherits LayerFader {
+    in property <int> at;
+    in property <int> which;
+    in property <float> level;
+    private property <float> held: -1;
+    value: root.held >= 0 ? root.held : root.level;
+    moved(v) => { root.held = v; VjData.fader-moved(root.at, root.which, v); }
+    committed(v) => { VjData.fader-set(root.at, root.which, v); root.held = -1; }
+    cancelled => { root.held = -1; }
+    nudged(direction) => { VjData.fader-nudged(root.at, root.which, direction); }
+    jumped(end) => { VjData.fader-set(root.at, root.which, end < 0 ? 0 : 1); }
+    reset => { root.held = -1; VjData.fader-reset(root.at, root.which); }
+}
+
+// `.vj-bs`: the B and S keys of a header.
+component BypassSolo inherits Rectangle {
+    in property <VjLayer> layer;
+    in property <int> at;
+    in property <length> key-h: 0px;
+    for text[i] in ["B", "S"]: Rectangle {
+        private property <bool> on: i == 0 ? root.layer.bypass : root.layer.solo;
+        x: i * (parent.width + 3px) / 2;
+        width: (parent.width - 3px) / 2;
+        background: on ? (i == 0 ? Theme.amber : Theme.phosphor) : key-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
+        border-radius: Theme.radius-control;
+        accessible-role: button;
+        accessible-label: i == 0 ? @tr("vj.layer.bypass" => "Bypass: hide the layer") : @tr("vj.layer.solo" => "Solo: show only this layer");
+        accessible-checkable: true;
+        accessible-checked: on;
+        accessible-action-default => { VjData.layer-toggled(root.at, i); }
+        Text {
+            text: text;
+            color: on ? (i == 0 ? VjTone.bypass-ink : VjTone.solo-ink) : Theme.ink-dim;
+            font-size: 12px;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        key-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, i); } }
+        Tooltip { TipBubble { text: i == 0 ? @tr("vj.layer.bypass" => "Bypass: hide the layer") : @tr("vj.layer.solo" => "Solo: show only this layer"); } }
+    }
+}
+
+// `.vj-eject`: the key that stops the layer's clip.
+component EjectKey inherits Rectangle {
+    in property <bool> can-stop;
+    in property <bool> stopping;
+    in property <bool> playing;
+    in property <string> tip;
+    callback clicked();
+    background: root.stopping || (root.can-stop && touch.pressed) ? Theme.signal : (touch.has-hover && root.can-stop) || (root.playing && root.can-stop) ? Theme.vj-ctl-hi : Theme.vj-ctl;
+    border-radius: Theme.radius-control;
+    opacity: root.can-stop || root.stopping ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-enabled: root.can-stop;
+    accessible-action-default => { if root.can-stop { root.clicked(); } }
+    Icon {
+        name: "close";
+        tint: root.stopping || (root.can-stop && touch.pressed) ? Theme.vj-ground : touch.has-hover && root.can-stop ? Theme.ink : Theme.ink-dim;
+        width: parent.height < 30px ? 12px : 14px;
+        height: self.width;
+    }
+    touch := TouchArea {
+        enabled: root.can-stop;
+        mouse-cursor: MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+    Tooltip { TipBubble { text: root.tip; } }
+}
+
+// `.vj-lname`: the fold chevron, the number, the name, the clip on air and the crossfader side of a layer.
+component LayerName inherits Rectangle {
+    in property <VjLayer> layer;
+    in property <int> at;
+    private property <bool> renaming: VjData.renaming-layer == root.at;
+    HorizontalLayout {
+        spacing: 6px;
+        padding-left: 0px;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            background: fold-touch.has-hover ? Theme.vj-ctl : transparent;
+            border-radius: Theme.radius-control;
+            accessible-role: button;
+            accessible-label: root.layer.collapsed ? @tr("vj.layer.expand" => "Expand layer") : @tr("vj.layer.collapse" => "Collapse layer");
+            accessible-action-default => { VjData.layer-toggled(root.at, 2); }
+            Icon {
+                name: root.layer.collapsed ? "chevron-right" : "chevron-down";
+                tint: fold-touch.has-hover ? Theme.ink : Theme.ink-faint;
+                width: 12px;
+                height: 12px;
+            }
+            fold-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, 2); } }
+            Tooltip { TipBubble { text: root.layer.collapsed ? @tr("vj.layer.expand" => "Expand layer") : @tr("vj.layer.collapse" => "Collapse layer"); } }
+        }
+        Text {
+            text: root.layer.number;
+            color: Theme.ink-faint;
+            font-family: Theme.font-measure;
+            font-size: 10.5px;
+            vertical-alignment: center;
+        }
+        if !root.renaming: Text {
+            text: root.layer.name;
+            color: Theme.ink;
+            font-size: 12.5px;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 0;
+            max-width: 110px;
+            TouchArea { double-clicked => { VjData.renaming-layer = root.at; } }
+        }
+        if root.renaming: InlineName {
+            width: 110px;
+            value: root.layer.name;
+            label: @tr("vj.layer.rename" => "Rename layer");
+            committed(text) => { VjData.layer-renamed(root.at, text); }
+            finished => { VjData.renaming-layer = -1; }
+        }
+        if root.layer.global: Icon {
+            name: "globe";
+            tint: Theme.vj-global-ink;
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+            Tooltip { TipBubble { text: @tr("vj.layer.global" => "Global layer: its clips stay when the deck changes"); } }
+        }
+        if root.layer.fx > 0: Rectangle {
+            width: fx-text.preferred-width + 10px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            background: VjTone.badge-ground;
+            border-width: Theme.rule-width;
+            border-color: Theme.phosphor-dim;
+            border-radius: Theme.radius-control;
+            fx-text := Text {
+                text: "FX " + root.layer.fx;
+                color: Theme.phosphor;
+                font-family: Theme.font-measure;
+                font-size: 9.5px;
+                font-weight: Theme.weight-semibold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Tooltip { TipBubble { text: @tr("vj.effect.badge" => "{0} effects", root.layer.fx); } }
+        }
+        if root.layer.autopilot != "": Rectangle {
+            width: ap-text.preferred-width + 10px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-width: Theme.rule-width;
+            border-color: Theme.phosphor-dim;
+            border-radius: Theme.radius-control;
+            ap-text := Text {
+                text: "AP " + root.layer.autopilot;
+                color: Theme.phosphor;
+                font-family: Theme.font-measure;
+                font-size: 9.5px;
+                font-weight: Theme.weight-semibold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: "·  " + (root.layer.has-clip ? root.layer.clip : @tr("vj.layer.noClip" => "No clip"));
+            color: root.layer.has-clip ? Theme.ink-dim : Theme.ink-faint;
+            font-size: 11.5px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        // `.vj-ab`
+        Rectangle {
+            width: 2 * 17px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            background: Theme.vj-well;
+            border-radius: Theme.radius-control;
+            clip: true;
+            for letter[i] in ["A", "B"]: Rectangle {
+                x: i * 17px;
+                width: 17px;
+                background: root.layer.side == i + 1 ? Theme.vj-ctl-hi : transparent;
+                accessible-role: button;
+                accessible-label: @tr("vj.layer.side" => "Crossfader side") + " " + letter;
+                accessible-checkable: true;
+                accessible-checked: root.layer.side == i + 1;
+                accessible-action-default => { VjData.layer-toggled(root.at, 3 + i); }
+                Text {
+                    text: letter;
+                    color: root.layer.side == i + 1 ? Theme.ink : Theme.ink-faint;
+                    font-size: 10px;
+                    font-weight: Theme.weight-bold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { clicked => { VjData.layer-toggled(root.at, 3 + i); } }
+            }
+            Tooltip { TipBubble { text: @tr("vj.layer.side" => "Crossfader side"); } }
+        }
+    }
+}
+
+// `.vj-lh`: the header of a layer. Folded it is one thin row (eject, B and S, and the name row); open it also has the
+// blend, the faders M, A and V, the clip on air with its countdown, and the transition fader with its mode.
+component LayerHeader inherits Rectangle {
+    in property <VjLayer> layer;
+    in property <int> at;
+    in property <length> row-h;
+    width: Theme.vj-header-w;
+    height: root.row-h;
+    background: root.layer.global ? Theme.vj-global : Theme.vj-row;
+    accessible-role: list-item;
+    accessible-label: root.layer.name;
+
+    if root.layer.playing: Rectangle { x: 0; width: 2px; background: Theme.signal; }
+    // Folded as in Resolume: one thin row with the name, the clip on air, bypass, solo and the side.
+    if root.layer.collapsed: Rectangle {
+        EjectKey {
+            x: 6px;
+            y: 2px;
+            width: 22px;
+            height: parent.height - 4px;
+            can-stop: root.layer.has-clip && !root.layer.stopping;
+            stopping: root.layer.stopping;
+            playing: root.layer.playing;
+            tip: root.layer.stopping ? @tr("vj.layer.ejecting" => "Ejecting the clip") : @tr("vj.layer.eject" => "Eject the clip");
+            clicked => { VjData.layer-stopped(root.at); }
+        }
+        BypassSolo {
+            x: 6px + 22px + 4px;
+            y: (parent.height - 20px) / 2;
+            width: 46px;
+            height: 20px;
+            layer: root.layer;
+            at: root.at;
+        }
+        LayerName {
+            x: 6px + 22px + 4px + 46px + 4px;
+            width: parent.width - self.x - 4px;
+            layer: root.layer;
+            at: root.at;
+        }
+    }
+    if !root.layer.collapsed: Rectangle {
+        private property <length> top: 4px;
+        private property <length> keys-h: root.row-h - 4px - 3px - 20px - 4px;
+        EjectKey {
+            x: 6px;
+            y: top;
+            width: 26px;
+            height: keys-h;
+            can-stop: root.layer.has-clip && !root.layer.stopping;
+            stopping: root.layer.stopping;
+            playing: root.layer.playing;
+            tip: root.layer.stopping ? @tr("vj.layer.ejecting" => "Ejecting the clip") : @tr("vj.layer.eject" => "Eject the clip");
+            clicked => { VjData.layer-stopped(root.at); }
+        }
+        // `.vj-bsb`
+        BypassSolo {
+            x: 36px;
+            y: top;
+            width: 58px;
+            height: keys-h - 20px - 4px;
+            layer: root.layer;
+            at: root.at;
+        }
+        BlendSelect {
+            x: 36px;
+            y: top + keys-h - 20px;
+            width: 58px;
+            current: root.layer.blend;
+            tip: @tr("vj.layer.blend" => "Blend mode");
+            picked(index) => { VjData.layer-blend-picked(root.at, index); }
+        }
+        // `.vj-faders`
+        for letter[i] in ["M", "A", "V"]: HeaderFader {
+            x: 98px + i * (58px - 4px) / 3 + i * 2px;
+            y: top;
+            width: (58px - 4px) / 3;
+            height: keys-h;
+            at: root.at;
+            which: i;
+            level: i == 0 ? root.layer.master : i == 1 ? root.layer.audio : root.layer.video;
+            letter: letter;
+            tint: i == 0 ? Theme.vj-master : i == 1 ? Theme.vj-audio : Theme.vj-video;
+            label: (i == 0 ? @tr("vj.fader.master" => "Master") : i == 1 ? @tr("vj.fader.audio" => "Audio") : @tr("vj.fader.video" => "Video"))
+                + " " + round((i == 0 ? root.layer.master : i == 1 ? root.layer.audio : root.layer.video) * 100) + " · " + @tr("vj.fader.reset" => "Right-click: reset");
+        }
+        // `.vj-now`: the clip on air; its thumbnail is the clip grid's (V2).
+        Rectangle {
+            x: 160px;
+            y: top;
+            width: 78px;
+            height: keys-h;
+            background: root.layer.has-clip ? Theme.vj-black : transparent;
+            border-radius: Theme.radius-chip;
+            border-width: Theme.rule-width;
+            border-color: root.layer.has-clip ? Theme.signal : Theme.ink-faint;
+            if !root.layer.has-clip: Icon { name: "video"; tint: Theme.ink-faint; opacity: 0.7; width: 18px; height: 18px; }
+            if root.layer.has-clip && root.layer.left != "": Rectangle {
+                x: parent.width - self.width - 3px;
+                y: parent.height - self.height - 5px;
+                width: time.preferred-width + 6px;
+                height: time.preferred-height;
+                background: #00000099;
+                border-radius: 1px;
+                time := Text {
+                    text: root.layer.left;
+                    color: Theme.ink;
+                    font-family: Theme.font-measure;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if root.layer.bar >= 0: Rectangle {
+                y: parent.height - 3px;
+                height: 2px;
+                background: #00000080;
+                Rectangle { width: parent.width * root.layer.bar; background: Theme.signal; }
+            }
+            if root.layer.progress >= 0: Rectangle {
+                y: 0;
+                height: 3px;
+                background: #00000080;
+                Rectangle { width: parent.width * root.layer.progress; background: Theme.vj-transition; }
+            }
+        }
+        // `.vj-tcol`: the transition fader and its mode.
+        HeaderFader {
+            x: 242px;
+            y: top;
+            width: 30px;
+            height: root.row-h - 4px - 3px - 20px - 4px;
+            at: root.at;
+            which: 3;
+            level: root.layer.transition;
+            progress: root.layer.progress;
+            letter: "T";
+            tint: Theme.vj-transition;
+            label: @tr("vj.fader.transition" => "Transition between clips") + " " + round(root.layer.transition * 100) + " · " + @tr("vj.fader.reset" => "Right-click: reset");
+        }
+        Rectangle {
+            x: 242px;
+            y: top + keys-h + 4px;
+            width: 30px;
+            height: 20px;
+            background: Theme.vj-well;
+            border-radius: Theme.radius-control;
+            Text { text: "α"; color: Theme.ink-dim; font-size: 9.5px; horizontal-alignment: center; vertical-alignment: center; }
+            Tooltip { TipBubble { text: @tr("vj.layer.transitionEffect" => "Transition mode"); } }
+        }
+        LayerName {
+            x: 6px;
+            y: top + keys-h + 4px;
+            width: 232px;
+            height: 20px;
+            layer: root.layer;
+            at: root.at;
+        }
+    }
+    TouchArea {
+        z: -1;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                VjData.layer-selected(root.at);
+            }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                VjData.layer-menu(root.at);
+                VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+// ---- The grid panel ----
+
+// `.vj-panel`: the ground of every panel of the screen.
+component Panel inherits Rectangle {
+    background: Theme.vj-panel;
+    border-radius: Theme.radius-control;
+    clip: true;
+    Rectangle { border-width: Theme.rule-width; border-color: #ffffff09; border-radius: Theme.radius-control; z: 10; }
+    @children
+}
+
+// `.vj-tb`: a text button of the panel head.
+component HeadButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    callback clicked();
+    height: 24px;
+    preferred-width: row.preferred-width + 16px;
+    background: touch.has-hover ? Theme.vj-ctl : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        Icon { name: root.icon; tint: touch.has-hover ? Theme.ink : Theme.ink-dim; width: 14px; height: 14px; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// One empty slot of the clip grid (V2 draws the clips here): the picture and the name bar of a cell with nothing in it.
+component EmptyCell inherits Rectangle {
+    background: Theme.vj-well;
+    Rectangle { y: parent.height - 24px; height: 24px; background: Theme.vj-head; opacity: 0.6; }
+}
+
+// `.vj-master-bar .vj-fader.horizontal`: the composition master.
+component MasterFader inherits LayerFader {
+    private property <float> held: -1;
+    horizontal: true;
+    letter: "M";
+    tint: Theme.vj-master;
+    horizontal-stretch: 1;
+    value: root.held >= 0 ? root.held : VjData.master;
+    label: @tr("vj.fader.compositionMaster" => "Composition master") + " " + round(VjData.master * 100) + " · " + @tr("vj.fader.reset" => "Right-click: reset");
+    moved(v) => { root.held = v; VjData.master-moved(v); }
+    committed(v) => { VjData.master-moved(v); root.held = -1; }
+    cancelled => { root.held = -1; }
+    nudged(d) => { VjData.master-moved(clamp(VjData.master + 0.05 * d, 0, 1)); }
+    jumped(end) => { VjData.master-moved(end < 0 ? 0 : 1); }
+    reset => { root.held = -1; VjData.master-reset(); }
+}
+
+// `.vj-grid`: the head row (the composition's stop, blackout and master, and the numbers of the columns) over the rows of
+// layers. The header column is a darker zone for the full height. The cells are V2's: here they are empty slots of the
+// right size, so the rows and the columns already line up.
+component Grid inherits Rectangle {
+    private property <length> cell-w: VjSize.clip-w(VjData.clip-size);
+    private property <length> row-h: root.cell-w * 9 / 16 + 24px;
+    private property <length> gap: Theme.compact ? 3px : 4px;
+    private property <length> head-h: Theme.compact ? 20px : 24px;
+    background: Theme.vj-panel;
+    clip: true;
+
+    Rectangle { x: 0px; y: 0px; width: Theme.vj-header-w; background: Theme.vj-well; }
+    // The head row.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: root.head-h;
+        background: Theme.vj-panel;
+        z: 4;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: Theme.vj-header-w;
+            background: Theme.vj-well;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 4px;
+                spacing: 4px;
+                EjectKey {
+                    width: 26px;
+                    can-stop: VjData.can-stop;
+                    stopping: false;
+                    playing: false;
+                    tip: @tr("vj.stopAll" => "Stop all");
+                    clicked => { VjData.stop-all(); }
+                }
+                Rectangle {
+                    width: 26px;
+                    background: VjData.blackout ? Theme.amber : blackout-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
+                    border-radius: Theme.radius-control;
+                    accessible-role: button;
+                    accessible-label: @tr("vj.blackout" => "Blackout");
+                    accessible-checkable: true;
+                    accessible-checked: VjData.blackout;
+                    accessible-action-default => { VjData.blackout-toggled(); }
+                    Text {
+                        text: @tr("vj.blackout.short" => "B");
+                        color: VjData.blackout ? Theme.vj-ground : Theme.ink-dim;
+                        font-family: Theme.font-measure;
+                        font-size: 12px;
+                        font-weight: Theme.weight-semibold;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    blackout-touch := TouchArea { clicked => { VjData.blackout-toggled(); } }
+                    Tooltip { TipBubble { text: @tr("vj.blackout" => "Blackout"); } }
+                }
+                MasterFader { }
+            }
+        }
+        // The columns are V2's: here their numbers and names over the slots.
+        Rectangle {
+            x: Theme.vj-header-w + 4px;
+            y: 0px;
+            width: parent.width - self.x;
+            clip: true;
+            for column[i] in VjData.columns: Rectangle {
+                x: i * (root.cell-w + 4px);
+                y: 0px;
+                width: root.cell-w;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    spacing: 8px;
+                    Text { text: column.number; color: Theme.ink-faint; font-family: Theme.font-measure; font-size: 11px; vertical-alignment: center; }
+                    Text { text: column.name; color: Theme.ink-dim; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                }
+            }
+        }
+    }
+    // The rows of layers, scrolled under the head row.
+    flick := Flickable {
+        y: root.head-h;
+        height: parent.height - root.head-h;
+        interactive: false;
+        content-height: rows.preferred-height;
+        rows := VerticalLayout {
+            x: 0px;
+            width: flick.width;
+            alignment: start;
+            padding-bottom: 6px;
+            for layer[i] in VjData.layers: Rectangle {
+                private property <length> top: i == 0 ? 0px : layer.split ? 8px : root.gap;
+                private property <length> h: layer.collapsed ? 28px : root.row-h;
+                height: self.top + self.h;
+                if layer.split: Rectangle { y: 1px; height: 1px; background: #9bc1f166; }
+                LayerHeader {
+                    x: 0px;
+                    y: parent.top;
+                    layer: layer;
+                    at: i;
+                    row-h: parent.h;
+                }
+                // V2: the clip grid draws the cells of the row here.
+                Rectangle {
+                    x: Theme.vj-header-w + 4px;
+                    y: parent.top;
+                    width: root.width - self.x;
+                    height: parent.h;
+                    clip: true;
+                    for column[c] in VjData.columns: EmptyCell {
+                        x: c * (root.cell-w + 4px);
+                        y: 0px;
+                        width: root.cell-w;
+                    }
+                }
+            }
+        }
+    }
+    // A wheel moves the rows when there are more than fit.
+    TouchArea {
+        z: -1;
+        scroll-event(event) => {
+            flick.content-y = clamp(flick.content-y + event.delta-y, min(0px, flick.height - flick.content-height), 0px);
+            accept
+        }
+    }
+}
+
+
+// `.vj-deck-panel`: the grid with its head, the strip of the decks and the composition bar.
+component DeckPanel inherits Panel {
+    in property <bool> wide;
+    VerticalLayout {
+        // `.vj-ph`
+        Rectangle {
+            height: Theme.vj-panel-head-h;
+            background: Theme.vj-head;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 12px;
+                Text {
+                    text: @tr("vj.grid" => "Grid");
+                    color: Theme.ink;
+                    font-size: 12.5px;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: VjData.importing;
+                    color: Theme.ink-faint;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Segments {
+                    height: 2px + (Theme.compact ? 20px : 24px) + 2px;
+                    y: (parent.height - self.height) / 2;
+                    compact-width: true;
+                    current: VjData.clip-size;
+                    options: [
+                        { text: @tr("vj.clipSize.small.short" => "S"), icon: "", enabled: true },
+                        { text: @tr("vj.clipSize.medium.short" => "M"), icon: "", enabled: true },
+                        { text: @tr("vj.clipSize.large.short" => "L"), icon: "", enabled: true },
+                    ];
+                    picked(index) => { VjData.clip-size-picked(index); }
+                }
+                HeadButton { y: (parent.height - self.height) / 2; icon: "plus"; text: @tr("vj.layer.add" => "Layer"); clicked => { VjData.layer-added(false); } }
+                HeadButton { y: (parent.height - self.height) / 2; icon: "globe"; text: @tr("vj.layer.addGlobal" => "Global layer"); clicked => { VjData.layer-added(true); } }
+                HeadButton { y: (parent.height - self.height) / 2; icon: "plus"; text: @tr("vj.column.add" => "Column"); clicked => { VjData.column-added(); } }
+            }
+        }
+        Grid { vertical-stretch: 1; }
+        DeckStrip { }
+        CompositionBar { wide: root.wide; }
+    }
+}
+
+// ---- The panels of the later items ----
+
+// The strip of tabs of a docked group, with its panel empty until the item that fills it lands.
+component DockGroup inherits Panel {
+    in property <[TabItem]> tabs;
+    in property <string> later;
+    VerticalLayout {
+        DockTabs { tabs: root.tabs; current: 0; }
+        Rectangle {
+            vertical-stretch: 1;
+            Text {
+                x: 12px;
+                y: 10px;
+                text: root.later;
+                color: Theme.ink-faint;
+                font-size: 12px;
+            }
+        }
+    }
+}
+
+// `.vj-mfoot`: a monitor, as V3 will fill it: the tab, a black picture box where the preview goes, and its footer.
+component MonitorPanel inherits Panel {
+    in property <string> title;
+    in property <string> caption;
+    VerticalLayout {
+        HorizontalLayout {
+            Rectangle {
+                height: Theme.vj-dock-tab-h;
+                background: Theme.vj-head;
+                preferred-width: tab-text.preferred-width + 24px;
+                max-width: 220px;
+                horizontal-stretch: 0;
+                Rectangle { y: parent.height - 2px; height: 2px; background: Theme.phosphor; }
+                tab-text := Text {
+                    x: 12px;
+                    text: root.title;
+                    color: Theme.ink;
+                    font-size: 12px;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            Rectangle { background: Theme.vj-head; horizontal-stretch: 1; }
+        }
+        // V3: the picture of the monitor is drawn here.
+        Rectangle {
+            vertical-stretch: 1;
+            Rectangle { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; background: Theme.vj-black; }
+        }
+        Rectangle {
+            height: Theme.compact ? 24px : 28px;
+            background: Theme.vj-head;
+            Rectangle { height: 1px; background: Theme.vj-ground; }
+            Text {
+                x: 12px;
+                text: root.caption;
+                color: Theme.ink-dim;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// ---- The window ----
+
+// The window of a VJ show: the menu bar that doubles as the title bar, then the dock as the default layout puts it
+// (the deck over the inspectors on the left, the monitors over the browsers on the right), then the status bar.
+export component VjWindow inherits BaseWindow {
+    callback close-editor();
+    callback save-and-close();
+    callback discard-and-close();
+    callback about();
+    callback minimize();
+    callback maximize();
+    callback drag-window();
+    // A row of a menu: the menu, the row and the row of its submenu (-1 for none).
+    callback menu-activated(int, int, int);
+    // A key was pressed: the text of the key and whether Ctrl, Alt, Shift and Meta were down. True when it was taken.
+    callback key(string, bool, bool, bool, bool) -> bool;
+    in property <string> show-name;
+    in property <bool> dirty;
+    in-out property <bool> asking-unsaved;
+    in property <[MenuTitle]> menus;
+    in property <[TabItem]> inspector-tabs;
+    in property <[TabItem]> browser-tabs;
+    in property <string> composition-title;
+    in property <string> preview-title;
+    in property <string> composition-caption;
+    in property <string> preview-caption;
+    title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
+    no-frame: true;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: Theme.min-window-w;
+    min-height: Theme.min-window-h;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if root.asking-unsaved { return reject; }
+            if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) { return accept; }
+            reject
+        }
+    }
+    init => { keys.focus(); Theme.compact = root.height <= 820px; }
+    changed height => { Theme.compact = root.height <= 820px; }
+    public function focus-keys() { keys.focus(); }
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // `.menubar`
+        Rectangle {
+            height: Theme.menubar-h;
+            background: Theme.panel-lo;
+            Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
+            TouchArea {
+                moved => { if (self.pressed) { root.drag-window(); } }
+                double-clicked => { root.maximize(); }
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-bottom: 2px;
+                spacing: 18px;
+                alignment: start;
+                brand := BrandMark { }
+                MenuBar {
+                    menus: root.menus;
+                    activated(menu, row, sub) => { root.menu-activated(menu, row, sub); keys.focus(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                padding-bottom: 2px;
+                WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
+                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
+            }
+            TouchArea {
+                x: 0;
+                width: 14px + brand.preferred-width;
+                height: parent.height;
+                mouse-cursor: MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: @tr("about.open" => "About Xhape");
+                clicked => { root.about(); }
+            }
+        }
+        // `.vj-app`: the dock, on the ground of the screen.
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.vj-ground;
+            private property <length> gap: 4px;
+            private property <length> inner-w: self.width - 8px;
+            private property <length> inner-h: self.height - 8px;
+            private property <length> top-h: (self.inner-h - self.gap) * 0.6;
+            private property <length> left-w: (self.inner-w - self.gap) * 0.75;
+            private property <length> bottom-left-w: (self.inner-w - self.gap) * 0.65;
+
+            DeckPanel {
+                x: 4px;
+                y: 4px;
+                width: parent.left-w;
+                height: parent.top-h;
+                wide: root.width > 1640px;
+            }
+            // The monitors: V3.
+            MonitorPanel {
+                x: 4px + parent.left-w + parent.gap;
+                y: 4px;
+                width: parent.inner-w - parent.left-w - parent.gap;
+                height: (parent.top-h - parent.gap) / 2;
+                title: root.composition-title;
+                caption: root.composition-caption;
+            }
+            MonitorPanel {
+                x: 4px + parent.left-w + parent.gap;
+                y: 4px + (parent.top-h + parent.gap) / 2;
+                width: parent.inner-w - parent.left-w - parent.gap;
+                height: (parent.top-h - parent.gap) / 2;
+                title: root.preview-title;
+                caption: root.preview-caption;
+            }
+            // The inspectors: V4. The browsers: V5.
+            DockGroup {
+                x: 4px;
+                y: 4px + parent.top-h + parent.gap;
+                width: parent.bottom-left-w;
+                height: parent.inner-h - parent.top-h - parent.gap;
+                tabs: root.inspector-tabs;
+                later: "V4";
+            }
+            DockGroup {
+                x: 4px + parent.bottom-left-w + parent.gap;
+                y: 4px + parent.top-h + parent.gap;
+                width: parent.inner-w - parent.bottom-left-w - parent.gap;
+                height: parent.inner-h - parent.top-h - parent.gap;
+                tabs: root.browser-tabs;
+                later: "V5";
+            }
+        }
+        StatusBar { message: VjData.message; }
+    }
+    // The menu of a layer or a deck, drawn where the pointer was.
+    menu := ContextMenu {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        enabled: false;
+        entries: VjData.menu;
+        activated(row, sub) => { VjData.menu-chosen(row, sub); }
+    }
+    private property <int> menu-serial: VjMenu.serial;
+    changed menu-serial => { menu.open(min(VjMenu.at-x, root.width - 240px), min(VjMenu.at-y, root.height - VjData.menu.length * 30px - 12px)); }
+    if root.asking-unsaved: UnsavedDialog {
+        name: root.show-name;
+        save => { root.asking-unsaved = false; root.save-and-close(); }
+        discard => { root.asking-unsaved = false; root.discard-and-close(); }
+        cancelled => { root.asking-unsaved = false; keys.focus(); }
+    }
+}

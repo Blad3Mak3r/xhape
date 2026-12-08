@@ -468,6 +468,172 @@ export global Words {
         if key == "show.transition.wait" { return @tr("show.transition.wait" => "Prepare next · wait for GO"); }
         if key == "show.transition.continue" { return @tr("show.transition.continue" => "Continue automatically"); }
         if key == "show.transition.after" { return @tr("show.transition.after" => "Continue after a wait"); }
+        return Words.label-vj(key);
+    }
+
+    // The words of the VJ screen the glue builds into its models (menus, names, blend rows). Two functions, as one
+    // long chain of rows is too deep for the Rust compiler to take.
+    public pure function label-vj(key: string) -> string {
+        if key == "vj.generator.solid" { return @tr("vj.generator.solid" => "Solid Color"); }
+        if key == "vj.generator.strobe" { return @tr("vj.generator.strobe" => "Strobe"); }
+        if key == "vj.generator.gradient" { return @tr("vj.generator.gradient" => "Gradient"); }
+        if key == "vj.generator.bars" { return @tr("vj.generator.bars" => "Color Bars"); }
+        if key == "vj.generator.noise" { return @tr("vj.generator.noise" => "Noise"); }
+        if key == "vj.generator.text" { return @tr("vj.generator.text" => "Text Block"); }
+        if key == "vj.generator.graph" { return @tr("vj.generator.graph" => "Graph"); }
+        if key == "vj.generator.graphMissing" { return @tr("vj.generator.graphMissing" => "Missing graph"); }
+        if key == "vj.generator.lineWeave" { return @tr("vj.generator.lineWeave" => "Line Weave"); }
+        if key == "vj.generator.chromaticDrift" { return @tr("vj.generator.chromaticDrift" => "Chromatic Drift"); }
+        if key == "vj.generator.radialRings" { return @tr("vj.generator.radialRings" => "Radial Rings"); }
+        if key == "vj.generator.tiltedCheckerboard" { return @tr("vj.generator.tiltedCheckerboard" => "Tilted Checkerboard"); }
+        if key == "vj.generator.lineLandscape" { return @tr("vj.generator.lineLandscape" => "Line Landscape"); }
+        if key == "vj.generator.crossingWaves" { return @tr("vj.generator.crossingWaves" => "Crossing Waves"); }
+        if key == "vj.generator.spiralBloom" { return @tr("vj.generator.spiralBloom" => "Spiral Bloom"); }
+        if key == "vj.generator.pulseTunnel" { return @tr("vj.generator.pulseTunnel" => "Pulse Tunnel"); }
+        if key == "vj.generator.geometricTiles" { return @tr("vj.generator.geometricTiles" => "Geometric Tiles"); }
+        if key == "vj.generator.noiseField" { return @tr("vj.generator.noiseField" => "Noise Field"); }
+        if key == "vj.generator.voronoiCells" { return @tr("vj.generator.voronoiCells" => "Voronoi Cells"); }
+        if key == "vj.generator.kaleidoBloom" { return @tr("vj.generator.kaleidoBloom" => "Kaleido Bloom"); }
+        if key == "vj.generator.glowRings" { return @tr("vj.generator.glowRings" => "Glow Rings"); }
+        if key == "vj.generator.feedbackTunnel" { return @tr("vj.generator.feedbackTunnel" => "Feedback Tunnel"); }
+        if key == "vj.generator.shaderPlasma" { return @tr("vj.generator.shaderPlasma" => "Shader Plasma"); }
+        if key == "vj.generator.liveInput" { return @tr("vj.generator.liveInput" => "Live input"); }
+        if key == "vj.generator.outline" { return @tr("vj.generator.outline" => "Outline"); }
+        if key == "vj.generator.chaser" { return @tr("vj.generator.chaser" => "Chaser"); }
+        if key == "vj.blend.random" { return @tr("vj.blend.random" => "Random"); }
+        if key == "vj.blend.alpha" { return @tr("vj.blend.alpha" => "Alpha"); }
+        if key == "vj.blend.add" { return @tr("vj.blend.add" => "Add"); }
+        if key == "vj.blend.subtract" { return @tr("vj.blend.subtract" => "Subtract"); }
+        if key == "vj.blend.multiply" { return @tr("vj.blend.multiply" => "Multiply"); }
+        if key == "vj.blend.screen" { return @tr("vj.blend.screen" => "Screen"); }
+        if key == "vj.blend.lighten" { return @tr("vj.blend.lighten" => "Lighten"); }
+        if key == "vj.blend.darken" { return @tr("vj.blend.darken" => "Darken"); }
+        if key == "vj.blend.difference" { return @tr("vj.blend.difference" => "Difference"); }
+        if key == "vj.blend.exclusion" { return @tr("vj.blend.exclusion" => "Exclusion"); }
+        if key == "vj.blend.overlay" { return @tr("vj.blend.overlay" => "Overlay"); }
+        if key == "vj.blend.softLight" { return @tr("vj.blend.softLight" => "Soft Light"); }
+        if key == "vj.blend.hardLight" { return @tr("vj.blend.hardLight" => "Hard Light"); }
+        if key == "vj.blend.colorDodge" { return @tr("vj.blend.colorDodge" => "Color Dodge"); }
+        if key == "vj.blend.colorBurn" { return @tr("vj.blend.colorBurn" => "Color Burn"); }
+        if key == "vj.blend.linearLight" { return @tr("vj.blend.linearLight" => "Linear Light"); }
+        if key == "vj.blend.vividLight" { return @tr("vj.blend.vividLight" => "Vivid Light"); }
+        if key == "vj.blend.pinLight" { return @tr("vj.blend.pinLight" => "Pin Light"); }
+        if key == "vj.blend.hue" { return @tr("vj.blend.hue" => "Hue"); }
+        if key == "vj.blend.saturation" { return @tr("vj.blend.saturation" => "Saturation"); }
+        if key == "vj.blend.color" { return @tr("vj.blend.color" => "Color"); }
+        if key == "vj.blend.luminosity" { return @tr("vj.blend.luminosity" => "Luminosity"); }
+        if key == "vj.blend.group.general" { return @tr("vj.blend.group.general" => "General"); }
+        if key == "vj.blend.group.darken" { return @tr("vj.blend.group.darken" => "Darken"); }
+        if key == "vj.blend.group.lighten" { return @tr("vj.blend.group.lighten" => "Lighten"); }
+        if key == "vj.blend.group.contrast" { return @tr("vj.blend.group.contrast" => "Contrast"); }
+        if key == "vj.blend.group.comparative" { return @tr("vj.blend.group.comparative" => "Comparative"); }
+        if key == "vj.blend.group.colour" { return @tr("vj.blend.group.colour" => "Colour"); }
+        if key == "vj.blend.group.keys" { return @tr("vj.blend.group.keys" => "Keys and masks"); }
+        if key == "vj.blend.group.mixers" { return @tr("vj.blend.group.mixers" => "Graph mixers"); }
+        if key == "vj.blend.differenceInverted" { return @tr("vj.blend.differenceInverted" => "Difference I"); }
+        if key == "vj.blend.alphaCut" { return @tr("vj.blend.alphaCut" => "Alpha Cut"); }
+        if key == "vj.blend.lumaKey" { return @tr("vj.blend.lumaKey" => "Luma Key"); }
+        if key == "vj.blend.lumaKeyInverted" { return @tr("vj.blend.lumaKeyInverted" => "Luma Key I"); }
+        if key == "vj.blend.lumaIsAlpha" { return @tr("vj.blend.lumaIsAlpha" => "Luma is Alpha"); }
+        if key == "vj.blend.mask50" { return @tr("vj.blend.mask50" => "50 Mask"); }
+        if key == "vj.blend.rgb" { return @tr("vj.blend.rgb" => "RGB"); }
+        if key == "vj.blend.displace" { return @tr("vj.blend.displace" => "Displace"); }
+        if key == "vj.mixer.missing" { return @tr("vj.mixer.missing" => "Graph missing"); }
+        if key == "vj.menu.composition" { return @tr("vj.menu.composition" => "Composition"); }
+        if key == "vj.menu.deck" { return @tr("vj.menu.deck" => "Deck"); }
+        if key == "vj.menu.layer" { return @tr("vj.menu.layer" => "Layer"); }
+        if key == "vj.menu.clip" { return @tr("vj.menu.clip" => "Clip"); }
+        if key == "vj.menu.output" { return @tr("vj.menu.output" => "Output"); }
+        return Words.label-vj-more(key);
+    }
+
+    public pure function label-vj-more(key: string) -> string {
+        if key == "vj.menu.newVj" { return @tr("vj.menu.newVj" => "New VJ show"); }
+        if key == "vj.menu.newCue" { return @tr("vj.menu.newCue" => "New cue show"); }
+        if key == "vj.menu.newFromTemplate" { return @tr("vj.menu.newFromTemplate" => "New from template…"); }
+        if key == "vj.menu.importMedia" { return @tr("vj.menu.importMedia" => "Import media…"); }
+        if key == "vj.menu.saveTemplate" { return @tr("vj.menu.saveTemplate" => "Save as template…"); }
+        if key == "vj.menu.stopAll" { return @tr("vj.menu.stopAll" => "Stop all"); }
+        if key == "vj.menu.crossfader" { return @tr("vj.menu.crossfader" => "Crossfader"); }
+        if key == "vj.menu.crossA" { return @tr("vj.menu.crossA" => "All side A"); }
+        if key == "vj.menu.crossMiddle" { return @tr("vj.menu.crossMiddle" => "Middle"); }
+        if key == "vj.menu.crossB" { return @tr("vj.menu.crossB" => "All side B"); }
+        if key == "vj.menu.addColumn" { return @tr("vj.menu.addColumn" => "New column"); }
+        if key == "vj.menu.previousDeck" { return @tr("vj.menu.previousDeck" => "Previous deck"); }
+        if key == "vj.menu.nextDeck" { return @tr("vj.menu.nextDeck" => "Next deck"); }
+        if key == "vj.menu.goToDeck" { return @tr("vj.menu.goToDeck" => "Go to deck"); }
+        if key == "vj.menu.launchColumn" { return @tr("vj.menu.launchColumn" => "Launch column"); }
+        if key == "vj.menu.addLayer" { return @tr("vj.menu.addLayer" => "New layer"); }
+        if key == "vj.menu.addGlobalLayer" { return @tr("vj.menu.addGlobalLayer" => "New global layer"); }
+        if key == "vj.menu.noLayer" { return @tr("vj.menu.noLayer" => "No layer selected"); }
+        if key == "vj.menu.bypass" { return @tr("vj.menu.bypass" => "Bypass"); }
+        if key == "vj.menu.solo" { return @tr("vj.menu.solo" => "Solo"); }
+        if key == "vj.menu.sideA" { return @tr("vj.menu.sideA" => "Side A"); }
+        if key == "vj.menu.sideNone" { return @tr("vj.menu.sideNone" => "Neither"); }
+        if key == "vj.menu.sideB" { return @tr("vj.menu.sideB" => "Side B"); }
+        if key == "vj.menu.launchClip" { return @tr("vj.menu.launchClip" => "Launch clip"); }
+        if key == "vj.menu.disableOutput" { return @tr("vj.menu.disableOutput" => "Disable output"); }
+        if key == "vj.menu.testCard" { return @tr("vj.menu.testCard" => "Show test card"); }
+        if key == "vj.menu.snapshot" { return @tr("vj.menu.snapshot" => "Snapshot"); }
+        if key == "vj.menu.fullscreen" { return @tr("vj.menu.fullscreen" => "Full screen output"); }
+        if key == "vj.menu.recordStart" { return @tr("vj.menu.recordStart" => "Start recording"); }
+        if key == "vj.menu.advancedOutput" { return @tr("vj.menu.advancedOutput" => "Advanced output…"); }
+        if key == "vj.menu.timecode" { return @tr("vj.menu.timecode" => "Timecode"); }
+        if key == "vj.menu.playPause" { return @tr("vj.menu.playPause" => "Play / pause"); }
+        if key == "vj.menu.toStart" { return @tr("vj.menu.toStart" => "Stop and back to start"); }
+        if key == "vj.menu.panels" { return @tr("vj.menu.panels" => "Panels"); }
+        if key == "vj.menu.newMonitor" { return @tr("vj.menu.newMonitor" => "New monitor"); }
+        if key == "vj.menu.layouts" { return @tr("vj.menu.layouts" => "Layouts"); }
+        if key == "vj.menu.control" { return @tr("vj.menu.control" => "Remote control"); }
+        if key == "vj.group.menu" { return @tr("vj.group.menu" => "Group"); }
+        if key == "vj.group.new" { return @tr("vj.group.new" => "New group"); }
+        if key == "vj.group.ungroup" { return @tr("vj.group.ungroup" => "Ungroup"); }
+        if key == "vj.layer.up" { return @tr("vj.layer.up" => "Move up"); }
+        if key == "vj.layer.down" { return @tr("vj.layer.down" => "Move down"); }
+        if key == "vj.layer.remove" { return @tr("vj.layer.remove" => "Remove layer"); }
+        if key == "vj.layer.eject" { return @tr("vj.layer.eject" => "Eject the clip"); }
+        if key == "vj.layer.rename" { return @tr("vj.layer.rename" => "Rename layer"); }
+        if key == "vj.layer.collapse" { return @tr("vj.layer.collapse" => "Collapse layer"); }
+        if key == "vj.layer.expand" { return @tr("vj.layer.expand" => "Expand layer"); }
+        if key == "vj.layer.side" { return @tr("vj.layer.side" => "Crossfader side"); }
+        if key == "vj.deck.add" { return @tr("vj.deck.add" => "Add deck"); }
+        if key == "vj.deck.rename" { return @tr("vj.deck.rename" => "Rename deck"); }
+        if key == "vj.deck.remove" { return @tr("vj.deck.remove" => "Remove deck"); }
+        if key == "vj.clip.cut" { return @tr("vj.clip.cut" => "Cut"); }
+        if key == "vj.clip.copy" { return @tr("vj.clip.copy" => "Copy"); }
+        if key == "vj.clip.paste" { return @tr("vj.clip.paste" => "Paste"); }
+        if key == "vj.clip.duplicate" { return @tr("vj.clip.duplicate" => "Duplicate"); }
+        if key == "vj.clip.remove" { return @tr("vj.clip.remove" => "Remove clip"); }
+        if key == "graph.title" { return @tr("graph.title" => "Graph editor"); }
+        if key == "vj.stats.show" { return @tr("vj.stats.show" => "Show FPS and hardware statistics"); }
+        if key == "vj.map.mode" { return @tr("vj.map.mode" => "Map MIDI / OSC / DMX / keys"); }
+        if key == "vj.mapfile.import" { return @tr("vj.mapfile.import" => "Import mappings…"); }
+        if key == "vj.mapfile.export" { return @tr("vj.mapfile.export" => "Export mappings…"); }
+        if key == "setup.video.presetImport" { return @tr("setup.video.presetImport" => "Import video output…"); }
+        if key == "setup.video.presetExport" { return @tr("setup.video.presetExport" => "Export video output…"); }
+        if key == "vj.layer.autopilot" { return @tr("vj.layer.autopilot" => "Autopilot"); }
+        if key == "vj.autopilot.off" { return @tr("vj.autopilot.off" => "Off"); }
+        if key == "vj.autopilot.next" { return @tr("vj.autopilot.next" => "Next"); }
+        if key == "vj.autopilot.previous" { return @tr("vj.autopilot.previous" => "Prev"); }
+        if key == "vj.autopilot.random" { return @tr("vj.autopilot.random" => "Random"); }
+        if key == "vj.autopilot.short.next" { return @tr("vj.autopilot.short.next" => "NEXT"); }
+        if key == "vj.autopilot.short.previous" { return @tr("vj.autopilot.short.previous" => "PREV"); }
+        if key == "vj.autopilot.short.random" { return @tr("vj.autopilot.short.random" => "RND"); }
+        return Words.label-vj-panels(key);
+    }
+
+    public pure function label-vj-panels(key: string) -> string {
+        if key == "vj.composition" { return @tr("vj.composition" => "Composition"); }
+        if key == "vj.preview" { return @tr("vj.preview" => "Preview"); }
+        if key == "vj.inspector.clip" { return @tr("vj.inspector.clip" => "Clip"); }
+        if key == "vj.inspector.layer" { return @tr("vj.inspector.layer" => "Layer"); }
+        if key == "vj.inspector.group" { return @tr("vj.inspector.group" => "Group"); }
+        if key == "vj.inspector.composition" { return @tr("vj.inspector.composition" => "Composition"); }
+        if key == "vj.dashboard.title" { return @tr("vj.dashboard.title" => "Dashboard"); }
+        if key == "vj.inspector.mappings" { return @tr("vj.inspector.mappings" => "Mappings"); }
+        if key == "vj.media" { return @tr("vj.media" => "Media"); }
+        if key == "vj.browser.generators" { return @tr("vj.browser.generators" => "Generators"); }
+        if key == "vj.effects" { return @tr("vj.effects" => "Effects"); }
         return key;
     }
 
@@ -498,6 +664,11 @@ export global Words {
         if key == "show.turn" { return @tr("show.turn" => "Turn {0}", value); }
         if key == "show.sourceSummary" { return @tr("show.sourceSummary" => "Timeline: {0}", value); }
         if key == "show.summary.afterExact" { return @tr("show.summary.afterExact" => "Continues after {0} ms", value); }
+        if key == "status.opened" { return @tr("status.opened" => "Opened {0}", value); }
+        if key == "vj.layer.default" { return @tr("vj.layer.default" => "Layer {0}", value); }
+        if key == "vj.deck.default" { return @tr("vj.deck.default" => "Deck {0}", value); }
+        if key == "vj.monitor.title" { return @tr("vj.monitor.title" => "Monitor · {0}", value); }
+        if key == "vj.menu.display" { return @tr("vj.menu.display" => "Display {0}", value); }
         if key == "show.summary.manualWaits" { return @tr("show.summary.manualWaits" => "Manual waits: {0}", value); }
         if key == "show.summary.indefiniteLoops" { return @tr("show.summary.indefiniteLoops" => "Loops until GO: {0}", value); }
         if key == "show.summary.finiteLoops" { return @tr("show.summary.finiteLoops" => "Counted loops: {0}", value); }

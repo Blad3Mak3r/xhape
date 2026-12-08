@@ -14,6 +14,8 @@ pub mod show_screen;
 pub mod theme;
 pub mod timeline;
 pub mod updater;
+pub mod vj;
+pub mod vj_editor;
 pub mod welcome;
 pub mod windowing;
 

@@ -231,6 +231,30 @@ pub enum Run {
     Follow,
     /// A row of the menu of a rail: the index of its action.
     Rail(u8),
+    /// The VJ screen: a new VJ show, and the rows of its menus.
+    NewVj,
+    StopAll,
+    ClockToggle,
+    ClockStop,
+    /// The crossfader to A (0), the middle (1) or B (2).
+    Crossfader(u8),
+    AddDeck,
+    AddColumn,
+    DeckStep(i8),
+    GoToDeck(u8),
+    AddLayer(bool),
+    /// Bypass (0), solo (1) or fold (2) of the layer the menus act on.
+    LayerKey(u8),
+    /// The side of the layer: neither (0), A (1) or B (2).
+    LayerSide(u8),
+    LayerEject,
+    LayerMove(i8),
+    RemoveLayer,
+    RemoveDeck,
+    RemoveDeckAt(u8),
+    OpenGraph,
+    /// A row of the context menu that is open: the index of what it does.
+    Context(u8),
     About,
     OpenDocs,
     ReportIssue,
@@ -641,6 +665,279 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::item("about.open", None, Some(Run::About)),
             ],
         },
+    ]
+}
+
+/// What the menus of a VJ show read of the grid and of the layer they act on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VjMenuState {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// The timecode comes in from LTC or MTC: it cannot be played or moved here.
+    pub external: bool,
+    pub crossfader: f32,
+    /// The names of the decks and whether each is the one shown.
+    pub decks: Vec<(String, bool)>,
+    pub layers: usize,
+    /// The layer the Layer menu acts on, by its place from the bottom.
+    pub layer: Option<VjLayerMenu>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VjLayerMenu {
+    pub name: String,
+    pub at: usize,
+    pub bypass: bool,
+    pub solo: bool,
+    pub collapsed: bool,
+    /// 0 neither, 1 A, 2 B.
+    pub side: u8,
+    pub autopilot: u8,
+}
+
+/// The menus of the bar for a VJ show, as `src/vj/menus.ts` lists them. The rows whose screens come later (the
+/// clip grid V2, the inspectors V4, the media V5, the output V6, the mapping V7) are present and disabled.
+pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
+    let layer = s.layer.as_ref();
+    let none = layer.is_none();
+    let at = s.decks.iter().position(|(_, shown)| *shown);
+    let only = s.decks.len() < 2;
+    let side = layer.map_or(0, |l| l.side);
+    vec![
+        Menu {
+            title: "menu.file",
+            rows: vec![
+                Row::item("vj.menu.newVj", Some("new"), Some(Run::NewVj)),
+                Row::later("vj.menu.newCue", None),
+                Row::later("vj.menu.newFromTemplate", None),
+                Row::item("menu.open", Some("open"), Some(Run::Open)),
+                Row::rule(),
+                Row::item("menu.save", Some("save"), Some(Run::Save)),
+                Row::item("menu.saveAs", Some("saveAs"), Some(Run::SaveAs)),
+                Row::item("menu.close", None, Some(Run::Close)),
+                Row::rule(),
+                // V5: media import and the media dialog; R2: templates.
+                Row::later("vj.menu.importMedia", None),
+                Row::later("menu.media", None),
+                Row::later("vj.menu.saveTemplate", None),
+                Row::rule(),
+                // R1: preferences.
+                Row::later("menu.setup", Some("setup")),
+                Row::rule(),
+                Row::item("menu.exit", None, Some(Run::Close)),
+            ],
+        },
+        Menu {
+            title: "menu.edit",
+            rows: vec![
+                Row::item("menu.undo", Some("undo"), Some(Run::Undo)).off(!s.can_undo),
+                Row::item("menu.redo", Some("redo"), Some(Run::Redo)).off(!s.can_redo),
+                Row::rule(),
+                // V2: the clips of the grid.
+                Row::later("vj.clip.cut", Some("cutClip")),
+                Row::later("vj.clip.copy", Some("copyClip")),
+                Row::later("vj.clip.paste", Some("pasteClip")),
+                Row::later("vj.clip.duplicate", None),
+                Row::later("vj.clip.remove", Some("clearClip")),
+                Row::later("menu.deselect", None),
+            ],
+        },
+        Menu {
+            title: "vj.menu.composition",
+            rows: vec![
+                Row::item("vj.menu.stopAll", None, Some(Run::StopAll)),
+                Row::rule(),
+                // V6: recording.
+                Row::later("vj.menu.recordStart", None),
+                Row::rule(),
+                Row::heading(Label::Key("vj.menu.timecode")),
+                Row::item("vj.menu.playPause", None, Some(Run::ClockToggle)).off(s.external),
+                Row::item("vj.menu.toStart", None, Some(Run::ClockStop)).off(s.external),
+                Row::rule(),
+                Row::heading(Label::Key("vj.menu.crossfader")),
+                Row::item("vj.menu.crossA", None, Some(Run::Crossfader(0)))
+                    .ticked(s.crossfader == 0.0),
+                Row::item("vj.menu.crossMiddle", None, Some(Run::Crossfader(1)))
+                    .ticked(s.crossfader == 0.5),
+                Row::item("vj.menu.crossB", None, Some(Run::Crossfader(2)))
+                    .ticked(s.crossfader == 1.0),
+            ],
+        },
+        Menu {
+            title: "vj.menu.deck",
+            rows: vec![
+                Row::item("vj.deck.add", None, Some(Run::AddDeck)),
+                Row::item("vj.menu.addColumn", None, Some(Run::AddColumn)),
+                Row::rule(),
+                Row::item("vj.menu.previousDeck", None, Some(Run::DeckStep(-1)))
+                    .off(at.is_none_or(|at| at < 1)),
+                Row::item("vj.menu.nextDeck", None, Some(Run::DeckStep(1)))
+                    .off(at.is_none_or(|at| at + 1 == s.decks.len())),
+                Row::submenu(
+                    "vj.menu.goToDeck",
+                    s.decks
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (name, shown))| {
+                            let mut row =
+                                Row::new(MenuKind::Item, Label::Raw(name.clone())).ticked(*shown);
+                            row.run = Some(Run::GoToDeck(i.min(255) as u8));
+                            row
+                        })
+                        .collect(),
+                )
+                .off(only),
+                Row::rule(),
+                // V2: the clips of the column.
+                Row::later("vj.menu.launchColumn", None),
+                Row::rule(),
+                Row::item("vj.deck.remove", None, Some(Run::RemoveDeck)).off(only),
+            ],
+        },
+        Menu {
+            title: "vj.menu.layer",
+            rows: vec![
+                Row::item(
+                    "vj.menu.addLayer",
+                    Some("newLayer"),
+                    Some(Run::AddLayer(false)),
+                ),
+                Row::item("vj.menu.addGlobalLayer", None, Some(Run::AddLayer(true))),
+                // V4: groups.
+                Row::later("vj.group.menu", None),
+                Row::later("vj.group.ungroup", None),
+                Row::rule(),
+                Row::heading(layer.map_or(Label::Key("vj.menu.noLayer"), |l| {
+                    Label::Raw(l.name.clone())
+                })),
+                Row::item("vj.menu.bypass", None, Some(Run::LayerKey(0)))
+                    .ticked(layer.is_some_and(|l| l.bypass))
+                    .off(none),
+                Row::item("vj.menu.solo", None, Some(Run::LayerKey(1)))
+                    .ticked(layer.is_some_and(|l| l.solo))
+                    .off(none),
+                Row::item("vj.layer.eject", None, Some(Run::LayerEject)).off(none),
+                Row::item(
+                    if layer.is_some_and(|l| l.collapsed) {
+                        "vj.layer.expand"
+                    } else {
+                        "vj.layer.collapse"
+                    },
+                    None,
+                    Some(Run::LayerKey(2)),
+                )
+                .off(none),
+                Row::submenu(
+                    "vj.layer.side",
+                    vec![
+                        Row::item("vj.menu.sideA", None, Some(Run::LayerSide(1))).ticked(side == 1),
+                        Row::item("vj.menu.sideNone", None, Some(Run::LayerSide(0)))
+                            .ticked(side == 0),
+                        Row::item("vj.menu.sideB", None, Some(Run::LayerSide(2))).ticked(side == 2),
+                    ],
+                )
+                .off(none),
+                Row::rule(),
+                Row::item("vj.layer.up", None, Some(Run::LayerMove(1)))
+                    .off(layer.is_none_or(|l| l.at + 1 == s.layers)),
+                Row::item("vj.layer.down", None, Some(Run::LayerMove(-1)))
+                    .off(layer.is_none_or(|l| l.at == 0)),
+                Row::item("vj.layer.remove", None, Some(Run::RemoveLayer))
+                    .off(none || s.layers == 1),
+            ],
+        },
+        Menu {
+            title: "vj.menu.clip",
+            rows: vec![
+                // V2.
+                Row::later("vj.menu.launchClip", None),
+                Row::later("vj.clip.duplicate", None),
+                Row::later("vj.clip.remove", Some("clearClip")),
+            ],
+        },
+        Menu {
+            title: "vj.menu.output",
+            rows: vec![
+                // V6: the output.
+                Row::later("vj.menu.advancedOutput", Some("output")),
+                Row::later("setup.video.presetImport", None),
+                Row::later("setup.video.presetExport", None),
+                Row::rule(),
+                Row::later("vj.menu.disableOutput", Some("disableOutput")),
+                Row::later("vj.menu.testCard", Some("testCard")),
+                Row::later("vj.menu.snapshot", Some("snapshot")),
+                Row::rule(),
+                Row::later("vj.menu.fullscreen", None),
+            ],
+        },
+        Menu {
+            title: "menu.view",
+            rows: vec![
+                // V5: the dock layouts.
+                Row::later("vj.menu.panels", None),
+                Row::later("vj.menu.newMonitor", None),
+                Row::later("vj.menu.layouts", None),
+                Row::rule(),
+                Row::item("graph.title", None, Some(Run::OpenGraph)),
+                Row::later("vj.stats.show", None),
+                Row::rule(),
+                // V7: the mapping of controllers.
+                Row::heading(Label::Key("vj.menu.control")),
+                Row::later("vj.map.mode", Some("mapMidi")),
+                Row::later("vj.mapfile.import", None),
+                Row::later("vj.mapfile.export", None),
+            ],
+        },
+        Menu {
+            title: "menu.help",
+            rows: vec![
+                Row::item("menu.docs", None, Some(Run::OpenDocs)),
+                Row::item("menu.reportIssue", None, Some(Run::ReportIssue)),
+                Row::rule(),
+                Row::item("menu.openLogs", None, Some(Run::OpenLogs)),
+                Row::item("menu.exportDiagnostics", None, Some(Run::ExportDiagnostics)),
+                Row::rule(),
+                Row::item("about.open", None, Some(Run::About)),
+            ],
+        },
+    ]
+}
+
+/// The right-click menu of a deck tab: Rename (`Context(0)`) and Remove (`Context(1)`).
+pub fn vj_deck_rows(only: bool) -> Vec<Row> {
+    vec![
+        Row::item("vj.deck.rename", None, Some(Run::Context(0))),
+        Row::item("vj.deck.remove", None, Some(Run::Context(1))).off(only),
+    ]
+}
+
+/// The right-click menu of a layer header: Rename (`Context(0)`), fold (1), up (2), down (3), the autopilot modes
+/// (4 to 7) and Remove (8).
+pub fn vj_layer_rows(layer: &VjLayerMenu, count: usize) -> Vec<Row> {
+    let mode = |key: &'static str, n: u8| {
+        Row::item(key, None, Some(Run::Context(4 + n))).ticked(layer.autopilot == n)
+    };
+    vec![
+        Row::item("vj.layer.rename", None, Some(Run::Context(0))),
+        Row::item(
+            if layer.collapsed {
+                "vj.layer.expand"
+            } else {
+                "vj.layer.collapse"
+            },
+            None,
+            Some(Run::Context(1)),
+        ),
+        Row::item("vj.layer.up", None, Some(Run::Context(2))).off(layer.at + 1 == count),
+        Row::item("vj.layer.down", None, Some(Run::Context(3))).off(layer.at == 0),
+        Row::rule(),
+        Row::heading(Label::Key("vj.layer.autopilot")),
+        mode("vj.autopilot.off", 0),
+        mode("vj.autopilot.next", 1),
+        mode("vj.autopilot.previous", 2),
+        mode("vj.autopilot.random", 3),
+        Row::rule(),
+        Row::item("vj.layer.remove", None, Some(Run::Context(8))).off(count == 1),
     ]
 }
 

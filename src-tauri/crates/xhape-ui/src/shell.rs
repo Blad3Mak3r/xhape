@@ -20,6 +20,7 @@ use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
 use crate::cue_editor::{CueEditor, load_document};
+use crate::vj_editor::VjEditor;
 use crate::{
     AboutWindow, AdvancedOutputWindow, GraphWindow, LauncherWindow, StartupRow, StartupState,
     UpdateStep, UpdateView, WelcomeWindow, Words, gpu, language, links, welcome,
@@ -55,8 +56,19 @@ pub fn on_editor(job: impl FnOnce(&Rc<CueEditor>) + Send + 'static) {
     });
 }
 
+/// Runs `job` on the UI thread with the VJ editor that is open, from any thread.
+pub fn on_vj(job: impl FnOnce(&Rc<VjEditor>) + Send + 'static) {
+    on_ui(move |shell| {
+        let editor = shell.windows.borrow().vj.clone();
+        if let Some(editor) = editor {
+            job(&editor);
+        }
+    });
+}
+
 #[derive(Default)]
 struct Windows {
+    vj: Option<Rc<VjEditor>>,
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
     editor: Option<Rc<CueEditor>>,
@@ -210,6 +222,8 @@ impl Shell {
         let windows = self.windows.borrow();
         let words = if let Some(editor) = &windows.editor {
             editor.window().global::<Words>().invoke_label(key.into())
+        } else if let Some(vj) = &windows.vj {
+            vj.window().global::<Words>().invoke_label(key.into())
         } else if let Some(welcome) = &windows.welcome {
             welcome.global::<Words>().invoke_label(key.into())
         } else if let Some(launcher) = &windows.launcher {
@@ -605,6 +619,12 @@ impl Shell {
     /// Opens the editor on `document`, the show `xhape_app` readied for it.
     fn show_editor(self: &Rc<Self>, document: Document) -> Result<(), String> {
         log::info!("opening the editor on {:?}", document.project().name);
+        if document.project().mode == ProjectMode::Vj {
+            let editor = VjEditor::open(self, Arc::clone(&self.app), document)?;
+            self.app.pending_open().take();
+            self.windows.borrow_mut().vj = Some(editor);
+            return Ok(());
+        }
         let editor = CueEditor::open(self, Arc::clone(&self.app), document)?;
         self.app.pending_open().take();
         self.windows.borrow_mut().editor = Some(editor);
@@ -673,6 +693,7 @@ impl Shell {
                     windows.graph = None;
                     windows.advanced_output = None;
                     windows.editor = None;
+                    windows.vj = None;
                 }
                 Err(err) => log::warn!("the editor stays open: {err}"),
             },
