@@ -6,7 +6,7 @@ use xhape_project::vj_library::{LibraryKind, LibraryOp, LibraryView};
 use xhape_project::{Result, VideoAsset};
 
 use crate::commands::on_core;
-use crate::video_commands::{VideoThumbs, hover_thumbs};
+use xhape_app::video::VideoThumbs;
 
 #[tauri::command]
 pub async fn vj_media_library(
@@ -30,8 +30,5 @@ pub async fn vj_library_hover(
     path: PathBuf,
     moving: bool,
 ) -> Result<VideoThumbs> {
-    on_core(&core, move |app| {
-        app.vj_library_hover(&path, || hover_thumbs(&path, moving))
-    })
-    .await
+    on_core(&core, move |app| app.vj_library_hover(&path, moving)).await
 }

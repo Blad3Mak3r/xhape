@@ -23,7 +23,6 @@ use xhape_engine::transport::{Command, TransportState};
 use xhape_project::{OutputConfig, Project, Tempo, TimecodeSettings, Timeline};
 
 use crate::audio::load;
-use crate::hooks::Hooks;
 use crate::watch::Sink;
 use crate::{App, Events, SharedSession};
 
@@ -97,13 +96,11 @@ impl OutputSinks {
     }
 }
 
-/// What a running output needs of the app: to announce things, to look at the project and to ask
-/// what has not moved here yet.
+/// What a running output needs of the app: to announce things and to look at the project.
 #[derive(Clone)]
 struct Context {
     events: Events,
     session: SharedSession,
-    hooks: Arc<dyn Hooks>,
 }
 
 struct PendingAudio {

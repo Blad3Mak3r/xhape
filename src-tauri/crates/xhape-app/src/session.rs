@@ -81,7 +81,7 @@ impl App {
     }
 
     /// Stops the output and replaces the project with the one in `path`. Fails while voice work is
-    /// unsaved. The caller unpacks the embedded videos afterwards (S1.9).
+    /// unsaved. The videos embedded in the project are unpacked in the background.
     pub fn project_open(&self, path: PathBuf) -> Result<ProjectState> {
         self.project_ensure_editable()?;
         let _voice = self.voice_transition()?;
@@ -113,6 +113,7 @@ impl App {
         })?;
         log::info!("opened {}", opened.display());
         self.recents_remember(&opened);
+        self.video_extract_embedded();
         Ok(state)
     }
 
@@ -254,7 +255,10 @@ impl App {
             }
         }
         for video in videos {
-            if let Some(frames) = self.hooks().video_frames(&self.session, &video, rate) {
+            if let Some(frames) = self
+                .video_probes
+                .timeline_frames(&self.session, &video, rate)
+            {
                 lengths.video.insert(video.id, frames);
             }
         }

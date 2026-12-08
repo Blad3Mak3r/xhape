@@ -1,6 +1,7 @@
 //! The VJ status bar's system load, sampled only while its window asks for it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -28,7 +29,7 @@ impl App {
         id: u32,
         sink: impl FnMut(VjHardwareStats) -> bool + Send + 'static,
     ) {
-        let hooks = self.hooks();
+        let outputs = Arc::clone(self.video_output());
         let mut system = xhape_hardware::Sampler::default();
         let mut fps = xhape_hardware::Fps::default();
         let mut changes = Changes::default();
@@ -36,7 +37,7 @@ impl App {
             id,
             SAMPLE_EVERY,
             move || {
-                let outputs = hooks.video_outputs();
+                let outputs = outputs.hardware_outputs();
                 let mut seen = HashSet::new();
                 let gpus: Vec<_> = outputs
                     .iter()

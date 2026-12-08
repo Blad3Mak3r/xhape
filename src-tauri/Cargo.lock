@@ -7537,9 +7537,12 @@ dependencies = [
 name = "xhape-app"
 version = "0.7.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
  "dirs",
  "keyring",
  "log",
+ "png",
  "serde",
  "serde_json",
  "tempfile",
@@ -7588,11 +7591,8 @@ dependencies = [
 name = "xhape-desktop"
 version = "0.7.0"
 dependencies = [
- "base64 0.22.1",
- "chrono",
  "dirs",
  "log",
- "png",
  "serde",
  "serde_json",
  "tauri",

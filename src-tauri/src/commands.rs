@@ -2,12 +2,11 @@
 //!
 //! The logic is `xhape_app`'s (`session`, `recovery`); these only reach it. The work is blocking
 //! file I/O on possibly large archives, so every command runs it on the blocking thread pool
-//! instead of the main thread. What the commands do around it, stopping the output, clearing the
-//! audio cache or refreshing the grid's sound, belongs to parts that are not moved yet.
+//! instead of the main thread.
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use tauri::AppHandle;
 
@@ -43,21 +42,6 @@ where
     blocking(move || op(&core)).await
 }
 
-/// Runs `op` on the session for the parts of the app that are not moved yet (S1.5 to S1.9).
-pub(crate) async fn run<T, F>(session: &SharedSession, op: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut xhape_project::Session) -> Result<T> + Send + 'static,
-{
-    let session = Arc::clone(session);
-    let result =
-        blocking(move || op(&mut session.lock().unwrap_or_else(PoisonError::into_inner))).await;
-    if let Err(err) = &result {
-        log::warn!("project command failed: {err}");
-    }
-    result
-}
-
 #[tauri::command]
 pub async fn project_document(core: Core<'_>) -> Result<Option<Document>> {
     on_core(&core, |app| app.project_document()).await
@@ -79,11 +63,8 @@ pub async fn project_new(
 }
 
 #[tauri::command]
-pub async fn project_open(app: AppHandle, core: Core<'_>, path: PathBuf) -> Result<ProjectState> {
-    let state = on_core(&core, move |app| app.project_open(path)).await?;
-    // S1.9: the video cache.
-    crate::video_commands::extract_embedded_videos(&app, core.session());
-    Ok(state)
+pub async fn project_open(core: Core<'_>, path: PathBuf) -> Result<ProjectState> {
+    on_core(&core, move |app| app.project_open(path)).await
 }
 
 /// The timelines cannot be changed while the show plays, as the view cannot change either.

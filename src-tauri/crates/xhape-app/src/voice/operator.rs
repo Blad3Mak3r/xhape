@@ -86,7 +86,7 @@ impl App {
             .filter(|screen| screen.enabled)
             .filter_map(|screen| screen.display)
             .collect();
-        let missing = chosen.iter().find(|id| !self.hooks().display_connected(id));
+        let missing = chosen.iter().find(|id| !self.display_connected(id));
         report.check_video(
             uses_video,
             missing.or(chosen.first()).map(String::as_str),

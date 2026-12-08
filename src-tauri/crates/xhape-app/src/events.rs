@@ -13,6 +13,7 @@ use crate::media::CollectProgress;
 use crate::preferences::Preferences;
 use crate::progress::MediaProgress;
 use crate::startup::Step;
+use crate::video::ConvertProgress;
 use crate::vj::control::Controlled;
 
 #[derive(Debug, Clone)]
@@ -25,6 +26,8 @@ pub enum Event {
     GraphProjectChanged(Box<ProjectState>),
     MediaProgress(MediaProgress),
     MediaCollectProgress(CollectProgress),
+    /// How far the conversion of a video to HAP has got.
+    VideoConvertProgress(ConvertProgress),
     /// The autosave failed; told once until it works again.
     RecoveryError,
     /// The show ended and the next timeline was made the active one; the project after the change.

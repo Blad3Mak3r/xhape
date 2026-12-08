@@ -1,14 +1,11 @@
-use crate::video_output::{Scope, SharedVideoOutput};
+use super::output::{Scope, SharedVideoOutput, trace};
+use crate::App;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
-use tauri::State;
-use tauri::ipc::Channel;
-use tauri::ipc::Response;
 
 /// The pace of a monitor stream: one sixtieth of a second.
 const FRAME_EVERY: Duration = Duration::from_micros(16_667);
@@ -24,7 +21,7 @@ struct StreamStats {
     size: Option<(u16, u16)>,
     render: (Duration, Duration),
     ack: (Duration, Duration),
-    trace: crate::video_output::trace::MonitorTrace,
+    trace: trace::MonitorTrace,
 }
 
 impl StreamStats {
@@ -50,7 +47,7 @@ impl StreamStats {
         }
         self.render = (self.render.0 + render, self.render.1.max(render));
         self.ack = (self.ack.0 + ack, self.ack.1.max(ack));
-        let trace = crate::video_output::trace::take();
+        let trace = trace::take();
         self.trace.lock_wait += trace.lock_wait;
         self.trace.readback += trace.readback;
         self.trace.cached += trace.cached;
@@ -116,11 +113,8 @@ pub enum FrameSource {
 }
 
 impl FrameSource {
-    fn picture(
-        &self,
-        output: &SharedVideoOutput,
-        app: &AppHandle,
-    ) -> std::result::Result<Vec<u8>, String> {
+    fn picture(&self, app: &App) -> std::result::Result<Vec<u8>, String> {
+        let output = app.video_output();
         match self {
             Self::Composition => Ok(output.composition(app)?.unwrap_or_default()),
             Self::Mapping => Ok(output.mapping_composition(app)?.unwrap_or_default()),
@@ -132,74 +126,96 @@ impl FrameSource {
     }
 }
 
-/// Sends one binary picture at a time, with the canvas acknowledging each before we render again.
-#[tauri::command]
-pub fn vj_frames_watch(
-    app: AppHandle,
-    output: State<'_, SharedVideoOutput>,
-    streams: State<'_, FrameStreams>,
-    source: FrameSource,
-    on_frame: Channel<Response>,
-) -> std::result::Result<(), String> {
-    let id = on_frame.id();
-    let output = Arc::clone(&output);
-    let streams = Arc::clone(&streams.0);
-    let (ready, canvas) = sync_channel(1);
-    streams
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(id, ready);
-    let active = Arc::clone(&streams);
-    let worker_output = Arc::clone(&output);
-    let worker = thread::Builder::new()
-        .name("xhape-vj-monitor".into())
-        .spawn(move || {
-            let mut failed = false;
-            let name = format!("{source:?}");
-            let mut stats = StreamStats::new();
-            while active
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .contains_key(&id)
-            {
-                let started = Instant::now();
-                let bytes = match source.picture(&worker_output, &app) {
-                    Ok(bytes) => {
-                        if std::mem::take(&mut failed) {
-                            log::info!("VJ monitor {source:?}: frame rendering recovered");
-                        }
-                        bytes
-                    }
-                    Err(error) => {
-                        if !failed {
-                            log::warn!("VJ monitor {source:?}: frame rendering failed: {error}");
-                            failed = true;
-                        }
-                        Vec::new()
-                    }
-                };
-                let rendered = started.elapsed();
-                let sent = Instant::now();
-                let (head, len) = (bytes.first_chunk::<4>().copied(), bytes.len());
-                if on_frame.send(Response::new(bytes)).is_err()
-                    || canvas.recv_timeout(UNACKNOWLEDGED).is_err()
+impl App {
+    /// Sends one binary picture at a time to `send`, with the canvas acknowledging each (see
+    /// [`Self::vj_frames_ready`]) before it renders again, until [`Self::vj_frames_stop`] or `send`
+    /// answers `false`. The stream is named by `id`.
+    pub fn vj_frames_watch(
+        self: &Arc<Self>,
+        id: u32,
+        source: FrameSource,
+        mut send: impl FnMut(Vec<u8>) -> bool + Send + 'static,
+    ) -> std::result::Result<(), String> {
+        let app = Arc::clone(self);
+        let streams = Arc::clone(&self.frame_streams.0);
+        let (ready, canvas) = sync_channel(1);
+        streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, ready);
+        let active = Arc::clone(&streams);
+        let worker_app = Arc::clone(&app);
+        let worker = thread::Builder::new()
+            .name("xhape-vj-monitor".into())
+            .spawn(move || {
+                let mut failed = false;
+                let name = format!("{source:?}");
+                let mut stats = StreamStats::new();
+                while active
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains_key(&id)
                 {
-                    break;
+                    let started = Instant::now();
+                    let bytes = match source.picture(&worker_app) {
+                        Ok(bytes) => {
+                            if std::mem::take(&mut failed) {
+                                log::info!("VJ monitor {source:?}: frame rendering recovered");
+                            }
+                            bytes
+                        }
+                        Err(error) => {
+                            if !failed {
+                                log::warn!(
+                                    "VJ monitor {source:?}: frame rendering failed: {error}"
+                                );
+                                failed = true;
+                            }
+                            Vec::new()
+                        }
+                    };
+                    let rendered = started.elapsed();
+                    let sent = Instant::now();
+                    let (head, len) = (bytes.first_chunk::<4>().copied(), bytes.len());
+                    if !send(bytes) || canvas.recv_timeout(UNACKNOWLEDGED).is_err() {
+                        break;
+                    }
+                    stats.add(head, len, rendered, sent.elapsed());
+                    if stats.since.elapsed() >= REPORT_EVERY {
+                        stats.report(&name);
+                    }
+                    thread::sleep(FRAME_EVERY.saturating_sub(started.elapsed()));
                 }
-                stats.add(head, len, rendered, sent.elapsed());
-                if stats.since.elapsed() >= REPORT_EVERY {
-                    stats.report(&name);
-                }
-                thread::sleep(FRAME_EVERY.saturating_sub(started.elapsed()));
-            }
-            stats.report(&name);
-            finish(&active, &worker_output, id);
-        });
-    if let Err(error) = worker {
-        finish(&streams, &output, id);
-        return Err(error.to_string());
+                stats.report(&name);
+                finish(&active, worker_app.video_output(), id);
+            });
+        if let Err(error) = worker {
+            finish(&streams, app.video_output(), id);
+            return Err(error.to_string());
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// The canvas has drawn the last picture of the stream `id` and wants the next.
+    pub fn vj_frames_ready(&self, id: u32) {
+        if let Some(stream) = self
+            .frame_streams
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&id)
+        {
+            let _ = stream.try_send(());
+        }
+    }
+
+    pub fn vj_frames_stop(&self, id: u32) {
+        self.frame_streams
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    }
 }
 
 fn finish(streams: &Mutex<HashMap<u32, SyncSender<()>>>, output: &SharedVideoOutput, id: u32) {
@@ -208,27 +224,6 @@ fn finish(streams: &Mutex<HashMap<u32, SyncSender<()>>>, output: &SharedVideoOut
     if streams.is_empty() {
         output.release_monitor_gpu();
     }
-}
-
-#[tauri::command]
-pub fn vj_frames_ready(streams: State<'_, FrameStreams>, id: u32) {
-    if let Some(stream) = streams
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&id)
-    {
-        let _ = stream.try_send(());
-    }
-}
-
-#[tauri::command]
-pub fn vj_frames_stop(streams: State<'_, FrameStreams>, id: u32) {
-    streams
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(&id);
 }
 
 #[cfg(test)]

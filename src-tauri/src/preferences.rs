@@ -2,15 +2,10 @@
 use std::sync::{Arc, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::State;
 use xhape_project::OutputConfig;
 
 pub(crate) use xhape_app::preferences::{Change, Preferences};
-
-/// The preferences now, for the code that is not a command.
-pub(crate) fn get(app: &AppHandle) -> Result<Preferences, String> {
-    crate::core(app).preferences_get()
-}
 
 #[tauri::command]
 pub fn preferences_get(core: State<'_, Arc<xhape_app::App>>) -> Result<Preferences, String> {

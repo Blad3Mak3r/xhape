@@ -4,20 +4,20 @@ use super::*;
 pub(super) const MONITOR_WIDTH: u32 = 480;
 
 /// A deck that opens the videos of the open project.
-fn new_deck(app: &AppHandle) -> Result<VideoDeck, String> {
-    let cache = crate::video_commands::video_cache(app).map_err(|err| err.to_string())?;
-    let session = Arc::clone(crate::core(app).session());
+fn new_deck(app: &App) -> Result<VideoDeck, String> {
+    let probes = Arc::clone(app.video_probes());
+    let session = Arc::clone(app.session());
     Ok(VideoDeck::new(move |asset| {
         session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .video_file(asset, &cache)
+            .video_file(asset, probes.cache())
             .ok()
     }))
 }
 
 /// Makes the deck every screen draws from, when no window has yet.
-pub(crate) fn ensure_deck(deck: &SharedDeck, app: &AppHandle) -> Result<(), String> {
+pub(crate) fn ensure_deck(deck: &SharedDeck, app: &App) -> Result<(), String> {
     let mut deck = deck.lock().unwrap_or_else(PoisonError::into_inner);
     if deck.is_none() {
         *deck = Some(new_deck(app)?);
@@ -29,7 +29,7 @@ pub(crate) fn ensure_deck(deck: &SharedDeck, app: &AppHandle) -> Result<(), Stri
 /// outputs draw from: a text block, the picture of a file, and a device only when a clip has it
 /// open. The files are decoded here, off the deck's lock, and kept in `stills`.
 pub(crate) fn preview_media(
-    app: &AppHandle,
+    app: &App,
     patch: &xhape_project::graph::Patch,
     size: (u32, u32),
     stills: &mut xhape_video::Stills,
@@ -37,7 +37,7 @@ pub(crate) fn preview_media(
     if patch.media_nodes().is_empty() {
         return Vec::new();
     }
-    let outputs = app.state::<SharedVideoOutput>();
+    let outputs = app.video_output();
     if ensure_deck(outputs.deck(), app).is_err() {
         return Vec::new();
     }
@@ -164,7 +164,7 @@ const PREVIEW_IDLE: Duration = Duration::from_secs(1);
 pub(super) struct Preview {
     clip: Option<String>,
     /// Its own clock and playhead (the grid's type, with only the clip launched).
-    grid: xhape_app::vj::Grid,
+    grid: crate::vj::Grid,
     deck: Option<VideoDeck>,
     /// The session's revision and the clip the cut-down grid was made for, and the grid.
     cut: Option<(u64, String, String, xhape_project::vj::Vj)>,
@@ -222,12 +222,12 @@ impl VideoOutputs {
     /// its width and height as two little-endian u16, then its RGBA pixels. `None` for a
     /// project that is not VJ. It decodes the playing clips itself,
     /// so it shows them with no screen open too.
-    pub fn composition(&self, app: &AppHandle) -> Result<Option<Vec<u8>>, String> {
+    pub fn composition(&self, app: &App) -> Result<Option<Vec<u8>>, String> {
         self.draw_composition(app, Some(MONITOR_WIDTH), None, false)
     }
 
     /// The larger composition used by the Advanced Output canvas.
-    pub fn mapping_composition(&self, app: &AppHandle) -> Result<Option<Vec<u8>>, String> {
+    pub fn mapping_composition(&self, app: &App) -> Result<Option<Vec<u8>>, String> {
         self.draw_composition(app, None, None, true)
     }
 
@@ -235,7 +235,7 @@ impl VideoOutputs {
     /// but without the composition's effects and feedback: a layer with its own effects, opacity
     /// and blend, or the layers of a group mixed as the group is. Empty when the layer or group
     /// is unknown. It reads the pictures the shared deck decodes for the grid, so it opens nothing.
-    pub fn scoped(&self, app: &AppHandle, scope: &Scope) -> Result<Vec<u8>, String> {
+    pub fn scoped(&self, app: &App, scope: &Scope) -> Result<Vec<u8>, String> {
         Ok(self
             .draw_composition(app, Some(MONITOR_WIDTH), Some(scope), false)?
             .unwrap_or_default())
@@ -245,12 +245,12 @@ impl VideoOutputs {
     /// when `None`, from a history of its own so the monitor's is left alone).
     pub(super) fn draw_composition(
         &self,
-        app: &AppHandle,
+        app: &App,
         width: Option<u32>,
         scope: Option<&Scope>,
         mapping: bool,
     ) -> Result<Option<Vec<u8>>, String> {
-        let session = Arc::clone(crate::core(app).session());
+        let session = Arc::clone(app.session());
         // The grid is copied again only when the session moved.
         let waiting = Instant::now();
         let monitor = if mapping {
@@ -310,10 +310,10 @@ impl VideoOutputs {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .tempo_bpm();
-        let (play, now, clock) = tick_grid(crate::core(app).grid(), vj, bpm);
-        let modulation = Arc::clone(crate::core(app).modulation());
+        let (play, now, clock) = tick_grid(app.grid(), app.video_probes(), vj, bpm);
+        let modulation = Arc::clone(app.modulation());
         let drawn = modulation.draw(vj, &mut frames.drawn, clock);
-        let size = composition_size(&session);
+        let size = composition_size(&session, app.video_probes());
         let mut shown = self
             .deck
             .lock()
@@ -394,7 +394,7 @@ impl VideoOutputs {
     /// picture: its fit, scale, position and effects, at full strength on black. The clip plays on
     /// a clock of its own from its start, whatever is on air. `None` stops the preview, and so
     /// does going unasked for a second. Empty when there is no such clip.
-    pub fn preview(&self, app: &AppHandle, clip: Option<&str>) -> Result<Vec<u8>, String> {
+    pub fn preview(&self, app: &App, clip: Option<&str>) -> Result<Vec<u8>, String> {
         let waiting = Instant::now();
         let mut guard = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
         trace::lock_waited(waiting.elapsed());
@@ -403,7 +403,7 @@ impl VideoOutputs {
             preview.stop();
             return Ok(Vec::new());
         };
-        let session = Arc::clone(crate::core(app).session());
+        let session = Arc::clone(app.session());
         let bpm = {
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             let (revision, active) = session.revision();
@@ -438,7 +438,7 @@ impl VideoOutputs {
         }
         let tick = preview
             .grid
-            .tick(vj, bpm, &crate::video_commands::video_length);
+            .tick(vj, bpm, &|id| app.video_probes().probed(id));
         if preview.clip.as_deref() != Some(clip) {
             preview.clip = Some(clip.to_owned());
             // A new deck, so the last clip's decoders close and a file that failed to open is tried again.
@@ -456,9 +456,9 @@ impl VideoOutputs {
             seconds: tick.time.as_secs_f64(),
             beats: tick.beats,
         };
-        let modulation = Arc::clone(crate::core(app).modulation());
+        let modulation = Arc::clone(app.modulation());
         let drawn = modulation.draw(vj, &mut preview.drawn, clock);
-        let size = composition_size(&session);
+        let size = composition_size(&session, app.video_probes());
         let shown = preview
             .deck
             .as_mut()

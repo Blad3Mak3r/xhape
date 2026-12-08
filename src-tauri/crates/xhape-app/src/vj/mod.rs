@@ -14,7 +14,7 @@ use xhape_project::{ProjectError, Result};
 use xhape_video::GridPlay;
 
 use crate::SharedSession;
-use crate::hooks::VideoLength;
+use crate::video::VideoProbe;
 
 pub(crate) mod audio;
 pub mod beat;
@@ -143,7 +143,7 @@ impl Grid {
     /// The grid's clock now, with the beats it counted, after the playing clips followed the
     /// grid `vj` as it is: a clip whose speed, direction, tempo or region changed goes on from
     /// where it was. Every screen and the sound ask for it before they look at what plays.
-    pub fn tick(&mut self, vj: &Vj, bpm: f64, video: &dyn Fn(&str) -> Option<VideoLength>) -> Tick {
+    pub fn tick(&mut self, vj: &Vj, bpm: f64, video: &dyn Fn(&str) -> Option<VideoProbe>) -> Tick {
         let time = self.now();
         let tick = Tick {
             time,

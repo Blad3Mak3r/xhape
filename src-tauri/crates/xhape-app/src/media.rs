@@ -45,11 +45,11 @@ impl App {
     }
 
     /// Links the media `id` to the file at `path`, and the other offline media found by name
-    /// beside it. What was learned of the media while it was offline is the caller's to forget
-    /// (S1.9: the video probes).
+    /// beside it. What was learned of the media while it was offline is forgotten.
     pub fn media_relink(&self, project: Project, id: &str, path: &Path) -> Result<Relinked> {
         log::info!("relinking media to {}", path.display());
-        self.run(|s| {
+        let before = project.clone();
+        let relinked = self.run(|s| {
             s.update(project)?;
             let (state, found) = s.media_relink(id, path)?;
             let missing = xhape_project::media::offline_ids(&state.project).len();
@@ -58,13 +58,17 @@ impl App {
                 found,
                 missing,
             })
-        })
+        })?;
+        self.video_forget_thumbnails(&before, &relinked.state.project);
+        self.video_media_changed();
+        Ok(relinked)
     }
 
     /// Looks for the offline media by file name in `folder` and under it.
     pub fn media_search_folder(&self, project: Project, folder: &Path) -> Result<Relinked> {
         log::info!("searching {} for media", folder.display());
-        self.run(|s| {
+        let before = project.clone();
+        let relinked = self.run(|s| {
             s.update(project)?;
             let (state, found, missing) = s.media_search(folder)?;
             Ok(Relinked {
@@ -72,13 +76,17 @@ impl App {
                 found,
                 missing,
             })
-        })
+        })?;
+        self.video_forget_thumbnails(&before, &relinked.state.project);
+        self.video_media_changed();
+        Ok(relinked)
     }
 
     /// Copies the project's linked media, and takes the embedded media out of the archive, into the
     /// folder `<project> Media` beside the project file, and links it there. The copy runs without
     /// the session locked, and reports its progress as [`Event::MediaCollectProgress`].
     pub fn media_collect(&self, project: Project) -> Result<Collected> {
+        let before = project.clone();
         let collected = (|| {
             let plan = {
                 let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -113,9 +121,11 @@ impl App {
                 skipped: plan.skipped,
             })
         })();
-        if let Err(err) = &collected {
-            log::warn!("media was not collected: {err}");
+        match &collected {
+            Ok(done) => self.video_forget_thumbnails(&before, &done.state.project),
+            Err(err) => log::warn!("media was not collected: {err}"),
         }
+        self.video_media_changed();
         collected
     }
 }

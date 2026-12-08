@@ -46,6 +46,7 @@ pub use types::*;
 mod tests;
 
 use thiserror::Error;
+pub use wgpu::rwh;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 #[derive(Debug, Error)]

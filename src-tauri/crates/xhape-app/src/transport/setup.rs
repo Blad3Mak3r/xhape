@@ -124,7 +124,6 @@ impl App {
         Context {
             events: self.events.clone(),
             session: Arc::clone(&self.session),
-            hooks: self.hooks(),
         }
     }
 
@@ -288,12 +287,14 @@ impl App {
     /// The audio of the timeline's clips, decoding what has not been decoded yet, and where the show
     /// ends according to `cues`. A file that cannot be read is left out and reported, never an error.
     pub fn programme(&self, project: &Project, timeline: &Timeline, cues: &CueList) -> Programme {
-        let hooks = self.hooks();
         let mut programme = mixer::build_with_video(
             project,
             timeline,
             |asset| load(&self.session, &self.audio, asset),
-            |video| hooks.video_sound(&self.session, &self.audio, video),
+            |video| {
+                self.video_probes
+                    .load_audio(&self.session, &self.audio, video)
+            },
         );
         programme.set = programme.set.with_end(Some(cues.end_samples()));
         programme

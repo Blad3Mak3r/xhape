@@ -12,14 +12,15 @@ impl VideoOutput {
             if let Some(thread) = live.thread.take() {
                 let _ = thread.join();
             }
-            let _ = live.window.destroy();
+            self.windows.forget(live.window.label());
+            live.window.close();
         }
     }
 
     /// Reopens only when the connected display or fullscreen mode changes.
     pub(super) fn apply(
         self: &Arc<Self>,
-        app: &AppHandle,
+        app: &App,
         route: &super::outputs::Route,
         target: Option<&(Display, Monitor)>,
     ) {
@@ -36,7 +37,7 @@ impl VideoOutput {
                 && fullscreen == live.fullscreen
             {
                 if live.name != route.name {
-                    let _ = live.window.set_title(&title(&route.name));
+                    live.window.set_title(&title(&route.name));
                     live.name.clone_from(&route.name);
                 }
                 return;
@@ -58,110 +59,101 @@ impl VideoOutput {
 
     fn open(
         self: &Arc<Self>,
-        app: &AppHandle,
+        app: &App,
         display: &Display,
         monitor: &Monitor,
         route: &super::outputs::Route,
         fullscreen: bool,
     ) -> Result<(), String> {
         let name = &route.name;
-        let scale = monitor.scale_factor();
-        let at = monitor.position();
-        let (x, y) = (f64::from(at.x) / scale, f64::from(at.y) / scale);
+        let scale = monitor.scale;
+        let (x, y) = (f64::from(monitor.x) / scale, f64::from(monitor.y) / scale);
         // On the editor's own display it is a window that can be moved aside, so a single screen
         // is not covered; on any other it fills the display.
         let label = format!("{LABEL_PREFIX}{}", uuid::Uuid::new_v4());
-        let mut builder = Window::builder(app, label)
-            .title(title(name))
-            .visible(true)
-            .focused(false);
-        if let Some(icon) = app.default_window_icon().cloned() {
-            builder = builder.icon(icon).map_err(|err| err.to_string())?;
-        }
-        let window = if !fullscreen {
+        let spec = if !fullscreen {
             // Each screen a little further in, so windows on one display do not hide each other.
             let step = 80.0 + 40.0 * route.index as f64;
-            builder
-                .inner_size(960.0, 540.0)
-                .position(x + step, y + step)
-                .build()
+            WindowSpec {
+                label,
+                title: title(name),
+                position: (x + step, y + step),
+                size: (960.0, 540.0),
+                fullscreen: false,
+            }
         } else {
-            builder
-                .decorations(false)
-                .position(x, y)
-                .inner_size(
+            WindowSpec {
+                label,
+                title: title(name),
+                position: (x, y),
+                size: (
                     f64::from(display.width) / scale,
                     f64::from(display.height) / scale,
-                )
-                .fullscreen(true)
-                .build()
-        }
-        .map_err(|err| err.to_string())?;
+                ),
+                fullscreen: true,
+            }
+        };
+        let window = app.windowing().open(&spec)?;
 
-        let result = self.start_render(app, window.clone(), display, name, fullscreen);
+        let result = self.start_render(app, Arc::clone(&window), display, name, fullscreen);
         if result.is_err() {
-            let _ = window.destroy();
+            self.windows.forget(window.label());
+            window.close();
         }
         result
     }
 
     fn start_render(
         self: &Arc<Self>,
-        app: &AppHandle,
-        window: Window,
+        app: &App,
+        window: Arc<dyn OutputWindow>,
         display: &Display,
         name: &str,
         fullscreen: bool,
     ) -> Result<(), String> {
-        let size = Arc::new(AtomicU64::new(pack(
-            window.inner_size().unwrap_or_default(),
-        )));
+        let size = Arc::new(AtomicU64::new(pack(window.size())));
         let stop = Arc::new(AtomicBool::new(false));
-        {
-            let (size, stop, output) = (Arc::clone(&size), Arc::clone(&stop), Arc::clone(self));
-            window.on_window_event(move |event| match event {
-                WindowEvent::Resized(new) => size.store(pack(*new), Ordering::Relaxed),
-                WindowEvent::Destroyed => {
-                    stop.store(true, Ordering::Relaxed);
-                    // Closed by the user: it stays closed until the display is chosen again.
-                    if let Ok(mut live) = output.live.try_lock()
-                        && live
-                            .as_ref()
-                            .is_some_and(|l| l.stop.load(Ordering::Relaxed))
-                    {
-                        *live = None;
-                    }
-                }
-                _ => {}
-            });
-        }
+        // From now on the platform's word of this window (resized, closed) reaches it.
+        self.windows
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                window.label().to_owned(),
+                OpenWindow {
+                    size: Arc::clone(&size),
+                    stop: Arc::clone(&stop),
+                    output: Arc::downgrade(self),
+                },
+            );
 
         // The GPU surface is made on the main thread, as macOS requires; the device is started on
         // the render thread, which answers once it can draw.
         let (target_tx, target_rx) = std::sync::mpsc::channel();
-        let target = window.clone();
-        app.run_on_main_thread(move || {
+        let target = Arc::clone(&window);
+        let windowing = app.windowing();
+        windowing.run_on_main(Box::new(move || {
             let _ = target_tx.send(Screen::target(target));
-        })
-        .map_err(|err| err.to_string())?;
+        }))?;
         let target = match target_rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok(target)) => target,
             Ok(Err(err)) => return Err(err.to_string()),
             Err(_) => return Err("the window did not answer".into()),
         };
 
-        let session = Arc::clone(crate::core(app).session());
-        let cache = crate::video_commands::video_cache(app).map_err(|err| err.to_string())?;
+        let session = Arc::clone(app.session());
+        let probes = Arc::clone(app.video_probes());
         ensure_deck(&self.deck, app)?;
         let deck = Arc::clone(&self.deck);
         let shared_frame = Arc::clone(&self.frame);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (width, height) = unpack(size.load(Ordering::Relaxed));
-        let transport = Arc::clone(crate::core(app).output());
-        let grid = Arc::clone(crate::core(app).grid());
-        let graph_feed = Arc::clone(&app.state::<SharedVideoOutput>().graph_feed);
-        let modulation = Arc::clone(crate::core(app).modulation());
+        let transport = Arc::clone(app.output());
+        let grid = Arc::clone(app.grid());
+        let graph_feed = Arc::clone(&app.video_output().graph_feed);
+        let modulation = Arc::clone(app.modulation());
         let render_stop = Arc::clone(&stop);
+        let render_size = Arc::clone(&size);
         let frames = Arc::new(AtomicU64::new(0));
         let render_frames = Arc::clone(&frames);
         let pattern = Arc::clone(&self.pattern);
@@ -169,9 +161,9 @@ impl VideoOutput {
         let screen_id = self.screen.clone();
         let document = self.document.clone();
         let assigned_display = display.id.clone();
-        let app = app.clone();
+        let render_windowing = Arc::clone(&windowing);
         let render = move |screen| Render {
-            app,
+            windowing: render_windowing,
             screen,
             screen_id,
             document,
@@ -179,9 +171,9 @@ impl VideoOutput {
             deck,
             shared_frame,
             session,
-            cache,
+            probes,
             transport,
-            size,
+            size: render_size,
             stop: render_stop,
             pattern,
             controls,
@@ -213,7 +205,7 @@ impl VideoOutput {
             frames: render_frames,
             metrics: frame_stats::WindowMetrics::new(),
         };
-        let frame_latency = crate::graphics::output_frame_latency();
+        let frame_latency = windowing.output_frame_latency();
         if frame_latency != 1 {
             log::info!("video output: surface configured with frame latency {frame_latency}");
         }
@@ -256,6 +248,7 @@ impl VideoOutput {
             Ok(started) => started,
             Err(err) => {
                 stop.store(true, Ordering::Relaxed);
+                self.windows.forget(window.label());
                 return Err(err);
             }
         };
