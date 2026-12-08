@@ -19,7 +19,7 @@ pub(super) struct Lights {
 
 impl Lights {
     pub(super) fn start(
-        app: AppHandle,
+        app: Arc<App>,
         port: String,
         index: usize,
         bindings: Vec<Binding>,
@@ -57,43 +57,16 @@ struct PadPort {
     retry_at: Instant,
 }
 
-/// The pads of the VJ mappings with what they show now, and the colours of the grid. Empty with no
-/// VJ project open, which puts every pad out. The playing clips are read first and the session
-/// is only tried, so the window never waits for the lights.
-fn vj_pads(app: &AppHandle) -> (Vec<Pad>, Option<PadLights>) {
-    let (playing, paused, blackout) = {
-        let grid = app.state::<SharedGrid>();
-        let grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
-        let clips: HashSet<String> = grid
-            .play
-            .playing()
-            .values()
-            .filter_map(|launched| launched.clip.clone())
-            .collect();
-        (clips, grid.paused(), grid.play.blackout())
-    };
-    let session = crate::core(app).session().clone();
-    let Ok(session) = session.try_lock() else {
-        return (Vec::new(), None);
-    };
-    session.vj_project().map_or((Vec::new(), None), |project| {
-        (
-            vj_feedback::pads(&project.vj, &|id| playing.contains(id), paused, blackout),
-            project.vj.lights,
-        )
-    })
-}
-
 /// Lights the pads of the VJ mappings on every port they were learned on, writing only what
 /// changed. A port is opened when a pad needs it and closed, its pads put out, when none does; one
 /// that fails is reopened after [`LIGHTS_RETRY`] and gets the whole state again.
 fn light_vj_pads(
-    app: &AppHandle,
+    app: &App,
     default_port: &str,
     ports: &mut HashMap<String, PadPort>,
     failed_sends: &mut u64,
 ) {
-    let (pads, grid_lights) = vj_pads(app);
+    let (pads, grid_lights) = app.hooks().vj_pads();
     let groups = by_port(&pads, default_port);
     for (hint, group) in &groups {
         let entry = ports.entry(hint.clone()).or_insert_with(|| PadPort {
@@ -146,7 +119,7 @@ fn light_vj_pads(
 /// controller the pads that changed. It never touches the clock: it only reads the output's
 /// published state, and a port that fails is counted, logged here (off the output path, and not
 /// more than once per failure) and reopened.
-fn run_lights(app: &AppHandle, name: &str, index: usize, bindings: &[Binding], stop: &AtomicBool) {
+fn run_lights(app: &App, name: &str, index: usize, bindings: &[Binding], stop: &AtomicBool) {
     let preset = Feedback::preset(name);
     let mut lamps = Lamps::default();
     let mut port: Option<LightPort> = None;
@@ -176,11 +149,11 @@ fn run_lights(app: &AppHandle, name: &str, index: usize, bindings: &[Binding], s
             }
         }
         if let Some(open) = port.as_mut() {
-            if let Ok(session) = crate::core(app).session().try_lock() {
+            if let Ok(session) = app.session().try_lock() {
                 timeline = session.timeline_place();
                 timecode = session.active_timecode();
             }
-            let snapshot = light_snapshot(crate::core(app).output());
+            let snapshot = light_snapshot(app.output());
             let (position, cues, show) = match &snapshot {
                 Some((position, cues, show)) => (Some(position), cues.cues(), *show),
                 None => (None, &[][..], None),

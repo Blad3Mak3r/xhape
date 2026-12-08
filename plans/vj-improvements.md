@@ -35,7 +35,7 @@ not reopen that approach.
 | P4 | Streamed clip sound keeps each voice's reading in 8 slots indexed `key % 8`; two voices in one slot overwrite each other and one plays silence. | `xhape-engine/src/streamed.rs:23`, `:222` | One slot per voice, assigned when the voice is created (at most 32). | done (this PR): `GridAudio::set` gives each voice of a sound its own slot, 32 per sound. |
 | P5 | Grid sound resyncs to the wall clock with an unramped jump when drift reaches 30 ms: periodic clicks with a drifting device clock. | `xhape-engine/src/grid_audio.rs:28-30`, `:349-353` | Correct drift gradually (tiny rate change) or with a short crossfade. | done (this PR): the clock bends its pace by at most 0.2 % toward the wall clock; only a gap of 250 ms jumps. |
 | P6 | The GPU monitor path falls back to the CPU for the whole session after one readback over 1 s (e.g. first shader compile). | `video_output/monitor_gpu.rs:86-103` | Retry after a while; do not count the first draw. | done (this PR) |
-| P7 | A MIDI input is not reopened after the controller is unplugged and plugged back (the LED output is). | `src-tauri/src/control/open.rs:78-99`, `control/commands.rs:19-32`, `control/lights.rs:104-131` | Let the 1 s port watch reopen the input. | open |
+| P7 | A MIDI input is not reopened after the controller is unplugged and plugged back (the LED output is). | `xhape-app/src/control/open.rs`, `src-tauri/src/control_commands.rs`, `xhape-app/src/control/lights.rs` | Let the 1 s port watch reopen the input. | open |
 | P8 | Performance controls are project edits: deck select, layer bypass/solo, BPM, tap, Link, clock source enter undo and mark the project unsaved; a MIDI BPM sweep adds one undo step per batch (history limit 200). | `src/vj/DeckPanel.tsx:45`, `LayerHeader.tsx:70,72`, `CompositionBar.tsx:75,80,136,183`, `xhape-project/src/vj_mapping/react.rs:173-175`, `vj/op.rs:516-537` | Owner decides: treat them as live state like the crossfader, or at least make BPM a preview op. | open (needs decision) |
 | P9 | During a MIDI gesture the backend emits the whole project to the window every 33 ms and the window sends it back through `project_sync`; a window edit during the gesture overwrites the controller's value with the window's older copy. | `src-tauri/src/vj_control.rs:45,68-84`, `src/state/persist.ts:49-51`, `commands.rs:577` | Push only the changed values and do not echo them back. | open |
 | P10 | Live commands are synchronous Tauri commands (main thread) waiting on the session lock: `vj_launch`, `vj_preview`, crossfader, and `timecode_in_status` (polled every 30 ms, opens devices on retry). | `src-tauri/src/vj_commands/launch.rs`, `commands.rs:667`, `timecode_in.rs:62-111` | Done: the commands are `async` and run on the blocking pool; the window already sends them one after another, so their order holds. | done |
@@ -168,8 +168,8 @@ Deleting clips, layers, columns and decks without confirmation is kept as is: ev
 | --- | --- | --- | --- |
 | S1 | `Session::update` stores the window's project without validation; `preview_vj` does not validate either. | `xhape-project/src/session/lifecycle.rs:235-258`, `edits.rs:340-358` | done (this PR) |
 | S2 | `project.json`, preview entries and `.xhapemap` files are read with no size cap. | `xhape-project/src/archive/read.rs:30,147,205`, `src-tauri/src/commands.rs:628,646` | open |
-| S3 | No rate limit on OSC/Art-Net/MIDI input; one OSC datagram can carry thousands of messages; Art-Net keeps every universe it sees. | `src-tauri/src/control/open.rs:75`, `xhape-engine/src/control/osc.rs:15-19`, `artnet.rs:82-93` | open |
-| S4 | OSC subscriptions reply to the sender's IP on a port the sender picks (reflection on an open network). OSC is off by default. | `src-tauri/src/osc_api.rs:412-430` | open |
+| S3 | No rate limit on OSC/Art-Net/MIDI input; one OSC datagram can carry thousands of messages; Art-Net keeps every universe it sees. | `xhape-app/src/control/open.rs`, `xhape-engine/src/control/osc.rs:15-19`, `artnet.rs:82-93` | open |
+| S4 | OSC subscriptions reply to the sender's IP on a port the sender picks (reflection on an open network). OSC is off by default. | `xhape-app/src/osc_api.rs` | open |
 | S5 | The DXV LZF decoder does not bound its output. | `xhape-video/src/dxv.rs:138-166` | open |
 | S6 | The recorder's audio queue has no bound. | `xhape-video/src/record.rs:156-158` | open |
 | S7 | `caps.formats[0]` / `caps.alpha_modes[0]` can panic and end an output thread silently. | `xhape-render/src/lib.rs:336,345` | open |
@@ -179,7 +179,7 @@ Deleting clips, layers, columns and decks without confirmation is kept as is: ev
 
 | Id | Issue | Status |
 | --- | --- | --- |
-| T1 | No tests for the `edit`/`preview`/`played` routing of `src/vj/store.ts` (what enters undo), `VjRunner` in `vj_control.rs` beyond gestures, `vj_link.rs`, `timecode_in.rs`, `vj_audio.rs`, `osc_api.rs`. | open |
+| T1 | No tests for the `edit`/`preview`/`played` routing of `src/vj/store.ts` (what enters undo), `VjRunner` in `vj_control.rs` beyond gestures, `vj_link.rs`, `timecode_in.rs`, `vj_audio.rs`, `xhape-app/src/osc_api.rs`. | open |
 | T2 | `docs/video.md:210-211` says clip sound is not played yet; stale. | done (this PR) |
 | T3 | Graph shared-parameter edits cannot be undone but do mark the project unsaved (`src/vj/store.ts:106`); undocumented. | open |
 

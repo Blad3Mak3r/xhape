@@ -1,9 +1,10 @@
 use super::*;
+use crate::show::Action as ShowAction;
 
-/// What only the window can do, told to it with [`CONTROL_ACTION`].
+/// What only the window can do, told to it with [`Event::ControlAction`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum WindowAction {
+pub enum WindowAction {
     /// Play with no output open: the window opens it, as its own play button does.
     Play,
     ViewEdit,
@@ -18,10 +19,10 @@ enum Pick {
 }
 
 pub(super) struct Dispatcher {
-    pub(super) app: AppHandle,
+    pub(super) app: Arc<App>,
     pub(super) bindings: Vec<Binding>,
     pub(super) learning: Arc<AtomicBool>,
-    pub(super) vj: VjRunner,
+    pub(super) vj: Box<dyn VjInput>,
 }
 
 impl Dispatcher {
@@ -68,7 +69,7 @@ impl Dispatcher {
                 };
                 if self.learning.swap(false, Ordering::Relaxed) {
                     log::info!("remote control: learned {trigger:?}");
-                    let _ = self.app.emit(CONTROL_LEARNED, trigger);
+                    self.app.events().emit(Event::ControlLearned(trigger));
                 } else if let Some(action) = action_for(&self.bindings, trigger) {
                     self.execute(action);
                 } else {
@@ -90,28 +91,28 @@ impl Dispatcher {
 
     fn execute(&self, action: ControlAction) {
         log::debug!("remote control: {action:?}");
-        let output = crate::core(&self.app).output().clone();
+        let output = self.app.output().clone();
         match action {
             ControlAction::Go | ControlAction::Devamp | ControlAction::CancelDevamp => {
                 let action = match action {
-                    ControlAction::Go => crate::show_commands::Action::Go,
-                    ControlAction::Devamp => crate::show_commands::Action::Devamp,
-                    _ => crate::show_commands::Action::CancelDevamp,
+                    ControlAction::Go => ShowAction::Go,
+                    ControlAction::Devamp => ShowAction::Devamp,
+                    _ => ShowAction::CancelDevamp,
                 };
-                if let Err(e) = crate::show_commands::execute(&self.app, &output, action) {
+                if let Err(e) = self.app.show_action(action) {
                     log::warn!("show control failed: {e}");
                 }
             }
-            ControlAction::Play => self.transport(&output, Command::Play, true),
-            ControlAction::Pause => self.transport(&output, Command::Pause, false),
-            ControlAction::Stop => self.transport(&output, Command::Stop, false),
+            ControlAction::Play => self.transport(Command::Play, true),
+            ControlAction::Pause => self.transport(Command::Pause, false),
+            ControlAction::Stop => self.transport(Command::Stop, false),
             ControlAction::Toggle => {
                 let playing = snapshot(&output)
                     .is_some_and(|(position, _)| position.state == TransportState::Playing);
                 if playing {
-                    self.transport(&output, Command::Pause, false);
+                    self.transport(Command::Pause, false);
                 } else {
-                    self.transport(&output, Command::Play, true);
+                    self.transport(Command::Play, true);
                 }
             }
             ControlAction::NextCue
@@ -127,8 +128,8 @@ impl Dispatcher {
                 self.timeline(&output, Pick::Place(place as usize));
             }
             ControlAction::Panic => {
-                self.transport(&output, Command::Stop, false);
-                if let Err(err) = crate::live_commands::panic_from_app(&self.app) {
+                self.transport(Command::Stop, false);
+                if let Err(err) = self.app.panic_from_open_project() {
                     log::warn!("remote control: panic failed: {err}");
                 }
             }
@@ -138,19 +139,13 @@ impl Dispatcher {
     }
 
     fn tell(&self, action: WindowAction) {
-        if let Err(err) = self.app.emit(CONTROL_ACTION, action) {
-            log::warn!("remote control: the window could not be told: {err}");
-        }
+        self.app.events().emit(Event::ControlAction(action));
     }
 
     /// Sends `command` to the running output. With none running, only play does something: the
     /// window opens the output, which it owns, and plays.
-    fn transport(&self, output: &SharedOutput, command: Command, open: bool) {
-        match crate::voice_commands::send_transport(
-            &self.app.state::<Arc<crate::voice_commands::VoiceState>>(),
-            output,
-            command,
-        ) {
+    fn transport(&self, command: Command, open: bool) {
+        match self.app.send_transport(command) {
             Ok(()) => {}
             Err(OutputError::NotRunning) if open => self.tell(WindowAction::Play),
             Err(OutputError::NotRunning) => log::debug!("remote control: no output is open"),
@@ -163,7 +158,8 @@ impl Dispatcher {
             log::debug!("remote control: no output is open");
             return;
         };
-        let timecode = crate::core(&self.app)
+        let timecode = self
+            .app
             .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -173,7 +169,8 @@ impl Dispatcher {
             return;
         };
         let fps = timecode.frame_rate.nominal_fps();
-        let markers = crate::core(&self.app)
+        let markers = self
+            .app
             .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -184,11 +181,7 @@ impl Dispatcher {
             .or_else(|| seek_target(action, position.frame, cues.cues(), timecode.start, fps));
         match target {
             Some(frame) => {
-                if let Err(err) = crate::voice_commands::send_transport(
-                    &self.app.state::<Arc<crate::voice_commands::VoiceState>>(),
-                    output,
-                    Command::Seek(frame),
-                ) {
+                if let Err(err) = self.app.send_transport(Command::Seek(frame)) {
                     log::warn!("remote control: seek failed: {err}");
                 }
             }
@@ -205,7 +198,7 @@ impl Dispatcher {
             return;
         }
         let changed = {
-            let session = crate::core(&self.app).session().clone();
+            let session = self.app.session().clone();
             let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
             match pick {
                 Pick::Step(delta) => session.step_timeline(delta),
@@ -214,10 +207,10 @@ impl Dispatcher {
         };
         match changed {
             Ok(Some(state)) => {
-                tauri::async_runtime::block_on(release(output));
-                crate::core(&self.app)
+                release(output);
+                self.app
                     .events()
-                    .emit(xhape_app::Event::TimelineAdvanced(Box::new(state)));
+                    .emit(Event::TimelineAdvanced(Box::new(state)));
             }
             Ok(None) => log::info!("remote control: there is no such timeline"),
             Err(err) => log::warn!("remote control: the timeline could not be changed: {err}"),

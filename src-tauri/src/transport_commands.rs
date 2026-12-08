@@ -18,9 +18,7 @@ use xhape_project::{FrameRate, Project, Tempo, TempoChange};
 use crate::Core;
 use crate::voice_commands::VoiceState;
 
-pub(crate) use xhape_app::transport::{
-    SharedOutput, is_playing, light_snapshot, running_info, send, show_reader, show_send, snapshot,
-};
+pub(crate) use xhape_app::transport::{SharedOutput, is_playing, send, show_send, snapshot};
 
 /// The channels of a window as the sinks the lanes of an output send to.
 fn sinks(
@@ -47,19 +45,6 @@ where
     tauri::async_runtime::spawn_blocking(move || op(&core))
         .await
         .map_err(|err| OutputError::Stream(err.to_string()))?
-}
-
-/// Starts the output with no window listening, for the remote control and the OSC API.
-pub(crate) async fn start_silent(
-    core: Arc<App>,
-    project: Project,
-    setlist_id: Option<String>,
-) -> Result<OutputInfo, OutputError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        core.output_start(project, false, false, setlist_id, OutputSinks::silent())
-    })
-    .await
-    .map_err(|err| OutputError::Stream(err.to_string()))?
 }
 
 /// Closes the running output, if any, off the main thread: stopping waits for threads, and the lock

@@ -108,7 +108,7 @@ counts those ends, see `PositionReader::shows_ended`), a lane of the output make
 shows it and opens the output again for the new timeline, which is stopped at its start: it is never started for the
 user. After the last timeline nothing changes and the show stays where it ended.
 
-## Cues and the Live view (`engine/cues.rs`, `live_commands.rs`)
+## Cues and the Live view (`engine/cues.rs`, `xhape-app/src/live.rs`)
 
 The Live view runs the timeline on stage, and the backend does all of its thinking; the UI only draws what it is
 sent. A **cue** is not stored in the project: every clip of an audio track and every note of a notes track is one,
@@ -152,7 +152,7 @@ is a number (`12` or `#12`) puts the cue with that number first; after it, and f
 (in show order) whose name, whole text, track name or notation (`Cue.detail`) contain the query in any letter case.
 Picking a result seeks to `Cue.frame`, the same as a double click on its row.
 
-### Show lock (`session.rs`, `live_commands.rs`)
+### Show lock (`session.rs`, `xhape-app/src/live.rs`)
 
 The operator can lock the show from the Live bar. The lock is one flag of the backend `Session`
 (`Session::show_lock`): session state, off at start, never written to the project. While it is set,
