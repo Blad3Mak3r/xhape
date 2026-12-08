@@ -1053,14 +1053,14 @@ export component TimelineScreen inherits Rectangle {
                         y: 34px;
                         height: 22px;
                         background: Theme.panel-lo;
-                        Rectangle { height: 1px; background: Theme.rule; }
+                        Rectangle { y: 0; height: 1px; background: Theme.rule; }
                         Text { x: 12px; text: @tr("marks.lane" => "Markers").to-uppercase(); color: Theme.ink-dim; font-size: Theme.text-legend; letter-spacing: 0.08 * Theme.text-legend; vertical-alignment: center; }
                     }
                     Rectangle {
                         y: 56px;
                         height: 28px;
                         background: Theme.panel-lo;
-                        Rectangle { height: 1px; background: Theme.rule; }
+                        Rectangle { y: 0; height: 1px; background: Theme.rule; }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
                         HorizontalLayout {
                             padding-left: 12px;
@@ -1266,7 +1266,7 @@ export component TimelineScreen inherits Rectangle {
                         Rectangle {
                             y: 34px;
                             height: 22px;
-                            Rectangle { height: 1px; background: Theme.rule; }
+                            Rectangle { y: 0; height: 1px; background: Theme.rule; }
                             // The regions first and the flags over them, as `.mark-region` and `.mark-marker`: the
                             // name of a flag has a ground of its own, so a region under it is cut, not drawn through.
                             for mark in TimelineData.marks: Rectangle {
@@ -1296,7 +1296,7 @@ export component TimelineScreen inherits Rectangle {
                                 height: parent.height;
                                 visible: mark.kind != 1;
                                 private property <color> tone: mark.color.alpha == 0 ? Theme.ink-dim : mark.color;
-                                Rectangle { width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
+                                Rectangle { x: 0; width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
                                 if mark.kind == 0: Rectangle {
                                     x: 0;
                                     y: (parent.height - 8px) / 2;
@@ -1326,7 +1326,7 @@ export component TimelineScreen inherits Rectangle {
                         Rectangle {
                             y: 56px;
                             height: 28px;
-                            Rectangle { height: 1px; background: Theme.rule; }
+                            Rectangle { y: 0; height: 1px; background: Theme.rule; }
                             for control in TimelineData.controls: Rectangle {
                                 x: control.x;
                                 y: 2px;
@@ -1335,7 +1335,7 @@ export component TimelineScreen inherits Rectangle {
                                 background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, control.selected ? 0.3 : 0.14) : control.selected ? Theme.amber.with-alpha(0.18) : transparent;
                                 border-width: control.kind == 4 || control.selected ? 1px : 0px;
                                 border-color: control.selected ? Theme.amber : Theme.amber-dim;
-                                Rectangle { width: 1px; background: Theme.amber; }
+                                Rectangle { x: 0; width: 1px; background: Theme.amber; }
                                 Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; font-weight: control.selected ? Theme.weight-bold : Theme.weight-regular; }
                             }
                             if TimelineData.controls.length == 0: Rectangle {
@@ -1353,6 +1353,7 @@ export component TimelineScreen inherits Rectangle {
                     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
                     // Click or drag the ruler to move the playhead.
                     TouchArea {
+                        y: 0;
                         height: 34px;
                         mouse-cursor: MouseCursor.col-resize;
                         pointer-event(event) => {
@@ -1500,7 +1501,7 @@ export component StatusBar inherits Rectangle {
     in property <string> cursor;
     height: Theme.statusbar-h;
     background: Theme.panel-lo;
-    Rectangle { height: 1px; background: Theme.rule; }
+    Rectangle { y: 0; height: 1px; background: Theme.rule; }
     Text {
         x: 18px;
         text: root.message;

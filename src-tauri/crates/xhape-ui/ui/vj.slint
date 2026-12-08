@@ -716,7 +716,7 @@ component CompositionBar inherits Rectangle {
     height: root.single ? 52px : 2 * root.pad-y + 2 * root.row-h + (Theme.compact ? 4px : 6px) + 1px;
     border-width: 0px;
 
-    Rectangle { height: 1px; background: Theme.vj-ground; }
+    Rectangle { y: 0; height: 1px; background: Theme.vj-ground; }
     // `.vj-cl`
     title := HorizontalLayout {
         x: 12px;
@@ -1433,13 +1433,13 @@ component LayerHeader inherits Rectangle {
                 y: parent.height - 3px;
                 height: 2px;
                 background: #00000080;
-                Rectangle { width: parent.width * root.layer.bar; background: Theme.signal; }
+                Rectangle { x: 0; width: parent.width * root.layer.bar; background: Theme.signal; }
             }
             if root.layer.progress >= 0: Rectangle {
                 y: 0;
                 height: 3px;
                 background: #00000080;
-                Rectangle { width: parent.width * root.layer.progress; background: Theme.vj-transition; }
+                Rectangle { x: 0; width: parent.width * root.layer.progress; background: Theme.vj-transition; }
             }
         }
         // `.vj-tcol`: the transition fader and its mode.
@@ -1832,7 +1832,7 @@ component Grid inherits Rectangle {
             alignment: start;
             padding-bottom: 6px;
             for layer[i] in VjData.layers: Rectangle {
-                private property <length> top: i == 0 ? 0px : layer.split ? 8px : root.gap;
+                private property <length> top: layer.split ? 8px : root.gap;
                 private property <length> h: layer.group-row ? (layer.collapsed ? 28px : 66px) : layer.collapsed ? 28px : root.row-h;
                 height: self.top + self.h;
                 if layer.split: Rectangle { y: 1px; height: 1px; background: #9bc1f166; }
@@ -1993,7 +1993,7 @@ component MonitorPanel inherits Panel {
         Rectangle {
             height: Theme.compact ? 24px : 28px;
             background: Theme.vj-head;
-            Rectangle { height: 1px; background: Theme.vj-ground; }
+            Rectangle { y: 0; height: 1px; background: Theme.vj-ground; }
             Text {
                 x: 12px;
                 text: root.caption;

@@ -752,7 +752,7 @@ component CuesColumn inherits Rectangle {
         if !root.sidebar: Rectangle {
             height: 24px;
             background: Theme.panel-lo;
-            Rectangle { height: 1px; background: Theme.rule; }
+            Rectangle { y: 0; height: 1px; background: Theme.rule; }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
             HorizontalLayout {
                 padding-left: Theme.compact ? 12px : 16px;

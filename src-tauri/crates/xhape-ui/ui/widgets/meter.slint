@@ -54,6 +54,7 @@ export component LevelMeter inherits Rectangle {
                     for db in [-36, -6, -3, -48, -24, -12, 0]: Rectangle {
                         private property <bool> numbered: db == -48 || db == -24 || db == -12 || db == 0;
                         x: root.x-of(db, ticks.width) - (db == 0 ? Theme.rule-width : 0px);
+                        y: 0;
                         width: Theme.rule-width;
                         height: self.numbered ? 14px : 5px;
                         background: Theme.ink-faint;
