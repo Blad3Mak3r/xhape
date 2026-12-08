@@ -6179,9 +6179,17 @@ msgctxt "welcome.vj.body"
 msgid "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."
 msgstr "Un grid de clips de vídeo en capas y decks, mezclado en directo con faders, fusiones y transiciones."
 
+msgctxt "welcome.layer"
+msgid "1 layer"
+msgstr "1 capa"
+
 msgctxt "welcome.layers"
 msgid "{0} layers"
 msgstr "{0} capas"
+
+msgctxt "welcome.deck"
+msgid "1 deck"
+msgstr "1 deck"
 
 msgctxt "welcome.decks"
 msgid "{0} decks"
