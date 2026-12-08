@@ -48,8 +48,8 @@ pub(crate) use self::grid::{
     routed_items,
 };
 pub use self::outputs::{restore, window_gone};
-pub(crate) use self::preview::ensure_deck;
 use self::preview::*;
+pub(crate) use self::preview::{ensure_deck, preview_media};
 use self::render::*;
 
 /// Every output window's label starts with it; the screen's id follows.

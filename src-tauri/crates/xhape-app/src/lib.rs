@@ -9,6 +9,7 @@ pub mod devices;
 pub mod dropped;
 pub mod events;
 pub mod export;
+pub mod graph;
 pub mod history;
 pub mod hooks;
 pub mod live;
@@ -53,6 +54,8 @@ pub struct App {
     control: control::SharedControl,
     voice: Arc<voice::VoiceState>,
     grid: vj::SharedGrid,
+    graph_preview: graph::Preview,
+    graph_thumbnails: graph::Thumbnails,
     watches: watch::Watches,
     hooks: RwLock<Arc<dyn Hooks>>,
 }
@@ -75,6 +78,8 @@ impl App {
             control: control::SharedControl::default(),
             voice: Arc::default(),
             grid: vj::SharedGrid::default(),
+            graph_preview: graph::Preview::default(),
+            graph_thumbnails: graph::Thumbnails::default(),
             watches: watch::Watches::default(),
             hooks: RwLock::new(Arc::new(hooks::NoHooks)),
         }

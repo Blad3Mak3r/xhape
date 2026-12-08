@@ -67,8 +67,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update_commands::PendingUpdate::default())
-        .manage(graph_commands::Preview::default())
-        .manage(graph_commands::Thumbnails::default())
         .manage(vj_commands::frames::FrameStreams::default())
         .manage(video_output::SharedVideoOutput::default())
         .manage(vj_record::SharedRecording::default())

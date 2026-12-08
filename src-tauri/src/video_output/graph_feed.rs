@@ -61,6 +61,46 @@ impl GraphFrame {
     }
 }
 
+impl xhape_app::hooks::GraphShow for GraphFrame {
+    fn time(&self) -> Time {
+        self.time
+    }
+
+    fn graphs(&self) -> &Library {
+        GraphFrame::graphs(self)
+    }
+
+    fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    fn has_picture(&self) -> bool {
+        self.shown
+            .iter()
+            .any(|layer| layer.frame.is_some() || layer.graph.is_some())
+    }
+
+    fn with_items(
+        &self,
+        time: Time,
+        keep_underlay: bool,
+        draw: &mut dyn FnMut(&[xhape_render::Item<'_>]),
+    ) {
+        let media = super::graph_media(&self.shown);
+        let items = super::routed_items(
+            &self.shown,
+            &media,
+            &self.looks,
+            &self.routes,
+            Some(self.graphs()),
+            self.size,
+            (time, keep_underlay),
+            None,
+        );
+        draw(&items);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
