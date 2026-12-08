@@ -33,6 +33,12 @@ export component TextField inherits Rectangle {
     callback committed(string);
     out property <bool> has-focus: input.has-focus;
 
+    // Puts the caret in the field with its text selected, for a name that is typed over.
+    public function focus-all() {
+        input.focus();
+        input.select-all();
+    }
+
     height: Theme.control-h;
     min-width: 60px;
     background: Theme.screen;

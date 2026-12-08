@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Icon, IconButton, Button, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Tabs } from "widgets.slint";
+import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Tabs } from "widgets.slint";
 
 // The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
@@ -76,6 +76,7 @@ export struct MarkRow {
     w: length,
     name: string,
     color: color,
+    selected: bool,
 }
 
 // What Rust puts into the timeline and what the timeline asks of it. A global, so the editor window does not carry
@@ -162,6 +163,43 @@ export global TimelineData {
     callback mute-toggled(int);
     callback gain-committed(int, float);
     callback timeline-added();
+    // The rails: the loops and waits and the markers. `rail` is 0 for the markers, 1 for the loops and waits; `x` is
+    // in pixels of the clip area.
+    callback rail-pressed(int, length, bool);
+    callback rail-moved(length, bool);
+    callback rail-released();
+    callback rail-double-clicked(int, length);
+    // The rows of the context menu of a rail, asked for at `x` of `rail` before it opens.
+    in property <[MenuEntry]> rail-menu;
+    callback rail-menu-requested(int, length);
+    callback rail-menu-chosen(int, int);
+    // The name of a mark being typed over, where it is (content pixels) and how wide.
+    in property <bool> rename-on;
+    in property <int> rename-rail;
+    in property <length> rename-x;
+    in property <length> rename-w;
+    in property <string> rename-text;
+    callback rename-committed(string);
+    callback rename-done();
+    // The popover of the picked tempo change (1), wait (2) or loop (3); 0 is none.
+    in property <int> pop-kind;
+    in property <length> pop-x;
+    in property <string> pop-name;
+    in property <string> pop-bpm;
+    in property <string> pop-at;
+    in property <string> pop-end;
+    in property <string> pop-turns;
+    in property <int> pop-beats;
+    in property <int> pop-unit;
+    in property <int> pop-repeat;
+    in property <bool> pop-invalid;
+    in property <[MenuEntry]> repeat-options;
+    // A field was typed: 0 BPM, 1 name, 2 position, 3 end, 4 turns.
+    callback pop-typed(int, string);
+    // A list was picked: 0 beats, 1 beat unit, 2 repeat.
+    callback pop-picked(int, int);
+    callback pop-deleted();
+    callback pop-closed();
 }
 
 // The block of an audio or video clip.
@@ -499,6 +537,98 @@ component OptionsButton inherits Rectangle {
     }
 }
 
+// The pointer over a rail of marks (0) or of loops and waits (1): a press picks or begins a drag, a double click
+// renames, a right click asks for a menu and a click on the empty loops rail offers to add one.
+component RailPointer inherits TouchArea {
+    in property <int> rail;
+    callback menu(length, length);
+
+    function ask() {
+        TimelineData.rail-menu-requested(root.rail, self.mouse-x);
+        root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    }
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            if root.rail == 1 && TimelineData.controls.length == 0 {
+                root.ask();
+            } else {
+                TimelineData.rail-pressed(root.rail, self.mouse-x, event.modifiers.alt);
+            }
+        } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+            root.ask();
+        } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+            TimelineData.rail-released();
+        } else if event.kind == PointerEventKind.move {
+            TimelineData.rail-moved(self.mouse-x, event.modifiers.alt);
+        }
+    }
+    double-clicked => { TimelineData.rail-double-clicked(root.rail, self.mouse-x); }
+}
+
+// What the picked tempo change (`.tempo-editor`) or loop or wait edits, opened under it.
+component RailPopover inherits Rectangle {
+    private property <bool> tempo: TimelineData.pop-kind == 1;
+    private property <bool> looped: TimelineData.pop-kind == 3;
+
+    width: root.tempo ? 400px : 300px;
+    height: root.tempo ? 48px : root.looped ? 292px : 172px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    // A press here is not a press of the rail or the lanes under it.
+    TouchArea { }
+    if root.tempo: HorizontalLayout {
+        padding: 8px;
+        spacing: 6px;
+        TextField {
+            width: 64px;
+            monospace: true;
+            align: right;
+            value: TimelineData.pop-bpm;
+            invalid: TimelineData.pop-invalid;
+            committed(text) => { TimelineData.pop-typed(0, text); }
+        }
+        Text { text: "BPM"; color: Theme.ink-dim; font-size: Theme.text-legend; font-weight: Theme.weight-bold; vertical-alignment: center; }
+        Select { width: 56px; options: TimelineData.beats-options; current: TimelineData.pop-beats; picked(i) => { TimelineData.pop-picked(0, i); } }
+        Text { text: "/"; color: Theme.ink-dim; vertical-alignment: center; }
+        Select { width: 56px; options: TimelineData.unit-options; current: TimelineData.pop-unit; picked(i) => { TimelineData.pop-picked(1, i); } }
+        Button { text: @tr("marks.delete" => "Delete"); clicked => { TimelineData.pop-deleted(); } }
+        Button { text: @tr("marks.tempo.close" => "Done"); clicked => { TimelineData.pop-closed(); } }
+    }
+    if !root.tempo: VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Field {
+            label: @tr("show.name" => "Name");
+            TextField { value: TimelineData.pop-name; committed(text) => { TimelineData.pop-typed(1, text); } }
+        }
+        Field {
+            label: @tr("show.position" => "Position");
+            TextField { value: TimelineData.pop-at; monospace: true; committed(text) => { TimelineData.pop-typed(2, text); } }
+        }
+        if root.looped: Field {
+            label: @tr("show.loopEnd" => "Loop end");
+            TextField { value: TimelineData.pop-end; monospace: true; committed(text) => { TimelineData.pop-typed(3, text); } }
+        }
+        if root.looped: Field {
+            label: @tr("show.repeat" => "Repeat");
+            Select { options: TimelineData.repeat-options; current: TimelineData.pop-repeat; picked(i) => { TimelineData.pop-picked(2, i); } }
+        }
+        if root.looped && TimelineData.pop-repeat == 1: Field {
+            label: @tr("show.totalTurns" => "Total turns");
+            TextField { value: TimelineData.pop-turns; monospace: true; committed(text) => { TimelineData.pop-typed(4, text); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            Button { text: @tr("show.removeControl" => "Remove control"); variant: ButtonVariant.danger; clicked => { TimelineData.pop-deleted(); } }
+            Button { text: @tr("marks.tempo.close" => "Done"); clicked => { TimelineData.pop-closed(); } }
+        }
+    }
+}
+
 component TimelineBar inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <int> current;
@@ -572,7 +702,17 @@ component TimelineBar inherits Rectangle {
 export component TimelineScreen inherits Rectangle {
 
     private property <length> head-h: 34px + 22px + 28px;
-    
+
+    // Where the menu of a rail opens; the pointer areas of the rails ask it to.
+    rail-menu := ContextMenu {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        enabled: false;
+        entries: TimelineData.rail-menu;
+        activated(row, sub) => { TimelineData.rail-menu-chosen(row, sub); }
+    }
 
     VerticalLayout {
         TimelineBar {
@@ -802,9 +942,9 @@ export component TimelineScreen inherits Rectangle {
                                 width: max(1px, mark.w);
                                 height: parent.height;
                                 private property <color> tone: mark.color.alpha == 0 ? Theme.ink-dim : mark.color;
-                                background: mark.kind == 1 ? self.tone.mix(Theme.panel-lo, 0.22) : transparent;
-                                border-width: mark.kind == 1 ? 1px : 0px;
-                                border-color: mark.kind == 1 ? self.tone : transparent;
+                                background: mark.kind == 1 ? self.tone.mix(Theme.panel-lo, mark.selected ? 0.4 : 0.22) : mark.selected ? Theme.ink.with-alpha(0.12) : transparent;
+                                border-width: mark.kind == 1 ? (mark.selected ? 2px : 1px) : 0px;
+                                border-color: mark.kind == 1 ? (mark.selected ? Theme.ink : self.tone) : transparent;
                                 clip: mark.kind == 1;
                                 if mark.kind != 1: Rectangle { width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
                                 if mark.kind == 0: Rectangle {
@@ -838,11 +978,11 @@ export component TimelineScreen inherits Rectangle {
                                 y: 2px;
                                 height: parent.height - 4px;
                                 width: control.kind == 4 ? max(24px, control.w) : 24px;
-                                background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, 0.14) : transparent;
-                                border-width: control.kind == 4 ? 1px : 0px;
-                                border-color: Theme.amber-dim;
+                                background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, control.selected ? 0.3 : 0.14) : control.selected ? Theme.amber.with-alpha(0.18) : transparent;
+                                border-width: control.kind == 4 || control.selected ? 1px : 0px;
+                                border-color: control.selected ? Theme.amber : Theme.amber-dim;
                                 Rectangle { width: 1px; background: Theme.amber; }
-                                Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; }
+                                Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; font-weight: control.selected ? Theme.weight-bold : Theme.weight-regular; }
                             }
                             if TimelineData.controls.length == 0: Rectangle {
                                 x: TimelineData.scroll-x;
@@ -866,6 +1006,33 @@ export component TimelineScreen inherits Rectangle {
                         }
                         moved => { if self.pressed { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x); } }
                     }
+                    RailPointer {
+                        y: 34px;
+                        height: 22px;
+                        rail: 0;
+                        menu(x, y) => { rail-menu.open(x, y); }
+                    }
+                    RailPointer {
+                        y: 56px;
+                        height: 28px;
+                        rail: 1;
+                        menu(x, y) => { rail-menu.open(x, y); }
+                    }
+                }
+                // The name of a mark typed over where it is drawn.
+                if TimelineData.rename-on: TextField {
+                    x: TimelineData.rename-x - TimelineData.scroll-x;
+                    y: TimelineData.rename-rail == 0 ? 34px : 56px;
+                    width: max(120px, TimelineData.rename-w);
+                    height: TimelineData.rename-rail == 0 ? 22px : 28px;
+                    value: TimelineData.rename-text;
+                    init => { self.focus-all(); }
+                    committed(text) => { TimelineData.rename-committed(text); }
+                    changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
+                }
+                if TimelineData.pop-kind != 0: RailPopover {
+                    x: clamp(TimelineData.pop-x - TimelineData.scroll-x, 8px, max(8px, root.width - self.width - side.width - 8px));
+                    y: TimelineData.pop-kind == 1 ? 56px : root.head-h;
                 }
                 // The playhead: a line over the ruler and the lanes, vermilion while playing.
                 Rectangle {

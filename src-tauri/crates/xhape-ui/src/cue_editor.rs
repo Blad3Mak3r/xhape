@@ -27,6 +27,7 @@ use crate::shell::{Shell, on_editor, show};
 use crate::timeline::{Mods, TimelineView, media_of};
 use crate::{EditorWindow, Words, links};
 use xhape_app::timeline_view::edit::{self, Request};
+use xhape_app::timeline_view::rails::{self, Action};
 
 /// How often the UI thread looks for a new position.
 const FRAME: Duration = Duration::from_millis(16);
@@ -65,6 +66,9 @@ struct State {
     menus: Vec<Menu>,
     /// The Snap and Ripple option popups of the toolbar.
     popups: Vec<Menu>,
+    /// The menu of the rail that was right-clicked, and what each of its rows does.
+    rail_menu: Vec<Menu>,
+    rail_actions: Vec<Action>,
     menu_state: Option<MenuState>,
     then: Option<Then>,
 }
@@ -222,6 +226,8 @@ impl CueEditor {
                 parked: None,
                 menus: Vec::new(),
                 popups: Vec::new(),
+                rail_menu: Vec::new(),
+                rail_actions: Vec::new(),
                 menu_state: None,
                 then: None,
             }),
@@ -463,6 +469,7 @@ impl CueEditor {
                 }
             }
         });
+        self.wire_rails();
         let weak = Rc::downgrade(self);
         data.on_snap_toggled(move || {
             if let Some(e) = weak.upgrade() {
@@ -587,6 +594,153 @@ impl CueEditor {
         });
     }
 
+    /// The rails under the ruler: the pointer, the names typed over marks, the popovers and the menus.
+    fn wire_rails(self: &Rc<Self>) {
+        use crate::TimelineData;
+        let data = self.window.global::<TimelineData>();
+        let weak = Rc::downgrade(self);
+        data.on_rail_pressed(move |rail, x, alt| {
+            if let Some(e) = weak.upgrade()
+                && !e.state.borrow().show_locked
+            {
+                e.timeline
+                    .borrow_mut()
+                    .rail_press(&e.window, rail as u8, f64::from(x), alt);
+                e.after_edit_state();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rail_moved(move |x, alt| {
+            if let Some(e) = weak.upgrade() {
+                e.timeline
+                    .borrow_mut()
+                    .rail_moved(&e.window, f64::from(x), alt);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rail_released(move || {
+            if let Some(e) = weak.upgrade() {
+                let label = e.say("marks.region.label");
+                let request = e.timeline.borrow_mut().rail_released(&e.window, &label);
+                if let Some(request) = request {
+                    e.edit(request);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rail_double_clicked(move |rail, x| {
+            if let Some(e) = weak.upgrade()
+                && !e.state.borrow().show_locked
+            {
+                e.timeline
+                    .borrow_mut()
+                    .rail_double_click(&e.window, rail as u8, f64::from(x));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rail_menu_requested(move |rail, x| {
+            if let Some(e) = weak.upgrade() {
+                let spot = e.timeline.borrow().rail_spot(rail as u8, f64::from(x));
+                let rows = {
+                    let mut state = e.state.borrow_mut();
+                    let rows = editor::rail_rows(&rails::menu(&spot), &mut state.rail_actions);
+                    state.rail_menu = vec![Menu { title: "", rows }];
+                    state.rail_menu[0].rows.clone()
+                };
+                let state = e.state.borrow();
+                e.window
+                    .global::<TimelineData>()
+                    .set_rail_menu(editor::entries(&rows, &state.keys, &|key| e.say(key)));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rail_menu_chosen(move |row, sub| {
+            if let Some(e) = weak.upgrade() {
+                let run = editor::run_of(&e.state.borrow().rail_menu, 0, row, sub);
+                if let Some(run) = run {
+                    e.run(run);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rename_committed(move |text| {
+            if let Some(e) = weak.upgrade() {
+                let request = e
+                    .timeline
+                    .borrow_mut()
+                    .rename_request(&e.window, text.as_str());
+                if let Some(request) = request {
+                    e.edit(request);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_rename_done(move || {
+            if let Some(e) = weak.upgrade() {
+                e.timeline.borrow_mut().stop_rename(&e.window);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_pop_typed(move |field, text| {
+            if let Some(e) = weak.upgrade() {
+                let answer = e
+                    .timeline
+                    .borrow()
+                    .popover_typed(&e.window, field, text.as_str());
+                match answer {
+                    Ok(Some(request)) => e.edit(request),
+                    Ok(None) => {}
+                    Err("") => {}
+                    Err(key) => e.tell(key),
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_pop_picked(move |what, index| {
+            if let Some(e) = weak.upgrade() {
+                let request = e.timeline.borrow().popover_picked(what, index);
+                if let Some(request) = request {
+                    e.edit(request);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_pop_deleted(move || {
+            if let Some(e) = weak.upgrade() {
+                let request = e.timeline.borrow().popover_delete();
+                if let Some(request) = request {
+                    e.edit(request);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_pop_closed(move || {
+            if let Some(e) = weak.upgrade() {
+                e.timeline.borrow_mut().drop_mark(&e.window);
+                e.after_edit_state();
+            }
+        });
+    }
+
+    /// What a row of a rail's menu does: type over a name, or make the edit.
+    fn rail_action(self: &Rc<Self>, index: u8) {
+        let action = self
+            .state
+            .borrow()
+            .rail_actions
+            .get(usize::from(index))
+            .cloned();
+        let Some(action) = action else { return };
+        if let Action::Rename(id) = &action {
+            self.timeline.borrow_mut().start_rename(&self.window, id);
+            return;
+        }
+        let timeline = self.timeline.borrow().timeline_id().to_owned();
+        if let Some(request) = action.request(&timeline, &|key| self.say(key)) {
+            self.edit(request);
+        }
+    }
+
     /// Says something on the status line, by key.
     fn tell(&self, key: &str) {
         let text = self.say(key);
@@ -659,6 +813,7 @@ impl CueEditor {
             }
             Err(err) => {
                 log::warn!("the edit was refused: {err}");
+                self.reload_timeline();
                 self.window
                     .global::<crate::TimelineData>()
                     .set_message(err.into());
@@ -1145,11 +1300,19 @@ impl CueEditor {
                 self.after_edit_state();
             }
             Run::Deselect => {
+                let dragging = self.timeline.borrow_mut().rail_cancel(&self.window);
+                if !dragging {
+                    self.timeline.borrow_mut().drop_mark(&self.window);
+                }
                 self.timeline.borrow_mut().deselect(&self.window);
                 self.after_edit_state();
             }
+            Run::Rail(index) => self.rail_action(index),
             Run::Delete => {
-                let request = self.timeline.borrow().delete_request();
+                let request = {
+                    let view = self.timeline.borrow();
+                    view.delete_mark_request().or_else(|| view.delete_request())
+                };
                 if let Some(request) = request {
                     self.edit(request);
                 }

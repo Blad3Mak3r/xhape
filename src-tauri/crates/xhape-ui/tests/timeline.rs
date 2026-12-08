@@ -334,3 +334,158 @@ fn the_selection_should_nudge_and_the_options_should_open() {
     click(860.0, 159.0);
     shoot(&window, 1366, 768, "c2-menu-snap.png");
 }
+
+/// The rails: a marker is dragged and renamed, a region drawn, a loop and a tempo change picked for their popovers,
+/// each edit asked of `xhape_app` and shown again, on the same show.
+#[test]
+fn the_rails_should_edit_the_marks_the_loops_and_the_tempo() {
+    use xhape_project::MarksOp;
+    let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
+        return;
+    };
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-timeline-rails-shots");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app.project_open(show).unwrap();
+    let timeline = state.active.clone();
+    let mut project = with_tempo(&app, &state.project);
+    let edit = |project: &mut xhape_project::Project, request: Request| {
+        *project = app.timeline_edit(project.clone(), request).unwrap().project;
+    };
+    let marks = |op| Request::Marks(op);
+    edit(
+        &mut project,
+        marks(MarksOp::AddMarker {
+            at: 100,
+            label: "Marker".into(),
+        }),
+    );
+    edit(
+        &mut project,
+        marks(MarksOp::AddRegion {
+            start: 150,
+            end: 450,
+            label: "Region".into(),
+        }),
+    );
+    edit(
+        &mut project,
+        Request::TempoChange {
+            timeline: timeline.clone(),
+            at: 600,
+        },
+    );
+    edit(
+        &mut project,
+        Request::AddControl {
+            timeline: timeline.clone(),
+            at: 700,
+            looped: true,
+            name: "Loop".into(),
+        },
+    );
+    edit(
+        &mut project,
+        Request::AddControl {
+            timeline: timeline.clone(),
+            at: 1000,
+            looped: false,
+            name: "Wait for GO".into(),
+        },
+    );
+    let marker = project.timelines[0].markers[0].id.clone();
+    let loop_id = project.timelines[0].controls[0].id.clone();
+    let change = project.timelines[0].tempo_changes[0].id.clone();
+    let change_at = project.timelines[0].tempo_changes[0].at;
+
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let say = |key: &str| {
+        window
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    };
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.set_media(media_of(&app, &project));
+    view.load(&window, &project, &timeline, &say);
+    view.bar(&window, &project, &timeline, false, &say);
+    shoot(&window, 1366, 768, "c2-rails-warmup.png");
+    let data = window.global::<TimelineData>();
+    view.resize(
+        &window,
+        f64::from(data.get_view_w()),
+        f64::from(data.get_view_h()),
+    );
+    view.set_zoom(&window, 0.9, 0.0);
+    let x = |frame: f64| frame * 0.9;
+
+    // A marker dragged by its flag asks to move; Escape puts it back.
+    view.rail_press(&window, 0, x(101.0), false);
+    assert_eq!(view.picked_mark(), Some(marker.as_str()));
+    view.rail_moved(&window, x(180.0), true);
+    assert!(view.rail_cancel(&window));
+    assert!(view.rail_released(&window, "Region").is_none());
+    view.rail_press(&window, 0, x(101.0), false);
+    view.rail_moved(&window, x(180.0), true);
+    let moved = view.rail_released(&window, "Region");
+    match &moved {
+        Some(Request::Marks(MarksOp::MoveMarker { id, at })) => {
+            assert_eq!((id, *at), (&marker, 180));
+        }
+        other => panic!("the marker moves, not {other:?}"),
+    }
+    edit(&mut project, moved.unwrap());
+    view.load(&window, &project, &timeline, &say);
+
+    // Dragging in the empty lane draws a region.
+    view.rail_press(&window, 0, x(1100.0), true);
+    view.rail_moved(&window, x(1300.0), true);
+    match view.rail_released(&window, "Region") {
+        Some(Request::Marks(MarksOp::AddRegion { start, end, label })) => {
+            assert_eq!((start, end, label.as_str()), (1100, 1300, "Region"));
+        }
+        other => panic!("a region is added, not {other:?}"),
+    }
+
+    // The name of the marker typed over it.
+    view.rail_double_click(&window, 0, x(181.0));
+    shoot(&window, 1366, 768, "c2-rails-marker-edit.png");
+    match view.rename_request(&window, "Chorus") {
+        Some(Request::Marks(MarksOp::RenameMarker { name, .. })) => assert_eq!(name, "Chorus"),
+        other => panic!("the marker is renamed, not {other:?}"),
+    }
+
+    // A loop picked opens its popover.
+    view.rail_press(&window, 1, x(710.0), false);
+    view.rail_released(&window, "Region");
+    assert_eq!(view.picked_mark(), Some(loop_id.as_str()));
+    assert_eq!(window.global::<TimelineData>().get_pop_kind(), 3);
+    shoot(&window, 1366, 768, "c2-rails-loop.png");
+    assert!(
+        view.popover_picked(2, 1).is_some(),
+        "a fixed number of turns"
+    );
+    assert!(view.popover_delete().is_some());
+
+    // So does a tempo change, and a tempo out of range is refused.
+    view.rail_press(&window, 0, x(change_at as f64) + 3.0, false);
+    view.rail_released(&window, "Region");
+    assert_eq!(view.picked_mark(), Some(change.as_str()));
+    assert_eq!(window.global::<TimelineData>().get_pop_kind(), 1);
+    assert_eq!(
+        view.popover_typed(&window, 0, "5"),
+        Err("tempo.bpm.invalid")
+    );
+    window.global::<TimelineData>().set_pop_invalid(false);
+    shoot(&window, 1366, 768, "c2-rails-tempo.png");
+    assert!(matches!(
+        view.popover_typed(&window, 0, "133"),
+        Ok(Some(Request::Marks(MarksOp::SetTempoAt { bpm, .. }))) if bpm == 133.0
+    ));
+}
