@@ -7,7 +7,7 @@ use xhape_core::ENGINE_RATE;
 use super::*;
 use crate::{Project, ProjectError, Result, Track, TrackKind};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum OperatorOp {
     SetPronunciation {
