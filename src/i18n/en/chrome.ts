@@ -224,4 +224,8 @@ export const chrome = {
   "status.recordSaved": "Recording saved: {name}",
   "dialog.close": "Close",
   "menu.media": "Media…",
+  "launcher.starting": "Starting",
+  "welcome.title": "Welcome to Xhape",
+  "editor.windowTitle": "Xhape editor",
+  "ui.pending": "This window arrives in a later version.",
 } as const;

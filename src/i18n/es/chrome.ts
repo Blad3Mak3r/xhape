@@ -226,4 +226,8 @@ export const chrome = {
   "status.recordSaved": "Grabación guardada: {name}",
   "dialog.close": "Cerrar",
   "menu.media": "Medios…",
+  "launcher.starting": "Iniciando",
+  "welcome.title": "Bienvenido a Xhape",
+  "editor.windowTitle": "Editor de Xhape",
+  "ui.pending": "Esta ventana llega en una versión posterior.",
 } satisfies Partial<Record<MessageKey, string>>;
