@@ -233,6 +233,8 @@ pub enum Run {
     Follow,
     /// A row of the menu of a rail: the index of its action.
     Rail(u8),
+    /// A timeline chosen from the list beside the tabs: its index.
+    GoToTimeline(u8),
     /// The VJ screen: a new VJ show, and the rows of its menus.
     NewVj,
     /// A new cue show, which opens in the cue editor.
@@ -341,6 +343,15 @@ impl Row {
             run,
             ..Self::new(MenuKind::Item, Label::Key(label))
         }
+    }
+
+    /// A timeline of the list beside the tabs: its own name, ticked when it is the active one.
+    pub fn timeline(name: String, index: usize, active: bool) -> Self {
+        Self {
+            run: Some(Run::GoToTimeline(u8::try_from(index).unwrap_or(u8::MAX))),
+            ..Self::new(MenuKind::Item, Label::Raw(name))
+        }
+        .ticked(active)
     }
 
     /// A row whose screen is not ported yet.

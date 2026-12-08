@@ -192,6 +192,8 @@ export global TimelineData {
     callback mute-toggled(int);
     callback gain-committed(int, float);
     callback timeline-added();
+    // The chevron beside the tabs: the list of every timeline is written into `rail-menu` before it opens.
+    callback timelines-requested();
     // The rails: the loops and waits and the markers. `rail` is 0 for the markers, 1 for the loops and waits; `x` is
     // in pixels of the clip area.
     callback rail-pressed(int, length, bool);
@@ -958,6 +960,30 @@ component TimelineControls inherits HorizontalLayout {
     LampToggle { text: @tr("timeline.follow" => "Follow"); on: root.follow; tooltip: @tr("timeline.follow.hint" => "Scrolls the timeline with the playhead while playing. Scrolling by hand turns it off; press it to follow again."); clicked => { root.follow-toggled(); } }
 }
 
+// The add and list buttons that follow the tabs, in the bar of the editor and of Live.
+export component TimelineButtons inherits HorizontalLayout {
+    spacing: 4px;
+    IconButton { icon: "plus"; tooltip: @tr("timeline.add" => "Add a timeline"); y: (parent.height - self.height) / 2; clicked => { TimelineData.timeline-added(); } }
+    wrap := Rectangle {
+        width: Theme.icon-button-h;
+        IconButton {
+            icon: "chevron-down";
+            tooltip: @tr("timeline.all" => "All timelines");
+            y: (parent.height - self.height) / 2;
+            clicked => { TimelineData.timelines-requested(); list.open(0px, self.y + self.height); }
+        }
+        list := ContextMenu {
+            x: 0;
+            y: 0;
+            width: 0px;
+            height: 0px;
+            enabled: false;
+            entries: TimelineData.rail-menu;
+            activated(row, sub) => { TimelineData.rail-menu-chosen(row, sub); }
+        }
+    }
+}
+
 component TimelineBar inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <int> current;
@@ -1003,8 +1029,7 @@ component TimelineBar inherits Rectangle {
                     clip: true;
                     tabs-row := TimelineTabs { x: 0; y: 0; width: self.preferred-width; tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } menu(x, y) => { root.menu(x, y); } }
                 }
-                IconButton { icon: "plus"; tooltip: @tr("timeline.add" => "Add a timeline"); y: (parent.height - self.height) / 2; clicked => { TimelineData.timeline-added(); } }
-                IconButton { icon: "chevron-down"; tooltip: @tr("timeline.all" => "All timelines"); enabled: false; y: (parent.height - self.height) / 2; }
+                TimelineButtons { }
             }
         }
         if !root.wrap: TimelineControls { ruler-options: root.ruler-options; ruler-mode: root.ruler-mode; bpm: root.bpm; click: root.click; follow: root.follow; ruler-picked(i) => { root.ruler-picked(i); } follow-toggled => { root.follow-toggled(); } }

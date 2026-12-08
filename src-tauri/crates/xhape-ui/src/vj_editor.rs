@@ -1221,7 +1221,8 @@ impl VjEditor {
             | Run::ZoomOut
             | Run::ZoomFit
             | Run::Follow
-            | Run::Rail(_) => {}
+            | Run::Rail(_)
+            | Run::GoToTimeline(_) => {}
         }
     }
 
