@@ -1,0 +1,596 @@
+//! The settings of an effect or of a generator as rows, each drawn as its description says (a number with its
+//! range and unit, a choice, a colour, a switch, a text). The effect catalogue is the backend's
+//! (`xhape_project::vj_effects::catalog`); a generator's numbers come from its own table
+//! (`xhape_project::generator::NUMBERS`), so no range lives here.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use serde_json::{Map, Value};
+use xhape_project::generator;
+use xhape_project::vj::{Clip, Effect, Generator, ModTarget, Modulation, VjOp};
+use xhape_project::vj_effects::{EffectKind, ParamSpec};
+
+use super::modulation::{self, Range, beat_label};
+use super::{Control, Number, Row, Word};
+
+/// A number a setting takes.
+pub(super) struct NumSpec {
+    key: String,
+    min: f32,
+    max: f32,
+    step: f32,
+    default: f32,
+    whole: bool,
+    unit: &'static str,
+    shown: f64,
+    decimals: usize,
+    modulatable: bool,
+}
+
+/// What a setting takes.
+pub(super) enum Spec {
+    Number(NumSpec),
+    /// Only these values are taken.
+    Snap {
+        key: String,
+        values: Vec<f32>,
+        off: bool,
+    },
+    Choice {
+        key: String,
+        options: Vec<String>,
+    },
+    Colour(String),
+    Flag(String),
+    Text(String),
+}
+
+impl Spec {
+    fn key(&self) -> &str {
+        match self {
+            Self::Number(number) => &number.key,
+            Self::Snap { key, .. } | Self::Choice { key, .. } => key,
+            Self::Colour(key) | Self::Flag(key) | Self::Text(key) => key,
+        }
+    }
+}
+
+impl From<&ParamSpec> for Spec {
+    fn from(param: &ParamSpec) -> Self {
+        match param {
+            ParamSpec::Number {
+                key,
+                min,
+                max,
+                step,
+                default,
+                whole,
+                unit,
+                snap,
+                modulatable,
+            } => {
+                if !snap.is_empty() {
+                    return Self::Snap {
+                        key: (*key).into(),
+                        values: snap.clone(),
+                        off: false,
+                    };
+                }
+                let percent = *unit == "%";
+                Self::Number(NumSpec {
+                    key: (*key).into(),
+                    min: *min,
+                    max: *max,
+                    step: if *whole { 1.0 } else { *step },
+                    default: *default,
+                    whole: *whole,
+                    unit,
+                    shown: if percent { 100.0 } else { 1.0 },
+                    decimals: if percent || *whole {
+                        0
+                    } else if *step >= 0.1 {
+                        1
+                    } else {
+                        2
+                    },
+                    modulatable: *modulatable,
+                })
+            }
+            ParamSpec::Choice { key, options, .. } => Self::Choice {
+                key: (*key).into(),
+                options: options.iter().map(|o| (*o).into()).collect(),
+            },
+            ParamSpec::Colour { key, .. } => Self::Colour((*key).into()),
+            ParamSpec::Flag { key, .. } => Self::Flag((*key).into()),
+        }
+    }
+}
+
+/// How the number `name` of a generator is counted and written.
+fn generator_number(name: &str) -> Option<Spec> {
+    let &(key, min, max, step) = generator::NUMBERS.iter().find(|n| n.0 == name)?;
+    let (unit, shown, decimals) = match key {
+        "rate" => ("Hz", 1.0, 1),
+        "angle" | "rotation" => ("°", 1.0, 1),
+        "width" | "opacity" | "fill" | "length" | "offset" | "flash" | "fade" | "positionX"
+        | "positionY" => ("%", 100.0, 0),
+        "size" => ("%", 100.0, 1),
+        "lineWidth" => ("px", 1.0, 1),
+        "radius" => ("px", 1.0, 0),
+        "echoes" => ("", 1.0, 0),
+        _ => ("", 1.0, 2),
+    };
+    Some(Spec::Number(NumSpec {
+        key: key.into(),
+        min,
+        max,
+        step: if key == "echoes" { 1.0 } else { step.max(0.01) },
+        default: min,
+        whole: key == "echoes",
+        unit,
+        shown,
+        decimals,
+        modulatable: true,
+    }))
+}
+
+fn choice(key: &str, options: &[&str]) -> Spec {
+    Spec::Choice {
+        key: key.into(),
+        options: options.iter().map(|o| (*o).into()).collect(),
+    }
+}
+
+/// The settings of a generator, by its kind.
+fn generator_specs(generator: &Generator) -> Vec<Spec> {
+    let colour = |key: &str| Spec::Colour(key.into());
+    let number = |name: &str| generator_number(name);
+    let kind = serde_json::to_value(generator)
+        .ok()
+        .and_then(|json| json.get("kind").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let specs: Vec<Option<Spec>> = match kind.as_str() {
+        "solid" => vec![Some(colour("colour"))],
+        "strobe" => vec![Some(colour("colour")), number("rate"), number("width")],
+        "gradient" => vec![Some(colour("from")), Some(colour("to")), number("angle")],
+        "noise" => vec![Some(colour("colour")), number("rate")],
+        "text" => vec![
+            Some(Spec::Text("text".into())),
+            Some(Spec::Text("font".into())),
+            Some(Spec::Text("style".into())),
+            number("size"),
+            Some(colour("colour")),
+            number("opacity"),
+            Some(choice("align", &["left", "center", "right"])),
+            number("positionX"),
+            number("positionY"),
+            number("rotation"),
+            number("tracking"),
+            number("leading"),
+            Some(choice("lines", &["all", "one"])),
+            Some(Spec::Number(NumSpec {
+                key: "line".into(),
+                min: 0.0,
+                max: 999.0,
+                step: 1.0,
+                default: 0.0,
+                whole: true,
+                unit: "",
+                shown: 1.0,
+                decimals: 0,
+                modulatable: false,
+            })),
+            Some(Spec::Snap {
+                key: "advance".into(),
+                values: vec![0.0, 1.0, 2.0, 4.0, 8.0, 16.0],
+                off: true,
+            }),
+        ],
+        "outline" => vec![
+            Some(colour("colour")),
+            number("lineWidth"),
+            number("radius"),
+            number("fill"),
+            number("length"),
+            number("offset"),
+            Some(choice("position", &["inside", "center", "outside"])),
+        ],
+        "chaser" => vec![
+            Some(colour("colour")),
+            number("beats"),
+            number("flash"),
+            number("fade"),
+            number("echoes"),
+            Some(choice(
+                "pattern",
+                &[
+                    "forward", "backward", "pingPong", "random", "oddEven", "all",
+                ],
+            )),
+            Some(choice("order", &["list", "leftToRight", "topToBottom"])),
+        ],
+        "liveInput" => vec![
+            Some(Spec::Text("device".into())),
+            Some(choice(
+                "size",
+                &["auto", "1280x720", "1920x1080", "3840x2160"],
+            )),
+            Some(choice("rate", &["auto", "25", "30", "50", "59.94", "60"])),
+        ],
+        _ => Vec::new(),
+    };
+    specs.into_iter().flatten().collect()
+}
+
+/// What the settings belong to: an effect, or the generator of a clip.
+pub(super) enum Owner<'a> {
+    Effect(&'a Effect),
+    Generator(&'a Clip, &'a Generator),
+}
+
+impl Owner<'_> {
+    fn id(&self) -> String {
+        match self {
+            Self::Effect(effect) => effect.id.clone(),
+            Self::Generator(clip, _) => format!("{}/generator", clip.id),
+        }
+    }
+
+    fn settings(&self) -> Map<String, Value> {
+        let json = match self {
+            Self::Effect(effect) => serde_json::to_value(&effect.kind),
+            Self::Generator(_, generator) => serde_json::to_value(generator),
+        };
+        match json {
+            Ok(Value::Object(map)) => map,
+            _ => Map::new(),
+        }
+    }
+
+    /// The edit of the whole settings, as a map of them.
+    fn maker(&self) -> Rc<dyn Fn(Map<String, Value>) -> Option<VjOp>> {
+        match self {
+            Self::Effect(effect) => {
+                let id = effect.id.clone();
+                Rc::new(move |map| {
+                    let kind: EffectKind = serde_json::from_value(Value::Object(map)).ok()?;
+                    Some(VjOp::EffectParams {
+                        effect: id.clone(),
+                        kind,
+                    })
+                })
+            }
+            Self::Generator(clip, _) => {
+                let id = clip.id.clone();
+                Rc::new(move |map| {
+                    let generator: Generator = serde_json::from_value(Value::Object(map)).ok()?;
+                    Some(VjOp::ClipGenerator {
+                        clip: id.clone(),
+                        generator,
+                    })
+                })
+            }
+        }
+    }
+
+    fn label(&self, key: &str) -> Word {
+        match self {
+            Self::Effect(effect) => {
+                let name = effect.kind.name();
+                Word::first(
+                    &[
+                        format!("vj.effect.{name}.{key}"),
+                        format!("vj.effect.param.{key}"),
+                    ],
+                    key,
+                )
+            }
+            Self::Generator(..) => Word::first(&[format!("vj.gen.{key}")], key),
+        }
+    }
+
+    fn option(&self, key: &str, option: &str) -> Word {
+        match self {
+            Self::Effect(effect) => {
+                let name = effect.kind.name();
+                Word::first(
+                    &[
+                        format!("vj.effect.{name}.{key}.{option}"),
+                        format!("vj.effect.param.{key}.{option}"),
+                    ],
+                    option,
+                )
+            }
+            // A live input's size and rate are written as they are, but for `auto`.
+            Self::Generator(..) if matches!(key, "size" | "rate") => {
+                if option == "auto" {
+                    Word::key("vj.gen.auto")
+                } else {
+                    Word::raw(option)
+                }
+            }
+            Self::Generator(..) => Word::first(&[format!("vj.gen.{key}.{option}")], option),
+        }
+    }
+
+    /// What drives the number `key` by itself: what a modulation of it is set on, and what it is now.
+    fn modulation(&self, spec: &NumSpec) -> Option<(ModTarget, Option<Modulation>, Range)> {
+        if !spec.modulatable {
+            return None;
+        }
+        let range = Range::new(spec.min, spec.max, spec.shown, spec.unit, spec.decimals);
+        match self {
+            Self::Effect(effect) => Some((
+                ModTarget::Effect {
+                    effect: effect.id.clone(),
+                    param: spec.key.clone(),
+                },
+                effect.modulation.get(&spec.key).copied(),
+                range,
+            )),
+            Self::Generator(clip, generator) => {
+                if !generator.numbers().contains(&spec.key.as_str()) {
+                    return None;
+                }
+                let field = format!("generator.{}", spec.key);
+                Some((
+                    ModTarget::Clip {
+                        clip: clip.id.clone(),
+                        field: field.clone(),
+                    },
+                    clip.modulation.get(&field).copied(),
+                    range.starting(modulation::start_range("generator", &spec.key)),
+                ))
+            }
+        }
+    }
+}
+
+/// The value as the settings write it: a whole number is an integer.
+fn written(value: f64, whole: bool) -> Value {
+    if whole || value.fract() == 0.0 {
+        Value::from(value as i64)
+    } else {
+        Value::from(value)
+    }
+}
+
+/// The settings of an effect, as rows.
+pub(super) fn effect_rows(effect: &Effect, open: &HashSet<String>) -> Vec<Row> {
+    let name = effect.kind.name();
+    let Some(spec) = xhape_project::vj_effects::catalog()
+        .iter()
+        .find(|spec| spec.name == name)
+    else {
+        return Vec::new();
+    };
+    let specs: Vec<Spec> = spec.params.iter().map(Spec::from).collect();
+    rows(&Owner::Effect(effect), &specs, spec.animated, open)
+}
+
+/// The settings of a generator clip, as rows.
+pub(super) fn generator_rows(
+    clip: &Clip,
+    generator: &Generator,
+    open: &HashSet<String>,
+) -> Vec<Row> {
+    rows(
+        &Owner::Generator(clip, generator),
+        &generator_specs(generator),
+        false,
+        open,
+    )
+}
+
+fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String>) -> Vec<Row> {
+    let settings = Rc::new(owner.settings());
+    let make = owner.maker();
+    let id = owner.id();
+    let text = |key: &str| {
+        settings
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let number_of = |spec: &NumSpec, tag: &str| {
+        let value = settings
+            .get(&spec.key)
+            .and_then(Value::as_f64)
+            .unwrap_or(f64::from(spec.default));
+        let (settings, make, key, whole) =
+            (settings.clone(), make.clone(), spec.key.clone(), spec.whole);
+        let mut number = Number::new(
+            Word::raw(tag),
+            value,
+            (f64::from(spec.min), f64::from(spec.max)),
+            f64::from(spec.default),
+            move |v| {
+                let mut next = (*settings).clone();
+                next.insert(key.clone(), written(v, whole));
+                make(next)
+            },
+        );
+        number.shown = spec.shown;
+        number.unit = spec.unit.into();
+        number.decimals = spec.decimals;
+        number.step = f64::from(spec.step);
+        number.whole = spec.whole;
+        if spec.whole {
+            number.per_pixel = ((f64::from(spec.max) - f64::from(spec.min)) / 160.0).max(0.05);
+        }
+        if let Some((target, current, range)) = owner.modulation(spec) {
+            number.modulation = Some(modulation::button(&target, current.as_ref(), &range, open));
+        }
+        number
+    };
+    // The rows of the modulation of a number, under the row that holds it.
+    let panel = |spec: &NumSpec, out: &mut Vec<Row>| {
+        if let Some((target, Some(current), range)) = owner.modulation(spec)
+            && open.contains(&modulation::key(&target))
+        {
+            out.extend(modulation::rows(
+                &format!("{id}/{}/mod", spec.key),
+                &target,
+                current,
+                &range,
+            ));
+        }
+    };
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < specs.len() {
+        let spec = &specs[at];
+        at += 1;
+        let key = spec.key();
+        let sync = settings.get("sync").and_then(Value::as_str);
+        if animated
+            && ((key == "rate" && sync != Some("free"))
+                || (key == "beats" && sync != Some("beats")))
+        {
+            continue;
+        }
+        let row_id = format!("{id}/{key}");
+        match spec {
+            Spec::Number(first) => {
+                let pair = match (specs.get(at), key) {
+                    (Some(Spec::Number(next)), "x" | "columns" | "positionX")
+                        if matches!(
+                            (key, next.key.as_str()),
+                            ("x", "y") | ("columns", "rows") | ("positionX", "positionY")
+                        ) =>
+                    {
+                        Some(next)
+                    }
+                    _ => None,
+                };
+                if let Some(second) = pair {
+                    at += 1;
+                    let tags = if key == "columns" {
+                        ("C", "R")
+                    } else {
+                        ("X", "Y")
+                    };
+                    let label = if key == "positionX" {
+                        Word::first(&["vj.gen.position".into()], "position")
+                    } else {
+                        owner.label(&format!("{key}{}", second.key))
+                    };
+                    out.push(Row::numbers(
+                        row_id,
+                        label,
+                        vec![number_of(first, tags.0), number_of(second, tags.1)],
+                    ));
+                    panel(first, &mut out);
+                    panel(second, &mut out);
+                } else {
+                    out.push(Row::numbers(
+                        row_id,
+                        owner.label(key),
+                        vec![number_of(first, "↔")],
+                    ));
+                    panel(first, &mut out);
+                }
+            }
+            Spec::Snap { key, values, off } => {
+                let value = settings.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                let current = values
+                    .iter()
+                    .position(|v| (*v - value).abs() < 1e-4)
+                    .unwrap_or(0);
+                let (settings, make, name, values) =
+                    (settings.clone(), make.clone(), key.clone(), values.clone());
+                let options = values
+                    .iter()
+                    .map(|v| {
+                        if *off && *v == 0.0 {
+                            Word::key("vj.gen.advance.off")
+                        } else {
+                            Word::raw(beat_label(*v))
+                        }
+                    })
+                    .collect();
+                out.push(Row::new(
+                    row_id,
+                    owner.label(key),
+                    Control::Segments {
+                        options,
+                        current,
+                        pick: Rc::new(move |at| {
+                            let mut next = (*settings).clone();
+                            next.insert(name.clone(), written(f64::from(*values.get(at)?), false));
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+            Spec::Choice { key, options } => {
+                let current = options.iter().position(|o| *o == text(key)).unwrap_or(0);
+                let words = options.iter().map(|o| owner.option(key, o)).collect();
+                let (settings, make, name, options) =
+                    (settings.clone(), make.clone(), key.clone(), options.clone());
+                out.push(Row::new(
+                    row_id,
+                    owner.label(key),
+                    Control::Segments {
+                        options: words,
+                        current,
+                        pick: Rc::new(move |at| {
+                            let mut next = (*settings).clone();
+                            next.insert(name.clone(), Value::from(options.get(at)?.as_str()));
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+            Spec::Colour(key) => {
+                let (settings, make, name) = (settings.clone(), make.clone(), key.clone());
+                out.push(Row::new(
+                    row_id,
+                    owner.label(key),
+                    Control::Colour {
+                        value: text(key),
+                        set: Rc::new(move |colour| {
+                            let mut next = (*settings).clone();
+                            next.insert(name.clone(), Value::from(colour));
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+            Spec::Flag(key) => {
+                let (settings, make, name) = (settings.clone(), make.clone(), key.clone());
+                out.push(Row::new(
+                    row_id,
+                    owner.label(key),
+                    Control::Flag {
+                        on: settings.get(key).and_then(Value::as_bool).unwrap_or(false),
+                        set: Rc::new(move |on| {
+                            let mut next = (*settings).clone();
+                            next.insert(name.clone(), Value::from(on));
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+            Spec::Text(key) => {
+                let (settings, make, name) = (settings.clone(), make.clone(), key.clone());
+                out.push(Row::new(
+                    row_id,
+                    owner.label(key),
+                    Control::Text {
+                        value: text(key),
+                        placeholder: Word::raw(""),
+                        set: Rc::new(move |value| {
+                            let mut next = (*settings).clone();
+                            next.insert(name.clone(), Value::from(value));
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+        }
+    }
+    out
+}

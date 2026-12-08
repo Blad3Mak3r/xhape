@@ -5,6 +5,7 @@
 pub mod bar;
 pub mod cells;
 pub mod grid;
+pub mod inspector;
 pub mod status;
 
 /// A name the show may leave to the screen: its own, or its number (`vj.layer.default`, `vj.deck.default`).

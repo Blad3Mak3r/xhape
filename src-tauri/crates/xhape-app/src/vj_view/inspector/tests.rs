@@ -1,0 +1,732 @@
+use xhape_core::FrameRate;
+use xhape_project::vj::{Generator, Vj, VjOp};
+use xhape_project::{Project, ProjectMode};
+
+use super::*;
+use crate::App;
+use crate::history::Document;
+
+fn show() -> Project {
+    let mut project = Project::new("Show", FrameRate::Fps25);
+    project.mode = ProjectMode::Vj;
+    let mut n = 0;
+    project.vj = Vj::starting(&mut || {
+        n += 1;
+        format!("g{n}")
+    });
+    project
+}
+
+/// Applies `op` with ids `n1`, `n2`, ... that no other call of it uses.
+fn put(project: &mut Project, op: VjOp) {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    xhape_project::vj::apply(project, op, || {
+        format!(
+            "n{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A show with a strobe on the first layer's first column.
+fn strobe() -> (Project, String, String) {
+    let mut project = show();
+    let layer = project.vj.layers[0].id.clone();
+    let column = project.vj.decks[0].columns[0].id.clone();
+    put(
+        &mut project,
+        VjOp::PlaceGenerator {
+            generator: serde_json::from_value(serde_json::json!({ "kind": "strobe" })).unwrap(),
+            layer: layer.clone(),
+            column,
+        },
+    );
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    (project, layer, clip)
+}
+
+fn of(project: &Project, state: &State, focus: &Focus<'_>) -> Vec<Row> {
+    rows(&project.vj, &project.videos, focus, state)
+}
+
+fn find<'a>(rows: &'a [Row], id: &str) -> &'a Row {
+    rows.iter()
+        .find(|row| row.id.ends_with(id))
+        .unwrap_or_else(|| {
+            panic!(
+                "no row {id} in {:?}",
+                rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>()
+            )
+        })
+}
+
+fn keys(rows: &[Row]) -> Vec<String> {
+    rows.iter().map(|row| row.id.clone()).collect()
+}
+
+#[test]
+fn nothing_selected_should_say_so_on_each_panel() {
+    let project = show();
+    for (tab, key) in [
+        (Tab::Clip, "vj.inspector.noClip"),
+        (Tab::Group, "vj.inspector.noGroup"),
+    ] {
+        let state = State {
+            tab,
+            ..State::default()
+        };
+        let rows = of(&project, &state, &Focus::default());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].label, Word::key(key));
+    }
+}
+
+#[test]
+fn a_generator_clip_should_list_its_settings_from_its_kind() {
+    let (project, _, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let rate = find(&rows, "/generator/rate");
+    let number = rate.number(0).unwrap();
+    assert_eq!(number.value, 8.0);
+    assert_eq!(number.unit, "Hz");
+    assert_eq!(number.text(), "8.0");
+    assert!(
+        number.modulation.is_some(),
+        "a strobe's rate can be modulated"
+    );
+    // Dragging the label sideways moves the rate by pixels, a tenth of it with Shift.
+    let moved = number.dragged(8.0, 40.0, false);
+    assert!(moved > 8.0);
+    assert!(number.dragged(8.0, 40.0, true) < moved);
+    let Some(VjOp::ClipGenerator { generator, .. }) = number.at(12.0) else {
+        panic!("the rate is a setting of the generator");
+    };
+    assert!(matches!(generator, Generator::Strobe { rate, .. } if (rate - 12.0).abs() < 1e-6));
+    // A number out of its range is brought into it, and what is not a number is not an edit.
+    let Some(VjOp::ClipGenerator { generator, .. }) = number.at(1e9) else {
+        panic!("clamped");
+    };
+    assert!(matches!(generator, Generator::Strobe { rate, .. } if rate <= 30.0));
+    assert!(number.at(f64::NAN).is_none());
+    assert_eq!(number.typed("10"), Some(10.0));
+    assert_eq!(number.typed("ten"), None);
+    // The colour is a setting too.
+    let Control::Colour { value, .. } = &find(&rows, "/generator/colour").control else {
+        panic!("a colour");
+    };
+    assert_eq!(value, "#ffffff");
+    assert!(matches!(
+        find(&rows, "/generator/colour").text("#112233".into()),
+        Some(VjOp::ClipGenerator { .. })
+    ));
+}
+
+#[test]
+fn the_clip_panel_should_list_its_transport_and_transform() {
+    let (project, _, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    for id in [
+        "/duration",
+        "/direction",
+        "/speed",
+        "/tempo",
+        "/region",
+        "/cues",
+        "/name",
+        "/trigger",
+        "/playback",
+        "/scale",
+        "/position",
+        "/rotation",
+        "/anchor",
+        "/crop-a",
+        "/crop-b",
+        "/fx",
+        "/dashboard",
+    ] {
+        find(&rows, id);
+    }
+    assert!(
+        !rows.iter().any(|row| row.id.ends_with("/fit")),
+        "a generator has no fit"
+    );
+    // The trigger is picked by its place.
+    let Some(VjOp::ClipTrigger { trigger, .. }) = find(&rows, "/trigger").pick(1) else {
+        panic!("a trigger");
+    };
+    assert_eq!(trigger, xhape_project::vj::Trigger::Piano);
+    let Do::SetCue { index, .. } = find(&rows, "/cues").press(2, false) else {
+        panic!("an empty cue is set where the playhead is");
+    };
+    assert_eq!(index, 2);
+}
+
+#[test]
+fn a_cue_that_is_set_should_jump_and_clear_with_alt() {
+    let (mut project, _, clip) = strobe();
+    put(
+        &mut project,
+        VjOp::ClipCue {
+            clip: clip.clone(),
+            index: 1,
+            position: Some(0.5),
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let cues = find(&rows, "/cues");
+    assert!(matches!(cues.press(1, false), Do::Jump { index: 1, .. }));
+    assert!(matches!(
+        cues.press(1, true),
+        Do::Edit(VjOp::ClipCue { position: None, .. })
+    ));
+}
+
+#[test]
+fn the_speed_and_the_tempo_should_edit_the_clip() {
+    let (project, _, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let Some(VjOp::ClipSpeed { value, .. }) = find(&rows, "/speed").number(0).unwrap().at(2.0)
+    else {
+        panic!("a speed");
+    };
+    assert_eq!(value, 2.0);
+    // Free, then 1, 2, 4... beats.
+    let Some(VjOp::ClipTempo { tempo, .. }) = find(&rows, "/tempo").pick(3) else {
+        panic!("a tempo");
+    };
+    assert_eq!(tempo, xhape_project::vj::Tempo::Beats { beats: 4 });
+    let Some(VjOp::ClipTempo { tempo, .. }) = find(&rows, "/tempo").pick(0) else {
+        panic!("free");
+    };
+    assert_eq!(tempo, xhape_project::vj::Tempo::Free);
+}
+
+#[test]
+fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
+    let (mut project, layer, _) = strobe();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let rows = of(&project, &state, &focus);
+    let add = find(&rows, "/add");
+    let Control::Select { options, .. } = &add.control else {
+        panic!("a select");
+    };
+    // The kinds are listed by category, each under its heading, and none is for the composition only.
+    assert!(options[0].heading);
+    assert!(
+        !options
+            .iter()
+            .any(|o| o.word == Word::key("vj.effect.feedback"))
+    );
+    let brightness = options
+        .iter()
+        .position(|o| o.word == Word::key("vj.effect.brightness"))
+        .unwrap();
+    assert!(!options[brightness].heading);
+    let Some(op) = add.pick(brightness) else {
+        panic!("a pick adds an effect");
+    };
+    put(&mut project, op);
+    assert_eq!(add.pick(0), None, "a heading adds nothing");
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Layer(layer.clone()),
+            kind: "blur".into(),
+        },
+    );
+    let rows = of(&project, &state, &focus);
+    let first = project.vj.layers[0].effects[0].id.clone();
+    let heads = rows
+        .iter()
+        .filter(|row| matches!(&row.control, Control::Head(head) if head.fold.is_some()))
+        .count();
+    assert_eq!(heads, 2);
+    let head = find(&rows, &first);
+    // Move up is not possible on the first, bypass is an edit, and the name folds the effect.
+    assert_eq!(head.press(4, false), Do::Nothing, "the first cannot go up");
+    assert!(matches!(
+        head.press(5, false),
+        Do::Edit(VjOp::MoveEffect { index: 1, .. })
+    ));
+    assert!(matches!(
+        head.press(0, false),
+        Do::Edit(VjOp::EffectBypass { bypass: true, .. })
+    ));
+    assert!(matches!(head.fold(), Do::Fold(_)));
+    // Its settings follow it, each from the catalogue.
+    let amount = find(&rows, &format!("{first}/amount")).number(0).unwrap();
+    assert_eq!((amount.min, amount.max, amount.value), (-1.0, 1.0, 0.0));
+    let Some(VjOp::EffectParams { kind, .. }) = amount.at(0.5) else {
+        panic!("a setting of the effect");
+    };
+    assert_eq!(
+        serde_json::to_value(kind).unwrap()["amount"],
+        serde_json::json!(0.5)
+    );
+    // Folded, the settings are gone.
+    let mut folded = state.clone();
+    assert!(folded.apply(&Do::Fold(first.clone())));
+    let rows = of(&project, &folded, &focus);
+    assert!(!rows.iter().any(|row| row.id == format!("{first}/amount")));
+    // Opened again, they are back.
+    folded.apply(&Do::Fold(first.clone()));
+    assert!(
+        of(&project, &folded, &focus)
+            .iter()
+            .any(|row| row.id == format!("{first}/amount"))
+    );
+}
+
+#[test]
+fn an_effect_should_show_only_the_pace_that_applies() {
+    let (mut project, layer, _) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Layer(layer.clone()),
+            kind: "rotate".into(),
+        },
+    );
+    let id = project.vj.layers[0].effects[0].id.clone();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let ids = keys(&of(&project, &state, &focus));
+    let synced = ids.contains(&format!("{id}/beats"));
+    assert_ne!(
+        synced,
+        ids.contains(&format!("{id}/rate")),
+        "one of the two"
+    );
+}
+
+#[test]
+fn a_pair_of_numbers_that_belong_together_should_share_a_row() {
+    let (mut project, layer, _) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Layer(layer.clone()),
+            kind: "shift".into(),
+        },
+    );
+    let id = project.vj.layers[0].effects[0].id.clone();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let rows = of(&project, &state, &focus);
+    let pair = find(&rows, &format!("{id}/x"));
+    assert!(pair.number(1).is_some());
+    assert!(!rows.iter().any(|row| row.id == format!("{id}/y")));
+}
+
+#[test]
+fn a_modulation_should_start_open_and_edit_its_source() {
+    let (project, layer, _) = strobe();
+    let mut state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let rows = of(&project, &state, &focus);
+    let master = find(&rows, "/master").number(0).unwrap();
+    let modulation = master
+        .modulation
+        .as_ref()
+        .expect("a layer's master can be modulated");
+    assert!(!modulation.on);
+    let Do::Start(key, op) = modulation.press() else {
+        panic!("it starts a modulation");
+    };
+    assert!(matches!(
+        op,
+        VjOp::SetModulation {
+            modulation: Some(_),
+            ..
+        }
+    ));
+    let mut project = project;
+    put(&mut project, op);
+    assert!(state.apply(&Do::Start(key, VjOp::CompositionBypass { bypass: false })));
+    let rows = of(&project, &state, &focus);
+    // Its rows come under the master, deeper.
+    let source = rows
+        .iter()
+        .find(|row| row.id.ends_with("/source") && row.depth == 1)
+        .expect("the source of the modulation");
+    // LFO, audio, off: audio is the one to go to.
+    let Some(VjOp::SetModulation {
+        modulation: Some(audio),
+        ..
+    }) = source.pick(1)
+    else {
+        panic!("a source");
+    };
+    assert!(matches!(
+        audio.source,
+        xhape_project::vj_modulation::Source::Audio { .. }
+    ));
+    assert!(matches!(
+        source.pick(2),
+        Some(VjOp::SetModulation {
+            modulation: None,
+            ..
+        })
+    ));
+    assert_eq!(source.pick(0), None, "it is the LFO already");
+    // The limits are numbers of the setting, in its own units.
+    let between = rows
+        .iter()
+        .find(|row| row.id.ends_with("/between"))
+        .unwrap();
+    assert_eq!(between.number(0).unwrap().shown, 100.0);
+    assert!(between.number(1).is_some());
+    // Pressing the button again closes the rows, now that it is modulated.
+    let rows_now = of(&project, &state, &focus);
+    let again = find(&rows_now, "/master")
+        .number(0)
+        .unwrap()
+        .modulation
+        .as_ref()
+        .unwrap()
+        .press();
+    assert!(matches!(again, Do::Open(_)));
+}
+
+#[test]
+fn the_levels_of_a_layer_should_edit_it_by_their_ranges() {
+    let (project, layer, _) = strobe();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let rows = of(&project, &state, &focus);
+    let opacity = find(&rows, "/opacity").number(0).unwrap();
+    assert_eq!(opacity.text(), "100");
+    assert_eq!(opacity.along(0.25), 0.25);
+    assert_eq!(opacity.fraction(), 1.0);
+    assert!(matches!(
+        opacity.at(0.4),
+        Some(VjOp::LayerOpacity { value, .. }) if (value - 0.4).abs() < 1e-6
+    ));
+    assert!(matches!(
+        find(&rows, "/blend").pick(1),
+        Some(VjOp::LayerBlend { .. })
+    ));
+    assert!(matches!(
+        find(&rows, "/autopilot").pick(3),
+        Some(VjOp::LayerAutopilot { .. })
+    ));
+    assert!(matches!(
+        find(&rows, "/routeOnly").flag(true),
+        Some(VjOp::LayerRouteOnly { enabled: true, .. })
+    ));
+    assert!(matches!(
+        find(&rows, "/source").pick(0),
+        Some(VjOp::LayerSource { source: None, .. })
+    ));
+    assert!(matches!(
+        find(&rows, "/mask").pick(1),
+        Some(VjOp::LayerMask { mask: Some(_), .. })
+    ));
+}
+
+#[test]
+fn a_clip_selected_should_show_its_layer_in_the_layer_panel() {
+    let (project, layer, clip) = strobe();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let rows = of(
+        &project,
+        &state,
+        &Focus {
+            clip: Some(&clip),
+            layer: None,
+        },
+    );
+    assert!(rows.iter().any(|row| row.id == format!("{layer}/name")));
+}
+
+#[test]
+fn a_group_should_list_its_blend_levels_and_effects() {
+    let mut project = show();
+    let layers: Vec<String> = project
+        .vj
+        .layers
+        .iter()
+        .take(2)
+        .map(|l| l.id.clone())
+        .collect();
+    put(&mut project, VjOp::GroupLayers { layers });
+    let group = project.vj.groups[0].id.clone();
+    let state = State {
+        tab: Tab::Group,
+        group: Some(group.clone()),
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    for id in [
+        "/name", "/blend", "/master", "/opacity", "/note", "/fx", "/add",
+    ] {
+        find(&rows, id);
+    }
+    assert!(matches!(
+        find(&rows, "/master").number(0).unwrap().at(0.5),
+        Some(VjOp::GroupMaster { .. })
+    ));
+    assert!(matches!(
+        find(&rows, "/blend").pick(1),
+        Some(VjOp::GroupBlend { .. })
+    ));
+}
+
+#[test]
+fn the_composition_should_take_the_effects_that_need_its_frames() {
+    let project = show();
+    let state = State {
+        tab: Tab::Composition,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    let Control::Select { options, .. } = &find(&rows, "/add").control else {
+        panic!("a select");
+    };
+    assert!(
+        options
+            .iter()
+            .any(|o| o.word == Word::key("vj.effect.feedback"))
+    );
+    assert!(matches!(
+        find(&rows, "composition/bypass").flag(true),
+        Some(VjOp::CompositionBypass { bypass: true })
+    ));
+}
+
+#[test]
+fn the_dashboard_should_list_eight_knobs_and_the_one_picked() {
+    let project = show();
+    let mut state = State {
+        tab: Tab::Dashboard,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    for at in 0..8 {
+        let knob = find(&rows, &format!("/knob/{at}")).number(0).unwrap();
+        assert!(matches!(
+            knob.at(0.5),
+            Some(VjOp::DashboardValue { knob, .. }) if knob == at
+        ));
+    }
+    // Picking a knob shows its name, and the first has none that moves anything.
+    assert_eq!(find(&rows, "/pick").press(3, false), Do::Knob(3));
+    assert!(state.apply(&Do::Knob(3)));
+    let rows = of(&project, &state, &Focus::default());
+    assert!(matches!(
+        find(&rows, "/name/3").text("Strobe".into()),
+        Some(VjOp::RenameKnob { knob: 3, .. })
+    ));
+    find(&rows, "/links/3");
+}
+
+#[test]
+fn the_links_of_a_knob_should_be_unlinked_and_limited() {
+    let (mut project, layer, _) = strobe();
+    put(
+        &mut project,
+        VjOp::DashboardLink {
+            scope: xhape_project::vj::Scope::Composition,
+            knob: 0,
+            target: xhape_project::vj::Target::LayerMaster { layer },
+            min: None,
+            max: None,
+        },
+    );
+    let state = State {
+        tab: Tab::Dashboard,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    let link = find(&rows, "/link/0/0");
+    assert!(matches!(
+        link.press(0, false),
+        Do::Edit(VjOp::DashboardUnlink { .. })
+    ));
+    let range = find(&rows, "/link/0/0/range");
+    assert!(matches!(
+        range.number(1).unwrap().at(0.5),
+        Some(VjOp::DashboardLink { max: Some(max), .. }) if (max - 0.5).abs() < 1e-6
+    ));
+}
+
+#[test]
+fn a_whole_number_should_be_rounded_to_a_whole() {
+    let (mut project, layer, _) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Layer(layer.clone()),
+            kind: "kaleidoscope".into(),
+        },
+    );
+    let id = project.vj.layers[0].effects[0].id.clone();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let rows = of(&project, &state, &focus);
+    let segments = find(&rows, &format!("{id}/segments")).number(0).unwrap();
+    assert!(segments.whole);
+    let Some(VjOp::EffectParams { kind, .. }) = segments.at(7.4) else {
+        panic!("segments");
+    };
+    assert_eq!(
+        serde_json::to_value(kind).unwrap()["segments"].as_f64(),
+        Some(7.0)
+    );
+}
+
+#[test]
+fn every_row_should_have_its_own_id() {
+    let (mut project, layer, clip) = strobe();
+    for kind in ["brightness", "blur", "kaleidoscope", "shift"] {
+        for target in [
+            xhape_project::vj::EffectTarget::Clip(clip.clone()),
+            xhape_project::vj::EffectTarget::Layer(layer.clone()),
+        ] {
+            put(
+                &mut project,
+                VjOp::AddEffect {
+                    target,
+                    kind: kind.into(),
+                },
+            );
+        }
+    }
+    let mut state = State::default();
+    for tab in [Tab::Clip, Tab::Layer, Tab::Composition, Tab::Dashboard] {
+        state.tab = tab;
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: Some(&layer),
+        };
+        let ids = keys(&of(&project, &state, &focus));
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "{tab:?}: {ids:?}");
+    }
+}
+
+#[test]
+fn a_hand_move_should_reach_the_backend_without_a_step_of_undo_each() {
+    let scratch = tempfile::tempdir().unwrap();
+    let app = App::new(crate::Paths {
+        data: scratch.path().join("data"),
+        logs: scratch.path().join("logs"),
+        cache: scratch.path().join("cache"),
+    });
+    let state = app
+        .project_new("Show".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+        .unwrap();
+    let mut document = Document::new(state.project.clone());
+    let layer = state.project.vj.layers[0].id.clone();
+    let level = |document: &Document| document.project().vj.layers[0].opacity;
+    let op = |value: f32| VjOp::LayerOpacity {
+        layer: layer.clone(),
+        value,
+    };
+    assert!(drag(&app, &mut document, op(0.8)).unwrap());
+    assert!(drag(&app, &mut document, op(0.6)).unwrap());
+    assert_eq!(level(&document), 0.6);
+    assert!(!document.can_undo(), "a move is no step yet");
+    commit(&app, &mut document, op(0.4), true).unwrap();
+    assert_eq!(level(&document), 0.4);
+    document.undo();
+    assert_eq!(level(&document), 1.0, "the whole sweep is one step");
+    assert!(!document.can_undo());
+    // An edit that is not a number cannot be previewed, and is left for the commit.
+    assert!(
+        !drag(
+            &app,
+            &mut document,
+            VjOp::RenameLayer {
+                layer: layer.clone(),
+                name: "x".into()
+            }
+        )
+        .unwrap()
+    );
+    commit(
+        &app,
+        &mut document,
+        VjOp::RenameLayer {
+            layer,
+            name: "x".into(),
+        },
+        false,
+    )
+    .unwrap();
+    assert!(document.can_undo());
+}
+
+#[test]
+fn words_should_ask_the_first_key_that_has_words() {
+    let say = |key: &str| {
+        if key == "b" {
+            "Bee".to_owned()
+        } else {
+            key.to_owned()
+        }
+    };
+    let with = |key: &str, value: &str| format!("{key}:{value}");
+    let first = Word::first(&["a".into(), "b".into()], "raw");
+    assert_eq!(first.text(&say, &with), "Bee");
+    assert_eq!(Word::first(&["a".into()], "raw").text(&say, &with), "raw");
+    assert_eq!(Word::with("k", 3).text(&say, &with), "k:3");
+    assert_eq!(first.keys(), vec!["a", "b"]);
+}
