@@ -88,6 +88,17 @@ fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
     crate::d3d12::device()
 }
 
+/// FFmpeg's D3D12VA device type, which only Windows uses (older FFmpeg headers do not have it).
+#[cfg(windows)]
+fn d3d12_kind() -> Option<AVHWDeviceType> {
+    Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA)
+}
+
+#[cfg(not(windows))]
+fn d3d12_kind() -> Option<AVHWDeviceType> {
+    None
+}
+
 #[cfg(not(windows))]
 fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
     None
@@ -1034,7 +1045,7 @@ fn gpu_device(
 ) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &'static str)> {
     let decoder = ffmpeg_next::decoder::find(codec)?;
     let method = ffmpeg_next::ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
-    let first = d3d12.then_some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA);
+    let first = d3d12.then(d3d12_kind).flatten();
     first.iter().chain(DEVICES).find_map(|&kind| {
         // SAFETY: the configurations are static and read until the first null one.
         let supported = (0..).map_while(|i| unsafe {
@@ -1046,7 +1057,7 @@ fn gpu_device(
         {
             return None;
         }
-        let device = if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA {
+        let device = if Some(kind) == d3d12_kind() {
             d3d12_device()?
         } else {
             let mut device = std::ptr::null_mut();
