@@ -308,6 +308,34 @@ impl App {
         })
     }
 
+    /// Sets or removes a wait or a loop of a timeline (`PutControl`, `RemoveControl`).
+    pub fn control_edit(
+        &self,
+        project: Project,
+        op: xhape_project::ShowEdit,
+    ) -> Result<ProjectState> {
+        self.run(move |s| {
+            s.update(project)?;
+            s.show_edit(op)
+        })
+    }
+
+    /// Adds a wait or a loop at the absolute `frame` of a timeline.
+    pub fn control_add(
+        &self,
+        project: Project,
+        timeline: &str,
+        frame: u64,
+        kind: xhape_project::show::ShowControlKind,
+        name: String,
+    ) -> Result<ProjectState> {
+        self.run(move |s| {
+            s.update(project)?;
+            s.add_show_control(timeline, frame, kind, name)
+                .map(|edited| edited.state)
+        })
+    }
+
     /// The segments of a timeline's tempo map, in frames, for the ruler and the grid to draw.
     pub fn tempo_segments(&self, project: &Project, timeline: &str) -> Vec<BeatSegment> {
         project

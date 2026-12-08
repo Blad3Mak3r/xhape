@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { Icon, IconButton, Button, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, TabItem, Tabs } from "widgets.slint";
+import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble } from "widgets.slint";
+import { ConfirmDialog } from "dialogs.slint";
 
 // The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
@@ -76,6 +77,7 @@ export struct MarkRow {
     w: length,
     name: string,
     color: color,
+    selected: bool,
 }
 
 // What Rust puts into the timeline and what the timeline asks of it. A global, so the editor window does not carry
@@ -109,6 +111,9 @@ export global TimelineData {
     // The editing state: the magnet and ripple lamps, the tempo options, what a drag shows.
     in property <bool> snap-on;
     in property <int> ripple-mode;
+    // The rows of the Snap and Ripple option popups.
+    in property <[MenuEntry]> snap-menu;
+    in property <[MenuEntry]> ripple-menu;
     in property <[MenuEntry]> beats-options;
     in property <[MenuEntry]> unit-options;
     in property <int> beats-mode;
@@ -149,6 +154,8 @@ export global TimelineData {
     callback lane-double-clicked(length, length);
     callback snap-toggled();
     callback ripple-cycled();
+    // A row of a popup (0 Snap, 1 Ripple) was chosen.
+    callback options-chosen(int, int);
     callback click-toggled();
     callback bpm-committed(string);
     callback beats-picked(int);
@@ -157,6 +164,62 @@ export global TimelineData {
     callback mute-toggled(int);
     callback gain-committed(int, float);
     callback timeline-added();
+    // The rails: the loops and waits and the markers. `rail` is 0 for the markers, 1 for the loops and waits; `x` is
+    // in pixels of the clip area.
+    callback rail-pressed(int, length, bool);
+    callback rail-moved(length, bool);
+    callback rail-released();
+    callback rail-double-clicked(int, length);
+    // The rows of the context menu of a rail, asked for at `x` of `rail` before it opens.
+    in property <[MenuEntry]> rail-menu;
+    callback rail-menu-requested(int, length);
+    callback rail-menu-chosen(int, int);
+    // The name of a mark being typed over, where it is (content pixels) and how wide.
+    in property <bool> rename-on;
+    // Where the name is typed: 0 over a mark of a rail, 1 over a track header, 2 over a clip, 3 over a tab.
+    in property <int> rename-in;
+    in property <int> rename-rail;
+    in property <length> rename-x;
+    in property <length> rename-y;
+    in property <length> rename-w;
+    in property <string> rename-text;
+    callback rename-committed(string);
+    callback rename-done();
+
+    // A right click on the clip area (2, x, y), a track header (3, x, y of the headers) or a tab (`tab-menu-requested`):
+    // the menu is written into `rail-menu` and the pointer area opens it.
+    callback context-requested(int, length, length);
+    callback tab-menu-requested(int);
+    callback tab-double-clicked(int);
+    callback header-double-clicked(length, length);
+    // The tabs: a fixed width, the one being dragged (index, how far), where it would land, and the confirmation
+    // before a timeline is removed.
+    in property <length> tab-w: 104px;
+    in property <length> tab-line: -1px;
+    callback tab-dragged(int, length);
+    callback tab-dropped(int, length);
+    in property <string> confirm-name;
+    callback confirm-accepted();
+    callback confirm-cancelled();
+    // The popover of the picked tempo change (1), wait (2) or loop (3); 0 is none.
+    in property <int> pop-kind;
+    in property <length> pop-x;
+    in property <string> pop-name;
+    in property <string> pop-bpm;
+    in property <string> pop-at;
+    in property <string> pop-end;
+    in property <string> pop-turns;
+    in property <int> pop-beats;
+    in property <int> pop-unit;
+    in property <int> pop-repeat;
+    in property <bool> pop-invalid;
+    in property <[MenuEntry]> repeat-options;
+    // A field was typed: 0 BPM, 1 name, 2 position, 3 end, 4 turns.
+    callback pop-typed(int, string);
+    // A list was picked: 0 beats, 1 beat unit, 2 repeat.
+    callback pop-picked(int, int);
+    callback pop-deleted();
+    callback pop-closed();
 }
 
 // The block of an audio or video clip.
@@ -466,6 +529,222 @@ component TrackHeader inherits Rectangle {
 }
 
 // The bar above the lanes: timelines, what the ruler counts, the tempo, and the toggles of the editor.
+// The chevron beside Snap and Ripple (`.snap-options`): a drawn menu of `entries` under it.
+component OptionsButton inherits Rectangle {
+    in property <string> tooltip;
+    in property <[MenuEntry]> entries;
+    callback activated(int);
+    width: 24px;
+    height: Theme.icon-button-h;
+    IconButton {
+        width: parent.width;
+        height: parent.height;
+        icon: "chevron-down";
+        tooltip: root.tooltip;
+        pressed: popup.is-open;
+        clicked => { if popup.is-open { popup.close(); } else { popup.show(); } }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: parent.height;
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            entries: root.entries;
+            activated(row, sub) => { popup.close(); root.activated(row); }
+            dismissed => { popup.close(); }
+            init => { self.grab(); }
+        }
+    }
+}
+
+// The pointer over a rail of marks (0) or of loops and waits (1): a press picks or begins a drag, a double click
+// renames, a right click asks for a menu and a click on the empty loops rail offers to add one.
+component RailPointer inherits TouchArea {
+    in property <int> rail;
+    callback menu(length, length);
+
+    function ask() {
+        TimelineData.rail-menu-requested(root.rail, self.mouse-x);
+        root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    }
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            if root.rail == 1 && TimelineData.controls.length == 0 {
+                root.ask();
+            } else {
+                TimelineData.rail-pressed(root.rail, self.mouse-x, event.modifiers.alt);
+            }
+        } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+            root.ask();
+        } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+            TimelineData.rail-released();
+        } else if event.kind == PointerEventKind.move {
+            TimelineData.rail-moved(self.mouse-x, event.modifiers.alt);
+        }
+    }
+    double-clicked => { TimelineData.rail-double-clicked(root.rail, self.mouse-x); }
+}
+
+// What the picked tempo change (`.tempo-editor`) or loop or wait edits, opened under it.
+component RailPopover inherits Rectangle {
+    private property <bool> tempo: TimelineData.pop-kind == 1;
+    private property <bool> looped: TimelineData.pop-kind == 3;
+
+    width: root.tempo ? 400px : 300px;
+    height: root.tempo ? 48px : root.looped ? 292px : 172px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    // A press here is not a press of the rail or the lanes under it.
+    TouchArea { }
+    if root.tempo: HorizontalLayout {
+        padding: 8px;
+        spacing: 6px;
+        TextField {
+            width: 64px;
+            monospace: true;
+            align: right;
+            value: TimelineData.pop-bpm;
+            invalid: TimelineData.pop-invalid;
+            committed(text) => { TimelineData.pop-typed(0, text); }
+        }
+        Text { text: "BPM"; color: Theme.ink-dim; font-size: Theme.text-legend; font-weight: Theme.weight-bold; vertical-alignment: center; }
+        Select { width: 56px; options: TimelineData.beats-options; current: TimelineData.pop-beats; picked(i) => { TimelineData.pop-picked(0, i); } }
+        Text { text: "/"; color: Theme.ink-dim; vertical-alignment: center; }
+        Select { width: 56px; options: TimelineData.unit-options; current: TimelineData.pop-unit; picked(i) => { TimelineData.pop-picked(1, i); } }
+        Button { text: @tr("marks.delete" => "Delete"); clicked => { TimelineData.pop-deleted(); } }
+        Button { text: @tr("marks.tempo.close" => "Done"); clicked => { TimelineData.pop-closed(); } }
+    }
+    if !root.tempo: VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Field {
+            label: @tr("show.name" => "Name");
+            TextField { value: TimelineData.pop-name; committed(text) => { TimelineData.pop-typed(1, text); } }
+        }
+        Field {
+            label: @tr("show.position" => "Position");
+            TextField { value: TimelineData.pop-at; monospace: true; committed(text) => { TimelineData.pop-typed(2, text); } }
+        }
+        if root.looped: Field {
+            label: @tr("show.loopEnd" => "Loop end");
+            TextField { value: TimelineData.pop-end; monospace: true; committed(text) => { TimelineData.pop-typed(3, text); } }
+        }
+        if root.looped: Field {
+            label: @tr("show.repeat" => "Repeat");
+            Select { options: TimelineData.repeat-options; current: TimelineData.pop-repeat; picked(i) => { TimelineData.pop-picked(2, i); } }
+        }
+        if root.looped && TimelineData.pop-repeat == 1: Field {
+            label: @tr("show.totalTurns" => "Total turns");
+            TextField { value: TimelineData.pop-turns; monospace: true; committed(text) => { TimelineData.pop-typed(4, text); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            Button { text: @tr("show.removeControl" => "Remove control"); variant: ButtonVariant.danger; clicked => { TimelineData.pop-deleted(); } }
+            Button { text: @tr("marks.tempo.close" => "Done"); clicked => { TimelineData.pop-closed(); } }
+        }
+    }
+}
+
+// `.timeline-tab`: the strip of timelines, as `Tabs` draws it, with the three things the bar of the editor adds: a
+// press that moves far enough drags the tab to another place, a double click types over its name, and a right click
+// asks for its menu. Each tab is `tab-w` wide, so Rust works out where a dragged one lands.
+component TimelineTabs inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in property <int> current;
+    callback picked(int);
+    callback menu(length, length);
+    private property <int> dragging: -1;
+    private property <length> start-x;
+    private property <length> dx;
+    private property <bool> moved;
+    height: Theme.tab-h;
+    preferred-width: root.tabs.length * TimelineData.tab-w;
+    accessible-role: tab-list;
+
+    for item[index] in root.tabs: Rectangle {
+        private property <bool> on: index == root.current;
+        x: index * TimelineData.tab-w + (root.dragging == index && root.moved ? root.dx : 0px);
+        width: TimelineData.tab-w;
+        background: on ? Theme.panel-lo : touch.has-hover && !item.disabled ? Theme.panel-hi : transparent;
+        opacity: item.disabled ? 0.45 : 1;
+        accessible-role: tab;
+        accessible-label: item.text;
+        accessible-checkable: true;
+        accessible-checked: on;
+        accessible-enabled: !item.disabled;
+        accessible-action-default => { if !item.disabled { root.picked(index); } }
+        Rectangle {
+            y: parent.height - 2px;
+            height: 2px;
+            background: on ? Theme.phosphor : transparent;
+        }
+        HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-l;
+            spacing: Theme.space-sm;
+            Lamp {
+                size: Theme.lamp-key-size;
+                state: item.playing ? LampState.fault : on ? LampState.on : LampState.off;
+                y: (parent.height - self.height) / 2;
+                border-width: 0;
+            }
+            Text {
+                text: item.text;
+                color: on || (touch.has-hover && !item.disabled) ? Theme.ink : Theme.ink-dim;
+                font-weight: on ? Theme.weight-bold : Theme.weight-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: item.disabled ? MouseCursor.not-allowed : MouseCursor.default;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.dragging = index;
+                    root.start-x = self.absolute-position.x + self.mouse-x;
+                    root.dx = 0px;
+                    root.moved = false;
+                } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                    TimelineData.tab-menu-requested(index);
+                    root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                } else if event.kind == PointerEventKind.move && root.dragging == index && self.pressed {
+                    root.dx = self.absolute-position.x + self.mouse-x - root.start-x;
+                    if !root.moved && abs(root.dx) >= 4px { root.moved = true; }
+                    if root.moved && !TimelineData.playing { TimelineData.tab-dragged(index, root.dx); }
+                } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.dragging == index {
+                    if root.moved && !TimelineData.playing { TimelineData.tab-dropped(index, root.dx); }
+                    else if !root.moved && !item.disabled { root.picked(index); }
+                    root.dragging = -1;
+                    root.moved = false;
+                    root.dx = 0px;
+                }
+            }
+            double-clicked => { if !item.disabled { TimelineData.tab-double-clicked(index); } }
+        }
+        if item.tooltip != "": Tooltip { TipBubble { text: item.tooltip; } }
+    }
+    // Where the dragged tab would land.
+    if TimelineData.tab-line >= 0px && root.moved: Rectangle {
+        x: TimelineData.tab-line - 1px;
+        width: 2px;
+        background: Theme.phosphor;
+    }
+    if TimelineData.rename-on && TimelineData.rename-in == 3: TextField {
+        x: TimelineData.rename-x;
+        y: (parent.height - self.height) / 2;
+        width: TimelineData.tab-w;
+        height: 26px;
+        value: TimelineData.rename-text;
+        init => { self.focus-all(); }
+        committed(text) => { TimelineData.rename-committed(text); }
+        changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
+    }
+}
+
 component TimelineBar inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <int> current;
@@ -477,6 +756,7 @@ component TimelineBar inherits Rectangle {
     callback picked(int);
     callback ruler-picked(int);
     callback follow-toggled();
+    callback menu(length, length);
 
     height: Theme.tab-h;
     background: Theme.panel;
@@ -494,7 +774,7 @@ component TimelineBar inherits Rectangle {
             HorizontalLayout {
                 alignment: start;
                 spacing: 4px;
-                Tabs { tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } }
+                TimelineTabs { tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } menu(x, y) => { root.menu(x, y); } }
                 IconButton { icon: "plus"; tooltip: @tr("timeline.add" => "Add a timeline"); y: (parent.height - self.height) / 2; clicked => { TimelineData.timeline-added(); } }
                 IconButton { icon: "chevron-down"; tooltip: @tr("timeline.all" => "All timelines"); enabled: false; y: (parent.height - self.height) / 2; }
             }
@@ -527,9 +807,9 @@ component TimelineBar inherits Rectangle {
             Button { y: (parent.height - self.height) / 2; height: 30px; text: @tr("marks.tempo.add" => "+ Change"); tooltip: @tr("marks.tempo.add.hint" => "Starts a new tempo and time signature at the bar nearest the playhead"); clicked => { TimelineData.tempo-change-added(); } }
             LampToggle { text: @tr("tempo.click" => "Click"); on: root.click; tooltip: @tr("tempo.click.hint" => "Plays the metronome while this timeline plays."); clicked => { TimelineData.click-toggled(); } }
             LampToggle { text: @tr("snap.label" => "Snap"); on: TimelineData.snap-on; clicked => { TimelineData.snap-toggled(); } }
-            IconButton { icon: "chevron-down"; tooltip: @tr("snap.options" => "Snap options"); enabled: false; y: (parent.height - self.height) / 2; width: 24px; }
+            OptionsButton { tooltip: @tr("snap.options" => "Snap options"); entries: TimelineData.snap-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(0, row); } }
             LampToggle { text: @tr("ripple.label" => "Ripple"); on: TimelineData.ripple-mode != 0; tooltip: @tr("ripple.hint" => "Ripple editing: deleting or moving items shifts the ones after them. Click to change the mode."); clicked => { TimelineData.ripple-cycled(); } }
-            IconButton { icon: "chevron-down"; tooltip: @tr("ripple.options" => "Ripple options"); enabled: false; y: (parent.height - self.height) / 2; width: 24px; }
+            OptionsButton { tooltip: @tr("ripple.options" => "Ripple options"); entries: TimelineData.ripple-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(1, row); } }
             LampToggle { text: @tr("timeline.follow" => "Follow"); on: root.follow; tooltip: @tr("timeline.follow.hint" => "Scrolls the timeline with the playhead while playing. Scrolling by hand turns it off; press it to follow again."); clicked => { root.follow-toggled(); } }
         }
     }
@@ -539,7 +819,26 @@ component TimelineBar inherits Rectangle {
 export component TimelineScreen inherits Rectangle {
 
     private property <length> head-h: 34px + 22px + 28px;
-    
+
+    // Opens the menu written into `rail-menu` at a point of the window.
+    // It is kept inside the window: a menu near the bottom or the right edge opens up or to the left of the pointer.
+    function open-menu(x: length, y: length) {
+        rail-menu.open(
+            min(x - root.absolute-position.x, root.width - 240px),
+            min(y - root.absolute-position.y, root.height - TimelineData.rail-menu.length * 30px - 12px)
+        );
+    }
+
+    // Where the menu of a rail opens; the pointer areas of the rails ask it to.
+    rail-menu := ContextMenu {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        enabled: false;
+        entries: TimelineData.rail-menu;
+        activated(row, sub) => { TimelineData.rail-menu-chosen(row, sub); }
+    }
 
     VerticalLayout {
         TimelineBar {
@@ -553,6 +852,7 @@ export component TimelineScreen inherits Rectangle {
             picked(i) => { TimelineData.picked(i); }
             ruler-picked(i) => { TimelineData.ruler-picked(i); }
             follow-toggled => { TimelineData.follow-toggled(); }
+            menu(x, y) => { root.open-menu(x, y); }
         }
         HorizontalLayout {
             vertical-stretch: 1;
@@ -607,6 +907,17 @@ export component TimelineScreen inherits Rectangle {
                     y: root.head-h;
                     height: parent.height - root.head-h;
                     clip: true;
+                    // Behind the headers: a right click opens the menu of the header, or of the empty list; a double
+                    // click on a name types over it.
+                    TouchArea {
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                                TimelineData.context-requested(3, self.mouse-x, self.mouse-y + TimelineData.scroll-y);
+                                root.open-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                            }
+                        }
+                        double-clicked => { TimelineData.header-double-clicked(self.mouse-x, self.mouse-y + TimelineData.scroll-y); }
+                    }
                     Rectangle {
                         y: -TimelineData.scroll-y;
                         width: parent.width;
@@ -622,6 +933,16 @@ export component TimelineScreen inherits Rectangle {
                             font-size: Theme.text-status;
                             vertical-alignment: center;
                         }
+                    }
+                    if TimelineData.rename-on && TimelineData.rename-in == 1: TextField {
+                        x: 12px + 16px + 8px - 4px;
+                        y: TimelineData.rename-y - TimelineData.scroll-y;
+                        width: parent.width - self.x - 12px - 28px;
+                        height: 28px;
+                        value: TimelineData.rename-text;
+                        init => { self.focus-all(); }
+                        committed(text) => { TimelineData.rename-committed(text); }
+                        changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
                     }
                 }
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
@@ -699,6 +1020,9 @@ export component TimelineScreen inherits Rectangle {
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                                 TimelineData.lane-pressed(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control || event.modifiers.meta, event.modifiers.alt);
+                            } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                                TimelineData.context-requested(2, self.mouse-x, self.mouse-y);
+                                root.open-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                             } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
                                 TimelineData.lane-released();
                             } else if event.kind == PointerEventKind.move {
@@ -710,6 +1034,16 @@ export component TimelineScreen inherits Rectangle {
                             TimelineData.wheel(event.delta-x, event.delta-y, event.modifiers.control || event.modifiers.meta, event.modifiers.shift, self.mouse-x);
                             accept
                         }
+                    }
+                    if TimelineData.rename-on && TimelineData.rename-in == 2: TextField {
+                        x: TimelineData.rename-x - TimelineData.scroll-x;
+                        y: TimelineData.rename-y - TimelineData.scroll-y;
+                        width: max(120px, TimelineData.rename-w);
+                        height: 24px;
+                        value: TimelineData.rename-text;
+                        init => { self.focus-all(); }
+                        committed(text) => { TimelineData.rename-committed(text); }
+                        changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
                     }
                     ScrollBar {
                         x: 0;
@@ -763,17 +1097,36 @@ export component TimelineScreen inherits Rectangle {
                             y: 34px;
                             height: 22px;
                             Rectangle { height: 1px; background: Theme.rule; }
+                            // The regions first and the flags over them, as `.mark-region` and `.mark-marker`: the
+                            // name of a flag has a ground of its own, so a region under it is cut, not drawn through.
                             for mark in TimelineData.marks: Rectangle {
                                 x: mark.x;
-                                y: 0;
                                 width: max(1px, mark.w);
                                 height: parent.height;
+                                visible: mark.kind == 1;
                                 private property <color> tone: mark.color.alpha == 0 ? Theme.ink-dim : mark.color;
-                                background: mark.kind == 1 ? self.tone.mix(Theme.panel-lo, 0.22) : transparent;
-                                border-width: mark.kind == 1 ? 1px : 0px;
-                                border-color: mark.kind == 1 ? self.tone : transparent;
-                                clip: mark.kind == 1;
-                                if mark.kind != 1: Rectangle { width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
+                                background: mark.selected ? self.tone.mix(Theme.panel-lo, 0.4) : self.tone.mix(Theme.panel-lo, 0.22);
+                                border-width: mark.selected ? 2px : 1px;
+                                border-color: mark.selected ? Theme.ink : self.tone;
+                                clip: true;
+                                Text {
+                                    x: 8px;
+                                    height: parent.height;
+                                    width: parent.width - 16px;
+                                    text: mark.name;
+                                    color: Theme.ink;
+                                    font-size: Theme.text-legend;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                            for mark in TimelineData.marks: Rectangle {
+                                x: mark.x;
+                                width: mark.kind == 0 ? 10px + min(160px, flag.preferred-width + 9px) : 5px + flag.preferred-width + 4px;
+                                height: parent.height;
+                                visible: mark.kind != 1;
+                                private property <color> tone: mark.color.alpha == 0 ? Theme.ink-dim : mark.color;
+                                Rectangle { width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
                                 if mark.kind == 0: Rectangle {
                                     x: 0;
                                     y: (parent.height - 8px) / 2;
@@ -781,17 +1134,21 @@ export component TimelineScreen inherits Rectangle {
                                     height: 8px;
                                     background: parent.tone;
                                 }
-                                Text {
-                                    x: mark.kind == 0 ? 10px : mark.kind == 1 ? 8px : 4px;
-                                    y: 0;
-                                    height: parent.height;
-                                    text: mark.name;
-                                    color: mark.kind == 2 ? Theme.ink-dim : Theme.ink;
-                                    font-size: mark.kind == 2 ? 10px : Theme.text-legend;
-                                    font-family: mark.kind == 2 ? Theme.font-measure : Theme.font-ui;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    width: mark.kind == 1 ? parent.width - 16px : 180px;
+                                Rectangle {
+                                    x: mark.kind == 0 ? 6px : 1px;
+                                    width: parent.width - self.x;
+                                    background: mark.selected ? Theme.ink.mix(Theme.panel-lo, 0.12) : Theme.panel-lo;
+                                    flag := Text {
+                                        x: 4px;
+                                        height: parent.height;
+                                        width: min(parent.width - self.x - 5px, self.preferred-width);
+                                        text: mark.name;
+                                        color: mark.kind == 2 ? Theme.ink-dim : Theme.ink;
+                                        font-size: mark.kind == 2 ? 10px : Theme.text-legend;
+                                        font-family: mark.kind == 2 ? Theme.font-measure : Theme.font-ui;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
                                 }
                             }
                         }
@@ -805,11 +1162,11 @@ export component TimelineScreen inherits Rectangle {
                                 y: 2px;
                                 height: parent.height - 4px;
                                 width: control.kind == 4 ? max(24px, control.w) : 24px;
-                                background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, 0.14) : transparent;
-                                border-width: control.kind == 4 ? 1px : 0px;
-                                border-color: Theme.amber-dim;
+                                background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, control.selected ? 0.3 : 0.14) : control.selected ? Theme.amber.with-alpha(0.18) : transparent;
+                                border-width: control.kind == 4 || control.selected ? 1px : 0px;
+                                border-color: control.selected ? Theme.amber : Theme.amber-dim;
                                 Rectangle { width: 1px; background: Theme.amber; }
-                                Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; }
+                                Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; font-weight: control.selected ? Theme.weight-bold : Theme.weight-regular; }
                             }
                             if TimelineData.controls.length == 0: Rectangle {
                                 x: TimelineData.scroll-x;
@@ -833,6 +1190,33 @@ export component TimelineScreen inherits Rectangle {
                         }
                         moved => { if self.pressed { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x); } }
                     }
+                    RailPointer {
+                        y: 34px;
+                        height: 22px;
+                        rail: 0;
+                        menu(x, y) => { root.open-menu(x, y); }
+                    }
+                    RailPointer {
+                        y: 56px;
+                        height: 28px;
+                        rail: 1;
+                        menu(x, y) => { root.open-menu(x, y); }
+                    }
+                }
+                // The name of a mark typed over where it is drawn.
+                if TimelineData.rename-on && TimelineData.rename-in == 0: TextField {
+                    x: TimelineData.rename-x - TimelineData.scroll-x;
+                    y: TimelineData.rename-rail == 0 ? 34px : 56px;
+                    width: max(120px, TimelineData.rename-w);
+                    height: TimelineData.rename-rail == 0 ? 22px : 28px;
+                    value: TimelineData.rename-text;
+                    init => { self.focus-all(); }
+                    committed(text) => { TimelineData.rename-committed(text); }
+                    changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
+                }
+                if TimelineData.pop-kind != 0: RailPopover {
+                    x: clamp(TimelineData.pop-x - TimelineData.scroll-x, 8px, max(8px, root.width - self.width - side.width - 8px));
+                    y: TimelineData.pop-kind == 1 ? 56px : root.head-h;
                 }
                 // The playhead: a line over the ruler and the lanes, vermilion while playing.
                 Rectangle {
@@ -871,6 +1255,13 @@ export component TimelineScreen inherits Rectangle {
                 }
             }
         }
+    }
+    if TimelineData.confirm-name != "": ConfirmDialog {
+        title: @tr("timeline.confirm.title" => "Delete “{0}”?", TimelineData.confirm-name);
+        body: @tr("timeline.confirm.body" => "Its tracks are removed from the project, and the audio no other timeline uses. You can undo this.");
+        confirm-label: @tr("timeline.delete" => "Delete timeline");
+        confirmed => { TimelineData.confirm-accepted(); }
+        cancelled => { TimelineData.confirm-cancelled(); }
     }
 }
 

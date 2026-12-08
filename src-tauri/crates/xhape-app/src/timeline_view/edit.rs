@@ -6,12 +6,13 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple, VideoClipOp,
+    BeatSegment, ClipOp, CueOp, CueTrackKind, ItemOp, ItemsOp, MarksOp, OperatorOp, Project,
+    ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp, show::ShowControlKind,
 };
 
 use super::lanes::{Kind, Lanes};
 use super::marks::{Mark, MarkKind};
-use super::scale::{frame_x, pick_ticks};
+use super::scale::{bar_steps, frame_x, pick_ticks};
 use crate::App;
 
 /// How close, in pixels, a position must be to a line for the magnet to take it.
@@ -296,6 +297,111 @@ pub fn grid_spacing(px: f64, nominal_fps: u64) -> f64 {
     ticks.minor.unwrap_or(ticks.major) as f64
 }
 
+/// How fine the grid of the magnet is, as the Snap options list it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridStep {
+    /// The lines the ruler draws now: beats and bars in the bars view, timecode ticks in the time view.
+    #[default]
+    Auto,
+    Beat,
+    Bar,
+    Frame,
+    Second,
+}
+
+impl GridStep {
+    pub const ALL: [GridStep; 5] = [Self::Auto, Self::Beat, Self::Bar, Self::Frame, Self::Second];
+
+    /// The key of its name in `src/i18n` (`snap.step.*`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "snap.step.auto",
+            Self::Beat => "snap.step.beat",
+            Self::Bar => "snap.step.bar",
+            Self::Frame => "snap.step.frame",
+            Self::Second => "snap.step.second",
+        }
+    }
+}
+
+/// The lines the magnet pulls onto besides its targets.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Grid {
+    #[default]
+    Off,
+    /// Lines a fixed number of frames apart.
+    Every(f64),
+    /// Beats or bars of the tempo map, which are not a fixed step apart when the tempo changes.
+    Beats {
+        segments: Vec<BeatSegment>,
+        step: GridStep,
+    },
+}
+
+impl Grid {
+    /// The grid for a step at this zoom. `fps` is the real frames a second, `nominal_fps` the whole ones the
+    /// ruler counts. No segments (no tempo) leave the beats out.
+    pub fn of(
+        step: GridStep,
+        bars: bool,
+        segments: &[BeatSegment],
+        px: f64,
+        fps: f64,
+        nominal_fps: u64,
+    ) -> Self {
+        let beats = |step| {
+            if segments.is_empty() {
+                Self::Off
+            } else {
+                Self::Beats {
+                    segments: segments.to_vec(),
+                    step,
+                }
+            }
+        };
+        match step {
+            GridStep::Beat | GridStep::Bar => beats(step),
+            GridStep::Auto if bars => beats(GridStep::Auto),
+            GridStep::Auto => Self::Every(grid_spacing(px, nominal_fps)),
+            GridStep::Frame => Self::Every(1.0),
+            GridStep::Second => Self::Every(fps),
+        }
+    }
+
+    /// The line closest to `frame`: for beats, a multiple of the step from where the tempo segment of the frame
+    /// starts, or where the next one starts when that is closer.
+    pub fn nearest(&self, frame: f64, px: f64) -> Option<f64> {
+        match self {
+            Self::Off => None,
+            Self::Every(g) => (*g > 0.0).then(|| (frame / g).round() * g),
+            Self::Beats { segments, step } => {
+                let at = segments
+                    .iter()
+                    .rposition(|s| s.start_frame <= frame)
+                    .unwrap_or(0);
+                let segment = segments.get(at)?;
+                let end = segments.get(at + 1).map(|s| s.start_frame);
+                let per_bar = u64::from(segment.beats_per_bar).max(1);
+                let beats = match step {
+                    GridStep::Bar => per_bar,
+                    GridStep::Auto => {
+                        let (major, minor) = bar_steps(px, segment.beat_frames, per_bar);
+                        minor.unwrap_or(major)
+                    }
+                    _ => 1,
+                };
+                let spacing = segment.beat_frames * beats as f64;
+                let line = segment.start_frame
+                    + ((frame - segment.start_frame) / spacing).round() * spacing;
+                Some(match end {
+                    Some(end) if line >= end || end - frame < (line - frame).abs() => end,
+                    _ => line,
+                })
+            }
+        }
+    }
+}
+
 /// Where a position landed: `onto` is `None` when nothing was in reach and `frame` is as it was.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Snapped {
@@ -328,12 +434,11 @@ fn nearest(frame: f64, targets: &[Target]) -> Option<(Target, f64)> {
 
 /// `frame` moved onto whatever is closest within [`SNAP_PX`]: a target, or a line of the grid (`grid` frames
 /// apart). On a tie a target wins, because it is something the user can see and the grid is everywhere.
-pub fn snap_point(frame: f64, targets: &[Target], grid: Option<f64>, px: f64) -> Snapped {
+pub fn snap_point(frame: f64, targets: &[Target], grid: &Grid, px: f64) -> Snapped {
     let reach = SNAP_PX / px;
     let item = nearest(frame, targets).filter(|(_, d)| *d <= reach);
     let line = grid
-        .filter(|g| *g > 0.0)
-        .map(|g| (frame / g).round() * g)
+        .nearest(frame, px)
         .filter(|l| (l - frame).abs() <= reach)
         .map(f64::round);
     match (item, line) {
@@ -355,7 +460,7 @@ pub fn snap_move(
     start: f64,
     len: f64,
     targets: &[Target],
-    grid: Option<f64>,
+    grid: &Grid,
     px: f64,
 ) -> (f64, Option<f64>) {
     let head = snap_point(start, targets, grid, px);
@@ -387,12 +492,12 @@ pub fn snap_move(
 }
 
 /// The magnet as the window has it set: on or off, and Alt turns it the other way for a gesture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Magnet {
     pub on: bool,
     pub sources: Sources,
-    /// Frames between the grid's lines, `None` for none (the bars view has its own).
-    pub grid: Option<f64>,
+    /// The grid's lines.
+    pub grid: Grid,
     pub px: f64,
 }
 
@@ -406,7 +511,11 @@ impl Magnet {
         if !self.active(alt) {
             return (frame, None);
         }
-        let grid = self.sources.grid.then_some(self.grid).flatten();
+        let grid = if self.sources.grid {
+            &self.grid
+        } else {
+            &Grid::Off
+        };
         let snapped = snap_point(frame, targets, grid, self.px);
         (snapped.frame, snapped.landed().then_some(snapped.frame))
     }
@@ -416,7 +525,11 @@ impl Magnet {
         if !self.active(alt) {
             return (start, None);
         }
-        let grid = self.sources.grid.then_some(self.grid).flatten();
+        let grid = if self.sources.grid {
+            &self.grid
+        } else {
+            &Grid::Off
+        };
         snap_move(start, len, targets, grid, self.px)
     }
 }
@@ -486,11 +599,61 @@ pub enum Request {
     ToggleMute {
         track: String,
     },
-    /// An empty note at `at` on a notes track.
+    /// An empty note at `at` on a notes track, or on the first one (made if there is none) when `track` is none.
     AddNote {
-        track: String,
+        track: Option<String>,
         at: u64,
         track_name: String,
+    },
+    /// An empty track of a kind, named `name`.
+    AddTrack {
+        kind: NewTrack,
+        name: String,
+    },
+    /// A MIDI, OSC or DMX event at `at` frames from the origin, on `track` (the first track of the kind, made if
+    /// there is none, when it is none).
+    AddEvent {
+        kind: CueTrackKind,
+        track: Option<String>,
+        at: u64,
+        name: String,
+    },
+    /// A voice order on a voice track.
+    AddOrder {
+        track: String,
+        at: u64,
+    },
+    RemoveTrack {
+        id: String,
+    },
+    MoveTrack {
+        id: String,
+        to: usize,
+    },
+    RenameTrack {
+        id: String,
+        name: String,
+    },
+    RenameClip {
+        id: String,
+        name: String,
+    },
+    RenameTimeline {
+        id: String,
+        name: String,
+    },
+    RemoveTimeline {
+        id: String,
+    },
+    MoveTimeline {
+        id: String,
+        to: usize,
+    },
+    DuplicateOrder {
+        id: String,
+    },
+    RemoveOrder {
+        id: String,
     },
     TrackGain {
         track: String,
@@ -512,9 +675,65 @@ pub enum Request {
         timeline: String,
         at: u64,
     },
+    /// An edit of the markers, regions and tempo changes (see [`MarksOp`]).
+    Marks(MarksOp),
+    /// Sets a wait or a loop of `timeline`, which is added when its id is not there.
+    PutControl {
+        timeline: String,
+        control: TimelineControl,
+    },
+    RemoveControl {
+        timeline: String,
+        id: String,
+    },
+    /// A wait, or a loop of a second, `at` frames from the origin.
+    AddControl {
+        timeline: String,
+        at: u64,
+        looped: bool,
+        name: String,
+    },
+}
+
+/// The kinds of track that are added empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewTrack {
+    Voice,
+    Midi,
+    Osc,
+    Dmx,
+}
+
+impl NewTrack {
+    /// The key of the default name of a track of the kind.
+    pub fn name_key(self) -> &'static str {
+        match self {
+            Self::Voice => "track.kind.operator",
+            Self::Midi => "track.kind.midi",
+            Self::Osc => "track.kind.osc",
+            Self::Dmx => "track.kind.dmx",
+        }
+    }
+
+    fn cue(self) -> Option<CueTrackKind> {
+        match self {
+            Self::Voice => None,
+            Self::Midi => Some(CueTrackKind::Midi),
+            Self::Osc => Some(CueTrackKind::Osc),
+            Self::Dmx => Some(CueTrackKind::Dmx),
+        }
+    }
 }
 
 impl App {
+    /// An edit of the voice operator's tracks, with the errors of the project (the window shows their words).
+    fn operator(&self, project: Project, op: OperatorOp) -> Result<ProjectState> {
+        self.run(move |s| {
+            s.update(project)?;
+            s.operator_edit(op)
+        })
+    }
+
     /// Makes `request` on the active timeline of `project`; the answer is the project with the edit made.
     pub fn timeline_edit(&self, project: Project, request: Request) -> Result<ProjectState> {
         match request {
@@ -572,12 +791,60 @@ impl App {
                 .item_edit(
                     project,
                     ItemOp::AddNote {
-                        track_id: Some(track),
+                        track_id: track,
                         at: at as f64,
                         track_name,
                     },
                 )
                 .map(|edited| edited.state),
+            Request::AddTrack { kind, name } => match kind.cue() {
+                Some(kind) => self
+                    .cue_edit(project, CueOp::AddTrack { kind, name })
+                    .map(|edited| edited.state),
+                None => self.operator(project, OperatorOp::AddTrack { name }),
+            },
+            Request::AddEvent {
+                kind,
+                track,
+                at,
+                name,
+            } => self
+                .cue_edit(
+                    project,
+                    CueOp::AddEvent {
+                        track_id: track,
+                        kind,
+                        at,
+                        track_name: name,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::AddOrder { track, at } => self.operator(
+                project,
+                OperatorOp::AddOrder {
+                    track_id: track,
+                    at,
+                },
+            ),
+            Request::RemoveTrack { id } => self
+                .item_edit(project, ItemOp::RemoveTrack { id })
+                .map(|edited| edited.state),
+            Request::MoveTrack { id, to } => self
+                .item_edit(project, ItemOp::MoveTrack { id, to: to as i64 })
+                .map(|edited| edited.state),
+            Request::RenameTrack { id, name } => self
+                .item_edit(project, ItemOp::RenameTrack { id, name })
+                .map(|edited| edited.state),
+            Request::RenameClip { id, name } => self
+                .item_edit(project, ItemOp::RenameClip { id, name })
+                .map(|edited| edited.state),
+            Request::RenameTimeline { id, name } => self.timeline_rename(project, &id, &name),
+            Request::RemoveTimeline { id } => self.timeline_remove(project, &id),
+            Request::MoveTimeline { id, to } => self.timeline_move(project, &id, to),
+            Request::RemoveOrder { id } => self.operator(project, OperatorOp::RemoveOrder { id }),
+            Request::DuplicateOrder { id } => {
+                self.operator(project, OperatorOp::DuplicateOrder { id })
+            }
             Request::ToggleMute { track } => self
                 .item_edit(project, ItemOp::ToggleMute { id: track })
                 .map(|edited| edited.state),
@@ -634,6 +901,35 @@ impl App {
                     },
                 )
                 .map(|edited| edited.state)
+            }
+            Request::Marks(op) => self.marks_edit(project, op).map(|edited| edited.state),
+            Request::PutControl { timeline, control } => self.control_edit(
+                project,
+                ShowEdit::PutControl {
+                    timeline_id: timeline,
+                    control,
+                },
+            ),
+            Request::RemoveControl { timeline, id } => self.control_edit(
+                project,
+                ShowEdit::RemoveControl {
+                    timeline_id: timeline,
+                    id,
+                },
+            ),
+            Request::AddControl {
+                timeline,
+                at,
+                looped,
+                name,
+            } => {
+                let start = project.timeline(&timeline).map_or(0, |t| t.timecode.start);
+                let kind = if looped {
+                    ShowControlKind::Loop
+                } else {
+                    ShowControlKind::Wait
+                };
+                self.control_add(project, &timeline, start + at, kind, name)
             }
             Request::TrackGain { track, db } => self
                 .item_edit(
@@ -763,15 +1059,15 @@ mod tests {
         let rest = targets(&lanes, &exclude, None, &[], Sources::default());
         assert!(rest.iter().all(|t| t.frame != 400.0 && t.frame != 500.0));
         // 3 frames from the end of c1 at 1 px a frame: within 8 px.
-        let snapped = snap_point(303.0, &all, None, 1.0);
+        let snapped = snap_point(303.0, &all, &Grid::Off, 1.0);
         assert_eq!(
             (snapped.frame, snapped.onto),
             (300.0, Some(Some(Source::Items)))
         );
         // Far from everything: as it was, and the grid takes it only within reach.
-        assert!(!snap_point(350.0, &all, None, 1.0).landed());
-        assert_eq!(snap_point(353.0, &[], Some(10.0), 1.0).frame, 350.0);
-        assert_eq!(snap_point(356.0, &[], Some(10.0), 1.0).frame, 360.0);
+        assert!(!snap_point(350.0, &all, &Grid::Off, 1.0).landed());
+        assert_eq!(snap_point(353.0, &[], &Grid::Every(10.0), 1.0).frame, 350.0);
+        assert_eq!(snap_point(356.0, &[], &Grid::Every(10.0), 1.0).frame, 360.0);
     }
 
     #[test]
@@ -782,10 +1078,10 @@ mod tests {
         }];
         // A block 100 long starting at 396 ends at 496: its end is 4 away, its start has nothing.
         assert_eq!(
-            snap_move(396.0, 100.0, &all, None, 1.0),
+            snap_move(396.0, 100.0, &all, &Grid::Off, 1.0),
             (400.0, Some(500.0))
         );
-        assert_eq!(snap_move(0.0, 100.0, &all, None, 1.0), (0.0, None));
+        assert_eq!(snap_move(0.0, 100.0, &all, &Grid::Off, 1.0), (0.0, None));
     }
 
     #[test]
@@ -793,7 +1089,7 @@ mod tests {
         let magnet = Magnet {
             on: true,
             sources: Sources::default(),
-            grid: Some(10.0),
+            grid: Grid::Every(10.0),
             px: 1.0,
         };
         let drag = Drag {
@@ -809,7 +1105,7 @@ mod tests {
         assert_eq!(drag.delta(33.0, &magnet, true), (33, None));
         let off = Magnet {
             on: false,
-            ..magnet
+            ..magnet.clone()
         };
         assert_eq!(drag.delta(33.0, &off, false), (33, None));
         assert_eq!(drag.delta(33.0, &off, true), (30, Some(130.0)));
@@ -829,6 +1125,54 @@ mod tests {
     fn the_grid_should_follow_the_ruler() {
         // At 1.6 px a frame the minor ticks of the ruler are the spacing.
         assert!(grid_spacing(1.6, 25) >= 1.0);
+    }
+
+    fn segment(start_frame: f64, beat_frames: f64, first_bar: u64) -> BeatSegment {
+        BeatSegment {
+            start_frame,
+            beat_frames,
+            beats_per_bar: 4,
+            beat_unit: 4,
+            bpm: 120.0,
+            first_bar,
+        }
+    }
+
+    #[test]
+    fn the_grid_steps_should_pick_their_lines() {
+        let segments = [segment(0.0, 10.0, 1), segment(100.0, 20.0, 3)];
+        let grid = |step, bars| Grid::of(step, bars, &segments, 4.0, 25.0, 25);
+        // A beat of the first segment, a bar of it, and a beat of the second.
+        assert_eq!(grid(GridStep::Beat, false).nearest(23.0, 4.0), Some(20.0));
+        assert_eq!(grid(GridStep::Bar, false).nearest(23.0, 4.0), Some(40.0));
+        assert_eq!(grid(GridStep::Beat, false).nearest(112.0, 4.0), Some(120.0));
+        // The next segment's start wins when it is nearer than the last line of this one.
+        assert_eq!(grid(GridStep::Bar, false).nearest(98.0, 4.0), Some(100.0));
+        // Fixed steps do not depend on the tempo.
+        assert_eq!(grid(GridStep::Frame, false).nearest(7.4, 4.0), Some(7.0));
+        assert_eq!(grid(GridStep::Second, false).nearest(30.0, 4.0), Some(25.0));
+        // Auto follows the ruler: the bars view uses the beats, the time view the ticks.
+        assert!(matches!(grid(GridStep::Auto, true), Grid::Beats { .. }));
+        assert!(matches!(grid(GridStep::Auto, false), Grid::Every(_)));
+        // Without a tempo the beats are left out.
+        assert_eq!(
+            Grid::of(GridStep::Beat, true, &[], 4.0, 25.0, 25),
+            Grid::Off
+        );
+    }
+
+    #[test]
+    fn a_beat_grid_should_pull_the_magnet_in_the_bars_view() {
+        let grid = Grid::of(
+            GridStep::Beat,
+            true,
+            &[segment(0.0, 10.0, 1)],
+            1.0,
+            25.0,
+            25,
+        );
+        assert_eq!(snap_point(23.0, &[], &grid, 1.0).frame, 20.0);
+        assert!(!snap_point(25.0, &[], &grid, 8.0).landed());
     }
 
     #[test]
@@ -933,5 +1277,197 @@ mod tests {
         let changes = &change.project.timelines[0].tempo_changes;
         assert_eq!(changes.len(), 1);
         assert_eq!((changes[0].bpm, changes[0].beat_unit), (100.0, 8));
+    }
+
+    #[test]
+    fn the_rail_requests_should_edit_the_marks_and_the_controls() {
+        let scratch = std::env::temp_dir().join("xhape-timeline-rails-test");
+        let app = App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        });
+        let project = Project::new("Show", FrameRate::Fps25);
+        let id = project.timelines[0].id.clone();
+        let marked = app
+            .timeline_edit(
+                project,
+                Request::Marks(MarksOp::AddMarker {
+                    at: 40,
+                    label: "Marker".into(),
+                }),
+            )
+            .unwrap();
+        assert_eq!(marked.project.timelines[0].markers[0].name, "Marker 1");
+        let added = app
+            .timeline_edit(
+                marked.project,
+                Request::AddControl {
+                    timeline: id.clone(),
+                    at: 100,
+                    looped: true,
+                    name: "Loop".into(),
+                },
+            )
+            .unwrap();
+        let control = added.project.timelines[0].controls[0].clone();
+        assert_eq!(
+            (control.at, &control.kind),
+            (
+                100,
+                &xhape_project::ControlKind::Loop {
+                    end: 125,
+                    turns: None
+                }
+            )
+        );
+        let mut moved = control.clone();
+        moved.at = 50;
+        let put = app
+            .timeline_edit(
+                added.project,
+                Request::PutControl {
+                    timeline: id.clone(),
+                    control: moved,
+                },
+            )
+            .unwrap();
+        assert_eq!(put.project.timelines[0].controls[0].at, 50);
+        let gone = app
+            .timeline_edit(
+                put.project,
+                Request::RemoveControl {
+                    timeline: id,
+                    id: control.id,
+                },
+            )
+            .unwrap();
+        assert!(gone.project.timelines[0].controls.is_empty());
+    }
+
+    #[test]
+    fn the_menu_requests_should_edit_the_tracks_and_the_timelines() {
+        let scratch = std::env::temp_dir().join("xhape-timeline-menus-test");
+        let app = App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        });
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        fn edit(app: &App, project: &mut Project, request: Request) {
+            *project = app.timeline_edit(project.clone(), request).unwrap().project;
+        }
+        for kind in [
+            NewTrack::Midi,
+            NewTrack::Osc,
+            NewTrack::Dmx,
+            NewTrack::Voice,
+        ] {
+            edit(
+                &app,
+                &mut project,
+                Request::AddTrack {
+                    kind,
+                    name: kind.name_key().into(),
+                },
+            );
+        }
+        let tracks = |project: &Project| -> Vec<String> {
+            project.timelines[0]
+                .tracks
+                .iter()
+                .map(|t| t.id.clone())
+                .collect()
+        };
+        assert_eq!(tracks(&project).len(), 4);
+        let [midi, _, _, voice] = tracks(&project).try_into().unwrap();
+        edit(
+            &app,
+            &mut project,
+            Request::AddEvent {
+                kind: CueTrackKind::Midi,
+                track: Some(midi.clone()),
+                at: 30,
+                name: "MIDI".into(),
+            },
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::AddOrder {
+                track: voice.clone(),
+                at: 10,
+            },
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::AddNote {
+                track: None,
+                at: 5,
+                track_name: "Notes".into(),
+            },
+        );
+        assert_eq!(
+            project.timelines[0].tracks.len(),
+            5,
+            "the note made its track"
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::MoveTrack {
+                id: voice.clone(),
+                to: 0,
+            },
+        );
+        assert_eq!(tracks(&project)[0], voice);
+        edit(
+            &app,
+            &mut project,
+            Request::RenameTrack {
+                id: midi.clone(),
+                name: " Lights ".into(),
+            },
+        );
+        assert!(
+            project.timelines[0]
+                .tracks
+                .iter()
+                .any(|t| t.name == "Lights")
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::ToggleMute {
+                track: midi.clone(),
+            },
+        );
+        edit(&app, &mut project, Request::RemoveTrack { id: midi });
+        assert_eq!(project.timelines[0].tracks.len(), 4);
+
+        let first = project.timelines[0].id.clone();
+        project = app.timeline_add(project, "Timeline").unwrap().project;
+        let second = project.timelines[1].id.clone();
+        edit(
+            &app,
+            &mut project,
+            Request::MoveTimeline {
+                id: second.clone(),
+                to: 0,
+            },
+        );
+        assert_eq!(project.timelines[0].id, second);
+        edit(
+            &app,
+            &mut project,
+            Request::RenameTimeline {
+                id: first.clone(),
+                name: "Encore".into(),
+            },
+        );
+        assert!(project.timelines.iter().any(|t| t.name == "Encore"));
+        edit(&app, &mut project, Request::RemoveTimeline { id: second });
+        assert_eq!(project.timelines.len(), 1);
     }
 }

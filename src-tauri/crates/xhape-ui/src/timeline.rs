@@ -11,8 +11,9 @@ use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
     VecModel,
 };
+use xhape_app::timeline_view::context::{self, Spot as Where};
 use xhape_app::timeline_view::edit::{
-    self, BEAT_UNITS, Drag, Magnet, Part, Request, Sources, grid_spacing, mark_frames, pickable,
+    self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
 };
 use xhape_app::timeline_view::follow::Follower;
 use xhape_app::timeline_view::lanes::{
@@ -20,11 +21,12 @@ use xhape_app::timeline_view::lanes::{
 };
 use xhape_app::timeline_view::marks::{self, Mark, MarkKind, MarkSlot};
 use xhape_app::timeline_view::meter::{self, Bar};
+use xhape_app::timeline_view::rails::{self, ControlForm, Field, Placed, Spot, TempoForm};
 use xhape_app::timeline_view::scale::{
     self, DEFAULT_PX_PER_FRAME, PixelRange, TickPositions, clamp_zoom, frame_x,
 };
 use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
-use xhape_project::{BeatSegment, Project, TempoMap, Timeline};
+use xhape_project::{BeatSegment, Project, TempoChange, TempoMap, Timeline, TimelineControl};
 
 use crate::editor;
 use xhape_project::Ripple;
@@ -109,6 +111,22 @@ fn len(px: f64) -> f32 {
     px as f32
 }
 
+/// Pixels each timeline tab is wide (`TimelineData.tab-w`), so that where a dragged one lands is worked out here.
+const TAB_W: f64 = 104.0;
+/// Pixels from the left of a header to its name, and from its right edge to the end of the name's room.
+const NAME_FROM: f64 = 36.0;
+const NAME_TO: f64 = 40.0;
+/// The width of the headers (`Theme.header-w`).
+const HEADER_W: f64 = 248.0;
+
+/// What a name that is being typed belongs to, when it is not a mark of a rail.
+#[derive(Debug, Clone, PartialEq)]
+enum Naming {
+    Track(String),
+    Clip(String),
+    Timeline(String),
+}
+
 /// What the timeline of the window is showing, and the models it writes into.
 pub struct TimelineView {
     lanes: Lanes,
@@ -149,8 +167,44 @@ pub struct TimelineView {
     snap_on: bool,
     sources: Sources,
     ripple: Ripple,
+    step: GridStep,
+    /// Real frames a second of the timeline, for the one-second grid step.
+    fps: f64,
     mark_frames: Vec<f64>,
+    // The rails: the timeline they edit, its tempo changes and controls (for what the popovers edit), the mark
+    // that is picked and the one whose name is being typed, and the drag under the pointer.
+    timeline_id: String,
+    tempo_changes: Vec<TempoChange>,
+    control_items: Vec<TimelineControl>,
+    picked_mark: Option<String>,
+    renaming: Option<String>,
+    naming: Option<Naming>,
+    rail: RailGesture,
 }
+
+/// The pointer gesture in progress on a rail. Positions are content pixels.
+#[derive(Default)]
+enum RailGesture {
+    #[default]
+    None,
+    Move {
+        rail: u8,
+        index: usize,
+        press_x: f64,
+        drag: rails::Drag,
+        moved: bool,
+        placed: Option<Placed>,
+    },
+    Draw {
+        press_x: f64,
+        draw: rails::Draw,
+        moved: bool,
+        placed: Option<Placed>,
+    },
+}
+
+/// The id of the region that shows a drawing, before it is a region.
+const DRAWING: &str = "~drawing";
 
 /// What a click that did not move does once released, for an item that was already in a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,7 +300,16 @@ impl Default for TimelineView {
             snap_on: true,
             sources: Sources::default(),
             ripple: Ripple::Off,
+            step: GridStep::Auto,
+            fps: 25.0,
             mark_frames: Vec::new(),
+            timeline_id: String::new(),
+            tempo_changes: Vec::new(),
+            control_items: Vec::new(),
+            picked_mark: None,
+            renaming: None,
+            naming: None,
+            rail: RailGesture::None,
         }
     }
 }
@@ -261,6 +324,7 @@ impl TimelineView {
         data.set_marks(ModelRc::from(self.marks_model.clone()));
         data.set_controls(ModelRc::from(self.controls_model.clone()));
         data.set_follow(self.follow);
+        data.set_tab_w(len(TAB_W));
     }
 
     pub fn set_media(&mut self, media: Media) {
@@ -300,9 +364,21 @@ impl TimelineView {
             &Words { say },
         );
         let (num, den) = timeline.timecode.frame_rate.fraction();
-        self.segments = TempoMap::of(timeline).beat_segments(num as f64 / den as f64);
+        self.fps = num as f64 / den as f64;
+        self.segments = TempoMap::of(timeline).beat_segments(self.fps);
         (self.marks, self.controls) = marks::of(timeline);
         self.mark_frames = mark_frames(&self.marks);
+        self.timeline_id.clone_from(&timeline.id);
+        self.tempo_changes.clone_from(&timeline.tempo_changes);
+        self.control_items.clone_from(&timeline.controls);
+        let known = |id: &String| self.marks.iter().chain(&self.controls).any(|m| &m.id == id);
+        if self.picked_mark.as_ref().is_some_and(|id| !known(id)) {
+            self.picked_mark = None;
+        }
+        if self.renaming.as_ref().is_some_and(|id| !known(id)) {
+            self.stop_rename(window);
+        }
+        self.rail = RailGesture::None;
         self.gesture = Gesture::None;
         self.selected.retain(|id| self.lanes.index.contains_key(id));
         self.picked = self.selected.iter().cloned().collect();
@@ -351,6 +427,7 @@ impl TimelineView {
         self.controls_shown.clear();
         self.scale = window.window().scale_factor().round().max(1.0) as u32;
         self.update(window);
+        self.show_popover(window);
     }
 
     fn rows_h(&self) -> f64 {
@@ -503,7 +580,13 @@ impl TimelineView {
                 &self.controls_model,
             ),
         ] {
-            let now = marks::visible(marks, self.scroll_x, self.view_w, self.px);
+            let now = marks::visible(
+                marks,
+                self.picked_mark.as_deref(),
+                self.scroll_x,
+                self.view_w,
+                self.px,
+            );
             if now != *shown {
                 model.set_vec(
                     now.iter()
@@ -519,6 +602,7 @@ impl TimelineView {
                             w: len(m.w),
                             name: m.name.as_str().into(),
                             color: m.color.map_or(Color::default(), color),
+                            selected: m.selected,
                         })
                         .collect::<Vec<_>>(),
                 );
@@ -652,8 +736,14 @@ impl TimelineView {
         Magnet {
             on: self.snap_on,
             sources: self.sources,
-            // The bars view has its own lines, which the magnet leaves out for now.
-            grid: (!self.bars).then(|| grid_spacing(self.px, self.lanes.nominal_fps)),
+            grid: Grid::of(
+                self.step,
+                self.bars,
+                &self.segments,
+                self.px,
+                self.fps,
+                self.lanes.nominal_fps,
+            ),
             px: self.px,
         }
     }
@@ -664,6 +754,9 @@ impl TimelineView {
     }
 
     pub fn set_selection(&mut self, window: &EditorWindow, ids: Vec<String>) {
+        if !ids.is_empty() {
+            self.pick_mark(window, None);
+        }
         if ids == self.selected {
             return;
         }
@@ -697,19 +790,25 @@ impl TimelineView {
         many: &dyn Fn(usize) -> String,
         hint: &str,
     ) {
+        let span = |label: String, a: f64, b: f64| {
+            let at = |frame: f64| editor::readout(start + frame as u64, rate);
+            let detail = if b > a {
+                format!("{} - {}", at(a), at(b))
+            } else {
+                at(a)
+            };
+            (label, detail)
+        };
         let (title, detail) = match self.selected.as_slice() {
-            [] => (String::new(), String::new()),
+            // A mark of a rail that is picked stands in for the items, which it let go of.
+            [] => self
+                .picked_mark
+                .as_deref()
+                .and_then(|id| self.marks.iter().chain(&self.controls).find(|m| m.id == id))
+                .map_or_else(Default::default, |m| span(m.name.clone(), m.start, m.end)),
             [id] => self
                 .describe(id)
-                .map_or_else(Default::default, |(label, a, b)| {
-                    let at = |frame: f64| editor::readout(start + frame as u64, rate);
-                    let detail = if b > a {
-                        format!("{} - {}", at(a), at(b))
-                    } else {
-                        at(a)
-                    };
-                    (label, detail)
-                }),
+                .map_or_else(Default::default, |(label, a, b)| span(label, a, b)),
             more => (many(more.len()), hint.to_owned()),
         };
         let data = window.global::<TimelineData>();
@@ -738,6 +837,20 @@ impl TimelineView {
             1 => s.items = !s.items,
             2 => s.playhead = !s.playhead,
             _ => s.markers = !s.markers,
+        }
+    }
+
+    /// The step of the snap grid, as its index in `GridStep::ALL`.
+    pub fn grid_step(&self) -> u8 {
+        GridStep::ALL
+            .iter()
+            .position(|s| *s == self.step)
+            .map_or(0, |i| i as u8)
+    }
+
+    pub fn set_grid_step(&mut self, index: u8) {
+        if let Some(&step) = GridStep::ALL.get(usize::from(index)) {
+            self.step = step;
         }
     }
 
@@ -790,6 +903,41 @@ impl TimelineView {
         (!ids.is_empty()).then_some(Request::Remove {
             ids,
             ripple: self.ripple,
+        })
+    }
+
+    /// An arrow key with items selected: they move by `by` frames, but not before the start of the timeline.
+    /// `None` when nothing is selected or there is no room to go.
+    pub fn nudge_request(&self, by: i64) -> Option<Request> {
+        let ids: Vec<String> = self
+            .selected
+            .iter()
+            .filter(|id| {
+                self.lanes
+                    .index
+                    .get(*id)
+                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+            })
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let delta = by.max(-(self.lanes.group_start(&ids) as i64));
+        (delta != 0).then_some(Request::Move {
+            ids,
+            delta,
+            ripple: self.ripple,
+        })
+    }
+
+    /// Whether an arrow key has items to move.
+    pub fn can_nudge(&self) -> bool {
+        self.selected.iter().any(|id| {
+            self.lanes
+                .index
+                .get(id)
+                .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
         })
     }
 
@@ -1072,15 +1220,10 @@ impl TimelineView {
         if hit.item.is_some() || lane.kind != Kind::Notes {
             return None;
         }
-        let frame = edit::snap_point(
-            (cx / self.px).round().max(0.0),
-            &[],
-            self.sources
-                .grid
-                .then(|| grid_spacing(self.px, self.lanes.nominal_fps)),
-            self.px,
-        )
-        .frame;
+        let frame = self
+            .magnet()
+            .point((cx / self.px).round().max(0.0), &[], false)
+            .0;
         Some((lane.id.clone(), frame as u64))
     }
 
@@ -1216,6 +1359,10 @@ impl TimelineView {
                 .map(|n| plain(n.to_string()))
                 .collect::<Vec<_>>(),
         )));
+        data.set_repeat_options(ModelRc::new(VecModel::from(vec![
+            entry("show.untilGo"),
+            entry("show.fixedTurns"),
+        ])));
         data.set_snap_on(self.snap_on);
         data.set_ripple_mode(match self.ripple {
             Ripple::Off => 0,
@@ -1342,4 +1489,580 @@ fn layer<'a>(
 ) -> Option<(&'a xhape_app::timeline_view::lanes::Layer, Image)> {
     let l = layer.as_ref()?;
     cache.get(&l.req, media).map(|image| (l, image))
+}
+
+// ---- The rails: markers, regions, tempo changes, loops and waits ----
+
+/// What a refused text of a popover says, as the key of its words.
+const BPM_INVALID: &str = "tempo.bpm.invalid";
+
+impl TimelineView {
+    fn rail_marks(&self, rail: u8) -> &[Mark] {
+        if rail == 0 {
+            &self.marks
+        } else {
+            &self.controls
+        }
+    }
+
+    fn rail_marks_mut(&mut self, rail: u8) -> &mut Vec<Mark> {
+        if rail == 0 {
+            &mut self.marks
+        } else {
+            &mut self.controls
+        }
+    }
+
+    /// Draws the marks again, where they are now.
+    fn redraw_marks(&mut self) {
+        self.marks_shown.clear();
+        self.controls_shown.clear();
+        self.update_marks();
+    }
+
+    /// The frame under a pixel of the clip area, as the pointer reads it.
+    fn rail_frame(&self, x: f64) -> f64 {
+        ((x + self.scroll_x) / self.px).round().max(0.0)
+    }
+
+    /// Picks the mark `id` (or lets go of the one picked); the items are let go of in the same breath.
+    fn pick_mark(&mut self, window: &EditorWindow, id: Option<String>) {
+        if self.picked_mark == id {
+            return;
+        }
+        self.picked_mark = id;
+        self.stop_rename(window);
+        self.redraw_marks();
+        self.show_popover(window);
+    }
+
+    /// Lets go of the picked mark.
+    pub fn picked_mark(&self) -> Option<&str> {
+        self.picked_mark.as_deref()
+    }
+
+    pub fn drop_mark(&mut self, window: &EditorWindow) {
+        self.pick_mark(window, None);
+    }
+
+    /// The press of the primary button on a rail at `x` of the clip area. A mark is picked and can be dragged; the
+    /// empty marker lane begins a region.
+    pub fn rail_press(&mut self, window: &EditorWindow, rail: u8, x: f64, alt: bool) {
+        let cx = x + self.scroll_x;
+        let pointer = self.rail_frame(x);
+        self.rail = RailGesture::None;
+        match rails::hit(self.rail_marks(rail), self.px, cx) {
+            Some((index, part)) => {
+                let mark = self.rail_marks(rail)[index].clone();
+                self.set_selection(window, Vec::new());
+                self.pick_mark(window, Some(mark.id.clone()));
+                let rest: Vec<Mark> = self
+                    .marks
+                    .iter()
+                    .filter(|m| m.id != mark.id)
+                    .cloned()
+                    .collect();
+                let targets = edit::targets(
+                    &self.lanes,
+                    &HashSet::new(),
+                    Some(self.playhead),
+                    &mark_frames(&rest),
+                    self.sources,
+                );
+                self.rail = RailGesture::Move {
+                    rail,
+                    index,
+                    press_x: cx,
+                    drag: rails::Drag::new(&mark, part, pointer, targets),
+                    moved: false,
+                    placed: None,
+                };
+            }
+            None => {
+                self.pick_mark(window, None);
+                if rail == 0 {
+                    let targets = edit::targets(
+                        &self.lanes,
+                        &HashSet::new(),
+                        Some(self.playhead),
+                        &self.mark_frames,
+                        self.sources,
+                    );
+                    self.rail = RailGesture::Draw {
+                        press_x: cx,
+                        draw: rails::Draw::new(pointer, &self.magnet(), alt, targets),
+                        moved: false,
+                        placed: None,
+                    };
+                }
+            }
+        }
+    }
+
+    /// The pointer moved with a press on a rail: the mark shows where it would land.
+    pub fn rail_moved(&mut self, window: &EditorWindow, x: f64, alt: bool) {
+        let (cx, pointer, magnet) = (x + self.scroll_x, self.rail_frame(x), self.magnet());
+        let mut gesture = std::mem::take(&mut self.rail);
+        let guide = match &mut gesture {
+            RailGesture::None => return,
+            RailGesture::Move {
+                rail,
+                index,
+                press_x,
+                drag,
+                moved,
+                placed,
+            } => {
+                if !*moved && (cx - *press_x).abs() < rails::DRAG_PX {
+                    self.rail = gesture;
+                    return;
+                }
+                *moved = true;
+                let now = drag.place(pointer, &magnet, alt);
+                if let Some(mark) = self.rail_marks_mut(*rail).get_mut(*index) {
+                    (mark.start, mark.end) = (now.start, now.end);
+                }
+                *placed = Some(now);
+                now.guide
+            }
+            RailGesture::Draw {
+                press_x,
+                draw,
+                moved,
+                placed,
+            } => {
+                if !*moved && (cx - *press_x).abs() < rails::DRAG_PX {
+                    self.rail = gesture;
+                    return;
+                }
+                let first = !*moved;
+                *moved = true;
+                let now = draw.place(pointer, &magnet, alt);
+                if first {
+                    self.marks.push(Mark {
+                        id: DRAWING.into(),
+                        kind: MarkKind::Region,
+                        start: now.start,
+                        end: now.end,
+                        name: String::new(),
+                        color: None,
+                        hex: None,
+                    });
+                } else if let Some(mark) = self.marks.last_mut() {
+                    (mark.start, mark.end) = (now.start, now.end);
+                }
+                *placed = Some(now);
+                now.guide
+            }
+        };
+        self.rail = gesture;
+        self.redraw_marks();
+        window
+            .global::<TimelineData>()
+            .set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+    }
+
+    /// The button went up on a rail: the edit the drag asks for, if any. `label` names a region that was drawn.
+    pub fn rail_released(&mut self, window: &EditorWindow, label: &str) -> Option<Request> {
+        window.global::<TimelineData>().set_guide_x(-1.0);
+        match std::mem::take(&mut self.rail) {
+            RailGesture::Move {
+                drag,
+                moved: true,
+                placed: Some(placed),
+                ..
+            } => drag.request(&placed, &self.timeline_id, &self.control_items),
+            RailGesture::Draw {
+                draw,
+                moved: true,
+                placed: Some(placed),
+                ..
+            } => {
+                self.marks.retain(|m| m.id != DRAWING);
+                self.redraw_marks();
+                draw.request(&placed, label)
+            }
+            _ => None,
+        }
+    }
+
+    /// Escape in the middle of a drag: the mark goes back. Whether there was a drag.
+    pub fn rail_cancel(&mut self, window: &EditorWindow) -> bool {
+        let gesture = std::mem::take(&mut self.rail);
+        let moved = match gesture {
+            RailGesture::Move {
+                rail,
+                index,
+                drag,
+                moved,
+                ..
+            } => {
+                if let Some(mark) = self.rail_marks_mut(rail).get_mut(index) {
+                    (mark.start, mark.end) = (drag.start, drag.end);
+                }
+                moved
+            }
+            RailGesture::Draw { moved, .. } => {
+                self.marks.retain(|m| m.id != DRAWING);
+                moved
+            }
+            RailGesture::None => false,
+        };
+        if moved {
+            self.redraw_marks();
+            window.global::<TimelineData>().set_guide_x(-1.0);
+        }
+        moved
+    }
+
+    /// A double click on a rail: the name of the mark under it is typed over.
+    pub fn rail_double_click(&mut self, window: &EditorWindow, rail: u8, x: f64) {
+        let hit = rails::hit(self.rail_marks(rail), self.px, x + self.scroll_x);
+        if let Some((index, _)) = hit {
+            let mark = &self.rail_marks(rail)[index];
+            if mark.kind != MarkKind::Tempo {
+                let id = mark.id.clone();
+                self.start_rename(window, &id);
+            }
+        }
+    }
+
+    /// Shows the field that types over the name of the mark `id`.
+    pub fn start_rename(&mut self, window: &EditorWindow, id: &str) {
+        let found = [0u8, 1].into_iter().find_map(|rail| {
+            self.rail_marks(rail)
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| (rail, m.clone()))
+        });
+        let Some((rail, mark)) = found else { return };
+        self.renaming = Some(id.to_owned());
+        let data = window.global::<TimelineData>();
+        data.set_rename_in(0);
+        data.set_rename_rail(i32::from(rail));
+        data.set_rename_x(len(frame_x(mark.start, self.px)));
+        data.set_rename_w(len((frame_x(mark.end, self.px)
+            - frame_x(mark.start, self.px))
+        .max(0.0)));
+        data.set_rename_text(mark.name.as_str().into());
+        data.set_rename_on(true);
+    }
+
+    pub fn stop_rename(&mut self, window: &EditorWindow) {
+        self.renaming = None;
+        self.naming = None;
+        window.global::<TimelineData>().set_rename_on(false);
+    }
+
+    /// The name typed over a mark: the edit it asks. The field is gone either way.
+    pub fn rename_request(&mut self, window: &EditorWindow, text: &str) -> Option<Request> {
+        if let Some(naming) = self.naming.clone() {
+            self.stop_rename(window);
+            let name = text.trim().to_owned();
+            return match naming {
+                Naming::Track(id) if !name.is_empty() => Some(Request::RenameTrack { id, name }),
+                // A blank name takes the clip's own name away.
+                Naming::Clip(id) => Some(Request::RenameClip { id, name }),
+                Naming::Timeline(id) if !name.is_empty() => {
+                    Some(Request::RenameTimeline { id, name })
+                }
+                _ => None,
+            };
+        }
+        let id = self.renaming.clone()?;
+        self.stop_rename(window);
+        let kind = self
+            .marks
+            .iter()
+            .chain(&self.controls)
+            .find(|m| m.id == id)?
+            .kind;
+        rails::rename(kind, &id, text, &self.control_items, &self.timeline_id)
+    }
+
+    /// What a right click on a rail at `x` landed on.
+    pub fn rail_spot(&self, rail: u8, x: f64) -> Spot {
+        match rails::hit(self.rail_marks(rail), self.px, x + self.scroll_x) {
+            Some((index, _)) => {
+                let mark = &self.rail_marks(rail)[index];
+                Spot::Mark {
+                    kind: mark.kind,
+                    id: mark.id.clone(),
+                    hex: mark.hex.clone(),
+                }
+            }
+            None if rail == 0 => Spot::Lane(self.rail_frame(x) as u64),
+            None => Spot::Controls(self.rail_frame(x) as u64),
+        }
+    }
+
+    /// The timeline the rails edit.
+    pub fn timeline_id(&self) -> &str {
+        &self.timeline_id
+    }
+
+    /// Delete with a mark picked: the edit that removes it.
+    pub fn delete_mark_request(&self) -> Option<Request> {
+        let id = self.picked_mark.as_ref()?;
+        let kind = self
+            .marks
+            .iter()
+            .chain(&self.controls)
+            .find(|m| &m.id == id)?
+            .kind;
+        rails::Action::Delete {
+            kind,
+            id: id.clone(),
+        }
+        .request(&self.timeline_id, &|key| key.to_owned())
+    }
+
+    /// Writes the popover of the picked tempo change, wait or loop, or hides it.
+    pub fn show_popover(&self, window: &EditorWindow) {
+        let data = window.global::<TimelineData>();
+        data.set_pop_kind(0);
+        data.set_pop_invalid(false);
+        let Some(id) = self.picked_mark.as_deref() else {
+            return;
+        };
+        let at = |frame: u64| SharedString::from(editor::readout(frame, self.rate()));
+        if let Some(form) = TempoForm::of(&self.tempo_changes, id) {
+            data.set_pop_x(len(frame_x(form.at as f64, self.px)));
+            data.set_pop_bpm(form.bpm.to_string().into());
+            data.set_pop_beats(i32::from(form.beats) - 1);
+            data.set_pop_unit(
+                BEAT_UNITS
+                    .iter()
+                    .position(|&u| u == form.unit)
+                    .map_or(-1, |i| i as i32),
+            );
+            data.set_pop_kind(1);
+        } else if let Some(form) = ControlForm::of(&self.control_items, &self.timeline_id, id) {
+            data.set_pop_x(len(frame_x(form.control.at as f64, self.px)));
+            data.set_pop_name(form.control.name.as_str().into());
+            data.set_pop_at(at(form.control.at));
+            data.set_pop_end(at(form.end().unwrap_or(0)));
+            data.set_pop_repeat(i32::from(form.turns().is_some()));
+            data.set_pop_turns(form.turns().unwrap_or(2).to_string().into());
+            data.set_pop_kind(if form.is_loop() { 3 } else { 2 });
+        }
+    }
+
+    /// A field of the popover was typed: 0 BPM, 1 name, 2 position, 3 end, 4 turns. `Err` is the key of what to say.
+    pub fn popover_typed(
+        &self,
+        window: &EditorWindow,
+        field: i32,
+        text: &str,
+    ) -> Result<Option<Request>, &'static str> {
+        let id = self.picked_mark.as_deref().ok_or("")?;
+        if field == 0 {
+            let form = TempoForm::of(&self.tempo_changes, id).ok_or("")?;
+            return match form.with_bpm(text) {
+                Some(request) => Ok((edit::parse_bpm(text) != Some(form.bpm)).then_some(request)),
+                None => {
+                    window.global::<TimelineData>().set_pop_invalid(true);
+                    Err(BPM_INVALID)
+                }
+            };
+        }
+        let form = ControlForm::of(&self.control_items, &self.timeline_id, id).ok_or("")?;
+        let field = match field {
+            1 => Field::Name,
+            2 => Field::At,
+            3 => Field::End,
+            _ => Field::Turns,
+        };
+        form.typed(field, text, self.rate())
+            .map_err(|why| match why {
+                rails::Refused::Timecode => "field.timecodeInvalid",
+                rails::Refused::Number => "field.integerInvalid",
+                rails::Refused::Name => "",
+            })
+    }
+
+    /// A list of the popover was picked: 0 beats, 1 beat unit, 2 repeat.
+    pub fn popover_picked(&self, what: i32, index: i32) -> Option<Request> {
+        let id = self.picked_mark.as_deref()?;
+        let index = usize::try_from(index).ok()?;
+        match what {
+            0 => TempoForm::of(&self.tempo_changes, id)
+                .map(|form| form.with_beats(u8::try_from(index + 1).unwrap_or(1))),
+            1 => {
+                let unit = *BEAT_UNITS.get(index)?;
+                TempoForm::of(&self.tempo_changes, id).map(|form| form.with_unit(unit))
+            }
+            _ => ControlForm::of(&self.control_items, &self.timeline_id, id)?.repeat(index == 1),
+        }
+    }
+
+    /// Delete in the popover: removes the tempo change, wait or loop.
+    pub fn popover_delete(&self) -> Option<Request> {
+        let id = self.picked_mark.as_deref()?;
+        match TempoForm::of(&self.tempo_changes, id) {
+            Some(form) => Some(form.remove()),
+            None => ControlForm::of(&self.control_items, &self.timeline_id, id)
+                .map(|form| form.remove()),
+        }
+    }
+}
+
+// ---- The menus, the names and the tabs ----
+
+impl TimelineView {
+    /// What a right click landed on, in the clip area (`area` 2, at `x`, `y` of it) or in the headers (3, `y` counted
+    /// from the top of the rows). A click on an item that is not selected selects it, as a click would.
+    pub fn context_spot(
+        &mut self,
+        window: &EditorWindow,
+        area: i32,
+        (x, y): (f64, f64),
+        playhead: u64,
+    ) -> Where {
+        let snap = self.snap_on;
+        if area == 3 {
+            return match self.lanes.lane_at(y) {
+                Some(l) => {
+                    let lane = &self.lanes.lanes[l];
+                    Where::Header {
+                        kind: lane.kind,
+                        track: lane.id.clone(),
+                        muted: lane.muted,
+                        unity: lane.gain_db == 0.0,
+                        playhead,
+                        snap,
+                    }
+                }
+                None => Where::Tracks { playhead },
+            };
+        }
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let Some(hit) = self.lanes.hit(self.px, cx, cy) else {
+            return Where::Empty { playhead, snap };
+        };
+        let lane = &self.lanes.lanes[hit.lane];
+        let (kind, track) = (lane.kind, lane.id.clone());
+        // Video clips have no menu of their own: the lane's.
+        if let Some((id, _)) = hit.item.filter(|_| kind != Kind::Video) {
+            let (l, i) = self.lanes.index[&id];
+            let item = &self.lanes.lanes[l].items[i];
+            let (at, muted, unity) = (item.start as u64, lane.muted, lane.gain_db == 0.0);
+            if !self.picked.contains(&id) {
+                self.picked_mark = None;
+                self.set_selection(window, vec![id.clone()]);
+            }
+            return Where::Item {
+                kind,
+                track,
+                id,
+                at,
+                muted,
+                unity,
+                snap,
+            };
+        }
+        Where::Lane {
+            kind,
+            track,
+            at: (cx / self.px).round().max(0.0) as u64,
+            playhead,
+            snap,
+        }
+    }
+
+    /// A double click in the clip area on the empty part of a lane that holds notes, events or orders: what adding
+    /// one there does, at the frame the magnet picks.
+    pub fn add_spot(&self, x: f64, y: f64) -> Option<(Kind, String, u64)> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let hit = self.lanes.hit(self.px, cx, cy)?;
+        let lane = &self.lanes.lanes[hit.lane];
+        if hit.item.is_some() || lane.kind.is_clip() {
+            return None;
+        }
+        let frame = self
+            .magnet()
+            .point((cx / self.px).round().max(0.0), &[], false)
+            .0;
+        Some((lane.kind, lane.id.clone(), frame as u64))
+    }
+
+    /// A double click in the clip area on the label of an audio clip: its name is typed over.
+    pub fn clip_label_at(&self, x: f64, y: f64) -> Option<String> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let hit = self.lanes.hit(self.px, cx, cy)?;
+        let (id, _) = hit.item?;
+        let lane = &self.lanes.lanes[hit.lane];
+        (lane.kind == Kind::Audio && cy - lane.y < 24.0).then_some(id)
+    }
+
+    /// A double click in the headers, at `y` from the top of the rows: the track whose name it landed on.
+    pub fn header_name_at(&self, x: f64, y: f64) -> Option<String> {
+        let lane = &self.lanes.lanes[self.lanes.lane_at(y)?];
+        let top = Self::name_top(lane.kind);
+        let inside = y - lane.y >= top && y - lane.y < top + 28.0;
+        (inside && (NAME_FROM..=HEADER_W - NAME_TO).contains(&x)).then(|| lane.id.clone())
+    }
+
+    /// Where the name row of a header begins.
+    fn name_top(kind: Kind) -> f64 {
+        if kind.is_audio() { 8.0 } else { 4.0 }
+    }
+
+    fn start_naming(&mut self, window: &EditorWindow, naming: Naming, rename_in: i32, text: &str) {
+        self.stop_rename(window);
+        self.naming = Some(naming);
+        let data = window.global::<TimelineData>();
+        data.set_rename_in(rename_in);
+        data.set_rename_text(text.into());
+        data.set_rename_on(true);
+    }
+
+    /// Shows the field that types over the name of the track `id`.
+    pub fn rename_track(&mut self, window: &EditorWindow, id: &str) {
+        let Some(lane) = self.lanes.lanes.iter().find(|l| l.id == id) else {
+            return;
+        };
+        let (y, name) = (lane.y + Self::name_top(lane.kind), lane.name.clone());
+        self.start_naming(window, Naming::Track(id.to_owned()), 1, &name);
+        window.global::<TimelineData>().set_rename_y(len(y));
+    }
+
+    /// Shows the field that types over the name of the clip `id`.
+    pub fn rename_clip(&mut self, window: &EditorWindow, id: &str) {
+        let Some(&(l, i)) = self.lanes.index.get(id) else {
+            return;
+        };
+        let (x, w) = self.lanes.extent_px(l, i, self.px);
+        let lane = &self.lanes.lanes[l];
+        let (y, name) = (lane.y + 4.0, lane.items[i].label.clone());
+        self.start_naming(window, Naming::Clip(id.to_owned()), 2, &name);
+        let data = window.global::<TimelineData>();
+        data.set_rename_x(len(x));
+        data.set_rename_y(len(y));
+        data.set_rename_w(len(w));
+    }
+
+    /// Shows the field that types over the name of the tab `index`, which is `id` and is called `name`.
+    pub fn rename_tab(&mut self, window: &EditorWindow, index: usize, id: &str, name: &str) {
+        self.start_naming(window, Naming::Timeline(id.to_owned()), 3, name);
+        window
+            .global::<TimelineData>()
+            .set_rename_x(len(index as f64 * TAB_W));
+    }
+
+    /// The tab `from` was dragged `dx` pixels, among `count`: the line where it would land, and the index it takes.
+    pub fn drag_tab(&self, window: &EditorWindow, from: usize, dx: f64, count: usize) -> usize {
+        let to = context::drop_index(&vec![TAB_W; count], from, dx);
+        let above = if to <= from { to } else { to + 1 };
+        window.global::<TimelineData>().set_tab_line(if to == from {
+            len(-1.0)
+        } else {
+            len(above as f64 * TAB_W)
+        });
+        to
+    }
+
+    pub fn drop_tab(&self, window: &EditorWindow) {
+        window.global::<TimelineData>().set_tab_line(len(-1.0));
+    }
 }

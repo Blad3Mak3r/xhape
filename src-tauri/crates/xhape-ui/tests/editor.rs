@@ -52,3 +52,90 @@ fn every_word_the_menus_use_should_have_its_text() {
         "3 outputs"
     );
 }
+
+/// The rows of the right-click menus of the clips, lanes, headers and tabs, and the names of the tracks they add.
+#[test]
+fn every_word_the_context_menus_use_should_have_its_text() {
+    use xhape_app::timeline_view::context::{Spot, menu};
+    use xhape_app::timeline_view::lanes::Kind;
+    use xhape_app::timeline_view::rails::Item;
+    i_slint_backend_testing::init_no_event_loop();
+    let window = EditorWindow::new().unwrap();
+    let words = window.global::<Words>();
+    let kinds = [
+        Kind::Audio,
+        Kind::Video,
+        Kind::Notes,
+        Kind::Midi,
+        Kind::Osc,
+        Kind::Dmx,
+        Kind::Voice,
+    ];
+    let mut keys: Vec<&str> = vec![
+        "track.kind.midi",
+        "track.kind.osc",
+        "track.kind.dmx",
+        "track.kind.operator",
+        "track.kind.notes",
+        "timeline.default",
+        "timeline.lockedPlaying",
+    ];
+    let mut spots = vec![
+        Spot::Empty {
+            playhead: 0,
+            snap: true,
+        },
+        Spot::Tracks { playhead: 0 },
+    ];
+    for kind in kinds {
+        for muted in [false, true] {
+            spots.push(Spot::Item {
+                kind,
+                track: "t".into(),
+                id: "i".into(),
+                at: 0,
+                muted,
+                unity: !muted,
+                snap: true,
+            });
+            spots.push(Spot::Header {
+                kind,
+                track: "t".into(),
+                muted,
+                unity: !muted,
+                playhead: 0,
+                snap: false,
+            });
+        }
+        spots.push(Spot::Lane {
+            kind,
+            track: "t".into(),
+            at: 0,
+            playhead: 0,
+            snap: true,
+        });
+    }
+    for (index, locked) in [(0, false), (1, false), (2, true)] {
+        spots.push(Spot::Tab {
+            id: "x".into(),
+            index,
+            count: 3,
+            locked,
+        });
+    }
+    for spot in &spots {
+        for item in menu(spot) {
+            match item {
+                Item::Row { key, .. } | Item::Off { key } | Item::Sub { key, .. } => keys.push(key),
+                Item::Rule => {}
+            }
+        }
+    }
+    for key in keys {
+        let text = words.invoke_label(key.into());
+        assert!(
+            !text.is_empty() && text != key,
+            "{key} has no text in ui/words.slint"
+        );
+    }
+}

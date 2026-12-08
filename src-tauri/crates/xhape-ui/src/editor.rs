@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 
 use slint::{ModelRc, VecModel};
+use xhape_app::timeline_view::edit::GridStep;
+use xhape_app::timeline_view::rails;
 use xhape_core::{FrameRate, Timecode};
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::TransportState;
@@ -220,10 +222,14 @@ pub enum Run {
     /// A ripple mode: 0 off, 1 per track, 2 all tracks.
     Ripple(u8),
     CycleRipple,
+    /// A step of the snap grid: the index in `GridStep::ALL`.
+    GridStep(u8),
     ZoomIn,
     ZoomOut,
     ZoomFit,
     Follow,
+    /// A row of the menu of a rail: the index of its action.
+    Rail(u8),
     About,
     OpenDocs,
     ReportIssue,
@@ -320,8 +326,9 @@ impl Row {
 
     fn submenu(label: &'static str, sub: Vec<Row>) -> Self {
         Self {
+            // Open while any of its rows can be chosen.
+            disabled: sub.iter().all(Row::is_off),
             sub,
-            disabled: true,
             ..Self::new(MenuKind::Submenu, Label::Key(label))
         }
     }
@@ -356,7 +363,86 @@ pub struct EditMenu {
     pub sources: [bool; 4],
     /// 0 off, 1 per track, 2 all tracks.
     pub ripple: u8,
+    /// The snap grid step: the index in `GridStep::ALL`.
+    pub step: u8,
     pub follow: bool,
+}
+
+/// The rows of the Snap options: the magnet, what it pulls onto and how fine its grid is. The menu of the View
+/// menu and the popup of the toolbar are these.
+pub fn snap_rows(edit: &EditMenu) -> Vec<Row> {
+    let mut rows = vec![
+        Row::item("context.snap", Some("toggleSnap"), Some(Run::ToggleSnap)).ticked(edit.snap),
+        Row::rule(),
+        Row::heading(Label::Key("snap.to")),
+    ];
+    for (i, key) in [
+        "snap.source.grid",
+        "snap.source.items",
+        "snap.source.playhead",
+        "snap.source.markers",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rows.push(Row::item(key, None, Some(Run::SnapSource(i as u8))).ticked(edit.sources[i]));
+    }
+    rows.push(Row::rule());
+    rows.push(Row::heading(Label::Key("snap.grid")));
+    for (i, step) in GridStep::ALL.into_iter().enumerate() {
+        rows.push(
+            Row::item(step.key(), None, Some(Run::GridStep(i as u8)))
+                .ticked(edit.step as usize == i),
+        );
+    }
+    rows
+}
+
+/// The rows of the menu of a rail, and the action of each row in order: a row is `Run::Rail(index)`.
+pub fn rail_rows(items: &[rails::Item], actions: &mut Vec<rails::Action>) -> Vec<Row> {
+    actions.clear();
+    let mut leaf = |key: &'static str, action: &rails::Action, checked: bool| {
+        // A keymap action runs as its key does, with the key's hint beside it.
+        if let rails::Action::Key(id) = action {
+            return Row::item(key, Some(id), Run::of_action(id)).ticked(checked);
+        }
+        actions.push(action.clone());
+        let index = u8::try_from(actions.len() - 1).unwrap_or(u8::MAX);
+        Row::item(key, None, Some(Run::Rail(index))).ticked(checked)
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            rails::Item::Row {
+                key,
+                action,
+                checked,
+            } => leaf(key, action, *checked),
+            rails::Item::Rule => Row::rule(),
+            rails::Item::Off { key } => Row::later(key, None),
+            rails::Item::Sub { key, rows } => Row::submenu(
+                key,
+                rows.iter()
+                    .map(|(key, action, checked)| leaf(key, action, *checked))
+                    .collect(),
+            ),
+        })
+        .collect()
+}
+
+/// The rows of the Ripple options: its three modes.
+pub fn ripple_rows(edit: &EditMenu) -> Vec<Row> {
+    [
+        ("ripple.mode.off", Some("cycleRipple")),
+        ("ripple.mode.track", None),
+        ("ripple.mode.all", None),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (key, action))| {
+        Row::item(key, action, Some(Run::Ripple(i as u8))).ticked(edit.ripple as usize == i)
+    })
+    .collect()
 }
 
 /// The state the rows read, from the document and the transport.
@@ -433,17 +519,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::item("menu.deselect", Some("deselect"), Some(Run::Deselect))
                     .off(!s.edit.has_selection),
                 Row::rule(),
-                Row::submenu(
-                    "ripple.label",
-                    vec![
-                        Row::item("ripple.mode.off", Some("cycleRipple"), Some(Run::Ripple(0)))
-                            .ticked(s.edit.ripple == 0),
-                        Row::item("ripple.mode.track", None, Some(Run::Ripple(1)))
-                            .ticked(s.edit.ripple == 1),
-                        Row::item("ripple.mode.all", None, Some(Run::Ripple(2)))
-                            .ticked(s.edit.ripple == 2),
-                    ],
-                ),
+                Row::submenu("ripple.label", ripple_rows(&s.edit)),
             ],
         },
         Menu {
@@ -517,30 +593,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 // C4: the inspector; C2: follow and snap.
                 Row::later("inspector.legend", Some("toggleInspector")).ticked(true),
                 Row::item("timeline.follow", None, Some(Run::Follow)).ticked(s.edit.follow),
-                Row::submenu(
-                    "context.snap",
-                    vec![
-                        Row::item("context.snap", Some("toggleSnap"), Some(Run::ToggleSnap))
-                            .ticked(s.edit.snap),
-                        Row::rule(),
-                        Row::heading(Label::Key("snap.to")),
-                        Row::item("snap.source.grid", None, Some(Run::SnapSource(0)))
-                            .ticked(s.edit.sources[0]),
-                        Row::item("snap.source.items", None, Some(Run::SnapSource(1)))
-                            .ticked(s.edit.sources[1]),
-                        Row::item("snap.source.playhead", None, Some(Run::SnapSource(2)))
-                            .ticked(s.edit.sources[2]),
-                        Row::item("snap.source.markers", None, Some(Run::SnapSource(3)))
-                            .ticked(s.edit.sources[3]),
-                        Row::rule(),
-                        Row::heading(Label::Key("snap.grid")),
-                        Row::later("snap.step.auto", None).ticked(true),
-                        Row::later("snap.step.frame", None),
-                        Row::later("snap.step.second", None),
-                        Row::later("snap.step.beat", None),
-                        Row::later("snap.step.bar", None),
-                    ],
-                ),
+                Row::submenu("context.snap", snap_rows(&s.edit)),
             ],
         },
         Menu {
@@ -589,42 +642,46 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
     ]
 }
 
-/// The rows the bar draws: words from `say`, the keys of `keys` beside the rows.
-pub fn titles(menus: &[Menu], keys: &Keys, say: &dyn Fn(&str) -> String) -> ModelRc<MenuTitle> {
+/// The rows of a menu as the widgets draw them: words from `say`, the keys of `keys` beside the rows.
+pub fn entries(rows: &[Row], keys: &Keys, say: &dyn Fn(&str) -> String) -> ModelRc<MenuEntry> {
     let words = |label: &Label| match label {
         Label::Key("") => String::new(),
         Label::Key(key) => say(key),
         Label::Raw(text) => text.clone(),
     };
     let shortcut = |row: &Row| row.action.map(|a| keys.hint(a)).unwrap_or_default();
+    ModelRc::new(VecModel::from(
+        rows.iter()
+            .map(|row| MenuEntry {
+                kind: row.kind,
+                label: words(&row.label).into(),
+                shortcut: shortcut(row).into(),
+                checked: row.checked,
+                disabled: row.is_off(),
+                sub: ModelRc::new(VecModel::from(
+                    row.sub
+                        .iter()
+                        .map(|leaf| MenuLeaf {
+                            kind: leaf.kind,
+                            label: words(&leaf.label).into(),
+                            shortcut: shortcut(leaf).into(),
+                            checked: leaf.checked,
+                            disabled: leaf.is_off(),
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+/// The rows the bar draws: words from `say`, the keys of `keys` beside the rows.
+pub fn titles(menus: &[Menu], keys: &Keys, say: &dyn Fn(&str) -> String) -> ModelRc<MenuTitle> {
     let titles: Vec<MenuTitle> = menus
         .iter()
         .map(|menu| MenuTitle {
             title: say(menu.title).into(),
-            entries: ModelRc::new(VecModel::from(
-                menu.rows
-                    .iter()
-                    .map(|row| MenuEntry {
-                        kind: row.kind,
-                        label: words(&row.label).into(),
-                        shortcut: shortcut(row).into(),
-                        checked: row.checked,
-                        disabled: row.is_off(),
-                        sub: ModelRc::new(VecModel::from(
-                            row.sub
-                                .iter()
-                                .map(|leaf| MenuLeaf {
-                                    kind: leaf.kind,
-                                    label: words(&leaf.label).into(),
-                                    shortcut: shortcut(leaf).into(),
-                                    checked: leaf.checked,
-                                    disabled: leaf.is_off(),
-                                })
-                                .collect::<Vec<_>>(),
-                        )),
-                    })
-                    .collect::<Vec<_>>(),
-            )),
+            entries: entries(&menu.rows, keys, say),
         })
         .collect();
     ModelRc::new(VecModel::from(titles))
