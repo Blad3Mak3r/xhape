@@ -20,6 +20,20 @@ export struct ClipSlot {
     offline: bool,
     timed: bool,
     selected: bool,
+    hot: bool,
+    // The width of the fade bar of a DMX scene, and the state of a voice order: 1 no audio, 2 synced, 3 outdated.
+    bar: length,
+    state: int,
+    // Over a clip, in the pixels of its box, as the commands of a `Path`: the fades, the envelope and its points, the
+    // bands of an offline clip, and the left edge of the two fade handles.
+    fade-in-path: string,
+    fade-out-path: string,
+    envelope-path: string,
+    points-path: string,
+    stripes-path: string,
+    grips: bool,
+    handle-in: length,
+    handle-out: length,
     wave: image,
     wave-x: length,
     wave-w: length,
@@ -234,7 +248,7 @@ component ClipBlock inherits Rectangle {
     height: root.lane.h - 12px;
     background: root.lane.muted ? transparent : root.lane.trace.with-alpha(0.10);
     border-width: 1px;
-    border-color: root.lane.trace-dim;
+    border-color: root.slot.offline ? Theme.signal : root.lane.trace-dim;
     clip: true;
 
     if root.slot.dense: Rectangle { background: root.lane.trace.with-alpha(0.55); }
@@ -256,6 +270,54 @@ component ClipBlock inherits Rectangle {
         source: root.slot.wave;
         image-fit: fill;
     }
+    // Offline media: the clip keeps its name over diagonal bands in the colour of a fault, and no picture.
+    if !root.slot.lod && root.slot.stripes-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.stripes-path;
+        stroke: Theme.signal.with-alpha(0.16);
+        stroke-width: 8px;
+    }
+    if !root.slot.lod && root.slot.fade-in-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.fade-in-path;
+        stroke: Theme.ink;
+        stroke-width: 1px;
+    }
+    if !root.slot.lod && root.slot.fade-out-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.fade-out-path;
+        stroke: Theme.ink;
+        stroke-width: 1px;
+    }
+    if !root.slot.lod && root.slot.envelope-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.envelope-path;
+        stroke: Theme.phosphor;
+        stroke-width: 1.5px;
+        stroke-line-join: round;
+    }
+    if !root.slot.lod && root.slot.selected && root.slot.points-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.points-path;
+        fill: Theme.screen;
+        stroke: Theme.phosphor;
+        stroke-width: 1.5px;
+    }
     if !root.slot.lod: Rectangle {
         x: 4px;
         y: 13px;
@@ -271,7 +333,7 @@ component ClipBlock inherits Rectangle {
             spacing: 8px;
             Text {
                 text: root.slot.label;
-                color: Theme.ink;
+                color: root.slot.offline ? Theme.ink-faint : Theme.ink;
                 font-size: Theme.text-legend;
                 font-weight: Theme.weight-semibold;
                 overflow: elide;
@@ -289,6 +351,39 @@ component ClipBlock inherits Rectangle {
                 font-size: Theme.text-legend;
             }
         }
+    }
+    // The grips of a clip under the pointer or selected: a notch on each edge, a square on each top corner for the fades.
+    if !root.slot.lod && (root.slot.selected || root.slot.hot): Rectangle {
+        x: 3px;
+        y: parent.height / 2 - 8px;
+        width: 2px;
+        height: 16px;
+        background: Theme.ink;
+    }
+    if !root.slot.lod && (root.slot.selected || root.slot.hot): Rectangle {
+        x: parent.width - 5px;
+        y: parent.height / 2 - 8px;
+        width: 2px;
+        height: 16px;
+        background: Theme.ink;
+    }
+    if !root.slot.lod && root.slot.grips && (root.slot.selected || root.slot.hot): Rectangle {
+        x: root.slot.handle-in;
+        y: 0;
+        width: 10px;
+        height: 10px;
+        background: #091d20;
+        border-width: 1px;
+        border-color: Theme.ink;
+    }
+    if !root.slot.lod && root.slot.grips && (root.slot.selected || root.slot.hot): Rectangle {
+        x: root.slot.handle-out;
+        y: 0;
+        width: 10px;
+        height: 10px;
+        background: #091d20;
+        border-width: 1px;
+        border-color: Theme.ink;
     }
     if root.slot.selected: Rectangle {
         width: parent.width;
@@ -325,13 +420,22 @@ component EventBlock inherits Rectangle {
     opacity: root.lane.muted ? 0.7 : 1;
 
     Rectangle { x: 0; width: root.slot.selected ? 2px : 1px; background: root.lane.trace; }
+    // A DMX scene: a bar as long as the fade the lights take to get there.
+    if root.slot.kind == 5 && root.slot.bar > 0px: Rectangle {
+        x: 0;
+        y: root.lane.h - 14px;
+        width: root.slot.bar;
+        height: 6px;
+        background: @linear-gradient(90deg, transparent 0%, root.lane.trace-dim 100%);
+        Rectangle { x: parent.width - 1px; width: 1px; background: root.lane.trace; }
+    }
     if !root.slot.lod: Rectangle {
         x: 1px;
         y: 8px;
         width: root.slot.timed ? max(24px, root.slot.w) - 1px : min(root.osc ? 220px : 260px, body.preferred-width);
         height: 20px;
         background: root.osc ? root.ground : root.teal.mix(root.ground, root.slot.kind == 2 ? 0.15 : 0.3);
-        border-width: root.osc ? 0px : 1px;
+        border-width: root.osc || root.slot.kind == 5 ? 0px : 1px;
         border-color: root.lane.trace-dim;
         clip: true;
         body := HorizontalLayout {
@@ -363,7 +467,7 @@ component EventBlock inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        if root.osc: DashedFrame { width: parent.width; height: parent.height; tone: root.lane.trace-dim; }
+        if root.osc || root.slot.kind == 5: DashedFrame { width: parent.width; height: parent.height; tone: root.lane.trace-dim; }
         if root.slot.selected: Rectangle {
             width: parent.width;
             height: parent.height;
@@ -373,12 +477,54 @@ component EventBlock inherits Rectangle {
     }
 }
 
+// A voice order: a box as long as its audio when it has some, else a tag at its frame; the text and the state of its audio.
+component VoiceBlock inherits Rectangle {
+    in property <ClipSlot> slot;
+    in property <LaneRow> lane;
+
+    x: root.slot.x;
+    y: 10px;
+    width: root.slot.timed ? max(24px, root.slot.w) : 0px;
+    height: root.lane.h - 20px;
+    opacity: root.lane.muted ? 0.55 : 1;
+
+    Rectangle { x: 0; width: root.slot.selected ? 2px : 1px; height: root.lane.h - 20px; background: Theme.ink; }
+    if !root.slot.lod: Rectangle {
+        x: root.slot.timed ? 0px : 8px;
+        width: root.slot.timed ? parent.width : min(180px, max(words.preferred-width + 12px, 24px));
+        height: root.slot.timed ? parent.height : words.preferred-height + 8px;
+        background: Theme.panel;
+        border-width: root.slot.selected ? 2px : root.slot.state == 1 ? 0px : 1px;
+        border-color: root.slot.selected ? Theme.phosphor : root.slot.state == 3 ? Theme.amber : Theme.rule-strong;
+        clip: true;
+        if root.slot.state == 1 && !root.slot.selected: DashedFrame { width: parent.width; height: parent.height; tone: Theme.rule-strong; }
+        words := VerticalLayout {
+            padding: 6px;
+            spacing: 4px;
+            alignment: start;
+            Text {
+                text: root.slot.label;
+                color: Theme.ink;
+                font-size: Theme.text-legend;
+                overflow: elide;
+            }
+            Text {
+                text: root.slot.detail;
+                color: Theme.ink-dim;
+                font-size: Theme.text-legend;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 // A clip, event or merged block of the pool.
 component SlotView inherits Rectangle {
     in property <ClipSlot> slot;
     in property <LaneRow> lane;
     if root.slot.shown && root.slot.kind <= 1: ClipBlock { slot: root.slot; lane: root.lane; }
-    if root.slot.shown && root.slot.kind > 1 && !root.slot.dense: EventBlock { slot: root.slot; lane: root.lane; }
+    if root.slot.shown && root.slot.kind > 1 && root.slot.kind != 6 && !root.slot.dense: EventBlock { slot: root.slot; lane: root.lane; }
+    if root.slot.shown && root.slot.kind == 6 && !root.slot.dense: VoiceBlock { slot: root.slot; lane: root.lane; }
     if root.slot.shown && root.slot.kind > 1 && root.slot.dense: Rectangle {
         x: root.slot.x;
         width: root.slot.w;
@@ -1016,7 +1162,7 @@ export component TimelineScreen inherits Rectangle {
                         border-color: Theme.phosphor;
                     }
                     hover := TouchArea {
-                        mouse-cursor: TimelineData.lane-cursor == 2 ? MouseCursor.ew-resize : TimelineData.lane-cursor == 1 ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: TimelineData.lane-cursor == 2 ? MouseCursor.ew-resize : TimelineData.lane-cursor == 3 ? MouseCursor.ns-resize : TimelineData.lane-cursor == 1 ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                                 TimelineData.lane-pressed(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control || event.modifiers.meta, event.modifiers.alt);

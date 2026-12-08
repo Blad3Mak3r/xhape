@@ -4,6 +4,7 @@
 //! they changed, and the cache of the pictures over the clips.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,13 +12,15 @@ use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
     VecModel,
 };
+use xhape_app::timeline_view::blocks::{self, Fade, Handle};
 use xhape_app::timeline_view::context::{self, Spot as Where};
 use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
 };
 use xhape_app::timeline_view::follow::Follower;
 use xhape_app::timeline_view::lanes::{
-    CONTROL_RAIL_H, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View, Words, dim,
+    CLIP_INSET, CONTROL_RAIL_H, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View, VoiceMedia,
+    Words, dim,
 };
 use xhape_app::timeline_view::marks::{self, Mark, MarkKind, MarkSlot};
 use xhape_app::timeline_view::meter::{self, Bar};
@@ -107,6 +110,35 @@ fn color([r, g, b]: [u8; 3]) -> Color {
     Color::from_rgb_u8(r, g, b)
 }
 
+/// A polyline as the commands of a Slint `Path`; empty without points.
+fn path(line: &[(f64, f64)]) -> SharedString {
+    let mut commands = String::new();
+    for (n, (x, y)) in line.iter().enumerate() {
+        let _ = write!(
+            commands,
+            "{} {x:.1} {y:.1} ",
+            if n == 0 { 'M' } else { 'L' }
+        );
+    }
+    commands.into()
+}
+
+/// The squares that mark envelope points, centred on `points`.
+fn squares(points: &[(f64, f64)]) -> SharedString {
+    let half = blocks::POINT_PX / 2.0;
+    let mut commands = String::new();
+    for (x, y) in points {
+        let _ = write!(
+            commands,
+            "M {:.1} {:.1} h {2} v {2} h -{2} z ",
+            x - half,
+            y - half,
+            blocks::POINT_PX
+        );
+    }
+    commands.into()
+}
+
 fn len(px: f64) -> f32 {
     px as f32
 }
@@ -146,6 +178,8 @@ pub struct TimelineView {
     playhead: f64,
     playing: bool,
     hover: Option<f64>,
+    /// The clip the pointer is over, whose grips show.
+    hot: Option<String>,
     cache: TileCache,
     // The models and what was last written into them.
     lane_rows: Rc<VecModel<LaneRow>>,
@@ -237,12 +271,35 @@ enum Gesture {
         other: f64,
         targets: Vec<edit::Target>,
     },
+    /// A fade handle: `to` is the frame it is dragged to, `at` the frame it was pressed on.
+    Fade {
+        id: String,
+        video: bool,
+        out: bool,
+        at: f64,
+        to: f64,
+        targets: Vec<edit::Target>,
+        was: Fades,
+    },
+    /// A point of an envelope: `moved` is where it lands, as (thousandths of a frame in the file, dB).
+    Point {
+        id: String,
+        index: usize,
+        press: (f64, f64),
+        moved: Option<(i64, f32)>,
+        targets: Vec<edit::Target>,
+        was: Vec<xhape_project::EnvPoint>,
+    },
     Box {
         x0: f64,
         y0: f64,
         base: Vec<String>,
     },
 }
+
+/// The fades of a clip before a drag, to put back when it is cancelled.
+#[derive(Debug, Clone, Copy)]
+pub struct Fades(u64, u64);
 
 /// The modifier keys held with a press.
 #[derive(Debug, Clone, Copy, Default)]
@@ -281,6 +338,7 @@ impl Default for TimelineView {
             playhead: 0.0,
             playing: false,
             hover: None,
+            hot: None,
             cache: TileCache::default(),
             lane_rows: Rc::default(),
             pools: Vec::new(),
@@ -329,6 +387,24 @@ impl TimelineView {
 
     pub fn set_media(&mut self, media: Media) {
         self.media = media;
+    }
+
+    /// What the operator's view says of each order, for the voice lanes.
+    pub fn set_voice(&mut self, views: Vec<xhape_project::VoiceView>) {
+        self.media.voice = views
+            .into_iter()
+            .map(|view| {
+                let range = view.start.zip(view.length);
+                (
+                    view.id,
+                    VoiceMedia {
+                        status: view.status,
+                        range,
+                        before_origin: view.before_origin,
+                    },
+                )
+            })
+            .collect();
     }
 
     pub fn media(&self) -> &Media {
@@ -468,6 +544,7 @@ impl TimelineView {
             self.lanes.fill(lane, &view, &self.media, &mut self.scratch);
             for slot in &mut self.scratch {
                 slot.selected = !slot.id.is_empty() && self.picked.contains(&slot.id);
+                slot.hot = !slot.id.is_empty() && self.hot.as_deref() == Some(slot.id.as_str());
             }
             for (index, slot) in self.scratch.iter().enumerate() {
                 if self.shadow[at][index] != *slot {
@@ -507,6 +584,23 @@ impl TimelineView {
             offline: slot.offline,
             timed: slot.timed,
             selected: slot.selected,
+            hot: slot.hot,
+            bar: len(slot.bar),
+            state: i32::from(slot.state),
+            stripes_path: {
+                let mut commands = String::new();
+                for [a, b] in &slot.stripes {
+                    let _ = write!(commands, "M {:.1} {:.1} L {:.1} {:.1} ", a.0, a.1, b.0, b.1);
+                }
+                commands.into()
+            },
+            fade_in_path: path(&slot.fade_in),
+            fade_out_path: path(&slot.fade_out),
+            envelope_path: path(&slot.envelope),
+            points_path: squares(&slot.points),
+            grips: slot.handles.is_some(),
+            handle_in: len(slot.handles.map_or(0.0, |h| h[0])),
+            handle_out: len(slot.handles.map_or(0.0, |h| h[1])),
             wave_x: wave.as_ref().map_or(0.0, |(l, _)| len(l.x)),
             wave_w: wave.as_ref().map_or(0.0, wide),
             thumbs_x: thumbs.as_ref().map_or(0.0, |(l, _)| len(l.x)),
@@ -961,6 +1055,10 @@ impl TimelineView {
     pub fn press(&mut self, window: &EditorWindow, x: f64, y: f64, mods: Mods) {
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
         self.gesture = Gesture::None;
+        if let Some((l, i, handle, _)) = self.grip_at(cx, cy) {
+            self.press_grip(window, (l, i), handle, (cx, cy));
+            return;
+        }
         let hit = self.lanes.hit(self.px, cx, cy).and_then(|hit| hit.item);
         let Some((id, part)) = hit else {
             let base = if mods.shift || mods.ctrl {
@@ -1072,12 +1170,80 @@ impl TimelineView {
         let mut gesture = std::mem::take(&mut self.gesture);
         match &mut gesture {
             Gesture::None => {
-                let cursor = match self.lanes.hit(self.px, cx, cy).and_then(|h| h.item) {
-                    Some((_, Part::Body)) => 1,
-                    Some(_) => 2,
-                    None => 0,
+                let over = self.lanes.hit(self.px, cx, cy).and_then(|h| h.item);
+                let hot = over.as_ref().map(|(id, _)| id.clone());
+                if hot != self.hot {
+                    self.hot = hot;
+                    self.update(window);
+                }
+                let cursor = match (self.grip_at(cx, cy), over) {
+                    (Some((.., Handle::Fade(_), _)), _) => 2,
+                    (Some((.., Handle::Point(_), _)), _) => 3,
+                    (None, Some((_, Part::Body))) => 1,
+                    (None, Some(_)) => 2,
+                    (None, None) => 0,
                 };
                 data.set_lane_cursor(cursor);
+            }
+            Gesture::Fade {
+                id,
+                out,
+                to,
+                targets,
+                was,
+                ..
+            } => {
+                let raw = (cx / self.px).round().max(0.0);
+                let (snapped, guide) = magnet.point(raw, targets, alt);
+                *to = snapped.max(0.0);
+                data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+                if let Some(&(l, i)) = self.lanes.index.get(id.as_str()) {
+                    let item = &mut self.lanes.lanes[l].items[i];
+                    let fade = if *out { Fade::Out } else { Fade::In };
+                    let (fade_in, fade_out) = blocks::fades_after(
+                        was.0,
+                        was.1,
+                        item.len as u64,
+                        fade,
+                        (*to - item.start) as i64,
+                    );
+                    (item.fade_in, item.fade_out) = (fade_in, fade_out);
+                    self.update(window);
+                }
+            }
+            Gesture::Point {
+                id,
+                index,
+                press,
+                moved,
+                targets,
+                was,
+            } => {
+                if let Some(&(l, i)) = self.lanes.index.get(id.as_str()) {
+                    let lane = &self.lanes.lanes[l];
+                    let item = &lane.items[i];
+                    if let (Some(g), Some(point)) = (lane.geometry(item, self.px), was.get(*index))
+                    {
+                        let (mut tick, db) = blocks::dragged(
+                            point.at,
+                            point.gain_db,
+                            cx - press.0,
+                            cy - press.1,
+                            &g,
+                        );
+                        let origin = item.start - g.offset;
+                        let whole = (origin + tick / 1000.0).round();
+                        let (snapped, guide) = magnet.point(whole, targets, alt);
+                        if snapped != whole {
+                            tick = (snapped - origin) * 1000.0;
+                        }
+                        data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+                        let preview = blocks::preview_move(was, *index, tick.max(0.0), db);
+                        *moved = Some((preview[*index].at as i64, preview[*index].gain_db));
+                        self.lanes.lanes[l].items[i].envelope = preview;
+                        self.update(window);
+                    }
+                }
             }
             Gesture::Drag {
                 press_x, drag, by, ..
@@ -1204,8 +1370,67 @@ impl TimelineView {
                 end,
                 frame: to.max(0.0) as u64,
             }),
+            Gesture::Fade {
+                id,
+                video,
+                out,
+                at,
+                to,
+                ..
+            } => (to != at).then_some(Request::Fade {
+                id,
+                video,
+                out,
+                frame: to.max(0.0) as u64,
+            }),
+            Gesture::Point {
+                id,
+                index,
+                moved,
+                was,
+                ..
+            } => moved
+                .filter(|&(at, gain_db)| {
+                    was.get(index)
+                        .is_some_and(|p| p.at as i64 != at || p.gain_db != gain_db)
+                })
+                .map(|(at, gain_db)| Request::EnvelopeMove {
+                    id,
+                    index,
+                    at,
+                    gain_db,
+                }),
             Gesture::Box { .. } | Gesture::None => None,
         }
+    }
+
+    /// Escape during a fade or a point drag: the clip is as it was. False when there was no such drag.
+    pub fn lane_cancel(&mut self, window: &EditorWindow) -> bool {
+        let restored = match std::mem::take(&mut self.gesture) {
+            Gesture::Fade { id, was, .. } => {
+                if let Some(&(l, i)) = self.lanes.index.get(&id) {
+                    let item = &mut self.lanes.lanes[l].items[i];
+                    (item.fade_in, item.fade_out) = (was.0, was.1);
+                }
+                true
+            }
+            Gesture::Point { id, was, .. } => {
+                if let Some(&(l, i)) = self.lanes.index.get(&id) {
+                    self.lanes.lanes[l].items[i].envelope = was;
+                }
+                true
+            }
+            other => {
+                self.gesture = other;
+                false
+            }
+        };
+        if restored {
+            let data = window.global::<TimelineData>();
+            data.set_guide_x(-1.0);
+            self.update(window);
+        }
+        restored
     }
 
     pub fn dragging(&self) -> bool {
@@ -1225,6 +1450,122 @@ impl TimelineView {
             .point((cx / self.px).round().max(0.0), &[], false)
             .0;
         Some((lane.id.clone(), frame as u64))
+    }
+
+    /// The grip under the content point (`cx`, `cy`) of a clip that is selected or under the pointer: its lane and item,
+    /// the grip, and where the clip's box starts. The points of the envelope are only the selected clip's.
+    fn grip_at(&self, cx: f64, cy: f64) -> Option<(usize, usize, Handle, (f64, f64))> {
+        let l = self.lanes.lane_at(cy)?;
+        let lane = &self.lanes.lanes[l];
+        if !lane.kind.is_clip() {
+            return None;
+        }
+        let frame = cx / self.px;
+        let reach = 30.0 / self.px;
+        for i in lane.span(frame - reach, frame + reach).rev() {
+            let item = &lane.items[i];
+            let picked = self.picked.contains(&item.id);
+            if !picked && self.hot.as_deref() != Some(item.id.as_str()) {
+                continue;
+            }
+            let origin = (frame_x(item.start, self.px), lane.y + CLIP_INSET / 2.0);
+            let at = (cx - origin.0, cy - origin.1);
+            if let Some(handle) = lane.grip(item, self.px, at, picked) {
+                return Some((l, i, handle, origin));
+            }
+        }
+        None
+    }
+
+    /// A press on a grip: a fade handle or an envelope point starts its drag.
+    fn press_grip(
+        &mut self,
+        window: &EditorWindow,
+        (l, i): (usize, usize),
+        handle: Handle,
+        press: (f64, f64),
+    ) {
+        let lane = &self.lanes.lanes[l];
+        let (video, item) = (lane.kind == Kind::Video, lane.items[i].clone());
+        let exclude: HashSet<&str> = [item.id.as_str()].into();
+        let targets = edit::targets(
+            &self.lanes,
+            &exclude,
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        self.gesture = match handle {
+            Handle::Fade(fade) => {
+                let out = fade == Fade::Out;
+                let at = if out {
+                    item.start + item.len - item.fade_out as f64
+                } else {
+                    item.start + item.fade_in as f64
+                };
+                Gesture::Fade {
+                    id: item.id.clone(),
+                    video,
+                    out,
+                    at,
+                    to: at,
+                    targets,
+                    was: Fades(item.fade_in, item.fade_out),
+                }
+            }
+            Handle::Point(index) => Gesture::Point {
+                id: item.id.clone(),
+                index,
+                press,
+                moved: None,
+                targets,
+                was: item.envelope.clone(),
+            },
+        };
+        if !self.picked.contains(&item.id) {
+            self.set_selection(window, vec![item.id]);
+        }
+    }
+
+    /// A double click at (`x`, `y`) of the clip area on the envelope of the selected audio clip: on a point it removes it,
+    /// elsewhere on the clip it adds one there (at the frame the magnet picks).
+    pub fn envelope_request(&self, x: f64, y: f64) -> Option<Request> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        if let Some((l, i, handle, _)) = self.grip_at(cx, cy) {
+            return match handle {
+                Handle::Point(index) => Some(Request::EnvelopeRemove {
+                    id: self.lanes.lanes[l].items[i].id.clone(),
+                    index,
+                }),
+                Handle::Fade(_) => None,
+            };
+        }
+        let (id, part) = self.lanes.hit(self.px, cx, cy)?.item?;
+        let &(l, i) = self.lanes.index.get(&id)?;
+        let lane = &self.lanes.lanes[l];
+        let item = &lane.items[i];
+        if lane.kind != Kind::Audio || part != Part::Body || !self.picked.contains(&id) {
+            return None;
+        }
+        let g = lane.geometry(item, self.px)?;
+        let exclude: HashSet<&str> = [id.as_str()].into();
+        let targets = edit::targets(
+            &self.lanes,
+            &exclude,
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        let left = frame_x(item.start, self.px);
+        let whole = (cx / self.px).round();
+        let (snapped, _) = self.magnet().point(whole, &targets, false);
+        let local = if snapped != whole {
+            (snapped - item.start) * self.px
+        } else {
+            cx - left
+        };
+        let (at, gain_db) = blocks::new_point(local, cy - (lane.y + CLIP_INSET / 2.0), &g);
+        Some(Request::EnvelopeAdd { id, at, gain_db })
     }
 
     /// The playhead as frames from the origin.
@@ -1937,6 +2278,14 @@ impl TimelineView {
             };
         }
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        if let Some((l, i, Handle::Point(index), _)) = self.grip_at(cx, cy) {
+            let item = &self.lanes.lanes[l].items[i];
+            return Where::Point {
+                id: item.id.clone(),
+                index,
+                curve: item.envelope[index].curve,
+            };
+        }
         let Some(hit) = self.lanes.hit(self.px, cx, cy) else {
             return Where::Empty { playhead, snap };
         };

@@ -468,6 +468,12 @@ impl CueEditor {
                     e.timeline.borrow_mut().rename_clip(&e.window, &id);
                     return;
                 }
+                // On a selected clip a double click adds a point of its envelope; on a point it removes it.
+                let envelope = e.timeline.borrow().envelope_request(x, y);
+                if let Some(request) = envelope {
+                    e.edit(request);
+                    return;
+                }
                 // A double click on the empty part of a lane adds what the lane holds, as React does.
                 let spot = e.timeline.borrow().add_spot(x, y);
                 if let Some((kind, track, at)) = spot
@@ -1100,9 +1106,18 @@ impl CueEditor {
                 state.document.active().to_owned(),
             )
         };
-        self.timeline
-            .borrow_mut()
-            .load(&self.window, &project, &active, &|key| self.say(key));
+        let orders = project.timelines.iter().any(|timeline| {
+            timeline
+                .tracks
+                .iter()
+                .any(|track| matches!(track.kind, xhape_project::TrackKind::Operator { .. }))
+        });
+        let mut timeline = self.timeline.borrow_mut();
+        if orders {
+            timeline.set_voice(self.app.operator_views(project.clone()).unwrap_or_default());
+        }
+        timeline.load(&self.window, &project, &active, &|key| self.say(key));
+        drop(timeline);
         self.reload_bar();
     }
 
@@ -1527,7 +1542,8 @@ impl CueEditor {
                 self.after_edit_state();
             }
             Run::Deselect => {
-                let dragging = self.timeline.borrow_mut().rail_cancel(&self.window);
+                let dragging = self.timeline.borrow_mut().lane_cancel(&self.window)
+                    || self.timeline.borrow_mut().rail_cancel(&self.window);
                 if !dragging {
                     self.timeline.borrow_mut().drop_mark(&self.window);
                 }
