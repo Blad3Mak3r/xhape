@@ -202,6 +202,25 @@ pub struct GridState {
     pub link_peers: Option<u64>,
 }
 
+impl Default for GridState {
+    /// Nothing plays and the faders stand where a new show has them.
+    fn default() -> Self {
+        Self {
+            playing: Vec::new(),
+            pending: Vec::new(),
+            has_pending: false,
+            quantum: 0,
+            column: None,
+            crossfader: 0.5,
+            master: 1.0,
+            blackout: false,
+            beats: 0.0,
+            beats_paused: false,
+            link_peers: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayingClip {
