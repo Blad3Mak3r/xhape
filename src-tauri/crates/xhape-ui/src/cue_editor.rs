@@ -63,6 +63,8 @@ struct State {
     /// Where the playhead rests when no output runs; `None` is the start of the timeline.
     parked: Option<u64>,
     menus: Vec<Menu>,
+    /// The Snap and Ripple option popups of the toolbar.
+    popups: Vec<Menu>,
     menu_state: Option<MenuState>,
     then: Option<Then>,
 }
@@ -219,6 +221,7 @@ impl CueEditor {
                 position: None,
                 parked: None,
                 menus: Vec::new(),
+                popups: Vec::new(),
                 menu_state: None,
                 then: None,
             }),
@@ -464,6 +467,15 @@ impl CueEditor {
         data.on_snap_toggled(move || {
             if let Some(e) = weak.upgrade() {
                 e.run(Run::ToggleSnap);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_options_chosen(move |popup, row| {
+            if let Some(e) = weak.upgrade() {
+                let run = editor::run_of(&e.state.borrow().popups, popup, row, -1);
+                if let Some(run) = run {
+                    e.run(run);
+                }
             }
         });
         let weak = Rc::downgrade(self);
@@ -1000,6 +1012,7 @@ impl CueEditor {
                     xhape_project::Ripple::Track => 1,
                     xhape_project::Ripple::All => 2,
                 },
+                step: view.grid_step(),
                 follow: view.follow(),
             };
             drop(view);
@@ -1038,9 +1051,25 @@ impl CueEditor {
             return;
         }
         state.menus = editor::menus(&menu_state);
+        let edit = menu_state.edit;
         state.menu_state = Some(menu_state);
         let titles = editor::titles(&state.menus, &state.keys, &|key| self.say(key));
         self.window.set_menus(titles);
+        // The popups of the toolbar's Snap and Ripple options list the same rows.
+        state.popups = vec![
+            editor::Menu {
+                title: "snap.options",
+                rows: editor::snap_rows(&edit),
+            },
+            editor::Menu {
+                title: "ripple.options",
+                rows: editor::ripple_rows(&edit),
+            },
+        ];
+        let say = |key: &str| self.say(key);
+        let data = self.window.global::<crate::TimelineData>();
+        data.set_snap_menu(editor::entries(&state.popups[0].rows, &state.keys, &say));
+        data.set_ripple_menu(editor::entries(&state.popups[1].rows, &state.keys, &say));
     }
 
     // ---- Keys and menus ----
@@ -1071,6 +1100,23 @@ impl CueEditor {
         true
     }
 
+    /// The arrow keys: with items selected in the editor they nudge them (a frame, or 25 with Shift), else they move
+    /// the playhead.
+    fn step_key(self: &Rc<Self>, sign: i64, second: bool) {
+        let nudge = !self.state.borrow().live && self.timeline.borrow().can_nudge();
+        if !nudge {
+            self.seek_by(sign, second);
+            return;
+        }
+        let request = self
+            .timeline
+            .borrow()
+            .nudge_request(sign * if second { 25 } else { 1 });
+        if let Some(request) = request {
+            self.edit(request);
+        }
+    }
+
     fn run(self: &Rc<Self>, run: Run) {
         match run {
             Run::New => self.guard(Then::New),
@@ -1088,10 +1134,10 @@ impl CueEditor {
                 }
             }
             Run::Stop => self.stop(),
-            Run::FrameBack => self.seek_by(-1, false),
-            Run::FrameForward => self.seek_by(1, false),
-            Run::SecondBack => self.seek_by(-1, true),
-            Run::SecondForward => self.seek_by(1, true),
+            Run::FrameBack => self.step_key(-1, false),
+            Run::FrameForward => self.step_key(1, false),
+            Run::SecondBack => self.step_key(-1, true),
+            Run::SecondForward => self.step_key(1, true),
             Run::ViewEdit => self.set_view(false),
             Run::ViewLive => self.set_view(true),
             Run::SelectAll => {
@@ -1130,6 +1176,10 @@ impl CueEditor {
                     _ => xhape_project::Ripple::All,
                 };
                 self.timeline.borrow_mut().set_ripple(&self.window, ripple);
+                self.after_edit_state();
+            }
+            Run::GridStep(index) => {
+                self.timeline.borrow_mut().set_grid_step(index);
                 self.after_edit_state();
             }
             Run::CycleRipple => {

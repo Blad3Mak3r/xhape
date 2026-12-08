@@ -12,7 +12,7 @@ use slint::{
     VecModel,
 };
 use xhape_app::timeline_view::edit::{
-    self, BEAT_UNITS, Drag, Magnet, Part, Request, Sources, grid_spacing, mark_frames, pickable,
+    self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
 };
 use xhape_app::timeline_view::follow::Follower;
 use xhape_app::timeline_view::lanes::{
@@ -149,6 +149,9 @@ pub struct TimelineView {
     snap_on: bool,
     sources: Sources,
     ripple: Ripple,
+    step: GridStep,
+    /// Real frames a second of the timeline, for the one-second grid step.
+    fps: f64,
     mark_frames: Vec<f64>,
 }
 
@@ -246,6 +249,8 @@ impl Default for TimelineView {
             snap_on: true,
             sources: Sources::default(),
             ripple: Ripple::Off,
+            step: GridStep::Auto,
+            fps: 25.0,
             mark_frames: Vec::new(),
         }
     }
@@ -300,7 +305,8 @@ impl TimelineView {
             &Words { say },
         );
         let (num, den) = timeline.timecode.frame_rate.fraction();
-        self.segments = TempoMap::of(timeline).beat_segments(num as f64 / den as f64);
+        self.fps = num as f64 / den as f64;
+        self.segments = TempoMap::of(timeline).beat_segments(self.fps);
         (self.marks, self.controls) = marks::of(timeline);
         self.mark_frames = mark_frames(&self.marks);
         self.gesture = Gesture::None;
@@ -652,8 +658,14 @@ impl TimelineView {
         Magnet {
             on: self.snap_on,
             sources: self.sources,
-            // The bars view has its own lines, which the magnet leaves out for now.
-            grid: (!self.bars).then(|| grid_spacing(self.px, self.lanes.nominal_fps)),
+            grid: Grid::of(
+                self.step,
+                self.bars,
+                &self.segments,
+                self.px,
+                self.fps,
+                self.lanes.nominal_fps,
+            ),
             px: self.px,
         }
     }
@@ -741,6 +753,20 @@ impl TimelineView {
         }
     }
 
+    /// The step of the snap grid, as its index in `GridStep::ALL`.
+    pub fn grid_step(&self) -> u8 {
+        GridStep::ALL
+            .iter()
+            .position(|s| *s == self.step)
+            .map_or(0, |i| i as u8)
+    }
+
+    pub fn set_grid_step(&mut self, index: u8) {
+        if let Some(&step) = GridStep::ALL.get(usize::from(index)) {
+            self.step = step;
+        }
+    }
+
     pub fn ripple(&self) -> Ripple {
         self.ripple
     }
@@ -790,6 +816,41 @@ impl TimelineView {
         (!ids.is_empty()).then_some(Request::Remove {
             ids,
             ripple: self.ripple,
+        })
+    }
+
+    /// An arrow key with items selected: they move by `by` frames, but not before the start of the timeline.
+    /// `None` when nothing is selected or there is no room to go.
+    pub fn nudge_request(&self, by: i64) -> Option<Request> {
+        let ids: Vec<String> = self
+            .selected
+            .iter()
+            .filter(|id| {
+                self.lanes
+                    .index
+                    .get(*id)
+                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+            })
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let delta = by.max(-(self.lanes.group_start(&ids) as i64));
+        (delta != 0).then_some(Request::Move {
+            ids,
+            delta,
+            ripple: self.ripple,
+        })
+    }
+
+    /// Whether an arrow key has items to move.
+    pub fn can_nudge(&self) -> bool {
+        self.selected.iter().any(|id| {
+            self.lanes
+                .index
+                .get(id)
+                .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
         })
     }
 
@@ -1072,15 +1133,10 @@ impl TimelineView {
         if hit.item.is_some() || lane.kind != Kind::Notes {
             return None;
         }
-        let frame = edit::snap_point(
-            (cx / self.px).round().max(0.0),
-            &[],
-            self.sources
-                .grid
-                .then(|| grid_spacing(self.px, self.lanes.nominal_fps)),
-            self.px,
-        )
-        .frame;
+        let frame = self
+            .magnet()
+            .point((cx / self.px).round().max(0.0), &[], false)
+            .0;
         Some((lane.id.clone(), frame as u64))
     }
 

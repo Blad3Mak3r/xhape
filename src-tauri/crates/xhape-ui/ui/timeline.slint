@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Icon, IconButton, Button, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, TabItem, Tabs } from "widgets.slint";
+import { Icon, IconButton, Button, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Tabs } from "widgets.slint";
 
 // The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
@@ -109,6 +109,9 @@ export global TimelineData {
     // The editing state: the magnet and ripple lamps, the tempo options, what a drag shows.
     in property <bool> snap-on;
     in property <int> ripple-mode;
+    // The rows of the Snap and Ripple option popups.
+    in property <[MenuEntry]> snap-menu;
+    in property <[MenuEntry]> ripple-menu;
     in property <[MenuEntry]> beats-options;
     in property <[MenuEntry]> unit-options;
     in property <int> beats-mode;
@@ -149,6 +152,8 @@ export global TimelineData {
     callback lane-double-clicked(length, length);
     callback snap-toggled();
     callback ripple-cycled();
+    // A row of a popup (0 Snap, 1 Ripple) was chosen.
+    callback options-chosen(int, int);
     callback click-toggled();
     callback bpm-committed(string);
     callback beats-picked(int);
@@ -466,6 +471,34 @@ component TrackHeader inherits Rectangle {
 }
 
 // The bar above the lanes: timelines, what the ruler counts, the tempo, and the toggles of the editor.
+// The chevron beside Snap and Ripple (`.snap-options`): a drawn menu of `entries` under it.
+component OptionsButton inherits Rectangle {
+    in property <string> tooltip;
+    in property <[MenuEntry]> entries;
+    callback activated(int);
+    width: 24px;
+    height: Theme.icon-button-h;
+    IconButton {
+        width: parent.width;
+        height: parent.height;
+        icon: "chevron-down";
+        tooltip: root.tooltip;
+        pressed: popup.is-open;
+        clicked => { if popup.is-open { popup.close(); } else { popup.show(); } }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: parent.height;
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            entries: root.entries;
+            activated(row, sub) => { popup.close(); root.activated(row); }
+            dismissed => { popup.close(); }
+            init => { self.grab(); }
+        }
+    }
+}
+
 component TimelineBar inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <int> current;
@@ -527,9 +560,9 @@ component TimelineBar inherits Rectangle {
             Button { y: (parent.height - self.height) / 2; height: 30px; text: @tr("marks.tempo.add" => "+ Change"); tooltip: @tr("marks.tempo.add.hint" => "Starts a new tempo and time signature at the bar nearest the playhead"); clicked => { TimelineData.tempo-change-added(); } }
             LampToggle { text: @tr("tempo.click" => "Click"); on: root.click; tooltip: @tr("tempo.click.hint" => "Plays the metronome while this timeline plays."); clicked => { TimelineData.click-toggled(); } }
             LampToggle { text: @tr("snap.label" => "Snap"); on: TimelineData.snap-on; clicked => { TimelineData.snap-toggled(); } }
-            IconButton { icon: "chevron-down"; tooltip: @tr("snap.options" => "Snap options"); enabled: false; y: (parent.height - self.height) / 2; width: 24px; }
+            OptionsButton { tooltip: @tr("snap.options" => "Snap options"); entries: TimelineData.snap-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(0, row); } }
             LampToggle { text: @tr("ripple.label" => "Ripple"); on: TimelineData.ripple-mode != 0; tooltip: @tr("ripple.hint" => "Ripple editing: deleting or moving items shifts the ones after them. Click to change the mode."); clicked => { TimelineData.ripple-cycled(); } }
-            IconButton { icon: "chevron-down"; tooltip: @tr("ripple.options" => "Ripple options"); enabled: false; y: (parent.height - self.height) / 2; width: 24px; }
+            OptionsButton { tooltip: @tr("ripple.options" => "Ripple options"); entries: TimelineData.ripple-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(1, row); } }
             LampToggle { text: @tr("timeline.follow" => "Follow"); on: root.follow; tooltip: @tr("timeline.follow.hint" => "Scrolls the timeline with the playhead while playing. Scrolling by hand turns it off; press it to follow again."); clicked => { root.follow-toggled(); } }
         }
     }
