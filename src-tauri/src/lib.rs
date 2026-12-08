@@ -357,10 +357,10 @@ pub fn run() {
             // macOS passes the opened file in an event, not on the command line. Once the launcher
             // is past, the editor is already up and replacing it could lose unsaved work.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = event {
-                if let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok()) {
-                    crate::core(app).pending_open().set(path);
-                }
+            if let tauri::RunEvent::Opened { urls } = event
+                && let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok())
+            {
+                crate::core(app).pending_open().set(path);
             }
             #[cfg(not(target_os = "macos"))]
             let _ = event;
