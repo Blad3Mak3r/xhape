@@ -174,9 +174,8 @@ A restrained, near-monochrome faceplate with three signal hues used sparingly an
 
 ## Typography
 
-**UI Font (Tauri app):** the system stack (`system-ui`, with Segoe UI, Roboto, Helvetica Neue, Arial fallbacks).
+**UI Font:** the system stack (`system-ui`, with Segoe UI, Roboto, Helvetica Neue, Arial fallbacks).
 **Measure Font:** the system monospace stack (`ui-monospace`, SF Mono, Cascadia Mono, Roboto Mono, Menlo, Consolas), tabular numerals, used only for measurement: timecode readouts, ruler labels, zoom value, clip gain, numeric fields.
-**Slint app:** Xhape Display (`branding/fonts/xhape-display/`; Regular 400, SemiBold 600 and Bold 700 are bundled by `ui/app.slint`) is both the UI and the measure face (`Theme.font-ui`, `Theme.font-measure`): its figures share one advance and `:`, `;` and `.` another in every weight, so readouts do not jitter. The brand mark keeps the system UI family (`Theme.font-brand`, chosen by `theme::fonts`); the logo does not change. The Tauri app keeps the system stacks until X1.
 **Display:** the dot-matrix timecode window (SVG squares, see Components); it is drawn, not a font.
 
 **Character:** plain and legible so the screen, not the type, carries the identity. Legends are small, bold, uppercase and widely tracked, as if printed on the panel.
