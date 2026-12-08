@@ -5,6 +5,8 @@ use std::sync::Arc;
 use xhape_app::startup::StepId;
 use xhape_app::{App, Event};
 
+use crate::language;
+
 use crate::shell::on_ui;
 
 /// Subscribes once; each event that a window shows is handed to the event loop.
@@ -14,8 +16,12 @@ use crate::shell::on_ui;
 /// conversion progress with the media dialog (R2), the Graph Editor ones with its window (G1), the
 /// VJ ones with the VJ views (V1) and the control ones with the setup pages (R1).
 pub fn bridge(app: &Arc<App>) {
-    app.events().subscribe(|event| {
-        if let Event::StartupStep(step) = event {
+    app.events().subscribe(|event| match event {
+        Event::PreferencesChanged(prefs) => {
+            let locale = prefs.locale;
+            on_ui(move |_| language::select(locale));
+        }
+        Event::StartupStep(step) => {
             let index = match step.id {
                 StepId::Audio => 0,
                 StepId::Midi => 1,
@@ -27,5 +33,6 @@ pub fn bridge(app: &Arc<App>) {
             }
             on_ui(move |shell| shell.set_startup_step(index));
         }
+        _ => {}
     });
 }

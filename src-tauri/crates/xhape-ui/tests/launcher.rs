@@ -1,7 +1,11 @@
 //! The windows build and show with no display.
 
+use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
-use xhape_ui::{AdvancedOutputWindow, EditorWindow, GraphWindow, LauncherWindow, WelcomeWindow};
+use xhape_app::preferences::Locale;
+use xhape_ui::{
+    AdvancedOutputWindow, EditorWindow, GraphWindow, LauncherWindow, WelcomeWindow, language,
+};
 
 #[test]
 fn windows_should_build_and_show_on_the_testing_backend() {
@@ -17,4 +21,23 @@ fn windows_should_build_and_show_on_the_testing_backend() {
     EditorWindow::new().unwrap().show().unwrap();
     GraphWindow::new().unwrap().show().unwrap();
     AdvancedOutputWindow::new().unwrap().show().unwrap();
+}
+
+/// How many elements of the window show `text`.
+fn shown(window: &WelcomeWindow, text: &str) -> usize {
+    ElementHandle::find_by_accessible_label(window, text).count()
+}
+
+#[test]
+fn the_language_should_follow_the_selected_catalogue() {
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    welcome.show().unwrap();
+    assert_eq!(shown(&welcome, "Welcome to Xhape"), 1);
+
+    language::select(Some(Locale::Es));
+    assert_eq!(shown(&welcome, "Bienvenido a Xhape"), 1);
+
+    language::select(None);
+    assert_eq!(shown(&welcome, "Welcome to Xhape"), 1);
 }

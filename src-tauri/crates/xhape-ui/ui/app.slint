@@ -14,6 +14,8 @@ component Placeholder inherits Window {
         spacing: 8px;
         Text {
             text: root.heading;
+            accessible-role: text;
+            accessible-label: self.text;
             color: Theme.ink;
             font-size: 28px;
             horizontal-alignment: center;
@@ -31,20 +33,20 @@ component Placeholder inherits Window {
 export component LauncherWindow inherits Placeholder {
     // Which startup check was announced last: 0 audio, 1 MIDI, 2 LTC, 3 MTC; -1 before the first.
     in property <int> step: -1;
-    title: @tr("Xhape");
-    heading: @tr("Xhape");
-    detail: root.step == 0 ? @tr("Checking the audio devices")
-        : root.step == 1 ? @tr("Checking the MIDI ports")
-        : root.step == 2 ? @tr("Checking the LTC output")
-        : root.step == 3 ? @tr("Checking the MTC output")
-        : @tr("Starting");
+    title: @tr("app.title" => "Xhape");
+    heading: @tr("app.title" => "Xhape");
+    detail: root.step == 0 ? @tr("launcher.audio" => "Audio engine")
+        : root.step == 1 ? @tr("launcher.midi" => "MIDI ports")
+        : root.step == 2 ? @tr("launcher.ltc" => "LTC")
+        : root.step == 3 ? @tr("launcher.mtc" => "MTC")
+        : @tr("launcher.starting" => "Starting");
 }
 
 export component WelcomeWindow inherits Placeholder {
     callback new-show();
-    title: @tr("Welcome to Xhape");
-    heading: @tr("Welcome to Xhape");
-    detail: @tr("Start a show");
+    title: @tr("welcome.title" => "Welcome to Xhape");
+    heading: @tr("welcome.title" => "Welcome to Xhape");
+    detail: @tr("welcome.empty.body" => "Open a show or start a new one. The shows you use are listed here.");
     Rectangle {
         height: 32px;
         TouchArea {
@@ -53,7 +55,7 @@ export component WelcomeWindow inherits Placeholder {
             Rectangle {
                 background: Theme.panel-lo;
                 border-radius: 4px;
-                Text { text: @tr("New show"); color: Theme.ink; }
+                Text { text: @tr("welcome.start" => "New show"); color: Theme.ink; }
             }
         }
     }
@@ -63,13 +65,13 @@ export component EditorWindow inherits Placeholder {
     callback close-editor();
     callback open-graph();
     callback open-advanced-output();
-    title: @tr("Xhape editor");
-    heading: @tr("Editor");
-    detail: @tr("The editor arrives with the CUE editor phase");
+    title: @tr("editor.windowTitle" => "Xhape editor");
+    heading: @tr("menu.view.timeline" => "Timeline editor");
+    detail: @tr("ui.pending" => "This window arrives in a later version.");
     HorizontalLayout {
         alignment: center;
         spacing: 8px;
-        for action[i] in [@tr("Graph Editor"), @tr("Advanced output"), @tr("Close")]: Rectangle {
+        for action[i] in [@tr("graph.title" => "Graph editor"), @tr("vj.ao.title" => "Advanced Output"), @tr("window.close" => "Close")]: Rectangle {
             width: 140px;
             height: 32px;
             background: Theme.panel-lo;
@@ -87,13 +89,13 @@ export component EditorWindow inherits Placeholder {
 }
 
 export component GraphWindow inherits Placeholder {
-    title: @tr("Graph Editor");
-    heading: @tr("Graph Editor");
-    detail: @tr("Arrives with the Graph Editor phase");
+    title: @tr("graph.windowTitle" => "Xhape Graphs Editor");
+    heading: @tr("graph.title" => "Graph editor");
+    detail: @tr("ui.pending" => "This window arrives in a later version.");
 }
 
 export component AdvancedOutputWindow inherits Placeholder {
-    title: @tr("Advanced output");
-    heading: @tr("Advanced output");
-    detail: @tr("Arrives with the advanced output phase");
+    title: @tr("vj.ao.title" => "Advanced Output");
+    heading: @tr("vj.ao.title" => "Advanced Output");
+    detail: @tr("ui.pending" => "This window arrives in a later version.");
 }
