@@ -130,7 +130,7 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| V1 | Composition bar (BPM, tap, Link, timecode/clock source), decks, layers (bypass/solo/fold), crossfader. | open |
+| V1 | Composition bar (BPM, tap, Link, timecode/clock source), decks, layers (bypass/solo/fold), crossfader. | in progress: the screen, bar, decks, layers, crossfader and menus are in (`vj_view`, `vj.slint`, `vj_editor.rs`); missing: group rows, transition-mode select, REC and hardware readouts, "New cue show" and templates from the VJ menu, a non-VJ file chosen in Open |
 | V2 | Clip grid: thumbnails, launch states, preload, name-strip drag, insert-between drops, multi-clip drag, context menu with cut/copy/paste/duplicate and keys. | open |
 | V3 | Monitors and output preview as wgpu textures shared with the compositor (CPU fallback kept). | open |
 | V4 | Clip/layer/composition inspectors: effects, generators, blend modes, parameters, modulation, dashboard. | open |
