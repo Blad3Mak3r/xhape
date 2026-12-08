@@ -1,0 +1,574 @@
+import { Theme, Motion } from "theme.slint";
+import { BaseWindow } from "base-window.slint";
+import { BrandMark } from "brand.slint";
+import { ConfirmDialog } from "dialogs.slint";
+import { Button, ButtonVariant, FocusRing, Icon, IconButton, KeyFocus, Legend, Segment, Segments } from "widgets.slint";
+
+// A recent show as the list shows it. `state` is 0 for a readable show, 1 for a file that is not one and 2 for a
+// missing file. `rate` is the index of the frame rate (24, 25, 29.97 DF, 30). The age is a count of `age-unit`
+// (0 now, 1 minutes, 2 hours, 3 days).
+export struct RecentRow {
+    path: string,
+    name: string,
+    initials: string,
+    vj: bool,
+    state: int,
+    rate: int,
+    tracks: int,
+    layers: int,
+    decks: int,
+    clips: int,
+    age-unit: int,
+    age: int,
+}
+
+// A recovery copy left by an interrupted session. An empty `name` is a copy that cannot be read.
+export struct RecoveryRow {
+    id: string,
+    name: string,
+    path: string,
+    saved-at: string,
+    readable: bool,
+}
+
+export struct TemplateRow {
+    id: string,
+    name: string,
+    layers: int,
+    columns: int,
+}
+
+// `.mode-tag`: the kind of a show, in a thin box of its colour.
+component ModeTag inherits Rectangle {
+    in property <bool> vj;
+    in property <color> accent: root.vj ? Theme.mode-vj : Theme.phosphor;
+    border-width: Theme.rule-width;
+    border-color: root.accent;
+    border-radius: Theme.radius-control;
+    preferred-width: label.preferred-width + 12px;
+    preferred-height: label.preferred-height + 2px;
+    label := Text {
+        text: root.vj ? @tr("welcome.mode.vj" => "VJ").to-uppercase() : @tr("welcome.mode.timeline" => "Cue").to-uppercase();
+        color: root.accent;
+        font-size: 10.5px;
+        font-weight: Theme.weight-bold;
+        letter-spacing: 0.12 * 10.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A drawing of what a show is: a timeline with its playhead, or a grid of clips.
+component ModeSketch inherits Rectangle {
+    in property <bool> vj;
+    private property <color> accent: root.vj ? Theme.mode-vj : Theme.phosphor;
+    private property <color> accent-dim: root.vj ? Theme.mode-vj-dim : Theme.phosphor-dim;
+    width: 148px;
+    height: 84px;
+    background: Theme.screen;
+    border-width: Theme.rule-width;
+    border-color: Theme.rule;
+    border-radius: Theme.radius-control;
+    clip: true;
+    if !root.vj: Rectangle {
+        Rectangle { x: parent.width * 0.04; y: parent.height * 0.14; width: parent.width * 0.46; height: parent.height * 0.2; background: root.accent-dim; border-radius: Theme.radius-chip; }
+        Rectangle { x: parent.width * 0.30; y: parent.height * 0.44; width: parent.width * 0.54; height: parent.height * 0.2; background: root.accent-dim; border-radius: Theme.radius-chip; }
+        Rectangle { x: parent.width * 0.62; y: parent.height * 0.74; width: 6px; height: parent.height * 0.2; background: root.accent; border-radius: Theme.radius-chip; }
+        Rectangle { x: parent.width * 0.18; y: parent.height * 0.74; width: 6px; height: parent.height * 0.2; background: root.accent; border-radius: Theme.radius-chip; }
+        Rectangle { x: parent.width * 0.40; width: 2px; background: Theme.signal; }
+    }
+    if root.vj: Rectangle {
+        for i in 12: Rectangle {
+            x: 5px + Math.mod(i, 4) * (parent.width - 10px + 3px) / 4;
+            y: 5px + Math.floor(i / 4) * (parent.height - 10px + 3px) / 3;
+            width: (parent.width - 10px - 9px) / 4;
+            height: (parent.height - 10px - 6px) / 3;
+            background: i == 5 || i == 8 ? root.accent : Math.mod(i, 3) == 1 ? root.accent-dim : #1d252d;
+            border-radius: Theme.radius-chip;
+        }
+    }
+}
+
+// `.start-mode`: a card that starts a show of one kind.
+component StartMode inherits Rectangle {
+    in property <bool> vj;
+    in property <bool> enabled: true;
+    in property <string> title;
+    in property <string> body;
+    in property <string> go;
+    callback clicked();
+    private property <bool> hot: touch.has-hover && root.enabled;
+    private property <color> accent: root.vj ? Theme.mode-vj : Theme.phosphor;
+    private property <color> accent-dim: root.vj ? Theme.mode-vj-dim : Theme.phosphor-dim;
+    background: root.hot ? Theme.panel-hover : Theme.panel-hi;
+    border-width: Theme.rule-width;
+    border-color: root.hot ? Theme.rule-strong : Theme.rule;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    preferred-height: content.preferred-height;
+    animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.go;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    Rectangle { x: 0; width: 3px; background: root.hot ? root.accent : root.accent-dim; }
+    content := HorizontalLayout {
+        padding: 16px;
+        padding-left: 16px + 3px;
+        spacing: 20px;
+        VerticalLayout { alignment: start; ModeSketch { vj: root.vj; } }
+        VerticalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout { alignment: start; ModeTag { vj: root.vj; } }
+                Text { text: root.title; color: Theme.ink; font-size: 16px; font-weight: Theme.weight-bold; wrap: word-wrap; }
+                Text { text: root.body; color: Theme.ink-dim; font-size: 12.5px; wrap: word-wrap; }
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Icon { name: "plus"; tint: root.accent; width: 12px; height: 12px; y: (parent.height - self.height) / 2; }
+                Text { text: root.go; color: root.accent; font-size: 12.5px; font-weight: Theme.weight-semibold; vertical-alignment: center; }
+            }
+        }
+    }
+    FocusRing { shown: keys.ring; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.default : MouseCursor.not-allowed;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Meta inherits Text {
+    color: Theme.ink-dim;
+    font-size: Theme.text-status;
+    vertical-alignment: center;
+}
+
+// `.recent`: a show of the list, which opens on a click, and what can be done with it apart from that.
+component RecentItem inherits Rectangle {
+    in property <RecentRow> item;
+    in property <bool> enabled: true;
+    callback open();
+    callback forget();
+    callback delete();
+    private property <bool> readable: root.item.state == 0;
+    private property <bool> hot: touch.has-hover && root.enabled && root.readable;
+    // The 6px under it is the space between rows, so a row that is filtered out leaves none.
+    preferred-height: 52px + 6px;
+
+    pure function age() -> string {
+        root.item.age-unit == 1 ? @tr("welcome.ago.minutes" => "{0} min ago", root.item.age)
+            : root.item.age-unit == 2 ? @tr("welcome.ago.hours" => "{0} h ago", root.item.age)
+            : root.item.age-unit == 3 ? @tr("welcome.ago.days" => "{0} d ago", root.item.age)
+            : @tr("welcome.ago.now" => "just now")
+    }
+    pure function rate() -> string {
+        root.item.rate == 0 ? @tr("frameRate.fps24" => "24 fps")
+            : root.item.rate == 1 ? @tr("frameRate.fps25" => "25 fps")
+            : root.item.rate == 2 ? @tr("frameRate.fps2997Drop" => "29.97 fps DF")
+            : @tr("frameRate.fps30" => "30 fps")
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        padding-bottom: 6px;
+        Rectangle {
+            horizontal-stretch: 1;
+            background: root.hot ? Theme.panel-hover : Theme.panel-hi;
+            border-width: Theme.rule-width;
+            border-color: root.hot ? Theme.rule-strong : Theme.rule;
+            border-radius: Theme.radius-control;
+            opacity: root.readable ? 1 : 0.7;
+            accessible-role: button;
+            accessible-label: @tr("welcome.openName" => "Open {0}", root.item.name);
+            accessible-enabled: root.enabled && root.readable;
+            accessible-action-default => { if root.enabled && root.readable { root.open(); } }
+            animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+
+            keys := KeyFocus {
+                enabled: root.enabled && root.readable;
+                key-pressed(event) => {
+                    if root.enabled && root.readable && (event.text == " " || event.text == Key.Return) { root.open(); return accept; }
+                    reject
+                }
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 16px;
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    background: @linear-gradient(135deg, root.item.vj ? Theme.mode-vj-dim : Theme.phosphor-dim 0%, Theme.grat-major 100%);
+                    border-width: Theme.rule-width;
+                    border-color: Theme.rule-strong;
+                    Text {
+                        text: root.item.initials;
+                        color: Theme.ink;
+                        font-size: 12px;
+                        font-weight: Theme.weight-bold;
+                        letter-spacing: 0.06 * 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: root.item.name;
+                        color: root.readable ? Theme.ink : Theme.ink-dim;
+                        font-weight: Theme.weight-bold;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.item.path;
+                        color: Theme.ink-faint;
+                        font-size: Theme.text-status;
+                        overflow: elide;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: end;
+                    horizontal-stretch: 0;
+                    if root.readable: VerticalLayout { alignment: center; ModeTag { vj: root.item.vj; } }
+                    if root.readable && !root.item.vj: Meta { font-family: Theme.font-measure; text: root.rate(); }
+                    if root.readable && !root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.tracks" => "{0} tr", root.item.tracks); }
+                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.layers" => "{0} layers", root.item.layers); }
+                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.decks" => "{0} decks", root.item.decks); }
+                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.clips" => "{0} clips", root.item.clips); }
+                    if root.readable: Meta { text: root.age(); }
+                    // The state is a word, never only a colour.
+                    if !root.readable: Meta {
+                        text: (root.item.state == 2 ? @tr("welcome.missing" => "File missing") : @tr("welcome.unreadable" => "Not a readable show")).to-uppercase();
+                        font-weight: Theme.weight-semibold;
+                        letter-spacing: 0.06 * Theme.text-status;
+                    }
+                }
+            }
+            FocusRing { shown: keys.ring; }
+            touch := TouchArea {
+                enabled: root.enabled && root.readable;
+                clicked => { root.open(); }
+            }
+        }
+        if root.item.state != 2: IconButton {
+            icon: "trash";
+            enabled: root.enabled;
+            tooltip: @tr("welcome.delete" => "Delete {0}…", root.item.name);
+            y: (parent.height - self.height) / 2;
+            clicked => { root.delete(); }
+        }
+        if root.item.state == 2: Button {
+            text: @tr("welcome.forget" => "Remove from list");
+            max-width: self.preferred-width;
+            enabled: root.enabled;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.forget(); }
+        }
+    }
+}
+
+component RecoveryItem inherits Rectangle {
+    in property <RecoveryRow> item;
+    in property <bool> enabled: true;
+    callback restore();
+    callback original();
+    callback discard();
+    preferred-height: layout.preferred-height + 24px;
+    Rectangle { y: parent.height - Theme.rule-width; height: Theme.rule-width; background: Theme.rule; }
+    layout := HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 24px;
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: root.item.name != "" ? root.item.name : @tr("recovery.unreadable" => "Unreadable recovery copy");
+                color: Theme.ink;
+                font-weight: Theme.weight-bold;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.path != "" ? root.item.path : @tr("recovery.unsaved" => "Project not saved yet");
+                color: Theme.ink-dim;
+                font-size: Theme.text-status;
+                overflow: elide;
+            }
+            if root.item.saved-at != "": Text { text: root.item.saved-at; color: Theme.ink-dim; font-size: Theme.text-status; }
+            if !root.item.readable: Text {
+                text: @tr("recovery.invalid" => "This copy is damaged or from an incompatible version. You can discard it and open your saved project.");
+                color: Theme.ink-dim;
+                font-size: Theme.text-status;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            horizontal-stretch: 0;
+            alignment: end;
+            Button { variant: ButtonVariant.primary; text: @tr("recovery.restore" => "Restore"); enabled: root.enabled && root.item.readable; y: (parent.height - self.height) / 2; clicked => { root.restore(); } }
+            if root.item.path != "": Button { text: @tr("recovery.original" => "Open original"); enabled: root.enabled && root.item.readable; y: (parent.height - self.height) / 2; clicked => { root.original(); } }
+            Button { text: @tr("recovery.discard" => "Discard recovery"); enabled: root.enabled; y: (parent.height - self.height) / 2; clicked => { root.discard(); } }
+        }
+    }
+}
+
+// The legend of a section, with what goes at its far end.
+component Head inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 16px;
+    Legend { text: root.text.to-uppercase(); vertical-alignment: center; horizontal-stretch: 0; }
+    // The rule that runs on from the legend.
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: Theme.rule-width; background: Theme.rule; }
+    }
+    @children
+}
+
+// `.window-button`: minimise, maximise or close, drawn in the bar because the window has no frame of its own to
+// carry them. Close inverts to ink on hover, never to vermilion.
+component WindowButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> close;
+    callback clicked();
+    private property <bool> hot: touch.has-hover;
+    width: 46px;
+    background: root.hot ? (root.close ? Theme.ink : Theme.panel-hi) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon { name: root.icon; tint: root.hot && root.close ? Theme.panel-lo : root.hot ? Theme.ink : Theme.ink-dim; }
+    touch := TouchArea { mouse-cursor: MouseCursor.default; clicked => { root.clicked(); } }
+}
+
+// The welcome window: start a show, open one, pick up what a crash left, or take a recent one again.
+export component WelcomeWindow inherits BaseWindow {
+    in property <[RecentRow]> recents;
+    in property <[RecoveryRow]> recoveries;
+    in property <[TemplateRow]> templates;
+    // The file the system asked Xhape to open, when recovery copies came first.
+    in property <string> pending-name;
+    // One action runs at a time: a second window would fail on its label.
+    in property <bool> busy;
+    // Which recents the list shows: 0 all, 1 cue shows, 2 VJ shows.
+    in-out property <int> filter: 0;
+    // The show or recovery copy a dialog asks about; empty when none.
+    in-out property <string> asking-delete-path;
+    in-out property <string> asking-delete-name;
+    in-out property <string> asking-discard-id;
+    in-out property <string> asking-discard-name;
+    callback open-picker();
+    callback open-show(string);
+    callback open-pending();
+    callback new-show(bool);
+    callback new-from-template(string);
+    callback forget(string);
+    callback delete-show(string);
+    callback restore(string);
+    callback open-original(string);
+    callback discard(string);
+    callback about();
+    callback minimize();
+    callback maximize();
+    callback close-window();
+    // The pointer moved with the button down on the title bar: the shell starts the window drag.
+    callback drag-window();
+    title: @tr("welcome.title" => "Welcome to Xhape");
+    no-frame: true;
+    preferred-width: 760px;
+    preferred-height: 520px;
+    min-width: 640px;
+    min-height: 420px;
+
+    private property <bool> wide: root.width >= 700px;
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // The bar that doubles as the title bar: the brand, which opens About.
+        Rectangle {
+            height: Theme.menubar-h;
+            background: Theme.panel-lo;
+            Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
+            // Under the brand and the buttons: drags the window, and a double click maximises it.
+            TouchArea {
+                moved => { if (self.pressed) { root.drag-window(); } }
+                double-clicked => { root.maximize(); }
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-bottom: 2px;
+                alignment: start;
+                brand := BrandMark { }
+            }
+            HorizontalLayout {
+                alignment: end;
+                padding-bottom: 2px;
+                WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
+                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
+            }
+            TouchArea {
+                x: 0;
+                width: 14px + brand.preferred-width;
+                height: parent.height;
+                mouse-cursor: MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: @tr("about.open" => "About Xhape");
+                clicked => { root.about(); }
+            }
+        }
+        Flickable {
+            content-height: body.preferred-height;
+            VerticalLayout {
+                body := VerticalLayout {
+                    padding: 24px;
+                    spacing: 22px;
+                    alignment: start;
+                    if root.recoveries.length > 0: VerticalLayout {
+                        spacing: 10px;
+                        accessible-role: groupbox;
+                        accessible-label: @tr("recovery.title" => "Recover unsaved work");
+                        Legend { text: @tr("recovery.title" => "Recover unsaved work").to-uppercase(); }
+                        Text { text: @tr("recovery.intro" => "These recovery copies remain from an interrupted session. Restore your edits or open the last saved project. Opening the original discards its recovery copy."); color: Theme.ink-dim; font-size: Theme.text-status; wrap: word-wrap; }
+                        VerticalLayout {
+                            spacing: 6px;
+                            for row in root.recoveries: RecoveryItem {
+                                item: row;
+                                enabled: !root.busy;
+                                restore => { root.restore(row.id); }
+                                original => { root.open-original(row.id); }
+                                discard => {
+                                    root.asking-discard-id = row.id;
+                                    root.asking-discard-name = row.name != "" ? row.name : @tr("recovery.unreadable" => "Unreadable recovery copy");
+                                }
+                            }
+                        }
+                    }
+                    if root.pending-name != "": HorizontalLayout {
+                        alignment: start;
+                        Button { text: @tr("recovery.pending" => "Continue opening {0}", root.pending-name); enabled: !root.busy; clicked => { root.open-pending(); } }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        Head {
+                            text: @tr("welcome.start" => "New show");
+                            Button { max-width: self.preferred-width; icon: "folder"; text: @tr("welcome.open" => "Open show…"); enabled: !root.busy; clicked => { root.open-picker(); } }
+                        }
+                        if root.wide: HorizontalLayout {
+                            spacing: 12px;
+                            StartMode { vj: false; enabled: !root.busy; title: @tr("welcome.timeline.title" => "Cue show"); body: @tr("welcome.timeline.body" => "Timecode out (LTC and MTC) from timelines of songs, cues and video, run live from a cue list."); go: @tr("welcome.new" => "New cue show"); clicked => { root.new-show(false); } }
+                            StartMode { vj: true; enabled: !root.busy; title: @tr("welcome.vj.title" => "VJ show"); body: @tr("welcome.vj.body" => "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."); go: @tr("welcome.newVj" => "New VJ show"); clicked => { root.new-show(true); } }
+                        }
+                        if !root.wide: VerticalLayout {
+                            spacing: 12px;
+                            StartMode { vj: false; enabled: !root.busy; title: @tr("welcome.timeline.title" => "Cue show"); body: @tr("welcome.timeline.body" => "Timecode out (LTC and MTC) from timelines of songs, cues and video, run live from a cue list."); go: @tr("welcome.new" => "New cue show"); clicked => { root.new-show(false); } }
+                            StartMode { vj: true; enabled: !root.busy; title: @tr("welcome.vj.title" => "VJ show"); body: @tr("welcome.vj.body" => "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."); go: @tr("welcome.newVj" => "New VJ show"); clicked => { root.new-show(true); } }
+                        }
+                        if root.templates.length > 0: VerticalLayout {
+                            spacing: 8px;
+                            padding-top: 12px;
+                            Legend { text: @tr("welcome.templates" => "Templates").to-uppercase(); }
+                            Text { text: @tr("welcome.templates.note" => "Start a VJ show with a structure you saved."); color: Theme.ink-dim; font-size: Theme.text-status; }
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                alignment: start;
+                                for template in root.templates: Button {
+                                    icon: "plus";
+                                    text: template.name;
+                                    enabled: !root.busy;
+                                    tooltip: @tr("vj.template.summary" => "{0} layers, {1} columns", template.layers, template.columns);
+                                    clicked => { root.new-from-template(template.id); }
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        Head {
+                            text: @tr("welcome.recent" => "Recent shows");
+                            if root.recents.length > 0: Segments {
+                                horizontal-stretch: 0;
+                                compact-width: true;
+                                options: [
+                                    { text: @tr("welcome.filter.all" => "All"), icon: "", enabled: true },
+                                    { text: @tr("welcome.mode.timeline" => "Cue"), icon: "", enabled: true },
+                                    { text: @tr("welcome.mode.vj" => "VJ"), icon: "", enabled: true },
+                                ];
+                                current: root.filter;
+                                picked(index) => { root.filter = index; }
+                            }
+                        }
+                        if root.recents.length == 0: VerticalLayout {
+                            padding: 24px;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            spacing: 6px;
+                            Text { text: @tr("welcome.empty.title" => "No recent shows"); color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
+                            Text { text: @tr("welcome.empty.body" => "Open a show or start a new one. The shows you use are listed here."); color: Theme.ink-dim; wrap: word-wrap; }
+                        }
+                        VerticalLayout {
+                            for row in root.recents: RecentItem {
+                                visible: root.filter == 0 || (root.filter == 2) == row.vj;
+                                height: self.visible ? self.preferred-height : 0px;
+                                item: row;
+                                enabled: !root.busy;
+                                open => { root.open-show(row.path); }
+                                forget => { root.forget(row.path); }
+                                delete => {
+                                    root.asking-delete-path = row.path;
+                                    root.asking-delete-name = row.name;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.asking-delete-path != "": ConfirmDialog {
+        title: @tr("delete.title" => "Delete {0}?", root.asking-delete-name);
+        detail: root.asking-delete-path;
+        body: @tr("delete.body" => "This permanently deletes the file from the disk. It cannot be undone.");
+        confirm-label: @tr("delete.confirm" => "Delete file");
+        confirmed => {
+            root.delete-show(root.asking-delete-path);
+            root.asking-delete-path = "";
+        }
+        cancelled => { root.asking-delete-path = ""; }
+    }
+    if root.asking-discard-id != "": ConfirmDialog {
+        title: @tr("recovery.discardTitle" => "Discard the recovery copy?");
+        detail: root.asking-discard-name;
+        body: @tr("recovery.discardBody" => "Unsaved edits in this recovery copy will be lost. The original project will stay on disk.");
+        confirm-label: @tr("recovery.discard" => "Discard recovery");
+        confirmed => {
+            root.discard(root.asking-discard-id);
+            root.asking-discard-id = "";
+        }
+        cancelled => { root.asking-discard-id = ""; }
+    }
+}

@@ -10246,10 +10246,13 @@ version = "0.7.0"
 dependencies = [
  "i-slint-backend-testing",
  "log",
+ "open",
  "png",
+ "rfd",
  "slint",
  "slint-build",
  "xhape-app",
+ "xhape-project",
  "xhape-text",
 ]
 

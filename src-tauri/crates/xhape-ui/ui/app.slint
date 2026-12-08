@@ -1,21 +1,21 @@
 import { Theme } from "theme.slint";
+import { BaseWindow } from "base-window.slint";
+import { UnsavedDialog } from "dialogs.slint";
 export { Theme }
+export { StartupRow, StartupState, LauncherWindow } from "launcher.slint";
+export { RecentRow, RecoveryRow, TemplateRow, WelcomeWindow } from "welcome.slint";
+export { AboutWindow, UpdateStep, UpdateView } from "about.slint";
 // What the glue fills or reads: the structs, enums and globals of the kit. Its components are used from .slint.
 export { ButtonVariant, LampState, MenuEntry, MenuKind, MenuLeaf, MenuNav, MenuTitle, Segment, TabItem } from "widgets.slint";
 export { WidgetBench, WidgetGallery } from "gallery.slint";
 
 // A window of the app that only says what it is, until the item that fills it lands.
-component Placeholder inherits Window {
+component Placeholder inherits BaseWindow {
     in property <string> heading;
     in property <string> detail;
-    background: Theme.panel;
-    default-font-family: Theme.font-ui;
-    default-font-size: Theme.text-body;
-    preferred-width: 640px;
-    preferred-height: 400px;
-    // The density step of the CSS: short windows use the compact values of `Theme`.
-    init => { Theme.compact = self.height <= 820px; }
-    changed height => { Theme.compact = self.height <= 820px; }
+    // Framed, with the size of the Tauri window, until its screen is ported and draws its own title bar.
+    preferred-width: 1100px;
+    preferred-height: 720px;
 
     VerticalLayout {
         alignment: center;
@@ -38,61 +38,61 @@ component Placeholder inherits Window {
     }
 }
 
-export component LauncherWindow inherits Placeholder {
-    // Which startup check was announced last: 0 audio, 1 MIDI, 2 LTC, 3 MTC; -1 before the first.
-    in property <int> step: -1;
-    title: @tr("app.title" => "Xhape");
-    heading: @tr("app.title" => "Xhape");
-    detail: root.step == 0 ? @tr("launcher.audio" => "Audio engine")
-        : root.step == 1 ? @tr("launcher.midi" => "MIDI ports")
-        : root.step == 2 ? @tr("launcher.ltc" => "LTC")
-        : root.step == 3 ? @tr("launcher.mtc" => "MTC")
-        : @tr("launcher.starting" => "Starting");
-}
-
-export component WelcomeWindow inherits Placeholder {
-    callback new-show();
-    title: @tr("welcome.title" => "Welcome to Xhape");
-    heading: @tr("welcome.title" => "Welcome to Xhape");
-    detail: @tr("welcome.empty.body" => "Open a show or start a new one. The shows you use are listed here.");
-    Rectangle {
-        height: Theme.control-h;
-        TouchArea {
-            width: 160px;
-            clicked => { root.new-show(); }
-            Rectangle {
-                background: Theme.panel-lo;
-                border-radius: Theme.radius-control;
-                Text { text: @tr("welcome.start" => "New show"); color: Theme.ink; }
-            }
-        }
-    }
-}
-
-export component EditorWindow inherits Placeholder {
+export component EditorWindow inherits BaseWindow {
+    // Asks the shell to leave the show; the shell answers with `asking-unsaved` when it has unsaved changes.
     callback close-editor();
+    callback save-and-close();
+    callback discard-and-close();
     callback open-graph();
     callback open-advanced-output();
+    in property <string> show-name;
+    in-out property <bool> asking-unsaved;
     title: @tr("editor.windowTitle" => "Xhape editor");
-    heading: @tr("menu.view.timeline" => "Timeline editor");
-    detail: @tr("ui.pending" => "This window arrives in a later version.");
-    HorizontalLayout {
+    // Framed, with the size of the Tauri window, until its screen is ported and draws its own title bar.
+    preferred-width: 1280px;
+    preferred-height: 800px;
+
+    VerticalLayout {
         alignment: center;
         spacing: Theme.space-sm;
-        for action[i] in [@tr("graph.title" => "Graph editor"), @tr("vj.ao.title" => "Advanced Output"), @tr("window.close" => "Close")]: Rectangle {
-            width: 140px;
-            height: Theme.control-h;
-            background: Theme.panel-lo;
-            border-radius: Theme.radius-control;
-            Text { text: action; color: Theme.ink; }
-            TouchArea {
-                clicked => {
-                    if i == 0 { root.open-graph(); }
-                    else if i == 1 { root.open-advanced-output(); }
-                    else { root.close-editor(); }
+        Text {
+            text: @tr("menu.view.timeline" => "Timeline editor");
+            accessible-role: text;
+            accessible-label: self.text;
+            color: Theme.ink;
+            font-size: Theme.text-title * 2;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("ui.pending" => "This window arrives in a later version.");
+            color: Theme.ink-dim;
+            font-size: Theme.text-body;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-sm;
+            for action[i] in [@tr("graph.title" => "Graph editor"), @tr("vj.ao.title" => "Advanced Output"), @tr("window.close" => "Close")]: Rectangle {
+                width: 140px;
+                height: Theme.control-h;
+                background: Theme.panel-lo;
+                border-radius: Theme.radius-control;
+                Text { text: action; color: Theme.ink; }
+                TouchArea {
+                    clicked => {
+                        if i == 0 { root.open-graph(); }
+                        else if i == 1 { root.open-advanced-output(); }
+                        else { root.close-editor(); }
+                    }
                 }
             }
         }
+    }
+    if root.asking-unsaved: UnsavedDialog {
+        name: root.show-name;
+        save => { root.asking-unsaved = false; root.save-and-close(); }
+        discard => { root.asking-unsaved = false; root.discard-and-close(); }
+        cancelled => { root.asking-unsaved = false; }
     }
 }
 
@@ -105,5 +105,7 @@ export component GraphWindow inherits Placeholder {
 export component AdvancedOutputWindow inherits Placeholder {
     title: @tr("vj.ao.title" => "Advanced Output");
     heading: @tr("vj.ao.title" => "Advanced Output");
+    preferred-width: 1200px;
+    preferred-height: 760px;
     detail: @tr("ui.pending" => "This window arrives in a later version.");
 }

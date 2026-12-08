@@ -3,12 +3,13 @@ use std::sync::Arc;
 use slint::wgpu_30::WGPUConfiguration;
 use xhape_app::{App, Paths};
 use xhape_ui::shell::Shell;
-use xhape_ui::{events, windowing::SlintWindowing};
+use xhape_ui::{events, updater::StubUpdater, windowing::SlintWindowing};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = Paths::system().ok_or("the system has no data folder for Xhape")?;
     let app = Arc::new(App::new(paths));
     app.set_windowing(Arc::new(SlintWindowing));
+    app.set_updater(Arc::new(StubUpdater));
     app.pending_open()
         .set_from_args(std::env::args_os().skip(1));
     events::bridge(&app);

@@ -17,7 +17,11 @@ path = "src/main.rs"
 [dependencies]
 xhape-app = { path = "../xhape-app" }
 xhape-text = { path = "../xhape-text" }
+xhape-project = { path = "../xhape-project" }
 log = "0.4"
+# Links open in the system browser, shows are picked and saved with the native dialogs.
+open = "5"
+rfd = { version = "0.17", default-features = false }
 # Pinned to a minor: the wgpu and winit features are unstable and may change in a patch of a later one.
 slint = { version = "~1.19", default-features = false, features = [
     "std",
@@ -28,6 +32,11 @@ slint = { version = "~1.19", default-features = false, features = [
     "unstable-wgpu-30",
     "unstable-winit-030",
 ] }
+
+# The GTK dialog, as the Tauri app uses (the two features cannot be built together); the portal one can take over
+# when the Tauri app is gone.
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
 
 [build-dependencies]
 slint-build = "~1.19"
