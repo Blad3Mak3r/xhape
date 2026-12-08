@@ -7,25 +7,20 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
-use tauri::{AppHandle, Manager};
 use thiserror::Error;
 use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-use xhape_app::transport::running_info;
+use crate::App;
+use crate::transport::{routing_snapshot, running_info};
 use xhape_engine::devices;
 use xhape_engine::output::OutputInfo;
 
-/// Starts the log file and writes the first line. When the log folder cannot be used the app
-/// goes on without a log: a show must not fail to start because of it.
-pub fn start(app: &AppHandle) {
-    let started = app
-        .path()
-        .app_log_dir()
-        .map_err(|err| err.to_string())
-        .and_then(|dir| logger::init(&dir).map_err(|err| err.to_string()));
-    match started {
+/// Starts the log file in `dir` and writes the first line. When the log folder cannot be used the
+/// app goes on without a log: a show must not fail to start because of it.
+pub fn start(dir: &Path) {
+    match logger::init(dir) {
         Ok(()) => log::info!(
             "xhape {} started on {} {}",
             env!("CARGO_PKG_VERSION"),
@@ -52,47 +47,29 @@ impl Serialize for DiagnosticsError {
     }
 }
 
-fn log_dir(app: &AppHandle) -> Result<PathBuf, DiagnosticsError> {
-    app.path()
-        .app_log_dir()
-        .map_err(|err| DiagnosticsError::Other(err.to_string()))
-}
+impl App {
+    /// The folder the log files are in, made if it is not there yet, for the platform to open.
+    pub fn diagnostics_log_dir(&self) -> Result<PathBuf, DiagnosticsError> {
+        fs::create_dir_all(&self.paths().logs)?;
+        Ok(self.paths().logs.clone())
+    }
 
-/// Opens the folder the log files are in with the system's file manager.
-#[tauri::command]
-pub async fn diagnostics_open_log_dir(app: AppHandle) -> Result<(), DiagnosticsError> {
-    let dir = log_dir(&app)?;
-    fs::create_dir_all(&dir)?;
-    tauri_plugin_opener::open_path(dir, None::<&str>)
-        .map_err(|err| DiagnosticsError::Other(err.to_string()))
-}
-
-/// Writes a zip with the log files and a report of the system, the devices and the running output
-/// to `path`, for the user to send along with a bug report.
-#[tauri::command]
-pub async fn diagnostics_export(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    path: PathBuf,
-) -> Result<(), DiagnosticsError> {
-    let dir = log_dir(&app)?;
-    let routing = xhape_app::transport::routing_snapshot(core.output());
-    let output = running_info(core.output());
-    let exported = tauri::async_runtime::spawn_blocking(move || {
-        let mut report = report(&dir, output.as_ref());
-        if let Some(routing) = routing {
+    /// Writes a zip with the log files and a report of the system, the devices and the running
+    /// output to `path`, for the user to send along with a bug report.
+    pub fn diagnostics_export(&self, path: &Path) -> Result<(), DiagnosticsError> {
+        let dir = &self.paths().logs;
+        let mut report = report(dir, running_info(self.output()).as_ref());
+        if let Some(routing) = routing_snapshot(self.output()) {
             report.push_str("\nAudio routing:\n");
             report.push_str(&serde_json::to_string_pretty(&routing).unwrap_or_default());
         }
-        write_bundle(&path, &logger::files(&dir), &report)
-    })
-    .await
-    .map_err(|err| DiagnosticsError::Other(err.to_string()))?;
-    match &exported {
-        Ok(()) => log::info!("diagnostics exported"),
-        Err(err) => log::warn!("diagnostics could not be exported: {err}"),
+        let exported = write_bundle(path, &logger::files(dir), &report);
+        match &exported {
+            Ok(()) => log::info!("diagnostics exported"),
+            Err(err) => log::warn!("diagnostics could not be exported: {err}"),
+        }
+        exported
     }
-    exported
 }
 
 /// What a bug report needs besides the log: the app, the system, the devices and the output.

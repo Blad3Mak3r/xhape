@@ -205,7 +205,7 @@ impl VideoOutput {
             frames: render_frames,
             metrics: frame_stats::WindowMetrics::new(),
         };
-        let frame_latency = windowing.output_frame_latency();
+        let frame_latency = crate::graphics::output_frame_latency();
         if frame_latency != 1 {
             log::info!("video output: surface configured with frame latency {frame_latency}");
         }

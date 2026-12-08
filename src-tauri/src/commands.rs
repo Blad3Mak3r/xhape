@@ -11,14 +11,12 @@ use std::sync::Arc;
 use tauri::AppHandle;
 
 use crate::Core;
-use crate::transport_commands::{SharedOutput, is_playing, release};
 use xhape_app::App;
 use xhape_project::{
     BeatSegment, ClipOp, CueEdited, CueOp, Document, Extent, FrameRate, ItemOp, ItemsOp, MarksOp,
     Project, ProjectError, ProjectState, Result,
 };
 
-pub(crate) use xhape_app::SharedSession;
 pub(crate) use xhape_app::session::MappingsImported;
 
 /// Runs `op` on the blocking pool, so a command that waits on a lock or a device leaves the main thread free.
@@ -67,32 +65,12 @@ pub async fn project_open(core: Core<'_>, path: PathBuf) -> Result<ProjectState>
     on_core(&core, move |app| app.project_open(path)).await
 }
 
-/// The timelines cannot be changed while the show plays, as the view cannot change either.
-fn ensure_stopped(output: &SharedOutput) -> Result<()> {
-    if is_playing(output) {
-        return Err(ProjectError::Invalid(
-            "the show is playing: stop it before changing the timelines".into(),
-        ));
-    }
-    Ok(())
-}
-
-/// Runs a change of the active timeline or of its timecode. The show cannot be playing: the output
-/// was opened with the old timecode, so it is released and the window opens it again.
-async fn retime<T, F>(core: &Core<'_>, op: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&App) -> Result<T> + Send + 'static,
-{
-    ensure_stopped(core.output())?;
-    let value = on_core(core, op).await?;
-    release(core.output()).await;
-    Ok(value)
-}
-
 #[tauri::command]
 pub async fn timeline_add(core: Core<'_>, project: Project, label: String) -> Result<ProjectState> {
-    retime(&core, move |app| app.timeline_add(project, &label)).await
+    on_core(&core, move |app| {
+        app.project_retime(|app| app.timeline_add(project, &label))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -107,12 +85,18 @@ pub async fn timeline_rename(
 
 #[tauri::command]
 pub async fn timeline_remove(core: Core<'_>, project: Project, id: String) -> Result<ProjectState> {
-    retime(&core, move |app| app.timeline_remove(project, &id)).await
+    on_core(&core, move |app| {
+        app.project_retime(|app| app.timeline_remove(project, &id))
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn timeline_select(core: Core<'_>, project: Project, id: String) -> Result<ProjectState> {
-    retime(&core, move |app| app.timeline_select(project, &id)).await
+    on_core(&core, move |app| {
+        app.project_retime(|app| app.timeline_select(project, &id))
+    })
+    .await
 }
 
 /// Moving a timeline changes neither the active timeline nor any timecode, so the output stays
@@ -124,8 +108,11 @@ pub async fn timeline_move(
     id: String,
     to: usize,
 ) -> Result<ProjectState> {
-    ensure_stopped(core.output())?;
-    on_core(&core, move |app| app.timeline_move(project, &id, to)).await
+    on_core(&core, move |app| {
+        app.project_ensure_stopped()?;
+        app.timeline_move(project, &id, to)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -135,8 +122,8 @@ pub async fn timeline_set_timecode(
     frame_rate: FrameRate,
     start: u64,
 ) -> Result<ProjectState> {
-    retime(&core, move |app| {
-        app.timeline_set_timecode(project, frame_rate, start)
+    on_core(&core, move |app| {
+        app.project_retime(|app| app.timeline_set_timecode(project, frame_rate, start))
     })
     .await
 }
@@ -378,14 +365,4 @@ pub async fn recovery_discard(core: Core<'_>, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn project_close(core: Core<'_>) -> Result<()> {
     on_core(&core, |app| app.project_close()).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ensure_stopped_should_allow_a_change_when_no_output_runs() {
-        assert!(ensure_stopped(&SharedOutput::default()).is_ok());
-    }
 }

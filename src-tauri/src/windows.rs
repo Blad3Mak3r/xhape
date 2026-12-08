@@ -1,19 +1,15 @@
-//! Xhape's startup windows and the tools owned by an open VJ window.
+//! Xhape's startup windows and the tools owned by an open VJ window. Which window comes next is
+//! `xhape_app::windows`; here they are created and closed.
 //!
 //! Only the launcher is created from `tauri.conf.json`; the others are declared there with
 //! `create: false` and built here, one after the other. The next window is always created before
 //! the previous one closes, so the app never has zero windows and never exits in between.
 
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::path::PathBuf;
 
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use xhape_app::windows::AfterLauncher;
 use xhape_project::ProjectMode;
-
-use crate::commands::SharedSession;
-use crate::commands::on_core;
-use crate::transport_commands::release;
 
 const LAUNCHER: &str = "launcher";
 const WELCOME: &str = "welcome";
@@ -66,14 +62,8 @@ pub async fn window_open_graph(
     core: crate::Core<'_>,
     graph: State<'_, GraphWindow>,
 ) -> Result<(), String> {
-    let session = core.session().clone();
     let _opening = graph.0.lock().await;
-    if !session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_vj()
-        || app.get_webview_window(EDITOR).is_none()
-    {
+    if !core.project_is_vj() || app.get_webview_window(EDITOR).is_none() {
         return Err("the graph editor requires an open VJ project".into());
     }
     let window = match app.get_webview_window(GRAPH) {
@@ -110,14 +100,8 @@ pub async fn window_open_advanced_output(
     core: crate::Core<'_>,
     tool: State<'_, AdvancedOutputWindow>,
 ) -> Result<(), String> {
-    let session = core.session().clone();
     let _opening = tool.0.lock().await;
-    if !session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_vj()
-        || app.get_webview_window(EDITOR).is_none()
-    {
+    if !core.project_is_vj() || app.get_webview_window(EDITOR).is_none() {
         return Err("advanced output requires an open VJ project".into());
     }
     let window = match app.get_webview_window(ADVANCED_OUTPUT) {
@@ -148,131 +132,35 @@ pub async fn window_close_advanced_output(
     Ok(())
 }
 
-/// Percent-encodes everything but unreserved characters, for a path in a query string.
-fn encode_component(path: &Path) -> String {
-    use std::fmt::Write;
-
-    path.to_string_lossy()
-        .bytes()
-        .fold(String::new(), |mut out, byte| {
-            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                out.push(char::from(byte));
-            } else {
-                let _ = write!(out, "%{byte:02X}");
-            }
-            out
-        })
-}
-
-/// The project file the OS asked Xhape to open, kept until the launcher is done.
-#[derive(Default)]
-pub struct PendingOpen(Mutex<Option<PathBuf>>);
-
-impl PendingOpen {
-    /// Reads the file from the command line, where Linux and Windows pass it.
-    pub fn from_args(args: impl IntoIterator<Item = OsString>) -> Self {
-        Self(Mutex::new(project_arg(args)))
-    }
-
-    /// macOS hands the file over in an event instead of the command line.
-    #[cfg(target_os = "macos")]
-    pub fn set(&self, path: PathBuf) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
-    }
-
-    fn take(&self) -> Option<PathBuf> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
-    }
-
-    fn path(&self) -> Option<PathBuf> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
+/// Runs a method of the application on the blocking pool.
+async fn on_pool<T: Send + 'static>(
+    core: &crate::Core<'_>,
+    op: impl FnOnce(&xhape_app::App) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let core = std::sync::Arc::clone(core);
+    tauri::async_runtime::spawn_blocking(move || op(&core))
+        .await
+        .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub fn window_pending_path(pending: State<'_, PendingOpen>) -> Option<PathBuf> {
-    pending.path()
-}
-
-/// The first argument that is an existing `.xhape` file.
-fn project_arg(args: impl IntoIterator<Item = OsString>) -> Option<PathBuf> {
-    args.into_iter()
-        .map(PathBuf::from)
-        .find(|path| xhape_project::is_project_path(path) && path.is_file())
-}
-
-/// A template id is a file name the backend made (letters, digits, dashes), so it needs no escaping.
-fn is_template_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
-
-fn editor_url(path: Option<&Path>, mode: ProjectMode, template: Option<&str>) -> String {
-    let route = match mode {
-        ProjectMode::Timeline => "/cue",
-        ProjectMode::Vj => "/vj",
-    };
-    if let Some(path) = path {
-        return format!("{route}?open={}", encode_component(path));
-    }
-    match template.filter(|id| mode == ProjectMode::Vj && is_template_id(id)) {
-        Some(id) => format!("{route}?template={id}"),
-        None => route.to_owned(),
-    }
-}
-
-async fn opening_mode(path: &Path) -> ProjectMode {
-    let path = path.to_path_buf();
-    // The normal project open still reports an unreadable or malformed file to the editor.
-    tauri::async_runtime::spawn_blocking(move || {
-        xhape_project::read_meta(&path).map_or(ProjectMode::default(), |meta| meta.mode)
-    })
-    .await
-    .unwrap_or_default()
-}
-
-fn current_mode(session: &SharedSession) -> ProjectMode {
-    if session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_vj()
-    {
-        ProjectMode::Vj
-    } else {
-        ProjectMode::Timeline
-    }
+pub fn window_pending_path(core: crate::Core<'_>) -> Option<PathBuf> {
+    core.pending_open().path()
 }
 
 /// Replaces the launcher with the welcome window, or straight with the editor when the OS asked
 /// Xhape to open a file.
 #[tauri::command]
-pub async fn window_show_welcome(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    pending: State<'_, PendingOpen>,
-) -> Result<(), String> {
-    let dir = core.recovery_dir().to_path_buf();
-    let recoveries =
-        tauri::async_runtime::spawn_blocking(move || xhape_project::recovery::list(&dir))
-            .await
-            .map_err(|err| err.to_string())?;
-    // Even an unreadable record is offered for discard. Failure to read the directory is nonfatal.
-    if recoveries.is_ok_and(|entries| !entries.is_empty()) {
-        build(&app, WELCOME, "/")?;
-        close(&app, LAUNCHER);
-        return Ok(());
+pub async fn window_show_welcome(app: AppHandle, core: crate::Core<'_>) -> Result<(), String> {
+    match on_pool(&core, |app| app.window_after_launcher()).await? {
+        AfterLauncher::Welcome => {
+            build(&app, WELCOME, "/")?;
+        }
+        AfterLauncher::Editor(url) => {
+            build(&app, EDITOR, &url)?;
+            core.pending_open().take();
+        }
     }
-    match pending.path() {
-        Some(path) => build(
-            &app,
-            EDITOR,
-            &editor_url(Some(&path), opening_mode(&path).await, None),
-        )?,
-        None => build(&app, WELCOME, "/")?,
-    };
-    pending.take();
     close(&app, LAUNCHER);
     Ok(())
 }
@@ -283,7 +171,6 @@ pub async fn window_show_welcome(
 pub async fn window_open_editor(
     app: AppHandle,
     core: crate::Core<'_>,
-    pending: State<'_, PendingOpen>,
     path: Option<PathBuf>,
     use_pending: Option<bool>,
     mode: Option<ProjectMode>,
@@ -292,32 +179,12 @@ pub async fn window_open_editor(
     if app.get_webview_window(EDITOR).is_some() {
         return Err("the editor is already open".into());
     }
-    // Only a reload of the same editor may restore its document. A new window must honor `path`.
-    on_core(&core, |app| {
-        app.recovery_transition(|s| {
-            s.clear();
-            Ok(())
-        })
+    let url = on_pool(&core, move |app| {
+        app.window_editor_open(path, use_pending == Some(true), mode, template.as_deref())
     })
-    .await
-    .map_err(|err| err.to_string())?;
-    release(core.output()).await;
-    let requested = pending.path();
-    let path = if use_pending == Some(true) {
-        requested
-    } else {
-        path
-    };
-    let mode = match &path {
-        Some(path) => opening_mode(path).await,
-        None => mode.unwrap_or_default(),
-    };
-    build(
-        &app,
-        EDITOR,
-        &editor_url(path.as_deref(), mode, template.as_deref()),
-    )?;
-    pending.take();
+    .await?;
+    build(&app, EDITOR, &url)?;
+    core.pending_open().take();
     close(&app, WELCOME);
     Ok(())
 }
@@ -325,27 +192,9 @@ pub async fn window_open_editor(
 /// Replaces the editor with the welcome window after its frontend has resolved unsaved changes.
 #[tauri::command]
 pub async fn window_close_editor(app: AppHandle, core: crate::Core<'_>) -> Result<(), String> {
-    let session = core.session().clone();
-    // Leaving the editor closes the project: a locked show stays where it is.
-    session
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .ensure_editable()
-        .map_err(|e| match e {
-            // The code of a locked show is a message key the window translates.
-            xhape_project::ProjectError::Invalid(code) => code,
-            other => other.to_string(),
-        })?;
-    let _voice_transition = core.voice_transition().map_err(|e| e.to_string())?;
+    let _closing = core.window_editor_closing()?;
     build(&app, WELCOME, "/")?;
-    on_core(&core, |app| {
-        app.recovery_transition(|s| {
-            s.clear();
-            Ok(())
-        })
-    })
-    .await
-    .map_err(|err| err.to_string())?;
+    on_pool(&core, |app| app.window_editor_closed()).await?;
     close(&app, EDITOR);
     Ok(())
 }
@@ -354,30 +203,17 @@ pub async fn window_close_editor(app: AppHandle, core: crate::Core<'_>) -> Resul
 pub async fn window_restore_recovery(
     app: AppHandle,
     core: crate::Core<'_>,
-    pending: State<'_, PendingOpen>,
     id: String,
 ) -> Result<(), String> {
-    let session = core.session().clone();
     if app.get_webview_window(EDITOR).is_some() {
         return Err("the editor is already open".into());
     }
-    on_core(&core, move |app| app.recovery_restore(id))
-        .await
-        .map_err(|err| err.to_string())?;
-    if let Err(err) = build(
-        &app,
-        EDITOR,
-        &editor_url(None, current_mode(&session), None),
-    ) {
-        on_core(&core, |app| {
-            app.recovery_abandon();
-            Ok(())
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+    let url = on_pool(&core, move |app| app.window_restore_recovery(id)).await?;
+    if let Err(err) = build(&app, EDITOR, &url) {
+        core.recovery_abandon();
         return Err(err);
     }
-    pending.take();
+    core.pending_open().take();
     close(&app, WELCOME);
     Ok(())
 }
@@ -386,96 +222,15 @@ pub async fn window_restore_recovery(
 pub async fn window_open_original(
     app: AppHandle,
     core: crate::Core<'_>,
-    pending: State<'_, PendingOpen>,
     id: String,
 ) -> Result<(), String> {
-    let session = core.session().clone();
     if app.get_webview_window(EDITOR).is_some() {
         return Err("the editor is already open".into());
     }
-    let dir = core.recovery_dir().to_path_buf();
-    let record_id = id.clone();
-    let (original, _lease) = tauri::async_runtime::spawn_blocking(move || {
-        let lease = xhape_project::recovery::claim(&dir, &record_id)?;
-        let original = xhape_project::recovery::read(&dir, &record_id)?
-            .document
-            .path
-            .ok_or_else(|| {
-                xhape_project::ProjectError::Invalid("the project has never been saved".into())
-            })?;
-        Ok::<_, xhape_project::ProjectError>((original, lease))
-    })
-    .await
-    .map_err(|err| err.to_string())?
-    .map_err(|err| err.to_string())?;
-    let recent = original.clone();
-    on_core(&core, move |app| {
-        app.recovery_transition(move |s| s.open(&original))
-    })
-    .await
-    .map_err(|err| err.to_string())?;
-    core.video_extract_embedded();
-    build(
-        &app,
-        EDITOR,
-        &editor_url(None, current_mode(&session), None),
-    )?;
-    crate::core(&app).recents_remember(&recent);
-    let dir = core.recovery_dir().to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || xhape_project::recovery::remove(&dir, &id))
-        .await
-        .map_err(|err| err.to_string())?
-        .map_err(|err| err.to_string())?;
-    pending.take();
+    let opening = on_pool(&core, move |app| app.window_open_original(id)).await?;
+    build(&app, EDITOR, &opening.url)?;
+    on_pool(&core, move |app| app.window_original_opened(opening)).await?;
+    core.pending_open().take();
     close(&app, WELCOME);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn project_arg_should_pick_an_existing_project() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("folder.xhape");
-        std::fs::create_dir(&folder).unwrap();
-        for name in ["Show.xhape", "Show.XHAPE"] {
-            let show = dir.path().join(name);
-            std::fs::write(&show, b"").unwrap();
-            let args = [
-                "--flag",
-                "notes.txt",
-                "missing.xhape",
-                folder.to_str().unwrap(),
-                show.to_str().unwrap(),
-            ]
-            .map(OsString::from);
-
-            assert_eq!(project_arg(args), Some(show));
-        }
-    }
-
-    #[test]
-    fn encode_component_should_escape_what_a_query_string_cannot_carry() {
-        let path = Path::new("/home/ana/My Show & Co/día #1.xhape");
-
-        assert_eq!(
-            encode_component(path),
-            "%2Fhome%2Fana%2FMy%20Show%20%26%20Co%2Fd%C3%ADa%20%231.xhape"
-        );
-    }
-
-    #[test]
-    fn editor_url_carries_project_intent_through_the_mode_route() {
-        assert_eq!(editor_url(None, ProjectMode::Timeline, None), "/cue");
-        assert_eq!(
-            editor_url(None, ProjectMode::Vj, Some("vj-template")),
-            "/vj?template=vj-template"
-        );
-        assert_eq!(
-            editor_url(Some(Path::new("my & show.xhape")), ProjectMode::Vj, None),
-            "/vj?open=my%20%26%20show.xhape"
-        );
-    }
 }
