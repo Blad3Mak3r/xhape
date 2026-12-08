@@ -5,8 +5,10 @@ import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
 import { Faceplate, LampRow, TransportMode } from "faceplate.slint";
 import { MenuBar, MenuTitle, ViewSwitch } from "widgets.slint";
+import { InspectorShell, StatusBar, TimelineData, TimelineScreen } from "timeline.slint";
 
 export { LampRow, TransportMode }
+export { TimelineData }
 
 // The window of a cue show: the menu bar that doubles as the title bar, the faceplate, and the body that the
 // timeline (C2) fills. Everything it shows is the shell's answer; keys go to the shell, which asks the backend's
@@ -135,16 +137,18 @@ export component EditorWindow inherits BaseWindow {
             stop => { root.stop(); }
             lamp-clicked(index) => { root.lamp-clicked(index); }
         }
-        // `.work`: the timeline (C2) and the inspector (C4) arrive here.
+        // `.work`: the timeline, and the inspector (C4) beside it.
         HorizontalLayout {
             vertical-stretch: 1;
             Rectangle {
                 horizontal-stretch: 1;
                 background: Theme.screen;
+                TimelineScreen { }
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
             }
-            Rectangle { width: Theme.inspector-w; background: Theme.panel; }
+            InspectorShell { open-w: root.width <= 1440px ? 264px : Theme.inspector-w; }
         }
+        StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
     }
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;

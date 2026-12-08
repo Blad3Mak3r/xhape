@@ -10245,6 +10245,7 @@ name = "xhape-ui"
 version = "0.7.0"
 dependencies = [
  "i-slint-backend-testing",
+ "image",
  "log",
  "open",
  "png",

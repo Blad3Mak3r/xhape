@@ -10,6 +10,7 @@ pub mod links;
 pub mod menu;
 pub mod shell;
 pub mod theme;
+pub mod timeline;
 pub mod updater;
 pub mod welcome;
 pub mod windowing;

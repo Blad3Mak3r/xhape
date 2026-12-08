@@ -1,0 +1,832 @@
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Button, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, TabItem, Tabs } from "widgets.slint";
+
+// The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
+// everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
+// over them. Slint only places them, and the scroll is one property of the container that holds them.
+
+// What a pool slot shows; see `xhape_app::timeline_view::lanes::Slot`. `kind` is 0 audio, 1 video, 2 notes, 3 MIDI,
+// 4 OSC, 5 DMX, 6 voice. `w` 0 is as wide as the label.
+export struct ClipSlot {
+    shown: bool,
+    kind: int,
+    dense: bool,
+    lod: bool,
+    x: length,
+    w: length,
+    label: string,
+    detail: string,
+    offline: bool,
+    timed: bool,
+    wave: image,
+    wave-x: length,
+    wave-w: length,
+    thumbs: image,
+    thumbs-x: length,
+    thumbs-w: length,
+}
+
+// A lane of the clip area: its place, its colours and the fixed pool of slots of its clips.
+export struct LaneRow {
+    y: length,
+    h: length,
+    kind: int,
+    muted: bool,
+    trace: color,
+    trace-dim: color,
+    slots: [ClipSlot],
+}
+
+// A track header on the left, and what its lane shows of it.
+export struct HeaderRow {
+    y: length,
+    h: length,
+    kind: int,
+    name: string,
+    muted: bool,
+    trace: color,
+    colored: bool,
+    fader: float,
+    unity: float,
+    gain: string,
+    lit: int,
+    clipped: bool,
+}
+
+// A tick of the ruler and the graticule, in content pixels; `label` is empty on a minor one.
+export struct TickMark {
+    x: length,
+    major: bool,
+    label: string,
+}
+
+// A mark of a rail: 0 marker, 1 region, 2 tempo change, 3 wait, 4 loop.
+export struct MarkRow {
+    kind: int,
+    x: length,
+    w: length,
+    name: string,
+    color: color,
+}
+
+// What Rust puts into the timeline and what the timeline asks of it. A global, so the editor window does not carry
+// every property of the screen: each window has its own instance.
+export global TimelineData {
+    in property <[TabItem]> tabs;
+    in property <int> current;
+    in property <[MenuEntry]> ruler-options;
+    in property <int> ruler-mode;
+    in property <string> bpm;
+    in property <string> beats;
+    in property <string> unit;
+    in property <bool> click;
+    in property <bool> follow: true;
+    in property <string> zoom-text;
+    in property <[TickMark]> ticks;
+    in property <[MarkRow]> marks;
+    in property <[MarkRow]> controls;
+    in property <[LaneRow]> lanes;
+    in property <[HeaderRow]> headers;
+    // Pixels of the scroll, of the content and of the lanes, and the playhead in content pixels.
+    in property <length> scroll-x;
+    in property <length> scroll-y;
+    in property <length> content-w;
+    in property <length> rows-h;
+    in property <length> playhead-x;
+    in property <bool> playing;
+    in property <length> hover-x: -1px;
+    in property <string> message;
+    in property <string> cursor;
+    // The clip area, which Rust reads to know what is in view.
+    in-out property <length> view-w;
+    in-out property <length> view-h;
+    callback picked(int);
+    callback ruler-picked(int);
+    callback follow-toggled();
+    callback zoom-in();
+    callback zoom-out();
+    callback zoom-fit();
+    // A wheel or trackpad event over the lanes: the deltas, whether Ctrl or Shift were down and the pointer.
+    callback wheel(length, length, bool, bool, length);
+    callback scrolled-to(length, length);
+    callback seek-at(length);
+    callback hover-at(length);
+    callback view-changed();
+}
+
+// The block of an audio or video clip.
+component ClipBlock inherits Rectangle {
+    in property <ClipSlot> slot;
+    in property <LaneRow> lane;
+    private property <bool> video: root.slot.kind == 1;
+
+    x: root.slot.x;
+    y: 6px;
+    width: root.slot.w;
+    height: root.lane.h - 12px;
+    background: root.lane.muted ? transparent : root.lane.trace.with-alpha(0.10);
+    border-width: 1px;
+    border-color: root.lane.trace-dim;
+    clip: true;
+
+    if root.slot.dense: Rectangle { background: root.lane.trace.with-alpha(0.55); }
+    if root.slot.lod && !root.slot.dense: Rectangle { background: root.lane.trace.with-alpha(0.35); }
+    if !root.slot.lod && root.slot.thumbs-w > 0px: Image {
+        x: root.slot.thumbs-x;
+        y: 0;
+        width: root.slot.thumbs-w;
+        height: parent.height - 2px;
+        source: root.slot.thumbs;
+        image-fit: fill;
+        opacity: 0.85;
+    }
+    if !root.slot.lod && root.slot.wave-w > 0px: Image {
+        x: root.slot.wave-x;
+        y: 0;
+        width: root.slot.wave-w;
+        height: parent.height - 2px;
+        source: root.slot.wave;
+        image-fit: fill;
+    }
+    if !root.slot.lod: Rectangle {
+        x: 4px;
+        y: 13px;
+        width: min(parent.width - 8px, chip.preferred-width);
+        height: chip.preferred-height;
+        background: #0a1b1ed1;
+        clip: true;
+        chip := HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            padding-top: 1px;
+            padding-bottom: 1px;
+            spacing: 8px;
+            Text {
+                text: root.slot.label;
+                color: Theme.ink;
+                font-size: Theme.text-legend;
+                font-weight: Theme.weight-semibold;
+                overflow: elide;
+            }
+            if root.slot.offline: Text {
+                text: @tr("media.state.offline" => "Offline");
+                color: Theme.signal;
+                font-size: Theme.text-legend;
+                font-weight: Theme.weight-bold;
+            }
+            if root.slot.detail != "": Text {
+                text: root.slot.detail;
+                color: Theme.ink-dim;
+                font-family: Theme.font-measure;
+                font-size: Theme.text-legend;
+            }
+        }
+    }
+}
+
+// A note, a MIDI or OSC event, a DMX scene or a voice order: a line at its frame with a tag beside it.
+component EventBlock inherits Rectangle {
+    in property <ClipSlot> slot;
+    in property <LaneRow> lane;
+    private property <color> ground: #0b1f22;
+
+    x: root.slot.x;
+    y: 0;
+    width: max(1px, root.slot.w);
+    height: root.lane.h;
+    opacity: root.lane.muted ? 0.7 : 1;
+
+    Rectangle { x: 0; width: 1px; background: root.lane.trace; }
+    if !root.slot.lod: Rectangle {
+        x: 1px;
+        y: 8px;
+        width: root.slot.timed ? max(24px, root.slot.w) - 1px : min(260px, body.preferred-width);
+        height: root.slot.timed ? parent.height - 16px : body.preferred-height;
+        background: root.slot.kind == 2 ? (root.slot.timed ? root.lane.trace.mix(root.ground, 0.12) : root.lane.trace.mix(root.ground, 0.1)) : root.slot.kind == 4 ? root.ground : root.lane.trace.mix(root.ground, 0.18);
+        border-width: 1px;
+        border-color: root.lane.trace-dim;
+        clip: true;
+        body := HorizontalLayout {
+            padding-left: root.slot.kind == 2 ? 8px : 6px;
+            padding-right: 8px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            spacing: 6px;
+            if root.slot.kind != 2: Text {
+                text: root.slot.label;
+                color: Theme.ink;
+                font-size: Theme.text-legend;
+                font-weight: Theme.weight-bold;
+                letter-spacing: 0.08 * Theme.text-legend;
+            }
+            if root.slot.kind == 2: Text {
+                text: root.slot.label;
+                color: Theme.ink;
+                font-size: Theme.text-legend;
+                font-weight: Theme.weight-semibold;
+                overflow: elide;
+                wrap: root.slot.timed ? word-wrap : no-wrap;
+            }
+            if root.slot.kind != 2 && root.slot.detail != "": Text {
+                text: root.slot.detail;
+                color: Theme.ink-dim;
+                font-family: Theme.font-measure;
+                font-size: Theme.text-legend;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// A clip, event or merged block of the pool.
+component SlotView inherits Rectangle {
+    in property <ClipSlot> slot;
+    in property <LaneRow> lane;
+    if root.slot.shown && root.slot.kind <= 1: ClipBlock { slot: root.slot; lane: root.lane; }
+    if root.slot.shown && root.slot.kind > 1 && !root.slot.dense: EventBlock { slot: root.slot; lane: root.lane; }
+    if root.slot.shown && root.slot.kind > 1 && root.slot.dense: Rectangle {
+        x: root.slot.x;
+        width: root.slot.w;
+        y: 8px;
+        height: root.lane.h - 16px;
+        background: root.lane.trace.with-alpha(0.5);
+    }
+}
+
+// A thin scroll bar: the thumb is where the view is in the content.
+component ScrollBar inherits Rectangle {
+    in property <bool> vertical;
+    in property <length> content;
+    in property <length> view;
+    in property <length> offset;
+    callback moved(length);
+    private property <length> room: (root.vertical ? root.height : root.width);
+    private property <length> thumb: max(24px, root.room * min(1, root.view / max(1px, root.content)));
+    private property <length> travel: root.room - root.thumb;
+    private property <length> max-offset: max(1px, root.content - root.view);
+    private property <length> grab;
+    visible: root.content > root.view + 1px;
+    background: Theme.panel-lo.with-alpha(0.6);
+
+    Rectangle {
+        x: root.vertical ? 1px : root.travel * clamp(root.offset / root.max-offset, 0, 1);
+        y: root.vertical ? root.travel * clamp(root.offset / root.max-offset, 0, 1) : 1px;
+        width: root.vertical ? parent.width - 2px : root.thumb;
+        height: root.vertical ? root.thumb : parent.height - 2px;
+        background: touch.pressed || touch.has-hover ? Theme.ink-dim : Theme.rule-strong;
+        border-radius: Theme.radius-control;
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.grab = (root.vertical ? self.mouse-y : self.mouse-x) - root.travel * clamp(root.offset / root.max-offset, 0, 1);
+                if root.grab < 0px || root.grab > root.thumb { root.grab = root.thumb / 2; }
+            }
+        }
+        moved => {
+            if self.pressed && root.travel > 0px {
+                root.moved(clamp(((root.vertical ? self.mouse-y : self.mouse-x) - root.grab) / root.travel, 0, 1) * root.max-offset);
+            }
+        }
+    }
+}
+
+// `.track-header`: icon, name, mute, the output, the fader and the level. Read only until C4 (routing, gain, mute).
+component TrackHeader inherits Rectangle {
+    in property <HeaderRow> header;
+    private property <bool> audio: root.header.kind == 0 || root.header.kind == 1 || root.header.kind == 6;
+    private property <string> kind-text:
+        root.header.kind == 0 ? @tr("track.kind.audio" => "Audio")
+        : root.header.kind == 1 ? @tr("track.kind.video" => "Video")
+        : root.header.kind == 2 ? @tr("track.kind.notes" => "Notes")
+        : root.header.kind == 3 ? @tr("track.kind.midi" => "MIDI")
+        : root.header.kind == 4 ? @tr("track.kind.osc" => "OSC")
+        : root.header.kind == 5 ? @tr("track.kind.dmx" => "DMX")
+        : @tr("track.kind.operator" => "Voice operator");
+    private property <string> kind-icon:
+        root.header.kind == 0 ? "wave" : root.header.kind == 1 ? "video" : root.header.kind == 2 ? "note"
+        : root.header.kind == 3 ? "midi" : root.header.kind == 4 ? "osc" : root.header.kind == 5 ? "dmx" : "voice";
+    private property <length> top: root.audio ? 8px : 4px;
+    background: Theme.panel;
+    height: root.header.h;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    // The head row: 28px.
+    Icon {
+        x: 12px;
+        y: root.top + 6px;
+        name: root.kind-icon;
+        tint: root.header.colored ? root.header.trace : Theme.ink-dim;
+    }
+    Text {
+        x: 12px + 16px + 8px;
+        y: root.top;
+        width: parent.width - self.x - 12px - 28px - 8px;
+        height: 28px;
+        text: root.header.name;
+        color: root.header.muted ? Theme.ink-dim : Theme.ink;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    IconButton {
+        x: parent.width - 12px - self.width;
+        y: root.top;
+        icon: root.header.muted ? "mute-on" : "mute";
+        pressed: root.header.muted;
+        tooltip: @tr("track.mute" => "Mute {0}", root.header.name);
+        enabled: false;
+    }
+    // The detail row: 24px.
+    if root.audio: Rectangle {
+        x: 12px;
+        y: root.top + 28px + 4px;
+        width: parent.width - 24px;
+        height: 24px;
+        background: Theme.screen;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+        border-radius: Theme.radius-control;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            Icon { name: "output"; width: 14px; height: 14px; y: (parent.height - self.height) / 2; }
+            Text {
+                text: @tr("routing.programme" => "Programme");
+                color: Theme.ink;
+                font-size: Theme.text-status;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Icon { name: "chevron-right"; width: 12px; height: 12px; y: (parent.height - self.height) / 2; }
+        }
+    }
+    if !root.audio: Text {
+        x: 12px;
+        y: root.top + 28px + 2px;
+        height: 24px;
+        text: root.kind-text;
+        color: Theme.ink-dim;
+        font-size: Theme.text-legend;
+        vertical-alignment: center;
+    }
+    if root.audio: Fader {
+        x: 12px;
+        y: root.top + 28px + 4px + 24px + 4px;
+        width: parent.width - 24px;
+        position: root.header.fader;
+        unity-position: root.header.unity;
+        value-text: root.header.gain;
+        label: @tr("routing.trackOutput" => "Track audio output");
+        enabled: false;
+        opacity: 1;
+    }
+    if root.audio: LevelMeter {
+        x: 12px;
+        y: root.top + 28px + 4px + 24px + 4px + 16px + 4px;
+        width: parent.width - 24px;
+        lit: root.header.lit;
+        clipped: root.header.clipped;
+        name: root.header.name;
+    }
+}
+
+// The bar above the lanes: timelines, what the ruler counts, the tempo, and the toggles of the editor.
+// Tempo, signature, +Change, Click, Snap and Ripple only show now; C2 (edits) wires them.
+component TimelineBar inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in property <int> current;
+    in property <[MenuEntry]> ruler-options;
+    in property <int> ruler-mode;
+    in property <string> bpm;
+    in property <string> beats;
+    in property <string> unit;
+    in property <bool> click;
+    in property <bool> follow;
+    callback picked(int);
+    callback ruler-picked(int);
+    callback follow-toggled();
+
+    height: Theme.tab-h;
+    background: Theme.panel;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        // The setlists button: C5.
+        IconButton { icon: "list"; tooltip: @tr("show.workspace" => "Setlists"); enabled: false; y: (parent.height - self.height) / 2; width: 42px; height: 30px; }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 140px;
+            clip: true;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 4px;
+                Tabs { tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } }
+                IconButton { icon: "plus"; tooltip: @tr("timeline.add" => "Add a timeline"); enabled: false; y: (parent.height - self.height) / 2; }
+                IconButton { icon: "chevron-down"; tooltip: @tr("timeline.all" => "All timelines"); enabled: false; y: (parent.height - self.height) / 2; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            Select {
+                y: (parent.height - self.height) / 2;
+                height: 24px;
+                width: 60px;
+                options: root.ruler-options;
+                current: root.ruler-mode;
+                picked(i) => { root.ruler-picked(i); }
+            }
+            TextField { y: (parent.height - self.height) / 2; height: 24px; width: 48px; value: root.bpm; monospace: true; enabled: false; }
+            Text { text: "BPM"; color: Theme.ink-dim; font-size: Theme.text-legend; font-weight: Theme.weight-bold; letter-spacing: 0.1 * Theme.text-legend; vertical-alignment: center; }
+            Rectangle { y: (parent.height - self.height) / 2; height: 24px; width: 40px; background: Theme.screen; border-width: 1px; border-color: Theme.rule-strong; border-radius: Theme.radius-control; opacity: 0.45;
+                Text { x: 8px; text: root.beats; color: Theme.ink; vertical-alignment: center; }
+                Icon { x: parent.width - 20px; y: (parent.height - self.height) / 2; name: "chevron-down"; width: 12px; height: 12px; } }
+            Text { text: "/"; color: Theme.ink-dim; vertical-alignment: center; }
+            Rectangle { y: (parent.height - self.height) / 2; height: 24px; width: 40px; background: Theme.screen; border-width: 1px; border-color: Theme.rule-strong; border-radius: Theme.radius-control; opacity: 0.45;
+                Text { x: 8px; text: root.unit; color: Theme.ink; vertical-alignment: center; }
+                Icon { x: parent.width - 20px; y: (parent.height - self.height) / 2; name: "chevron-down"; width: 12px; height: 12px; } }
+            Button { y: (parent.height - self.height) / 2; height: 30px; text: @tr("marks.tempo.add" => "+ Change"); tooltip: @tr("marks.tempo.add.hint" => "Starts a new tempo and time signature at the bar nearest the playhead"); enabled: false; }
+            LampToggle { text: @tr("tempo.click" => "Click"); on: root.click; enabled: false; }
+            LampToggle { text: @tr("snap.label" => "Snap"); on: false; enabled: false; }
+            IconButton { icon: "chevron-down"; tooltip: @tr("snap.options" => "Snap options"); enabled: false; y: (parent.height - self.height) / 2; width: 24px; }
+            LampToggle { text: @tr("ripple.label" => "Ripple"); on: false; enabled: false; }
+            IconButton { icon: "chevron-down"; tooltip: @tr("ripple.options" => "Ripple options"); enabled: false; y: (parent.height - self.height) / 2; width: 24px; }
+            LampToggle { text: @tr("timeline.follow" => "Follow"); on: root.follow; tooltip: @tr("timeline.follow.hint" => "Scrolls the timeline with the playhead while playing. Scrolling by hand turns it off; press it to follow again."); clicked => { root.follow-toggled(); } }
+        }
+    }
+}
+
+// The whole timeline: the bar, the zoom corner and rails, the headers, and the clip area with its scroll bars.
+export component TimelineScreen inherits Rectangle {
+
+    private property <length> head-h: 34px + 22px + 28px;
+    
+
+    VerticalLayout {
+        TimelineBar {
+            tabs: TimelineData.tabs;
+            current: TimelineData.current;
+            ruler-options: TimelineData.ruler-options;
+            ruler-mode: TimelineData.ruler-mode;
+            bpm: TimelineData.bpm;
+            beats: TimelineData.beats;
+            unit: TimelineData.unit;
+            click: TimelineData.click;
+            follow: TimelineData.follow;
+            picked(i) => { TimelineData.picked(i); }
+            ruler-picked(i) => { TimelineData.ruler-picked(i); }
+            follow-toggled => { TimelineData.follow-toggled(); }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // `.screen-side`: the zoom corner, the labels of the rails and the headers.
+            side := Rectangle {
+                width: Theme.header-w;
+                background: Theme.panel;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: root.head-h;
+                    background: Theme.panel;
+                    // The zoom: − 100% + fit.
+                    HorizontalLayout {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: 34px;
+                        padding-left: 12px;
+                        spacing: 4px;
+                        alignment: start;
+                        IconButton { icon: "zoom-out"; tooltip: @tr("timeline.zoomOut" => "Zoom out"); y: (parent.height - self.height) / 2; clicked => { TimelineData.zoom-out(); } }
+                        Text { text: TimelineData.zoom-text; color: Theme.ink; font-family: Theme.font-measure; font-size: Theme.text-status; horizontal-alignment: center; vertical-alignment: center; min-width: 4.5 * 7px; }
+                        IconButton { icon: "zoom-in"; tooltip: @tr("timeline.zoomIn" => "Zoom in"); y: (parent.height - self.height) / 2; clicked => { TimelineData.zoom-in(); } }
+                        IconButton { icon: "zoom-fit"; tooltip: @tr("timeline.zoomFit" => "Zoom to fit the selection, or the whole timeline when nothing is selected"); y: (parent.height - self.height) / 2; clicked => { TimelineData.zoom-fit(); } }
+                    }
+                    Rectangle {
+                        y: 34px;
+                        height: 22px;
+                        background: Theme.panel-lo;
+                        Rectangle { height: 1px; background: Theme.rule; }
+                        Text { x: 12px; text: @tr("marks.lane" => "Markers").to-uppercase(); color: Theme.ink-dim; font-size: Theme.text-legend; letter-spacing: 0.08 * Theme.text-legend; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        y: 56px;
+                        height: 28px;
+                        background: Theme.panel-lo;
+                        Rectangle { height: 1px; background: Theme.rule; }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            spacing: 8px;
+                            Icon { name: "loop"; width: 13px; height: 13px; y: (parent.height - self.height) / 2; }
+                            Text { text: @tr("show.loopsWaits" => "Loops & waits"); color: Theme.ink-dim; font-size: Theme.text-legend; vertical-alignment: center; }
+                        }
+                    }
+                    Rectangle { y: parent.height; height: 1px; background: Theme.rule-strong; }
+                }
+                // The headers, scrolled with the lanes.
+                Rectangle {
+                    y: root.head-h;
+                    height: parent.height - root.head-h;
+                    clip: true;
+                    Rectangle {
+                        y: -TimelineData.scroll-y;
+                        width: parent.width;
+                        height: TimelineData.rows-h;
+                        for row in TimelineData.headers: TrackHeader { y: row.y; width: parent.width; header: row; }
+                        Text {
+                            y: TimelineData.rows-h;
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: 44px;
+                            text: @tr("tracks.hint" => "Right-click here to add tracks.");
+                            color: Theme.ink-faint;
+                            font-size: Theme.text-status;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
+            }
+            // `.screen-scroll`: the ruler and rails, then the lanes.
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.screen;
+                clip: true;
+                // The graticule, behind the lanes.
+                Rectangle {
+                    y: root.head-h;
+                    height: parent.height - root.head-h;
+                    clip: true;
+                    Rectangle {
+                        x: -TimelineData.scroll-x;
+                        width: TimelineData.content-w;
+                        for tick in TimelineData.ticks: Rectangle {
+                            x: tick.x;
+                            width: 1px;
+                            background: tick.major ? Theme.grat-major : Theme.grat-minor;
+                        }
+                    }
+                }
+                lanes-area := Rectangle {
+                    changed width => { TimelineData.view-w = self.width; TimelineData.view-changed(); }
+                    changed height => { TimelineData.view-h = self.height; TimelineData.view-changed(); }
+                    y: root.head-h;
+                    height: parent.height - root.head-h;
+                    clip: true;
+                    Rectangle {
+                        x: -TimelineData.scroll-x;
+                        y: -TimelineData.scroll-y;
+                        width: TimelineData.content-w;
+                        height: TimelineData.rows-h;
+                        for lane in TimelineData.lanes: Rectangle {
+                            y: lane.y;
+                            height: lane.h;
+                            width: parent.width;
+                            // The line down the middle of the lane, and its lower rule.
+                            Rectangle { y: lane.h / 2 - 0.5px; height: 1px; background: Theme.grat-minor; }
+                            Rectangle { y: lane.h - 1px; height: 1px; background: Theme.grat-major; }
+                            for slot in lane.slots: SlotView { slot: slot; lane: lane; }
+                        }
+                    }
+                    if TimelineData.hover-x >= 0px: Rectangle { x: TimelineData.hover-x - 1px; width: 1px; background: Theme.ink-faint.with-alpha(0.6); }
+                    hover := TouchArea {
+                        mouse-cursor: MouseCursor.default;
+                        moved => { TimelineData.hover-at(self.mouse-x + TimelineData.scroll-x); }
+                        scroll-event(event) => {
+                            TimelineData.wheel(event.delta-x, event.delta-y, event.modifiers.control || event.modifiers.meta, event.modifiers.shift, self.mouse-x);
+                            accept
+                        }
+                    }
+                    ScrollBar {
+                        x: 0;
+                        y: parent.height - 10px;
+                        width: parent.width - (vbar.visible ? 10px : 0px);
+                        height: 10px;
+                        content: TimelineData.content-w;
+                        view: TimelineData.view-w;
+                        offset: TimelineData.scroll-x;
+                        moved(x) => { TimelineData.scrolled-to(x, TimelineData.scroll-y); }
+                    }
+                    vbar := ScrollBar {
+                        x: parent.width - 10px;
+                        y: 0;
+                        width: 10px;
+                        height: parent.height;
+                        vertical: true;
+                        content: TimelineData.rows-h + 44px;
+                        view: TimelineData.view-h;
+                        offset: TimelineData.scroll-y;
+                        moved(y) => { TimelineData.scrolled-to(TimelineData.scroll-x, y); }
+                    }
+                }
+                // The ruler row: the ticks with their labels, then the marker and control rails.
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: root.head-h;
+                    background: Theme.panel-lo;
+                    clip: true;
+                    Rectangle {
+                        x: -TimelineData.scroll-x;
+                        width: TimelineData.content-w;
+                        for tick in TimelineData.ticks: Rectangle {
+                            x: tick.x;
+                            y: tick.major ? 34px - 16px : 34px - 7px;
+                            width: 1px;
+                            height: tick.major ? 16px : 7px;
+                            background: Theme.ink-dim;
+                            if tick.label != "": Text {
+                                x: 5px;
+                                y: -12px;
+                                text: tick.label;
+                                color: Theme.ink;
+                                font-size: Theme.text-legend;
+                            }
+                        }
+                        // The markers rail.
+                        Rectangle {
+                            y: 34px;
+                            height: 22px;
+                            Rectangle { height: 1px; background: Theme.rule; }
+                            for mark in TimelineData.marks: Rectangle {
+                                x: mark.x;
+                                y: 0;
+                                width: max(1px, mark.w);
+                                height: parent.height;
+                                private property <color> tone: mark.color.alpha == 0 ? Theme.ink-dim : mark.color;
+                                background: mark.kind == 1 ? self.tone.mix(Theme.panel-lo, 0.22) : transparent;
+                                border-width: mark.kind == 1 ? 1px : 0px;
+                                border-color: mark.kind == 1 ? self.tone : transparent;
+                                clip: mark.kind == 1;
+                                if mark.kind != 1: Rectangle { width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
+                                if mark.kind == 0: Rectangle {
+                                    x: 0;
+                                    y: (parent.height - 8px) / 2;
+                                    width: 6px;
+                                    height: 8px;
+                                    background: parent.tone;
+                                }
+                                Text {
+                                    x: mark.kind == 0 ? 10px : mark.kind == 1 ? 8px : 4px;
+                                    y: 0;
+                                    height: parent.height;
+                                    text: mark.name;
+                                    color: mark.kind == 2 ? Theme.ink-dim : Theme.ink;
+                                    font-size: mark.kind == 2 ? 10px : Theme.text-legend;
+                                    font-family: mark.kind == 2 ? Theme.font-measure : Theme.font-ui;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    width: mark.kind == 1 ? parent.width - 16px : 180px;
+                                }
+                            }
+                        }
+                        // The loops and waits rail.
+                        Rectangle {
+                            y: 56px;
+                            height: 28px;
+                            Rectangle { height: 1px; background: Theme.rule; }
+                            for control in TimelineData.controls: Rectangle {
+                                x: control.x;
+                                y: 2px;
+                                height: parent.height - 4px;
+                                width: control.kind == 4 ? max(24px, control.w) : 24px;
+                                background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, 0.14) : transparent;
+                                border-width: control.kind == 4 ? 1px : 0px;
+                                border-color: Theme.amber-dim;
+                                Rectangle { width: 1px; background: Theme.amber; }
+                                Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; }
+                            }
+                            if TimelineData.controls.length == 0: Rectangle {
+                                x: TimelineData.scroll-x;
+                                width: 260px;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    spacing: 6px;
+                                    Icon { name: "plus"; width: 13px; height: 13px; y: (parent.height - self.height) / 2; }
+                                    Text { text: @tr("show.addRailControl" => "Add a loop or wait"); color: Theme.ink-dim; font-size: Theme.text-legend; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
+                    // Click or drag the ruler to move the playhead.
+                    TouchArea {
+                        height: 34px;
+                        mouse-cursor: MouseCursor.col-resize;
+                        pointer-event(event) => {
+                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x); }
+                        }
+                        moved => { if self.pressed { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x); } }
+                    }
+                }
+                // The playhead: a line over the ruler and the lanes, vermilion while playing.
+                Rectangle {
+                    clip: true;
+                    Rectangle {
+                        x: TimelineData.playhead-x - TimelineData.scroll-x - 1px;
+                        width: 2px;
+                        background: TimelineData.playing ? Theme.signal : Theme.ink;
+                        visible: TimelineData.playhead-x - TimelineData.scroll-x > -2px && TimelineData.playhead-x - TimelineData.scroll-x < TimelineData.view-w + 2px;
+                        Path {
+                            x: -5px;
+                            y: 0;
+                            width: 12px;
+                            height: 9px;
+                            viewbox-width: 12;
+                            viewbox-height: 9;
+                            commands: "M 0 0 L 12 0 L 6 9 Z";
+                            fill: TimelineData.playing ? Theme.signal : Theme.ink;
+                        }
+                    }
+                }
+                if TimelineData.lanes.length == 0: Rectangle {
+                    x: 28px;
+                    y: root.head-h + 24px;
+                    width: 420px;
+                    height: empty.preferred-height + 48px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.rule-strong;
+                    border-radius: Theme.radius-control;
+                    empty := VerticalLayout {
+                        padding: 24px;
+                        spacing: 6px;
+                        Text { text: @tr("track.empty.title" => "No tracks yet"); color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
+                        Text { text: @tr("track.empty.body" => "Add tracks from the Track menu or right-click the empty track list. Press I to import audio or N to write a note at the playhead."); color: Theme.ink-dim; wrap: word-wrap; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// `.inspector`: the SELECTION panel. A shell until C4: it opens and closes and says there is nothing selected.
+export component InspectorShell inherits Rectangle {
+    in-out property <bool> open: true;
+    // 300px, 264px in a window up to 1440px wide.
+    in property <length> open-w: Theme.inspector-w;
+    width: root.open ? root.open-w : Theme.inspector-rail-w;
+    background: Theme.panel;
+    clip: true;
+
+    Rectangle { y: 41px; height: 1px; background: Theme.rule-strong; }
+    IconButton {
+        x: 0;
+        y: 0;
+        width: Theme.inspector-rail-w;
+        height: 42px;
+        icon: root.open ? "chevron-right" : "chevron-left";
+        tooltip: root.open ? @tr("inspector.collapse" => "Collapse the inspector") : @tr("inspector.expand" => "Expand the inspector");
+        clicked => { root.open = !root.open; }
+    }
+    if root.open: Text {
+        x: Theme.inspector-rail-w + 12px;
+        y: 0;
+        height: 42px;
+        text: @tr("inspector.tab.selection" => "Selection").to-uppercase();
+        color: Theme.ink-dim;
+        font-size: Theme.text-legend;
+        font-weight: Theme.weight-bold;
+        letter-spacing: 0.1 * Theme.text-legend;
+        vertical-alignment: center;
+    }
+    if root.open: Text {
+        x: 20px;
+        y: 42px + 20px;
+        width: parent.width - 40px;
+        text: @tr("inspector.nothing" => "Select a clip or a note to see its details.");
+        color: Theme.ink-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { x: 0; width: 1px; background: Theme.rule-strong; }
+}
+
+// `.statusbar`: the message on the left and the measure of the pointer on the right.
+export component StatusBar inherits Rectangle {
+    in property <string> message;
+    in property <string> cursor;
+    height: Theme.statusbar-h;
+    background: Theme.panel-lo;
+    Rectangle { height: 1px; background: Theme.rule; }
+    Text {
+        x: 18px;
+        text: root.message;
+        color: Theme.ink-dim;
+        font-size: Theme.text-status;
+        vertical-alignment: center;
+    }
+    if root.cursor != "": Text {
+        x: parent.width - self.preferred-width - 18px;
+        text: @tr("status.cursor" => "Cursor") + " " + root.cursor;
+        color: Theme.ink-dim;
+        font-size: Theme.text-status;
+        vertical-alignment: center;
+    }
+}

@@ -19,6 +19,7 @@ xhape-app = { path = "../xhape-app" }
 xhape-core = { path = "../xhape-core" }
 xhape-engine = { path = "../xhape-engine" }
 xhape-text = { path = "../xhape-text" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 xhape-project = { path = "../xhape-project" }
 log = "0.4"
 # Links open in the system browser, shows are picked and saved with the native dialogs.
