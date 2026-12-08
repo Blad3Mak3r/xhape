@@ -4,6 +4,7 @@
 
 pub mod bar;
 pub mod grid;
+pub mod status;
 
 /// A name the show may leave to the screen: its own, or its number (`vj.layer.default`, `vj.deck.default`).
 #[derive(Debug, Clone, PartialEq, Eq)]
