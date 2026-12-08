@@ -61,8 +61,20 @@ Tokens are in [`DESIGN.md`](../DESIGN.md); hex values are the sRGB conversion of
 ## Typography
 
 - Wordmark: Inter Bold (OFL), all caps, 0.16em letter-spacing with none after the last letter, converted to paths.
-- App UI: the system font stack (see `DESIGN.md`).
+  **The logo's lettering does not change**: the wordmark, the lockups and the app's `BrandMark` never take the app
+  typeface below.
+- App UI: [Xhape Display](fonts/xhape-display/) in the Slint app (item U7 of
+  [`plans/slint-migration.md`](../plans/slint-migration.md)); the Tauri app keeps the system font stack of `DESIGN.md`
+  until the switch-over.
 - Display on the site and social card: Archivo Bold (`site/public/fonts/`).
+
+## Fonts
+
+| Typeface | Where | Files |
+| --- | --- | --- |
+| Inter Bold | Wordmark and lockups (outlined in the SVGs, never live text) | `branding/scripts/build-brand.py` reads it |
+| Xhape Display | The app interface: UI text, readouts and numeric fields | [`fonts/xhape-display/`](fonts/xhape-display/), with its generator `build.py` |
+| Archivo Bold | Site and social card headings | `site/public/fonts/` |
 
 Lockup proportions follow the launcher: a 30px symbol, 22px lettering and a 12px gap. The stacked lockup follows the
 installer sidebar.
