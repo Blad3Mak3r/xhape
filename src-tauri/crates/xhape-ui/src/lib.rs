@@ -10,6 +10,7 @@ pub mod links;
 pub mod live;
 pub mod menu;
 pub mod shell;
+pub mod show_screen;
 pub mod theme;
 pub mod timeline;
 pub mod updater;

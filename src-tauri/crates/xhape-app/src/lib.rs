@@ -25,6 +25,7 @@ pub mod recents;
 pub mod recovery;
 pub mod session;
 pub mod show;
+pub mod show_view;
 pub mod startup;
 pub mod timecode_in;
 pub mod timeline_view;

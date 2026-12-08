@@ -41,6 +41,8 @@ pub fn status_key(status: CueStatus) -> &'static str {
 /// One row of the cue list. The glue writes only the rows that differ from the ones it drew last.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
+    /// The id of the clip or note, which names a voice order too.
+    pub id: String,
     pub number: u32,
     pub status: CueStatus,
     /// The word of the state, in the user's language.
@@ -54,6 +56,8 @@ pub struct Row {
     /// How far a running clip has played, 0 to 1.
     pub progress: f32,
     pub color: Option<[u8; 3]>,
+    /// What follows the name of a voice order: its state; empty for any other cue. The window fills it in.
+    pub voice: String,
 }
 
 /// The rows of the list, with the status and progress `state` says (all pending when it says nothing yet).
@@ -69,6 +73,7 @@ pub fn rows(cues: &[Cue], state: Option<&LiveState>, say: &dyn Fn(&str) -> Strin
                 .and_then(|state| state.running.iter().find(|run| run.cue_id == cue.id))
                 .map_or(0.0, |run| run.progress);
             Row {
+                id: cue.id.clone(),
                 number: cue.number,
                 status,
                 state: say(&format!("live.status.{}", status_key(status))),
@@ -79,6 +84,7 @@ pub fn rows(cues: &[Cue], state: Option<&LiveState>, say: &dyn Fn(&str) -> Strin
                 length: cue.duration.clone().unwrap_or_else(|| "—".into()),
                 progress,
                 color: cue.color.as_deref().and_then(hex),
+                voice: String::new(),
             }
         })
         .collect()

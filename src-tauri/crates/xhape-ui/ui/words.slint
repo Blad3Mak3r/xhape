@@ -394,6 +394,80 @@ export global Words {
         if key == "voice.trimStart" { return @tr("voice.trimStart" => "Remove from beginning (ms)"); }
         if key == "voice.typeGenerated" { return @tr("voice.typeGenerated" => "AI Generated"); }
         if key == "voice.typeManual" { return @tr("voice.typeManual" => "Imported / Recorded"); }
+        return Words.label-more(key);
+    }
+
+    // The messages of the prepared show and its dialogs, in a function of their own: one long chain of rows is
+    // too deep for the Rust compiler to take.
+    public pure function label-more(key: string) -> string {
+        if key == "show.status.ready" { return @tr("show.status.ready" => "Ready"); }
+        if key == "show.status.playing" { return @tr("show.status.playing" => "Playing"); }
+        if key == "show.status.paused" { return @tr("show.status.paused" => "Paused"); }
+        if key == "show.status.waiting" { return @tr("show.status.waiting" => "Waiting for GO"); }
+        if key == "show.status.devamping" { return @tr("show.status.devamping" => "Loop exit pending"); }
+        if key == "show.status.delay" { return @tr("show.status.delay" => "Waiting before next entry"); }
+        if key == "show.status.completed" { return @tr("show.status.completed" => "Show completed"); }
+        if key == "show.status.blocked" { return @tr("show.status.blocked" => "Blocked · stop and check outputs"); }
+        if key == "show.go.start" { return @tr("show.go.start" => "GO · Start entry"); }
+        if key == "show.go.resume" { return @tr("show.go.resume" => "GO · Continue"); }
+        if key == "show.go.devamp" { return @tr("show.go.devamp" => "GO · Exit loop after this turn"); }
+        if key == "show.go.none" { return @tr("show.go.none" => "GO · Stand by"); }
+        if key == "show.devampPending" { return @tr("show.devampPending" => "Exit at the end of this turn"); }
+        if key == "show.endOfShow" { return @tr("show.endOfShow" => "End of show"); }
+        if key == "show.indeterminate" { return @tr("show.indeterminate" => "Until GO"); }
+        if key == "show.entryStatus.current" { return @tr("show.entryStatus.current" => "Current"); }
+        if key == "show.entryStatus.next" { return @tr("show.entryStatus.next" => "Next"); }
+        if key == "show.entryStatus.done" { return @tr("show.entryStatus.done" => "Passed"); }
+        if key == "show.entryStatus.pending" { return @tr("show.entryStatus.pending" => "Upcoming"); }
+        if key == "show.entryStatus.omitted" { return @tr("show.entryStatus.omitted" => "Omitted"); }
+        if key == "show.stopToPrepare" { return @tr("show.stopToPrepare" => "Stop playback to prepare another entry"); }
+        if key == "show.summary.wait" { return @tr("show.summary.wait" => "Next entry waits for GO"); }
+        if key == "show.summary.continue" { return @tr("show.summary.continue" => "Continues automatically"); }
+        if key == "show.omitted" { return @tr("show.omitted" => "Omitted"); }
+        if key == "voice.routeMissing" { return @tr("voice.routeMissing" => "Operator output unavailable. Choose its interface and channels in Preferences."); }
+        if key == "check.error" { return @tr("check.error" => "Error"); }
+        if key == "check.warning" { return @tr("check.warning" => "Warning"); }
+        if key == "check.goToOrder" { return @tr("check.goToOrder" => "Go to order"); }
+        if key == "check.goToTrack" { return @tr("check.goToTrack" => "Go to track"); }
+        if key == "show.default" { return @tr("show.default" => "Concert"); }
+        if key == "check.area.operator" { return @tr("check.area.operator" => "Voice operator"); }
+        if key == "check.area.midi" { return @tr("check.area.midi" => "MIDI tracks"); }
+        if key == "check.area.osc" { return @tr("check.area.osc" => "OSC tracks"); }
+        if key == "check.area.dmx" { return @tr("check.area.dmx" => "DMX tracks"); }
+        if key == "check.area.outputs" { return @tr("check.area.outputs" => "Timecode outputs"); }
+        if key == "check.issue.ungenerated" { return @tr("check.issue.ungenerated" => "This order has no generated audio and will remain silent."); }
+        if key == "check.issue.stale" { return @tr("check.issue.stale" => "This order will play an older recording. Review the dialogue before the show."); }
+        if key == "check.issue.beforeOrigin" { return @tr("check.issue.beforeOrigin" => "The phrase would start before the timeline origin and is silenced."); }
+        if key == "check.issue.missingAudio" { return @tr("check.issue.missingAudio" => "The saved audio is missing, unreadable or has an unexpected duration."); }
+        if key == "check.issue.overlap" { return @tr("check.issue.overlap" => "This order overlaps another operator order. Both will be mixed."); }
+        if key == "check.issue.missingRoute" { return @tr("check.issue.missingRoute" => "The operator interface or selected channels are unavailable at the engine sample rate."); }
+        if key == "check.issue.ltcConflict" { return @tr("check.issue.ltcConflict" => "The operator shares a channel with LTC. Assign a separate channel to hear the voice."); }
+        if key == "check.issue.dmxDestinationMissing" { return @tr("check.issue.dmxDestinationMissing" => "This track has no DMX destination, or the one it uses is not defined, so its scenes will not be sent."); }
+        if key == "check.issue.dmxDestinationInvalid" { return @tr("check.issue.dmxDestinationInvalid" => "The DMX destination of this track has an invalid host."); }
+        if key == "check.issue.silentOutput" { return @tr("check.issue.silentOutput" => "This track is assigned to Silent."); }
+        if key == "check.issue.midiPortMissing" { return @tr("check.issue.midiPortMissing" => "The MIDI port of this track is not available on this computer, so its cues will not fire."); }
+        if key == "check.issue.oscDestinationMissing" { return @tr("check.issue.oscDestinationMissing" => "This track has no OSC destination, or the one it uses is not defined, so its cues will not fire."); }
+        if key == "check.issue.oscDestinationInvalid" { return @tr("check.issue.oscDestinationInvalid" => "The OSC destination of this track has an invalid host or port."); }
+        if key == "check.issue.emptyTrack" { return @tr("check.issue.emptyTrack" => "This track has no events."); }
+        if key == "check.issue.videoDisplayMissing" { return @tr("check.issue.videoDisplayMissing" => "The display chosen for the video output is not connected, so the video clips will not be seen."); }
+        if key == "check.issue.videoOutputOff" { return @tr("check.issue.videoOutputOff" => "The show has video clips, but the video output is off."); }
+        if key == "check.issue.ltcUnavailable" { return @tr("check.issue.ltcUnavailable" => "This LTC output is unassigned, or its device or channel is unavailable at the engine sample rate."); }
+        if key == "check.issue.mtcUnavailable" { return @tr("check.issue.mtcUnavailable" => "The MIDI port of this MTC output is not available on this computer."); }
+        if key == "check.issue.ltcCollision" { return @tr("check.issue.ltcCollision" => "Another LTC output uses the same device and channel."); }
+        if key == "check.issue.mtcCollision" { return @tr("check.issue.mtcCollision" => "Another MTC output uses the same MIDI port."); }
+        if key == "show.error.empty" { return @tr("show.error.empty" => "Include at least one entry before preparing this setlist."); }
+        if key == "show.error.outputs" { return @tr("show.error.outputs" => "Some show outputs are unavailable or conflict. Check routing before preparing the show."); }
+        if key == "show.error.setlist" { return @tr("show.error.setlist" => "This setlist no longer exists."); }
+        if key == "show.error.timeline" { return @tr("show.error.timeline" => "This timeline no longer exists."); }
+        if key == "show.error.entry" { return @tr("show.error.entry" => "This setlist entry no longer exists."); }
+        if key == "show.error.stop" { return @tr("show.error.stop" => "Stop the show before preparing another entry."); }
+        if key == "show.error.deviceLost" { return @tr("show.error.deviceLost" => "The show clock interface was disconnected. Stop and check its connection."); }
+        if key == "show.error.alreadyPrepared" { return @tr("show.error.alreadyPrepared" => "A show is already prepared. Stop and leave it first."); }
+        if key == "show.error.showLocked" { return @tr("show.error.showLocked" => "The show is locked. Unlock it in Live to edit, open or close the project."); }
+        if key == "show.error.locked" { return @tr("show.error.locked" => "Stop the setlist before editing the project."); }
+        if key == "show.transition.wait" { return @tr("show.transition.wait" => "Prepare next · wait for GO"); }
+        if key == "show.transition.continue" { return @tr("show.transition.continue" => "Continue automatically"); }
+        if key == "show.transition.after" { return @tr("show.transition.after" => "Continue after a wait"); }
         return key;
     }
 
@@ -421,6 +495,12 @@ export global Words {
         if key == "live.notes.left" { return @tr("live.notes.left" => "{0} left", value); }
         if key == "panic.sent" { return @tr("panic.sent" => "MIDI panic sent (ports: {0})", value); }
         if key == "panic.failed" { return @tr("panic.failed" => "MIDI panic could not reach: {0}", value); }
+        if key == "show.turn" { return @tr("show.turn" => "Turn {0}", value); }
+        if key == "show.sourceSummary" { return @tr("show.sourceSummary" => "Timeline: {0}", value); }
+        if key == "show.summary.afterExact" { return @tr("show.summary.afterExact" => "Continues after {0} ms", value); }
+        if key == "show.summary.manualWaits" { return @tr("show.summary.manualWaits" => "Manual waits: {0}", value); }
+        if key == "show.summary.indefiniteLoops" { return @tr("show.summary.indefiniteLoops" => "Loops until GO: {0}", value); }
+        if key == "show.summary.finiteLoops" { return @tr("show.summary.finiteLoops" => "Counted loops: {0}", value); }
         return key;
     }
 

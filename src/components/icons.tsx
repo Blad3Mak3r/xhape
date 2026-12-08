@@ -225,6 +225,10 @@ export const GripIcon = () => (
   </Icon>
 );
 export const LoopIcon = () => <Icon><path d="M12.5 5H5a3 3 0 0 0 0 6h6a3 3 0 0 0 0-6M10 2.5 12.5 5 10 7.5" /></Icon>;
+export const LockIcon = () => <Icon><rect x="3" y="7" width="10" height="7" rx="1" /><path d="M5 7V5a3 3 0 0 1 6 0v2" /></Icon>;
+
+export const UnlockIcon = () => <Icon><rect x="3" y="7" width="10" height="7" rx="1" /><path d="M5 7V5a3 3 0 0 1 5.6-1.5" /></Icon>;
+
 export const ListIcon = () => <Icon><path d="M6 3.5h7M6 8h7M6 12.5h7M2.5 3.5h.5M2.5 8h.5M2.5 12.5h.5" /></Icon>;
 
 export const GlobeIcon = () => (

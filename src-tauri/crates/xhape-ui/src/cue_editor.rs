@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use xhape_app::App;
 use xhape_app::history::{Document, SaveResult, SavedLinks};
+use xhape_app::show::{Action as ShowAction, ShowState};
+use xhape_app::show_view::{Call, EntryPatch, Visit};
 use xhape_app::transport::OutputSinks;
 use xhape_core::FrameRate;
 use xhape_engine::cues::LiveState;
@@ -26,6 +28,7 @@ use xhape_project::{OutputConfig, Project, ProjectMode};
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::live::{LiveView, Say};
 use crate::shell::{Shell, on_editor, show};
+use crate::show_screen::ShowView;
 use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
 use xhape_app::timeline_view::context;
@@ -44,6 +47,9 @@ enum Then {
     Open,
 }
 
+/// The stream the prepared show is watched on: the window is the only one listening on it.
+const SHOW_WATCH: u32 = 0x5348_4f57;
+
 /// The newest position of the transport, left by the lane thread for the UI thread.
 #[derive(Default)]
 struct Feed {
@@ -55,6 +61,9 @@ struct Feed {
     /// The newest state of the show, for the Live screen.
     live: Mutex<Option<LiveState>>,
     live_changed: AtomicBool,
+    /// The newest state of the prepared show (`Some(None)`: none is prepared), from its watch.
+    show: Mutex<Option<Option<ShowState>>>,
+    show_changed: AtomicBool,
     /// Cleared with the window, so that the lane drops its sink.
     gone: AtomicBool,
 }
@@ -101,6 +110,13 @@ pub struct CueEditor {
     jobs: RefCell<Jobs>,
     /// The Live screen: the cues, the state of the show and the search.
     live: RefCell<LiveView>,
+    /// The prepared show, its setlists and the report of the check.
+    show: RefCell<ShowView>,
+    /// The project the check was made of, to say when the results are old, and the answer to wait for.
+    checked: RefCell<Option<Project>>,
+    check_ticket: Cell<u32>,
+    /// The entry of the prepared show whose cues the Live screen has.
+    shown_entry: RefCell<String>,
     /// The answer to the last request for the cues; an older one is dropped.
     live_ticket: Cell<u32>,
     /// The frame the state was last asked for, when no output reports it.
@@ -151,6 +167,7 @@ fn open_output(
     active: &str,
     live: bool,
     feed: &Arc<Feed>,
+    setlist: Option<String>,
 ) -> Result<OutputInfo, String> {
     let sink = Arc::clone(feed);
     let levels = Arc::clone(feed);
@@ -177,9 +194,14 @@ fn open_output(
     };
     // Edit auditions on the preview device, Live plays through the outputs of the show and goes on to the next
     // timeline when one ends.
+    // A prepared setlist runs on the outputs of the show and moves through its entries itself.
+    let prepared = setlist.is_some();
     let info = app
-        .output_start(project.clone(), live, !live, None, sinks)
+        .output_start(project.clone(), live && !prepared, !live, setlist, sinks)
         .map_err(|err| err.to_string())?;
+    if prepared {
+        return Ok(info);
+    }
     let start = project.timeline(active).map_or(0, |t| t.timecode.start);
     app.send_transport(Command::Seek(start))
         .map_err(|err| err.to_string())?;
@@ -275,11 +297,16 @@ impl CueEditor {
             last_levels: Cell::new(Instant::now()),
             jobs: RefCell::default(),
             live: RefCell::default(),
+            show: RefCell::default(),
+            checked: RefCell::default(),
+            check_ticket: Cell::new(0),
+            shown_entry: RefCell::default(),
             live_ticket: Cell::new(0),
             live_asked: Cell::new(None),
         });
         editor.timeline.borrow().attach(&editor.window);
         editor.live.borrow().attach(&editor.window);
+        editor.show.borrow().attach(&editor.window);
         editor.wire();
         editor.reload_timeline();
         editor.refresh();
@@ -321,6 +348,7 @@ impl CueEditor {
         w.on_open_graph(self.forward(|e| e.with_shell(|s| s.open_graph())));
         w.on_open_advanced_output(self.forward(|e| e.with_shell(|s| s.open_advanced_output())));
         self.wire_live();
+        self.wire_show();
         let weak = Rc::downgrade(self);
         w.on_view_picked(move |live| {
             if let Some(e) = weak.upgrade() {
@@ -722,6 +750,375 @@ impl CueEditor {
                 window.invoke_focus_keys();
             }
         });
+    }
+
+    /// The prepared show, the setlists dialog and the check of the show.
+    fn wire_show(self: &Rc<Self>) {
+        use crate::ShowData;
+        let data = self.window.global::<ShowData>();
+        let weak = Rc::downgrade(self);
+        data.on_start(move || {
+            if let Some(e) = weak.upgrade() {
+                e.start_show();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_pick_setlist(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.show.borrow_mut().pick_setlist(index);
+                e.read_setlists();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_go_pressed(move || {
+            if let Some(e) = weak.upgrade() {
+                e.show_action(ShowAction::Go);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_cancel_devamp_pressed(move || {
+            if let Some(e) = weak.upgrade() {
+                e.show_action(ShowAction::CancelDevamp);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_prepare(move |index| {
+            if let Some(e) = weak.upgrade() {
+                let id = e.show.borrow().order_id(index);
+                if let Some(entry_id) = id {
+                    e.show_action(ShowAction::Prepare { entry_id });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_leave(move || {
+            if let Some(e) = weak.upgrade() {
+                e.leave_show();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_manage(move || {
+            if let Some(e) = weak.upgrade() {
+                e.read_setlists();
+                e.window.global::<ShowData>().set_managing(true);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_check(move || {
+            if let Some(e) = weak.upgrade() {
+                e.window.global::<ShowData>().set_checking(true);
+                e.run_check();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_run_check(move || {
+            if let Some(e) = weak.upgrade() {
+                e.run_check();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_visit(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.visit_issue(index);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let close = move || {
+            if let Some(e) = weak.upgrade() {
+                let data = e.window.global::<ShowData>();
+                data.set_managing(false);
+                data.set_checking(false);
+                e.check_ticket.set(e.check_ticket.get().wrapping_add(1));
+                e.window.invoke_focus_keys();
+            }
+        };
+        data.on_dialog_closed(close.clone());
+        data.on_open_live(close);
+        let weak = Rc::downgrade(self);
+        data.on_list_picked(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.show.borrow_mut().pick_setlist(index);
+                e.read_setlists();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_entry_picked(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.show.borrow_mut().pick_entry(index);
+                e.read_setlists();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_timeline_picked(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.show.borrow_mut().pick_timeline(index);
+                e.read_setlists();
+            }
+        });
+        macro_rules! call {
+            ($on:ident, |$e:ident $(, $arg:ident)*| $call:expr) => {{
+                let weak = Rc::downgrade(self);
+                data.$on(move |$($arg),*| {
+                    if let Some($e) = weak.upgrade() {
+                        $e.setlist_call($call);
+                    }
+                });
+            }};
+        }
+        call!(on_new_list, |e| Call::NewList(e.say("show.default")));
+        call!(on_rename_list, |e, text| Call::RenameList(text.to_string()));
+        call!(on_remove_list, |e| Call::RemoveList);
+        call!(on_name_edited, |e, text| Call::Patch(EntryPatch::Name(
+            text.to_string()
+        )));
+        call!(on_notes_edited, |e, text| Call::Patch(EntryPatch::Notes(
+            text.to_string()
+        )));
+        call!(on_omitted_edited, |e, omitted| Call::Patch(
+            EntryPatch::Omitted(omitted)
+        ));
+        call!(on_transition_picked, |e, kind| Call::Patch(
+            EntryPatch::Transition(kind)
+        ));
+        call!(on_delay_edited, |e, text| Call::Patch(EntryPatch::Delay(
+            text.to_string()
+        )));
+        call!(on_move_entry, |e, direction| Call::Move(direction));
+        call!(on_remove_entry, |e| Call::RemoveEntry);
+        call!(on_add_entry, |e| Call::AddEntry(String::new()));
+    }
+
+    /// Writes the setlists of the project into the screen.
+    fn read_setlists(&self) {
+        let project = self.state.borrow().document.project().clone();
+        self.with_say(|say| self.show.borrow_mut().read(&self.window, &project, say));
+        let stale = self
+            .checked
+            .borrow()
+            .as_ref()
+            .is_some_and(|checked| *checked != project);
+        self.window
+            .global::<crate::ShowData>()
+            .set_check_stale(stale);
+    }
+
+    /// Does what the operator asked of the prepared show: the backend sends it to the output.
+    fn show_action(self: &Rc<Self>, action: ShowAction) {
+        if let Err(err) = self.app.show_action(action) {
+            self.tell_error(&err.to_string());
+        }
+    }
+
+    /// Says an error on the status line; the codes of the show are words of the window.
+    fn tell_error(&self, error: &str) {
+        let text = if error.starts_with("show.error.") {
+            self.say(error)
+        } else {
+            error.to_owned()
+        };
+        log::warn!("the show did not do it: {text}");
+        self.window
+            .global::<crate::TimelineData>()
+            .set_message(text.into());
+    }
+
+    /// Prepares the setlist that is chosen: the output opens on it, and the show watch answers with its state.
+    fn start_show(self: &Rc<Self>) {
+        let (project, active, playing, locked) = {
+            let state = self.state.borrow();
+            let playing = state
+                .position
+                .is_some_and(|position| position.state == TransportState::Playing);
+            (
+                state.document.project().clone(),
+                state.document.active().to_owned(),
+                playing,
+                state.show_locked,
+            )
+        };
+        let id = self.show.borrow().setlist().to_owned();
+        if id.is_empty() || playing || locked {
+            return;
+        }
+        let data = self.window.global::<crate::ShowData>();
+        data.set_preparing(true);
+        let feed = Arc::clone(&self.feed);
+        self.background(
+            move |app| open_output(app, &project, &active, true, &feed, Some(id)),
+            |editor, opened| {
+                editor
+                    .window
+                    .global::<crate::ShowData>()
+                    .set_preparing(false);
+                match opened {
+                    Ok(info) => {
+                        let mut state = editor.state.borrow_mut();
+                        state.info = Some(info);
+                        state.live = true;
+                        drop(state);
+                        editor.refresh();
+                    }
+                    Err(err) => {
+                        editor.tell_error(&err);
+                        // The output that was there is closed: the transport opens it again.
+                        editor.reopen_output();
+                    }
+                }
+            },
+        );
+    }
+
+    /// Leaves the prepared show: the output opens again for the timeline.
+    fn leave_show(self: &Rc<Self>) {
+        self.with_say(|say| self.show.borrow_mut().draw(&self.window, None, say));
+        self.shown_entry.borrow_mut().clear();
+        self.reopen_output();
+        self.reload_live();
+    }
+
+    /// The state of the prepared show, when its watch left one the window has not drawn.
+    fn tick_show(&self) {
+        if !self.feed.show_changed.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let Some(state) = self
+            .feed
+            .show
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        else {
+            return;
+        };
+        let was = self.show.borrow().prepared();
+        self.with_say(|say| {
+            self.show
+                .borrow_mut()
+                .draw(&self.window, state.as_ref(), say)
+        });
+        let Some(state) = state else {
+            if was {
+                self.shown_entry.borrow_mut().clear();
+            }
+            return;
+        };
+        if !was {
+            self.state.borrow_mut().live = true;
+        }
+        // The timeline of the entry is the active one, and the Live screen has its cues.
+        let changed = *self.shown_entry.borrow() != state.entry_id;
+        if changed {
+            *self.shown_entry.borrow_mut() = state.entry_id.clone();
+            {
+                let mut shown = self.state.borrow_mut();
+                let project = shown.document.project().clone();
+                shown.document.apply(project, state.timeline_id.clone());
+            }
+            self.reload_timeline();
+            self.live_ticket.set(self.live_ticket.get().wrapping_add(1));
+            self.with_say(|say| {
+                self.live
+                    .borrow_mut()
+                    .set_cues(&self.window, state.cues.clone(), say);
+            });
+        }
+        self.with_say(|say| {
+            self.live
+                .borrow_mut()
+                .set_state(&self.window, state.live.clone(), say);
+        });
+        self.refresh();
+    }
+
+    /// One call of the Manage setlists dialog: the backend makes the edit and answers with the project.
+    fn setlist_call(self: &Rc<Self>, call: Call) {
+        if self.show.borrow().locked() || self.state.borrow().show_locked {
+            return;
+        }
+        let project = self.state.borrow().document.project().clone();
+        let Some(edit) = self.show.borrow_mut().plan(&project, call) else {
+            return;
+        };
+        let answer = self
+            .app
+            .show_edit(project, edit)
+            .map_err(|err| err.to_string());
+        let made = match &answer {
+            Ok(state) => {
+                self.show.borrow_mut().settle(&state.project);
+                true
+            }
+            Err(_) => false,
+        };
+        self.edited(answer);
+        // A prepared show that was edited is not what runs any more.
+        if made && self.show.borrow().prepared() {
+            self.leave_show();
+        }
+    }
+
+    /// Checks the whole show off the UI thread; the report replaces the one on the dialog.
+    fn run_check(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        let ticket = self.check_ticket.get().wrapping_add(1);
+        self.check_ticket.set(ticket);
+        let data = self.window.global::<crate::ShowData>();
+        data.set_check_busy(true);
+        data.set_check_stale(false);
+        self.show.borrow_mut().clear_report(&self.window);
+        *self.checked.borrow_mut() = Some(project.clone());
+        self.background(
+            move |app| {
+                app.operator_preflight(project)
+                    .map_err(|err| format!("{err:?}"))
+            },
+            move |editor, report| {
+                if editor.check_ticket.get() != ticket {
+                    return;
+                }
+                editor
+                    .window
+                    .global::<crate::ShowData>()
+                    .set_check_busy(false);
+                match report {
+                    Ok(report) => editor.with_say(|say| {
+                        editor
+                            .show
+                            .borrow_mut()
+                            .report(&editor.window, &report, say);
+                    }),
+                    Err(err) => editor.tell_error(&err),
+                }
+            },
+        );
+    }
+
+    /// Goes to where an issue of the check is fixed: its timeline in Edit, at the order when it has one.
+    fn visit_issue(self: &Rc<Self>, index: i32) {
+        if self.playing() {
+            return;
+        }
+        let Some(Visit::Timeline { id, frame }) = self.show.borrow().visit(index) else {
+            return;
+        };
+        let data = self.window.global::<crate::ShowData>();
+        data.set_checking(false);
+        self.window.invoke_focus_keys();
+        let position = self
+            .state
+            .borrow()
+            .document
+            .project()
+            .timelines
+            .iter()
+            .position(|t| t.id == id);
+        if let Some(position) = position {
+            self.select_timeline(position as i32);
+        }
+        self.set_view(false);
+        if let Some(frame) = frame {
+            self.seek_to_frame(frame);
+        }
     }
 
     /// Locks the show or unlocks it: the backend then refuses to change, open or close the project.
@@ -1640,6 +2037,7 @@ impl CueEditor {
         drop(timeline);
         self.reload_bar();
         self.reload_live();
+        self.read_setlists();
     }
 
     /// Asks for the cues of the active timeline off the UI thread (they come from decoded audio), while Live shows.
@@ -1651,11 +2049,22 @@ impl CueEditor {
         self.live_ticket.set(ticket);
         let project = self.state.borrow().document.project().clone();
         self.background(
-            move |app| app.live_cues(&project).map_err(|err| err.to_string()),
-            move |editor, cues| {
+            move |app| {
+                (
+                    app.live_cues(&project).map_err(|err| err.to_string()),
+                    app.live_voices(&project),
+                )
+            },
+            move |editor, (cues, voices)| {
                 if editor.live_ticket.get() != ticket {
                     return;
                 }
+                editor.with_say(|say| {
+                    editor
+                        .live
+                        .borrow_mut()
+                        .set_voices(&editor.window, voices, say);
+                });
                 let cues = cues.unwrap_or_else(|err| {
                     log::warn!("the cues were not read: {err}");
                     Vec::new()
@@ -1789,6 +2198,12 @@ impl CueEditor {
         };
         let (live, feed) = (self.state.borrow().live, Arc::clone(&self.feed));
         self.load_media();
+        let watched = Arc::clone(&self.feed);
+        self.app.show_watch(SHOW_WATCH, move |state| {
+            *watched.show.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
+            watched.show_changed.store(true, Ordering::Release);
+            !watched.gone.load(Ordering::Acquire)
+        });
         self.background(
             move |app| {
                 let keys = app
@@ -1797,7 +2212,7 @@ impl CueEditor {
                     .unwrap_or_default();
                 let (output, presence) = look_at_devices(app, &project, &active);
                 let locked = app.show_lock_get();
-                let opened = open_output(app, &project, &active, live, &feed);
+                let opened = open_output(app, &project, &active, live, &feed, None);
                 (keys, output, presence, locked, opened)
             },
             |editor, (keys, output, presence, locked, opened)| {
@@ -1852,7 +2267,7 @@ impl CueEditor {
                 (
                     output,
                     presence,
-                    open_output(app, &project, &active, live, &feed),
+                    open_output(app, &project, &active, live, &feed, None),
                 )
             },
             |editor, (output, presence, opened)| {
@@ -1890,6 +2305,7 @@ impl CueEditor {
                 .borrow_mut()
                 .levels(&self.window, &peaks, dt.min(200.0));
         }
+        self.tick_show();
         self.tick_live();
         if !self.feed.changed.swap(false, Ordering::AcqRel) && !self.sliding.get() {
             return;
@@ -1975,6 +2391,10 @@ impl CueEditor {
             w.set_dirty(state.document.is_dirty());
             w.set_live(state.live);
             w.set_view_locked(playing || state.show_locked);
+            let lost = state
+                .position
+                .is_some_and(|position| position.operator_lost);
+            self.with_say(|say| self.live.borrow_mut().set_route_lost(w, lost, say));
             self.with_say(|say| {
                 self.live.borrow().set_flags(
                     w,
@@ -2099,6 +2519,19 @@ impl CueEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        // Enter is GO in a prepared show; a button or a row that has the focus takes it for itself first.
+        if text == "\n"
+            && !(ctrl || alt || meta)
+            && self.state.borrow().live
+            && self
+                .show
+                .borrow()
+                .panel()
+                .is_some_and(|panel| panel.header.go_enabled)
+        {
+            self.show_action(ShowAction::Go);
+            return true;
+        }
         let Some(combo) = editor::combo_of(text, ctrl, alt, shift, meta) else {
             return false;
         };
@@ -2309,7 +2742,7 @@ impl CueEditor {
         let feed = Arc::clone(&self.feed);
         self.background(
             move |app| {
-                let info = open_output(app, &project, &active, live, &feed)?;
+                let info = open_output(app, &project, &active, live, &feed, None)?;
                 app.send_transport(command).map_err(|err| err.to_string())?;
                 Ok::<_, String>(info)
             },
@@ -2541,5 +2974,6 @@ impl CueEditor {
 impl Drop for CueEditor {
     fn drop(&mut self) {
         self.feed.gone.store(true, Ordering::Release);
+        self.app.show_unwatch(SHOW_WATCH);
     }
 }

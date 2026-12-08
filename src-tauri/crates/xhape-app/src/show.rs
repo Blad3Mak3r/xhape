@@ -235,6 +235,11 @@ impl App {
             .start(id, SHOW_EVERY, move || changes.next(state(&output)), sink);
     }
 
+    /// Stops the watch that sends on stream `id`.
+    pub fn show_unwatch(&self, id: u32) {
+        self.watches.stop(id);
+    }
+
     /// Does what the operator asked of the show. The UI, MIDI and OSC all come here.
     pub fn show_action(&self, action: Action) -> Result<(), OutputError> {
         let command = match action {
