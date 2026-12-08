@@ -3,6 +3,7 @@
 //! in this module knows Slint; the screen only draws what it gets and says what the user did.
 
 pub mod bar;
+pub mod cells;
 pub mod grid;
 pub mod status;
 
