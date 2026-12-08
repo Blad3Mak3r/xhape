@@ -791,6 +791,17 @@ mod tests {
             eprintln!("no graphics adapter: shared texture test skipped");
             return;
         };
+        // A device that cannot view the texture as sRGB (GL) is not shared: the monitors read
+        // the picture back instead.
+        let view_formats = gpu
+            .adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VIEW_FORMATS);
+        if !view_formats {
+            assert!(!gpu.can_share_pictures());
+            return;
+        }
         let mut screen = Screen::on_gpu(&gpu).expect("a screen on the shared device");
         let red = [255u8, 0, 0, 255].repeat(16);
         let items = [Item::Picture(crate::Picture {
