@@ -75,6 +75,7 @@ The logic lives in `src-tauri/crates/`, none of which depends on Tauri:
 | `xhape-hardware` | Sampling of the computer load (CPU, memory, GPU) shown beside the VJ output; a counter a platform cannot report stays absent. |
 | `xhape-svg` | SVG files as pictures: parsed once and rasterised as vectors at whatever size they are drawn (`resvg`). |
 | `xhape-app` | The application API the UI calls: runtime state, one method per operation, the event bus, platform paths: the whole backend API the UIs call, plain and toolkit-free (plans/slint-migration.md, S1). |
+| `xhape-ui` | The Slint UI: `.slint` components in `ui/` and their Rust glue; the `xhape-slint` binary. Grows next to the Tauri app until the switch-over. |
 | `xhape-voice` | The blocking client of the speech provider that generates voices, called on a worker thread. |
 
 New heavy or native dependencies (e.g. video) go in a crate of their own. The app crate (`src-tauri/src`) is the Tauri adapter (command wrappers, windows, plugins) until the Slint app replaces it.
@@ -156,6 +157,7 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `npm --prefix docs ci`, then `npm run docs:dev` / `npm run docs:build` — the docs site (VitePress, its own package in
     `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Docs`
     job fails on a dead link. See [docs/landing-page.md](docs/landing-page.md).
+  - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
   - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace` — from `src-tauri/`.
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`: the frontend checks and build on Linux,
   `cargo fmt` on Linux, `cargo clippy -- -D warnings` and `cargo test` on Linux, Windows and macOS, and a debug
