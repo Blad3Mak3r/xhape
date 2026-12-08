@@ -1,0 +1,16 @@
+//! The view model of the timeline (plan item C6): what the editor window draws of a timeline at a zoom
+//! and a scroll, worked out here and only handed to the toolkit. Nothing in this module knows Slint.
+//!
+//! - [`scale`]: time to pixels, the ticks of the ruler and the graticule.
+//! - [`lanes`]: the tracks with their items sorted, and the pool of slots of the items in view.
+//! - [`tiles`]: the waveforms and thumbnails over clip blocks, drawn on the CPU.
+//! - [`marks`]: markers, regions, tempo changes, loops and waits.
+//! - [`follow`]: the scroll that keeps the playhead in view while playing.
+//! - [`meter`]: the fader taper and the segments of a level meter.
+
+pub mod follow;
+pub mod lanes;
+pub mod marks;
+pub mod meter;
+pub mod scale;
+pub mod tiles;
