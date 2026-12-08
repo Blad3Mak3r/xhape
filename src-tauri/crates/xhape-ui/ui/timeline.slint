@@ -192,6 +192,8 @@ export global TimelineData {
     callback mute-toggled(int);
     callback gain-committed(int, float);
     callback timeline-added();
+    // The chevron beside the tabs: the list of every timeline is written into `rail-menu` before it opens.
+    callback timelines-requested();
     // The rails: the loops and waits and the markers. `rail` is 0 for the markers, 1 for the loops and waits; `x` is
     // in pixels of the clip area.
     callback rail-pressed(int, length, bool);
@@ -914,6 +916,74 @@ component TimelineTabs inherits Rectangle {
     }
 }
 
+// The tempo, click, snap, ripple and follow controls of the bar. When they do not fit beside the tabs they wrap onto a
+// second row, as the bar of the editor always did.
+component TimelineControls inherits HorizontalLayout {
+    in property <[MenuEntry]> ruler-options;
+    in property <int> ruler-mode;
+    in property <string> bpm;
+    in property <bool> click;
+    in property <bool> follow;
+    callback ruler-picked(int);
+    callback follow-toggled();
+
+    spacing: 6px;
+    alignment: end;
+    Select {
+        y: (parent.height - self.height) / 2;
+        height: 24px;
+        width: 72px;
+        options: root.ruler-options;
+        current: root.ruler-mode;
+        picked(i) => { root.ruler-picked(i); }
+    }
+    TextField {
+        y: (parent.height - self.height) / 2;
+        height: 24px;
+        width: 48px;
+        value: root.bpm;
+        monospace: true;
+        align: right;
+        invalid: TimelineData.bpm-invalid;
+        committed(text) => { TimelineData.bpm-committed(text); }
+    }
+    Text { text: "BPM"; color: Theme.ink-dim; font-size: Theme.text-legend; font-weight: Theme.weight-bold; letter-spacing: 0.1 * Theme.text-legend; vertical-alignment: center; }
+    Select { y: (parent.height - self.height) / 2; height: 24px; width: 46px; options: TimelineData.beats-options; current: TimelineData.beats-mode; picked(i) => { TimelineData.beats-picked(i); } }
+    Text { text: "/"; color: Theme.ink-dim; vertical-alignment: center; }
+    Select { y: (parent.height - self.height) / 2; height: 24px; width: 46px; options: TimelineData.unit-options; current: TimelineData.unit-mode; picked(i) => { TimelineData.unit-picked(i); } }
+    Button { y: (parent.height - self.height) / 2; height: 30px; text: @tr("marks.tempo.add" => "+ Change"); tooltip: @tr("marks.tempo.add.hint" => "Starts a new tempo and time signature at the bar nearest the playhead"); clicked => { TimelineData.tempo-change-added(); } }
+    LampToggle { text: @tr("tempo.click" => "Click"); on: root.click; tooltip: @tr("tempo.click.hint" => "Plays the metronome while this timeline plays."); clicked => { TimelineData.click-toggled(); } }
+    LampToggle { text: @tr("snap.label" => "Snap"); on: TimelineData.snap-on; clicked => { TimelineData.snap-toggled(); } }
+    OptionsButton { tooltip: @tr("snap.options" => "Snap options"); entries: TimelineData.snap-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(0, row); } }
+    LampToggle { text: @tr("ripple.label" => "Ripple"); on: TimelineData.ripple-mode != 0; tooltip: @tr("ripple.hint" => "Ripple editing: deleting or moving items shifts the ones after them. Click to change the mode."); clicked => { TimelineData.ripple-cycled(); } }
+    OptionsButton { tooltip: @tr("ripple.options" => "Ripple options"); entries: TimelineData.ripple-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(1, row); } }
+    LampToggle { text: @tr("timeline.follow" => "Follow"); on: root.follow; tooltip: @tr("timeline.follow.hint" => "Scrolls the timeline with the playhead while playing. Scrolling by hand turns it off; press it to follow again."); clicked => { root.follow-toggled(); } }
+}
+
+// The add and list buttons that follow the tabs, in the bar of the editor and of Live.
+export component TimelineButtons inherits HorizontalLayout {
+    spacing: 4px;
+    IconButton { icon: "plus"; tooltip: @tr("timeline.add" => "Add a timeline"); y: (parent.height - self.height) / 2; clicked => { TimelineData.timeline-added(); } }
+    wrap := Rectangle {
+        width: Theme.icon-button-h;
+        IconButton {
+            icon: "chevron-down";
+            tooltip: @tr("timeline.all" => "All timelines");
+            y: (parent.height - self.height) / 2;
+            clicked => { TimelineData.timelines-requested(); list.open(0px, self.y + self.height); }
+        }
+        list := ContextMenu {
+            x: 0;
+            y: 0;
+            width: 0px;
+            height: 0px;
+            enabled: false;
+            entries: TimelineData.rail-menu;
+            activated(row, sub) => { TimelineData.rail-menu-chosen(row, sub); }
+        }
+    }
+}
+
 component TimelineBar inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <int> current;
@@ -927,10 +997,17 @@ component TimelineBar inherits Rectangle {
     callback follow-toggled();
     callback menu(length, length);
 
-    height: Theme.tab-h;
+    // Whether the controls need a row of their own: the list button, a tab strip of at least 140px and the controls.
+    private property <bool> wrap: root.width < 12px + 42px + 12px + 140px + 12px + probe.preferred-width + 12px;
+    height: root.wrap ? 2 * Theme.tab-h : Theme.tab-h;
     background: Theme.panel;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    probe := TimelineControls { visible: false; x: 0; y: 0; ruler-options: root.ruler-options; ruler-mode: root.ruler-mode; bpm: root.bpm; click: root.click; follow: root.follow; }
     HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: Theme.tab-h;
         padding-left: 12px;
         padding-right: 12px;
         spacing: 12px;
@@ -939,48 +1016,32 @@ component TimelineBar inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             min-width: 140px;
+            preferred-width: 140px;
             clip: true;
             HorizontalLayout {
                 alignment: start;
                 spacing: 4px;
-                TimelineTabs { tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } menu(x, y) => { root.menu(x, y); } }
-                IconButton { icon: "plus"; tooltip: @tr("timeline.add" => "Add a timeline"); y: (parent.height - self.height) / 2; clicked => { TimelineData.timeline-added(); } }
-                IconButton { icon: "chevron-down"; tooltip: @tr("timeline.all" => "All timelines"); enabled: false; y: (parent.height - self.height) / 2; }
+                // The tabs give way when the strip is short, so the add and list buttons stay whole beside them.
+                Rectangle {
+                    preferred-width: tabs-row.preferred-width;
+                    max-width: tabs-row.preferred-width;
+                    min-width: 0px;
+                    clip: true;
+                    tabs-row := TimelineTabs { x: 0; y: 0; width: self.preferred-width; tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } menu(x, y) => { root.menu(x, y); } }
+                }
+                TimelineButtons { }
             }
         }
-        HorizontalLayout {
-            spacing: 6px;
-            alignment: end;
-            Select {
-                y: (parent.height - self.height) / 2;
-                height: 24px;
-                width: 60px;
-                options: root.ruler-options;
-                current: root.ruler-mode;
-                picked(i) => { root.ruler-picked(i); }
-            }
-            TextField {
-                y: (parent.height - self.height) / 2;
-                height: 24px;
-                width: 48px;
-                value: root.bpm;
-                monospace: true;
-                align: right;
-                invalid: TimelineData.bpm-invalid;
-                committed(text) => { TimelineData.bpm-committed(text); }
-            }
-            Text { text: "BPM"; color: Theme.ink-dim; font-size: Theme.text-legend; font-weight: Theme.weight-bold; letter-spacing: 0.1 * Theme.text-legend; vertical-alignment: center; }
-            Select { y: (parent.height - self.height) / 2; height: 24px; width: 46px; options: TimelineData.beats-options; current: TimelineData.beats-mode; picked(i) => { TimelineData.beats-picked(i); } }
-            Text { text: "/"; color: Theme.ink-dim; vertical-alignment: center; }
-            Select { y: (parent.height - self.height) / 2; height: 24px; width: 46px; options: TimelineData.unit-options; current: TimelineData.unit-mode; picked(i) => { TimelineData.unit-picked(i); } }
-            Button { y: (parent.height - self.height) / 2; height: 30px; text: @tr("marks.tempo.add" => "+ Change"); tooltip: @tr("marks.tempo.add.hint" => "Starts a new tempo and time signature at the bar nearest the playhead"); clicked => { TimelineData.tempo-change-added(); } }
-            LampToggle { text: @tr("tempo.click" => "Click"); on: root.click; tooltip: @tr("tempo.click.hint" => "Plays the metronome while this timeline plays."); clicked => { TimelineData.click-toggled(); } }
-            LampToggle { text: @tr("snap.label" => "Snap"); on: TimelineData.snap-on; clicked => { TimelineData.snap-toggled(); } }
-            OptionsButton { tooltip: @tr("snap.options" => "Snap options"); entries: TimelineData.snap-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(0, row); } }
-            LampToggle { text: @tr("ripple.label" => "Ripple"); on: TimelineData.ripple-mode != 0; tooltip: @tr("ripple.hint" => "Ripple editing: deleting or moving items shifts the ones after them. Click to change the mode."); clicked => { TimelineData.ripple-cycled(); } }
-            OptionsButton { tooltip: @tr("ripple.options" => "Ripple options"); entries: TimelineData.ripple-menu; y: (parent.height - self.height) / 2; activated(row) => { TimelineData.options-chosen(1, row); } }
-            LampToggle { text: @tr("timeline.follow" => "Follow"); on: root.follow; tooltip: @tr("timeline.follow.hint" => "Scrolls the timeline with the playhead while playing. Scrolling by hand turns it off; press it to follow again."); clicked => { root.follow-toggled(); } }
-        }
+        if !root.wrap: TimelineControls { ruler-options: root.ruler-options; ruler-mode: root.ruler-mode; bpm: root.bpm; click: root.click; follow: root.follow; ruler-picked(i) => { root.ruler-picked(i); } follow-toggled => { root.follow-toggled(); } }
+    }
+    if root.wrap: TimelineControls {
+        x: 12px;
+        y: Theme.tab-h;
+        width: parent.width - 24px;
+        height: Theme.tab-h;
+        ruler-options: root.ruler-options; ruler-mode: root.ruler-mode; bpm: root.bpm; click: root.click; follow: root.follow;
+        ruler-picked(i) => { root.ruler-picked(i); }
+        follow-toggled => { root.follow-toggled(); }
     }
 }
 
@@ -1053,14 +1114,14 @@ export component TimelineScreen inherits Rectangle {
                         y: 34px;
                         height: 22px;
                         background: Theme.panel-lo;
-                        Rectangle { height: 1px; background: Theme.rule; }
+                        Rectangle { y: 0; height: 1px; background: Theme.rule; }
                         Text { x: 12px; text: @tr("marks.lane" => "Markers").to-uppercase(); color: Theme.ink-dim; font-size: Theme.text-legend; letter-spacing: 0.08 * Theme.text-legend; vertical-alignment: center; }
                     }
                     Rectangle {
                         y: 56px;
                         height: 28px;
                         background: Theme.panel-lo;
-                        Rectangle { height: 1px; background: Theme.rule; }
+                        Rectangle { y: 0; height: 1px; background: Theme.rule; }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
                         HorizontalLayout {
                             padding-left: 12px;
@@ -1266,7 +1327,7 @@ export component TimelineScreen inherits Rectangle {
                         Rectangle {
                             y: 34px;
                             height: 22px;
-                            Rectangle { height: 1px; background: Theme.rule; }
+                            Rectangle { y: 0; height: 1px; background: Theme.rule; }
                             // The regions first and the flags over them, as `.mark-region` and `.mark-marker`: the
                             // name of a flag has a ground of its own, so a region under it is cut, not drawn through.
                             for mark in TimelineData.marks: Rectangle {
@@ -1296,7 +1357,7 @@ export component TimelineScreen inherits Rectangle {
                                 height: parent.height;
                                 visible: mark.kind != 1;
                                 private property <color> tone: mark.color.alpha == 0 ? Theme.ink-dim : mark.color;
-                                Rectangle { width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
+                                Rectangle { x: 0; width: 1px; background: mark.kind == 2 ? Theme.ink-dim : parent.tone; }
                                 if mark.kind == 0: Rectangle {
                                     x: 0;
                                     y: (parent.height - 8px) / 2;
@@ -1326,7 +1387,7 @@ export component TimelineScreen inherits Rectangle {
                         Rectangle {
                             y: 56px;
                             height: 28px;
-                            Rectangle { height: 1px; background: Theme.rule; }
+                            Rectangle { y: 0; height: 1px; background: Theme.rule; }
                             for control in TimelineData.controls: Rectangle {
                                 x: control.x;
                                 y: 2px;
@@ -1335,7 +1396,7 @@ export component TimelineScreen inherits Rectangle {
                                 background: control.kind == 4 ? Theme.amber.mix(Theme.panel-lo, control.selected ? 0.3 : 0.14) : control.selected ? Theme.amber.with-alpha(0.18) : transparent;
                                 border-width: control.kind == 4 || control.selected ? 1px : 0px;
                                 border-color: control.selected ? Theme.amber : Theme.amber-dim;
-                                Rectangle { width: 1px; background: Theme.amber; }
+                                Rectangle { x: 0; width: 1px; background: Theme.amber; }
                                 Text { x: 7px; text: control.name; color: Theme.amber; font-size: Theme.text-legend; vertical-alignment: center; font-weight: control.selected ? Theme.weight-bold : Theme.weight-regular; }
                             }
                             if TimelineData.controls.length == 0: Rectangle {
@@ -1353,6 +1414,7 @@ export component TimelineScreen inherits Rectangle {
                     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
                     // Click or drag the ruler to move the playhead.
                     TouchArea {
+                        y: 0;
                         height: 34px;
                         mouse-cursor: MouseCursor.col-resize;
                         pointer-event(event) => {
@@ -1500,7 +1562,7 @@ export component StatusBar inherits Rectangle {
     in property <string> cursor;
     height: Theme.statusbar-h;
     background: Theme.panel-lo;
-    Rectangle { height: 1px; background: Theme.rule; }
+    Rectangle { y: 0; height: 1px; background: Theme.rule; }
     Text {
         x: 18px;
         text: root.message;

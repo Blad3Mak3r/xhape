@@ -29,7 +29,7 @@ export component UpdatePanel inherits Rectangle {
     background: Theme.panel-lo;
     min-height: col.min-height;
     preferred-height: col.preferred-height;
-    Rectangle { height: Theme.rule-width; background: Theme.rule; }
+    Rectangle { y: 0; height: Theme.rule-width; background: Theme.rule; }
     Rectangle { y: parent.height - Theme.rule-width; height: Theme.rule-width; background: Theme.rule; }
 
     pure function message() -> string {
@@ -85,6 +85,7 @@ export component UpdatePanel inherits Rectangle {
             height: 4px;
             background: Theme.panel;
             Rectangle {
+                x: 0;
                 width: root.update.progress < 0 ? parent.width * 0.3 : parent.width * root.update.progress;
                 background: Theme.amber;
             }

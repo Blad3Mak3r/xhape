@@ -165,6 +165,9 @@ export component MenuPanel inherits MenuFrame {
     // Which submenu is open, as a row of `entries`; -1 for none.
     in-out property <int> open-sub: -1;
     private property <bool> sub-by-key;
+    // Changes each time the menu opens again, for it to take the keyboard back.
+    in property <int> grabs;
+    changed grabs => { keys.focus(); }
     callback activated(int, int);
     callback dismissed();
     // Left or Right at the top level of a menu of a menu bar: the neighbour title opens.

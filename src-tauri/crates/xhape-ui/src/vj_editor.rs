@@ -1,0 +1,1750 @@
+//! The window of a VJ show (plan item V1): the document it edits (`xhape_app::history::Document`, for undo and the
+//! unsaved mark), the grid it plays and what the composition bar shows of them. Slint draws and reports; every
+//! decision is here or in `xhape_app`.
+//!
+//! What changes every frame (the beat, the timecode, the faders of what plays) arrives from lane threads and
+//! is left in a [`Feed`]; a timer of the UI thread, at 60 Hz, draws it once when something changed.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use xhape_app::App;
+use xhape_app::analysis::Levels;
+use xhape_app::history::{Document, SaveResult, SavedLinks};
+use xhape_app::timecode_in::{InputStatus, Source};
+use xhape_app::transport::OutputSinks;
+use xhape_app::video::RecordState;
+use xhape_app::vj::hardware::VjHardwareStats;
+use xhape_app::vj::{BeatOp, GridState};
+use xhape_app::vj_view::bar::{self, Quantize};
+use xhape_app::vj_view::grid::{self, Fader, Toggle};
+use xhape_core::FrameRate;
+use xhape_engine::output::{OutputInfo, Position};
+use xhape_engine::transport::{Command, TransportState};
+use xhape_project::vj::{Autopilot, ClockSource, Group, Side};
+use xhape_project::vj_layout::ClipSize;
+use xhape_project::vj_presets::TemplateInfo;
+use xhape_project::{Project, ProjectMode, VjOp};
+
+use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
+use crate::live::Say;
+use crate::shell::{Shell, on_vj, show};
+use crate::vj::{Inputs, VjView};
+use crate::{VjData, VjWindow, Words, links};
+
+/// How often the UI thread looks for something new.
+const FRAME: Duration = Duration::from_millis(16);
+
+// The streams the window listens on: it is the only one listening on them.
+const PLAY_WATCH: u32 = 0x564a_0001;
+const LEVELS_WATCH: u32 = 0x564a_0002;
+const TIMECODE_WATCH: u32 = 0x564a_0003;
+const HARDWARE_WATCH: u32 = 0x564a_0004;
+const RECORD_WATCH: u32 = 0x564a_0005;
+
+/// What the editor does once the unsaved changes are settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Then {
+    Leave,
+    New,
+    /// A new cue show, which the cue editor opens.
+    NewCue,
+    /// A new show from the template of this place in the list.
+    Template(usize),
+    Open,
+}
+
+/// Where a document went to when the user asked for another one.
+enum Next {
+    /// This window shows it.
+    Here(Box<Document>),
+    /// It is of another kind of show: the editor of that kind opens the file.
+    Switch(PathBuf),
+}
+
+/// The newest of what the lanes report, left for the UI thread.
+#[derive(Default)]
+struct Feed {
+    position: Mutex<Option<Position>>,
+    play: Mutex<Option<GridState>>,
+    levels: Mutex<Option<Levels>>,
+    incoming: Mutex<Option<InputStatus>>,
+    stats: Mutex<Option<VjHardwareStats>>,
+    record: Mutex<Option<RecordState>>,
+    /// Something in the feed is newer than what was drawn.
+    changed: AtomicBool,
+    /// Cleared with the window, so that the lanes drop their sinks.
+    gone: AtomicBool,
+}
+
+impl Feed {
+    fn put<T>(&self, slot: &Mutex<Option<T>>, value: T) -> bool {
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
+        self.changed.store(true, Ordering::Release);
+        !self.gone.load(Ordering::Acquire)
+    }
+}
+
+/// Which menu is open on the screen, so that a row of it knows what it was chosen for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Context {
+    None,
+    Deck(usize),
+    Layer(usize),
+    Group(usize),
+}
+
+struct State {
+    document: Document,
+    keys: Keys,
+    info: Option<OutputInfo>,
+    position: Option<Position>,
+    /// Where the clock rests when no output runs.
+    parked: Option<u64>,
+    play: GridState,
+    levels: Option<Levels>,
+    incoming: Option<InputStatus>,
+    stats: Option<VjHardwareStats>,
+    record: Option<RecordState>,
+    /// A recording that went wrong is being stopped.
+    stopping_record: bool,
+    templates: Vec<TemplateInfo>,
+    /// The source whose input is being watched.
+    watching: Option<ClockSource>,
+    menus: Vec<Menu>,
+    menu_state: Option<VjMenuState>,
+    context: Context,
+    context_rows: Vec<Menu>,
+    /// The layer the Layer menu acts on, by id.
+    selected: Option<String>,
+    then: Option<Then>,
+}
+
+pub struct VjEditor {
+    app: Arc<App>,
+    shell: Weak<Shell>,
+    window: VjWindow,
+    state: RefCell<State>,
+    feed: Arc<Feed>,
+    timer: Timer,
+    view: RefCell<VjView>,
+}
+
+/// Opens the output of the show for the clock, parked at the start of its timeline.
+fn open_output(app: &App, project: &Project, feed: &Arc<Feed>) -> Result<OutputInfo, String> {
+    let sink = Arc::clone(feed);
+    let sinks = OutputSinks {
+        position: Arc::new(move |position| sink.put(&sink.position, position)),
+        ..OutputSinks::silent()
+    };
+    let info = app
+        .output_start(project.clone(), false, false, None, sinks)
+        .map_err(|err| err.to_string())?;
+    let start = project.timelines.first().map_or(0, |t| t.timecode.start);
+    app.send_transport(Command::Seek(start))
+        .map_err(|err| err.to_string())?;
+    Ok(info)
+}
+
+impl VjEditor {
+    /// Opens the window on `document`; the keys and the output are read where they block nothing.
+    pub fn open(shell: &Rc<Shell>, app: Arc<App>, document: Document) -> Result<Rc<Self>, String> {
+        let window = VjWindow::new().map_err(|err| err.to_string())?;
+        crate::apply_widgets!(window);
+        let editor = Rc::new(Self {
+            app,
+            shell: Rc::downgrade(shell),
+            window,
+            state: RefCell::new(State {
+                document,
+                keys: Keys::default(),
+                info: None,
+                position: None,
+                parked: None,
+                play: GridState::default(),
+                levels: None,
+                incoming: None,
+                stats: None,
+                record: None,
+                stopping_record: false,
+                templates: Vec::new(),
+                watching: None,
+                menus: Vec::new(),
+                menu_state: None,
+                context: Context::None,
+                context_rows: Vec::new(),
+                selected: None,
+                then: None,
+            }),
+            feed: Arc::default(),
+            timer: Timer::default(),
+            view: RefCell::default(),
+        });
+        editor.view.borrow().attach(&editor.window);
+        editor.view.borrow_mut().changed();
+        editor.wire();
+        editor.opened();
+        editor.refresh();
+        show(&editor.window).map_err(|err| err.to_string())?;
+        let weak = Rc::downgrade(&editor);
+        editor.timer.start(TimerMode::Repeated, FRAME, move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.tick();
+            }
+        });
+        editor.start();
+        Ok(editor)
+    }
+
+    pub fn window(&self) -> &VjWindow {
+        &self.window
+    }
+
+    fn forward(self: &Rc<Self>, call: impl Fn(&Rc<Self>) + 'static) -> impl Fn() + 'static {
+        let weak = Rc::downgrade(self);
+        move || {
+            if let Some(editor) = weak.upgrade() {
+                call(&editor);
+            }
+        }
+    }
+
+    fn data(&self) -> VjData<'_> {
+        self.window.global::<VjData>()
+    }
+
+    /// Hooks the window's callbacks to the methods below.
+    fn wire(self: &Rc<Self>) {
+        let w = &self.window;
+        w.on_about(self.forward(|e| e.run(Run::About)));
+        w.on_close_editor(self.forward(|e| e.guard(Then::Leave)));
+        w.on_save_and_close(self.forward(|e| e.save_and_then()));
+        w.on_discard_and_close(self.forward(|e| e.discard_and_then()));
+        let weak = Rc::downgrade(self);
+        w.on_menu_activated(move |menu, row, sub| {
+            if let Some(e) = weak.upgrade() {
+                let run = editor::run_of(&e.state.borrow().menus, menu, row, sub);
+                if let Some(run) = run {
+                    e.run(run);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        w.on_key(move |text, ctrl, alt, shift, meta| {
+            weak.upgrade()
+                .is_some_and(|e| e.key(&text, ctrl, alt, shift, meta))
+        });
+        let weak = w.as_weak();
+        w.on_minimize(move || {
+            if let Some(window) = weak.upgrade() {
+                window.window().set_minimized(true);
+            }
+        });
+        let weak = w.as_weak();
+        w.on_maximize(move || {
+            if let Some(window) = weak.upgrade() {
+                let window = window.window();
+                window.set_maximized(!window.is_maximized());
+            }
+        });
+        let weak = w.as_weak();
+        w.on_drag_window(move || {
+            if let Some(window) = weak.upgrade() {
+                use slint::winit_030::WinitWindowAccessor;
+                window.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
+            }
+        });
+        let weak = Rc::downgrade(self);
+        w.window().on_close_requested(move || {
+            if let Some(e) = weak.upgrade() {
+                e.with_shell(|shell| shell.close_tools());
+            }
+            CloseRequestResponse::HideWindow
+        });
+        self.wire_grid();
+        self.wire_bar();
+    }
+
+    /// Runs `call` with the editor for a callback of the global of the screen.
+    fn on<A: 'static>(
+        self: &Rc<Self>,
+        install: impl FnOnce(&VjData<'_>, Box<dyn Fn(A)>),
+        call: impl Fn(&Rc<Self>, A) + 'static,
+    ) {
+        let weak = Rc::downgrade(self);
+        install(
+            &self.data(),
+            Box::new(move |args| {
+                if let Some(editor) = weak.upgrade() {
+                    call(&editor, args);
+                }
+            }),
+        );
+    }
+
+    fn wire_grid(self: &Rc<Self>) {
+        self.on(
+            |d, f| d.on_layer_toggled(move |at, key| f((at, key))),
+            |e, (at, key)| {
+                let toggle = match key {
+                    0 => Toggle::Bypass,
+                    1 => Toggle::Solo,
+                    2 => Toggle::Fold,
+                    3 => Toggle::Side(Side::A),
+                    _ => Toggle::Side(Side::B),
+                };
+                let op = if e.group_id(at).is_some() {
+                    e.with_group(at, |group| grid::toggle_group(group, toggle))
+                        .flatten()
+                } else {
+                    e.with_layer(at, |layer| grid::toggle(layer, toggle))
+                };
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_layer_stopped(f),
+            |e, at| {
+                // On a group's header the key takes the group away.
+                if let Some(group) = e.group_id(at) {
+                    e.edit(VjOp::Ungroup { group });
+                } else if let Some(id) = e.layer_id(at) {
+                    e.play_answer(|app| app.vj_stop(Some(&id)));
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_layer_selected(f),
+            |e, at| {
+                let id = e.layer_id(at);
+                e.state.borrow_mut().selected = id;
+                e.refresh_menus();
+            },
+        );
+        self.on(|d, f| d.on_layer_menu(f), |e, at| e.open_layer_menu(at));
+        self.on(
+            |d, f| d.on_layer_renamed(move |at, name| f((at, name))),
+            |e, (at, name)| {
+                let name = name.to_string();
+                if let Some(group) = e.group_id(at) {
+                    e.edit(VjOp::RenameGroup { group, name });
+                } else if let Some(layer) = e.layer_id(at) {
+                    e.edit(VjOp::RenameLayer { layer, name });
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_layer_blend_picked(move |at, row| f((at, row))),
+            |e, (at, row)| {
+                let op = e.view.borrow().blend_edit(at, row);
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_layer_transition_picked(move |at, row| f((at, row))),
+            |e, (at, row)| {
+                let op = e
+                    .with_layer(at, |layer| {
+                        let view = e.view.borrow();
+                        grid::transition_edit(layer, view.transition_row(row)?)
+                    })
+                    .flatten();
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_group_launched(move |at, column| f((at, column))),
+            |e, (at, column)| {
+                if let (Some(group), Some(column)) = (e.group_id(at), e.column_id(column)) {
+                    e.play_answer(|app| app.vj_launch_group_column(&group, &column));
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_record_stopped(move || f(())),
+            |e, ()| e.stop_recording(),
+        );
+        self.on(
+            |d, f| d.on_fader_moved(move |at, which, v| f((at, which, v))),
+            |e, (at, which, v)| {
+                if let Some(op) = e.fader_op(at, which, v)
+                    && let Err(err) = e.app.vj_preview(op)
+                {
+                    log::warn!("a fader did not move: {err}");
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_fader_set(move |at, which, v| f((at, which, v))),
+            |e, (at, which, v)| {
+                if let Some(op) = e.fader_op(at, which, v) {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_fader_nudged(move |at, which, steps| f((at, which, steps))),
+            |e, (at, which, steps)| {
+                let current = Fader::from_index(which).and_then(|fader| e.fader_value(at, fader));
+                if let Some(current) = current
+                    && let Some(op) = e.fader_op(at, which, grid::nudged(current, steps))
+                {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_fader_reset(move |at, which| f((at, which))),
+            |e, (at, which)| {
+                let Some(fader) = Fader::from_index(which) else {
+                    return;
+                };
+                let op = match e.group_id(at) {
+                    Some(group) => fader.group_reset(&group),
+                    None => e.layer_id(at).map(|id| fader.reset(&id)),
+                };
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_deck_picked(f),
+            |e, at| {
+                if let Some(id) = e.deck_id(at) {
+                    e.edit(VjOp::SelectDeck { deck: id });
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_deck_step(f),
+            |e, step| e.step_deck(i64::from(step)),
+        );
+        self.on(
+            |d, f| d.on_deck_added(move || f(())),
+            |e, ()| e.edit(VjOp::AddDeck),
+        );
+        self.on(|d, f| d.on_deck_menu(f), |e, at| e.open_deck_menu(at));
+        self.on(
+            |d, f| d.on_deck_renamed(move |at, name| f((at, name))),
+            |e, (at, name)| {
+                if let Some(id) = e.deck_id(at) {
+                    e.edit(VjOp::RenameDeck {
+                        deck: id,
+                        name: name.to_string(),
+                    });
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_menu_chosen(move |row, sub| f((row, sub))),
+            |e, (row, _)| {
+                let context = e.state.borrow().context;
+                let run = {
+                    let state = e.state.borrow();
+                    state
+                        .context_rows
+                        .first()
+                        .and_then(|menu| editor::run_of(std::slice::from_ref(menu), 0, row, -1))
+                };
+                if let Some(Run::Context(index)) = run {
+                    e.context_row(context, index);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_crossfader_moved(f),
+            |e, position| {
+                e.play_answer(|app| app.vj_crossfader(position));
+            },
+        );
+        self.on(
+            |d, f| d.on_crossfader_reset(move || f(())),
+            |e, ()| {
+                e.play_answer(|app| app.vj_crossfader_reset());
+            },
+        );
+        self.on(
+            |d, f| d.on_master_moved(f),
+            |e, value| {
+                e.play_answer(|app| app.vj_master(value));
+            },
+        );
+        self.on(
+            |d, f| d.on_master_reset(move || f(())),
+            |e, ()| {
+                e.play_answer(|app| app.vj_master(1.0));
+            },
+        );
+        self.on(
+            |d, f| d.on_stop_all(move || f(())),
+            |e, ()| {
+                e.play_answer(|app| app.vj_stop(None));
+            },
+        );
+        self.on(
+            |d, f| d.on_blackout_toggled(move || f(())),
+            |e, ()| {
+                e.play_answer(|app| app.vj_toggle_blackout());
+            },
+        );
+        self.on(
+            |d, f| d.on_layer_added(f),
+            |e, global| e.edit(VjOp::AddLayer { global }),
+        );
+        self.on(
+            |d, f| d.on_column_added(move || f(())),
+            |e, ()| e.edit(VjOp::AddColumn),
+        );
+        self.on(
+            |d, f| d.on_clip_size_picked(f),
+            |e, index| {
+                let size = match index {
+                    0 => ClipSize::Small,
+                    2 => ClipSize::Large,
+                    _ => ClipSize::Medium,
+                };
+                match e.app.vj_layout_set_clip_size(size) {
+                    Ok(_) => e.data().set_clip_size(index),
+                    Err(err) => log::warn!("the size of the clips was not kept: {err}"),
+                }
+            },
+        );
+    }
+
+    fn wire_bar(self: &Rc<Self>) {
+        self.on(
+            |d, f| d.on_bpm_typed(f),
+            |e, text| {
+                if let Some(op) = bar::commit_bpm(&text) {
+                    e.edit(op);
+                } else {
+                    e.refresh();
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_bpm_step(f),
+            |e, key| {
+                e.edit(match key {
+                    0 => VjOp::NudgeBpm { by: -1.0 },
+                    1 => VjOp::NudgeBpm { by: 1.0 },
+                    2 => VjOp::ScaleBpm { factor: 0.5 },
+                    _ => VjOp::ScaleBpm { factor: 2.0 },
+                });
+            },
+        );
+        self.on(
+            |d, f| d.on_nudge(f),
+            |e, direction| {
+                e.beat(BeatOp::Nudge {
+                    direction: direction as i8,
+                });
+            },
+        );
+        self.on(
+            |d, f| d.on_tapped(move || f(())),
+            |e, ()| {
+                let op = e.view.borrow_mut().tap();
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_resynced(move || f(())),
+            |e, ()| e.beat(BeatOp::Resync),
+        );
+        self.on(
+            |d, f| d.on_hold_toggled(move || f(())),
+            |e, ()| {
+                let on = !e.state.borrow().play.beats_paused;
+                e.beat(BeatOp::Pause { on });
+            },
+        );
+        self.on(
+            |d, f| d.on_quantum_picked(f),
+            |e, index| {
+                let beats = Quantize::from_index(index);
+                e.beat(BeatOp::Quantum { beats });
+            },
+        );
+        self.on(
+            |d, f| d.on_bars_typed(f),
+            |e, text| match text.trim().parse::<u16>() {
+                Ok(bars) => e.beat(BeatOp::Quantum {
+                    beats: Quantize::bars_to_beats(bars),
+                }),
+                Err(_) => e.refresh(),
+            },
+        );
+        self.on(
+            |d, f| d.on_link_toggled(move || f(())),
+            |e, ()| {
+                let on = !e.state.borrow().document.project().vj.link;
+                e.edit(VjOp::SetLink { on });
+            },
+        );
+        self.on(
+            |d, f| d.on_source_picked(f),
+            |e, index| {
+                if let Some(source) = bar::source_at(index)
+                    && e.state.borrow().document.project().vj.clock != source
+                {
+                    e.edit(VjOp::SetClock { source });
+                }
+            },
+        );
+        self.on(|d, f| d.on_timecode_typed(f), |e, text| e.go_to(&text));
+        self.on(
+            |d, f| d.on_clock_toggled(move || f(())),
+            |e, ()| e.run(Run::ClockToggle),
+        );
+        self.on(
+            |d, f| d.on_clock_stopped(move || f(())),
+            |e, ()| e.run(Run::ClockStop),
+        );
+        self.on(
+            |d, f| d.on_input_clicked(move || f(())),
+            |_, ()| {
+                // R1: Preferences opens on the input of the clock.
+                log::info!("the input of the timecode is chosen in Preferences");
+            },
+        );
+        self.on(
+            |d, f| d.on_meter_clicked(move || f(())),
+            |_, ()| {
+                // R1: Preferences opens on the analysis page.
+                log::info!("the input of the analysis is chosen in Preferences");
+            },
+        );
+        self.on(
+            |d, f| d.on_fx_bypass_toggled(move || f(())),
+            |e, ()| {
+                let bypass = !e.state.borrow().document.project().vj.composition_bypass;
+                e.edit(VjOp::CompositionBypass { bypass });
+            },
+        );
+    }
+
+    // ---- What is shown ----
+
+    fn say(&self, key: &str) -> String {
+        self.window
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    }
+
+    fn say1(&self, key: &str, value: &str) -> String {
+        self.window
+            .global::<Words>()
+            .invoke_label1(key.into(), value.into())
+            .to_string()
+    }
+
+    /// Looks for what the lanes left, and draws it once.
+    fn tick(self: &Rc<Self>) {
+        if !self.feed.changed.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(position) = take(&self.feed.position) {
+                state.position = Some(position);
+            }
+            if let Some(play) = take(&self.feed.play) {
+                state.play = play;
+            }
+            if let Some(levels) = take(&self.feed.levels) {
+                state.levels = Some(levels);
+            }
+            if let Some(incoming) = take(&self.feed.incoming) {
+                state.incoming = Some(incoming);
+            }
+            if let Some(stats) = take(&self.feed.stats) {
+                state.stats = Some(stats);
+            }
+            if let Some(record) = take(&self.feed.record) {
+                state.record = Some(record);
+            }
+        }
+        self.stop_failed_recording();
+        self.refresh();
+    }
+
+    /// Puts the document, what the grid plays and the clock into the window.
+    fn refresh(&self) {
+        let say = |key: &str| self.say(key);
+        let with = |key: &str, value: &str| self.say1(key, value);
+        let words = Say {
+            plain: &say,
+            with: &with,
+        };
+        {
+            let state = self.state.borrow();
+            let project = state.document.project();
+            let inputs = Inputs {
+                frame: state
+                    .position
+                    .map(|position| position.frame)
+                    .or(state.parked)
+                    .unwrap_or(0),
+                playing: state
+                    .position
+                    .is_some_and(|position| position.state == TransportState::Playing),
+                incoming: state.incoming.as_ref(),
+                levels: state.levels.as_ref(),
+                stats: state.stats.as_ref(),
+                record: state.record.as_ref(),
+            };
+            self.view
+                .borrow_mut()
+                .draw(&self.window, project, &state.play, &inputs, &words);
+            let w = &self.window;
+            if w.get_show_name().as_str() != project.name {
+                w.set_show_name(project.name.as_str().into());
+            }
+            if w.get_dirty() != state.document.is_dirty() {
+                w.set_dirty(state.document.is_dirty());
+            }
+        }
+        self.refresh_menus();
+    }
+
+    /// The rows of the menus, made again when what they read changed.
+    fn refresh_menus(&self) {
+        let menu_state = {
+            let state = self.state.borrow();
+            let project = state.document.project();
+            let vj = &project.vj;
+            let layer = state.selected.as_ref().and_then(|id| {
+                let at = vj.layers.iter().position(|layer| &layer.id == id)?;
+                let layer = &vj.layers[at];
+                Some(self.layer_menu(layer, at))
+            });
+            VjMenuState {
+                can_undo: state.document.can_undo(),
+                can_redo: state.document.can_redo(),
+                external: vj.clock != ClockSource::Internal,
+                crossfader: state.play.crossfader,
+                decks: grid::decks(vj)
+                    .into_iter()
+                    .map(|deck| {
+                        (
+                            deck.name
+                                .text(|n| self.say1("vj.deck.default", &n.to_string())),
+                            deck.on,
+                        )
+                    })
+                    .collect(),
+                layers: vj.layers.len(),
+                templates: state.templates.iter().map(|t| t.name.clone()).collect(),
+                layer,
+            }
+        };
+        let mut state = self.state.borrow_mut();
+        if state.menu_state.as_ref() == Some(&menu_state) {
+            return;
+        }
+        state.menus = editor::vj_menus(&menu_state);
+        state.menu_state = Some(menu_state);
+        let titles = editor::titles(&state.menus, &state.keys, &|key| self.say(key));
+        self.window.set_menus(titles);
+    }
+
+    fn layer_menu(&self, layer: &xhape_project::vj::Layer, at: usize) -> VjLayerMenu {
+        VjLayerMenu {
+            name: layer
+                .name
+                .clone()
+                .unwrap_or_else(|| self.say1("vj.layer.default", &(at + 1).to_string())),
+            at,
+            bypass: layer.bypass,
+            solo: layer.solo,
+            collapsed: layer.collapsed,
+            side: match layer.crossfade {
+                None => 0,
+                Some(Side::A) => 1,
+                Some(Side::B) => 2,
+            },
+            autopilot: match layer.autopilot {
+                Autopilot::Off => 0,
+                Autopilot::Next => 1,
+                Autopilot::Previous => 2,
+                Autopilot::Random => 3,
+            },
+        }
+    }
+
+    // ---- Reading the screen ----
+
+    /// The id of the layer on row `at` of the headers (top first).
+    fn layer_id(&self, at: i32) -> Option<String> {
+        self.view.borrow().layer(at).map(|row| row.id.clone())
+    }
+
+    /// Runs `read` on the layer of row `at`, as the project has it now.
+    fn with_layer<R>(
+        &self,
+        at: i32,
+        read: impl FnOnce(&xhape_project::vj::Layer) -> R,
+    ) -> Option<R> {
+        let id = self.layer_id(at)?;
+        let state = self.state.borrow();
+        state
+            .document
+            .project()
+            .vj
+            .layers
+            .iter()
+            .find(|layer| layer.id == id)
+            .map(read)
+    }
+
+    /// The id of the group on row `at` of the headers, when the row is one.
+    fn group_id(&self, at: i32) -> Option<String> {
+        self.view.borrow().group(at).map(|row| row.id.clone())
+    }
+
+    /// Runs `read` on the group of row `at`, as the project has it now.
+    fn with_group<R>(&self, at: i32, read: impl FnOnce(&Group) -> R) -> Option<R> {
+        let id = self.group_id(at)?;
+        let state = self.state.borrow();
+        state
+            .document
+            .project()
+            .vj
+            .groups
+            .iter()
+            .find(|group| group.id == id)
+            .map(read)
+    }
+
+    /// The edit of moving fader `which` of the header on row `at` to `value`: a group has two of them.
+    fn fader_op(&self, at: i32, which: i32, value: f32) -> Option<VjOp> {
+        let fader = Fader::from_index(which)?;
+        match self.group_id(at) {
+            Some(group) => fader.group_op(&group, value),
+            None => Some(fader.op(&self.layer_id(at)?, value)),
+        }
+    }
+
+    fn fader_value(&self, at: i32, fader: Fader) -> Option<f32> {
+        if self.group_id(at).is_some() {
+            return self
+                .with_group(at, |group| fader.group_value(group))
+                .flatten();
+        }
+        self.with_layer(at, |layer| fader.value(layer))
+    }
+
+    /// The id of column `at` of the deck the grid shows.
+    fn column_id(&self, at: i32) -> Option<String> {
+        let state = self.state.borrow();
+        let vj = &state.document.project().vj;
+        let deck = vj
+            .decks
+            .iter()
+            .find(|deck| deck.id == vj.deck)
+            .or(vj.decks.first())?;
+        deck.columns
+            .get(usize::try_from(at).ok()?)
+            .map(|column| column.id.clone())
+    }
+
+    fn deck_id(&self, at: i32) -> Option<String> {
+        let state = self.state.borrow();
+        state
+            .document
+            .project()
+            .vj
+            .decks
+            .get(usize::try_from(at).ok()?)
+            .map(|deck| deck.id.clone())
+    }
+
+    // ---- Editing ----
+
+    /// Makes an edit of the grid: one step of undo. The backend answers with the project, or says why not.
+    fn edit(self: &Rc<Self>, op: VjOp) {
+        let project = self.state.borrow().document.project().clone();
+        match self.app.vj_edit(Some(project), op) {
+            Ok(state) => {
+                self.state
+                    .borrow_mut()
+                    .document
+                    .apply(state.project, state.active);
+                self.after_edit();
+            }
+            Err(err) => {
+                log::warn!("the edit was refused: {err}");
+                self.data().set_message(err.to_string().into());
+            }
+        }
+    }
+
+    fn after_edit(self: &Rc<Self>) {
+        self.view.borrow_mut().changed();
+        self.state.borrow_mut().menu_state = None;
+        self.sync_clock_input();
+        self.refresh();
+    }
+
+    /// What the grid plays after an operator's action: the answer replaces what was shown.
+    fn play_answer(&self, act: impl FnOnce(&App) -> xhape_project::Result<GridState>) {
+        match act(&self.app) {
+            Ok(play) => {
+                self.state.borrow_mut().play = play;
+                self.refresh();
+            }
+            Err(err) => log::warn!("the grid did not answer: {err}"),
+        }
+    }
+
+    fn beat(&self, op: BeatOp) {
+        self.play_answer(|app| app.vj_beat(op));
+    }
+
+    fn step_deck(self: &Rc<Self>, step: i64) {
+        let op = grid::deck_step(&self.state.borrow().document.project().vj, step);
+        if let Some(op) = op {
+            self.edit(op);
+        }
+    }
+
+    /// Opens the menu of a layer header where it was right-clicked.
+    fn open_layer_menu(self: &Rc<Self>, at: i32) {
+        if let Some(collapsed) = self.with_group(at, |group| group.collapsed) {
+            let mut state = self.state.borrow_mut();
+            state.context = Context::Group(usize::try_from(at).unwrap_or(0));
+            self.show_context(&mut state, editor::vj_group_rows(collapsed));
+            return;
+        }
+        let Some(id) = self.layer_id(at) else { return };
+        let (rows, index) = {
+            let state = self.state.borrow();
+            let vj = &state.document.project().vj;
+            let Some(index) = vj.layers.iter().position(|layer| layer.id == id) else {
+                return;
+            };
+            let menu = self.layer_menu(&vj.layers[index], index);
+            (editor::vj_layer_rows(&menu, vj.layers.len()), index)
+        };
+        // A right click picks the layer the menus act on, as selecting it does.
+        let _ = index;
+        let mut state = self.state.borrow_mut();
+        state.selected = Some(id);
+        state.menu_state = None;
+        state.context = Context::Layer(usize::try_from(at).unwrap_or(0));
+        self.show_context(&mut state, rows);
+    }
+
+    fn open_deck_menu(self: &Rc<Self>, at: i32) {
+        let only = self.state.borrow().document.project().vj.decks.len() < 2;
+        let mut state = self.state.borrow_mut();
+        state.context = Context::Deck(usize::try_from(at).unwrap_or(0));
+        self.show_context(&mut state, editor::vj_deck_rows(only));
+    }
+
+    fn show_context(&self, state: &mut State, rows: Vec<editor::Row>) {
+        let entries = editor::entries(&rows, &state.keys, &|key| self.say(key));
+        state.context_rows = vec![Menu { title: "", rows }];
+        self.view.borrow().set_menu(entries);
+    }
+
+    /// A row of the menu of a layer or a deck was chosen.
+    fn context_row(self: &Rc<Self>, context: Context, index: u8) {
+        match context {
+            Context::None => {}
+            Context::Group(at) => {
+                let row = i32::try_from(at).unwrap_or(0);
+                let Some(group) = self.group_id(row) else {
+                    return;
+                };
+                let collapsed = self.with_group(row, |g| g.collapsed).unwrap_or(false);
+                match index {
+                    0 => self.data().set_renaming_layer(row),
+                    1 => self.edit(VjOp::GroupCollapse {
+                        group,
+                        on: !collapsed,
+                    }),
+                    _ => self.edit(VjOp::Ungroup { group }),
+                }
+            }
+            Context::Deck(at) => {
+                let at = i32::try_from(at).unwrap_or(0);
+                match index {
+                    0 => self.data().set_renaming_deck(at),
+                    _ => self.run(Run::RemoveDeckAt(index_of(at))),
+                }
+            }
+            Context::Layer(at) => {
+                let row = i32::try_from(at).unwrap_or(0);
+                let Some(id) = self.layer_id(row) else { return };
+                let layer = self.with_layer(row, |layer| (layer.collapsed, layer.autopilot));
+                let Some((collapsed, _)) = layer else { return };
+                let position = self
+                    .state
+                    .borrow()
+                    .document
+                    .project()
+                    .vj
+                    .layers
+                    .iter()
+                    .position(|l| l.id == id);
+                match index {
+                    0 => self.data().set_renaming_layer(row),
+                    1 => self.edit(VjOp::LayerCollapse {
+                        layer: id,
+                        on: !collapsed,
+                    }),
+                    2 | 3 => {
+                        if let Some(position) = position {
+                            let to = if index == 2 {
+                                position + 1
+                            } else {
+                                position.saturating_sub(1)
+                            };
+                            self.edit(VjOp::MoveLayer { layer: id, to });
+                        }
+                    }
+                    4..=7 => self.edit(VjOp::LayerAutopilot {
+                        layer: id,
+                        mode: match index {
+                            4 => Autopilot::Off,
+                            5 => Autopilot::Next,
+                            6 => Autopilot::Previous,
+                            _ => Autopilot::Random,
+                        },
+                    }),
+                    _ => self.edit(VjOp::RemoveLayer { layer: id }),
+                }
+            }
+        }
+    }
+
+    // ---- Keys and menus ----
+
+    fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        let Some(combo) = editor::combo_of(text, ctrl, alt, shift, meta) else {
+            return false;
+        };
+        // A VJ show has no timeline: only the keys of the files and of the history mean something here.
+        let run = {
+            let state = self.state.borrow();
+            state
+                .keys
+                .find(&combo)
+                .and_then(|binding| match binding.action.as_str() {
+                    "new" => Some(Run::NewVj),
+                    action @ ("open" | "save" | "saveAs" | "undo" | "redo") => {
+                        Run::of_action(action)
+                    }
+                    _ => None,
+                })
+        };
+        match run {
+            Some(run) => {
+                self.run(run);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn run(self: &Rc<Self>, run: Run) {
+        match run {
+            Run::NewVj => self.guard(Then::New),
+            Run::NewCue => self.guard(Then::NewCue),
+            Run::NewFromTemplate(at) => self.guard(Then::Template(usize::from(at))),
+            Run::Open => self.guard(Then::Open),
+            Run::Save => self.save(false, None),
+            Run::SaveAs => self.save(true, None),
+            Run::Close => self.guard(Then::Leave),
+            Run::Undo => self.step_history(true),
+            Run::Redo => self.step_history(false),
+            Run::StopAll => self.play_answer(|app| app.vj_stop(None)),
+            Run::ClockToggle => {
+                if self.playing() {
+                    self.send(Command::Pause);
+                } else {
+                    self.play();
+                }
+            }
+            Run::ClockStop => self.stop(),
+            Run::Crossfader(side) => {
+                let position = f32::from(side) / 2.0;
+                self.play_answer(|app| app.vj_crossfader(position));
+            }
+            Run::AddDeck => self.edit(VjOp::AddDeck),
+            Run::AddColumn => self.edit(VjOp::AddColumn),
+            Run::DeckStep(step) => self.step_deck(i64::from(step)),
+            Run::GoToDeck(at) => {
+                if let Some(id) = self.deck_id(i32::from(at)) {
+                    self.edit(VjOp::SelectDeck { deck: id });
+                }
+            }
+            Run::AddLayer(global) => self.edit(VjOp::AddLayer { global }),
+            Run::LayerKey(key) => {
+                let toggle = [Toggle::Bypass, Toggle::Solo, Toggle::Fold][usize::from(key.min(2))];
+                let op = self.selected_layer(|layer| grid::toggle(layer, toggle));
+                if let Some(op) = op {
+                    self.edit(op);
+                }
+            }
+            Run::LayerSide(side) => {
+                let side = match side {
+                    1 => Some(Side::A),
+                    2 => Some(Side::B),
+                    _ => None,
+                };
+                let op = self.selected_layer(|layer| VjOp::LayerCrossfade {
+                    layer: layer.id.clone(),
+                    side,
+                });
+                if let Some(op) = op {
+                    self.edit(op);
+                }
+            }
+            Run::LayerEject => {
+                let id = self.state.borrow().selected.clone();
+                if let Some(id) = id {
+                    self.play_answer(|app| app.vj_stop(Some(&id)));
+                }
+            }
+            Run::LayerMove(step) => {
+                let op = self
+                    .selected_layer(|layer| layer.id.clone())
+                    .and_then(|id| {
+                        let at = self
+                            .state
+                            .borrow()
+                            .document
+                            .project()
+                            .vj
+                            .layers
+                            .iter()
+                            .position(|layer| layer.id == id)?;
+                        let to = usize::try_from(i64::try_from(at).ok()? + i64::from(step)).ok()?;
+                        Some(VjOp::MoveLayer { layer: id, to })
+                    });
+                if let Some(op) = op {
+                    self.edit(op);
+                }
+            }
+            Run::RemoveLayer => {
+                let id = self.state.borrow().selected.clone();
+                if let Some(id) = id {
+                    self.edit(VjOp::RemoveLayer { layer: id });
+                }
+            }
+            Run::RemoveDeck => {
+                let deck = self.state.borrow().document.project().vj.deck.clone();
+                self.edit(VjOp::RemoveDeck { deck });
+            }
+            Run::RemoveDeckAt(at) => {
+                if let Some(id) = self.deck_id(i32::from(at)) {
+                    self.edit(VjOp::RemoveDeck { deck: id });
+                }
+            }
+            Run::OpenGraph => self.with_shell(|shell| shell.open_graph()),
+            Run::About => self.with_shell(|shell| shell.show_about()),
+            Run::OpenDocs => links::open("docs", ""),
+            Run::ReportIssue => links::open("issues", ""),
+            Run::OpenLogs => self.background(
+                |app| app.diagnostics_log_dir().map_err(|err| err.to_string()),
+                |_, dir| match dir {
+                    Ok(dir) => {
+                        if let Err(err) = open::that_detached(&dir) {
+                            log::warn!("the log folder did not open: {err}");
+                        }
+                    }
+                    Err(err) => log::warn!("the log folder is not there: {err}"),
+                },
+            ),
+            Run::ExportDiagnostics => self.background(
+                |app| {
+                    let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Zip", &["zip"])
+                        .set_file_name("xhape-diagnostics.zip")
+                        .save_file()
+                    else {
+                        return Ok(());
+                    };
+                    app.diagnostics_export(&path).map_err(|err| err.to_string())
+                },
+                |_, done| {
+                    if let Err(err) = done {
+                        log::warn!("the diagnostics were not exported: {err}");
+                    }
+                },
+            ),
+            Run::Context(index) => {
+                let context = self.state.borrow().context;
+                self.context_row(context, index);
+            }
+            // The rows of the cue editor's timeline mean nothing on this screen.
+            Run::New
+            | Run::PlayPause
+            | Run::Stop
+            | Run::FrameBack
+            | Run::FrameForward
+            | Run::SecondBack
+            | Run::SecondForward
+            | Run::ViewEdit
+            | Run::ViewLive
+            | Run::Panic
+            | Run::SelectAll
+            | Run::Delete
+            | Run::Deselect
+            | Run::Split
+            | Run::ToggleSnap
+            | Run::SnapSource(_)
+            | Run::Ripple(_)
+            | Run::CycleRipple
+            | Run::GridStep(_)
+            | Run::ZoomIn
+            | Run::ZoomOut
+            | Run::ZoomFit
+            | Run::Follow
+            | Run::Rail(_)
+            | Run::GoToTimeline(_) => {}
+        }
+    }
+
+    /// Reads the layer the Layer menu acts on, when there is one.
+    fn selected_layer<R>(&self, read: impl FnOnce(&xhape_project::vj::Layer) -> R) -> Option<R> {
+        let state = self.state.borrow();
+        let id = state.selected.as_ref()?;
+        state
+            .document
+            .project()
+            .vj
+            .layers
+            .iter()
+            .find(|layer| &layer.id == id)
+            .map(read)
+    }
+
+    // ---- The clock ----
+
+    fn playing(&self) -> bool {
+        self.state
+            .borrow()
+            .position
+            .is_some_and(|position| position.state == TransportState::Playing)
+    }
+
+    fn external(&self) -> bool {
+        self.state.borrow().document.project().vj.clock != ClockSource::Internal
+    }
+
+    fn send(self: &Rc<Self>, command: Command) {
+        if self.external() || self.state.borrow().info.is_none() {
+            return;
+        }
+        self.background(
+            move |app| app.send_transport(command).map_err(|err| err.to_string()),
+            |_, sent| {
+                if let Err(err) = sent {
+                    log::warn!("the transport did not answer: {err}");
+                }
+            },
+        );
+    }
+
+    fn play(self: &Rc<Self>) {
+        if self.external() {
+            return;
+        }
+        if self.state.borrow().info.is_some() {
+            return self.send(Command::Play);
+        }
+        // The devices may be back: try to open the output again, then play.
+        let project = self.state.borrow().document.project().clone();
+        let feed = Arc::clone(&self.feed);
+        self.background(
+            move |app| {
+                let info = open_output(app, &project, &feed)?;
+                app.send_transport(Command::Play)
+                    .map_err(|err| err.to_string())?;
+                Ok::<_, String>(info)
+            },
+            |editor, opened| {
+                match opened {
+                    Ok(info) => editor.state.borrow_mut().info = Some(info),
+                    Err(err) => log::warn!("the output did not open: {err}"),
+                }
+                editor.refresh();
+            },
+        );
+    }
+
+    fn stop(self: &Rc<Self>) {
+        if self.external() {
+            return;
+        }
+        {
+            let mut state = self.state.borrow_mut();
+            if state.info.is_none() {
+                state.position = None;
+                state.parked = None;
+            }
+        }
+        self.send(Command::Stop);
+        self.refresh();
+    }
+
+    /// Moves the clock to a typed timecode, when it parses.
+    fn go_to(self: &Rc<Self>, text: &str) {
+        let rate = self.rate();
+        let Some(frame) = self.app.parse_timecode(text, rate) else {
+            return self.refresh();
+        };
+        if self.state.borrow().info.is_some() {
+            self.send(Command::Seek(frame));
+        } else {
+            self.state.borrow_mut().parked = Some(frame);
+            self.refresh();
+        }
+    }
+
+    fn rate(&self) -> FrameRate {
+        self.state
+            .borrow()
+            .document
+            .project()
+            .timelines
+            .first()
+            .map_or(FrameRate::Fps25, |t| t.timecode.frame_rate)
+    }
+
+    /// Listens to the input of the clock while the source is LTC or MTC, and to none otherwise.
+    fn sync_clock_input(&self) {
+        let source = self.state.borrow().document.project().vj.clock;
+        if self.state.borrow().watching == Some(source) {
+            return;
+        }
+        self.state.borrow_mut().watching = Some(source);
+        self.state.borrow_mut().incoming = None;
+        *self
+            .feed
+            .incoming
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        let kind = match source {
+            ClockSource::Internal => {
+                self.app.watches().stop(TIMECODE_WATCH);
+                return;
+            }
+            ClockSource::Ltc => Source::Ltc,
+            ClockSource::Mtc => Source::Mtc,
+        };
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .timecode_in_watch(kind, TIMECODE_WATCH, move |status| {
+                feed.put(&feed.incoming, status)
+            });
+    }
+
+    // ---- Start ----
+
+    /// Starts listening to what the grid plays and to the analysis.
+    fn opened(self: &Rc<Self>) {
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .vj_play_watch(PLAY_WATCH, move |play| feed.put(&feed.play, play));
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .vj_analysis_watch(LEVELS_WATCH, move |levels| feed.put(&feed.levels, levels));
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .vj_hardware_watch(HARDWARE_WATCH, move |stats| feed.put(&feed.stats, stats));
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .vj_record_watch(RECORD_WATCH, move |record| feed.put(&feed.record, record));
+        self.sync_clock_input();
+        let name = self.state.borrow().document.project().name.clone();
+        self.data()
+            .set_message(self.say1("status.opened", &name).into());
+        let w = &self.window;
+        w.set_composition_title(
+            self.say1("vj.monitor.title", &self.say("vj.composition"))
+                .into(),
+        );
+        w.set_preview_title(
+            self.say1("vj.monitor.title", &self.say("vj.preview"))
+                .into(),
+        );
+        w.set_composition_caption(self.say("vj.composition").into());
+        w.set_preview_caption(self.say("vj.preview").into());
+        w.set_inspector_tabs(tabs(&[
+            self.say("vj.inspector.clip"),
+            self.say("vj.inspector.layer"),
+            self.say("vj.inspector.group"),
+            self.say("vj.inspector.composition"),
+            self.say("vj.dashboard.title"),
+            self.say("vj.inspector.mappings"),
+        ]));
+        w.set_browser_tabs(tabs(&[
+            self.say("vj.media"),
+            self.say("vj.browser.generators"),
+            self.say("vj.effects"),
+        ]));
+    }
+
+    /// Reads the keys and the size of the clips, then opens the output.
+    fn start(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        let feed = Arc::clone(&self.feed);
+        self.background(
+            move |app| {
+                let keys = app
+                    .preferences_get()
+                    .map(|prefs| Keys::new(&prefs.keymap))
+                    .unwrap_or_default();
+                let size = app.vj_layout_get().map(|state| state.clip_size).ok();
+                let templates = app.vj_templates_list();
+                let opened = open_output(app, &project, &feed);
+                (keys, size, templates, opened)
+            },
+            |editor, (keys, size, templates, opened)| {
+                {
+                    let mut state = editor.state.borrow_mut();
+                    state.keys = keys;
+                    state.templates = templates;
+                    state.menu_state = None;
+                    match opened {
+                        Ok(info) => state.info = Some(info),
+                        // The screen works with no output: the clock is parked and seeking only moves it.
+                        Err(err) => log::warn!("the output did not open: {err}"),
+                    }
+                }
+                if let Some(size) = size {
+                    editor.data().set_clip_size(match size {
+                        ClipSize::Small => 0,
+                        ClipSize::Medium => 1,
+                        ClipSize::Large => 2,
+                    });
+                }
+                editor.refresh();
+            },
+        );
+    }
+
+    fn with_shell(&self, job: impl FnOnce(&Rc<Shell>)) {
+        if let Some(shell) = self.shell.upgrade() {
+            job(&shell);
+        }
+    }
+
+    /// Runs `work` on a thread of its own; `done` gets the answer on the UI thread, if the editor is still there.
+    fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&App) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        let app = Arc::clone(&self.app);
+        let spawned = std::thread::Builder::new()
+            .name("xhape-vj-work".into())
+            .spawn(move || {
+                let answer = work(&app);
+                on_vj(move |editor| done(editor, answer));
+            });
+        if let Err(err) = spawned {
+            log::error!("no thread for the work of the VJ screen: {err}");
+        }
+    }
+
+    // ---- The document ----
+
+    fn step_history(self: &Rc<Self>, undo: bool) {
+        let project = {
+            let mut state = self.state.borrow_mut();
+            if undo {
+                state.document.undo();
+            } else {
+                state.document.redo();
+            }
+            state.document.project().clone()
+        };
+        self.after_edit();
+        // The backend keeps the project the window shows.
+        self.background(
+            move |app| app.project_sync(project).map_err(|err| err.to_string()),
+            |editor, synced| match synced {
+                Ok(active) => editor.state.borrow_mut().document.set_active(active),
+                Err(err) => log::warn!("the project was not synced: {err}"),
+            },
+        );
+    }
+
+    /// Settles the unsaved changes before `then`: asks when there are some.
+    fn guard(self: &Rc<Self>, then: Then) {
+        if self.state.borrow().document.is_dirty() {
+            self.state.borrow_mut().then = Some(then);
+            self.window.set_asking_unsaved(true);
+        } else {
+            self.perform(then);
+        }
+    }
+
+    fn save_and_then(self: &Rc<Self>) {
+        let then = self.state.borrow_mut().then.take();
+        self.save(false, then);
+    }
+
+    fn discard_and_then(self: &Rc<Self>) {
+        if let Some(then) = self.state.borrow_mut().then.take() {
+            self.perform(then);
+        }
+    }
+
+    fn perform(self: &Rc<Self>, then: Then) {
+        match then {
+            Then::Leave => self.with_shell(|shell| shell.leave_editor()),
+            Then::New => {
+                let untitled = self.say("project.untitled");
+                self.replace_document(move |app| {
+                    app.project_new(untitled, FrameRate::Fps25, Some(ProjectMode::Vj))
+                        .map(|state| {
+                            Some(Next::Here(Box::new(Document::load(
+                                state.project,
+                                None,
+                                state.active,
+                            ))))
+                        })
+                        .map_err(|err| err.to_string())
+                });
+            }
+            Then::NewCue => {
+                self.with_shell(|shell| shell.switch_editor(None, Some(ProjectMode::Timeline)))
+            }
+            Then::Template(at) => {
+                let id = self.state.borrow().templates.get(at).map(|t| t.id.clone());
+                let untitled = self.say("project.untitled");
+                if let Some(id) = id {
+                    self.replace_document(move |app| {
+                        app.vj_template_new(&id, &untitled)
+                            .map(|state| {
+                                Some(Next::Here(Box::new(Document::load(
+                                    state.project,
+                                    None,
+                                    state.active,
+                                ))))
+                            })
+                            .map_err(|err| err.to_string())
+                    });
+                }
+            }
+            Then::Open => self.replace_document(|app| {
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Xhape", &["xhape"])
+                    .pick_file()
+                else {
+                    return Ok(None);
+                };
+                // A cue show opens in the cue editor, which is another window: this one hands the file over.
+                let mode =
+                    xhape_project::read_meta(&path).map_or(ProjectMode::Vj, |meta| meta.mode);
+                if mode != ProjectMode::Vj {
+                    return Ok(Some(Next::Switch(path)));
+                }
+                app.project_open(path.clone())
+                    .map(|state| {
+                        Some(Next::Here(Box::new(Document::load(
+                            state.project,
+                            Some(path),
+                            state.active,
+                        ))))
+                    })
+                    .map_err(|err| err.to_string())
+            }),
+        }
+    }
+
+    /// Switches to the document `make` answers (none when the user cancelled), or to the editor of its kind.
+    fn replace_document(
+        self: &Rc<Self>,
+        make: impl FnOnce(&App) -> Result<Option<Next>, String> + Send + 'static,
+    ) {
+        self.background(make, |editor, made| match made {
+            Ok(Some(Next::Here(document))) => {
+                {
+                    let mut state = editor.state.borrow_mut();
+                    state.document = *document;
+                    state.menu_state = None;
+                    state.selected = None;
+                    state.info = None;
+                    state.position = None;
+                    state.parked = None;
+                    state.watching = None;
+                }
+                editor.view.borrow_mut().changed();
+                editor.sync_clock_input();
+                editor.refresh();
+                editor.start();
+            }
+            Ok(Some(Next::Switch(path))) => {
+                editor.with_shell(|shell| shell.switch_editor(Some(path), None));
+            }
+            Ok(None) => {}
+            Err(err) => {
+                log::warn!("the show was not replaced: {err}");
+                editor.data().set_message(err.into());
+            }
+        });
+    }
+
+    /// Stops the recording, which adds its file to the media of the show.
+    fn stop_recording(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| app.vj_record_stop(project).map_err(|err| err.to_string()),
+            |editor, stopped| {
+                editor.state.borrow_mut().stopping_record = false;
+                match stopped {
+                    Ok(saved) => {
+                        let name = std::path::Path::new(&saved.path).file_name().map_or_else(
+                            || saved.path.clone(),
+                            |n| n.to_string_lossy().into_owned(),
+                        );
+                        editor
+                            .state
+                            .borrow_mut()
+                            .document
+                            .apply(saved.state.project, saved.state.active);
+                        editor.after_edit();
+                        editor
+                            .data()
+                            .set_message(editor.say1("status.recordSaved", &name).into());
+                    }
+                    Err(err) => {
+                        log::warn!("the recording did not stop cleanly: {err}");
+                        editor.data().set_message(err.into());
+                    }
+                }
+            },
+        );
+    }
+
+    /// A recording that went wrong on its own is stopped, which saves what was written.
+    fn stop_failed_recording(self: &Rc<Self>) {
+        let failed = {
+            let mut state = self.state.borrow_mut();
+            let failed = !state.stopping_record
+                && state
+                    .record
+                    .as_ref()
+                    .is_some_and(|record| record.recording && record.error.is_some());
+            state.stopping_record |= failed;
+            failed
+        };
+        if failed {
+            self.stop_recording();
+        }
+    }
+
+    /// Saves the show, asking where when it never was saved or `as_new`; `then` goes on afterwards.
+    fn save(self: &Rc<Self>, as_new: bool, then: Option<Then>) {
+        let (project, path) = {
+            let state = self.state.borrow();
+            (
+                state.document.project().clone(),
+                state.document.path().cloned().filter(|_| !as_new),
+            )
+        };
+        self.background(
+            move |app| {
+                let path: PathBuf = path
+                    .or_else(|| {
+                        rfd::FileDialog::new()
+                            .add_filter("Xhape", &["xhape"])
+                            .set_file_name(format!("{}.xhape", project.name))
+                            .save_file()
+                    })
+                    // No path is a dialog that was cancelled: the show stays as it is.
+                    .ok_or_else(|| "the save was cancelled".to_string())?;
+                let path = if path.extension().is_some() {
+                    path
+                } else {
+                    path.with_extension("xhape")
+                };
+                let saved = app
+                    .project_save(project.clone(), path.clone())
+                    .map_err(|err| err.to_string())?;
+                Ok::<_, String>((path, project, saved))
+            },
+            move |editor, saved| match saved {
+                Ok((path, snapshot, saved)) => {
+                    editor.state.borrow_mut().document.mark_saved(
+                        path,
+                        SaveResult {
+                            meta: Some(saved.meta.clone()),
+                            links: Some(SavedLinks {
+                                assets: saved.assets.clone(),
+                                videos: saved.videos.clone(),
+                            }),
+                            graphs: Some(saved.vj.graphs.clone()),
+                            snapshot: Some(snapshot),
+                        },
+                    );
+                    editor.refresh();
+                    if let Some(then) = then {
+                        editor.perform(then);
+                    }
+                }
+                Err(err) => log::warn!("the show stays open: {err}"),
+            },
+        );
+    }
+}
+
+/// The tabs of a dock group, the first one chosen.
+fn tabs(names: &[String]) -> slint::ModelRc<crate::TabItem> {
+    slint::ModelRc::new(slint::VecModel::from(
+        names
+            .iter()
+            .map(|name| crate::TabItem {
+                text: name.as_str().into(),
+                playing: false,
+                disabled: false,
+                tooltip: Default::default(),
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn index_of(at: i32) -> u8 {
+    u8::try_from(at).unwrap_or(u8::MAX)
+}
+
+/// What a lane left in `slot`, taken.
+fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+impl Drop for VjEditor {
+    fn drop(&mut self) {
+        self.feed.gone.store(true, Ordering::Release);
+        self.app.watches().stop(PLAY_WATCH);
+        self.app.watches().stop(LEVELS_WATCH);
+        self.app.watches().stop(TIMECODE_WATCH);
+        self.app.watches().stop(HARDWARE_WATCH);
+        self.app.watches().stop(RECORD_WATCH);
+    }
+}

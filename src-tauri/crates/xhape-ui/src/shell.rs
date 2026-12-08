@@ -20,6 +20,7 @@ use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
 use crate::cue_editor::{CueEditor, load_document};
+use crate::vj_editor::VjEditor;
 use crate::{
     AboutWindow, AdvancedOutputWindow, GraphWindow, LauncherWindow, StartupRow, StartupState,
     UpdateStep, UpdateView, WelcomeWindow, Words, gpu, language, links, welcome,
@@ -55,8 +56,19 @@ pub fn on_editor(job: impl FnOnce(&Rc<CueEditor>) + Send + 'static) {
     });
 }
 
+/// Runs `job` on the UI thread with the VJ editor that is open, from any thread.
+pub fn on_vj(job: impl FnOnce(&Rc<VjEditor>) + Send + 'static) {
+    on_ui(move |shell| {
+        let editor = shell.windows.borrow().vj.clone();
+        if let Some(editor) = editor {
+            job(&editor);
+        }
+    });
+}
+
 #[derive(Default)]
 struct Windows {
+    vj: Option<Rc<VjEditor>>,
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
     editor: Option<Rc<CueEditor>>,
@@ -210,6 +222,8 @@ impl Shell {
         let windows = self.windows.borrow();
         let words = if let Some(editor) = &windows.editor {
             editor.window().global::<Words>().invoke_label(key.into())
+        } else if let Some(vj) = &windows.vj {
+            vj.window().global::<Words>().invoke_label(key.into())
         } else if let Some(welcome) = &windows.welcome {
             welcome.global::<Words>().invoke_label(key.into())
         } else if let Some(launcher) = &windows.launcher {
@@ -605,6 +619,12 @@ impl Shell {
     /// Opens the editor on `document`, the show `xhape_app` readied for it.
     fn show_editor(self: &Rc<Self>, document: Document) -> Result<(), String> {
         log::info!("opening the editor on {:?}", document.project().name);
+        if document.project().mode == ProjectMode::Vj {
+            let editor = VjEditor::open(self, Arc::clone(&self.app), document)?;
+            self.app.pending_open().take();
+            self.windows.borrow_mut().vj = Some(editor);
+            return Ok(());
+        }
         let editor = CueEditor::open(self, Arc::clone(&self.app), document)?;
         self.app.pending_open().take();
         self.windows.borrow_mut().editor = Some(editor);
@@ -659,6 +679,39 @@ impl Shell {
         }
     }
 
+    /// Replaces the open editor with the one of the other kind of show: the file at `path`, or a new show of `mode`.
+    pub(crate) fn switch_editor(self: &Rc<Self>, path: Option<PathBuf>, mode: Option<ProjectMode>) {
+        let untitled = self.say("project.untitled");
+        self.edit_with(
+            move |app| {
+                // A locked show stays where it is.
+                drop(app.window_editor_closing()?);
+                app.window_editor_open(path.clone(), false, mode, None)?;
+                let mode = match &path {
+                    Some(path) => xhape_project::read_meta(path)
+                        .map_or(ProjectMode::default(), |meta| meta.mode),
+                    None => mode.unwrap_or_default(),
+                };
+                Ok((load_document(app, path, mode, None, &untitled)?, mode))
+            },
+            |shell, mode| {
+                // The new editor is in its place: the one of the other kind goes, with its tools.
+                let mut windows = shell.windows.borrow_mut();
+                windows.graph = None;
+                windows.advanced_output = None;
+                // A window that is shown outlives its handle: it is hidden before it goes.
+                if mode == ProjectMode::Vj {
+                    if let Some(old) = windows.editor.take() {
+                        let _ = old.window().hide();
+                    }
+                } else if let Some(old) = windows.vj.take() {
+                    let _ = old.window().hide();
+                }
+            },
+            |_| {},
+        );
+    }
+
     /// Replaces the editor with the welcome window once the show can be left.
     pub(crate) fn leave_editor(self: &Rc<Self>) {
         self.background(
@@ -672,7 +725,13 @@ impl Shell {
                     let mut windows = shell.windows.borrow_mut();
                     windows.graph = None;
                     windows.advanced_output = None;
-                    windows.editor = None;
+                    // A window that is shown outlives its handle: it is hidden before it goes.
+                    if let Some(old) = windows.editor.take() {
+                        let _ = old.window().hide();
+                    }
+                    if let Some(old) = windows.vj.take() {
+                        let _ = old.window().hide();
+                    }
                 }
                 Err(err) => log::warn!("the editor stays open: {err}"),
             },

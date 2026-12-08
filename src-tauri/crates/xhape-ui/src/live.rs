@@ -227,6 +227,7 @@ impl LiveView {
         sync(&self.rows_model, &self.rows, &rows, slint_row);
         self.rows = rows;
         data.set_ready(self.ready);
+        data.set_has_notes(self.cues.iter().any(|cue| cue.kind == CueKind::Note));
         let follow = live_view::follow(self.state.as_ref());
         if follow != self.follow {
             self.follow = follow;

@@ -668,6 +668,12 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_timelines_requested(move || {
+            if let Some(e) = weak.upgrade() {
+                e.show_timelines();
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_picked(move |i| {
             if let Some(e) = weak.upgrade() {
                 e.select_timeline(i);
@@ -1270,6 +1276,31 @@ impl CueEditor {
                 e.after_edit_state();
             }
         });
+    }
+
+    /// Writes the list of every timeline, the active one ticked, into the menu the chevron beside the tabs opens.
+    fn show_timelines(&self) {
+        let mut state = self.state.borrow_mut();
+        let rows = state
+            .document
+            .project()
+            .timelines
+            .iter()
+            .enumerate()
+            .map(|(i, timeline)| {
+                let name = if timeline.name.is_empty() {
+                    self.say("timeline.default")
+                } else {
+                    timeline.name.clone()
+                };
+                editor::Row::timeline(name, i, timeline.id == state.document.active())
+            })
+            .collect();
+        state.rail_menu = vec![Menu { title: "", rows }];
+        let entries = editor::entries(&state.rail_menu[0].rows, &state.keys, &|key| self.say(key));
+        self.window
+            .global::<crate::TimelineData>()
+            .set_rail_menu(entries);
     }
 
     /// Writes the rows of a right-click menu into the one the timeline opens, and what each does.
@@ -2602,6 +2633,7 @@ impl CueEditor {
                 self.after_edit_state();
             }
             Run::Rail(index) => self.rail_action(index),
+            Run::GoToTimeline(index) => self.select_timeline(i32::from(index)),
             Run::Delete => {
                 let request = {
                     let view = self.timeline.borrow();
@@ -2684,6 +2716,28 @@ impl CueEditor {
                     }
                 },
             ),
+            // The VJ screen's own rows: its window answers them, this one has no such screen.
+            Run::NewVj
+            | Run::NewCue
+            | Run::NewFromTemplate(_)
+            | Run::StopAll
+            | Run::ClockToggle
+            | Run::ClockStop
+            | Run::Crossfader(_)
+            | Run::AddDeck
+            | Run::AddColumn
+            | Run::DeckStep(_)
+            | Run::GoToDeck(_)
+            | Run::AddLayer(_)
+            | Run::LayerKey(_)
+            | Run::LayerSide(_)
+            | Run::LayerEject
+            | Run::LayerMove(_)
+            | Run::RemoveLayer
+            | Run::RemoveDeck
+            | Run::RemoveDeckAt(_)
+            | Run::OpenGraph
+            | Run::Context(_) => {}
         }
     }
 

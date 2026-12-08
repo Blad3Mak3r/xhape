@@ -4,7 +4,7 @@ import { Button, ButtonVariant } from "widgets/button.slint";
 import { Icon } from "widgets/icon.slint";
 import { Lamp, LampState } from "widgets/toggle.slint";
 import { Tabs, TabItem } from "widgets/tabs.slint";
-import { ScrollBar, DashedFrame, TimelineData } from "timeline.slint";
+import { ScrollBar, DashedFrame, TimelineData, TimelineButtons } from "timeline.slint";
 import { ContextMenu, MenuEntry, MenuKind } from "widgets/menu.slint";
 import { Select } from "widgets/select.slint";
 import { ShowData, ShowHead, EntryNotes, RunningOrder, ShowOptions } from "show.slint";
@@ -57,6 +57,8 @@ export global LiveData {
     in property <[LiveHit]> hits;
     in property <[LiveRun]> runs;
     in property <[LiveNote]> notes;
+    // The timeline has note cues: its Notes panel is there even while none is on show.
+    in property <bool> has-notes;
     // The row the list keeps in view (the standby cue), or -1.
     in property <int> follow: -1;
     in property <int> active-hit;
@@ -563,6 +565,13 @@ component PlayingPanel inherits Rectangle {
 // The notes that are on show now, written for the operator to read from a distance.
 component NotesPanel inherits Rectangle {
     LegendLine { x: 16px; y: Theme.compact ? 8px : 10px; width: parent.width - 32px; height: 16px; text: @tr("live.notes" => "Notes"); }
+    if LiveData.notes.length == 0: Text {
+        x: 16px;
+        y: (Theme.compact ? 8px : 10px) + 22px;
+        width: parent.width - 32px;
+        text: @tr("live.notes.none" => "No notes on show");
+        color: Theme.ink-faint;
+    }
     Flickable {
         x: 16px;
         y: (Theme.compact ? 8px : 10px) + 22px;
@@ -752,7 +761,7 @@ component CuesColumn inherits Rectangle {
         if !root.sidebar: Rectangle {
             height: 24px;
             background: Theme.panel-lo;
-            Rectangle { height: 1px; background: Theme.rule; }
+            Rectangle { y: 0; height: 1px; background: Theme.rule; }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
             HorizontalLayout {
                 padding-left: Theme.compact ? 12px : 16px;
@@ -855,10 +864,12 @@ export component LiveScreen inherits Rectangle {
                 spacing: 12px;
                 Legend { text: @tr("live.legend" => "Live").to-uppercase(); vertical-alignment: center; }
                 if !ShowData.prepared: Tabs {
+                    max-width: self.preferred-width;
                     tabs: root.tabs;
                     current: root.current;
                     picked(i) => { TimelineData.picked(i); }
                 }
+                if !ShowData.prepared: TimelineButtons { }
                 if ShowData.prepared: Text {
                     horizontal-stretch: 1;
                     text: ShowData.setlist-name;
@@ -981,7 +992,7 @@ export component LiveScreen inherits Rectangle {
         }
         // `.live-head`: what the operator reads first.
         if !ShowData.prepared && !root.empty: Rectangle {
-            height: root.head-h + (LiveData.notes.length > 0 ? (Theme.compact ? 96px : 124px) : 0px);
+            height: root.head-h + (LiveData.has-notes ? (Theme.compact ? 96px : 124px) : 0px);
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
             VerticalLayout {
                 HorizontalLayout {
@@ -990,7 +1001,7 @@ export component LiveScreen inherits Rectangle {
                     Rectangle { width: 1px; background: Theme.rule-strong; }
                     PlayingPanel { horizontal-stretch: 1; }
                 }
-                if LiveData.notes.length > 0: Rectangle {
+                if LiveData.has-notes: Rectangle {
                     NotesPanel { }
                 }
             }
