@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 
 // The 5x7 dot-matrix face of the faceplate readout (`DotMatrix.tsx`). A row is the bits of its five dots, the
-// leftmost the highest. Code 10 is the colon, one dot wide.
+// leftmost the highest. Code 10 is the colon and 11 the semicolon of drop-frame, one dot wide.
 global DotFont {
     out property <[[int]]> rows: [
         [14, 17, 19, 21, 25, 17, 14],
@@ -15,6 +15,7 @@ global DotFont {
         [14, 17, 17, 14, 17, 17, 14],
         [14, 17, 17, 15, 1, 2, 12],
         [0, 0, 1, 0, 1, 0, 0],
+        [0, 0, 1, 0, 1, 1, 0],
     ];
 }
 
@@ -22,7 +23,7 @@ component DotGlyph inherits Rectangle {
     in property <int> code;
     in property <length> cell;
     in property <length> dot;
-    private property <int> cols: root.code == 10 ? 1 : 5;
+    private property <int> cols: root.code >= 10 ? 1 : 5;
     width: root.cols * root.cell;
     height: 7 * root.cell;
     for y in 7: Rectangle {

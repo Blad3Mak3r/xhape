@@ -1,0 +1,304 @@
+import { Theme, Motion } from "theme.slint";
+import { DotMatrix } from "dotmatrix.slint";
+import { Words } from "words.slint";
+import { FocusRing, Icon, KeyFocus, Lamp, LampState, TipBubble } from "widgets.slint";
+
+export enum TransportMode { stopped, playing, paused }
+
+// One row of the output lamps (`.lamp-row`): what the output is, how it stands and its detail. `tip` is the whole
+// detail when the row only summarises it.
+export struct LampRow {
+    state: LampState,
+    legend: string,
+    status: string,
+    detail: string,
+    tip: string,
+}
+
+// `.key`: a transport key with a lamp in its corner. The lamp says whether the key is the state of the transport; a
+// pressed key sits lower, as a real one.
+component TransportKey inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> on;
+    // The colour of the lamp while the key is on: ink for Stop, signal for Play, amber for Pause.
+    in property <color> lamp: Theme.ink;
+    callback clicked();
+
+    min-width: Theme.key-w;
+    height: Theme.key-h;
+    preferred-width: max(Theme.key-w, label.preferred-width + 2 * Theme.space-md);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return { root.clicked(); return accept; }
+            reject
+        }
+    }
+    // The edge: 1px all round and 4px under a raised key, 4px over a pressed one.
+    Rectangle {
+        background: Theme.rule-strong;
+        border-radius: Theme.radius-control;
+    }
+    Rectangle {
+        x: Theme.rule-width;
+        y: root.on ? Theme.key-edge : Theme.rule-width;
+        width: parent.width - 2 * Theme.rule-width;
+        height: parent.height - Theme.key-edge - Theme.rule-width;
+        background: root.on ? Theme.panel-lo : touch.has-hover ? Theme.panel-hover : Theme.panel-hi;
+        border-radius: Theme.radius-control;
+        animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            padding-top: root.on ? 0px : 4px;
+            padding-bottom: root.on ? 3px : 0px;
+            Icon {
+                name: root.icon;
+                tint: Theme.ink;
+                x: (parent.width - self.width) / 2;
+            }
+            label := Text {
+                text: root.text.to-uppercase();
+                color: Theme.ink;
+                font-size: Theme.text-key;
+                font-weight: Theme.weight-semibold;
+                letter-spacing: 0.1 * Theme.text-key;
+                horizontal-alignment: center;
+            }
+        }
+        Rectangle {
+            x: parent.width - Theme.lamp-key-size - 5px;
+            y: 5px;
+            width: Theme.lamp-key-size;
+            height: Theme.lamp-key-size;
+            background: root.on ? root.lamp : Theme.lamp-off;
+        }
+        FocusRing { shown: keys.ring; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// `.lamp-row`: the live state of one output, and the way into its page of Setup.
+component LampLine inherits Rectangle {
+    in property <LampRow> data;
+    callback clicked();
+    height: 17px;
+    background: touch.has-hover ? Theme.panel-hi : transparent;
+    border-width: Theme.rule-width;
+    border-color: touch.has-hover ? Theme.rule : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.data.legend + " " + root.data.status + " " + root.data.detail;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-md;
+        Lamp { state: root.data.state; y: (parent.height - self.height) / 2; }
+        Text {
+            width: 4.4 * Theme.text-status;
+            text: root.data.legend.to-uppercase();
+            color: Theme.ink;
+            font-size: Theme.text-status;
+            font-weight: Theme.weight-bold;
+            letter-spacing: 0.1 * Theme.text-status;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 6 * Theme.text-status;
+            text: root.data.status.to-uppercase();
+            color: Theme.ink-dim;
+            font-size: Theme.text-status;
+            letter-spacing: 0.06 * Theme.text-status;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.detail;
+            color: Theme.ink-dim;
+            font-size: Theme.text-status;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Tooltip { TipBubble { text: root.data.tip != "" ? root.data.tip : Words.label("setup.title"); } }
+}
+
+// `Faceplate`: the timecode on a dot-matrix screen, the transport keys, and the show's name over the state of the
+// outputs. It shows what the backend sent; a key says only that it was pressed.
+export component Faceplate inherits Rectangle {
+    // The glyph codes of `DotMatrix` for the timecode, and the same as words for the accessible name.
+    in property <[int]> glyphs;
+    in property <string> timecode;
+    in property <TransportMode> mode;
+    in property <string> state-word;
+    in property <string> rate;
+    in property <string> start-text;
+    in property <string> show-name;
+    in property <bool> dirty;
+    in property <[LampRow]> lamps;
+    // A wide, tall window has the larger dots (`useCell`): 8px, else 6px.
+    in property <bool> roomy;
+    callback play();
+    callback pause();
+    callback stop();
+    // The row of the output lamps that was pressed: it opens its page of Setup (R1).
+    callback lamp-clicked(int);
+
+    background: Theme.panel;
+    preferred-height: row.preferred-height + 2 * Theme.faceplate-pad-y + Theme.rule-strong-width;
+
+    row := HorizontalLayout {
+        padding-left: Theme.space-xl;
+        padding-right: Theme.space-xl;
+        padding-top: Theme.faceplate-pad-y;
+        padding-bottom: Theme.faceplate-pad-y + Theme.rule-strong-width;
+        spacing: 32px;
+        // `.readout`: a screen with a ring of its own around it.
+        Rectangle {
+            width: readout.preferred-width + 2 * (2px + 1px);
+            border-width: 1px;
+            border-color: Theme.rule;
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                background: Theme.screen;
+                border-width: 2px;
+                border-color: Theme.panel-lo;
+                accessible-role: text;
+                accessible-label: @tr("readout.label" => "Timecode") + " " + root.timecode;
+                readout := VerticalLayout {
+                    padding-left: Theme.compact ? 12px : 14px;
+                    padding-right: Theme.compact ? 12px : 14px;
+                    padding-top: (Theme.compact ? 8px : 10px) + 2px;
+                    padding-bottom: (Theme.compact ? 6px : 8px) + 2px;
+                    spacing: Theme.compact ? 4px : 6px;
+                    DotMatrix {
+                        glyphs: root.glyphs;
+                        cell: root.roomy ? 8px : 6px;
+                        label: root.timecode;
+                    }
+                    HorizontalLayout {
+                        spacing: 18px;
+                        alignment: start;
+                        Text {
+                            min-width: 11 * Theme.text-status * 0.55;
+                            text: root.state-word.to-uppercase();
+                            color: root.mode == TransportMode.playing ? Theme.signal : root.mode == TransportMode.paused ? Theme.amber : Theme.ink;
+                            font-size: Theme.text-status;
+                            font-weight: Theme.weight-bold;
+                            letter-spacing: 0.06 * Theme.text-status;
+                            accessible-role: text;
+                            accessible-label: root.state-word;
+                        }
+                        Text {
+                            text: root.rate.to-uppercase();
+                            color: Theme.ink-dim;
+                            font-size: Theme.text-status;
+                            letter-spacing: 0.06 * Theme.text-status;
+                        }
+                        Text {
+                            text: root.start-text.to-uppercase();
+                            color: Theme.ink-dim;
+                            font-size: Theme.text-status;
+                            letter-spacing: 0.06 * Theme.text-status;
+                        }
+                    }
+                }
+            }
+        }
+        // `.keys`
+        VerticalLayout {
+            width: keyrow.preferred-width;
+            alignment: start;
+            spacing: Theme.compact ? 6px : 8px;
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                Text {
+                    text: @tr("transport.legend" => "Transport").to-uppercase();
+                    color: Theme.ink-dim;
+                    font-size: Theme.text-legend;
+                    font-weight: Theme.weight-semibold;
+                    letter-spacing: 0.14 * Theme.text-legend;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    VerticalLayout { alignment: center; Rectangle { height: Theme.rule-width; background: Theme.rule; } }
+                }
+            }
+            keyrow := HorizontalLayout {
+                spacing: Theme.space-sm;
+                TransportKey {
+                    icon: "stop";
+                    text: @tr("transport.stop" => "Stop");
+                    on: root.mode == TransportMode.stopped;
+                    clicked => { root.stop(); }
+                }
+                TransportKey {
+                    icon: "play";
+                    text: @tr("transport.play" => "Play");
+                    on: root.mode == TransportMode.playing;
+                    lamp: Theme.signal;
+                    clicked => { root.play(); }
+                }
+                TransportKey {
+                    icon: "pause";
+                    text: @tr("transport.pause" => "Pause");
+                    on: root.mode == TransportMode.paused;
+                    lamp: Theme.amber;
+                    clicked => { root.pause(); }
+                }
+            }
+        }
+        // `.faceplate-end`
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: Theme.space-s;
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                alignment: start;
+                Text {
+                    text: root.show-name;
+                    color: Theme.ink;
+                    font-size: Theme.text-title;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                if root.dirty: Text {
+                    text: "●";
+                    color: Theme.ink;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-label: Words.label("project.unsaved");
+                    Tooltip { TipBubble { text: Words.label("project.unsaved"); } }
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                for lamp[index] in root.lamps: LampLine {
+                    data: lamp;
+                    clicked => { root.lamp-clicked(index); }
+                }
+            }
+        }
+    }
+    Rectangle { y: parent.height - Theme.rule-strong-width; height: Theme.rule-strong-width; background: Theme.rule-strong; }
+}

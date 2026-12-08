@@ -347,6 +347,15 @@ impl App {
         })
     }
 
+    /// The thumbnails of a video as the JPEG strip (see [`VideoThumbs`], whose `data` is empty), for a UI
+    /// that decodes the picture itself.
+    pub fn video_thumbnails_jpeg(&self, asset: &VideoAsset) -> Result<(VideoThumbs, Vec<u8>)> {
+        let mut stage = Stage::start(self, &asset.id, "thumbs");
+        thumbs_jpeg(&self.session, &self.video_probes, asset, &mut |f| {
+            stage.report(f);
+        })
+    }
+
     /// Finds imported media by display name, with the same order as in the project.
     pub fn vj_find_media(
         &self,
@@ -577,6 +586,18 @@ fn thumbs(
     asset: &VideoAsset,
     progress: &mut dyn FnMut(f32),
 ) -> Result<VideoThumbs> {
+    let (mut meta, jpeg) = thumbs_jpeg(session, probes, asset, progress)?;
+    meta.data = format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg));
+    Ok(meta)
+}
+
+/// The thumbnails as the JPEG strip itself, with `data` left empty.
+fn thumbs_jpeg(
+    session: &SharedSession,
+    probes: &VideoProbes,
+    asset: &VideoAsset,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(VideoThumbs, Vec<u8>)> {
     // A VJ clip shows only the first frame, which is much quicker to decode than a strip.
     let vj = session
         .lock()
@@ -623,8 +644,8 @@ fn thumbs(
             (made.jpeg, meta)
         }
     };
-    meta.data = format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg));
-    Ok(meta)
+    meta.data = String::new();
+    Ok((meta, jpeg))
 }
 
 #[derive(Deserialize, Clone, Copy)]

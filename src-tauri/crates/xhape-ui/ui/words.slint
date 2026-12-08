@@ -1,0 +1,147 @@
+// The words the glue puts into the models it builds (menus, the faceplate lamps, the readout line). Rust cannot
+// write `@tr`, so it asks here by the key of `src/i18n`; a key that is not here answers itself, which the
+// `editor` test catches. Keep a key in this list when the glue starts using it.
+export global Words {
+    public pure function label(key: string) -> string {
+        if key == "menu.file" { return @tr("menu.file" => "File"); }
+        if key == "menu.edit" { return @tr("menu.edit" => "Edit"); }
+        if key == "menu.track" { return @tr("menu.track" => "Track"); }
+        if key == "menu.timeline" { return @tr("menu.timeline" => "Timeline"); }
+        if key == "menu.view" { return @tr("menu.view" => "View"); }
+        if key == "menu.transport" { return @tr("menu.transport" => "Transport"); }
+        if key == "menu.help" { return @tr("menu.help" => "Help"); }
+        if key == "menu.new" { return @tr("menu.new" => "New"); }
+        if key == "menu.open" { return @tr("menu.open" => "Open…"); }
+        if key == "menu.save" { return @tr("menu.save" => "Save"); }
+        if key == "menu.saveAs" { return @tr("menu.saveAs" => "Save as…"); }
+        if key == "menu.close" { return @tr("menu.close" => "Close"); }
+        if key == "menu.import" { return @tr("menu.import" => "Import"); }
+        if key == "menu.audio" { return @tr("menu.audio" => "Audio"); }
+        if key == "menu.video" { return @tr("menu.video" => "Video"); }
+        if key == "menu.media" { return @tr("menu.media" => "Media…"); }
+        if key == "menu.export" { return @tr("menu.export" => "Export"); }
+        if key == "menu.cueSheetActive" { return @tr("menu.cueSheetActive" => "Cue sheet: this timeline…"); }
+        if key == "menu.cueSheetAll" { return @tr("menu.cueSheetAll" => "Cue sheet: all timelines…"); }
+        if key == "menu.ltcWav" { return @tr("menu.ltcWav" => "LTC to WAV…"); }
+        if key == "menu.setup" { return @tr("menu.setup" => "Preferences"); }
+        if key == "menu.exit" { return @tr("menu.exit" => "Exit"); }
+        if key == "menu.undo" { return @tr("menu.undo" => "Undo"); }
+        if key == "menu.redo" { return @tr("menu.redo" => "Redo"); }
+        if key == "menu.split" { return @tr("menu.split" => "Split at playhead"); }
+        if key == "menu.delete" { return @tr("menu.delete" => "Delete"); }
+        if key == "menu.selectAll" { return @tr("menu.selectAll" => "Select all"); }
+        if key == "menu.deselect" { return @tr("menu.deselect" => "Deselect"); }
+        if key == "menu.section.add" { return @tr("menu.section.add" => "Add"); }
+        if key == "menu.addSong" { return @tr("menu.addSong" => "Add song…"); }
+        if key == "menu.addNote" { return @tr("menu.addNote" => "Add note"); }
+        if key == "menu.addMidiTrack" { return @tr("menu.addMidiTrack" => "Add MIDI track"); }
+        if key == "menu.addOscTrack" { return @tr("menu.addOscTrack" => "Add OSC track"); }
+        if key == "menu.addDmxTrack" { return @tr("menu.addDmxTrack" => "Add DMX track"); }
+        if key == "menu.noTrack" { return @tr("menu.noTrack" => "No track selected"); }
+        if key == "menu.renameTrack" { return @tr("menu.renameTrack" => "Rename track"); }
+        if key == "menu.muteTrack" { return @tr("menu.muteTrack" => "Mute track"); }
+        if key == "menu.moveTrackUp" { return @tr("menu.moveTrackUp" => "Move track up"); }
+        if key == "menu.moveTrackDown" { return @tr("menu.moveTrackDown" => "Move track down"); }
+        if key == "menu.deleteTrack" { return @tr("menu.deleteTrack" => "Delete track"); }
+        if key == "menu.timeline.new" { return @tr("menu.timeline.new" => "New timeline"); }
+        if key == "menu.timeline.rename" { return @tr("menu.timeline.rename" => "Rename timeline…"); }
+        if key == "menu.timeline.delete" { return @tr("menu.timeline.delete" => "Delete timeline…"); }
+        if key == "menu.timeline.previous" { return @tr("menu.timeline.previous" => "Previous timeline"); }
+        if key == "menu.timeline.next" { return @tr("menu.timeline.next" => "Next timeline"); }
+        if key == "menu.timeline.goTo" { return @tr("menu.timeline.goTo" => "Go to timeline"); }
+        if key == "menu.view.timeline" { return @tr("menu.view.timeline" => "Timeline editor"); }
+        if key == "menu.zoomFit" { return @tr("menu.zoomFit" => "Zoom to fit"); }
+        if key == "menu.playPause" { return @tr("menu.playPause" => "Play / Pause"); }
+        if key == "menu.stop" { return @tr("menu.stop" => "Stop"); }
+        if key == "menu.frameBack" { return @tr("menu.frameBack" => "Back one frame"); }
+        if key == "menu.frameForward" { return @tr("menu.frameForward" => "Forward one frame"); }
+        if key == "menu.secondBack" { return @tr("menu.secondBack" => "Back one second"); }
+        if key == "menu.secondForward" { return @tr("menu.secondForward" => "Forward one second"); }
+        if key == "menu.docs" { return @tr("menu.docs" => "Documentation"); }
+        if key == "menu.reportIssue" { return @tr("menu.reportIssue" => "Report a problem"); }
+        if key == "menu.openLogs" { return @tr("menu.openLogs" => "Open log folder"); }
+        if key == "menu.exportDiagnostics" { return @tr("menu.exportDiagnostics" => "Export diagnostics…"); }
+        if key == "voice.addTrack" { return @tr("voice.addTrack" => "Add operator track"); }
+        if key == "ripple.label" { return @tr("ripple.label" => "Ripple"); }
+        if key == "ripple.mode.off" { return @tr("ripple.mode.off" => "Off"); }
+        if key == "ripple.mode.track" { return @tr("ripple.mode.track" => "Per track"); }
+        if key == "ripple.mode.all" { return @tr("ripple.mode.all" => "All tracks"); }
+        if key == "timeline.moveLeft" { return @tr("timeline.moveLeft" => "Move left"); }
+        if key == "timeline.moveRight" { return @tr("timeline.moveRight" => "Move right"); }
+        if key == "timeline.default" { return @tr("timeline.default" => "Timeline"); }
+        if key == "view.edit" { return @tr("view.edit" => "Edit"); }
+        if key == "view.live" { return @tr("view.live" => "Live"); }
+        if key == "show.workspace" { return @tr("show.workspace" => "Setlists"); }
+        if key == "timeline.zoomIn" { return @tr("timeline.zoomIn" => "Zoom in"); }
+        if key == "timeline.zoomOut" { return @tr("timeline.zoomOut" => "Zoom out"); }
+        if key == "inspector.legend" { return @tr("inspector.legend" => "Inspector"); }
+        if key == "timeline.follow" { return @tr("timeline.follow" => "Follow"); }
+        if key == "context.snap" { return @tr("context.snap" => "Snap"); }
+        if key == "snap.to" { return @tr("snap.to" => "Snap to"); }
+        if key == "snap.grid" { return @tr("snap.grid" => "Grid step"); }
+        if key == "snap.source.grid" { return @tr("snap.source.grid" => "Grid"); }
+        if key == "snap.source.items" { return @tr("snap.source.items" => "Clips and notes"); }
+        if key == "snap.source.playhead" { return @tr("snap.source.playhead" => "Playhead"); }
+        if key == "snap.source.markers" { return @tr("snap.source.markers" => "Markers and regions"); }
+        if key == "snap.step.auto" { return @tr("snap.step.auto" => "Automatic (follows the zoom)"); }
+        if key == "snap.step.frame" { return @tr("snap.step.frame" => "Frame"); }
+        if key == "snap.step.second" { return @tr("snap.step.second" => "Second"); }
+        if key == "snap.step.beat" { return @tr("snap.step.beat" => "Beat"); }
+        if key == "snap.step.bar" { return @tr("snap.step.bar" => "Bar"); }
+        if key == "marks.menu.addMarkerAtPlayhead" { return @tr("marks.menu.addMarkerAtPlayhead" => "Add marker at playhead"); }
+        if key == "marks.menu.previousMarker" { return @tr("marks.menu.previousMarker" => "Previous marker"); }
+        if key == "marks.menu.nextMarker" { return @tr("marks.menu.nextMarker" => "Next marker"); }
+        if key == "marks.menu.regionFromSelection" { return @tr("marks.menu.regionFromSelection" => "Region from selection"); }
+        if key == "check.title" { return @tr("check.title" => "Check show"); }
+        if key == "panic.label" { return @tr("panic.label" => "MIDI panic"); }
+        if key == "about.open" { return @tr("about.open" => "About Xhape"); }
+        if key == "output.clock" { return @tr("output.clock" => "Clock"); }
+        if key == "output.ltc" { return @tr("output.ltc" => "LTC"); }
+        if key == "output.mtc" { return @tr("output.mtc" => "MTC"); }
+        if key == "output.state.off" { return @tr("output.state.off" => "Off"); }
+        if key == "output.state.running" { return @tr("output.state.running" => "Running"); }
+        if key == "output.state.missing" { return @tr("output.state.missing" => "Missing"); }
+        if key == "output.state.lost" { return @tr("output.state.lost" => "Lost"); }
+        if key == "output.state.unknown" { return @tr("output.state.unknown" => "Unknown"); }
+        if key == "output.state.fast" { return @tr("output.state.fast" => "Not real time"); }
+        if key == "output.default" { return @tr("output.default" => "System default"); }
+        if key == "output.notSet" { return @tr("output.notSet" => "None"); }
+        if key == "setup.unassigned" { return @tr("setup.unassigned" => "Unassigned"); }
+        if key == "setup.title" { return @tr("setup.title" => "Preferences"); }
+        if key == "project.unsaved" { return @tr("project.unsaved" => "Unsaved changes"); }
+        if key == "project.untitled" { return @tr("project.untitled" => "Untitled show"); }
+        if key == "transport.state.stopped" { return @tr("transport.state.stopped" => "Stopped"); }
+        if key == "transport.state.playing" { return @tr("transport.state.playing" => "Playing"); }
+        if key == "transport.state.paused" { return @tr("transport.state.paused" => "Paused"); }
+        if key == "frameRate.fps24" { return @tr("frameRate.fps24" => "24 fps"); }
+        if key == "frameRate.fps25" { return @tr("frameRate.fps25" => "25 fps"); }
+        if key == "frameRate.fps2997Drop" { return @tr("frameRate.fps2997Drop" => "29.97 fps DF"); }
+        if key == "frameRate.fps30" { return @tr("frameRate.fps30" => "30 fps"); }
+        if key == "view.lockedPlaying" { return @tr("view.lockedPlaying" => "Stop playback before switching view."); }
+        if key == "live.lock.blocked" { return @tr("live.lock.blocked" => "The show is locked. Unlock it in Live first."); }
+        if key == "event.tag.noteOn" { return @tr("event.tag.noteOn" => "NOTE"); }
+        if key == "event.tag.noteOff" { return @tr("event.tag.noteOff" => "OFF"); }
+        if key == "event.tag.controlChange" { return @tr("event.tag.controlChange" => "CC"); }
+        if key == "event.tag.programChange" { return @tr("event.tag.programChange" => "PC"); }
+        if key == "event.tag.msc" { return @tr("event.tag.msc" => "MSC"); }
+        if key == "event.tag.sysEx" { return @tr("event.tag.sysEx" => "SYSEX"); }
+        if key == "event.tag.osc" { return @tr("event.tag.osc" => "OSC"); }
+        if key == "event.tag.dmx" { return @tr("event.tag.dmx" => "DMX"); }
+        if key == "note.empty" { return @tr("note.empty" => "Empty note"); }
+        if key == "status.ready" { return @tr("status.ready" => "Ready"); }
+        if key == "status.analysed" { return @tr("status.analysed" => "Audio ready"); }
+        if key == "tempo.ruler.time" { return @tr("tempo.ruler.time" => "Time"); }
+        if key == "tempo.ruler.bars" { return @tr("tempo.ruler.bars" => "Bars (BPM)"); }
+        if key == "timeline.default" { return @tr("timeline.default" => "Timeline"); }
+        if key == "timeline.lockedPlaying" { return @tr("timeline.lockedPlaying" => "Stop the show to change the timeline."); }
+        return key;
+    }
+
+    // The messages that take one value.
+    public pure function label1(key: string, value: string) -> string {
+        if key == "readout.start" { return @tr("readout.start" => "Start {0}", value); }
+        if key == "output.channel" { return @tr("output.channel" => "Ch {0}", value); }
+        if key == "output.count" { return @tr("output.count" => "{0} outputs", value); }
+        return key;
+    }
+}

@@ -1,0 +1,19 @@
+import { Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+
+// `.window-button`: minimise, maximise or close, drawn in the bar because the window has no frame of its own to
+// carry them. Close inverts to ink on hover, never to vermilion.
+export component WindowButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> close;
+    callback clicked();
+    private property <bool> hot: touch.has-hover;
+    width: 46px;
+    background: root.hot ? (root.close ? Theme.ink : Theme.panel-hi) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon { name: root.icon; tint: root.hot && root.close ? Theme.panel-lo : root.hot ? Theme.ink : Theme.ink-dim; }
+    touch := TouchArea { mouse-cursor: MouseCursor.default; clicked => { root.clicked(); } }
+}

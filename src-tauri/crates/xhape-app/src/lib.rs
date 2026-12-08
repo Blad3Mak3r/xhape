@@ -26,6 +26,7 @@ pub mod session;
 pub mod show;
 pub mod startup;
 pub mod timecode_in;
+pub mod timeline_view;
 pub mod transport;
 pub mod update;
 pub mod video;

@@ -1,0 +1,796 @@
+//! The timeline of the cue editor: puts `xhape_app::timeline_view` (what is in view, worked out there) into
+//! the models of `ui/timeline.slint`. Nothing here decides what a scroll or a zoom means beyond forwarding it;
+//! the maths is the backend's. What it does own is the toolkit's side: the models that are written only where
+//! they changed, and the cache of the pictures over the clips.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use slint::{
+    Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
+    VecModel,
+};
+use xhape_app::timeline_view::follow::Follower;
+use xhape_app::timeline_view::lanes::{
+    CONTROL_RAIL_H, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View, Words, dim,
+};
+use xhape_app::timeline_view::marks::{self, Mark, MarkKind, MarkSlot};
+use xhape_app::timeline_view::meter::{self, Bar};
+use xhape_app::timeline_view::scale::{
+    self, DEFAULT_PX_PER_FRAME, PixelRange, TickPositions, clamp_zoom, frame_x,
+};
+use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
+use xhape_project::{BeatSegment, Project, TempoMap, Timeline};
+
+use crate::editor;
+use crate::{ClipSlot, EditorWindow, HeaderRow, LaneRow, MarkRow, TickMark, TimelineData};
+use crate::{MenuEntry, MenuKind, TabItem};
+
+/// Each wheel step of Ctrl+wheel and each press of a zoom button changes the zoom by this much.
+const ZOOM_STEP: f64 = 1.25;
+/// Room under the last lane in the scroll, for the hint of the headers.
+const FILLER_H: f64 = 44.0;
+/// Bytes of pictures kept for the clips; the least recently used go first.
+const CACHE_BYTES: usize = 96 << 20;
+const PHOSPHOR: Color = Color::from_rgb_u8(0xb4, 0xe9, 0x66);
+const PHOSPHOR_DIM: Color = Color::from_rgb_u8(0x6b, 0x8d, 0x38);
+const AMBER: Color = Color::from_rgb_u8(0xf9, 0xb7, 0x3f);
+const AMBER_DIM: Color = Color::from_rgb_u8(0x9e, 0x71, 0x1e);
+
+/// The pictures drawn for the clips, by what they show, bounded in size.
+#[derive(Default)]
+struct TileCache {
+    tiles: HashMap<TileReq, (Image, usize, u64)>,
+    bytes: usize,
+    clock: u64,
+}
+
+impl TileCache {
+    /// The picture of `req`, drawn the first time. `None` when the media it needs is not there.
+    fn get(&mut self, req: &TileReq, media: &Media) -> Option<Image> {
+        self.clock += 1;
+        if let Some(found) = self.tiles.get_mut(req) {
+            found.2 = self.clock;
+            return Some(found.0.clone());
+        }
+        let tile = match req {
+            TileReq::Wave { asset, .. } => draw_wave(media.audio.get(asset)?.peaks.as_ref()?, req),
+            TileReq::Thumbs { asset, .. } => {
+                draw_thumbs(media.video.get(asset)?.strip.as_ref()?, req)
+            }
+        };
+        let buffer =
+            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&tile.rgba, tile.width, tile.height);
+        let size = tile.rgba.len();
+        let image = Image::from_rgba8(buffer);
+        self.tiles
+            .insert(req.clone(), (image.clone(), size, self.clock));
+        self.bytes += size;
+        while self.bytes > CACHE_BYTES {
+            let Some(oldest) = self
+                .tiles
+                .iter()
+                .min_by_key(|(_, (_, _, used))| *used)
+                .map(|(req, _)| req.clone())
+            else {
+                break;
+            };
+            if let Some((_, size, _)) = self.tiles.remove(&oldest) {
+                self.bytes -= size;
+            }
+        }
+        Some(image)
+    }
+}
+
+fn kind_number(kind: Kind) -> i32 {
+    match kind {
+        Kind::Audio => 0,
+        Kind::Video => 1,
+        Kind::Notes => 2,
+        Kind::Midi => 3,
+        Kind::Osc => 4,
+        Kind::Dmx => 5,
+        Kind::Voice => 6,
+    }
+}
+
+fn color([r, g, b]: [u8; 3]) -> Color {
+    Color::from_rgb_u8(r, g, b)
+}
+
+fn len(px: f64) -> f32 {
+    px as f32
+}
+
+/// What the timeline of the window is showing, and the models it writes into.
+pub struct TimelineView {
+    lanes: Lanes,
+    media: Media,
+    segments: Vec<BeatSegment>,
+    marks: Vec<Mark>,
+    controls: Vec<Mark>,
+    px: f64,
+    scroll_x: f64,
+    scroll_y: f64,
+    view_w: f64,
+    view_h: f64,
+    scale: u32,
+    bars: bool,
+    follow: bool,
+    follower: Follower,
+    playhead: f64,
+    playing: bool,
+    hover: Option<f64>,
+    cache: TileCache,
+    // The models and what was last written into them.
+    lane_rows: Rc<VecModel<LaneRow>>,
+    pools: Vec<Rc<VecModel<ClipSlot>>>,
+    shadow: Vec<Vec<Slot>>,
+    headers: Rc<VecModel<HeaderRow>>,
+    bars_meter: Vec<Bar>,
+    ticks: Rc<VecModel<TickMark>>,
+    ticks_key: Option<(PixelRange, u64, bool, u64)>,
+    marks_model: Rc<VecModel<MarkRow>>,
+    marks_shown: Vec<MarkSlot>,
+    controls_model: Rc<VecModel<MarkRow>>,
+    controls_shown: Vec<MarkSlot>,
+    scratch: Vec<Slot>,
+}
+
+impl Default for TimelineView {
+    fn default() -> Self {
+        let empty = Timeline::new("", xhape_core::FrameRate::Fps25);
+        let say = |key: &str| key.to_owned();
+        Self {
+            lanes: Lanes::build(
+                &empty,
+                &HashMap::new(),
+                &HashMap::new(),
+                &Media::default(),
+                &Words { say: &say },
+            ),
+            media: Media::default(),
+            segments: Vec::new(),
+            marks: Vec::new(),
+            controls: Vec::new(),
+            px: DEFAULT_PX_PER_FRAME,
+            scroll_x: 0.0,
+            scroll_y: 0.0,
+            view_w: 900.0,
+            view_h: 400.0,
+            scale: 1,
+            bars: false,
+            follow: true,
+            follower: Follower::default(),
+            playhead: 0.0,
+            playing: false,
+            hover: None,
+            cache: TileCache::default(),
+            lane_rows: Rc::default(),
+            pools: Vec::new(),
+            shadow: Vec::new(),
+            headers: Rc::default(),
+            bars_meter: Vec::new(),
+            ticks: Rc::default(),
+            ticks_key: None,
+            marks_model: Rc::default(),
+            marks_shown: Vec::new(),
+            controls_model: Rc::default(),
+            controls_shown: Vec::new(),
+            scratch: Vec::new(),
+        }
+    }
+}
+
+impl TimelineView {
+    /// Hands the models to the window's `TimelineData`.
+    pub fn attach(&self, window: &EditorWindow) {
+        let data = window.global::<TimelineData>();
+        data.set_lanes(ModelRc::from(self.lane_rows.clone()));
+        data.set_headers(ModelRc::from(self.headers.clone()));
+        data.set_ticks(ModelRc::from(self.ticks.clone()));
+        data.set_marks(ModelRc::from(self.marks_model.clone()));
+        data.set_controls(ModelRc::from(self.controls_model.clone()));
+        data.set_follow(self.follow);
+    }
+
+    pub fn set_media(&mut self, media: Media) {
+        self.media = media;
+    }
+
+    pub fn media(&self) -> &Media {
+        &self.media
+    }
+
+    /// Rebuilds the lanes from the active timeline of `project`, keeping the zoom and the scroll.
+    pub fn load(
+        &mut self,
+        window: &EditorWindow,
+        project: &Project,
+        active: &str,
+        say: &dyn Fn(&str) -> String,
+    ) {
+        let Some(timeline) = project.timeline(active).or(project.timelines.first()) else {
+            return;
+        };
+        let audio_names = project
+            .assets
+            .iter()
+            .map(|a| (a.id.clone(), (a.name.clone(), a.bpm)))
+            .collect();
+        let video_names = project
+            .videos
+            .iter()
+            .map(|v| (v.id.clone(), v.name.clone()))
+            .collect();
+        self.lanes = Lanes::build(
+            timeline,
+            &audio_names,
+            &video_names,
+            &self.media,
+            &Words { say },
+        );
+        let (num, den) = timeline.timecode.frame_rate.fraction();
+        self.segments = TempoMap::of(timeline).beat_segments(num as f64 / den as f64);
+        (self.marks, self.controls) = marks::of(timeline);
+        self.pools.clear();
+        self.shadow.clear();
+        self.bars_meter = vec![Bar::default(); self.lanes.lanes.len()];
+        let mut rows = Vec::new();
+        let mut headers = Vec::new();
+        for lane in &self.lanes.lanes {
+            let pool = Rc::new(VecModel::from(vec![ClipSlot::default(); lane.pool()]));
+            let (trace, trace_dim) = match (lane.color, lane.kind.is_audio()) {
+                (Some(c), _) => (color(c), color(dim(c))),
+                (None, true) => (PHOSPHOR, PHOSPHOR_DIM),
+                (None, false) => (AMBER, AMBER_DIM),
+            };
+            rows.push(LaneRow {
+                y: len(lane.y),
+                h: len(lane.h),
+                kind: kind_number(lane.kind),
+                muted: lane.muted,
+                trace,
+                trace_dim,
+                slots: ModelRc::from(pool.clone()),
+            });
+            headers.push(HeaderRow {
+                y: len(lane.y),
+                h: len(lane.h),
+                kind: kind_number(lane.kind),
+                name: lane.name.as_str().into(),
+                muted: lane.muted,
+                trace,
+                colored: lane.color.is_some(),
+                fader: meter::db_to_fader(lane.gain_db),
+                unity: meter::db_to_fader(0.0),
+                gain: meter::format_db(lane.gain_db).into(),
+                lit: 0,
+                clipped: false,
+            });
+            self.pools.push(pool);
+            self.shadow.push(vec![Slot::default(); lane.pool()]);
+        }
+        self.lane_rows.set_vec(rows);
+        self.headers.set_vec(headers);
+        self.ticks_key = None;
+        self.marks_shown.clear();
+        self.controls_shown.clear();
+        self.scale = window.window().scale_factor().round().max(1.0) as u32;
+        self.update(window);
+    }
+
+    fn rows_h(&self) -> f64 {
+        self.lanes.rows_h + FILLER_H
+    }
+
+    fn content_w(&self) -> f64 {
+        self.lanes.content_width(self.px, self.view_w)
+    }
+
+    fn clamp_scroll(&mut self) {
+        self.scroll_x = self
+            .scroll_x
+            .clamp(0.0, (self.content_w() - self.view_w).max(0.0));
+        self.scroll_y = self
+            .scroll_y
+            .clamp(0.0, (self.rows_h() - self.view_h).max(0.0));
+    }
+
+    /// Writes what changed into the window: the slots of every lane, the ticks and the marks.
+    pub fn update(&mut self, window: &EditorWindow) {
+        self.clamp_scroll();
+        let view = View {
+            px: self.px,
+            scroll_x: self.scroll_x,
+            scroll_y: self.scroll_y,
+            width: self.view_w,
+            height: self.view_h,
+            scale: self.scale,
+        };
+        for (at, lane) in self.lanes.lanes.iter().enumerate() {
+            // A lane under or over the viewport is not drawn: its pool is left as it was.
+            let below = lane.y > self.scroll_y + self.view_h;
+            let above = lane.y + lane.h < self.scroll_y;
+            if below || above {
+                continue;
+            }
+            self.lanes.fill(lane, &view, &self.media, &mut self.scratch);
+            for (index, slot) in self.scratch.iter().enumerate() {
+                if self.shadow[at][index] != *slot {
+                    let row = Self::row(slot, &mut self.cache, &self.media, self.scale);
+                    self.pools[at].set_row_data(index, row);
+                    self.shadow[at][index].clone_from(slot);
+                }
+            }
+        }
+        let data = window.global::<TimelineData>();
+        data.set_scroll_x(len(self.scroll_x));
+        data.set_scroll_y(len(self.scroll_y));
+        data.set_content_w(len(self.content_w()));
+        data.set_rows_h(len(self.lanes.rows_h));
+        data.set_zoom_text(format!("{}%", (self.px / DEFAULT_PX_PER_FRAME * 100.0).round()).into());
+        self.update_ticks();
+        self.update_marks();
+        self.place_playhead(window);
+    }
+
+    fn row(slot: &Slot, cache: &mut TileCache, media: &Media, scale: u32) -> ClipSlot {
+        let scale = f64::from(scale.max(1));
+        let wave = layer(&slot.wave, cache, media);
+        let thumbs = layer(&slot.thumbs, cache, media);
+        let wide = |layer: &(&xhape_app::timeline_view::lanes::Layer, Image)| {
+            len(f64::from(layer.1.size().width) / scale)
+        };
+        ClipSlot {
+            shown: slot.shown,
+            kind: kind_number(slot.kind),
+            dense: slot.dense,
+            lod: slot.lod,
+            x: len(slot.x),
+            w: len(slot.w),
+            label: slot.label.as_str().into(),
+            detail: slot.detail.as_str().into(),
+            offline: slot.offline,
+            timed: slot.timed,
+            wave_x: wave.as_ref().map_or(0.0, |(l, _)| len(l.x)),
+            wave_w: wave.as_ref().map_or(0.0, wide),
+            thumbs_x: thumbs.as_ref().map_or(0.0, |(l, _)| len(l.x)),
+            thumbs_w: thumbs.as_ref().map_or(0.0, wide),
+            wave: wave.map(|(_, image)| image).unwrap_or_default(),
+            thumbs: thumbs.map(|(_, image)| image).unwrap_or_default(),
+        }
+    }
+
+    fn update_ticks(&mut self) {
+        let range = scale::visible_range(self.scroll_x, self.view_w, self.content_w());
+        let key = (range, self.px.to_bits(), self.bars, self.lanes.start);
+        if self.ticks_key == Some(key) {
+            return;
+        }
+        self.ticks_key = Some(key);
+        let width = self.content_w();
+        let positions: TickPositions = if self.bars && !self.segments.is_empty() {
+            scale::bar_tick_positions(self.px, &self.segments, width, Some(range))
+        } else {
+            scale::tick_positions(self.px, self.lanes.nominal_fps, width, Some(range))
+        };
+        let whole = scale::pick_ticks(self.px, self.lanes.nominal_fps).whole_seconds;
+        let (start, rate) = (self.lanes.start, self.rate());
+        let mut ticks: Vec<TickMark> = positions
+            .minor
+            .iter()
+            .map(|f| TickMark {
+                x: len(frame_x(*f, self.px)),
+                major: false,
+                label: SharedString::new(),
+            })
+            .collect();
+        for (frame, label) in &positions.major {
+            let label = match label {
+                Some(text) => text.clone(),
+                None => {
+                    let full = editor::readout(start + *frame as u64, rate);
+                    if whole && !self.bars {
+                        full[..8.min(full.len())].to_owned()
+                    } else {
+                        full
+                    }
+                }
+            };
+            ticks.push(TickMark {
+                x: len(frame_x(*frame, self.px)),
+                major: true,
+                label: label.into(),
+            });
+        }
+        self.ticks.set_vec(ticks);
+    }
+
+    fn rate(&self) -> xhape_core::FrameRate {
+        // Real rate to the nearest the project names; 29.97 shows as drop frame, as the faceplate does.
+        match (self.lanes.fps * 1001.0).round() as u64 {
+            24_000..=24_100 => xhape_core::FrameRate::Fps24,
+            25_000..=25_100 => xhape_core::FrameRate::Fps25,
+            30_000..=30_100 => xhape_core::FrameRate::Fps30,
+            _ => xhape_core::FrameRate::Fps2997Drop,
+        }
+    }
+
+    fn update_marks(&mut self) {
+        for (marks, shown, model) in [
+            (&self.marks, &mut self.marks_shown, &self.marks_model),
+            (
+                &self.controls,
+                &mut self.controls_shown,
+                &self.controls_model,
+            ),
+        ] {
+            let now = marks::visible(marks, self.scroll_x, self.view_w, self.px);
+            if now != *shown {
+                model.set_vec(
+                    now.iter()
+                        .map(|m| MarkRow {
+                            kind: match m.kind {
+                                MarkKind::Marker => 0,
+                                MarkKind::Region => 1,
+                                MarkKind::Tempo => 2,
+                                MarkKind::Wait => 3,
+                                MarkKind::Loop => 4,
+                            },
+                            x: len(m.x),
+                            w: len(m.w),
+                            name: m.name.as_str().into(),
+                            color: m.color.map_or(Color::default(), color),
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                *shown = now;
+            }
+        }
+    }
+
+    fn place_playhead(&self, window: &EditorWindow) {
+        let data = window.global::<TimelineData>();
+        data.set_playhead_x(len(frame_x(self.playhead, self.px) + 0.0));
+        data.set_playing(self.playing);
+        let hover = self
+            .hover
+            .map_or(-1.0, |f| frame_x(f, self.px) - self.scroll_x);
+        data.set_hover_x(len(hover));
+    }
+
+    // ---- What the user did ----
+
+    pub fn resize(&mut self, window: &EditorWindow, width: f64, height: f64) {
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        (self.view_w, self.view_h) = (width, height);
+        self.scale = window.window().scale_factor().round().max(1.0) as u32;
+        self.follower.sync(self.scroll_x);
+        self.update(window);
+    }
+
+    /// A wheel or trackpad event over the lanes: Ctrl zooms around the pointer, Shift scrolls sideways,
+    /// else the lanes scroll. Scrolling by hand turns the follow off.
+    pub fn wheel(
+        &mut self,
+        window: &EditorWindow,
+        (dx, dy): (f64, f64),
+        ctrl: bool,
+        shift: bool,
+        pointer: f64,
+    ) {
+        if ctrl {
+            let factor = if dy > 0.0 { ZOOM_STEP } else { 1.0 / ZOOM_STEP };
+            self.zoom_at(window, self.px * factor, pointer);
+            return;
+        }
+        let (dx, dy) = if shift && dx == 0.0 {
+            (dy, 0.0)
+        } else {
+            (dx, dy)
+        };
+        self.scroll_to(window, self.scroll_x - dx, self.scroll_y - dy);
+        self.set_follow(window, false);
+    }
+
+    /// Scrolls to pixels from the origin; `by_hand` scrolls turn the follow off.
+    pub fn scroll_to(&mut self, window: &EditorWindow, x: f64, y: f64) {
+        (self.scroll_x, self.scroll_y) = (x, y);
+        self.clamp_scroll();
+        self.follower.sync(self.scroll_x);
+        self.update(window);
+    }
+
+    pub fn scrolled_by_hand(&mut self, window: &EditorWindow, x: f64, y: f64) {
+        self.scroll_to(window, x, y);
+        self.set_follow(window, false);
+    }
+
+    fn zoom_at(&mut self, window: &EditorWindow, px: f64, pointer: f64) {
+        let frame = (self.scroll_x + pointer) / self.px;
+        self.px = clamp_zoom(px);
+        self.scroll_x = frame * self.px - pointer;
+        self.clamp_scroll();
+        self.follower.sync(self.scroll_x);
+        self.update(window);
+    }
+
+    /// The buttons and keys: zoom around the middle of the view.
+    pub fn zoom_by(&mut self, window: &EditorWindow, factor: f64) {
+        self.zoom_at(window, self.px * factor, self.view_w / 2.0);
+    }
+
+    pub fn zoom_in(&mut self, window: &EditorWindow) {
+        self.zoom_by(window, ZOOM_STEP);
+    }
+
+    pub fn zoom_out(&mut self, window: &EditorWindow) {
+        self.zoom_by(window, 1.0 / ZOOM_STEP);
+    }
+
+    /// Zooms to the whole timeline.
+    pub fn fit(&mut self, window: &EditorWindow) {
+        if let Some((px, scroll)) = self.lanes.fit(self.view_w) {
+            self.px = px;
+            self.scroll_x = scroll;
+            self.clamp_scroll();
+            self.follower.sync(self.scroll_x);
+            self.update(window);
+        }
+    }
+
+    pub fn set_ruler_bars(&mut self, window: &EditorWindow, bars: bool) {
+        self.bars = bars;
+        self.update(window);
+    }
+
+    pub fn follow(&self) -> bool {
+        self.follow
+    }
+
+    pub fn set_follow(&mut self, window: &EditorWindow, on: bool) {
+        self.follow = on;
+        window.global::<TimelineData>().set_follow(on);
+        self.follower.sync(self.scroll_x);
+    }
+
+    /// The frame (from the origin) under a content x, for a seek or the readout.
+    pub fn frame_at(&self, x: f64) -> u64 {
+        (x / self.px).round().max(0.0) as u64
+    }
+
+    pub fn hover(&mut self, window: &EditorWindow, x: f64) -> u64 {
+        let frame = self.frame_at(x);
+        self.hover = Some(frame as f64);
+        self.place_playhead(window);
+        frame
+    }
+
+    // ---- The transport ----
+
+    /// The playhead at `frame` from the origin. With the follow on the scroll goes after it, sliding when it
+    /// was far; answers whether another frame is due to finish a slide.
+    pub fn playhead(
+        &mut self,
+        window: &EditorWindow,
+        frame: u64,
+        playing: bool,
+        now_ms: f64,
+    ) -> bool {
+        self.playhead = frame as f64;
+        self.playing = playing;
+        let mut sliding = false;
+        if self.follow {
+            let x = frame_x(self.playhead, self.px);
+            let max = (self.content_w() - self.view_w).max(0.0);
+            let scroll = self.follower.step(x, now_ms, self.view_w, max);
+            sliding = self.follower.sliding();
+            if (scroll - self.scroll_x).abs() >= 0.5 {
+                self.scroll_x = scroll;
+                self.update(window);
+                return sliding;
+            }
+        }
+        self.place_playhead(window);
+        sliding
+    }
+
+    /// Feeds the meters of the headers with the latest peaks (linear, by track id); answers whether any
+    /// still moves.
+    pub fn levels(
+        &mut self,
+        window: &EditorWindow,
+        peaks: &HashMap<String, f32>,
+        dt_ms: f32,
+    ) -> bool {
+        let mut moving = false;
+        for (at, lane) in self.lanes.lanes.iter().enumerate() {
+            if !lane.kind.is_audio() {
+                continue;
+            }
+            let peak = peaks.get(&lane.id).copied().unwrap_or(0.0);
+            let lit = self.bars_meter[at].step(meter::db_from_linear(peak), dt_ms);
+            moving |= !self.bars_meter[at].settled();
+            if let Some(mut row) = self.headers.row_data(at)
+                && row.lit != lit
+            {
+                row.lit = lit;
+                self.headers.set_row_data(at, row);
+            }
+        }
+        let _ = window;
+        moving
+    }
+
+    // ---- The bar ----
+
+    /// The tabs, the ruler choice and the tempo of the toolbar.
+    pub fn bar(
+        &self,
+        window: &EditorWindow,
+        project: &Project,
+        active: &str,
+        playing: bool,
+        say: &dyn Fn(&str) -> String,
+    ) {
+        let data = window.global::<TimelineData>();
+        let tabs: Vec<TabItem> = project
+            .timelines
+            .iter()
+            .map(|t| TabItem {
+                text: if t.name.is_empty() {
+                    say("timeline.default")
+                } else {
+                    t.name.clone()
+                }
+                .into(),
+                playing: playing && t.id == active,
+                disabled: playing && t.id != active,
+                tooltip: if playing && t.id != active {
+                    say("timeline.lockedPlaying").into()
+                } else {
+                    SharedString::new()
+                },
+            })
+            .collect();
+        data.set_current(
+            project
+                .timelines
+                .iter()
+                .position(|t| t.id == active)
+                .map_or(-1, |i| i as i32),
+        );
+        data.set_tabs(ModelRc::new(VecModel::from(tabs)));
+        let entry = |key: &str| MenuEntry {
+            kind: MenuKind::Item,
+            label: say(key).into(),
+            shortcut: SharedString::new(),
+            checked: false,
+            disabled: false,
+            sub: ModelRc::default(),
+        };
+        data.set_ruler_options(ModelRc::new(VecModel::from(vec![
+            entry("tempo.ruler.time"),
+            entry("tempo.ruler.bars"),
+        ])));
+        data.set_ruler_mode(i32::from(self.bars));
+        if let Some(timeline) = project.timeline(active) {
+            data.set_bpm(timeline.tempo.bpm.to_string().into());
+            data.set_beats(timeline.tempo.beats_per_bar.to_string().into());
+            data.set_unit(timeline.tempo.beat_unit.to_string().into());
+            data.set_click(timeline.tempo.click);
+        }
+    }
+
+    pub fn lanes(&self) -> &Lanes {
+        &self.lanes
+    }
+
+    pub fn zoom(&self) -> f64 {
+        self.px
+    }
+
+    pub fn scroll(&self) -> (f64, f64) {
+        (self.scroll_x, self.scroll_y)
+    }
+
+    /// Pixels of the head of the lanes (ruler and rails), for the tests that look at pictures.
+    pub const HEAD_H: f64 = RULER_H + MARKER_RAIL_H + CONTROL_RAIL_H;
+
+    /// Sets the zoom directly (the tests and a restored view).
+    pub fn set_zoom(&mut self, window: &EditorWindow, px: f64, scroll: f64) {
+        self.px = clamp_zoom(px);
+        self.scroll_x = scroll;
+        self.follower.sync(self.scroll_x);
+        self.update(window);
+    }
+}
+
+/// The audio of a project the window can draw: every asset's length and peaks, or offline.
+pub fn media_of(app: &xhape_app::App, project: &Project) -> Media {
+    use xhape_app::timeline_view::lanes::{AudioMedia, VideoMedia};
+    use xhape_app::timeline_view::tiles::{Peaks, Strip};
+    let mut media = Media::default();
+    for asset in &project.assets {
+        let info = match app.audio_analyze(asset) {
+            Ok(preview) => AudioMedia {
+                seconds: Some(preview.duration_seconds),
+                peaks: Some(Arc::new(Peaks {
+                    per_second: preview.peaks_per_second,
+                    values: preview.peaks,
+                })),
+                offline: false,
+            },
+            Err(err) => {
+                log::warn!("the audio {} is offline: {err}", asset.name);
+                AudioMedia {
+                    offline: true,
+                    ..AudioMedia::default()
+                }
+            }
+        };
+        media.audio.insert(asset.id.clone(), info);
+    }
+    for asset in &project.videos {
+        let info = match app.video_probe(asset) {
+            Ok(probe) => {
+                let strip = app
+                    .video_thumbnails_jpeg(asset)
+                    .ok()
+                    .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg));
+                VideoMedia {
+                    frames: probe.frames,
+                    rate: (probe.rate_num, probe.rate_den),
+                    width: probe.width,
+                    height: probe.height,
+                    codec: probe.codec,
+                    strip: strip.map(Arc::new).map(|s: Arc<Strip>| s),
+                    offline: false,
+                }
+            }
+            Err(err) => {
+                log::warn!("the video {} is offline: {err}", asset.name);
+                VideoMedia {
+                    offline: true,
+                    ..VideoMedia::default()
+                }
+            }
+        };
+        media.video.insert(asset.id.clone(), info);
+    }
+    media
+}
+
+/// The strip of thumbnails as pixels.
+pub fn strip_of(
+    meta: &xhape_app::video::VideoThumbs,
+    jpeg: &[u8],
+) -> Option<xhape_app::timeline_view::tiles::Strip> {
+    let picture = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+        .ok()?
+        .to_rgba8();
+    (meta.count > 0 && picture.width() >= meta.width * meta.count).then(|| {
+        xhape_app::timeline_view::tiles::Strip {
+            tile_w: picture.width() / meta.count,
+            tile_h: picture.height(),
+            count: meta.count,
+            seconds: meta.seconds,
+            rgba: picture.into_raw(),
+        }
+    })
+}
+
+/// The picture of one layer of a slot, when its tile is ready.
+fn layer<'a>(
+    layer: &'a Option<xhape_app::timeline_view::lanes::Layer>,
+    cache: &mut TileCache,
+    media: &Media,
+) -> Option<(&'a xhape_app::timeline_view::lanes::Layer, Image)> {
+    let l = layer.as_ref()?;
+    cache.get(&l.req, media).map(|image| (l, image))
+}

@@ -9,9 +9,14 @@ use std::rc::Rc;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, VecModel};
+use xhape_engine::output::{LtcInfo, MtcInfo, OutputInfo, Position};
+use xhape_engine::transport::TransportState;
+use xhape_project::keymap::{self, Overrides};
+use xhape_project::{AudioOutput, LtcOutput, MtcOutput, OutputConfig};
+use xhape_ui::editor::{self, Keys, LampInput, MenuState, Presence, Presences};
 use xhape_ui::{
     AboutWindow, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow, StartupState,
-    TemplateRow, UpdateStep, UpdateView, WelcomeWindow,
+    TemplateRow, UpdateStep, UpdateView, WelcomeWindow, Words,
 };
 
 thread_local! {
@@ -217,4 +222,116 @@ fn the_windows_of_u5_should_draw() {
     editor.set_asking_unsaved(true);
     shoot(&editor, 760, 520, "u5-unsaved-compact.png");
     shoot(&editor, 1100, 860, "u5-unsaved.png");
+
+    // C1: the editor frame with the faceplate. The numbers and the devices are made up here.
+    let editor = EditorWindow::new().unwrap();
+    let say = |key: &str| {
+        editor
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    };
+    let say1 = |key: &str, value: &str| {
+        editor
+            .global::<Words>()
+            .invoke_label1(key.into(), value.into())
+            .to_string()
+    };
+    let output = OutputConfig {
+        audio: Some(AudioOutput {
+            device_name: "Studio 24c".into(),
+            channels: vec![1, 2],
+        }),
+        ltc: vec![LtcOutput {
+            device_name: "Studio 24c".into(),
+            channel: 3,
+            level: None,
+            offset_ms: None,
+        }],
+        mtc: vec![MtcOutput {
+            port_name: "IAC Bus 1".into(),
+            port_index: 0,
+            offset_ms: None,
+        }],
+        ..OutputConfig::default()
+    };
+    let info = OutputInfo {
+        device: "Studio 24c".into(),
+        sample_rate: 48_000,
+        channels: 4,
+        ltc: vec![LtcInfo {
+            device: "Studio 24c".into(),
+            channel: 3,
+            ok: true,
+        }],
+        mtc: vec![MtcInfo {
+            port: "IAC Bus 1".into(),
+            ok: true,
+        }],
+        metronome: None,
+        operator: None,
+        midi_clock: None,
+        cues: Vec::new(),
+        warnings: Vec::new(),
+    };
+    let found = Presences {
+        audio: Presence::Found,
+        ltc: Presence::Found,
+        mtc: Presence::Found,
+    };
+    let keys = Keys::new(&keymap::view(&Overrides::new()));
+    let fill = |playing: bool, live: bool, dirty: bool| {
+        let (text, state) = if playing {
+            ("00:01:23:12", TransportState::Playing)
+        } else {
+            ("00:00:00:00", TransportState::Stopped)
+        };
+        let position = Position {
+            state,
+            frame: 0,
+            position_samples: 0,
+            device_lost: false,
+            ltc_lost: 0,
+            mtc_lost: 0,
+            metronome_lost: false,
+            operator_lost: false,
+            clock_unpaced: false,
+        };
+        let lamps = editor::lamps(
+            &LampInput {
+                output: &output,
+                presence: found,
+                info: playing.then_some(&info),
+                position: playing.then_some(&position),
+            },
+            &say,
+            &say1,
+        );
+        let menus = editor::menus(&MenuState {
+            playing,
+            live,
+            timelines: vec![("Timeline".into(), true)],
+            ..MenuState::default()
+        });
+        editor.set_menus(editor::titles(&menus, &keys, &say));
+        editor.set_lamps(model(lamps));
+        editor.set_show_name("Untitled show".into());
+        editor.set_dirty(dirty);
+        editor.set_live(live);
+        editor.set_view_locked(playing);
+        editor.set_view_locked_reason(say("view.lockedPlaying").into());
+        editor.set_glyphs(model(editor::glyphs(text)));
+        editor.set_timecode(text.into());
+        editor.set_mode(editor::mode_of(state));
+        editor.set_state_word(say(editor::state_key(state)).into());
+        editor.set_rate(say("frameRate.fps25").into());
+        editor.set_start_text(say1("readout.start", "00:00:00:00").into());
+    };
+    fill(false, false, false);
+    shoot(&editor, 1280, 800, "c1-editor-empty.png");
+    shoot(&editor, 1366, 768, "c1-editor-compact.png");
+    fill(true, false, true);
+    shoot(&editor, 1280, 800, "c1-editor-playing.png");
+    fill(false, true, false);
+    shoot(&editor, 1280, 800, "c1-editor-live.png");
 }
