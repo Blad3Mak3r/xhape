@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use slint::Model as _;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::platform::{PointerEventButton, WindowEvent};
@@ -935,4 +936,140 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         );
         shoot(&window, 1366, 768, "c3-offline-clip.png");
     }
+}
+
+/// The SELECTION panel: the rows of a clip, a note, an OSC event, a track with its output picker, a marker (which
+/// has no rows) and nothing, on the same show. The shots go to `c4-*.png`.
+#[test]
+fn the_inspector_should_list_what_is_selected() {
+    use xhape_project::MarksOp;
+    let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
+        return;
+    };
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-inspector-shots");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app.project_open(show).unwrap();
+    let timeline = state.active.clone();
+    let mut project = with_tempo(&app, &state.project);
+    project = app
+        .timeline_edit(
+            project,
+            Request::Marks(MarksOp::AddMarker {
+                at: 100,
+                label: "Marker".into(),
+            }),
+        )
+        .unwrap()
+        .project;
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let say_with = |key: &str, values: &[&str]| {
+        let words = window.global::<Words>();
+        match values {
+            [] => words.invoke_label(key.into()).to_string(),
+            [one] => words.invoke_label1(key.into(), (*one).into()).to_string(),
+            [one, two, ..] => words
+                .invoke_label2(key.into(), (*one).into(), (*two).into())
+                .to_string(),
+        }
+    };
+    let say = |key: &str| say_with(key, &[]);
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.set_media(media_of(&app, &project));
+    view.load(&window, &project, &timeline, &say);
+    view.bar(&window, &project, &timeline, false, &say);
+    shoot(&window, 1366, 768, "c4-warmup.png");
+    let data = window.global::<TimelineData>();
+    view.resize(
+        &window,
+        f64::from(data.get_view_w()),
+        f64::from(data.get_view_h()),
+    );
+    view.set_zoom(&window, 1.6, 0.0);
+    let (rate, start) = {
+        let t = project.timeline(&timeline).unwrap();
+        (t.timecode.frame_rate, t.timecode.start)
+    };
+    let show = |view: &mut TimelineView| {
+        view.show_selection(
+            &window,
+            rate,
+            start,
+            &|n| say_with("inspector.manySelected", &[&n.to_string()]),
+            &say("inspector.manyHint"),
+        );
+        view.show_inspector(&window, &project, &timeline, &say_with);
+    };
+    let first = |view: &TimelineView, kind: xhape_app::timeline_view::lanes::Kind| {
+        view.lanes()
+            .lanes
+            .iter()
+            .find(|l| l.kind == kind)
+            .and_then(|l| l.items.first().map(|i| i.id.clone()))
+    };
+    use xhape_app::timeline_view::lanes::Kind;
+
+    show(&mut view);
+    shoot(&window, 1366, 768, "c4-inspector-nothing.png");
+
+    let clip = first(&view, Kind::Audio).expect("an audio clip");
+    view.set_selection(&window, vec![clip.clone()]);
+    show(&mut view);
+    assert!(
+        data.get_inspector().row_count() > 8,
+        "the clip lists its fields"
+    );
+    shoot(&window, 1366, 768, "c4-inspector-clip.png");
+
+    let note = first(&view, Kind::Notes).expect("a note");
+    view.set_selection(&window, vec![note]);
+    show(&mut view);
+    shoot(&window, 1366, 768, "c4-inspector-note.png");
+
+    let osc = first(&view, Kind::Osc).expect("an OSC event");
+    view.set_selection(&window, vec![osc]);
+    show(&mut view);
+    shoot(&window, 1366, 768, "c4-inspector-osc.png");
+
+    // A marker has the summary, not rows.
+    view.deselect(&window);
+    for x in (0..900).step_by(2) {
+        view.rail_press(&window, 0, f64::from(x), false);
+        if view.picked_mark().is_some() {
+            break;
+        }
+    }
+    assert!(view.picked_mark().is_some(), "the marker was picked");
+    view.rail_released(&window, "Marker");
+    show(&mut view);
+    assert_eq!(data.get_inspector().row_count(), 0);
+    shoot(&window, 1366, 768, "c4-inspector-marker.png");
+
+    // The output button of a header selects its track; the panel then lists the picker, which opens on a click.
+    view.drop_mark(&window);
+    let track = view.track_at(0).unwrap();
+    view.select_track(&window, &track);
+    show(&mut view);
+    shoot(&window, 1366, 768, "c4-inspector-track.png");
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    let click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+        surface.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        surface.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    click(1233.0, 340.0);
+    shoot(&window, 1366, 768, "c4-routing-picker.png");
 }
