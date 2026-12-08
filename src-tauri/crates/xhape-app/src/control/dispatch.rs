@@ -22,7 +22,7 @@ pub(super) struct Dispatcher {
     pub(super) app: Arc<App>,
     pub(super) bindings: Vec<Binding>,
     pub(super) learning: Arc<AtomicBool>,
-    pub(super) vj: Box<dyn VjInput>,
+    pub(super) vj: VjRunner,
 }
 
 impl Dispatcher {

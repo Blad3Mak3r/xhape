@@ -16,6 +16,7 @@
 
 use crate::osc_api::OscServer;
 use crate::transport::{SharedOutput, is_playing, light_snapshot, release, snapshot};
+use crate::vj::control::VjRunner;
 use crate::watch::Changes;
 use crate::{App, Event};
 use serde::{Deserialize, Serialize};
@@ -28,10 +29,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use xhape_engine::artnet::DmxFrame;
 use xhape_engine::control::{
-    Binding, ControlAction, Feedback, KeyMsg, MidiMsg, MidiTrigger, OscMessage, action_for, dedup,
-    marker_target, osc_action, seek_target,
+    Binding, ControlAction, Feedback, KeyMsg, MidiTrigger, action_for, dedup, marker_target,
+    osc_action, seek_target,
 };
 use xhape_engine::control_in::{ARTNET_UDP_PORT, ArtnetListener, Input, ListenError, MidiListener};
 use xhape_engine::control_light::{Facts, Lamps, LightPort, by_port};
@@ -56,45 +56,6 @@ const FILE_NAME: &str = "control.json";
 
 /// UDP port the OSC input listens on until the user picks another.
 pub const DEFAULT_OSC_PORT: u16 = 9000;
-
-/// What runs the mappings of a VJ show on the `xhape-control` thread. The VJ grid is not here yet,
-/// so [`crate::Hooks::vj_runner`] gives it.
-// S1.7: moves in with the grid and the mappings.
-pub trait VjInput: Send {
-    /// How long the thread may wait for the next message before it has to look at the runner.
-    fn wait(&self) -> Option<Duration>;
-    /// The inputs were closed: what is still open is closed.
-    fn finish(&mut self);
-    /// Sends or closes the gesture if its time has come.
-    fn tick(&mut self);
-    /// Takes a MIDI message for the VJ show; `true` when it was taken.
-    fn midi(&mut self, message: &MidiMsg, commands: &mut Vec<(Target, VjCommand)>) -> bool;
-    /// Takes an OSC message for the VJ show; `true` when it was taken.
-    fn osc(&mut self, message: &OscMessage, commands: &mut Vec<(Target, VjCommand)>) -> bool;
-    fn dmx(&mut self, frame: &DmxFrame, commands: &mut Vec<(Target, VjCommand)>);
-    fn key(&mut self, message: &KeyMsg, commands: &mut Vec<(Target, VjCommand)>);
-    fn run(&mut self, commands: Vec<(Target, VjCommand)>);
-}
-
-/// The runner of an app with no VJ grid: it takes nothing.
-pub(crate) struct NoVj;
-
-impl VjInput for NoVj {
-    fn wait(&self) -> Option<Duration> {
-        None
-    }
-    fn finish(&mut self) {}
-    fn tick(&mut self) {}
-    fn midi(&mut self, _: &MidiMsg, _: &mut Vec<(Target, VjCommand)>) -> bool {
-        false
-    }
-    fn osc(&mut self, _: &OscMessage, _: &mut Vec<(Target, VjCommand)>) -> bool {
-        false
-    }
-    fn dmx(&mut self, _: &DmxFrame, _: &mut Vec<(Target, VjCommand)>) {}
-    fn key(&mut self, _: &KeyMsg, _: &mut Vec<(Target, VjCommand)>) {}
-    fn run(&mut self, _: Vec<(Target, VjCommand)>) {}
-}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -232,7 +193,7 @@ pub struct Control {
     /// The next trigger is the one to learn: it is told to the window instead of executed.
     learning: Arc<AtomicBool>,
     /// The target of a VJ mapping the next control touched is to be learned for (see
-    /// [`crate::vj_control`]).
+    /// [`crate::vj::control`]).
     vj_learn: SharedLearn,
 }
 

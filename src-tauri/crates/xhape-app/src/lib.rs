@@ -25,6 +25,7 @@ pub mod show;
 pub mod startup;
 pub mod timecode_in;
 pub mod transport;
+pub mod vj;
 pub mod vj_media_tempos;
 pub mod voice;
 mod voice_jobs;
@@ -51,6 +52,7 @@ pub struct App {
     timecode_in: timecode_in::SharedTimecodeIn,
     control: control::SharedControl,
     voice: Arc<voice::VoiceState>,
+    grid: vj::SharedGrid,
     watches: watch::Watches,
     hooks: RwLock<Arc<dyn Hooks>>,
 }
@@ -72,16 +74,20 @@ impl App {
             timecode_in: timecode_in::SharedTimecodeIn::default(),
             control: control::SharedControl::default(),
             voice: Arc::default(),
+            grid: vj::SharedGrid::default(),
             watches: watch::Watches::default(),
             hooks: RwLock::new(Arc::new(hooks::NoHooks)),
         }
     }
 
-    /// Starts the threads that run for as long as the app lives: the audio analysis and the timer
-    /// of the grid's modulated sound. They end when the app is dropped.
+    /// Starts the threads that run for as long as the app lives: the audio analysis, the timer
+    /// of the grid's modulated sound, the Ableton Link session and the OSC feedback of the grid.
+    /// They end when the app is dropped.
     pub fn start_background(self: &Arc<Self>) {
         analysis::start(self);
         modulation::start(self);
+        vj::link::start(self);
+        vj::osc_feedback::start(self);
     }
 
     /// Gives the app what it still asks of the code that has not moved here (see [`Hooks`]).
@@ -103,6 +109,11 @@ impl App {
         &self.output
     }
 
+    /// What the VJ grid plays and the clock its clips play on.
+    pub fn grid(&self) -> &vj::SharedGrid {
+        &self.grid
+    }
+
     /// The smoothing of the VJ grid's modulation, shared by every screen and the sound.
     pub fn modulation(&self) -> &modulation::SharedModulation {
         &self.modulation
@@ -122,7 +133,7 @@ impl App {
     }
 
     /// The project being edited. Shared with the parts of the app that are not moved here yet
-    /// (the transport, the video output, the VJ grid...), which lock it as they always did.
+    /// (the video output...), which lock it as they always did.
     pub fn session(&self) -> &SharedSession {
         &self.session
     }

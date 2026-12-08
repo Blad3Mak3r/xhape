@@ -77,10 +77,10 @@ pub(super) struct Render {
     pub(super) timing_logged: Instant,
     /// What the VJ grid plays, and the grid copied from the session for a VJ project, which
     /// shows its grid instead of a timeline.
-    pub(super) grid: crate::vj_commands::SharedGrid,
+    pub(super) grid: xhape_app::vj::SharedGrid,
     pub(super) graph_feed: Arc<graph_feed::GraphFeed>,
     /// Puts the modulated values in the grid it draws.
-    pub(super) modulation: crate::modulation::SharedModulation,
+    pub(super) modulation: xhape_app::modulation::SharedModulation,
     pub(super) vj: Option<Arc<xhape_project::vj::Vj>>,
     /// The grid with its modulated values, kept between frames and patched; reset with `vj`.
     pub(super) drawn: Option<xhape_project::vj::Vj>,

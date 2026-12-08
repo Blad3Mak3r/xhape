@@ -2,7 +2,7 @@ use super::*;
 use crate::Event;
 
 impl Running {
-    /// Gives the output the sound of the VJ grid (see [`crate::vj_audio`]).
+    /// Gives the output the sound of the VJ grid (see [`crate::vj::audio`]).
     pub fn set_grid_audio(&self, mix: xhape_engine::grid_audio::GridMix) {
         self.output.set_grid_audio(mix);
     }
@@ -137,8 +137,8 @@ impl Running {
                 log::warn!("video output: surface lost, reconfigured ({losses} so far)");
                 surface_logged = losses;
             }
-            let (misses, bytes) = hooks.stream_stats();
-            if let Some((level, line)) = streaming.next(misses, bytes, Instant::now()) {
+            let stats = crate::vj::stream::stats();
+            if let Some((level, line)) = streaming.next(stats.misses, stats.bytes, Instant::now()) {
                 log::log!(level, "{line}");
             }
             let routes = reader.audio_routes();

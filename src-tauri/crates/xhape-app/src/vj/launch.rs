@@ -1,0 +1,117 @@
+use super::*;
+use crate::App;
+
+impl App {
+    /// Plays a clip of the grid on its layer from its first frame; a playing clip starts again.
+    pub fn vj_launch(&self, clip: &str) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            if play.request_clip(vj, clip, now) {
+                Ok(())
+            } else {
+                Err(ProjectError::Invalid(format!("no clip {clip}")))
+            }
+        })
+    }
+
+    /// Moves the playhead of the clip playing on a layer to `position`, a fraction of the clip's
+    /// length (brought into its region), as the hand scrubs.
+    pub fn vj_scrub(&self, layer: &str, position: f64) -> Result<GridState> {
+        if !position.is_finite() {
+            return Err(ProjectError::Invalid("a position is a number".into()));
+        }
+        play(self, |play, _, now| {
+            if play.scrub(layer, position.clamp(0.0, 1.0), now) {
+                Ok(())
+            } else {
+                Err(ProjectError::Invalid(format!("no clip plays on {layer}")))
+            }
+        })
+    }
+
+    /// Jumps to cue number `index` (0 to 7) of a clip: the clip's playhead moves there if it plays,
+    /// and the clip is launched there if it does not.
+    pub fn vj_cue(&self, clip: &str, index: usize) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            play.cue(vj, clip, index, now).ok_or_else(|| {
+                ProjectError::Invalid(format!("clip {clip} has no cue {}", index + 1))
+            })
+        })
+    }
+
+    /// Lets go of a clip: one triggered as a piano key stops.
+    pub fn vj_release(&self, clip: &str) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            if play.release(vj, clip, now) {
+                Ok(())
+            } else {
+                Err(ProjectError::Invalid(format!("no clip {clip}")))
+            }
+        })
+    }
+
+    /// Launches every clip of a column; the deck layers without a clip in it stop, global layers
+    /// play on.
+    pub fn vj_launch_column(&self, column: &str) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            if play.request_column(vj, column, None, now) {
+                Ok(())
+            } else {
+                Err(ProjectError::Invalid(format!("no column {column}")))
+            }
+        })
+    }
+
+    /// Launches the clips of a column on the layers of a group only, as the group's own column
+    /// trigger.
+    pub fn vj_launch_group_column(&self, group: &str, column: &str) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            if play.request_column(vj, column, Some(group), now) {
+                Ok(())
+            } else {
+                Err(ProjectError::Invalid(format!(
+                    "no group {group} or column {column}"
+                )))
+            }
+        })
+    }
+
+    /// Stops a layer, or every layer without one.
+    pub fn vj_stop(&self, layer: Option<&str>) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            play.stop(vj, layer, now);
+            Ok(())
+        })
+    }
+
+    /// Moves the crossfader: 0 is all side A, 1 all side B.
+    pub fn vj_crossfader(&self, position: f32) -> Result<GridState> {
+        play(self, |play, _, _| {
+            play.set_crossfader(position);
+            Ok(())
+        })
+    }
+
+    /// Puts the crossfader back in the middle.
+    pub fn vj_crossfader_reset(&self) -> Result<GridState> {
+        play(self, |play, _, _| {
+            play.set_crossfader(GridPlay::CROSSFADER_DEFAULT);
+            Ok(())
+        })
+    }
+
+    /// Moves the composition master, leaving individual layer levels untouched.
+    pub fn vj_master(&self, value: f32) -> Result<GridState> {
+        play(self, |play, _, _| {
+            play.set_master(value);
+            Ok(())
+        })
+    }
+
+    /// Blacks out the composition's picture or restores it, without stopping its playback.
+    pub fn vj_toggle_blackout(&self) -> Result<GridState> {
+        play(self, |play, _, _| {
+            play.set_blackout(None);
+            Ok(())
+        })
+    }
+}

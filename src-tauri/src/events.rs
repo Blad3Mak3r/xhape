@@ -20,6 +20,9 @@ pub(crate) fn forward(core: &Arc<App>, app: &AppHandle) {
             Event::OutputDeviceBack => app.emit("output-device-back", ()),
             Event::ControlAction(action) => app.emit("control-action", action),
             Event::ControlLearned(trigger) => app.emit("control-learned", trigger),
+            Event::VjControl(controlled) => app.emit("vj-control", controlled),
+            Event::VjLearned(source) => app.emit("vj-learned", source),
+            Event::VjLearnRefused(source) => app.emit("vj-learn-refused", source),
         };
     });
 }

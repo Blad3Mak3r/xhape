@@ -123,7 +123,7 @@ const PREVIEW_IDLE: Duration = Duration::from_secs(1);
 pub(super) struct Preview {
     clip: Option<String>,
     /// Its own clock and playhead (the grid's type, with only the clip launched).
-    grid: crate::vj_commands::Grid,
+    grid: xhape_app::vj::Grid,
     deck: Option<VideoDeck>,
     /// The session's revision and the clip the cut-down grid was made for, and the grid.
     cut: Option<(u64, String, String, xhape_project::vj::Vj)>,
@@ -269,7 +269,7 @@ impl VideoOutputs {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .tempo_bpm();
-        let (play, now, clock) = tick_grid(&app.state::<crate::vj_commands::SharedGrid>(), vj, bpm);
+        let (play, now, clock) = tick_grid(crate::core(app).grid(), vj, bpm);
         let modulation = Arc::clone(crate::core(app).modulation());
         let drawn = modulation.draw(vj, &mut frames.drawn, clock);
         let size = composition_size(&session);
@@ -395,7 +395,9 @@ impl VideoOutputs {
             preview.watching = true;
             watch(Arc::clone(&self.preview));
         }
-        let tick = preview.grid.tick(vj, bpm);
+        let tick = preview
+            .grid
+            .tick(vj, bpm, &crate::video_commands::video_length);
         if preview.clip.as_deref() != Some(clip) {
             preview.clip = Some(clip.to_owned());
             // A new deck, so the last clip's decoders close and a file that failed to open is tried again.

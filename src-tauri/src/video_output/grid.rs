@@ -2,8 +2,8 @@ use super::*;
 
 /// What a frame of the VJ grid is drawn from.
 pub(crate) struct GridSources<'a> {
-    pub grid: &'a crate::vj_commands::SharedGrid,
-    pub modulation: &'a crate::modulation::SharedModulation,
+    pub grid: &'a xhape_app::vj::SharedGrid,
+    pub modulation: &'a xhape_app::modulation::SharedModulation,
     pub deck: &'a SharedDeck,
     /// The last frame the output windows made, shared among them; `None` evaluates every time.
     /// With the session revision the grid was copied at.
@@ -50,7 +50,7 @@ pub(crate) struct GridFrame {
 /// Moves the grid's clock on to now: what is playing, the instant, and the clock the modulation
 /// runs on.
 pub(super) fn tick_grid(
-    grid: &crate::vj_commands::SharedGrid,
+    grid: &xhape_app::vj::SharedGrid,
     vj: &xhape_project::vj::Vj,
     bpm: f64,
 ) -> (
@@ -60,7 +60,7 @@ pub(super) fn tick_grid(
 ) {
     let (play, now) = {
         let mut grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = grid.tick(vj, bpm);
+        let now = grid.tick(vj, bpm, &crate::video_commands::video_length);
         (grid.play.clone(), now)
     };
     let clock = xhape_project::vj_modulation::Clock {

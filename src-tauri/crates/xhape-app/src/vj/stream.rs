@@ -323,7 +323,7 @@ mod tests {
     use xhape_engine::streamed::Heading;
 
     fn fixture() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/xhape-video/tests/fixtures/tone.mp4")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../xhape-video/tests/fixtures/tone.mp4")
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! Everything here is pure, so it is tested without a controller or a network: [`react`] turns what
 //! was heard into the [`Command`]s of the mappings it matches, [`plan`] turns a command into the
 //! edit of the project ([`VjOp`]) or the playing action the app runs, and [`osc_command`] reads the
-//! fixed Resolume-style addresses. The app (`src-tauri/src/vj_control.rs`) only carries them out.
+//! fixed Resolume-style addresses. The app (`src-tauri/crates/xhape-app/src/vj/control.rs`) only carries them out.
 //!
 //! A target is one of three classes. A **continuous** one (a fader, a setting) is scaled from the
 //! 0 to 1 of the source into the mapping's own range, inverted or not. A **switch** (a bypass)

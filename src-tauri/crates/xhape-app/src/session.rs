@@ -425,8 +425,8 @@ impl App {
 
     /// Edits the VJ grid of a VJ project (see [`xhape_project::vj`]); the answer is the project
     /// with the edit made. `project` is `None` when the window knows the backend already holds its
-    /// project, which spares sending it. What a level or a mute changes in the sound is the
-    /// caller's to refresh (S1.7).
+    /// project, which spares sending it. A level, a side, a bypass or a solo changes how loud the
+    /// playing clips are, so the sound of the grid is rebuilt.
     pub fn vj_edit(
         &self,
         project: Option<Project>,
@@ -447,6 +447,8 @@ impl App {
             }
             s.edit_vj(op)
         })?;
+        crate::modulation::wake();
+        self.vj_refresh_sound();
         if graph {
             self.events.emit(Event::GraphPatchesChanged(
                 state.project.vj.graphs.patches.clone(),
@@ -460,10 +462,16 @@ impl App {
     /// Moves a level or a transform as a fader or a drag goes, without the project going back and
     /// forth; `vj_edit` keeps the value when the hand lets go.
     pub fn vj_preview(&self, op: xhape_project::VjOp) -> Result<()> {
+        // A look-only move cannot change what is heard, so the audio mix is not rebuilt for it.
+        let look_only = op.is_look_only();
         self.session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .preview_vj(op)
+            .preview_vj(op)?;
+        if !look_only {
+            self.vj_refresh_sound();
+        }
+        Ok(())
     }
 
     /// Writes the mappings and dashboard links of the VJ grid to a `.xhapemap` file.
@@ -552,15 +560,17 @@ impl App {
             .collect()
     }
 
-    /// What a watch of the capture `device` asks for: the next state when it changed since the
-    /// last time, including a format fallback. The caller paces it (`watch.rs`, S1.x).
-    pub fn vj_capture_poll(
+    /// Sends the state of the capture `device` to `sink` whenever it changes, including a format
+    /// fallback, until the watch `id` is stopped.
+    pub fn vj_capture_watch(
         &self,
+        id: u32,
         device: String,
-    ) -> impl FnMut() -> Option<serde_json::Value> + Send + 'static {
+        sink: impl FnMut(serde_json::Value) -> bool + Send + 'static,
+    ) {
         use xhape_capture::State;
         let mut changes = crate::watch::Changes::default();
-        move || {
+        let poll = move || {
             changes
                 .next(xhape_capture::status(&device))
                 .map(|status| match status {
@@ -574,7 +584,9 @@ impl App {
                         serde_json::json!({ "state": state, "refused": status.refused })
                     }
                 })
-        }
+        };
+        self.watches
+            .start(id, std::time::Duration::from_millis(1500), poll, sink);
     }
 }
 

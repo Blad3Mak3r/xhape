@@ -17,8 +17,10 @@ use std::time::Duration;
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::{self, Bands, Clock, Modulator, Values};
 
-use crate::App;
 use crate::analysis::SharedAnalysis;
+use crate::vj::SharedGrid;
+use crate::watch::Changes;
+use crate::{App, SharedSession};
 
 /// How often the grid's sound is rebuilt while a layer's volume or master is modulated.
 const SOUND_EVERY: Duration = Duration::from_millis(33);
@@ -130,7 +132,38 @@ fn timer(app: &Weak<App>) {
         busy = modulated || session.grid_ref().is_some_and(Vj::has_beat_clips);
         drop(session);
         if modulated || retempo {
-            app.hooks().grid_sound_changed();
+            app.vj_refresh_sound();
         }
     }
+}
+
+impl App {
+    /// Sends the modulated values of the grid to `sink` whenever they change, until the watch `id`
+    /// is stopped: for the inspector to mark on its controls. Empty outside a VJ project or when
+    /// nothing is modulated.
+    pub fn vj_modulation_watch(&self, id: u32, sink: impl FnMut(Values) -> bool + Send + 'static) {
+        let session = Arc::clone(self.session());
+        let (grid, modulation) = (Arc::clone(self.grid()), Arc::clone(self.modulation()));
+        let mut changes = Changes::default();
+        self.watches().start(
+            id,
+            Duration::from_millis(33),
+            move || changes.next(values(&session, &grid, &modulation)),
+            sink,
+        );
+    }
+}
+
+fn values(session: &SharedSession, grid: &SharedGrid, modulation: &Modulation) -> Values {
+    let Some(vj) = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .grid_shared()
+    else {
+        return Values::default();
+    };
+    if !vj.is_modulated() {
+        return Values::default();
+    }
+    modulation.values(&vj, crate::vj::clock(session, grid))
 }

@@ -248,6 +248,11 @@ pub fn read_probe(session: &SharedSession, asset: &VideoAsset) -> Option<VideoPr
     probe(session, &shared_probes(), asset, CACHE.get()?, true).ok()
 }
 
+/// What FFmpeg read of the video `id`, as the VJ grid asks for it; never reads.
+pub fn video_length(id: &str) -> Option<xhape_app::hooks::VideoLength> {
+    probed(id).as_ref().map(crate::hooks::length_of)
+}
+
 /// What FFmpeg read of the video `id`, if it did; never reads.
 pub fn probed(id: &str) -> Option<VideoProbe> {
     shared_probes()

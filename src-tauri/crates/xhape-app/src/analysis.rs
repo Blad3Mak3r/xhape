@@ -1,6 +1,6 @@
 //! The audio analysis the VJ grid's modulation listens to: a thread reads the source chosen in the
 //! preferences (the grid's own sound, an audio input, or nothing) and leaves the low, mid and high
-//! bands and the level in atomics for the video frame step (see `modulation.rs`) and the
+//! bands and the level in atomics for the video frame step (see `xhape-app/src/modulation.rs`) and the
 //! composition bar's meter. The logic is in [`xhape_engine::analysis`]; this opens and closes the
 //! sources, and retries an input that failed.
 

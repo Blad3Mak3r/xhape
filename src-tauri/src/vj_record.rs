@@ -186,8 +186,8 @@ pub fn shutdown(app: &AppHandle) {
 }
 
 struct Sources {
-    grid: crate::vj_commands::SharedGrid,
-    modulation: crate::modulation::SharedModulation,
+    grid: xhape_app::vj::SharedGrid,
+    modulation: xhape_app::modulation::SharedModulation,
     deck: video_output::SharedDeck,
 }
 
@@ -392,7 +392,7 @@ fn start(app: &AppHandle, recording: &SharedRecording) -> Result<RecordState, St
     let job = Job {
         session,
         sources: Sources {
-            grid: Arc::clone(&app.state::<crate::vj_commands::SharedGrid>()),
+            grid: Arc::clone(crate::core(app).grid()),
             modulation: Arc::clone(crate::core(app).modulation()),
             deck: Arc::clone(outputs.deck()),
         },
