@@ -679,6 +679,39 @@ impl Shell {
         }
     }
 
+    /// Replaces the open editor with the one of the other kind of show: the file at `path`, or a new show of `mode`.
+    pub(crate) fn switch_editor(self: &Rc<Self>, path: Option<PathBuf>, mode: Option<ProjectMode>) {
+        let untitled = self.say("project.untitled");
+        self.edit_with(
+            move |app| {
+                // A locked show stays where it is.
+                drop(app.window_editor_closing()?);
+                app.window_editor_open(path.clone(), false, mode, None)?;
+                let mode = match &path {
+                    Some(path) => xhape_project::read_meta(path)
+                        .map_or(ProjectMode::default(), |meta| meta.mode),
+                    None => mode.unwrap_or_default(),
+                };
+                Ok((load_document(app, path, mode, None, &untitled)?, mode))
+            },
+            |shell, mode| {
+                // The new editor is in its place: the one of the other kind goes, with its tools.
+                let mut windows = shell.windows.borrow_mut();
+                windows.graph = None;
+                windows.advanced_output = None;
+                // A window that is shown outlives its handle: it is hidden before it goes.
+                if mode == ProjectMode::Vj {
+                    if let Some(old) = windows.editor.take() {
+                        let _ = old.window().hide();
+                    }
+                } else if let Some(old) = windows.vj.take() {
+                    let _ = old.window().hide();
+                }
+            },
+            |_| {},
+        );
+    }
+
     /// Replaces the editor with the welcome window once the show can be left.
     pub(crate) fn leave_editor(self: &Rc<Self>) {
         self.background(
@@ -692,8 +725,13 @@ impl Shell {
                     let mut windows = shell.windows.borrow_mut();
                     windows.graph = None;
                     windows.advanced_output = None;
-                    windows.editor = None;
-                    windows.vj = None;
+                    // A window that is shown outlives its handle: it is hidden before it goes.
+                    if let Some(old) = windows.editor.take() {
+                        let _ = old.window().hide();
+                    }
+                    if let Some(old) = windows.vj.take() {
+                        let _ = old.window().hide();
+                    }
                 }
                 Err(err) => log::warn!("the editor stays open: {err}"),
             },

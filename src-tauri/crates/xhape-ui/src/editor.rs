@@ -235,6 +235,10 @@ pub enum Run {
     Rail(u8),
     /// The VJ screen: a new VJ show, and the rows of its menus.
     NewVj,
+    /// A new cue show, which opens in the cue editor.
+    NewCue,
+    /// A new VJ show from the template of this place in the list.
+    NewFromTemplate(u8),
     StopAll,
     ClockToggle,
     ClockStop,
@@ -681,6 +685,8 @@ pub struct VjMenuState {
     /// The names of the decks and whether each is the one shown.
     pub decks: Vec<(String, bool)>,
     pub layers: usize,
+    /// The names of the templates a new show can start from.
+    pub templates: Vec<String>,
     /// The layer the Layer menu acts on, by its place from the bottom.
     pub layer: Option<VjLayerMenu>,
 }
@@ -710,8 +716,19 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
             title: "menu.file",
             rows: vec![
                 Row::item("vj.menu.newVj", Some("new"), Some(Run::NewVj)),
-                Row::later("vj.menu.newCue", None),
-                Row::later("vj.menu.newFromTemplate", None),
+                Row::item("vj.menu.newCue", None, Some(Run::NewCue)),
+                Row::submenu(
+                    "vj.menu.newFromTemplate",
+                    s.templates
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| {
+                            let mut row = Row::new(MenuKind::Item, Label::Raw(name.clone()));
+                            row.run = Some(Run::NewFromTemplate(i.min(255) as u8));
+                            row
+                        })
+                        .collect(),
+                ),
                 Row::item("menu.open", Some("open"), Some(Run::Open)),
                 Row::rule(),
                 Row::item("menu.save", Some("save"), Some(Run::Save)),
@@ -910,6 +927,24 @@ pub fn vj_deck_rows(only: bool) -> Vec<Row> {
     vec![
         Row::item("vj.deck.rename", None, Some(Run::Context(0))),
         Row::item("vj.deck.remove", None, Some(Run::Context(1))).off(only),
+    ]
+}
+
+/// The right-click menu of a group header: Rename (`Context(0)`), fold (1) and Ungroup (2).
+pub fn vj_group_rows(collapsed: bool) -> Vec<Row> {
+    vec![
+        Row::item("vj.group.rename", None, Some(Run::Context(0))),
+        Row::item(
+            if collapsed {
+                "vj.group.expand"
+            } else {
+                "vj.group.collapse"
+            },
+            None,
+            Some(Run::Context(1)),
+        ),
+        Row::rule(),
+        Row::item("vj.group.ungroup", None, Some(Run::Context(2))),
     ]
 }
 

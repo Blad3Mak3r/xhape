@@ -2684,8 +2684,28 @@ impl CueEditor {
                     }
                 },
             ),
-            // The VJ screen's own rows; its window answers them.
-            _ => {}
+            // The VJ screen's own rows: its window answers them, this one has no such screen.
+            Run::NewVj
+            | Run::NewCue
+            | Run::NewFromTemplate(_)
+            | Run::StopAll
+            | Run::ClockToggle
+            | Run::ClockStop
+            | Run::Crossfader(_)
+            | Run::AddDeck
+            | Run::AddColumn
+            | Run::DeckStep(_)
+            | Run::GoToDeck(_)
+            | Run::AddLayer(_)
+            | Run::LayerKey(_)
+            | Run::LayerSide(_)
+            | Run::LayerEject
+            | Run::LayerMove(_)
+            | Run::RemoveLayer
+            | Run::RemoveDeck
+            | Run::RemoveDeckAt(_)
+            | Run::OpenGraph
+            | Run::Context(_) => {}
         }
     }
 

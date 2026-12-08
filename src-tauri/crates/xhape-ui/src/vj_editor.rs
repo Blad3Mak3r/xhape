@@ -18,14 +18,17 @@ use xhape_app::analysis::Levels;
 use xhape_app::history::{Document, SaveResult, SavedLinks};
 use xhape_app::timecode_in::{InputStatus, Source};
 use xhape_app::transport::OutputSinks;
+use xhape_app::video::RecordState;
+use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj::{BeatOp, GridState};
 use xhape_app::vj_view::bar::{self, Quantize};
 use xhape_app::vj_view::grid::{self, Fader, Toggle};
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
-use xhape_project::vj::{Autopilot, ClockSource, Side};
+use xhape_project::vj::{Autopilot, ClockSource, Group, Side};
 use xhape_project::vj_layout::ClipSize;
+use xhape_project::vj_presets::TemplateInfo;
 use xhape_project::{Project, ProjectMode, VjOp};
 
 use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
@@ -41,13 +44,27 @@ const FRAME: Duration = Duration::from_millis(16);
 const PLAY_WATCH: u32 = 0x564a_0001;
 const LEVELS_WATCH: u32 = 0x564a_0002;
 const TIMECODE_WATCH: u32 = 0x564a_0003;
+const HARDWARE_WATCH: u32 = 0x564a_0004;
+const RECORD_WATCH: u32 = 0x564a_0005;
 
 /// What the editor does once the unsaved changes are settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Then {
     Leave,
     New,
+    /// A new cue show, which the cue editor opens.
+    NewCue,
+    /// A new show from the template of this place in the list.
+    Template(usize),
     Open,
+}
+
+/// Where a document went to when the user asked for another one.
+enum Next {
+    /// This window shows it.
+    Here(Box<Document>),
+    /// It is of another kind of show: the editor of that kind opens the file.
+    Switch(PathBuf),
 }
 
 /// The newest of what the lanes report, left for the UI thread.
@@ -57,6 +74,8 @@ struct Feed {
     play: Mutex<Option<GridState>>,
     levels: Mutex<Option<Levels>>,
     incoming: Mutex<Option<InputStatus>>,
+    stats: Mutex<Option<VjHardwareStats>>,
+    record: Mutex<Option<RecordState>>,
     /// Something in the feed is newer than what was drawn.
     changed: AtomicBool,
     /// Cleared with the window, so that the lanes drop their sinks.
@@ -77,6 +96,7 @@ enum Context {
     None,
     Deck(usize),
     Layer(usize),
+    Group(usize),
 }
 
 struct State {
@@ -89,6 +109,11 @@ struct State {
     play: GridState,
     levels: Option<Levels>,
     incoming: Option<InputStatus>,
+    stats: Option<VjHardwareStats>,
+    record: Option<RecordState>,
+    /// A recording that went wrong is being stopped.
+    stopping_record: bool,
+    templates: Vec<TemplateInfo>,
     /// The source whose input is being watched.
     watching: Option<ClockSource>,
     menus: Vec<Menu>,
@@ -144,6 +169,10 @@ impl VjEditor {
                 play: GridState::default(),
                 levels: None,
                 incoming: None,
+                stats: None,
+                record: None,
+                stopping_record: false,
+                templates: Vec::new(),
                 watching: None,
                 menus: Vec::new(),
                 menu_state: None,
@@ -271,7 +300,12 @@ impl VjEditor {
                     3 => Toggle::Side(Side::A),
                     _ => Toggle::Side(Side::B),
                 };
-                let op = e.with_layer(at, |layer| grid::toggle(layer, toggle));
+                let op = if e.group_id(at).is_some() {
+                    e.with_group(at, |group| grid::toggle_group(group, toggle))
+                        .flatten()
+                } else {
+                    e.with_layer(at, |layer| grid::toggle(layer, toggle))
+                };
                 if let Some(op) = op {
                     e.edit(op);
                 }
@@ -280,7 +314,10 @@ impl VjEditor {
         self.on(
             |d, f| d.on_layer_stopped(f),
             |e, at| {
-                if let Some(id) = e.layer_id(at) {
+                // On a group's header the key takes the group away.
+                if let Some(group) = e.group_id(at) {
+                    e.edit(VjOp::Ungroup { group });
+                } else if let Some(id) = e.layer_id(at) {
                     e.play_answer(|app| app.vj_stop(Some(&id)));
                 }
             },
@@ -297,11 +334,11 @@ impl VjEditor {
         self.on(
             |d, f| d.on_layer_renamed(move |at, name| f((at, name))),
             |e, (at, name)| {
-                if let Some(id) = e.layer_id(at) {
-                    e.edit(VjOp::RenameLayer {
-                        layer: id,
-                        name: name.to_string(),
-                    });
+                let name = name.to_string();
+                if let Some(group) = e.group_id(at) {
+                    e.edit(VjOp::RenameGroup { group, name });
+                } else if let Some(layer) = e.layer_id(at) {
+                    e.edit(VjOp::RenameLayer { layer, name });
                 }
             },
         );
@@ -315,10 +352,36 @@ impl VjEditor {
             },
         );
         self.on(
+            |d, f| d.on_layer_transition_picked(move |at, row| f((at, row))),
+            |e, (at, row)| {
+                let op = e
+                    .with_layer(at, |layer| {
+                        let view = e.view.borrow();
+                        grid::transition_edit(layer, view.transition_row(row)?)
+                    })
+                    .flatten();
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_group_launched(move |at, column| f((at, column))),
+            |e, (at, column)| {
+                if let (Some(group), Some(column)) = (e.group_id(at), e.column_id(column)) {
+                    e.play_answer(|app| app.vj_launch_group_column(&group, &column));
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_record_stopped(move || f(())),
+            |e, ()| e.stop_recording(),
+        );
+        self.on(
             |d, f| d.on_fader_moved(move |at, which, v| f((at, which, v))),
             |e, (at, which, v)| {
-                if let (Some(id), Some(fader)) = (e.layer_id(at), Fader::from_index(which))
-                    && let Err(err) = e.app.vj_preview(fader.op(&id, v))
+                if let Some(op) = e.fader_op(at, which, v)
+                    && let Err(err) = e.app.vj_preview(op)
                 {
                     log::warn!("a fader did not move: {err}");
                 }
@@ -327,28 +390,34 @@ impl VjEditor {
         self.on(
             |d, f| d.on_fader_set(move |at, which, v| f((at, which, v))),
             |e, (at, which, v)| {
-                if let (Some(id), Some(fader)) = (e.layer_id(at), Fader::from_index(which)) {
-                    e.edit(fader.op(&id, v));
+                if let Some(op) = e.fader_op(at, which, v) {
+                    e.edit(op);
                 }
             },
         );
         self.on(
             |d, f| d.on_fader_nudged(move |at, which, steps| f((at, which, steps))),
             |e, (at, which, steps)| {
-                let value = e.with_layer(at, |layer| {
-                    Fader::from_index(which)
-                        .map(|fader| (fader, grid::nudged(fader.value(layer), steps)))
-                });
-                if let (Some(id), Some(Some((fader, value)))) = (e.layer_id(at), value) {
-                    e.edit(fader.op(&id, value));
+                let current = Fader::from_index(which).and_then(|fader| e.fader_value(at, fader));
+                if let Some(current) = current
+                    && let Some(op) = e.fader_op(at, which, grid::nudged(current, steps))
+                {
+                    e.edit(op);
                 }
             },
         );
         self.on(
             |d, f| d.on_fader_reset(move |at, which| f((at, which))),
             |e, (at, which)| {
-                if let (Some(id), Some(fader)) = (e.layer_id(at), Fader::from_index(which)) {
-                    e.edit(fader.reset(&id));
+                let Some(fader) = Fader::from_index(which) else {
+                    return;
+                };
+                let op = match e.group_id(at) {
+                    Some(group) => fader.group_reset(&group),
+                    None => e.layer_id(at).map(|id| fader.reset(&id)),
+                };
+                if let Some(op) = op {
+                    e.edit(op);
                 }
             },
         );
@@ -588,7 +657,7 @@ impl VjEditor {
     }
 
     /// Looks for what the lanes left, and draws it once.
-    fn tick(&self) {
+    fn tick(self: &Rc<Self>) {
         if !self.feed.changed.swap(false, Ordering::AcqRel) {
             return;
         }
@@ -606,7 +675,14 @@ impl VjEditor {
             if let Some(incoming) = take(&self.feed.incoming) {
                 state.incoming = Some(incoming);
             }
+            if let Some(stats) = take(&self.feed.stats) {
+                state.stats = Some(stats);
+            }
+            if let Some(record) = take(&self.feed.record) {
+                state.record = Some(record);
+            }
         }
+        self.stop_failed_recording();
         self.refresh();
     }
 
@@ -632,6 +708,8 @@ impl VjEditor {
                     .is_some_and(|position| position.state == TransportState::Playing),
                 incoming: state.incoming.as_ref(),
                 levels: state.levels.as_ref(),
+                stats: state.stats.as_ref(),
+                record: state.record.as_ref(),
             };
             self.view
                 .borrow_mut()
@@ -674,6 +752,7 @@ impl VjEditor {
                     })
                     .collect(),
                 layers: vj.layers.len(),
+                templates: state.templates.iter().map(|t| t.name.clone()).collect(),
                 layer,
             }
         };
@@ -734,6 +813,57 @@ impl VjEditor {
             .iter()
             .find(|layer| layer.id == id)
             .map(read)
+    }
+
+    /// The id of the group on row `at` of the headers, when the row is one.
+    fn group_id(&self, at: i32) -> Option<String> {
+        self.view.borrow().group(at).map(|row| row.id.clone())
+    }
+
+    /// Runs `read` on the group of row `at`, as the project has it now.
+    fn with_group<R>(&self, at: i32, read: impl FnOnce(&Group) -> R) -> Option<R> {
+        let id = self.group_id(at)?;
+        let state = self.state.borrow();
+        state
+            .document
+            .project()
+            .vj
+            .groups
+            .iter()
+            .find(|group| group.id == id)
+            .map(read)
+    }
+
+    /// The edit of moving fader `which` of the header on row `at` to `value`: a group has two of them.
+    fn fader_op(&self, at: i32, which: i32, value: f32) -> Option<VjOp> {
+        let fader = Fader::from_index(which)?;
+        match self.group_id(at) {
+            Some(group) => fader.group_op(&group, value),
+            None => Some(fader.op(&self.layer_id(at)?, value)),
+        }
+    }
+
+    fn fader_value(&self, at: i32, fader: Fader) -> Option<f32> {
+        if self.group_id(at).is_some() {
+            return self
+                .with_group(at, |group| fader.group_value(group))
+                .flatten();
+        }
+        self.with_layer(at, |layer| fader.value(layer))
+    }
+
+    /// The id of column `at` of the deck the grid shows.
+    fn column_id(&self, at: i32) -> Option<String> {
+        let state = self.state.borrow();
+        let vj = &state.document.project().vj;
+        let deck = vj
+            .decks
+            .iter()
+            .find(|deck| deck.id == vj.deck)
+            .or(vj.decks.first())?;
+        deck.columns
+            .get(usize::try_from(at).ok()?)
+            .map(|column| column.id.clone())
     }
 
     fn deck_id(&self, at: i32) -> Option<String> {
@@ -798,6 +928,12 @@ impl VjEditor {
 
     /// Opens the menu of a layer header where it was right-clicked.
     fn open_layer_menu(self: &Rc<Self>, at: i32) {
+        if let Some(collapsed) = self.with_group(at, |group| group.collapsed) {
+            let mut state = self.state.borrow_mut();
+            state.context = Context::Group(usize::try_from(at).unwrap_or(0));
+            self.show_context(&mut state, editor::vj_group_rows(collapsed));
+            return;
+        }
         let Some(id) = self.layer_id(at) else { return };
         let (rows, index) = {
             let state = self.state.borrow();
@@ -834,6 +970,21 @@ impl VjEditor {
     fn context_row(self: &Rc<Self>, context: Context, index: u8) {
         match context {
             Context::None => {}
+            Context::Group(at) => {
+                let row = i32::try_from(at).unwrap_or(0);
+                let Some(group) = self.group_id(row) else {
+                    return;
+                };
+                let collapsed = self.with_group(row, |g| g.collapsed).unwrap_or(false);
+                match index {
+                    0 => self.data().set_renaming_layer(row),
+                    1 => self.edit(VjOp::GroupCollapse {
+                        group,
+                        on: !collapsed,
+                    }),
+                    _ => self.edit(VjOp::Ungroup { group }),
+                }
+            }
             Context::Deck(at) => {
                 let at = i32::try_from(at).unwrap_or(0);
                 match index {
@@ -918,6 +1069,8 @@ impl VjEditor {
     fn run(self: &Rc<Self>, run: Run) {
         match run {
             Run::NewVj => self.guard(Then::New),
+            Run::NewCue => self.guard(Then::NewCue),
+            Run::NewFromTemplate(at) => self.guard(Then::Template(usize::from(at))),
             Run::Open => self.guard(Then::Open),
             Run::Save => self.save(false, None),
             Run::SaveAs => self.save(true, None),
@@ -1045,7 +1198,30 @@ impl VjEditor {
                 self.context_row(context, index);
             }
             // The rows of the cue editor's timeline mean nothing on this screen.
-            _ => {}
+            Run::New
+            | Run::PlayPause
+            | Run::Stop
+            | Run::FrameBack
+            | Run::FrameForward
+            | Run::SecondBack
+            | Run::SecondForward
+            | Run::ViewEdit
+            | Run::ViewLive
+            | Run::Panic
+            | Run::SelectAll
+            | Run::Delete
+            | Run::Deselect
+            | Run::Split
+            | Run::ToggleSnap
+            | Run::SnapSource(_)
+            | Run::Ripple(_)
+            | Run::CycleRipple
+            | Run::GridStep(_)
+            | Run::ZoomIn
+            | Run::ZoomOut
+            | Run::ZoomFit
+            | Run::Follow
+            | Run::Rail(_) => {}
         }
     }
 
@@ -1194,6 +1370,12 @@ impl VjEditor {
         let feed = Arc::clone(&self.feed);
         self.app
             .vj_analysis_watch(LEVELS_WATCH, move |levels| feed.put(&feed.levels, levels));
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .vj_hardware_watch(HARDWARE_WATCH, move |stats| feed.put(&feed.stats, stats));
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .vj_record_watch(RECORD_WATCH, move |record| feed.put(&feed.record, record));
         self.sync_clock_input();
         let name = self.state.borrow().document.project().name.clone();
         self.data()
@@ -1235,13 +1417,15 @@ impl VjEditor {
                     .map(|prefs| Keys::new(&prefs.keymap))
                     .unwrap_or_default();
                 let size = app.vj_layout_get().map(|state| state.clip_size).ok();
+                let templates = app.vj_templates_list();
                 let opened = open_output(app, &project, &feed);
-                (keys, size, opened)
+                (keys, size, templates, opened)
             },
-            |editor, (keys, size, opened)| {
+            |editor, (keys, size, templates, opened)| {
                 {
                     let mut state = editor.state.borrow_mut();
                     state.keys = keys;
+                    state.templates = templates;
                     state.menu_state = None;
                     match opened {
                         Ok(info) => state.info = Some(info),
@@ -1336,9 +1520,35 @@ impl VjEditor {
                 let untitled = self.say("project.untitled");
                 self.replace_document(move |app| {
                     app.project_new(untitled, FrameRate::Fps25, Some(ProjectMode::Vj))
-                        .map(|state| Some(Document::load(state.project, None, state.active)))
+                        .map(|state| {
+                            Some(Next::Here(Box::new(Document::load(
+                                state.project,
+                                None,
+                                state.active,
+                            ))))
+                        })
                         .map_err(|err| err.to_string())
                 });
+            }
+            Then::NewCue => {
+                self.with_shell(|shell| shell.switch_editor(None, Some(ProjectMode::Timeline)))
+            }
+            Then::Template(at) => {
+                let id = self.state.borrow().templates.get(at).map(|t| t.id.clone());
+                let untitled = self.say("project.untitled");
+                if let Some(id) = id {
+                    self.replace_document(move |app| {
+                        app.vj_template_new(&id, &untitled)
+                            .map(|state| {
+                                Some(Next::Here(Box::new(Document::load(
+                                    state.project,
+                                    None,
+                                    state.active,
+                                ))))
+                            })
+                            .map_err(|err| err.to_string())
+                    });
+                }
             }
             Then::Open => self.replace_document(|app| {
                 let Some(path) = rfd::FileDialog::new()
@@ -1347,29 +1557,35 @@ impl VjEditor {
                 else {
                     return Ok(None);
                 };
-                // A cue show opens in the cue editor, which is another window: this one only takes VJ shows.
+                // A cue show opens in the cue editor, which is another window: this one hands the file over.
                 let mode =
                     xhape_project::read_meta(&path).map_or(ProjectMode::Vj, |meta| meta.mode);
                 if mode != ProjectMode::Vj {
-                    return Err("this is a cue show".to_owned());
+                    return Ok(Some(Next::Switch(path)));
                 }
                 app.project_open(path.clone())
-                    .map(|state| Some(Document::load(state.project, Some(path), state.active)))
+                    .map(|state| {
+                        Some(Next::Here(Box::new(Document::load(
+                            state.project,
+                            Some(path),
+                            state.active,
+                        ))))
+                    })
                     .map_err(|err| err.to_string())
             }),
         }
     }
 
-    /// Switches to the document `make` answers (none when the user cancelled).
+    /// Switches to the document `make` answers (none when the user cancelled), or to the editor of its kind.
     fn replace_document(
         self: &Rc<Self>,
-        make: impl FnOnce(&App) -> Result<Option<Document>, String> + Send + 'static,
+        make: impl FnOnce(&App) -> Result<Option<Next>, String> + Send + 'static,
     ) {
         self.background(make, |editor, made| match made {
-            Ok(Some(document)) => {
+            Ok(Some(Next::Here(document))) => {
                 {
                     let mut state = editor.state.borrow_mut();
-                    state.document = document;
+                    state.document = *document;
                     state.menu_state = None;
                     state.selected = None;
                     state.info = None;
@@ -1382,12 +1598,64 @@ impl VjEditor {
                 editor.refresh();
                 editor.start();
             }
+            Ok(Some(Next::Switch(path))) => {
+                editor.with_shell(|shell| shell.switch_editor(Some(path), None));
+            }
             Ok(None) => {}
             Err(err) => {
                 log::warn!("the show was not replaced: {err}");
                 editor.data().set_message(err.into());
             }
         });
+    }
+
+    /// Stops the recording, which adds its file to the media of the show.
+    fn stop_recording(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| app.vj_record_stop(project).map_err(|err| err.to_string()),
+            |editor, stopped| {
+                editor.state.borrow_mut().stopping_record = false;
+                match stopped {
+                    Ok(saved) => {
+                        let name = std::path::Path::new(&saved.path).file_name().map_or_else(
+                            || saved.path.clone(),
+                            |n| n.to_string_lossy().into_owned(),
+                        );
+                        editor
+                            .state
+                            .borrow_mut()
+                            .document
+                            .apply(saved.state.project, saved.state.active);
+                        editor.after_edit();
+                        editor
+                            .data()
+                            .set_message(editor.say1("status.recordSaved", &name).into());
+                    }
+                    Err(err) => {
+                        log::warn!("the recording did not stop cleanly: {err}");
+                        editor.data().set_message(err.into());
+                    }
+                }
+            },
+        );
+    }
+
+    /// A recording that went wrong on its own is stopped, which saves what was written.
+    fn stop_failed_recording(self: &Rc<Self>) {
+        let failed = {
+            let mut state = self.state.borrow_mut();
+            let failed = !state.stopping_record
+                && state
+                    .record
+                    .as_ref()
+                    .is_some_and(|record| record.recording && record.error.is_some());
+            state.stopping_record |= failed;
+            failed
+        };
+        if failed {
+            self.stop_recording();
+        }
     }
 
     /// Saves the show, asking where when it never was saved or `as_new`; `then` goes on afterwards.
@@ -1475,5 +1743,7 @@ impl Drop for VjEditor {
         self.app.watches().stop(PLAY_WATCH);
         self.app.watches().stop(LEVELS_WATCH);
         self.app.watches().stop(TIMECODE_WATCH);
+        self.app.watches().stop(HARDWARE_WATCH);
+        self.app.watches().stop(RECORD_WATCH);
     }
 }
