@@ -63,6 +63,8 @@ export struct VjLayer {
     in-group: bool,
     // The row of `VjData.transitions` that is on.
     transition-mode: int,
+    // The picture of the clip on air: its cell's.
+    image: image,
 }
 
 // What the audio analysis is doing, as the meter shows it.
@@ -1264,7 +1266,17 @@ component LayerName inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 0;
             max-width: 110px;
-            TouchArea { double-clicked => { VjData.renaming-layer = root.at; } }
+            // The name takes the clicks of the header's own area, so it passes them on: select and the menu.
+            TouchArea {
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                        VjData.layer-menu(root.at);
+                        VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+                double-clicked => { VjData.renaming-layer = root.at; }
+            }
         }
         if root.renaming: InlineName {
             width: 110px;
@@ -1459,6 +1471,14 @@ component LayerHeader inherits Rectangle {
             border-width: Theme.rule-width;
             border-color: root.layer.has-clip ? Theme.signal : Theme.ink-faint;
             if !root.layer.has-clip: Icon { name: "video"; tint: Theme.ink-faint; opacity: 0.7; width: 18px; height: 18px; }
+            if root.layer.has-clip: Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.layer.image;
+                image-fit: cover;
+            }
             if root.layer.has-clip && root.layer.left != "": Rectangle {
                 x: parent.width - self.width - 3px;
                 y: parent.height - self.height - 5px;
@@ -1575,7 +1595,17 @@ component GroupName inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
-            TouchArea { double-clicked => { VjData.renaming-layer = root.at; } }
+            // The name takes the clicks of the header's own area, so it passes them on: select and the menu.
+            TouchArea {
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                        VjData.layer-menu(root.at);
+                        VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+                double-clicked => { VjData.renaming-layer = root.at; }
+            }
         }
         if root.renaming: InlineName {
             horizontal-stretch: 1;

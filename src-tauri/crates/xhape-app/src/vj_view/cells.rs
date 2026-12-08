@@ -6,11 +6,10 @@ use std::sync::Arc;
 
 use xhape_project::VideoAsset;
 use xhape_project::keymap::ActionView;
-use xhape_project::vj::{
-    Clip, Direction, DropAt, DropSource, Generator, Playback, Tempo, Trigger, Vj, VjOp,
-};
+use xhape_project::vj::{Clip, Direction, DropAt, DropSource, Playback, Tempo, Trigger, Vj, VjOp};
 
 use super::grid::{ClipLabel, Row, clip_label};
+pub use super::sketch::{Swatch, swatch};
 use crate::timeline_view::tiles::Strip;
 use crate::vj::GridState;
 
@@ -240,24 +239,6 @@ pub fn press(clip: Option<&ClipCell>, media: Media) -> Press {
 
 // ---- Pictures ----
 
-/// A generator's sketch in a cell: a gradient at `angle` degrees (0 up, 90 right, as CSS) through `stops`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Swatch {
-    pub angle: f32,
-    /// RGB and where it sits, 0 to 1.
-    pub stops: Vec<([u8; 3], f32)>,
-}
-
-const BARS: [[u8; 3]; 7] = [
-    [255, 255, 255],
-    [255, 255, 0],
-    [0, 255, 255],
-    [0, 255, 0],
-    [255, 0, 255],
-    [255, 0, 0],
-    [0, 0, 255],
-];
-
 /// The colour of `#rgb` or `#rrggbb`; white when it is not one.
 pub fn hex(text: &str) -> [u8; 3] {
     let digits = text.trim().trim_start_matches('#');
@@ -277,91 +258,6 @@ pub fn hex(text: &str) -> [u8; 3] {
         _ => None,
     }
     .unwrap_or([255; 3])
-}
-
-/// A generator's picture in a cell: its colours when it has them, a dim tint when a sketch would be a drawing.
-pub fn swatch(generator: &Generator) -> Swatch {
-    let flat = |c: [u8; 3]| Swatch {
-        angle: 0.0,
-        stops: vec![(c, 0.0), (c, 1.0)],
-    };
-    match generator {
-        Generator::Solid { colour } => flat(hex(colour)),
-        Generator::Strobe { colour, .. } => Swatch {
-            angle: 135.0,
-            stops: vec![
-                (hex(colour), 0.0),
-                (hex(colour), 0.43),
-                ([5, 6, 7], 0.43),
-                ([5, 6, 7], 1.0),
-            ],
-        },
-        Generator::Gradient { from, to, angle } => Swatch {
-            angle: angle + 90.0,
-            stops: vec![(hex(from), 0.0), (hex(to), 1.0)],
-        },
-        Generator::Bars => Swatch {
-            angle: 90.0,
-            stops: BARS
-                .iter()
-                .enumerate()
-                .flat_map(|(i, c)| {
-                    let n = BARS.len() as f32;
-                    [(*c, i as f32 / n), (*c, (i + 1) as f32 / n)]
-                })
-                .collect(),
-        },
-        Generator::Noise { colour, .. } => Swatch {
-            angle: 125.0,
-            stops: vec![([20, 22, 26], 0.0), (hex(colour), 1.0)],
-        },
-        _ => Swatch {
-            angle: 125.0,
-            stops: vec![([34, 38, 56], 0.0), ([47, 59, 82], 1.0)],
-        },
-    }
-}
-
-impl Swatch {
-    /// The sketch as `w` x `h` RGBA pixels.
-    pub fn pixels(&self, w: u32, h: u32) -> Vec<u8> {
-        let (sin, cos) = self.angle.to_radians().sin_cos();
-        let (fw, fh) = (w as f32, h as f32);
-        let length = (fw * sin).abs() + (fh * cos).abs();
-        let mut out = Vec::with_capacity((w * h * 4) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let (dx, dy) = (x as f32 + 0.5 - fw / 2.0, y as f32 + 0.5 - fh / 2.0);
-                let t = ((dx * sin - dy * cos) / length.max(1.0) + 0.5).clamp(0.0, 1.0);
-                let [r, g, b] = self.colour(t);
-                out.extend_from_slice(&[r, g, b, 255]);
-            }
-        }
-        out
-    }
-
-    /// The colour at `t` along the gradient line: the stops blend, and two at one place make a hard edge.
-    fn colour(&self, t: f32) -> [u8; 3] {
-        let mut previous = self.stops[0];
-        for stop in &self.stops {
-            if t <= stop.1 {
-                let span = stop.1 - previous.1;
-                let k = if span <= 0.0 {
-                    1.0
-                } else {
-                    (t - previous.1) / span
-                };
-                let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * k) as u8;
-                return [
-                    mix(previous.0[0], stop.0[0]),
-                    mix(previous.0[1], stop.0[1]),
-                    mix(previous.0[2], stop.0[2]),
-                ];
-            }
-            previous = *stop;
-        }
-        previous.0
-    }
 }
 
 /// The picture of a strip at `position` (0 to 1) of the video: its size and RGBA pixels.
@@ -539,6 +435,7 @@ pub fn drop_op(clip: &str, layer: &str, at: DropAt, over: Option<&str>) -> Optio
 mod tests {
     use super::*;
     use xhape_project::ProjectMode;
+    use xhape_project::vj::Generator;
 
     fn show() -> xhape_project::Project {
         let mut project = xhape_project::Project::new("Show", xhape_core::FrameRate::Fps25);
@@ -592,8 +489,8 @@ mod tests {
         // The first layer is the bottom one: the last row.
         let clip = grid.rows.last().unwrap()[1].as_ref().expect("a clip");
         assert_eq!(
-            clip.swatch.as_ref().unwrap().stops[0].0,
-            [255, 0, 0],
+            &clip.swatch.as_ref().unwrap().pixels(2, 2)[..3],
+            &[255, 0, 0],
             "the colour of the generator"
         );
         assert!(clip.asset.is_none());
@@ -683,22 +580,6 @@ mod tests {
         assert_eq!(hex("#ff8000"), [255, 128, 0]);
         assert_eq!(hex("#f80"), [255, 136, 0]);
         assert_eq!(hex("nope"), [255; 3]);
-    }
-
-    #[test]
-    fn a_swatch_should_run_from_its_first_colour_to_its_last() {
-        let gradient = swatch(&Generator::Gradient {
-            from: "#000000".into(),
-            to: "#ffffff".into(),
-            angle: 0.0,
-        });
-        // 0 degrees of the backend is left to right, which the swatch says as 90.
-        let pixels = gradient.pixels(8, 2);
-        assert!(pixels[0] < 40, "the left is dark");
-        assert!(pixels[7 * 4] > 215, "the right is light");
-        let bars = swatch(&Generator::Bars).pixels(14, 1);
-        assert_eq!(&bars[..3], &[255, 255, 255]);
-        assert_eq!(&bars[13 * 4..13 * 4 + 3], &[0, 0, 255]);
     }
 
     #[test]

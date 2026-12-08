@@ -458,6 +458,8 @@ pub struct LayerRow {
     pub group: Option<String>,
     /// The clip on air, and how far its layer's transition is while one runs.
     pub clip: Option<ClipLabel>,
+    /// The id of that clip, for its picture.
+    pub clip_id: Option<String>,
     pub playing: bool,
     pub stopping: bool,
     /// How far the layer's transition is, 0 to 1, while one runs.
@@ -484,6 +486,7 @@ pub fn layers(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<LayerRow>
                     .find(|clip| clip.id == air.clip)
                     .map(|clip| clip_label(clip, videos, &vj.graphs))
             });
+            let clip_id = air.filter(|_| clip.is_some()).map(|air| air.clip.clone());
             LayerRow {
                 id: layer.id.clone(),
                 number: at + 1,
@@ -503,6 +506,7 @@ pub fn layers(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<LayerRow>
                 transition_pick: Pick::of_transition(layer),
                 group: layer.group.clone(),
                 clip,
+                clip_id,
                 playing: air.is_some(),
                 stopping: air.is_some_and(|air| air.stopping),
                 progress: air.and_then(|air| air.transition),
@@ -715,6 +719,62 @@ mod tests {
         assert_eq!(rows[count - 1].number, 1);
         assert_eq!(rows[0].name, Name::Numbered(count));
         assert!(rows.iter().all(|row| !row.playing && row.clip.is_none()));
+    }
+
+    #[test]
+    fn a_layer_should_name_the_clip_on_air_for_its_picture() {
+        use xhape_project::vj::{DropAt, DropSource, Generator};
+        let (mut project, _) = show();
+        let layer = project.vj.layers[0].id.clone();
+        let column = project.vj.columns().next().unwrap().id.clone();
+        let mut n = 0;
+        xhape_project::vj::apply(
+            &mut project,
+            VjOp::DropClips {
+                sources: vec![DropSource::Generator {
+                    generator: Generator::Bars,
+                }],
+                layer,
+                at: DropAt::Cell { column },
+            },
+            || {
+                n += 1;
+                format!("n{n}")
+            },
+        )
+        .unwrap();
+        let clip = project.vj.layers[0].clips[0].id.clone();
+        let mut play = idle();
+        assert_eq!(
+            layers(&project.vj, &project.videos, &play)[count_top(&project)].clip_id,
+            None
+        );
+        play.playing.push(crate::vj::PlayingClip {
+            layer: project.vj.layers[0].id.clone(),
+            clip: clip.clone(),
+            seconds: 0.0,
+            position: None,
+            progress: None,
+            remaining: None,
+            region: xhape_project::vj::Region {
+                start: 0.0,
+                end: 1.0,
+            },
+            cues: Default::default(),
+            rate: 1.0,
+            pass_seconds: None,
+            level: 1.0,
+            transition: None,
+            stopping: false,
+            line: None,
+        });
+        let rows = layers(&project.vj, &project.videos, &play);
+        assert_eq!(rows[count_top(&project)].clip_id, Some(clip));
+    }
+
+    /// The row of the first layer, the bottom one.
+    fn count_top(project: &xhape_project::Project) -> usize {
+        project.vj.layers.len() - 1
     }
 
     #[test]

@@ -467,6 +467,12 @@ impl VjView {
             count: Default::default(),
             in_group: row.group.is_some(),
             transition_mode: row_of(&self.transition_rows, &row.transition_pick),
+            image: row
+                .clip_id
+                .as_deref()
+                .and_then(|id| self.cells.iter().find(|cell| cell.clip == id))
+                .map(|cell| cell.image)
+                .unwrap_or_default(),
         }
     }
 
@@ -507,6 +513,7 @@ impl VjView {
             .into(),
             in_group: false,
             transition_mode: -1,
+            image: Default::default(),
         }
     }
 
@@ -596,7 +603,7 @@ fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
         .as_deref()
         .and_then(|asset| library.strips.get(asset));
     let image = match (&clip.swatch, strip) {
-        (Some(swatch), _) => picture(96, 54, &swatch.pixels(96, 54)),
+        (Some(swatch), _) => picture(160, 90, &swatch.pixels(160, 90)),
         (None, Some(strip)) => cells::frame(strip, THUMB_AT)
             .map(|(w, h, pixels)| picture(w, h, &pixels))
             .unwrap_or_default(),
