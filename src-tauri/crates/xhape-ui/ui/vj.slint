@@ -5,10 +5,11 @@ import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
 import { ContextMenu, DockTabs, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TabItem, TipBubble } from "widgets.slint";
 import { StatusBar } from "timeline.slint";
+import { InspectorBody, InspectorData } from "vj-inspector.slint";
 
 // The VJ screen (plan item V1): the composition bar, the decks, the layer headers and the crossfader, as
 // `src/vj/*.tsx` and `src/vj/styles/*.css` draw them. The clip grid is V2's; the panels the later items fill (the
-// monitors V3, the inspectors V4, the browsers V5) are drawn as empty regions of the size they have, so the
+// monitors V3, the browsers V5) are drawn as empty regions of the size they have, so the
 // layout is already the final one. Everything shown is what the glue (`src/vj.rs`) writes into `VjData`; what the
 // user does is said back through its callbacks, and what it means is `xhape_app::vj_view`'s.
 
@@ -2286,7 +2287,36 @@ component DeckPanel inherits Panel {
     }
 }
 
-// ---- The panels of the later items ----
+// ---- The inspectors and the panels of the later items ----
+
+// The inspector: the tabs of what it shows, and the rows of the one chosen (`vj-inspector.slint`). The Mappings tab
+// is the later item V7's.
+component InspectorPanel inherits Panel {
+    in property <[TabItem]> tabs;
+    VerticalLayout {
+        DockTabs {
+            tabs: root.tabs;
+            current: InspectorData.tab;
+            picked(index) => { InspectorData.tab-picked(index); }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if InspectorData.tab != 5: InspectorBody {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+            if InspectorData.tab == 5: Text {
+                x: 12px;
+                y: 10px;
+                text: InspectorData.later;
+                color: Theme.ink-faint;
+                font-size: 12px;
+            }
+        }
+    }
+}
 
 // The strip of tabs of a docked group, with its panel empty until the item that fills it lands.
 component DockGroup inherits Panel {
@@ -2567,14 +2597,13 @@ export component VjWindow inherits BaseWindow {
                 fps: root.preview-fps;
                 empty: root.preview-empty;
             }
-            // The inspectors: V4. The browsers: V5.
-            DockGroup {
+            // The inspectors. The browsers: V5.
+            InspectorPanel {
                 x: 4px;
                 y: 4px + parent.top-h + parent.gap;
                 width: parent.bottom-left-w;
                 height: parent.inner-h - parent.top-h - parent.gap;
                 tabs: root.inspector-tabs;
-                later: "V4";
             }
             DockGroup {
                 x: 4px + parent.bottom-left-w + parent.gap;

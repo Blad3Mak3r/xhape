@@ -8,6 +8,7 @@ export const vjTransport = {
   "vj.autopilot.short.random": "RND",
   "vj.transport.title": "Transport",
   "vj.transport.bar": "Clip timeline: click or drag to move the playhead; drag the handles to set the region",
+  "vj.transport.region": "Region",
   "vj.transport.in": "Region start",
   "vj.transport.out": "Region end",
   "vj.transport.direction": "Direction",

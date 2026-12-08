@@ -47,6 +47,7 @@ slint-build = "~1.19"
 
 [dev-dependencies]
 i-slint-backend-testing = "~1.19"
+serde_json = "1"
 # The screenshot tests draw with the software renderer, which needs no display or GPU.
 slint = { version = "~1.19", default-features = false, features = [
     "std",

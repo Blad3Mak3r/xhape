@@ -1,0 +1,549 @@
+//! The inspectors of the VJ screen (plan item V4): what the Clip, Layer, Group, Composition and Dashboard panels
+//! show of the selection, as rows of controls, and the edit each control comes to. Every row is drawn from what
+//! the backend describes (the effect catalogue, the numbers of a generator, the ranges of a modulation), so a new
+//! effect or generator needs no code here. Nothing in this module knows Slint: the screen draws the rows and says
+//! what the user did (a position along a slider, a typed text, a pick); the answer is the edit to make.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use xhape_project::vj::VjOp;
+
+mod build;
+mod dashboard;
+mod effects;
+mod live;
+mod modulation;
+mod params;
+#[cfg(test)]
+mod tests;
+
+pub use build::rows;
+pub use live::{commit, drag};
+
+/// A text of the screen: its own, or the words of a key of `src/i18n` (the first of a list that has words).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Word {
+    Raw(String),
+    Key(String),
+    /// The first key that has words, and else the text it is given.
+    First(Vec<String>, String),
+    /// A key whose words take one value.
+    With(String, String),
+}
+
+impl Word {
+    pub fn key(key: impl Into<String>) -> Self {
+        Self::Key(key.into())
+    }
+
+    pub fn raw(text: impl Into<String>) -> Self {
+        Self::Raw(text.into())
+    }
+
+    pub fn with(key: impl Into<String>, value: impl ToString) -> Self {
+        Self::With(key.into(), value.to_string())
+    }
+
+    /// The first of `keys` that has words, and else `fallback`.
+    pub fn first(keys: &[String], fallback: &str) -> Self {
+        Self::First(keys.to_vec(), fallback.to_owned())
+    }
+
+    /// The keys it asks the words of.
+    pub fn keys(&self) -> Vec<&str> {
+        match self {
+            Self::Raw(_) => Vec::new(),
+            Self::Key(key) | Self::With(key, _) => vec![key],
+            Self::First(keys, _) => keys.iter().map(String::as_str).collect(),
+        }
+    }
+
+    /// The text, asking `say` for the words of a key and `with` for those of a key with a value. A key that has no
+    /// words answers itself.
+    pub fn text(
+        &self,
+        say: &dyn Fn(&str) -> String,
+        with: &dyn Fn(&str, &str) -> String,
+    ) -> String {
+        match self {
+            Self::Raw(text) => text.clone(),
+            Self::Key(key) => say(key),
+            Self::With(key, value) => with(key, value),
+            Self::First(keys, fallback) => {
+                for key in keys {
+                    let text = say(key);
+                    if text != *key {
+                        return text;
+                    }
+                }
+                fallback.clone()
+            }
+        }
+    }
+}
+
+/// The panels of the inspector, in the order of its tabs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Clip,
+    Layer,
+    Group,
+    Composition,
+    Dashboard,
+    Mappings,
+}
+
+impl Tab {
+    pub fn index(self) -> i32 {
+        self as i32
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        Some(match index {
+            0 => Self::Clip,
+            1 => Self::Layer,
+            2 => Self::Group,
+            3 => Self::Composition,
+            4 => Self::Dashboard,
+            5 => Self::Mappings,
+            _ => return None,
+        })
+    }
+}
+
+/// What the screen keeps of the inspector besides the selection: the tab, and what is folded or open.
+#[derive(Debug, Clone, Default)]
+pub struct State {
+    pub tab: Tab,
+    /// The group the Group tab shows.
+    pub group: Option<String>,
+    /// The effects folded shut, by id.
+    pub folded: HashSet<String>,
+    /// The settings whose modulation is open, by [`modulation::key`].
+    pub open: HashSet<String>,
+    /// The knob of the dashboard whose name, modulation and links are shown.
+    pub knob: usize,
+}
+
+impl State {
+    /// Takes in what a control asked of the screen itself; whether the rows are to be made again.
+    pub fn apply(&mut self, act: &Do) -> bool {
+        match act {
+            Do::Fold(id) => {
+                if !self.folded.remove(id) {
+                    self.folded.insert(id.clone());
+                }
+                true
+            }
+            Do::Open(key) => {
+                if !self.open.remove(key) {
+                    self.open.insert(key.clone());
+                }
+                true
+            }
+            Do::Start(key, _) => {
+                self.open.insert(key.clone());
+                true
+            }
+            Do::Knob(knob) => {
+                self.knob = *knob;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// What is selected on the grid, for the Clip and Layer tabs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Focus<'a> {
+    pub clip: Option<&'a str>,
+    pub layer: Option<&'a str>,
+}
+
+/// What a control asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Do {
+    Nothing,
+    /// An edit of the project.
+    Edit(VjOp),
+    /// Folds an effect shut, or opens it (by id).
+    Fold(String),
+    /// Opens the modulation of a setting, or closes it (by [`modulation::key`]).
+    Open(String),
+    /// A modulation starts on a setting: the edit, and its rows open.
+    Start(String, VjOp),
+    /// Sets the cue of a clip where the playhead is.
+    SetCue {
+        clip: String,
+        index: usize,
+    },
+    /// Jumps to the cue of a clip.
+    Jump {
+        clip: String,
+        index: usize,
+    },
+    /// Picks a knob of the dashboard.
+    Knob(usize),
+}
+
+/// What a setting is modulated by, and whether its rows are open.
+#[derive(Clone)]
+pub struct Mod {
+    pub on: bool,
+    pub open: bool,
+    key: String,
+    /// The edit that starts a modulation on it.
+    start: Option<VjOp>,
+}
+
+impl Mod {
+    /// What pressing the button of the modulation does: it starts one, or opens and closes its rows.
+    pub fn press(&self) -> Do {
+        match (&self.start, self.on) {
+            (Some(op), false) => Do::Start(self.key.clone(), op.clone()),
+            _ => Do::Open(self.key.clone()),
+        }
+    }
+}
+
+type Setter<T> = Rc<dyn Fn(T) -> Option<VjOp>>;
+
+/// A number, as the screen draws it: a slider, a handle to scrub it by and a box to type it in.
+#[derive(Clone)]
+pub struct Number {
+    /// The tag on the handle, and what the number is called for a screen reader.
+    pub tag: Word,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+    /// What the shown number is the value times: 100 for a percent.
+    pub shown: f64,
+    pub unit: String,
+    pub decimals: usize,
+    /// How much a pixel of dragging moves it, in its own units.
+    pub per_pixel: f64,
+    /// How much an arrow key moves it.
+    pub step: f64,
+    pub whole: bool,
+    pub modulation: Option<Mod>,
+    set: Setter<f64>,
+}
+
+impl Number {
+    pub(crate) fn new(
+        tag: Word,
+        value: f64,
+        (min, max): (f64, f64),
+        default: f64,
+        set: impl Fn(f64) -> Option<VjOp> + 'static,
+    ) -> Self {
+        Self {
+            tag,
+            value,
+            min,
+            max,
+            default,
+            shown: 1.0,
+            unit: String::new(),
+            decimals: 2,
+            per_pixel: (max - min) / 160.0,
+            step: (max - min) / 100.0,
+            whole: false,
+            modulation: None,
+            set: Rc::new(set),
+        }
+    }
+
+    /// Counted in percent: a hundred times the value, no decimals.
+    pub(crate) fn percent(mut self) -> Self {
+        self.shown = 100.0;
+        self.unit = "%".into();
+        self.decimals = 0;
+        self
+    }
+
+    pub(crate) fn unit(mut self, unit: &str, decimals: usize) -> Self {
+        self.unit = unit.into();
+        self.decimals = decimals;
+        self
+    }
+
+    /// Written as the value times `shown`.
+    pub(crate) fn scaled(mut self, shown: f64) -> Self {
+        self.shown = shown;
+        self
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn whole(mut self) -> Self {
+        self.whole = true;
+        self.decimals = 0;
+        self.step = 1.0;
+        self.per_pixel = ((self.max - self.min) / 160.0).max(0.05);
+        self
+    }
+
+    pub(crate) fn step(mut self, step: f64) -> Self {
+        self.step = step;
+        self
+    }
+
+    pub(crate) fn modulated(mut self, modulation: Option<Mod>) -> Self {
+        self.modulation = modulation;
+        self
+    }
+
+    /// The number as it is written.
+    pub fn text(&self) -> String {
+        format!("{:.*}", self.decimals, self.value * self.shown)
+    }
+
+    /// How far along the slider the value is, 0 to 1.
+    pub fn fraction(&self) -> f64 {
+        if self.max > self.min {
+            ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The edit of setting the number to `value`, brought into its range.
+    pub fn at(&self, value: f64) -> Option<VjOp> {
+        if !value.is_finite() {
+            return None;
+        }
+        let value = value.clamp(self.min, self.max);
+        (self.set)(if self.whole { value.round() } else { value })
+    }
+
+    /// The number a position along the slider says.
+    pub fn along(&self, fraction: f64) -> f64 {
+        self.min + (self.max - self.min) * fraction.clamp(0.0, 1.0)
+    }
+
+    /// The number a drag of `pixels` from `from` comes to; `fine` is a tenth of it.
+    pub fn dragged(&self, from: f64, pixels: f64, fine: bool) -> f64 {
+        from + pixels * self.per_pixel * if fine { 0.1 } else { 1.0 }
+    }
+
+    /// A text typed in the box, in the shown units; `None` when it is not a number.
+    pub fn typed(&self, text: &str) -> Option<f64> {
+        let number: f64 = text.trim().parse().ok().filter(|n: &f64| n.is_finite())?;
+        Some(number / self.shown)
+    }
+
+    /// The number an arrow key makes of the one shown: one step, ten with `fine`.
+    pub fn stepped(&self, direction: i32, fine: bool) -> f64 {
+        self.value + f64::from(direction) * self.step * if fine { 10.0 } else { 1.0 }
+    }
+}
+
+/// A button of a row: an icon or a few letters, lit while it is on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Button {
+    pub icon: &'static str,
+    pub text: String,
+    pub label: Word,
+    pub on: bool,
+    pub disabled: bool,
+    pub act: Do,
+    /// What an Alt-click does instead.
+    pub alt: Option<Do>,
+}
+
+impl Button {
+    pub(crate) fn icon(icon: &'static str, label: &str, act: Do) -> Self {
+        Self {
+            icon,
+            text: String::new(),
+            label: Word::key(label),
+            on: false,
+            disabled: false,
+            act,
+            alt: None,
+        }
+    }
+
+    pub(crate) fn text(text: &str, label: Word, act: Do) -> Self {
+        Self {
+            icon: "",
+            text: text.into(),
+            label,
+            on: false,
+            disabled: false,
+            act,
+            alt: None,
+        }
+    }
+
+    pub(crate) fn on(mut self, on: bool) -> Self {
+        self.on = on;
+        self
+    }
+
+    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+/// An option of a select: an item, or a heading over the items after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub word: Word,
+    pub heading: bool,
+}
+
+/// The head of a section, or of an effect with its buttons.
+#[derive(Clone, Default)]
+pub struct Head {
+    pub buttons: Vec<Button>,
+    /// For an effect: whether it is folded shut, which its name toggles.
+    pub fold: Option<(String, bool)>,
+    /// Drawn dim: the effect is bypassed.
+    pub dim: bool,
+    /// A second line of small text under the name.
+    pub count: Option<String>,
+}
+
+/// What a row holds.
+#[derive(Clone)]
+pub enum Control {
+    Head(Head),
+    /// Words, as the label.
+    Note,
+    /// One number, or two that belong together (X and Y).
+    Numbers(Vec<Number>),
+    Segments {
+        options: Vec<Word>,
+        current: usize,
+        pick: Setter<usize>,
+    },
+    Select {
+        options: Vec<Choice>,
+        current: Option<usize>,
+        pick: Setter<usize>,
+    },
+    Colour {
+        value: String,
+        set: Setter<String>,
+    },
+    Flag {
+        on: bool,
+        set: Setter<bool>,
+    },
+    Text {
+        value: String,
+        placeholder: Word,
+        set: Setter<String>,
+    },
+    Buttons(Vec<Button>),
+}
+
+/// One row of an inspector.
+#[derive(Clone)]
+pub struct Row {
+    /// What the row is, the same from one drawing to the next while it is the same row.
+    pub id: String,
+    pub label: Word,
+    pub hint: Option<Word>,
+    /// 1 for the rows of a modulation, under their setting.
+    pub depth: u8,
+    pub control: Control,
+}
+
+impl Row {
+    pub(crate) fn new(id: impl Into<String>, label: Word, control: Control) -> Self {
+        Self {
+            id: id.into(),
+            label,
+            hint: None,
+            depth: 0,
+            control,
+        }
+    }
+
+    pub(crate) fn note(id: impl Into<String>, label: Word) -> Self {
+        Self::new(id, label, Control::Note)
+    }
+
+    pub(crate) fn head(id: impl Into<String>, label: Word, head: Head) -> Self {
+        Self::new(id, label, Control::Head(head))
+    }
+
+    pub(crate) fn numbers(id: impl Into<String>, label: Word, numbers: Vec<Number>) -> Self {
+        Self::new(id, label, Control::Numbers(numbers))
+    }
+
+    pub(crate) fn hint(mut self, hint: Word) -> Self {
+        self.hint = Some(hint);
+        self
+    }
+
+    pub(crate) fn deep(mut self) -> Self {
+        self.depth = 1;
+        self
+    }
+
+    /// The numbers of the row.
+    pub fn number(&self, field: usize) -> Option<&Number> {
+        match &self.control {
+            Control::Numbers(numbers) => numbers.get(field),
+            _ => None,
+        }
+    }
+
+    /// The edit of picking the option `at` of a segmented control or a select.
+    pub fn pick(&self, at: usize) -> Option<VjOp> {
+        match &self.control {
+            Control::Segments { pick, .. } | Control::Select { pick, .. } => pick(at),
+            _ => None,
+        }
+    }
+
+    pub fn flag(&self, on: bool) -> Option<VjOp> {
+        match &self.control {
+            Control::Flag { set, .. } => set(on),
+            _ => None,
+        }
+    }
+
+    /// The edit of a colour or a text typed in the row.
+    pub fn text(&self, text: String) -> Option<VjOp> {
+        match &self.control {
+            Control::Colour { set, .. } | Control::Text { set, .. } => set(text),
+            _ => None,
+        }
+    }
+
+    /// What button `at` asks for; with `alt`, what an Alt-click does.
+    pub fn press(&self, at: usize, alt: bool) -> Do {
+        let buttons = match &self.control {
+            Control::Buttons(buttons) => buttons,
+            Control::Head(head) => &head.buttons,
+            _ => return Do::Nothing,
+        };
+        match buttons.get(at) {
+            Some(button) if !button.disabled => match (&button.alt, alt) {
+                (Some(act), true) => act.clone(),
+                _ => button.act.clone(),
+            },
+            _ => Do::Nothing,
+        }
+    }
+
+    /// What the name of an effect asks for: folding it.
+    pub fn fold(&self) -> Do {
+        match &self.control {
+            Control::Head(Head {
+                fold: Some((id, _)),
+                ..
+            }) => Do::Fold(id.clone()),
+            _ => Do::Nothing,
+        }
+    }
+}

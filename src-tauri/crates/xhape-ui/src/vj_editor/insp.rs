@@ -1,0 +1,309 @@
+//! The inspector of the VJ window: what its controls say the user did, as the edits the backend makes of it
+//! (`xhape_app::vj_view::inspector`). A number dragged goes through `Document::controlled` and the backend's
+//! preview, so a sweep is one step of undo; every other control is one edit.
+
+use std::rc::Rc;
+
+use xhape_app::vj_view::inspector::{self, Do, Tab};
+use xhape_project::VjOp;
+
+use super::VjEditor;
+use crate::InspectorData;
+use crate::vj_inspector::Scrub;
+
+impl VjEditor {
+    fn on_inspector<A: 'static>(
+        self: &Rc<Self>,
+        install: impl FnOnce(&InspectorData<'_>, Box<dyn Fn(A)>),
+        call: impl Fn(&Rc<Self>, A) + 'static,
+    ) {
+        use slint::ComponentHandle;
+        let weak = Rc::downgrade(self);
+        install(
+            &self.window.global::<InspectorData>(),
+            Box::new(move |args| {
+                if let Some(editor) = weak.upgrade() {
+                    call(&editor, args);
+                }
+            }),
+        );
+    }
+
+    /// Hooks the callbacks of the inspector to the methods below.
+    pub(super) fn wire_inspector(self: &Rc<Self>) {
+        self.on_inspector(
+            |d, f| d.on_slid(move |row, field, at| f((row, field, at))),
+            |e, (row, field, at)| e.slide(row, field, at, false),
+        );
+        self.on_inspector(
+            |d, f| d.on_slid_end(move |row, field, at| f((row, field, at))),
+            |e, (row, field, at)| e.slide(row, field, at, true),
+        );
+        self.on_inspector(
+            |d, f| d.on_scrubbed(move |row, field, dx, fine, end| f((row, field, dx, fine, end))),
+            |e, (row, field, dx, fine, end)| e.scrub(row, field, f64::from(dx), fine, end),
+        );
+        self.on_inspector(
+            |d, f| d.on_typed(move |row, field, text| f((row, field, text))),
+            |e, (row, field, text)| {
+                let op = e
+                    .inspector
+                    .borrow()
+                    .number(row, field)
+                    .and_then(|n| n.typed(&text).and_then(|v| n.at(v)));
+                match op {
+                    Some(op) => e.edit(op),
+                    // What was typed is not a number: the box shows the value again.
+                    None => e.redraw_inspector(),
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| {
+                d.on_stepped(move |row, field, direction, fine| f((row, field, direction, fine)))
+            },
+            |e, (row, field, direction, fine)| {
+                let op = e
+                    .inspector
+                    .borrow()
+                    .number(row, field)
+                    .and_then(|n| n.at(n.stepped(direction, fine)));
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_reset(move |row, field| f((row, field))),
+            |e, (row, field)| {
+                let op = e
+                    .inspector
+                    .borrow()
+                    .number(row, field)
+                    .and_then(|n| n.at(n.default));
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_modulate(move |row, field| f((row, field))),
+            |e, (row, field)| {
+                let act = e
+                    .inspector
+                    .borrow()
+                    .number(row, field)
+                    .and_then(|n| n.modulation.map(|m| m.press()));
+                if let Some(act) = act {
+                    e.run_do(act);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_picked(move |row, at| f((row, at))),
+            |e, (row, at)| {
+                let op = usize::try_from(at)
+                    .ok()
+                    .and_then(|at| e.inspector.borrow().row(row).and_then(|r| r.pick(at)));
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_flipped(move |row, on| f((row, on))),
+            |e, (row, on)| {
+                let op = e.inspector.borrow().row(row).and_then(|r| r.flag(on));
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_written(move |row, text| f((row, text))),
+            |e, (row, text)| {
+                let op = e
+                    .inspector
+                    .borrow()
+                    .row(row)
+                    .and_then(|r| r.text(text.to_string()));
+                match op {
+                    Some(op) => e.edit(op),
+                    None => e.redraw_inspector(),
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_pressed(move |row, button, alt| f((row, button, alt))),
+            |e, (row, button, alt)| {
+                let act = usize::try_from(button)
+                    .ok()
+                    .and_then(|button| e.inspector.borrow().row(row).map(|r| r.press(button, alt)));
+                if let Some(act) = act {
+                    e.run_do(act);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_folded(f),
+            |e, row| {
+                let act = e.inspector.borrow().row(row).map(|r| r.fold());
+                if let Some(act) = act {
+                    e.run_do(act);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_tab_picked(f),
+            |e, index| {
+                if let Some(tab) = Tab::from_index(index) {
+                    e.inspector.borrow_mut().show(tab);
+                    e.refresh();
+                }
+            },
+        );
+    }
+
+    /// Writes the words the inspector's controls need, once the window knows its language.
+    pub(super) fn word_inspector(&self) {
+        use slint::ComponentHandle;
+        let data = self.window.global::<InspectorData>();
+        data.set_mod_tip(self.say("vj.mod.label").into());
+        // The Mappings tab is the later item V7's.
+        data.set_later("V7".into());
+    }
+
+    /// Makes the rows again, so that a control that was typed in shows what the project holds.
+    fn redraw_inspector(&self) {
+        self.inspector.borrow_mut().changed();
+        self.refresh();
+    }
+
+    /// What a control asked for.
+    fn run_do(self: &Rc<Self>, act: Do) {
+        match &act {
+            Do::Nothing => {}
+            Do::Edit(op) => self.edit(op.clone()),
+            Do::Start(_, op) => {
+                self.inspector.borrow_mut().state.apply(&act);
+                self.edit(op.clone());
+            }
+            Do::Fold(_) | Do::Open(_) | Do::Knob(_) => {
+                if self.inspector.borrow_mut().state.apply(&act) {
+                    self.redraw_inspector();
+                }
+            }
+            Do::SetCue { clip, index } => {
+                // At the playhead; a clip that does not play puts it at the start of its region.
+                let state = self.state.borrow();
+                let position = state
+                    .play
+                    .playing
+                    .iter()
+                    .find(|p| p.clip == *clip && !p.stopping)
+                    .and_then(|p| p.position)
+                    .or_else(|| {
+                        state
+                            .document
+                            .project()
+                            .vj
+                            .find_clip(clip)
+                            .map(|(_, c)| f64::from(c.region.start))
+                    })
+                    .unwrap_or(0.0);
+                drop(state);
+                self.edit(VjOp::ClipCue {
+                    clip: clip.clone(),
+                    index: *index,
+                    position: Some(position as f32),
+                });
+            }
+            Do::Jump { clip, index } => {
+                self.play_answer(|app| app.vj_cue(clip, *index));
+            }
+        }
+    }
+
+    /// A slider was moved (or let go) to `at` along its range.
+    fn slide(self: &Rc<Self>, row: i32, field: i32, at: f32, end: bool) {
+        let op = self
+            .inspector
+            .borrow()
+            .number(row, field)
+            .and_then(|n| n.at(n.along(f64::from(at))));
+        if let Some(op) = op {
+            self.hand(op, end);
+        }
+    }
+
+    /// A number was scrubbed by its handle, `dx` pixels from where the hand took it.
+    fn scrub(self: &Rc<Self>, row: i32, field: i32, dx: f64, fine: bool, end: bool) {
+        let (number, id) = {
+            let view = self.inspector.borrow();
+            let Some(number) = view.number(row, field) else {
+                return;
+            };
+            (
+                number,
+                view.row(row).map(|r| r.id.clone()).unwrap_or_default(),
+            )
+        };
+        let from = {
+            let mut view = self.inspector.borrow_mut();
+            let field = usize::try_from(field).unwrap_or(0);
+            match &view.scrub {
+                Some(scrub) if scrub.row == id && scrub.field == field => scrub.from,
+                _ => {
+                    view.scrub = Some(Scrub {
+                        row: id,
+                        field,
+                        from: number.value,
+                    });
+                    number.value
+                }
+            }
+        };
+        if end {
+            self.inspector.borrow_mut().scrub = None;
+        }
+        if let Some(op) = number.at(number.dragged(from, dx, fine)) {
+            self.hand(op, end);
+        }
+    }
+
+    /// A move of the hand, or its end: the value is previewed while the hand moves and the edit made when it lets go,
+    /// the whole sweep being one step of undo.
+    fn hand(self: &Rc<Self>, op: VjOp, end: bool) {
+        let result = {
+            let mut state = self.state.borrow_mut();
+            let mut view = self.inspector.borrow_mut();
+            if end {
+                let moved = std::mem::take(&mut view.moved);
+                inspector::commit(&self.app, &mut state.document, op, moved).map(|()| true)
+            } else {
+                let shown = inspector::drag(&self.app, &mut state.document, op);
+                if matches!(shown, Ok(true)) {
+                    view.moved = true;
+                }
+                shown
+            }
+        };
+        match result {
+            Ok(true) if end => self.after_edit(),
+            Ok(true) => self.redraw_inspector_and_grid(),
+            Ok(false) => {}
+            Err(err) => {
+                log::warn!("the edit was refused: {err}");
+                self.data().set_message(err.to_string().into());
+                self.inspector.borrow_mut().moved = false;
+                self.redraw_inspector();
+            }
+        }
+    }
+
+    /// The project moved under the hand: the inspector and the grid show it, with no more than that.
+    fn redraw_inspector_and_grid(&self) {
+        self.changed();
+        self.refresh();
+    }
+}

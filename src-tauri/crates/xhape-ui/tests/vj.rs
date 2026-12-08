@@ -91,6 +91,31 @@ fn the_vj_screen_of_a_show_should_draw() {
     window
         .global::<VjData>()
         .set_message(with("status.opened", &state.project.name).into());
+    let tab_items = |keys: &[&str]| {
+        slint::ModelRc::new(slint::VecModel::from(
+            keys.iter()
+                .map(|key| xhape_ui::TabItem {
+                    text: plain(key).into(),
+                    playing: false,
+                    disabled: false,
+                    tooltip: Default::default(),
+                })
+                .collect::<Vec<_>>(),
+        ))
+    };
+    window.set_inspector_tabs(tab_items(&[
+        "vj.inspector.clip",
+        "vj.inspector.layer",
+        "vj.inspector.group",
+        "vj.inspector.composition",
+        "vj.dashboard.title",
+        "vj.inspector.mappings",
+    ]));
+    window.set_browser_tabs(tab_items(&[
+        "vj.media",
+        "vj.browser.generators",
+        "vj.effects",
+    ]));
     let mut view = VjView::default();
     view.attach(&window);
     let play = GridState::default();
@@ -118,6 +143,8 @@ fn the_vj_screen_of_a_show_should_draw() {
     shoot(1920, 1080, "v1-normal.png");
     shoot(1366, 768, "v1-compact.png");
     clip_grid(&app, &window, &mut view, &state.project, &say);
+    state = inspectors(&app, &window, state, &say);
+    draw(&mut view, &state.project);
 
     // The top layer folded.
     let top = state.project.vj.layers.last().unwrap().clone();
@@ -251,4 +278,156 @@ fn clip_grid(
             .all(|(a, b)| a.live == b.live)
     );
     app.vj_stop(None).unwrap();
+}
+
+/// The panels of the inspector: a generator clip with its settings, an effect added from the select and its
+/// settings, a modulation opened, the layer, the composition and the dashboard. Only the rows that differ are written.
+fn inspectors(
+    app: &App,
+    window: &VjWindow,
+    mut state: xhape_project::ProjectState,
+    say: &Say<'_>,
+) -> xhape_project::ProjectState {
+    use xhape_app::vj_view::inspector::{Do, Focus, Tab};
+    use xhape_ui::InspectorData;
+    use xhape_ui::vj_inspector::InspectorView;
+    let mut view = InspectorView::default();
+    view.attach(window);
+    let data = window.global::<InspectorData>();
+    let clip = state
+        .project
+        .vj
+        .layers
+        .iter()
+        .flat_map(|layer| {
+            layer
+                .clips
+                .iter()
+                .map(move |clip| (layer.id.clone(), clip.clone()))
+        })
+        .find(|(_, clip)| clip.generator.is_some())
+        .or_else(|| {
+            state
+                .project
+                .vj
+                .layers
+                .iter()
+                .flat_map(|layer| {
+                    layer
+                        .clips
+                        .iter()
+                        .map(move |clip| (layer.id.clone(), clip.clone()))
+                })
+                .next()
+        })
+        .expect("a show with a clip");
+    let focus = |clip: &str, layer: &str| (clip.to_owned(), layer.to_owned());
+    let (layer, clip) = (clip.0, clip.1);
+    let at = focus(&clip.id, &layer);
+    let draw = |view: &mut InspectorView, project: &xhape_project::Project, tab: Tab| {
+        view.show(tab);
+        view.draw(
+            window,
+            project,
+            &Focus {
+                clip: Some(&at.0),
+                layer: Some(&at.1),
+            },
+            say,
+        );
+    };
+    draw(&mut view, &state.project, Tab::Clip);
+    assert!(data.get_params().row_count() > 10, "the clip's rows");
+    shoot(1920, 1080, "v4-clip.png");
+    shoot(1366, 768, "v4-clip-compact.png");
+    // An effect from the select, the way a pick of it goes: the backend answers with the project.
+    let rows = xhape_app::vj_view::inspector::rows(
+        &state.project.vj,
+        &state.project.videos,
+        &Focus {
+            clip: Some(&clip.id),
+            layer: Some(&layer),
+        },
+        &view.state,
+    );
+    let add = rows.iter().find(|row| row.id.ends_with("/add")).unwrap();
+    for kind in ["vj.effect.hue", "vj.effect.kaleidoscope", "vj.effect.tint"] {
+        let rows = xhape_app::vj_view::inspector::rows(
+            &state.project.vj,
+            &state.project.videos,
+            &Focus {
+                clip: Some(&clip.id),
+                layer: Some(&layer),
+            },
+            &view.state,
+        );
+        let add = rows
+            .iter()
+            .find(|row| row.id.ends_with("/add"))
+            .unwrap_or(add);
+        let xhape_app::vj_view::inspector::Control::Select { options, .. } = &add.control else {
+            panic!("a select");
+        };
+        let at = options
+            .iter()
+            .position(|o| o.word == xhape_app::vj_view::inspector::Word::key(kind))
+            .unwrap();
+        state = app
+            .vj_edit(Some(state.project.clone()), add.pick(at).unwrap())
+            .unwrap();
+    }
+    view.changed();
+    draw(&mut view, &state.project, Tab::Clip);
+    let before = data.get_params().row_count();
+    shoot(1920, 1080, "v4-clip-effects.png");
+    // A modulation started on the first number of the first effect opens its rows under it.
+    let effect = state
+        .project
+        .vj
+        .layers
+        .iter()
+        .flat_map(|l| l.clips.iter())
+        .find(|c| c.id == clip.id)
+        .unwrap()
+        .effects[1]
+        .id
+        .clone();
+    let rows = xhape_app::vj_view::inspector::rows(
+        &state.project.vj,
+        &state.project.videos,
+        &Focus {
+            clip: Some(&clip.id),
+            layer: Some(&layer),
+        },
+        &view.state,
+    );
+    let row = rows
+        .iter()
+        .find(|row| row.id == format!("{effect}/segments"))
+        .expect("the segments of a kaleidoscope");
+    let Do::Start(key, op) = row.number(0).unwrap().modulation.as_ref().unwrap().press() else {
+        panic!("a modulation starts");
+    };
+    state = app
+        .vj_edit(Some(state.project.clone()), op.clone())
+        .unwrap();
+    view.state.apply(&Do::Start(key, op));
+    view.changed();
+    draw(&mut view, &state.project, Tab::Clip);
+    assert!(
+        data.get_params().row_count() > before,
+        "the modulation's rows"
+    );
+    shoot(1920, 1080, "v4-clip-modulation.png");
+    for (tab, name) in [
+        (Tab::Layer, "v4-layer.png"),
+        (Tab::Composition, "v4-composition.png"),
+        (Tab::Dashboard, "v4-dashboard.png"),
+    ] {
+        view.changed();
+        draw(&mut view, &state.project, tab);
+        assert_eq!(data.get_tab(), tab.index());
+        shoot(1920, 1080, name);
+    }
+    state
 }
