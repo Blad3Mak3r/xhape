@@ -34,6 +34,7 @@ pub mod update;
 pub mod video;
 pub mod vj;
 pub mod vj_media_tempos;
+pub mod vj_view;
 pub mod voice;
 mod voice_jobs;
 pub mod watch;
