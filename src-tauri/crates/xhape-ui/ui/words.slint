@@ -119,6 +119,29 @@ export global Words {
         if key == "frameRate.fps30" { return @tr("frameRate.fps30" => "30 fps"); }
         if key == "view.lockedPlaying" { return @tr("view.lockedPlaying" => "Stop playback before switching view."); }
         if key == "live.lock.blocked" { return @tr("live.lock.blocked" => "The show is locked. Unlock it in Live first."); }
+        if key == "live.action.noteOn" { return @tr("live.action.noteOn" => "Note on"); }
+        if key == "live.action.noteOff" { return @tr("live.action.noteOff" => "Note off"); }
+        if key == "live.action.controlChange" { return @tr("live.action.controlChange" => "Control change"); }
+        if key == "live.action.programChange" { return @tr("live.action.programChange" => "Program change"); }
+        if key == "live.action.msc" { return @tr("live.action.msc" => "Show control"); }
+        if key == "live.action.sysEx" { return @tr("live.action.sysEx" => "SysEx"); }
+        if key == "live.action.osc" { return @tr("live.action.osc" => "OSC"); }
+        if key == "live.kind.operator" { return @tr("live.kind.operator" => "Voice order"); }
+        if key == "live.kind.audio" { return @tr("live.kind.audio" => "Audio"); }
+        if key == "live.kind.note" { return @tr("live.kind.note" => "Note"); }
+        if key == "live.kind.midi" { return @tr("live.kind.midi" => "MIDI"); }
+        if key == "live.kind.osc" { return @tr("live.kind.osc" => "OSC"); }
+        if key == "live.kind.dmx" { return @tr("live.kind.dmx" => "DMX scene"); }
+        if key == "live.kind.video" { return @tr("live.kind.video" => "Video"); }
+        if key == "live.status.pending" { return @tr("live.status.pending" => "Pending"); }
+        if key == "live.status.next" { return @tr("live.status.next" => "Standby"); }
+        if key == "live.status.running" { return @tr("live.status.running" => "Playing"); }
+        if key == "live.status.done" { return @tr("live.status.done" => "Done"); }
+        if key == "live.status.muted" { return @tr("live.status.muted" => "Muted"); }
+        if key == "show.liveHelp" { return @tr("show.liveHelp" => "Choose a setlist and prepare its audio and outputs before the first GO."); }
+        if key == "show.createInEdit" { return @tr("show.createInEdit" => "Create a setlist in Edit to run your timelines as a show."); }
+        if key == "live.end" { return @tr("live.end" => "End of the show"); }
+        if key == "live.last" { return @tr("live.last" => "Last cue"); }
         if key == "event.tag.noteOn" { return @tr("event.tag.noteOn" => "NOTE"); }
         if key == "event.tag.noteOff" { return @tr("event.tag.noteOff" => "OFF"); }
         if key == "event.tag.controlChange" { return @tr("event.tag.controlChange" => "CC"); }
@@ -394,6 +417,10 @@ export global Words {
         if key == "status.tempoNone" { return @tr("status.tempoNone" => "{0}: no steady tempo found", value); }
         if key == "track.color.set" { return @tr("track.color.set" => "Colour {0}", value); }
         if key == "videoClip.hap.converting" { return @tr("videoClip.hap.converting" => "Converting to HAP: {0}%", value); }
+        if key == "live.at" { return @tr("live.at" => "At {0}", value); }
+        if key == "live.notes.left" { return @tr("live.notes.left" => "{0} left", value); }
+        if key == "panic.sent" { return @tr("panic.sent" => "MIDI panic sent (ports: {0})", value); }
+        if key == "panic.failed" { return @tr("panic.failed" => "MIDI panic could not reach: {0}", value); }
         return key;
     }
 

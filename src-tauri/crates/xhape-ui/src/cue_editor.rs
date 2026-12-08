@@ -18,11 +18,13 @@ use xhape_app::App;
 use xhape_app::history::{Document, SaveResult, SavedLinks};
 use xhape_app::transport::OutputSinks;
 use xhape_core::FrameRate;
+use xhape_engine::cues::LiveState;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
 use xhape_project::{OutputConfig, Project, ProjectMode};
 
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
+use crate::live::{LiveView, Say};
 use crate::shell::{Shell, on_editor, show};
 use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
@@ -50,6 +52,9 @@ struct Feed {
     /// The newest peak of each track (linear, by track id).
     levels: Mutex<HashMap<String, f32>>,
     levels_changed: AtomicBool,
+    /// The newest state of the show, for the Live screen.
+    live: Mutex<Option<LiveState>>,
+    live_changed: AtomicBool,
     /// Cleared with the window, so that the lane drops its sink.
     gone: AtomicBool,
 }
@@ -94,6 +99,12 @@ pub struct CueEditor {
     last_levels: Cell<Instant>,
     /// The long work the SELECTION panel started, which it shows while it runs.
     jobs: RefCell<Jobs>,
+    /// The Live screen: the cues, the state of the show and the search.
+    live: RefCell<LiveView>,
+    /// The answer to the last request for the cues; an older one is dropped.
+    live_ticket: Cell<u32>,
+    /// The frame the state was last asked for, when no output reports it.
+    live_asked: Cell<Option<u64>>,
 }
 
 /// What the work of the panel is doing now.
@@ -143,6 +154,7 @@ fn open_output(
 ) -> Result<OutputInfo, String> {
     let sink = Arc::clone(feed);
     let levels = Arc::clone(feed);
+    let show = Arc::clone(feed);
     let sinks = OutputSinks {
         position: Arc::new(move |position| {
             *sink.position.lock().unwrap_or_else(PoisonError::into_inner) = Some(position);
@@ -155,6 +167,11 @@ fn open_output(
             held.extend(peaks.into_iter().map(|t| (t.id, t.peak)));
             levels.levels_changed.store(true, Ordering::Release);
             !levels.gone.load(Ordering::Acquire)
+        }),
+        live: Arc::new(move |state| {
+            *show.live.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
+            show.live_changed.store(true, Ordering::Release);
+            !show.gone.load(Ordering::Acquire)
         }),
         ..OutputSinks::silent()
     };
@@ -257,8 +274,12 @@ impl CueEditor {
             began: Instant::now(),
             last_levels: Cell::new(Instant::now()),
             jobs: RefCell::default(),
+            live: RefCell::default(),
+            live_ticket: Cell::new(0),
+            live_asked: Cell::new(None),
         });
         editor.timeline.borrow().attach(&editor.window);
+        editor.live.borrow().attach(&editor.window);
         editor.wire();
         editor.reload_timeline();
         editor.refresh();
@@ -299,6 +320,7 @@ impl CueEditor {
         w.on_discard_and_close(self.forward(|e| e.discard_and_then()));
         w.on_open_graph(self.forward(|e| e.with_shell(|s| s.open_graph())));
         w.on_open_advanced_output(self.forward(|e| e.with_shell(|s| s.open_advanced_output())));
+        self.wire_live();
         let weak = Rc::downgrade(self);
         w.on_view_picked(move |live| {
             if let Some(e) = weak.upgrade() {
@@ -623,6 +645,115 @@ impl CueEditor {
                 e.select_timeline(i);
             }
         });
+    }
+
+    /// The Live screen: going to a cue, the search, the lock and the panic.
+    fn wire_live(self: &Rc<Self>) {
+        use crate::LiveData;
+        let data = self.window.global::<LiveData>();
+        let weak = Rc::downgrade(self);
+        data.on_go(move |index| {
+            if let Some(e) = weak.upgrade() {
+                let frame = e.live.borrow().frame_of(index);
+                if let Some(frame) = frame {
+                    e.seek_to_frame(frame);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_go_hit(move |index| {
+            if let Some(e) = weak.upgrade() {
+                let frame = e.with_say(|say| e.live.borrow_mut().go_hit(&e.window, index, say));
+                if let Some(frame) = frame {
+                    e.seek_to_frame(frame);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_point_hit(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.with_say(|say| e.live.borrow_mut().point_hit(&e.window, index, say));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_search_edited(move |text| {
+            if let Some(e) = weak.upgrade() {
+                e.with_say(|say| e.live.borrow_mut().typed(&e.window, &text, say));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_search_key(move |key| {
+            let Some(e) = weak.upgrade() else {
+                return false;
+            };
+            let (taken, frame) =
+                e.with_say(|say| e.live.borrow_mut().search_key(&e.window, key, say));
+            if let Some(frame) = frame {
+                e.seek_to_frame(frame);
+            }
+            taken
+        });
+        let weak = Rc::downgrade(self);
+        data.on_lock(move |locked| {
+            if let Some(e) = weak.upgrade() {
+                e.set_show_lock(locked);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_panic(move || {
+            if let Some(e) = weak.upgrade() {
+                e.panic();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_show_edit(move || {
+            if let Some(e) = weak.upgrade() {
+                e.set_view(false);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_key(move |text, ctrl, alt, shift, meta| {
+            weak.upgrade()
+                .is_some_and(|e| e.key(&text, ctrl, alt, shift, meta))
+        });
+        let weak = self.window.as_weak();
+        data.on_refocus(move || {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_focus_keys();
+            }
+        });
+    }
+
+    /// Locks the show or unlocks it: the backend then refuses to change, open or close the project.
+    fn set_show_lock(self: &Rc<Self>, locked: bool) {
+        let locked = self.app.show_lock_set(locked);
+        self.state.borrow_mut().show_locked = locked;
+        self.refresh();
+    }
+
+    /// Stops the transport and silences the MIDI gear of the project; the backend sends the messages.
+    fn panic(self: &Rc<Self>) {
+        self.stop();
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| app.midi_panic(&project),
+            |editor, report| {
+                let text = match report {
+                    Ok(report) if report.failed.is_empty() => {
+                        editor.say_with("panic.sent", &[&report.sent.to_string()])
+                    }
+                    Ok(report) => editor.say_with("panic.failed", &[&report.failed.join(", ")]),
+                    Err(err) => {
+                        log::warn!("the MIDI panic did not go out: {err}");
+                        return;
+                    }
+                };
+                editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_message(text.into());
+            },
+        );
     }
 
     /// The rails under the ruler: the pointer, the names typed over marks, the popovers and the menus.
@@ -1473,6 +1604,11 @@ impl CueEditor {
     /// Moves the playhead to a frame counted from the start of the timeline.
     fn seek_to_offset(self: &Rc<Self>, offset: u64) {
         let frame = Self::rate_and_start(&self.state.borrow()).1 + offset;
+        self.seek_to_frame(frame);
+    }
+
+    /// Moves the playhead to a timecode frame.
+    fn seek_to_frame(self: &Rc<Self>, frame: u64) {
         if self.state.borrow().info.is_some() {
             self.send(Command::Seek(frame));
         } else {
@@ -1503,6 +1639,41 @@ impl CueEditor {
         timeline.load(&self.window, &project, &active, &|key| self.say(key));
         drop(timeline);
         self.reload_bar();
+        self.reload_live();
+    }
+
+    /// Asks for the cues of the active timeline off the UI thread (they come from decoded audio), while Live shows.
+    fn reload_live(&self) {
+        if !self.state.borrow().live {
+            return;
+        }
+        let ticket = self.live_ticket.get().wrapping_add(1);
+        self.live_ticket.set(ticket);
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| app.live_cues(&project).map_err(|err| err.to_string()),
+            move |editor, cues| {
+                if editor.live_ticket.get() != ticket {
+                    return;
+                }
+                let cues = cues.unwrap_or_else(|err| {
+                    log::warn!("the cues were not read: {err}");
+                    Vec::new()
+                });
+                editor.with_say(|say| editor.live.borrow_mut().set_cues(&editor.window, cues, say));
+                editor.live_asked.set(None);
+            },
+        );
+    }
+
+    /// Runs `job` with the words of the window.
+    fn with_say<R>(&self, job: impl FnOnce(&Say) -> R) -> R {
+        let plain = |key: &str| self.say(key);
+        let with = |key: &str, value: &str| self.say1(key, value);
+        job(&Say {
+            plain: &plain,
+            with: &with,
+        })
     }
 
     fn reload_bar(&self) {
@@ -1666,6 +1837,14 @@ impl CueEditor {
             .position
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
+        // The state of the show belongs to the output that closed.
+        *self
+            .feed
+            .live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        self.live.borrow_mut().clear_state();
+        self.live_asked.set(None);
         let feed = Arc::clone(&self.feed);
         self.background(
             move |app| {
@@ -1711,6 +1890,7 @@ impl CueEditor {
                 .borrow_mut()
                 .levels(&self.window, &peaks, dt.min(200.0));
         }
+        self.tick_live();
         if !self.feed.changed.swap(false, Ordering::AcqRel) && !self.sliding.get() {
             return;
         }
@@ -1721,6 +1901,47 @@ impl CueEditor {
             .unwrap_or_else(PoisonError::into_inner);
         self.state.borrow_mut().position = position;
         self.refresh();
+    }
+
+    /// The state of the show, once per frame at most: the output reports it, or else it is asked for the parked playhead.
+    fn tick_live(&self) {
+        if !self.state.borrow().live {
+            return;
+        }
+        if self.feed.live_changed.swap(false, Ordering::AcqRel) {
+            let state = self
+                .feed
+                .live
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(state) = state {
+                self.with_say(|say| self.live.borrow_mut().set_state(&self.window, state, say));
+            }
+        }
+        let (project, frame) = {
+            let state = self.state.borrow();
+            if state.info.is_some() || !self.live.borrow().has_cues() {
+                return;
+            }
+            (state.document.project().clone(), Self::frame_of(&state))
+        };
+        if self.live_asked.replace(Some(frame)) == Some(frame) {
+            return;
+        }
+        self.background(
+            move |app| app.live_state(&project, frame).ok(),
+            |editor, state| {
+                if let Some(state) = state {
+                    editor.with_say(|say| {
+                        editor
+                            .live
+                            .borrow_mut()
+                            .set_state(&editor.window, state, say)
+                    });
+                }
+            },
+        );
     }
 
     /// Where the playhead is: the output's, else where it was parked.
@@ -1754,6 +1975,15 @@ impl CueEditor {
             w.set_dirty(state.document.is_dirty());
             w.set_live(state.live);
             w.set_view_locked(playing || state.show_locked);
+            self.with_say(|say| {
+                self.live.borrow().set_flags(
+                    w,
+                    playing,
+                    state.show_locked,
+                    !state.document.project().setlists.is_empty(),
+                    say,
+                );
+            });
             w.set_view_locked_reason(
                 if state.show_locked {
                     self.say("live.lock.blocked")
@@ -1934,6 +2164,7 @@ impl CueEditor {
             Run::SecondForward => self.step_key(1, true),
             Run::ViewEdit => self.set_view(false),
             Run::ViewLive => self.set_view(true),
+            Run::Panic => self.panic(),
             Run::SelectAll => {
                 self.timeline.borrow_mut().select_all(&self.window);
                 self.after_edit_state();
@@ -2146,6 +2377,7 @@ impl CueEditor {
         self.refresh();
         // The two views may play through other devices.
         self.reopen_output();
+        self.reload_live();
     }
 
     // ---- The document ----

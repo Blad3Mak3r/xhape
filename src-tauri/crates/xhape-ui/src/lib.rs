@@ -7,6 +7,7 @@ pub mod events;
 pub mod gpu;
 pub mod language;
 pub mod links;
+pub mod live;
 pub mod menu;
 pub mod shell;
 pub mod theme;
