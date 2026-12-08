@@ -69,10 +69,10 @@ pub struct AttachedOutput {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioRoutingState {
-    active: Vec<xhape_engine::audio_routing::AudioRouteState>,
-    active_tracks: Vec<xhape_project::routing::TrackRoute>,
-    desired_tracks: Vec<xhape_project::routing::TrackRoute>,
-    pending: bool,
+    pub active: Vec<xhape_engine::audio_routing::AudioRouteState>,
+    pub active_tracks: Vec<xhape_project::routing::TrackRoute>,
+    pub desired_tracks: Vec<xhape_project::routing::TrackRoute>,
+    pub pending: bool,
 }
 
 /// Where the lanes of an output send what they report.

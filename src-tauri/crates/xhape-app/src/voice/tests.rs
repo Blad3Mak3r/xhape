@@ -385,3 +385,12 @@ fn attaching_preserves_anchor_and_rejects_stale_edits_without_losing_the_job() {
     );
     assert_eq!(store.list(&recovered.project.meta.id).unwrap().len(), 1);
 }
+
+#[test]
+fn an_error_should_name_its_message_by_the_code_of_the_provider_when_it_has_one() {
+    assert_eq!(Error::Stopped.message_key(), "voice.error.stopped");
+    let provider = Error::Provider {
+        error: xhape_voice::Error::Quota,
+    };
+    assert_eq!(provider.message_key(), "voice.error.quota");
+}

@@ -129,6 +129,11 @@ impl App {
         &self.output
     }
 
+    /// How the running output sends each track and how healthy its outputs are; none when no output runs.
+    pub fn audio_routing(&self) -> Option<transport::AudioRoutingState> {
+        transport::routing_snapshot(&self.output)
+    }
+
     /// What the VJ grid plays and the clock its clips play on.
     pub fn grid(&self) -> &vj::SharedGrid {
         &self.grid
