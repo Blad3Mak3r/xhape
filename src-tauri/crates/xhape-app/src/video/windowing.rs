@@ -56,11 +56,6 @@ pub trait Windowing: Send + Sync {
 
     /// Runs `job` on the main thread, which the platform wants for making a window's surface.
     fn run_on_main(&self, job: Box<dyn FnOnce() + Send>) -> Result<(), String>;
-
-    /// How many frames the output surface may queue (1 or 2), which the graphics settings choose.
-    fn output_frame_latency(&self) -> u32 {
-        1
-    }
 }
 
 /// The windowing of an app that set none.

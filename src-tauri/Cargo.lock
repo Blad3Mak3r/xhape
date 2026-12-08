@@ -7546,6 +7546,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
  "uuid",
  "xhape-audio",
  "xhape-capture",
@@ -7558,6 +7559,7 @@ dependencies = [
  "xhape-text",
  "xhape-video",
  "xhape-voice",
+ "zip",
 ]
 
 [[package]]
@@ -7591,7 +7593,6 @@ dependencies = [
 name = "xhape-desktop"
 version = "0.7.0"
 dependencies = [
- "dirs",
  "log",
  "serde",
  "serde_json",
@@ -7600,8 +7601,6 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
- "tempfile",
- "thiserror 2.0.21",
  "uuid",
  "xhape-app",
  "xhape-audio",
@@ -7614,7 +7613,6 @@ dependencies = [
  "xhape-render",
  "xhape-text",
  "xhape-video",
- "zip",
 ]
 
 [[package]]

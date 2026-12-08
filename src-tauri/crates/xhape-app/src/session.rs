@@ -155,6 +155,25 @@ impl App {
     // they act on what the user sees even when the window's last edit has not been synced yet. The
     // caller makes sure the show is not playing where it must not.
 
+    /// The timelines cannot be changed while the show plays, as the view cannot change either.
+    pub fn project_ensure_stopped(&self) -> Result<()> {
+        if transport::is_playing(self.output()) {
+            return Err(ProjectError::Invalid(
+                "the show is playing: stop it before changing the timelines".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Runs a change of the active timeline or of its timecode. The show cannot be playing: the
+    /// output was opened with the old timecode, so it is released and the window opens it again.
+    pub fn project_retime<T>(&self, op: impl FnOnce(&App) -> Result<T>) -> Result<T> {
+        self.project_ensure_stopped()?;
+        let value = op(self)?;
+        transport::release(self.output());
+        Ok(value)
+    }
+
     /// Adds a timeline named `"{label} N"` and makes it the active one.
     pub fn timeline_add(&self, project: Project, label: &str) -> Result<ProjectState> {
         self.run(|s| {

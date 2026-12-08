@@ -54,3 +54,37 @@ impl App {
         Ok(next)
     }
 }
+
+/// The outputs a project resolves to with the preferences of this installation.
+#[derive(Serialize)]
+pub struct ResolvedOutputs {
+    choices: Vec<xhape_project::routing::AudioChoice>,
+    live: OutputConfig,
+    edit: OutputConfig,
+    audition: bool,
+}
+
+impl App {
+    /// The outputs of the active timeline of `project`, live and as edited (with the audition).
+    pub fn preferences_resolve(
+        &self,
+        project: xhape_project::Project,
+    ) -> Result<ResolvedOutputs, String> {
+        project.validate().map_err(|e| e.to_string())?;
+        let timeline = self
+            .session()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .active_timeline(&project)
+            .map_err(|e| e.to_string())?
+            .clone();
+        let prefs = self.preferences_get()?;
+        let audition = prefs.preview.is_some();
+        Ok(ResolvedOutputs {
+            choices: xhape_project::routing::choices(&project),
+            live: prefs.resolve_project(&project, &timeline, false),
+            edit: prefs.resolve_project(&project, &timeline, audition),
+            audition,
+        })
+    }
+}

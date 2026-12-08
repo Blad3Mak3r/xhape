@@ -75,10 +75,6 @@ impl Windowing for TauriWindowing {
             .run_on_main_thread(job)
             .map_err(|err| err.to_string())
     }
-
-    fn output_frame_latency(&self) -> u32 {
-        crate::graphics::output_frame_latency()
-    }
 }
 
 struct OutputTauriWindow(Window);

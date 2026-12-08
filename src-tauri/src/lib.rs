@@ -63,8 +63,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(update_commands::PendingUpdate::default())
-        .manage(windows::PendingOpen::from_args(std::env::args_os().skip(1)))
         .manage(windows::GraphWindow::default())
         .manage(windows::AdvancedOutputWindow::default())
         .setup(move |app| {
@@ -77,12 +75,17 @@ pub fn run() {
             core.set_windowing(Arc::new(video_windows::TauriWindowing {
                 app: app.handle().clone(),
             }));
+            core.set_updater(Arc::new(update_commands::TauriUpdater::new(
+                app.handle().clone(),
+            )));
+            core.pending_open()
+                .set_from_args(std::env::args_os().skip(1));
             events::forward(&core, app.handle());
             core.start_recovery()?;
             core.start_background();
             app.manage(Arc::clone(&core));
-            diagnostics::start(app.handle());
-            log::info!("{}", graphics::describe());
+            xhape_app::diagnostics::start(&core.paths().logs);
+            log::info!("{}", xhape_app::graphics::describe());
             // The fonts a text block can use, read before the first one is drawn.
             xhape_text::warm();
             let control = Arc::clone(&core);
@@ -354,12 +357,10 @@ pub fn run() {
             // macOS passes the opened file in an event, not on the command line. Once the launcher
             // is past, the editor is already up and replacing it could lose unsaved work.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = event {
-                use tauri::Manager;
-
-                if let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok()) {
-                    app.state::<windows::PendingOpen>().set(path);
-                }
+            if let tauri::RunEvent::Opened { urls } = event
+                && let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok())
+            {
+                crate::core(app).pending_open().set(path);
             }
             #[cfg(not(target_os = "macos"))]
             let _ = event;

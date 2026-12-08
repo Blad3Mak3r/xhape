@@ -17,6 +17,7 @@ mod methods;
 mod store;
 
 pub use self::change::Change;
+pub use self::methods::ResolvedOutputs;
 use self::store::*;
 pub use xhape_project::UNASSIGNED_DEVICE as UNASSIGNED;
 

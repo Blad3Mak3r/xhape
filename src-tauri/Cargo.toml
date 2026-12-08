@@ -43,12 +43,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2.8.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-zip = { version = "9.3.0", default-features = false, features = ["deflate"] }
-thiserror = "2.0.21"
 uuid = { version = "1.29.0", features = ["v4"] }
 log = { version = "0.4", features = ["std"] }
-# Where the app data folder is, before Tauri can say (see `graphics.rs`).
-dirs = "7"
 tauri-plugin-updater = "2"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -58,9 +54,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
-
-[dev-dependencies]
-tempfile = "3.27.0"
 
 # The output monitor draws and encodes a picture many times a second: unoptimized, that alone
 # takes most of a frame in `tauri dev`.

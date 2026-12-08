@@ -16,7 +16,7 @@ use xhape_project::{FrameRate, Project, Tempo, TempoChange};
 
 use crate::Core;
 
-pub(crate) use xhape_app::transport::{SharedOutput, is_playing};
+pub(crate) use xhape_app::transport::SharedOutput;
 
 /// The channels of a window as the sinks the lanes of an output send to.
 fn sinks(

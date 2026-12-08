@@ -6,10 +6,12 @@ pub mod audio;
 pub mod control;
 pub mod cues;
 pub mod devices;
+pub mod diagnostics;
 pub mod dropped;
 pub mod events;
 pub mod export;
 pub mod graph;
+pub mod graphics;
 pub mod history;
 pub mod live;
 pub mod media;
@@ -25,12 +27,14 @@ pub mod show;
 pub mod startup;
 pub mod timecode_in;
 pub mod transport;
+pub mod update;
 pub mod video;
 pub mod vj;
 pub mod vj_media_tempos;
 pub mod voice;
 mod voice_jobs;
 pub mod watch;
+pub mod windows;
 
 use std::sync::{Arc, RwLock};
 
@@ -63,6 +67,8 @@ pub struct App {
     recording: SharedRecording,
     frame_streams: FrameStreams,
     windowing: RwLock<Arc<dyn Windowing>>,
+    updates: update::Updates,
+    pending_open: windows::PendingOpen,
 }
 
 impl App {
@@ -92,6 +98,8 @@ impl App {
             recording: SharedRecording::default(),
             frame_streams: FrameStreams::default(),
             windowing: RwLock::new(Arc::new(video::windowing::NoWindowing)),
+            updates: update::Updates::default(),
+            pending_open: windows::PendingOpen::default(),
         }
     }
 
