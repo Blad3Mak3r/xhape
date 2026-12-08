@@ -263,6 +263,13 @@ pub enum Run {
     OpenGraph,
     /// A row of the context menu that is open: the index of what it does.
     Context(u8),
+    /// The clip the grid has selected: launch, cut, copy, paste (into it or the selected slot), duplicate, remove.
+    LaunchClip,
+    CutClip,
+    CopyClip,
+    PasteClip,
+    DuplicateClip,
+    ClearClip,
     About,
     OpenDocs,
     ReportIssue,
@@ -696,6 +703,9 @@ pub struct VjMenuState {
     /// The names of the decks and whether each is the one shown.
     pub decks: Vec<(String, bool)>,
     pub layers: usize,
+    /// A clip of the grid is selected, and a clip is on the clipboard, and a slot to paste it in is selected.
+    pub clip: bool,
+    pub can_paste: bool,
     /// The names of the templates a new show can start from.
     pub templates: Vec<String>,
     /// The layer the Layer menu acts on, by its place from the bottom.
@@ -763,13 +773,13 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("menu.undo", Some("undo"), Some(Run::Undo)).off(!s.can_undo),
                 Row::item("menu.redo", Some("redo"), Some(Run::Redo)).off(!s.can_redo),
                 Row::rule(),
-                // V2: the clips of the grid.
-                Row::later("vj.clip.cut", Some("cutClip")),
-                Row::later("vj.clip.copy", Some("copyClip")),
-                Row::later("vj.clip.paste", Some("pasteClip")),
-                Row::later("vj.clip.duplicate", None),
-                Row::later("vj.clip.remove", Some("clearClip")),
-                Row::later("menu.deselect", None),
+                Row::item("vj.clip.cut", Some("cutClip"), Some(Run::CutClip)).off(!s.clip),
+                Row::item("vj.clip.copy", Some("copyClip"), Some(Run::CopyClip)).off(!s.clip),
+                Row::item("vj.clip.paste", Some("pasteClip"), Some(Run::PasteClip))
+                    .off(!s.can_paste),
+                Row::item("vj.clip.duplicate", None, Some(Run::DuplicateClip)).off(!s.clip),
+                Row::item("vj.clip.remove", Some("clearClip"), Some(Run::ClearClip)).off(!s.clip),
+                Row::item("menu.deselect", None, Some(Run::Deselect)).off(!s.clip),
             ],
         },
         Menu {
@@ -879,10 +889,9 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
         Menu {
             title: "vj.menu.clip",
             rows: vec![
-                // V2.
-                Row::later("vj.menu.launchClip", None),
-                Row::later("vj.clip.duplicate", None),
-                Row::later("vj.clip.remove", Some("clearClip")),
+                Row::item("vj.menu.launchClip", None, Some(Run::LaunchClip)).off(!s.clip),
+                Row::item("vj.clip.duplicate", None, Some(Run::DuplicateClip)).off(!s.clip),
+                Row::item("vj.clip.remove", Some("clearClip"), Some(Run::ClearClip)).off(!s.clip),
             ],
         },
         Menu {
@@ -939,6 +948,52 @@ pub fn vj_deck_rows(only: bool) -> Vec<Row> {
         Row::item("vj.deck.rename", None, Some(Run::Context(0))),
         Row::item("vj.deck.remove", None, Some(Run::Context(1))).off(only),
     ]
+}
+
+/// The right-click menu of a column head: Rename (`Context(0)`) and Remove (`Context(1)`).
+pub fn vj_column_rows() -> Vec<Row> {
+    vec![
+        Row::item("vj.column.rename", None, Some(Run::Context(0))),
+        Row::item("vj.column.remove", None, Some(Run::Context(1))),
+    ]
+}
+
+/// The right-click menu of an empty cell: Paste (`Context(0)`).
+pub fn vj_slot_rows(can_paste: bool) -> Vec<Row> {
+    vec![Row::item("vj.clip.paste", Some("pasteClip"), Some(Run::Context(0))).off(!can_paste)]
+}
+
+/// The right-click menu of a clip: cut (`Context(0)`), copy (1), paste (2), duplicate (3), rename (4), clear (5), the
+/// trigger style (6 normal, 7 piano) and how it is resized (8 to 11, in the order of the fits).
+pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool) -> Vec<Row> {
+    let mut rows = vec![
+        Row::item("vj.clip.cut", Some("cutClip"), Some(Run::Context(0))),
+        Row::item("vj.clip.copy", Some("copyClip"), Some(Run::Context(1))),
+        Row::item("vj.clip.paste", Some("pasteClip"), Some(Run::Context(2))).off(!can_paste),
+        Row::item("vj.clip.duplicate", None, Some(Run::Context(3))),
+        Row::item("vj.clip.rename", None, Some(Run::Context(4))),
+        Row::item("vj.clip.clear", Some("clearClip"), Some(Run::Context(5))),
+        Row::rule(),
+        Row::heading(Label::Key("vj.clip.triggerStyle")),
+        Row::item("vj.trigger.normal", None, Some(Run::Context(6))).ticked(!piano),
+        Row::item("vj.trigger.piano", None, Some(Run::Context(7))).ticked(piano),
+        Row::rule(),
+        Row::heading(Label::Key("vj.clip.resize")),
+    ];
+    for (at, key) in [
+        "videoClip.fit.fit",
+        "videoClip.fit.fill",
+        "videoClip.fit.stretch",
+        "videoClip.fit.none",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rows.push(
+            Row::item(key, None, Some(Run::Context(8 + at as u8))).ticked(usize::from(fit) == at),
+        );
+    }
+    rows
 }
 
 /// The right-click menu of a group header: Rename (`Context(0)`), fold (1) and Ungroup (2).

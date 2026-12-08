@@ -78,7 +78,7 @@ impl ClipLabel {
     }
 }
 
-fn clip_label(
+pub(super) fn clip_label(
     clip: &xhape_project::vj::Clip,
     videos: &[VideoAsset],
     graphs: &Library,

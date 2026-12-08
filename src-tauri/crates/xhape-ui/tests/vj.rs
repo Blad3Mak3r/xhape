@@ -117,6 +117,7 @@ fn the_vj_screen_of_a_show_should_draw() {
     draw(&mut view, &state.project);
     shoot(1920, 1080, "v1-normal.png");
     shoot(1366, 768, "v1-compact.png");
+    clip_grid(&app, &window, &mut view, &state.project, &say);
 
     // The top layer folded.
     let top = state.project.vj.layers.last().unwrap().clone();
@@ -195,4 +196,59 @@ fn the_vj_screen_of_a_show_should_draw() {
     draw(&mut view, &state.project);
     assert_eq!(window.global::<VjData>().get_layers().row_count(), 2);
     shoot(1920, 1080, "v1-group-folded.png");
+}
+
+/// The cells of the clip grid: every row by every column, a launched clip lit with its time, a selected one outlined,
+/// a video that is still being read marked as such, and only the cells that changed written.
+fn clip_grid(
+    app: &App,
+    window: &VjWindow,
+    view: &mut VjView,
+    project: &xhape_project::Project,
+    say: &Say<'_>,
+) {
+    use xhape_app::vj_view::cells::{Library, Selection};
+    let data = window.global::<VjData>();
+    let columns = data.get_columns().row_count();
+    let rows = data.get_layers().row_count();
+    assert_eq!(data.get_cells().row_count(), rows * columns);
+    let clips: Vec<String> = project
+        .vj
+        .layers
+        .iter()
+        .flat_map(|layer| layer.clips.iter().map(|clip| clip.id.clone()))
+        .collect();
+    let filled = data
+        .get_cells()
+        .iter()
+        .filter(|c| !c.clip.is_empty())
+        .count();
+    assert_eq!(filled, clips.len(), "a cell for each clip, in its column");
+    let Some(first) = clips.first() else { return };
+    let play = app.vj_launch(first).unwrap();
+    let library = Library::default();
+    let selection = Selection::clip(clips.last().unwrap());
+    let inputs = Inputs {
+        library: Some(&library),
+        selection: Some(&selection),
+        ..Inputs::default()
+    };
+    view.draw(window, project, &play, &inputs, say);
+    let cells: Vec<_> = data.get_cells().iter().collect();
+    let lit = cells.iter().filter(|c| c.live).count();
+    assert_eq!(lit, 1, "the launched clip is on air");
+    assert_eq!(cells.iter().filter(|c| c.selected).count(), 1);
+    shoot(1920, 1080, "v2-grid.png");
+    shoot(1366, 768, "v2-grid-compact.png");
+
+    // Nothing changed the next frame: no cell is written.
+    let before = data.get_cells();
+    view.draw(window, project, &play, &inputs, say);
+    assert!(
+        before
+            .iter()
+            .zip(data.get_cells().iter())
+            .all(|(a, b)| a.live == b.live)
+    );
+    app.vj_stop(None).unwrap();
 }

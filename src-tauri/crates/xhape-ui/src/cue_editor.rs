@@ -2737,6 +2737,12 @@ impl CueEditor {
             | Run::RemoveDeck
             | Run::RemoveDeckAt(_)
             | Run::OpenGraph
+            | Run::LaunchClip
+            | Run::CutClip
+            | Run::CopyClip
+            | Run::PasteClip
+            | Run::DuplicateClip
+            | Run::ClearClip
             | Run::Context(_) => {}
         }
     }

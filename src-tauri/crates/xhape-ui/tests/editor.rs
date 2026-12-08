@@ -152,3 +152,41 @@ fn the_faceplate_should_show_the_readout_and_the_lamps_of_a_show() {
     common::feed_faceplate(&window, &project, &active);
     assert!(!window.get_timecode().is_empty());
 }
+
+/// The rows of the VJ menus and of the right-click menus of the clip grid.
+#[test]
+fn every_word_the_vj_clip_menus_use_should_have_its_text() {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = EditorWindow::new().unwrap();
+    let words = window.global::<Words>();
+    let state = editor::VjMenuState {
+        clip: true,
+        can_paste: true,
+        ..editor::VjMenuState::default()
+    };
+    let mut rows: Vec<editor::Row> = editor::vj_menus(&state)
+        .into_iter()
+        .flat_map(|menu| menu.rows)
+        .collect();
+    rows.extend(editor::vj_clip_rows(true, 1, true));
+    rows.extend(editor::vj_slot_rows(true));
+    rows.extend(editor::vj_column_rows());
+    let mut keys: Vec<&str> = vec!["vj.trigger.short.normal", "vj.trigger.short.piano"];
+    keys.extend(["vj.playback.short.once", "vj.playback.short.pingPong"]);
+    for row in &rows {
+        for row in std::iter::once(row).chain(&row.sub) {
+            if let Label::Key(key) = row.label
+                && !key.is_empty()
+            {
+                keys.push(key);
+            }
+        }
+    }
+    for key in keys {
+        let text = words.invoke_label(key.into());
+        assert!(
+            !text.is_empty() && text != key,
+            "{key} has no text in ui/words.slint"
+        );
+    }
+}
