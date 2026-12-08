@@ -1,7 +1,7 @@
 # Releasing and automatic updates
 
 Xhape is published as a GitHub Release of [Blad3Mak3r/xhape](https://github.com/Blad3Mak3r/xhape). The installed app
-checks that Release for a newer version and can install it (About Xhape > Check for updates).
+checks that Release for a newer version and can install it (About Xhape > Check for updates). What is found, refused (never while the transport plays) and installed is `xhape_app::update`; the Tauri updater plugin implements its `Updater` trait in `src-tauri/src/update_commands.rs`.
 
 ## One-time setup
 

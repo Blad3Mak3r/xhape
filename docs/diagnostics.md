@@ -1,6 +1,6 @@
 # Logging and diagnostics
 
-Code: `src-tauri/src/diagnostics/`. A bundled app has no console, so the backend keeps its own log.
+Code: `src-tauri/crates/xhape-app/src/diagnostics/` (the log, the report and the zip; the Tauri commands, and opening the log folder, are `src-tauri/src/diagnostics.rs`). A bundled app has no console, so the backend keeps its own log.
 
 ## Log file
 
