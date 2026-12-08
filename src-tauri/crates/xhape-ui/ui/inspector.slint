@@ -1,0 +1,170 @@
+import { Theme } from "theme.slint";
+import { Button, ButtonVariant, Checkbox, Field, Legend, MenuEntry, Select, TextField } from "widgets.slint";
+
+// A row of the SELECTION panel, as `xhape_app::timeline_view::inspector` lists it. `shape` is 0 a note, 1 the title,
+// 2 a fact, 3 a text field, 4 a field in the measure face, 5 a text area, 6 a list, 7 a switch, 8 a button, 9 the
+// delete button, 10 the colours of a track. `key` is what Rust asked for: it says it back when the row is used.
+export struct InspectorRow {
+    shape: int,
+    key: string,
+    label: string,
+    value: string,
+    note: string,
+    invalid: bool,
+    disabled: bool,
+    current: int,
+    options: [MenuEntry],
+    colors: [color],
+}
+
+// `.field textarea`: text of several lines, applied when the focus leaves it; Escape puts the text back.
+component AreaField inherits Rectangle {
+    in property <string> value;
+    callback committed(string);
+    height: 96px;
+    background: Theme.screen;
+    border-width: Theme.rule-width;
+    border-color: area.has-focus ? Theme.phosphor : Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    init => { area.text = root.value; }
+    changed value => { if !area.has-focus { area.text = root.value; } }
+    area := TextInput {
+        x: Theme.space-sm;
+        y: Theme.space-s;
+        width: parent.width - 2 * Theme.space-sm;
+        height: parent.height - 2 * Theme.space-s;
+        wrap: word-wrap;
+        single-line: false;
+        color: Theme.ink;
+        font-size: Theme.text-body;
+        selection-background-color: Theme.phosphor;
+        selection-foreground-color: Theme.panel-lo;
+        key-pressed(event) => {
+            if event.text == Key.Escape { self.text = root.value; self.clear-focus(); return accept; }
+            reject
+        }
+        changed has-focus => { if !self.has-focus && self.text != root.value { root.committed(self.text); } }
+    }
+}
+
+// `.swatches`: a square per colour, the chosen one outlined with a tick, and the button of the default colour.
+component Swatches inherits VerticalLayout {
+    in property <[color]> colors;
+    in property <int> current;
+    in property <string> default-text;
+    callback picked(int);
+    spacing: Theme.space-sm;
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        for hex[i] in root.colors: Rectangle {
+            width: 24px;
+            height: 24px;
+            background: hex;
+            border-width: touch.has-hover ? 2px : Theme.rule-width;
+            border-color: touch.has-hover ? Theme.ink : Theme.rule-strong;
+            accessible-role: button;
+            accessible-checkable: true;
+            accessible-checked: i == root.current;
+            accessible-label: @tr("track.color" => "Track colour") + " " + (i + 1);
+            accessible-action-default => { root.picked(i); }
+            if i == root.current: Rectangle {
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-width: 2px;
+                border-color: Theme.ink;
+            }
+            if i == root.current: Text { text: "✓"; color: Theme.panel-lo; font-weight: Theme.weight-bold; horizontal-alignment: center; vertical-alignment: center; }
+            touch := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.picked(i); } }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: root.default-text;
+            enabled: root.current >= 0;
+            clicked => { root.picked(root.colors.length); }
+        }
+    }
+}
+
+// The body of the SELECTION panel: the rows, one under the other, scrolled when they do not fit. It only draws them
+// and says which one the user used.
+export component InspectorBody inherits Flickable {
+    in property <[InspectorRow]> rows;
+    // A text was typed into the field `key`; a row of its list was chosen; a button was used, or a switch set.
+    callback committed(string, string);
+    callback picked(string, int);
+    callback pressed(string, bool);
+    content-height: list.preferred-height + 48px;
+    content-width: self.width;
+    list := VerticalLayout {
+        x: 20px;
+        y: 20px;
+        width: parent.width - 40px;
+        spacing: 18px;
+        alignment: start;
+        for row in root.rows: VerticalLayout {
+            spacing: Theme.space-s;
+            if row.shape == 0: Text { text: row.label; color: Theme.ink-dim; font-size: Theme.text-status; wrap: word-wrap; }
+            if row.shape == 1: Text { text: row.label; color: Theme.ink; font-size: Theme.text-body; font-weight: Theme.weight-bold; wrap: word-wrap; }
+            if row.shape == 2: HorizontalLayout {
+                spacing: 12px;
+                Legend { text: row.label.to-uppercase(); width: 84px; vertical-alignment: center; overflow: elide; }
+                Text { text: row.value; color: Theme.ink; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+            }
+            if row.shape == 3 || row.shape == 4: Field {
+                label: row.label;
+                note: row.note;
+                invalid: row.invalid;
+                TextField {
+                    value: row.value;
+                    monospace: row.shape == 4;
+                    invalid: row.invalid;
+                    committed(text) => { root.committed(row.key, text); }
+                }
+            }
+            if row.shape == 5: Field {
+                label: row.label;
+                note: row.note;
+                invalid: row.invalid;
+                AreaField { value: row.value; committed(text) => { root.committed(row.key, text); } }
+            }
+            if row.shape == 6: Field {
+                label: row.label;
+                note: row.note;
+                Select {
+                    options: row.options;
+                    current: row.current;
+                    enabled: !row.disabled;
+                    picked(index) => { root.picked(row.key, index); }
+                }
+            }
+            if row.shape == 7: Checkbox {
+                text: row.label;
+                checked: row.current == 1;
+                toggled(on) => { root.pressed(row.key, on); }
+            }
+            if row.shape == 8 || row.shape == 9: HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: row.label;
+                    variant: row.shape == 9 ? ButtonVariant.danger : ButtonVariant.neutral;
+                    enabled: !row.disabled;
+                    clicked => { root.pressed(row.key, false); }
+                }
+            }
+            if row.shape == 10: Field {
+                label: row.label;
+                Swatches {
+                    colors: row.colors;
+                    current: row.current;
+                    default-text: row.value;
+                    picked(index) => { root.picked(row.key, index); }
+                }
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble } from "widgets.slint";
 import { ConfirmDialog } from "dialogs.slint";
+import { InspectorBody, InspectorRow } from "inspector.slint";
 
 // The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
@@ -75,6 +76,9 @@ export struct HeaderRow {
     gain: string,
     lit: int,
     clipped: bool,
+    // Where the sound goes (empty for a track without sound), and whether the track is the one selected.
+    output: string,
+    selected: bool,
 }
 
 // A tick of the ruler and the graticule, in content pixels; `label` is empty on a minor one.
@@ -146,6 +150,16 @@ export global TimelineData {
     // What the SELECTION panel says: empty is nothing selected.
     in property <string> selection-title;
     in property <string> selection-detail;
+    // The rows of the SELECTION panel, when it has them; and whether it is open.
+    in property <[InspectorRow]> inspector;
+    in-out property <bool> inspector-open: true;
+    callback inspector-committed(string, string);
+    callback inspector-picked(string, int);
+    callback inspector-pressed(string, bool);
+    // A click on the free part of a header selects its track (the y in pixels of the rows); the output button of a
+    // header (the index) selects it too and opens the panel.
+    callback header-clicked(length);
+    callback route-clicked(int);
     // The clip area, which Rust reads to know what is in view.
     in-out property <length> view-w;
     in-out property <length> view-h;
@@ -572,7 +586,8 @@ component ScrollBar inherits Rectangle {
     }
 }
 
-// `.track-header`: icon, name, mute, the output, the fader and the level. The routing picker is C4's.
+// `.track-header`: icon, name, mute, the output, the fader and the level. The output button selects the track and
+// opens the panel, where the output is picked (`routing.tsx`).
 component TrackHeader inherits Rectangle {
     in property <HeaderRow> header;
     in property <int> index;
@@ -589,9 +604,10 @@ component TrackHeader inherits Rectangle {
         root.header.kind == 0 ? "wave" : root.header.kind == 1 ? "video" : root.header.kind == 2 ? "note"
         : root.header.kind == 3 ? "midi" : root.header.kind == 4 ? "osc" : root.header.kind == 5 ? "dmx" : "voice";
     private property <length> top: root.audio ? 8px : 4px;
-    background: Theme.panel;
+    background: root.header.selected ? Theme.panel-hi : Theme.panel;
     height: root.header.h;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    if root.header.selected: Rectangle { x: 0; y: 0; width: 2px; height: parent.height; background: root.header.colored ? root.header.trace : Theme.phosphor; }
     // The head row: 28px.
     Icon {
         x: 12px;
@@ -626,15 +642,22 @@ component TrackHeader inherits Rectangle {
         height: 24px;
         background: Theme.screen;
         border-width: 1px;
-        border-color: Theme.rule-strong;
+        border-color: route.has-hover ? Theme.ink-dim : Theme.rule-strong;
         border-radius: Theme.radius-control;
+        accessible-role: button;
+        accessible-label: @tr("routing.trackOutput" => "Track audio output") + ": " + root.header.output;
+        accessible-action-default => { TimelineData.route-clicked(root.index); }
+        route := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { TimelineData.route-clicked(root.index); }
+        }
         HorizontalLayout {
             padding-left: 6px;
             padding-right: 6px;
             spacing: 6px;
             Icon { name: "output"; width: 14px; height: 14px; y: (parent.height - self.height) / 2; }
             Text {
-                text: @tr("routing.programme" => "Programme");
+                text: root.header.output;
                 color: Theme.ink;
                 font-size: Theme.text-status;
                 vertical-alignment: center;
@@ -1062,6 +1085,7 @@ export component TimelineScreen inherits Rectangle {
                                 root.open-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                             }
                         }
+                        clicked => { TimelineData.header-clicked(self.mouse-y + TimelineData.scroll-y); }
                         double-clicked => { TimelineData.header-double-clicked(self.mouse-x, self.mouse-y + TimelineData.scroll-y); }
                     }
                     Rectangle {
@@ -1411,11 +1435,12 @@ export component TimelineScreen inherits Rectangle {
     }
 }
 
-// `.inspector`: the SELECTION panel. A shell until C4: it opens and closes and says there is nothing selected.
+// `.inspector`: the SELECTION panel. It opens and closes with the chevron; below it, the rows of what is selected
+// (`xhape_app::timeline_view::inspector`), or the summary of what has no rows yet, or a word that nothing is.
 export component InspectorShell inherits Rectangle {
-    in-out property <bool> open: true;
     // 300px, 264px in a window up to 1440px wide.
     in property <length> open-w: Theme.inspector-w;
+    private property <bool> open: TimelineData.inspector-open;
     width: root.open ? root.open-w : Theme.inspector-rail-w;
     background: Theme.panel;
     clip: true;
@@ -1428,7 +1453,7 @@ export component InspectorShell inherits Rectangle {
         height: 42px;
         icon: root.open ? "chevron-right" : "chevron-left";
         tooltip: root.open ? @tr("inspector.collapse" => "Collapse the inspector") : @tr("inspector.expand" => "Expand the inspector");
-        clicked => { root.open = !root.open; }
+        clicked => { TimelineData.inspector-open = !TimelineData.inspector-open; }
     }
     if root.open: Text {
         x: Theme.inspector-rail-w + 12px;
@@ -1441,7 +1466,15 @@ export component InspectorShell inherits Rectangle {
         letter-spacing: 0.1 * Theme.text-legend;
         vertical-alignment: center;
     }
-    if root.open && TimelineData.selection-title != "": VerticalLayout {
+    if root.open && TimelineData.inspector.length > 0: InspectorBody {
+        y: 42px;
+        height: parent.height - 42px;
+        rows: TimelineData.inspector;
+        committed(key, text) => { TimelineData.inspector-committed(key, text); }
+        picked(key, index) => { TimelineData.inspector-picked(key, index); }
+        pressed(key, on) => { TimelineData.inspector-pressed(key, on); }
+    }
+    if root.open && TimelineData.inspector.length == 0 && TimelineData.selection-title != "": VerticalLayout {
         x: 20px;
         y: 42px + 20px;
         width: parent.width - 40px;
@@ -1450,7 +1483,7 @@ export component InspectorShell inherits Rectangle {
         Text { text: TimelineData.selection-title; color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; wrap: word-wrap; }
         Text { text: TimelineData.selection-detail; color: Theme.ink-dim; font-family: Theme.font-measure; font-size: Theme.text-status; wrap: word-wrap; }
     }
-    if root.open && TimelineData.selection-title == "": Text {
+    if root.open && TimelineData.inspector.length == 0 && TimelineData.selection-title == "": Text {
         x: 20px;
         y: 42px + 20px;
         width: parent.width - 40px;

@@ -197,6 +197,94 @@ export global Words {
         if key == "field.integerInvalid" { return @tr("field.integerInvalid" => "Enter a whole number."); }
         if key == "show.untilGo" { return @tr("show.untilGo" => "Until GO"); }
         if key == "show.fixedTurns" { return @tr("show.fixedTurns" => "A fixed number of turns"); }
+        if key == "clip.bpm" { return @tr("clip.bpm" => "Tempo (BPM)"); }
+        if key == "clip.bpm.hint" { return @tr("clip.bpm.hint" => "Found in the audio. Type another value, or leave it empty to forget it."); }
+        if key == "clip.bpm.use" { return @tr("clip.bpm.use" => "Use as timeline tempo"); }
+        if key == "clip.fadeCurve.none" { return @tr("clip.fadeCurve.none" => "Drag the corner of the clip to make a fade first."); }
+        if key == "clip.fadeInCurve" { return @tr("clip.fadeInCurve" => "Fade in curve"); }
+        if key == "clip.fadeOutCurve" { return @tr("clip.fadeOutCurve" => "Fade out curve"); }
+        if key == "clip.gain" { return @tr("clip.gain" => "Gain (dB)"); }
+        if key == "clip.label" { return @tr("clip.label" => "Name"); }
+        if key == "clip.name" { return @tr("clip.name" => "Audio file"); }
+        if key == "clip.start" { return @tr("clip.start" => "Start"); }
+        if key == "clip.title" { return @tr("clip.title" => "Audio clip"); }
+        if key == "envelope.hint" { return @tr("envelope.hint" => "Double-click the clip to add a point; drag it to move it, double-click it to remove it."); }
+        if key == "envelope.remove" { return @tr("envelope.remove" => "Remove volume envelope"); }
+        if key == "event.at" { return @tr("event.at" => "Position"); }
+        if key == "event.title.midi" { return @tr("event.title.midi" => "MIDI event"); }
+        if key == "event.title.osc" { return @tr("event.title.osc" => "OSC event"); }
+        if key == "fade.curve.equalPower" { return @tr("fade.curve.equalPower" => "Equal power"); }
+        if key == "fade.curve.exponential" { return @tr("fade.curve.exponential" => "Exponential"); }
+        if key == "fade.curve.linear" { return @tr("fade.curve.linear" => "Linear"); }
+        if key == "fade.curve.sCurve" { return @tr("fade.curve.sCurve" => "S-curve"); }
+        if key == "field.numberInvalid" { return @tr("field.numberInvalid" => "Enter a number."); }
+        if key == "midi.channel" { return @tr("midi.channel" => "Channel (1 to 16)"); }
+        if key == "midi.controller" { return @tr("midi.controller" => "Controller (0 to 127)"); }
+        if key == "midi.length" { return @tr("midi.length" => "Note length"); }
+        if key == "midi.length.hint" { return @tr("midi.length.hint" => "00:00:00:00 sends no Note Off by itself."); }
+        if key == "midi.note" { return @tr("midi.note" => "Note (0 to 127)"); }
+        if key == "midi.program" { return @tr("midi.program" => "Program (0 to 127)"); }
+        if key == "midi.type" { return @tr("midi.type" => "Message"); }
+        if key == "midi.type.controlChange" { return @tr("midi.type.controlChange" => "Control change"); }
+        if key == "midi.type.msc" { return @tr("midi.type.msc" => "MIDI Show Control"); }
+        if key == "midi.type.noteOff" { return @tr("midi.type.noteOff" => "Note off"); }
+        if key == "midi.type.noteOn" { return @tr("midi.type.noteOn" => "Note on"); }
+        if key == "midi.type.programChange" { return @tr("midi.type.programChange" => "Program change"); }
+        if key == "midi.type.sysEx" { return @tr("midi.type.sysEx" => "SysEx"); }
+        if key == "midi.value" { return @tr("midi.value" => "Value (0 to 127)"); }
+        if key == "midi.velocity" { return @tr("midi.velocity" => "Velocity (0 to 127)"); }
+        if key == "msc.command" { return @tr("msc.command" => "Command"); }
+        if key == "msc.cue" { return @tr("msc.cue" => "Cue"); }
+        if key == "msc.cue.hint" { return @tr("msc.cue.hint" => "Digits and dots, e.g. 12.5. Empty sends the command alone."); }
+        if key == "msc.device" { return @tr("msc.device" => "Device id (0 to 127)"); }
+        if key == "msc.device.hint" { return @tr("msc.device.hint" => "127 reaches every device."); }
+        if key == "msc.format" { return @tr("msc.format" => "Command format (1 to 127)"); }
+        if key == "msc.format.hint" { return @tr("msc.format.hint" => "1 is lighting, 127 every kind of device."); }
+        if key == "msc.go" { return @tr("msc.go" => "GO"); }
+        if key == "msc.list" { return @tr("msc.list" => "Cue list"); }
+        if key == "msc.resume" { return @tr("msc.resume" => "RESUME"); }
+        if key == "msc.stop" { return @tr("msc.stop" => "STOP"); }
+        if key == "note.at" { return @tr("note.at" => "Position"); }
+        if key == "note.length" { return @tr("note.length" => "Length"); }
+        if key == "note.length.hint" { return @tr("note.length.hint" => "00:00:00:00 keeps it on show until the next note."); }
+        if key == "note.text" { return @tr("note.text" => "Text"); }
+        if key == "note.title" { return @tr("note.title" => "Note"); }
+        if key == "osc.address" { return @tr("osc.address" => "Address"); }
+        if key == "osc.address.hint" { return @tr("osc.address.hint" => "Starts with /, e.g. /cue/1/start."); }
+        if key == "osc.arg.add" { return @tr("osc.arg.add" => "Add argument"); }
+        if key == "osc.args" { return @tr("osc.args" => "Arguments"); }
+        if key == "osc.args.empty" { return @tr("osc.args.empty" => "No arguments."); }
+        if key == "osc.bool.false" { return @tr("osc.bool.false" => "False"); }
+        if key == "osc.bool.true" { return @tr("osc.bool.true" => "True"); }
+        if key == "osc.destination" { return @tr("osc.destination" => "Destination"); }
+        if key == "osc.destination.hint" { return @tr("osc.destination.hint" => "Destinations are set up in Preferences."); }
+        if key == "osc.destination.none" { return @tr("osc.destination.none" => "Choose a destination"); }
+        if key == "osc.type.bool" { return @tr("osc.type.bool" => "Boolean"); }
+        if key == "osc.type.float" { return @tr("osc.type.float" => "Float"); }
+        if key == "osc.type.int" { return @tr("osc.type.int" => "Integer"); }
+        if key == "osc.type.string" { return @tr("osc.type.string" => "Text"); }
+        if key == "routing.inherit" { return @tr("routing.inherit" => "Inherit"); }
+        if key == "routing.missing" { return @tr("routing.missing" => "Missing output"); }
+        if key == "routing.operator" { return @tr("routing.operator" => "Operator"); }
+        if key == "routing.programme" { return @tr("routing.programme" => "Programme"); }
+        if key == "routing.silent" { return @tr("routing.silent" => "Silent"); }
+        if key == "routing.trackOutput" { return @tr("routing.trackOutput" => "Track audio output"); }
+        if key == "show.firstTurnOnly" { return @tr("show.firstTurnOnly" => "Only fire on the first loop turn"); }
+        if key == "sysex.data" { return @tr("sysex.data" => "Data (hex)"); }
+        if key == "sysex.data.hint" { return @tr("sysex.data.hint" => "The bytes between F0 and F7, e.g. 43 10 7F."); }
+        if key == "sysex.invalid" { return @tr("sysex.invalid" => "Write bytes in hex, 00 to 7F, separated by spaces."); }
+        if key == "track.color" { return @tr("track.color" => "Track colour"); }
+        if key == "track.kind.audio" { return @tr("track.kind.audio" => "Audio"); }
+        if key == "track.kind.video" { return @tr("track.kind.video" => "Video"); }
+        if key == "track.name" { return @tr("track.name" => "Track name"); }
+        if key == "videoClip.file" { return @tr("videoClip.file" => "Video file"); }
+        if key == "videoClip.fit" { return @tr("videoClip.fit" => "Fit"); }
+        if key == "videoClip.fit.fill" { return @tr("videoClip.fit.fill" => "Fill"); }
+        if key == "videoClip.fit.fit" { return @tr("videoClip.fit.fit" => "Fit"); }
+        if key == "videoClip.fit.none" { return @tr("videoClip.fit.none" => "No fit"); }
+        if key == "videoClip.fit.stretch" { return @tr("videoClip.fit.stretch" => "Stretch"); }
+        if key == "videoClip.fitHint" { return @tr("videoClip.fitHint" => "How the picture is sized into the composition."); }
+        if key == "videoClip.title" { return @tr("videoClip.title" => "Video clip"); }
         return key;
     }
 
@@ -206,6 +294,17 @@ export global Words {
         if key == "output.channel" { return @tr("output.channel" => "Ch {0}", value); }
         if key == "inspector.manySelected" { return @tr("inspector.manySelected" => "{0} items selected", value); }
         if key == "output.count" { return @tr("output.count" => "{0} outputs", value); }
+        if key == "clip.label.hint" { return @tr("clip.label.hint" => "Leave it empty to use the audio file name, {0}.", value); }
+        if key == "osc.arg.remove" { return @tr("osc.arg.remove" => "Remove argument {0}", value); }
+        if key == "osc.arg.type" { return @tr("osc.arg.type" => "Type of argument {0}", value); }
+        if key == "osc.arg.value" { return @tr("osc.arg.value" => "Value of argument {0}", value); }
+        if key == "routing.effective" { return @tr("routing.effective" => "Effective output: {0}", value); }
+        return key;
+    }
+
+    // The messages that take two values.
+    public pure function label2(key: string, one: string, two: string) -> string {
+        if key == "tempo.bpm.invalid" { return @tr("tempo.bpm.invalid" => "The tempo must be between {0} and {1} BPM.", one, two); }
         return key;
     }
 }

@@ -24,10 +24,11 @@ use xhape_project::{OutputConfig, Project, ProjectMode};
 
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::shell::{Shell, on_editor, show};
-use crate::timeline::{Mods, TimelineView, media_of};
+use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
 use xhape_app::timeline_view::context;
 use xhape_app::timeline_view::edit::{self, Request};
+use xhape_app::timeline_view::inspector::Outcome;
 use xhape_app::timeline_view::rails::{self, Action};
 
 /// How often the UI thread looks for a new position.
@@ -806,6 +807,47 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_header_clicked(move |y| {
+            if let Some(e) = weak.upgrade() {
+                let track = e.timeline.borrow().header_at(f64::from(y));
+                if let Some(track) = track {
+                    e.timeline.borrow_mut().select_track(&e.window, &track);
+                    e.after_edit_state();
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_route_clicked(move |index| {
+            if let Some(e) = weak.upgrade() {
+                let track = e.timeline.borrow().track_at(index as usize);
+                if let Some(track) = track {
+                    e.timeline.borrow_mut().select_track(&e.window, &track);
+                    e.window
+                        .global::<crate::TimelineData>()
+                        .set_inspector_open(true);
+                    e.after_edit_state();
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_committed(move |key, text| {
+            if let Some(e) = weak.upgrade() {
+                e.inspect(&key, Used::Text(&text));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_picked(move |key, index| {
+            if let Some(e) = weak.upgrade() {
+                e.inspect(&key, Used::Pick(usize::try_from(index).unwrap_or(0)));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_pressed(move |key, on| {
+            if let Some(e) = weak.upgrade() {
+                e.inspect(&key, Used::Press(on));
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_tab_double_clicked(move |index| {
             if let Some(e) = weak.upgrade() {
                 e.rename_tab(index);
@@ -988,7 +1030,7 @@ impl CueEditor {
         self.refresh();
     }
 
-    /// The SELECTION panel: the item selected, or how many are.
+    /// The SELECTION panel: the rows of the item or track selected, or else the summary of what has none.
     fn sync_panel(&self) {
         let (rate, start) = Self::rate_and_start(&self.state.borrow());
         self.timeline.borrow().show_selection(
@@ -998,6 +1040,41 @@ impl CueEditor {
             &|count| self.say1("inspector.manySelected", &count.to_string()),
             &self.say("inspector.manyHint"),
         );
+        let (project, active) = {
+            let state = self.state.borrow();
+            (
+                state.document.project().clone(),
+                state.document.active().to_owned(),
+            )
+        };
+        self.timeline.borrow_mut().show_inspector(
+            &self.window,
+            &project,
+            &active,
+            &|key, values| self.say_with(key, values),
+        );
+    }
+
+    /// Something was used in the SELECTION panel: the edit it asks for is made, or the field says what is wrong.
+    fn inspect(self: &Rc<Self>, key: &str, used: Used<'_>) {
+        if self.state.borrow().show_locked {
+            return;
+        }
+        let outcome = self
+            .timeline
+            .borrow()
+            .inspect(key, used, &|k, values| self.say_with(k, values));
+        match outcome {
+            Outcome::Edit(request) => self.edit(request),
+            Outcome::Delete => {
+                let request = self.timeline.borrow().delete_request();
+                if let Some(request) = request {
+                    self.edit(request);
+                }
+            }
+            Outcome::Invalid(message) => self.timeline.borrow().refuse(key, &message),
+            Outcome::Nothing => {}
+        }
     }
 
     /// Makes `request` on the timeline: one step of undo. What reads audio runs off the UI thread.
@@ -1199,6 +1276,19 @@ impl CueEditor {
             .global::<Words>()
             .invoke_label(key.into())
             .to_string()
+    }
+
+    /// A message with as many values as it has placeholders.
+    fn say_with(&self, key: &str, values: &[&str]) -> String {
+        match values {
+            [] => self.say(key),
+            [one] => self.say1(key, one),
+            [one, two, ..] => self
+                .window
+                .global::<Words>()
+                .invoke_label2(key.into(), (*one).into(), (*two).into())
+                .to_string(),
+        }
     }
 
     fn say1(&self, key: &str, value: &str) -> String {
