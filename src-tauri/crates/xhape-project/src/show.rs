@@ -191,7 +191,7 @@ pub enum ControlKind {
     Loop { end: u64, turns: Option<u32> },
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ShowEdit {
     AddSetlist {
