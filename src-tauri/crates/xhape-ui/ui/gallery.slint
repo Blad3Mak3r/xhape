@@ -1,0 +1,291 @@
+import { Theme } from "theme.slint";
+import {
+    Button, ButtonVariant, Checkbox, ContextMenu, DockTabs, Field, Fader, Icon, IconButton, Knob, LampToggle, Lamp, LampState,
+    LayerFader, LevelMeter, Legend, MenuBar, MenuEntry, MenuKind, MenuPanel, SubPanel, ModalDialog, NumberField, Segments,
+    Segment, Select, TabItem, Tabs, TextField, TimecodeField, TipBubble, ViewSwitch,
+} from "widgets.slint";
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: Theme.space-sm;
+    Legend { text: root.title.to-uppercase(); }
+    @children
+}
+
+component Row inherits HorizontalLayout {
+    spacing: Theme.space-lg;
+    alignment: start;
+}
+
+// A label under a specimen.
+component Specimen inherits VerticalLayout {
+    in property <string> caption;
+    spacing: Theme.space-xs;
+    @children
+    Text { text: root.caption; color: Theme.ink-faint; font-size: Theme.text-key; }
+}
+
+// Every widget of the kit in every state it can be drawn in, for the screenshots of the tests. The app does not show it.
+export component WidgetGallery inherits Window {
+    in property <bool> compact;
+    background: Theme.panel;
+    default-font-family: Theme.font-ui;
+    default-font-size: Theme.text-body;
+    width: 1700px;
+    height: 900px;
+    init => { Theme.compact = root.compact; }
+    changed compact => { Theme.compact = root.compact; }
+
+    property <[MenuEntry]> file-menu: [
+        { kind: MenuKind.item, label: "New show", shortcut: "Ctrl+N", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: "Open...", shortcut: "Ctrl+O", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.submenu, label: "Open recent", shortcut: "", checked: false, disabled: false, sub: [
+            { kind: MenuKind.item, label: "Opening night.xhape", shortcut: "", checked: false, disabled: false },
+            { kind: MenuKind.item, label: "Festival set.xhape", shortcut: "", checked: false, disabled: false },
+        ] },
+        { kind: MenuKind.rule, label: "", shortcut: "", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.heading, label: "View", shortcut: "", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: "Follow playhead", shortcut: "F", checked: true, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: "Save", shortcut: "Ctrl+S", checked: false, disabled: true, sub: [] },
+    ];
+    property <[MenuEntry]> list: [
+        { kind: MenuKind.heading, label: "Audio", shortcut: "", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: "Built-in output", shortcut: "", checked: false, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: "USB interface 2x2", shortcut: "", checked: true, disabled: false, sub: [] },
+        { kind: MenuKind.item, label: "Offline device", shortcut: "", checked: false, disabled: true, sub: [] },
+    ];
+    property <[TabItem]> timelines: [
+        { text: "Opening", playing: false, disabled: false, tooltip: "" },
+        { text: "Second song", playing: true, disabled: false, tooltip: "" },
+        { text: "Encore", playing: false, disabled: true, tooltip: "Not while the show plays" },
+    ];
+
+    HorizontalLayout {
+        padding: Theme.space-xl;
+        spacing: Theme.space-xl;
+
+        VerticalLayout {
+            spacing: Theme.space-lg;
+            horizontal-stretch: 1;
+            alignment: start;
+            Section {
+                title: "Buttons";
+                Row {
+                    Specimen { caption: "default"; Button { text: "Save"; } }
+                    Specimen { caption: "hover"; Button { text: "Save"; preview-hover: true; } }
+                    Specimen { caption: "focus"; Button { text: "Save"; preview-focus: true; } }
+                    Specimen { caption: "disabled"; Button { text: "Save"; enabled: false; } }
+                    Specimen { caption: "icon"; Button { text: "Import"; icon: "import"; } }
+                }
+                Row {
+                    Specimen { caption: "primary"; Button { text: "Start"; variant: ButtonVariant.primary; } }
+                    Specimen { caption: "primary hover"; Button { text: "Start"; variant: ButtonVariant.primary; preview-hover: true; } }
+                    Specimen { caption: "primary disabled"; Button { text: "Start"; variant: ButtonVariant.primary; enabled: false; } }
+                    Specimen { caption: "danger"; Button { text: "Delete"; variant: ButtonVariant.danger; } }
+                    Specimen { caption: "danger hover"; Button { text: "Delete"; variant: ButtonVariant.danger; preview-hover: true; } }
+                }
+                Row {
+                    Specimen { caption: "icon"; IconButton { icon: "plus"; } }
+                    Specimen { caption: "hover"; IconButton { icon: "plus"; preview-hover: true; } }
+                    Specimen { caption: "pressed"; IconButton { icon: "loop"; pressed: true; } }
+                    Specimen { caption: "focus"; IconButton { icon: "trash"; preview-focus: true; } }
+                    Specimen { caption: "disabled"; IconButton { icon: "trash"; enabled: false; } }
+                }
+            }
+            Section {
+                title: "Segments and view switch";
+                Row {
+                    Specimen { caption: "segments"; Segments {
+                        options: [{ text: "Fit", icon: "", enabled: true }, { text: "Fill", icon: "", enabled: true }, { text: "Stretch", icon: "", enabled: true }];
+                        current: 1;
+                    } }
+                    Specimen { caption: "icons, one disabled"; Segments {
+                        compact-width: true;
+                        options: [{ text: "Play", icon: "play", enabled: true }, { text: "Pause", icon: "pause", enabled: true }, { text: "Stop", icon: "stop", enabled: false }];
+                        current: 0;
+                    } }
+                }
+                Row {
+                    Specimen { caption: "edit"; ViewSwitch { live: false; } }
+                    Specimen { caption: "edit, live locked"; ViewSwitch { live: false; locked: true; } }
+                    Specimen { caption: "live"; Rectangle {
+                        background: Theme.live-bar;
+                        width: self.preferred-width + 24px;
+                        height: 42px;
+                        ViewSwitch { live: true; }
+                    } }
+                }
+            }
+            Section {
+                title: "Toggles";
+                Row {
+                    Specimen { caption: "checkbox"; Checkbox { text: "First turn only"; checked: true; } }
+                    Specimen { caption: "off"; Checkbox { text: "Release others"; } }
+                    Specimen { caption: "disabled"; Checkbox { text: "Locked"; enabled: false; } }
+                    Specimen { caption: "follow on"; LampToggle { text: "Follow"; on: true; height: 34px; } }
+                    Specimen { caption: "follow off"; LampToggle { text: "Follow"; height: 34px; } }
+                }
+                Row {
+                    Specimen { caption: "lamps off / on / cue / fault"; HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        Lamp { state: LampState.off; }
+                        Lamp { state: LampState.on; }
+                        Lamp { state: LampState.cue; }
+                        Lamp { state: LampState.fault; }
+                    } }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: Theme.space-lg;
+            horizontal-stretch: 1;
+            alignment: start;
+            Section {
+                title: "Fields";
+                Field {
+                    label: "Name";
+                    TextField { value: "Opening night"; max-width: 300px; }
+                }
+                Field {
+                    label: "Start";
+                    note: "Hours, minutes, seconds and frames";
+                    TimecodeField { value: "01:00:00:00"; max-width: 300px; }
+                }
+                Field {
+                    label: "Port";
+                    note: "That is not a timecode";
+                    invalid: true;
+                    TimecodeField { value: "1:0:x"; invalid: true; max-width: 300px; }
+                }
+                Row {
+                    Specimen { caption: "focused"; TextField { value: "Cue 12"; preview-focus: true; width: 160px; } }
+                    Specimen { caption: "empty"; TextField { value: ""; placeholder: "Search"; width: 160px; } }
+                    Specimen { caption: "disabled"; TextField { value: "Locked"; enabled: false; width: 160px; } }
+                }
+                Row {
+                    Specimen { caption: "number"; NumberField { label: "X"; text: "-120"; unit: "px"; width: 140px; } }
+                    Specimen { caption: "number, opacity"; NumberField { label: "Op"; text: "85"; unit: "%"; width: 140px; } }
+                    Specimen { caption: "disabled"; NumberField { label: "Y"; text: "0"; unit: "px"; enabled: false; width: 140px; } }
+                }
+                Row {
+                    Specimen { caption: "select"; Select { options: root.list; current: 2; width: 200px; } }
+                    Specimen { caption: "disabled"; Select { options: root.list; current: 1; enabled: false; width: 160px; } }
+                }
+            }
+            Section {
+                title: "Menus";
+                Rectangle {
+                    background: Theme.panel-lo;
+                    height: Theme.menubar-h;
+                    border-width: 0;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        alignment: start;
+                        MenuBar {
+                            y: (parent.height - self.height) / 2;
+                            menus: [{ title: "File", entries: root.file-menu }, { title: "Edit", entries: [] }, { title: "View", entries: [] }, { title: "Help", entries: [] }];
+                        }
+                    }
+                }
+                Row {
+                    Specimen { caption: "menu"; Rectangle {
+                        width: 232px + 230px;
+                        height: 210px;
+                        MenuPanel { entries: root.file-menu; cursor: 2; x: 0; width: 232px; }
+                        SubPanel { x: 230px; y: 24px; width: 232px; rows: root.file-menu[2].sub; cursor: 0; }
+                    } }
+                    Specimen { caption: "select list"; MenuPanel { entries: root.list; cursor: 2; width: 200px; min-inner-width: 200px; } }
+                }
+                Specimen { caption: "tooltip"; TipBubble { text: "Follow the playhead (F)"; max-width: 220px; } }
+            }
+        }
+
+        VerticalLayout {
+            spacing: Theme.space-lg;
+            horizontal-stretch: 1;
+            alignment: start;
+            Section {
+                title: "Faders and meters";
+                Specimen { caption: "fader at -6 dB, unity notch"; Fader { position: 0.64; unity-position: 0.8; value-text: "-6.0"; label: "Gain"; width: 300px; } }
+                Specimen { caption: "fader at unity"; Fader { position: 0.8; unity-position: 0.8; value-text: "0.0"; width: 300px; } }
+                Specimen { caption: "meter, 15 lit, hold 19"; LevelMeter { lit: 15; hold: 19; width: 300px; } }
+                Specimen { caption: "meter clipping"; LevelMeter { lit: 24; hold: 23; clipped: true; width: 300px; } }
+                Row {
+                    Specimen { caption: "layer faders M A V T"; HorizontalLayout {
+                        spacing: 2px;
+                        height: 90px;
+                        LayerFader { value: 0.7; letter: "M"; tint: Theme.vj-master; width: 26px; }
+                        LayerFader { value: 0.4; letter: "A"; tint: Theme.vj-audio; width: 26px; modulated: 0.55; }
+                        LayerFader { value: 0.9; letter: "V"; tint: Theme.vj-video; width: 26px; off: true; }
+                        LayerFader { value: 0.5; letter: "T"; tint: Theme.vj-transition; width: 26px; progress: 0.6; }
+                    } }
+                    Specimen { caption: "horizontal"; LayerFader { value: 0.35; letter: "A"; tint: Theme.vj-audio; horizontal: true; width: 150px; } }
+                }
+                Row {
+                    Specimen { caption: "knobs"; HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Knob { value: 0.0; name: "1"; width: 52px; }
+                        Knob { value: 0.62; name: "Speed"; picked: true; linked: true; width: 52px; }
+                        Knob { value: 0.9; name: "Mix"; modulated: true; width: 52px; }
+                    } }
+                }
+            }
+            Section {
+                title: "Tabs";
+                Specimen { caption: "timelines"; Rectangle {
+                    background: Theme.panel-lo;
+                    height: Theme.tab-h;
+                    Tabs { tabs: root.timelines; current: 1; x: 0; }
+                } }
+                Specimen { caption: "dock"; DockTabs {
+                    tabs: [
+                        { text: "Media", playing: false, disabled: false, tooltip: "" },
+                        { text: "Effects", playing: false, disabled: false, tooltip: "" },
+                        { text: "Output", playing: false, disabled: false, tooltip: "" },
+                    ];
+                    current: 1;
+                } }
+            }
+            Section {
+                title: "Dialog";
+                Rectangle {
+                    height: 200px;
+                    clip: true;
+                    ModalDialog {
+                        title: "Remove the track?";
+                        detail: "/shows/opening/click.wav";
+                        body: "The clips on it go with it. You can undo this.";
+                        Button { text: "Cancel"; preview-focus: true; }
+                        Button { text: "Remove"; variant: ButtonVariant.danger; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The widgets with callbacks the tests listen to; not shown by the app.
+export component WidgetBench inherits Window {
+    callback clicked();
+    callback picked(int);
+    callback toggled(bool);
+    callback committed(string);
+    callback typed(string);
+    callback view(bool);
+    in-out property <bool> checked;
+    VerticalLayout {
+        Button { text: "Save"; clicked => { root.clicked(); } }
+        Button { text: "Locked"; enabled: false; clicked => { root.clicked(); } }
+        Segments {
+            options: [{ text: "Fit", icon: "", enabled: true }, { text: "Fill", icon: "", enabled: true }];
+            current: 0;
+            picked(i) => { root.picked(i); }
+        }
+        Checkbox { text: "Release"; checked <=> root.checked; toggled(on) => { root.toggled(on); } }
+        ViewSwitch { live: false; picked(live) => { root.view(live); } }
+        ViewSwitch { live: false; locked: true; picked(live) => { root.view(live); } }
+        TextField { value: "Cue 1"; committed(text) => { root.committed(text); } }
+        NumberField { label: "X"; text: "10"; typed(text) => { root.typed(text); } }
+    }
+}

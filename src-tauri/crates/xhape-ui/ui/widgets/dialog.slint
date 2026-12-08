@@ -1,0 +1,67 @@
+import { Theme } from "../theme.slint";
+
+// `.dialog`: a modal frame on a dimmed backdrop. Put it last in the window: it covers the window, takes every
+// click, and asks to be dismissed on Escape (`dismissed`). The children are the row of buttons, which is
+// the last thing in the dialog; the first of them is the one the focus should start on (Cancel, so
+// that Enter never confirms by accident). `detail` names what exactly is affected, such as a file path.
+export component ModalDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> detail;
+    in property <length> dialog-width: 420px;
+    callback dismissed();
+
+    background: Theme.backdrop;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            reject
+        }
+    }
+    // Swallows clicks on the backdrop, so nothing behind the dialog can be reached.
+    TouchArea { }
+    Rectangle {
+        width: min(root.dialog-width, root.width * 0.92);
+        height: frame.preferred-height;
+        background: Theme.panel;
+        border-width: Theme.rule-width;
+        border-color: Theme.rule-strong;
+        frame := VerticalLayout {
+            padding-left: Theme.space-xl;
+            padding-right: Theme.space-xl;
+            padding-top: 22px;
+            padding-bottom: 22px;
+            spacing: 0px;
+            Text {
+                text: root.title;
+                color: Theme.ink;
+                font-size: Theme.text-title;
+                font-weight: Theme.weight-bold;
+                wrap: word-wrap;
+            }
+            Rectangle { height: Theme.space-sm; }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Theme.ink-dim;
+                font-family: Theme.font-measure;
+                font-size: Theme.text-status;
+                wrap: word-wrap;
+            }
+            if root.detail != "": Rectangle { height: Theme.space-sm; }
+            Text {
+                text: root.body;
+                color: Theme.ink-dim;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 18px; }
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                alignment: start;
+                @children
+            }
+        }
+    }
+}

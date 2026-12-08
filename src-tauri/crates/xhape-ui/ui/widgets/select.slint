@@ -1,0 +1,80 @@
+import { Theme } from "../theme.slint";
+import { FocusRing, KeyFocus } from "base.slint";
+import { Icon } from "icon.slint";
+import { MenuEntry, MenuKind, MenuPanel } from "menu.slint";
+
+// `.select`: a field that opens a list drawn with the app's own menu. `options` are menu rows (items, group
+// headings, rules); `current` is the row that is chosen, which opens with the focus and a tick. ArrowDown
+// opens it like a native select; Enter and Space too.
+export component Select inherits Rectangle {
+    in property <[MenuEntry]> options;
+    in property <int> current: -1;
+    in property <bool> enabled: true;
+    callback picked(int);
+    out property <bool> open: popup.is-open;
+
+    height: Theme.control-h;
+    min-width: 96px;
+    background: Theme.screen;
+    border-width: Theme.rule-width;
+    border-color: root.open ? Theme.phosphor : Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: combobox;
+    accessible-value: root.current >= 0 ? root.options[root.current].label : "";
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { if root.enabled { popup.show(); } }
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if root.enabled && (event.text == Key.DownArrow || event.text == Key.Return || event.text == " ") {
+                popup.show();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-sm - Theme.rule-width;
+        padding-right: Theme.space-s - Theme.rule-width;
+        spacing: Theme.space-s;
+        Text {
+            text: root.current >= 0 ? root.options[root.current].label : "";
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Icon {
+            name: "chevron-down";
+            tint: Theme.ink-dim;
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    FocusRing { shown: keys.ring; }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.default : MouseCursor.not-allowed;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: root.width;
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            min-inner-width: root.width;
+            max-height: 360px;
+            entries: root.options;
+            cursor: root.current;
+            activated(row, sub) => { popup.close(); root.picked(row); }
+            dismissed => { popup.close(); }
+            init => { self.grab(); }
+        }
+    }
+}

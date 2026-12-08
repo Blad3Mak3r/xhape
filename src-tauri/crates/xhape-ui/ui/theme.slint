@@ -42,6 +42,16 @@ export global Theme {
     out property <color> mode-vj-dim: #207582;
 // END colours
 
+    // Colours the CSS writes inline instead of as a custom property (oklch of the rule that uses them).
+    out property <color> panel-hover: #343b43;       // oklch(0.35 0.016 250): a neutral button under the pointer
+    out property <color> phosphor-hover: #c4fa77;    // oklch(0.92 0.17 128): a primary button under the pointer
+    out property <color> phosphor-wash: #b4e96624;   // oklch(0.87 0.17 128 / 0.14): where a dragged tab lands
+    out property <color> live-bar: #52170d;          // oklch(0.3 0.09 32): the menu bar in Live
+    out property <color> live-slot: #310d07;         // oklch(0.22 0.06 32): the view switch in Live
+    out property <color> veil-hover: #ffffff1a;      // oklch(1 0 0 / 0.1): a button on the Live bar, hovered
+    out property <color> veil-border: #ffffff29;     // oklch(1 0 0 / 0.16)
+    out property <color> backdrop: #020306b3;        // oklch(0.1 0.01 250 / 0.7): behind a dialog
+
     // Density: the window sets this from its height, as `@media (height <= 820px)` does.
     in-out property <bool> compact: false;
 

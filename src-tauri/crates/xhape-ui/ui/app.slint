@@ -1,5 +1,8 @@
 import { Theme } from "theme.slint";
 export { Theme }
+// What the glue fills or reads: the structs, enums and globals of the kit. Its components are used from .slint.
+export { ButtonVariant, LampState, MenuEntry, MenuKind, MenuLeaf, MenuNav, MenuTitle, Segment, TabItem } from "widgets.slint";
+export { WidgetBench, WidgetGallery } from "gallery.slint";
 
 // A window of the app that only says what it is, until the item that fills it lands.
 component Placeholder inherits Window {

@@ -1,0 +1,46 @@
+import { Theme } from "../theme.slint";
+
+// `:focus-visible`: a thin inset ink line that stays inside the control.
+export component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    border-width: root.shown ? 1px : 0px;
+    border-color: Theme.ink-dim;
+    background: transparent;
+}
+
+// A `FocusScope` that tells whether the focus came from the keyboard or the program, not a click, so
+// the ring only shows to those who use the keys.
+export component KeyFocus inherits FocusScope {
+    out property <bool> ring;
+    focus-on-click: false;
+    focus-gained(reason) => { root.ring = reason != FocusReason.pointer-click; }
+    focus-lost => { root.ring = false; }
+}
+
+// The bubble of a tooltip, as the `Tooltip { TipBubble { ... } }` of a widget shows it.
+export component TipBubble inherits Rectangle {
+    in property <string> text;
+    background: Theme.panel-hi;
+    border-width: Theme.rule-width;
+    border-color: Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        Text {
+            text: root.text;
+            color: Theme.ink;
+            font-size: Theme.text-status;
+        }
+    }
+}
+
+// A silkscreened legend: small capitals printed on the panel (`.legend`, the label of a field).
+export component Legend inherits Text {
+    color: Theme.ink-dim;
+    font-size: Theme.text-legend;
+    font-weight: Theme.weight-semibold;
+    letter-spacing: 0.1 * Theme.text-legend;
+}

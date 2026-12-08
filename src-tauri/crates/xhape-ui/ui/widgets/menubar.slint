@@ -1,0 +1,75 @@
+import { Theme } from "../theme.slint";
+import { MenuEntry, MenuPanel } from "menu.slint";
+
+export struct MenuTitle {
+    title: string,
+    entries: [MenuEntry],
+}
+
+// The titles of the menu bar (`.menu-group`): File, Edit, ... Each opens its menu under it; with a menu open,
+// Left and Right move to the neighbour title. `live` is the vermilion bar of Live, where the hover is a veil.
+// `activated(menu, row, sub)` is the row chosen; what it does is the backend's.
+//
+// This is drawn, not the native `MenuBar` of Slint: that one is the operating system's menu (macOS, Windows)
+// or the std-widgets one (everywhere else), and neither takes the look of the bar, which also holds the brand,
+// the view switch and the window buttons.
+export component MenuBar inherits Rectangle {
+    in property <[MenuTitle]> menus;
+    in property <bool> live;
+    callback activated(int, int, int);
+    // A menu that opens by key asks here; each title answers when it is the one.
+    private property <int> requested: -1;
+    private property <int> serial;
+
+    height: Theme.menubar-button-h;
+    preferred-width: row.preferred-width;
+    accessible-role: tab-list;
+
+    row := HorizontalLayout {
+        spacing: 2px;
+        alignment: start;
+        for menu[i] in root.menus: Rectangle {
+            private property <int> want: root.requested;
+            private property <int> turn: root.serial;
+            private property <bool> hot: touch.has-hover || popup.is-open;
+            width: label.preferred-width + 2 * Theme.space-m + 2 * Theme.rule-width;
+            background: self.hot ? (root.live ? Theme.veil-hover : Theme.panel-hi) : transparent;
+            border-width: Theme.rule-width;
+            border-color: self.hot ? (root.live ? Theme.veil-border : Theme.rule) : transparent;
+            border-radius: Theme.radius-control;
+            accessible-role: button;
+            accessible-label: menu.title;
+            accessible-expandable: true;
+            accessible-expanded: popup.is-open;
+            accessible-action-default => { popup.show(); }
+            changed turn => {
+                if self.want == i { popup.show(); } else { popup.close(); }
+            }
+
+            label := Text {
+                text: menu.title;
+                color: Theme.ink;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            touch := TouchArea {
+                clicked => { if popup.is-open { popup.close(); } else { popup.show(); } }
+            }
+            popup := PopupWindow {
+                x: 0;
+                y: parent.height;
+                close-policy: close-on-click-outside;
+                MenuPanel {
+                    entries: menu.entries;
+                    activated(row, sub) => { popup.close(); root.activated(i, row, sub); }
+                    dismissed => { popup.close(); }
+                    sideways(direction) => {
+                        root.requested = Math.mod(i + direction + root.menus.length, root.menus.length);
+                        root.serial += 1;
+                    }
+                    init => { self.grab(); }
+                }
+            }
+        }
+    }
+}
