@@ -3,6 +3,8 @@
 //! `XHAPE_GALLERY_DIR` (default `target/gallery`) as `c5-*.png`. The show comes from `XHAPE_SHOW` and the test is
 //! skipped without it.
 
+mod common;
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -69,6 +71,7 @@ fn the_live_screen_of_a_show_should_draw() {
     let state = app.project_open(show).unwrap();
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     window.set_live(true);
     window.set_show_name(state.project.name.as_str().into());
     let words = window.global::<Words>();
@@ -238,6 +241,7 @@ fn a_prepared_show_should_draw() {
 
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     window.set_live(true);
     window.set_show_name(project.name.as_str().into());
     let words = window.global::<Words>();

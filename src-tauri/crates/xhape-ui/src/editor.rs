@@ -13,7 +13,9 @@ use xhape_engine::transport::TransportState;
 use xhape_project::keymap::ActionView;
 use xhape_project::{OutputConfig, UNASSIGNED_DEVICE};
 
-use crate::{LampRow, LampState, MenuEntry, MenuKind, MenuLeaf, MenuTitle, TransportMode};
+use crate::{
+    EditorWindow, LampRow, LampState, MenuEntry, MenuKind, MenuLeaf, MenuTitle, TransportMode,
+};
 
 // ---- Keys ----
 
@@ -967,6 +969,33 @@ pub fn lamps(
             },
         ),
     ]
+}
+
+/// Where the transport stands, for the readout of the faceplate.
+pub struct Readout {
+    pub frame: u64,
+    pub start: u64,
+    pub rate: FrameRate,
+    pub mode: TransportState,
+}
+
+/// Puts the readout (dot-matrix timecode, state, rate and start) and the output lamps into the faceplate. The app
+/// calls it on open and on every change; the screenshot tests call it too, so they draw what the app draws.
+pub fn set_faceplate(
+    w: &EditorWindow,
+    at: &Readout,
+    lamps_in: &LampInput,
+    say: &dyn Fn(&str) -> String,
+    say1: &dyn Fn(&str, &str) -> String,
+) {
+    let text = readout(at.frame, at.rate);
+    w.set_glyphs(ModelRc::new(VecModel::from(glyphs(&text))));
+    w.set_timecode(text.into());
+    w.set_mode(mode_of(at.mode));
+    w.set_state_word(say(state_key(at.mode)).into());
+    w.set_rate(say(rate_key(at.rate)).into());
+    w.set_start_text(say1("readout.start", &readout(at.start, at.rate)).into());
+    w.set_lamps(ModelRc::new(VecModel::from(lamps(lamps_in, say, say1))));
 }
 
 #[cfg(test)]

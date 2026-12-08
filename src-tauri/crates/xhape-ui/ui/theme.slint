@@ -55,9 +55,12 @@ export global Theme {
     // Density: the window sets this from its height, as `@media (height <= 820px)` does.
     in-out property <bool> compact: false;
 
-    // Families chosen at start-up by `theme::fonts` (Rust), from the CSS stacks.
-    in-out property <string> font-ui: "sans-serif";
-    in-out property <string> font-measure: "monospace";
+    // Xhape Display is bundled (`app.slint`): its figures share one advance, and `:`, `;` and `.` another, in every
+    // weight, so it serves as the measure face too. The system family of the CSS `--font-ui` stack is chosen at
+    // start-up by `theme::fonts` (Rust) and only lettered by the brand mark.
+    out property <string> font-ui: "Xhape Display";
+    out property <string> font-measure: "Xhape Display";
+    in-out property <string> font-brand: "sans-serif";
 
     // Spacing: the hand-set rhythm of DESIGN.md.
     out property <length> space-xs: 4px;
