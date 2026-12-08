@@ -119,7 +119,7 @@ pub fn tick_positions(
 
 /// Beats between labelled ticks and between unlabelled ones (`None` for none): every beat when there is
 /// room, else whole bars, doubling until labels cannot crowd.
-fn bar_steps(px_per_frame: f64, beat: f64, per_bar: u64) -> (u64, Option<u64>) {
+pub(super) fn bar_steps(px_per_frame: f64, beat: f64, per_bar: u64) -> (u64, Option<u64>) {
     let beat_px = beat * px_per_frame;
     let mut step = 1;
     if beat_px < MIN_MAJOR_PX {

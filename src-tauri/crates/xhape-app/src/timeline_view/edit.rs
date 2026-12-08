@@ -6,12 +6,13 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple, VideoClipOp,
+    BeatSegment, ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple,
+    VideoClipOp,
 };
 
 use super::lanes::{Kind, Lanes};
 use super::marks::{Mark, MarkKind};
-use super::scale::{frame_x, pick_ticks};
+use super::scale::{bar_steps, frame_x, pick_ticks};
 use crate::App;
 
 /// How close, in pixels, a position must be to a line for the magnet to take it.
@@ -296,6 +297,111 @@ pub fn grid_spacing(px: f64, nominal_fps: u64) -> f64 {
     ticks.minor.unwrap_or(ticks.major) as f64
 }
 
+/// How fine the grid of the magnet is, as the Snap options list it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridStep {
+    /// The lines the ruler draws now: beats and bars in the bars view, timecode ticks in the time view.
+    #[default]
+    Auto,
+    Beat,
+    Bar,
+    Frame,
+    Second,
+}
+
+impl GridStep {
+    pub const ALL: [GridStep; 5] = [Self::Auto, Self::Beat, Self::Bar, Self::Frame, Self::Second];
+
+    /// The key of its name in `src/i18n` (`snap.step.*`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "snap.step.auto",
+            Self::Beat => "snap.step.beat",
+            Self::Bar => "snap.step.bar",
+            Self::Frame => "snap.step.frame",
+            Self::Second => "snap.step.second",
+        }
+    }
+}
+
+/// The lines the magnet pulls onto besides its targets.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Grid {
+    #[default]
+    Off,
+    /// Lines a fixed number of frames apart.
+    Every(f64),
+    /// Beats or bars of the tempo map, which are not a fixed step apart when the tempo changes.
+    Beats {
+        segments: Vec<BeatSegment>,
+        step: GridStep,
+    },
+}
+
+impl Grid {
+    /// The grid for a step at this zoom. `fps` is the real frames a second, `nominal_fps` the whole ones the
+    /// ruler counts. No segments (no tempo) leave the beats out.
+    pub fn of(
+        step: GridStep,
+        bars: bool,
+        segments: &[BeatSegment],
+        px: f64,
+        fps: f64,
+        nominal_fps: u64,
+    ) -> Self {
+        let beats = |step| {
+            if segments.is_empty() {
+                Self::Off
+            } else {
+                Self::Beats {
+                    segments: segments.to_vec(),
+                    step,
+                }
+            }
+        };
+        match step {
+            GridStep::Beat | GridStep::Bar => beats(step),
+            GridStep::Auto if bars => beats(GridStep::Auto),
+            GridStep::Auto => Self::Every(grid_spacing(px, nominal_fps)),
+            GridStep::Frame => Self::Every(1.0),
+            GridStep::Second => Self::Every(fps),
+        }
+    }
+
+    /// The line closest to `frame`: for beats, a multiple of the step from where the tempo segment of the frame
+    /// starts, or where the next one starts when that is closer.
+    pub fn nearest(&self, frame: f64, px: f64) -> Option<f64> {
+        match self {
+            Self::Off => None,
+            Self::Every(g) => (*g > 0.0).then(|| (frame / g).round() * g),
+            Self::Beats { segments, step } => {
+                let at = segments
+                    .iter()
+                    .rposition(|s| s.start_frame <= frame)
+                    .unwrap_or(0);
+                let segment = segments.get(at)?;
+                let end = segments.get(at + 1).map(|s| s.start_frame);
+                let per_bar = u64::from(segment.beats_per_bar).max(1);
+                let beats = match step {
+                    GridStep::Bar => per_bar,
+                    GridStep::Auto => {
+                        let (major, minor) = bar_steps(px, segment.beat_frames, per_bar);
+                        minor.unwrap_or(major)
+                    }
+                    _ => 1,
+                };
+                let spacing = segment.beat_frames * beats as f64;
+                let line = segment.start_frame
+                    + ((frame - segment.start_frame) / spacing).round() * spacing;
+                Some(match end {
+                    Some(end) if line >= end || end - frame < (line - frame).abs() => end,
+                    _ => line,
+                })
+            }
+        }
+    }
+}
+
 /// Where a position landed: `onto` is `None` when nothing was in reach and `frame` is as it was.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Snapped {
@@ -328,12 +434,11 @@ fn nearest(frame: f64, targets: &[Target]) -> Option<(Target, f64)> {
 
 /// `frame` moved onto whatever is closest within [`SNAP_PX`]: a target, or a line of the grid (`grid` frames
 /// apart). On a tie a target wins, because it is something the user can see and the grid is everywhere.
-pub fn snap_point(frame: f64, targets: &[Target], grid: Option<f64>, px: f64) -> Snapped {
+pub fn snap_point(frame: f64, targets: &[Target], grid: &Grid, px: f64) -> Snapped {
     let reach = SNAP_PX / px;
     let item = nearest(frame, targets).filter(|(_, d)| *d <= reach);
     let line = grid
-        .filter(|g| *g > 0.0)
-        .map(|g| (frame / g).round() * g)
+        .nearest(frame, px)
         .filter(|l| (l - frame).abs() <= reach)
         .map(f64::round);
     match (item, line) {
@@ -355,7 +460,7 @@ pub fn snap_move(
     start: f64,
     len: f64,
     targets: &[Target],
-    grid: Option<f64>,
+    grid: &Grid,
     px: f64,
 ) -> (f64, Option<f64>) {
     let head = snap_point(start, targets, grid, px);
@@ -387,12 +492,12 @@ pub fn snap_move(
 }
 
 /// The magnet as the window has it set: on or off, and Alt turns it the other way for a gesture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Magnet {
     pub on: bool,
     pub sources: Sources,
-    /// Frames between the grid's lines, `None` for none (the bars view has its own).
-    pub grid: Option<f64>,
+    /// The grid's lines.
+    pub grid: Grid,
     pub px: f64,
 }
 
@@ -406,7 +511,11 @@ impl Magnet {
         if !self.active(alt) {
             return (frame, None);
         }
-        let grid = self.sources.grid.then_some(self.grid).flatten();
+        let grid = if self.sources.grid {
+            &self.grid
+        } else {
+            &Grid::Off
+        };
         let snapped = snap_point(frame, targets, grid, self.px);
         (snapped.frame, snapped.landed().then_some(snapped.frame))
     }
@@ -416,7 +525,11 @@ impl Magnet {
         if !self.active(alt) {
             return (start, None);
         }
-        let grid = self.sources.grid.then_some(self.grid).flatten();
+        let grid = if self.sources.grid {
+            &self.grid
+        } else {
+            &Grid::Off
+        };
         snap_move(start, len, targets, grid, self.px)
     }
 }
@@ -763,15 +876,15 @@ mod tests {
         let rest = targets(&lanes, &exclude, None, &[], Sources::default());
         assert!(rest.iter().all(|t| t.frame != 400.0 && t.frame != 500.0));
         // 3 frames from the end of c1 at 1 px a frame: within 8 px.
-        let snapped = snap_point(303.0, &all, None, 1.0);
+        let snapped = snap_point(303.0, &all, &Grid::Off, 1.0);
         assert_eq!(
             (snapped.frame, snapped.onto),
             (300.0, Some(Some(Source::Items)))
         );
         // Far from everything: as it was, and the grid takes it only within reach.
-        assert!(!snap_point(350.0, &all, None, 1.0).landed());
-        assert_eq!(snap_point(353.0, &[], Some(10.0), 1.0).frame, 350.0);
-        assert_eq!(snap_point(356.0, &[], Some(10.0), 1.0).frame, 360.0);
+        assert!(!snap_point(350.0, &all, &Grid::Off, 1.0).landed());
+        assert_eq!(snap_point(353.0, &[], &Grid::Every(10.0), 1.0).frame, 350.0);
+        assert_eq!(snap_point(356.0, &[], &Grid::Every(10.0), 1.0).frame, 360.0);
     }
 
     #[test]
@@ -782,10 +895,10 @@ mod tests {
         }];
         // A block 100 long starting at 396 ends at 496: its end is 4 away, its start has nothing.
         assert_eq!(
-            snap_move(396.0, 100.0, &all, None, 1.0),
+            snap_move(396.0, 100.0, &all, &Grid::Off, 1.0),
             (400.0, Some(500.0))
         );
-        assert_eq!(snap_move(0.0, 100.0, &all, None, 1.0), (0.0, None));
+        assert_eq!(snap_move(0.0, 100.0, &all, &Grid::Off, 1.0), (0.0, None));
     }
 
     #[test]
@@ -793,7 +906,7 @@ mod tests {
         let magnet = Magnet {
             on: true,
             sources: Sources::default(),
-            grid: Some(10.0),
+            grid: Grid::Every(10.0),
             px: 1.0,
         };
         let drag = Drag {
@@ -809,7 +922,7 @@ mod tests {
         assert_eq!(drag.delta(33.0, &magnet, true), (33, None));
         let off = Magnet {
             on: false,
-            ..magnet
+            ..magnet.clone()
         };
         assert_eq!(drag.delta(33.0, &off, false), (33, None));
         assert_eq!(drag.delta(33.0, &off, true), (30, Some(130.0)));
@@ -829,6 +942,54 @@ mod tests {
     fn the_grid_should_follow_the_ruler() {
         // At 1.6 px a frame the minor ticks of the ruler are the spacing.
         assert!(grid_spacing(1.6, 25) >= 1.0);
+    }
+
+    fn segment(start_frame: f64, beat_frames: f64, first_bar: u64) -> BeatSegment {
+        BeatSegment {
+            start_frame,
+            beat_frames,
+            beats_per_bar: 4,
+            beat_unit: 4,
+            bpm: 120.0,
+            first_bar,
+        }
+    }
+
+    #[test]
+    fn the_grid_steps_should_pick_their_lines() {
+        let segments = [segment(0.0, 10.0, 1), segment(100.0, 20.0, 3)];
+        let grid = |step, bars| Grid::of(step, bars, &segments, 4.0, 25.0, 25);
+        // A beat of the first segment, a bar of it, and a beat of the second.
+        assert_eq!(grid(GridStep::Beat, false).nearest(23.0, 4.0), Some(20.0));
+        assert_eq!(grid(GridStep::Bar, false).nearest(23.0, 4.0), Some(40.0));
+        assert_eq!(grid(GridStep::Beat, false).nearest(112.0, 4.0), Some(120.0));
+        // The next segment's start wins when it is nearer than the last line of this one.
+        assert_eq!(grid(GridStep::Bar, false).nearest(98.0, 4.0), Some(100.0));
+        // Fixed steps do not depend on the tempo.
+        assert_eq!(grid(GridStep::Frame, false).nearest(7.4, 4.0), Some(7.0));
+        assert_eq!(grid(GridStep::Second, false).nearest(30.0, 4.0), Some(25.0));
+        // Auto follows the ruler: the bars view uses the beats, the time view the ticks.
+        assert!(matches!(grid(GridStep::Auto, true), Grid::Beats { .. }));
+        assert!(matches!(grid(GridStep::Auto, false), Grid::Every(_)));
+        // Without a tempo the beats are left out.
+        assert_eq!(
+            Grid::of(GridStep::Beat, true, &[], 4.0, 25.0, 25),
+            Grid::Off
+        );
+    }
+
+    #[test]
+    fn a_beat_grid_should_pull_the_magnet_in_the_bars_view() {
+        let grid = Grid::of(
+            GridStep::Beat,
+            true,
+            &[segment(0.0, 10.0, 1)],
+            1.0,
+            25.0,
+            25,
+        );
+        assert_eq!(snap_point(23.0, &[], &grid, 1.0).frame, 20.0);
+        assert!(!snap_point(25.0, &[], &grid, 8.0).landed());
     }
 
     #[test]
