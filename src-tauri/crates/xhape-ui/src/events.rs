@@ -27,6 +27,10 @@ pub fn bridge(app: &Arc<App>) {
             let step = step.clone();
             on_ui(move |shell| shell.set_startup_step(&step));
         }
+        Event::VideoConvertProgress(progress) => {
+            let progress = progress.clone();
+            crate::shell::on_editor(move |editor| editor.convert_progress(&progress));
+        }
         _ => {}
     });
 }

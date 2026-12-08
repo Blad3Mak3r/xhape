@@ -1,9 +1,13 @@
 import { Theme } from "theme.slint";
-import { Button, ButtonVariant, Checkbox, Field, Legend, MenuEntry, Select, TextField } from "widgets.slint";
+import { Words } from "words.slint";
+import { Button, ButtonVariant, Checkbox, Field, IconButton, Legend, MenuEntry, Select, TextField, TipBubble } from "widgets.slint";
 
 // A row of the SELECTION panel, as `xhape_app::timeline_view::inspector` lists it. `shape` is 0 a note, 1 the title,
 // 2 a fact, 3 a text field, 4 a field in the measure face, 5 a text area, 6 a list, 7 a switch, 8 a button, 9 the
-// delete button, 10 the colours of a track. `key` is what Rust asked for: it says it back when the row is used.
+// delete button, 10 the colours of a track, 11 a line of numbers (a heading when disabled), 12 a progress bar, 13 a
+// warning. `key` is what Rust asked for: it says it back when the row is used. `cells` are the numbers of a line
+// or the names of the colours; `invalid` on a fact marks it as a fault, and `current` 1 on a text area puts the
+// cursor in it.
 export struct InspectorRow {
     shape: int,
     key: string,
@@ -15,18 +19,23 @@ export struct InspectorRow {
     current: int,
     options: [MenuEntry],
     colors: [color],
+    cells: [string],
 }
 
 // `.field textarea`: text of several lines, applied when the focus leaves it; Escape puts the text back.
 component AreaField inherits Rectangle {
     in property <string> value;
+    in property <bool> autofocus;
     callback committed(string);
     height: 96px;
     background: Theme.screen;
     border-width: Theme.rule-width;
     border-color: area.has-focus ? Theme.phosphor : Theme.rule-strong;
     border-radius: Theme.radius-control;
-    init => { area.text = root.value; }
+    init => {
+        area.text = root.value;
+        if root.autofocus { area.focus(); }
+    }
     changed value => { if !area.has-focus { area.text = root.value; } }
     area := TextInput {
         x: Theme.space-sm;
@@ -51,6 +60,7 @@ component AreaField inherits Rectangle {
 component Swatches inherits VerticalLayout {
     in property <[color]> colors;
     in property <int> current;
+    in property <[string]> names;
     in property <string> default-text;
     callback picked(int);
     spacing: Theme.space-sm;
@@ -66,7 +76,7 @@ component Swatches inherits VerticalLayout {
             accessible-role: button;
             accessible-checkable: true;
             accessible-checked: i == root.current;
-            accessible-label: @tr("track.color" => "Track colour") + " " + (i + 1);
+            accessible-label: Words.label1("track.color.set", root.names[i]);
             accessible-action-default => { root.picked(i); }
             if i == root.current: Rectangle {
                 x: -3px;
@@ -78,6 +88,7 @@ component Swatches inherits VerticalLayout {
             }
             if i == root.current: Text { text: "✓"; color: Theme.panel-lo; font-weight: Theme.weight-bold; horizontal-alignment: center; vertical-alignment: center; }
             touch := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.picked(i); } }
+            Tooltip { TipBubble { text: root.names[i]; } }
         }
     }
     HorizontalLayout {
@@ -88,6 +99,33 @@ component Swatches inherits VerticalLayout {
             clicked => { root.picked(root.colors.length); }
         }
     }
+}
+
+// A line of numbers of a list, each typed in its own field, and the button that removes the line. Disabled, it is the
+// heading of the columns.
+component CellsRow inherits HorizontalLayout {
+    in property <[string]> cells;
+    in property <string> label;
+    in property <bool> heading;
+    callback committed(int, string);
+    callback removed();
+    spacing: 4px;
+    for cell[i] in root.cells: Rectangle {
+        if root.heading: Legend { text: cell.to-uppercase(); vertical-alignment: center; overflow: elide; }
+        if !root.heading: TextField {
+            value: cell;
+            monospace: true;
+            min-width: 40px;
+            committed(text) => { root.committed(i, text); }
+        }
+    }
+    if !root.heading: IconButton {
+        icon: "trash";
+        tooltip: root.label;
+        y: (parent.height - self.height) / 2;
+        clicked => { root.removed(); }
+    }
+    if root.heading: Rectangle { width: Theme.icon-button-h; }
 }
 
 // The body of the SELECTION panel: the rows, one under the other, scrolled when they do not fit. It only draws them
@@ -113,7 +151,7 @@ export component InspectorBody inherits Flickable {
             if row.shape == 2: HorizontalLayout {
                 spacing: 12px;
                 Legend { text: row.label.to-uppercase(); width: 84px; vertical-alignment: center; overflow: elide; }
-                Text { text: row.value; color: Theme.ink; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: row.value; color: row.invalid ? Theme.signal : Theme.ink; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; Tooltip { TipBubble { text: row.value; max-width: 320px; } } }
             }
             if row.shape == 3 || row.shape == 4: Field {
                 label: row.label;
@@ -130,7 +168,7 @@ export component InspectorBody inherits Flickable {
                 label: row.label;
                 note: row.note;
                 invalid: row.invalid;
-                AreaField { value: row.value; committed(text) => { root.committed(row.key, text); } }
+                AreaField { value: row.value; autofocus: row.current == 1; committed(text) => { root.committed(row.key, text); } }
             }
             if row.shape == 6: Field {
                 label: row.label;
@@ -144,6 +182,7 @@ export component InspectorBody inherits Flickable {
             }
             if row.shape == 7: Checkbox {
                 text: row.label;
+                wrap: true;
                 checked: row.current == 1;
                 toggled(on) => { root.pressed(row.key, on); }
             }
@@ -161,10 +200,29 @@ export component InspectorBody inherits Flickable {
                 Swatches {
                     colors: row.colors;
                     current: row.current;
+                    names: row.cells;
                     default-text: row.value;
                     picked(index) => { root.picked(row.key, index); }
                 }
             }
+            if row.shape == 11: CellsRow {
+                cells: row.cells;
+                label: row.label;
+                heading: row.disabled;
+                committed(i, text) => { root.committed(row.key + [".universe", ".channel", ".value"][i], text); }
+                removed => { root.pressed(row.key + ".remove", false); }
+            }
+            if row.shape == 12: Rectangle {
+                height: 6px;
+                background: Theme.screen;
+                border-width: Theme.rule-width;
+                border-color: Theme.rule-strong;
+                accessible-role: progress-indicator;
+                accessible-label: row.label;
+                accessible-value: row.current + "%";
+                Rectangle { x: 0; width: parent.width * row.current / 100; background: Theme.phosphor; }
+            }
+            if row.shape == 13: Text { text: row.label; color: Theme.amber; font-size: Theme.text-status; wrap: word-wrap; }
         }
     }
 }

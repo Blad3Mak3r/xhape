@@ -18,7 +18,7 @@ use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
 };
 use xhape_app::timeline_view::follow::Follower;
-use xhape_app::timeline_view::inspector::{self, Outcome, Panel, Say, Shape};
+use xhape_app::timeline_view::inspector::{self, Live, Outcome, Panel, Say, Shape};
 use xhape_app::timeline_view::lanes::{
     CLIP_INSET, CONTROL_RAIL_H, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View, VoiceMedia,
     Words, dim,
@@ -203,6 +203,8 @@ pub struct TimelineView {
     picked: HashSet<String>,
     /// The track whose header was clicked, shown in the panel while no item is selected.
     selected_track: Option<String>,
+    /// The envelope point that was pressed last, as the clip and its index, while that clip stays selected.
+    selected_point: Option<(String, usize)>,
     /// What the SELECTION panel lists now, and the model it is drawn from.
     panel: Option<Panel>,
     inspector: Rc<VecModel<InspectorRow>>,
@@ -255,14 +257,23 @@ fn inspector_row(row: &inspector::Row) -> InspectorRow {
             Shape::Button => 8,
             Shape::Danger => 9,
             Shape::Swatches => 10,
+            Shape::Cells => 11,
+            Shape::Progress => 12,
+            Shape::Warning => 13,
         },
         key: row.key.as_str().into(),
         label: row.label.as_str().into(),
         value: row.value.as_str().into(),
         note: row.note.as_str().into(),
-        invalid: false,
+        invalid: row.fault,
         disabled: row.disabled,
         current: row.current,
+        cells: ModelRc::new(VecModel::from(
+            row.cells
+                .iter()
+                .map(|c| SharedString::from(c.as_str()))
+                .collect::<Vec<_>>(),
+        )),
         options: if row.shape == Shape::Choice {
             ModelRc::new(VecModel::from(
                 row.choices.iter().map(entry).collect::<Vec<_>>(),
@@ -423,6 +434,7 @@ impl Default for TimelineView {
             selected: Vec::new(),
             picked: HashSet::new(),
             selected_track: None,
+            selected_point: None,
             panel: None,
             inspector: Rc::default(),
             gesture: Gesture::None,
@@ -942,6 +954,7 @@ impl TimelineView {
         if ids == self.selected {
             return;
         }
+        self.selected_point = None;
         self.picked = ids.iter().cloned().collect();
         self.selected = ids;
         self.update(window);
@@ -978,6 +991,24 @@ impl TimelineView {
         self.update(window);
     }
 
+    /// The kind of lane of the one item that is selected.
+    pub fn selected_kind(&self) -> Option<Kind> {
+        let [id] = &self.selected[..] else {
+            return None;
+        };
+        let &(l, _) = self.lanes.index.get(id)?;
+        Some(self.lanes.lanes[l].kind)
+    }
+
+    /// The codec of each video of the show, by id.
+    pub fn codecs(&self) -> HashMap<String, String> {
+        self.media
+            .video
+            .iter()
+            .map(|(id, video)| (id.clone(), video.codec.clone()))
+            .collect()
+    }
+
     /// The id of the track of the header `index`.
     pub fn track_at(&self, index: usize) -> Option<String> {
         self.lanes.lanes.get(index).map(|lane| lane.id.clone())
@@ -995,15 +1026,28 @@ impl TimelineView {
         window: &EditorWindow,
         project: &Project,
         active: &str,
+        mut live: Live,
         say: Say,
     ) {
+        live.point = self
+            .selected_point
+            .as_ref()
+            .filter(|(id, _)| self.selected.len() == 1 && self.selected[0] == *id)
+            .map(|(_, index)| *index);
         let ids = if self.selected.is_empty() {
             &[][..]
         } else {
             &self.selected[..]
         };
         self.panel = project.timeline(active).and_then(|timeline| {
-            Panel::of(project, timeline, ids, self.selected_track.as_deref(), say)
+            Panel::of(
+                project,
+                timeline,
+                ids,
+                self.selected_track.as_deref(),
+                &live,
+                say,
+            )
         });
         let rows: Vec<InspectorRow> = self
             .panel
@@ -1703,8 +1747,13 @@ impl TimelineView {
             },
         };
         if !self.picked.contains(&item.id) {
-            self.set_selection(window, vec![item.id]);
+            self.set_selection(window, vec![item.id.clone()]);
         }
+        // The panel offers the curve of the point that was pressed.
+        self.selected_point = match handle {
+            Handle::Point(index) => Some((item.id, index)),
+            Handle::Fade(_) => None,
+        };
     }
 
     /// A double click at (`x`, `y`) of the clip area on the envelope of the selected audio clip: on a point it removes it,

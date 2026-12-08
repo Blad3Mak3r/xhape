@@ -28,7 +28,7 @@ use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
 use xhape_app::timeline_view::context;
 use xhape_app::timeline_view::edit::{self, Request};
-use xhape_app::timeline_view::inspector::Outcome;
+use xhape_app::timeline_view::inspector::{Converting, Job, Live, Outcome};
 use xhape_app::timeline_view::rails::{self, Action};
 
 /// How often the UI thread looks for a new position.
@@ -92,6 +92,18 @@ pub struct CueEditor {
     editing: Cell<bool>,
     began: Instant,
     last_levels: Cell<Instant>,
+    /// The long work the SELECTION panel started, which it shows while it runs.
+    jobs: RefCell<Jobs>,
+}
+
+/// What the work of the panel is doing now.
+#[derive(Default)]
+struct Jobs {
+    generating: Option<String>,
+    detecting: Option<String>,
+    converting: Option<Converting>,
+    /// Whether this build of FFmpeg writes HAP, asked once.
+    hap: Option<bool>,
 }
 
 /// How a document is found or made for the editor: the one the session already holds (a recovery copy), else
@@ -244,6 +256,7 @@ impl CueEditor {
             editing: Cell::new(false),
             began: Instant::now(),
             last_levels: Cell::new(Instant::now()),
+            jobs: RefCell::default(),
         });
         editor.timeline.borrow().attach(&editor.window);
         editor.wire();
@@ -1047,11 +1060,304 @@ impl CueEditor {
                 state.document.active().to_owned(),
             )
         };
+        let live = self.live(&project);
         self.timeline.borrow_mut().show_inspector(
             &self.window,
             &project,
             &active,
+            live,
             &|key, values| self.say_with(key, values),
+        );
+    }
+
+    /// What the panel reads from the running application, for the kind of item that is selected.
+    fn live(&self, project: &Project) -> Live {
+        use xhape_app::timeline_view::lanes::Kind;
+        let kind = self.timeline.borrow().selected_kind();
+        let (stopped, audition) = {
+            let state = self.state.borrow();
+            (
+                state
+                    .position
+                    .is_none_or(|position| position.state == TransportState::Stopped),
+                !state.live,
+            )
+        };
+        let mut jobs = self.jobs.borrow_mut();
+        let mut live = Live {
+            generating: jobs.generating.clone(),
+            detecting: jobs.detecting.clone(),
+            converting: jobs.converting.clone(),
+            stopped,
+            routing: self.app.audio_routing(),
+            audition: audition
+                && self
+                    .app
+                    .preferences_get()
+                    .is_ok_and(|prefs| prefs.preview.is_some()),
+            ..Live::default()
+        };
+        match kind {
+            Some(Kind::Voice) => {
+                live.views = self.app.operator_views(project.clone()).unwrap_or_default();
+            }
+            Some(Kind::Midi) => {
+                live.ports = self
+                    .app
+                    .devices_list_midi()
+                    .map(|ports| ports.into_iter().map(|port| port.name).collect())
+                    .unwrap_or_default();
+            }
+            Some(Kind::Audio | Kind::Video) => {
+                live.media = self.app.media_list(project).items;
+                if kind == Some(Kind::Video) {
+                    live.codecs = self.timeline.borrow().codecs();
+                    live.hap = *jobs
+                        .hap
+                        .get_or_insert_with(xhape_app::video::files::video_hap_available);
+                }
+            }
+            _ => {}
+        }
+        live
+    }
+
+    /// Runs what a button of the panel asked for; what is long runs off the UI thread and shows while it runs.
+    fn run_job(self: &Rc<Self>, job: Job) {
+        match job {
+            Job::Generate(id) => self.voice_work(id, false),
+            Job::Import(id) => self.voice_work(id, true),
+            Job::Listen(id) => {
+                let project = self.state.borrow().document.project().clone();
+                self.background(
+                    move |app| app.voice_preview(project, id),
+                    |editor, done| {
+                        if let Err(err) = done {
+                            editor.tell(&err.message_key());
+                        }
+                    },
+                );
+            }
+            Job::StopListening => self.app.voice_preview_stop(),
+            Job::Convert(asset) => self.convert(&asset),
+            Job::CancelConvert => {
+                if let Some(run) = self.jobs.borrow_mut().converting.as_mut() {
+                    run.cancelled = true;
+                }
+                xhape_app::video::files::video_convert_cancel();
+                self.sync_panel();
+            }
+            Job::Detect(asset) => self.detect(&asset),
+            Job::Relink(id) => self.relink(id),
+        }
+    }
+
+    /// Has the provider speak the order, or takes its recording from a file the user picks; the audio is then attached.
+    fn voice_work(self: &Rc<Self>, id: String, import: bool) {
+        if self.jobs.borrow().generating.is_some() {
+            return;
+        }
+        self.jobs.borrow_mut().generating = Some(id.clone());
+        self.sync_panel();
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| {
+                let job = if import {
+                    let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Audio", &["wav", "mp3", "aif", "aiff", "flac", "ogg"])
+                        .pick_file()
+                    else {
+                        return Ok(None);
+                    };
+                    app.voice_import(project.clone(), id, path)?
+                } else {
+                    app.voice_generate(project.clone(), id)?
+                };
+                app.voice_commit(project, job, false).map(Some)
+            },
+            |editor, done| {
+                editor.jobs.borrow_mut().generating = None;
+                match done {
+                    Ok(Some(state)) => {
+                        editor.edited(Ok(state));
+                        editor.load_media();
+                    }
+                    Ok(None) => editor.sync_panel(),
+                    Err(err) => {
+                        editor.sync_panel();
+                        editor.tell(&err.message_key());
+                    }
+                }
+            },
+        );
+    }
+
+    /// Converts the video to HAP, with its progress on the panel, and shows the copy in every clip of the video.
+    fn convert(self: &Rc<Self>, id: &str) {
+        let project = self.state.borrow().document.project().clone();
+        let Some(asset) = project.videos.iter().find(|v| v.id == id).cloned() else {
+            return;
+        };
+        if self.jobs.borrow().converting.is_some() {
+            return;
+        }
+        self.jobs.borrow_mut().converting = Some(Converting {
+            asset: asset.id.clone(),
+            percent: 0,
+            cancelled: false,
+        });
+        self.sync_panel();
+        let name = asset.name.clone();
+        self.background(
+            move |app| {
+                let path = app.video_convert_hap(&asset).map_err(|e| e.to_string())?;
+                app.project_replace_video(project, &asset.id, &path)
+                    .map(|state| (state, asset.name))
+                    .map_err(|e| e.to_string())
+            },
+            move |editor, done| {
+                let cancelled = editor
+                    .jobs
+                    .borrow_mut()
+                    .converting
+                    .take()
+                    .is_some_and(|run| run.cancelled);
+                match done {
+                    Ok((state, name)) => {
+                        editor.edited(Ok(state));
+                        editor.load_media();
+                        let text = editor.say1("status.convertedHap", &name);
+                        editor
+                            .window
+                            .global::<crate::TimelineData>()
+                            .set_message(text.into());
+                    }
+                    Err(_) if cancelled => {
+                        editor.sync_panel();
+                        let text = editor.say1("status.convertCancelled", &name);
+                        editor
+                            .window
+                            .global::<crate::TimelineData>()
+                            .set_message(text.into());
+                    }
+                    Err(err) => {
+                        editor.sync_panel();
+                        editor
+                            .window
+                            .global::<crate::TimelineData>()
+                            .set_message(err.into());
+                    }
+                }
+            },
+        );
+    }
+
+    /// How far the conversion has got.
+    pub fn convert_progress(&self, progress: &xhape_app::video::ConvertProgress) {
+        let percent = progress.done * 100 / progress.total.max(1);
+        let changed = {
+            let mut jobs = self.jobs.borrow_mut();
+            match jobs.converting.as_mut() {
+                Some(run) if run.asset == progress.asset && run.percent != percent => {
+                    run.percent = percent;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if changed {
+            self.sync_panel();
+        }
+    }
+
+    /// Finds the tempo of the song and sets it, as an edit (one step of undo).
+    fn detect(self: &Rc<Self>, id: &str) {
+        let project = self.state.borrow().document.project().clone();
+        let Some(asset) = project.assets.iter().find(|a| a.id == id).cloned() else {
+            return;
+        };
+        if self.jobs.borrow().detecting.is_some() {
+            return;
+        }
+        self.jobs.borrow_mut().detecting = Some(asset.id.clone());
+        self.sync_panel();
+        self.background(
+            move |app| {
+                let bpm = app.audio_detect_bpm(&asset).map_err(|e| e.to_string());
+                (asset, bpm)
+            },
+            |editor, (asset, bpm)| {
+                editor.jobs.borrow_mut().detecting = None;
+                let found = match bpm {
+                    Ok(Some(bpm)) => (bpm * 100.0).round() / 100.0,
+                    Ok(None) => {
+                        editor.sync_panel();
+                        let text = editor.say1("status.tempoNone", &asset.name);
+                        editor
+                            .window
+                            .global::<crate::TimelineData>()
+                            .set_message(text.into());
+                        return;
+                    }
+                    Err(err) => {
+                        editor.sync_panel();
+                        let text = format!("{}: {err}", asset.name);
+                        editor
+                            .window
+                            .global::<crate::TimelineData>()
+                            .set_message(text.into());
+                        return;
+                    }
+                };
+                editor.edit(Request::Item(xhape_project::ItemOp::SetAssetBpm {
+                    id: asset.id.clone(),
+                    bpm: Some(found),
+                }));
+                let text = editor
+                    .window
+                    .global::<Words>()
+                    .invoke_label2(
+                        "status.tempoFound".into(),
+                        asset.name.as_str().into(),
+                        found.to_string().into(),
+                    )
+                    .to_string();
+                editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_message(text.into());
+            },
+        );
+    }
+
+    /// Links the media to the file the user picks (and the other offline media found beside it).
+    fn relink(self: &Rc<Self>, id: String) {
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| {
+                let Some(path) = rfd::FileDialog::new().pick_file() else {
+                    return Ok(None);
+                };
+                app.media_relink(project, &id, &path)
+                    .map(Some)
+                    .map_err(|e| e.to_string())
+            },
+            |editor, done| match done {
+                Ok(Some(relinked)) => {
+                    editor.edited(Ok(relinked.state));
+                    editor.load_media();
+                    let text = editor.say1("media.relinked", &relinked.found.to_string());
+                    editor
+                        .window
+                        .global::<crate::TimelineData>()
+                        .set_message(text.into());
+                }
+                Ok(None) => {}
+                Err(err) => editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_message(err.into()),
+            },
         );
     }
 
@@ -1072,6 +1378,7 @@ impl CueEditor {
                     self.edit(request);
                 }
             }
+            Outcome::Run(job) => self.run_job(job),
             Outcome::Invalid(message) => self.timeline.borrow().refuse(key, &message),
             Outcome::Nothing => {}
         }

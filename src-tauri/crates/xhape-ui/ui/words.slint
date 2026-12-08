@@ -285,6 +285,92 @@ export global Words {
         if key == "videoClip.fit.stretch" { return @tr("videoClip.fit.stretch" => "Stretch"); }
         if key == "videoClip.fitHint" { return @tr("videoClip.fitHint" => "How the picture is sized into the composition."); }
         if key == "videoClip.title" { return @tr("videoClip.title" => "Video clip"); }
+        if key == "clip.bpm.detect" { return @tr("clip.bpm.detect" => "Detect tempo"); }
+        if key == "dmx.channel" { return @tr("dmx.channel" => "Channel"); }
+        if key == "dmx.channel.add" { return @tr("dmx.channel.add" => "Add channel"); }
+        if key == "dmx.channels" { return @tr("dmx.channels" => "Channels"); }
+        if key == "dmx.channels.empty" { return @tr("dmx.channels.empty" => "No channels. The scene changes nothing until you add some."); }
+        if key == "dmx.destination" { return @tr("dmx.destination" => "Destination"); }
+        if key == "dmx.destination.hint" { return @tr("dmx.destination.hint" => "Where the track sends its scenes. Add destinations in Preferences."); }
+        if key == "dmx.destination.none" { return @tr("dmx.destination.none" => "None (the track sends nothing)"); }
+        if key == "dmx.fade" { return @tr("dmx.fade" => "Fade"); }
+        if key == "dmx.fade.hint" { return @tr("dmx.fade.hint" => "How long the lights take to get to this scene, in a straight line. 00:00:00:00 is at once."); }
+        if key == "dmx.name" { return @tr("dmx.name" => "Name"); }
+        if key == "dmx.release" { return @tr("dmx.release" => "Release the other channels (they fade to 0)"); }
+        if key == "dmx.title" { return @tr("dmx.title" => "DMX scene"); }
+        if key == "dmx.universe" { return @tr("dmx.universe" => "Universe"); }
+        if key == "dmx.value" { return @tr("dmx.value" => "Value"); }
+        if key == "envelope.title" { return @tr("envelope.title" => "Volume envelope"); }
+        if key == "media.col.path" { return @tr("media.col.path" => "File"); }
+        if key == "media.col.state" { return @tr("media.col.state" => "State"); }
+        if key == "media.relink" { return @tr("media.relink" => "Relink…"); }
+        if key == "media.state.offline" { return @tr("media.state.offline" => "Offline"); }
+        if key == "midi.port" { return @tr("midi.port" => "MIDI port"); }
+        if key == "midi.port.none" { return @tr("midi.port.none" => "Choose a port"); }
+        if key == "ripple.options" { return @tr("ripple.options" => "Ripple options"); }
+        if key == "routing.pending" { return @tr("routing.pending" => "Output changes pending. They apply on pause or stop."); }
+        if key == "routing.state.conflict" { return @tr("routing.state.conflict" => "LTC channel conflict · silent"); }
+        if key == "routing.state.lost" { return @tr("routing.state.lost" => "Device lost · silent"); }
+        if key == "routing.state.missing" { return @tr("routing.state.missing" => "Unavailable · silent"); }
+        if key == "routing.state.ready" { return @tr("routing.state.ready" => "Ready"); }
+        if key == "routing.state.unused" { return @tr("routing.state.unused" => "Unused"); }
+        if key == "snap.options" { return @tr("snap.options" => "Snap options"); }
+        if key == "videoClip.codec" { return @tr("videoClip.codec" => "Codec"); }
+        if key == "videoClip.hap.cancel" { return @tr("videoClip.hap.cancel" => "Cancel"); }
+        if key == "videoClip.hap.convert" { return @tr("videoClip.hap.convert" => "Convert to HAP"); }
+        if key == "videoClip.hap.hint" { return @tr("videoClip.hap.hint" => "A copy made the way media servers play video: every frame stands alone, so seeking is instant and several layers play at full size. Every clip of this video switches to it."); }
+        if key == "voice.alignment" { return @tr("voice.alignment" => "Align position with"); }
+        if key == "voice.beforeOrigin" { return @tr("voice.beforeOrigin" => "This phrase would start before the timeline origin. Move its anchor later to hear the complete phrase. The order is silent."); }
+        if key == "voice.dialogue" { return @tr("voice.dialogue" => "Dialogue"); }
+        if key == "voice.end" { return @tr("voice.end" => "End of speech"); }
+        if key == "voice.error.audio" { return @tr("voice.error.audio" => "The recording could not be decoded. The previous audio is preserved."); }
+        if key == "voice.error.busy" { return @tr("voice.error.busy" => "Another order is generating. Wait for it to finish."); }
+        if key == "voice.error.capture" { return @tr("voice.error.capture" => "Microphone capture failed. Check permissions and the input connection, then repeat the take."); }
+        if key == "voice.error.connection" { return @tr("voice.error.connection" => "Could not connect to ElevenLabs. Check your connection and try again."); }
+        if key == "voice.error.credentials" { return @tr("voice.error.credentials" => "ElevenLabs rejected the API key. Replace it in Preferences."); }
+        if key == "voice.error.invalidAudio" { return @tr("voice.error.invalidAudio" => "ElevenLabs returned empty or invalid audio. Try again."); }
+        if key == "voice.error.invalidInput" { return @tr("voice.error.invalidInput" => "Check dialogue, position, voice and trims. Use whole milliseconds and leave some audio after trimming. Dialogue must contain 1 to 5,000 characters to generate."); }
+        if key == "voice.error.limit" { return @tr("voice.error.limit" => "The recording is too large or long. Use up to 10 minutes and 128 MiB for imported audio."); }
+        if key == "voice.error.missingKey" { return @tr("voice.error.missingKey" => "Add an ElevenLabs API key in Preferences."); }
+        if key == "voice.error.missingRoute" { return @tr("voice.error.missingRoute" => "Choose an operator interface and channels in Preferences before testing."); }
+        if key == "voice.error.missingVoice" { return @tr("voice.error.missingVoice" => "Choose a voice in Xhape, the project or this track."); }
+        if key == "voice.error.obsolete" { return @tr("voice.error.obsolete" => "The order changed. Its generated recording is available under Speech ready to insert."); }
+        if key == "voice.error.output" { return @tr("voice.error.output" => "The selected audio interface or channels could not be opened. Check Preferences and the device connection."); }
+        if key == "voice.error.permission" { return @tr("voice.error.permission" => "The key cannot access this voice or operation. Check its permissions and your account."); }
+        if key == "voice.error.provider" { return @tr("voice.error.provider" => "ElevenLabs could not complete the request. Try again later."); }
+        if key == "voice.error.quota" { return @tr("voice.error.quota" => "ElevenLabs has insufficient credits for this request. Check your account balance and the API key’s credit limit."); }
+        if key == "voice.error.rateLimit" { return @tr("voice.error.rateLimit" => "ElevenLabs is receiving too many requests at once. Wait for ongoing requests to finish, then try again."); }
+        if key == "voice.error.secureStore" { return @tr("voice.error.secureStore" => "The secure credential store is unavailable. Unlock it or choose session-only storage."); }
+        if key == "voice.error.stopped" { return @tr("voice.error.stopped" => "Stop the transport before generating or previewing speech."); }
+        if key == "voice.error.storage" { return @tr("voice.error.storage" => "Could not access or save the recording. Check the file and available disk space."); }
+        if key == "voice.error.subscription" { return @tr("voice.error.subscription" => "ElevenLabs requires payment or a different plan for this voice or operation. Check your subscription and choose a voice available through the API on your plan."); }
+        if key == "voice.error.unusualActivity" { return @tr("voice.error.unusualActivity" => "ElevenLabs has restricted free-tier access after detecting unusual activity. Check your account on ElevenLabs; if you use a VPN or proxy, try without it, or contact their support."); }
+        if key == "voice.generate" { return @tr("voice.generate" => "Generate speech"); }
+        if key == "voice.generatedDialogue" { return @tr("voice.generatedDialogue" => "Dialogue used for this audio"); }
+        if key == "voice.importRecording" { return @tr("voice.importRecording" => "Import recording…"); }
+        if key == "voice.imported" { return @tr("voice.imported" => "Imported recording"); }
+        if key == "voice.listen" { return @tr("voice.listen" => "Listen"); }
+        if key == "voice.none" { return @tr("voice.none" => "No voice selected"); }
+        if key == "voice.order" { return @tr("voice.order" => "Voice order"); }
+        if key == "voice.orderType" { return @tr("voice.orderType" => "Voice order type"); }
+        if key == "voice.position" { return @tr("voice.position" => "Anchor position"); }
+        if key == "voice.preparingRecording" { return @tr("voice.preparingRecording" => "Preparing recording…"); }
+        if key == "voice.pronunciationNote" { return @tr("voice.pronunciationNote" => "Optional text sent to ElevenLabs for names or acronyms. Leave empty to use the visible dialogue. Changing it makes generated audio outdated."); }
+        if key == "voice.recorded" { return @tr("voice.recorded" => "Recorded from microphone"); }
+        if key == "voice.regenerate" { return @tr("voice.regenerate" => "Regenerate speech"); }
+        if key == "voice.replaceNote" { return @tr("voice.replaceNote" => "Replacing the audio resets its trims. The current audio stays until a replacement is ready."); }
+        if key == "voice.source.project" { return @tr("voice.source.project" => "project"); }
+        if key == "voice.source.track" { return @tr("voice.source.track" => "track"); }
+        if key == "voice.source.xhape" { return @tr("voice.source.xhape" => "Xhape"); }
+        if key == "voice.start" { return @tr("voice.start" => "Start of speech"); }
+        if key == "voice.stopListen" { return @tr("voice.stopListen" => "Stop listening"); }
+        if key == "voice.stopToGenerate" { return @tr("voice.stopToGenerate" => "Stop the transport before preparing voice audio."); }
+        if key == "voice.synthesisText" { return @tr("voice.synthesisText" => "Text to synthesize"); }
+        if key == "voice.trimEnd" { return @tr("voice.trimEnd" => "Remove from end (ms)"); }
+        if key == "voice.trimNote" { return @tr("voice.trimNote" => "Remove audio from the beginning or end, in whole milliseconds. The original file and timeline anchor are preserved."); }
+        if key == "voice.trimStart" { return @tr("voice.trimStart" => "Remove from beginning (ms)"); }
+        if key == "voice.typeGenerated" { return @tr("voice.typeGenerated" => "AI Generated"); }
+        if key == "voice.typeManual" { return @tr("voice.typeManual" => "Imported / Recorded"); }
         return key;
     }
 
@@ -299,12 +385,24 @@ export global Words {
         if key == "osc.arg.type" { return @tr("osc.arg.type" => "Type of argument {0}", value); }
         if key == "osc.arg.value" { return @tr("osc.arg.value" => "Value of argument {0}", value); }
         if key == "routing.effective" { return @tr("routing.effective" => "Effective output: {0}", value); }
+        if key == "media.relinked" { return @tr("media.relinked" => "Relinked {0}", value); }
+        if key == "midi.port.missing" { return @tr("midi.port.missing" => "{0} (not connected)", value); }
+        if key == "routing.active" { return @tr("routing.active" => "Active output: {0}", value); }
+        if key == "routing.previewActive" { return @tr("routing.previewActive" => "Edit preview is active. Live output: {0}", value); }
+        if key == "status.convertCancelled" { return @tr("status.convertCancelled" => "Conversion of {0} cancelled", value); }
+        if key == "status.convertedHap" { return @tr("status.convertedHap" => "Converted {0} to HAP", value); }
+        if key == "status.tempoNone" { return @tr("status.tempoNone" => "{0}: no steady tempo found", value); }
+        if key == "track.color.set" { return @tr("track.color.set" => "Colour {0}", value); }
+        if key == "videoClip.hap.converting" { return @tr("videoClip.hap.converting" => "Converting to HAP: {0}%", value); }
         return key;
     }
 
     // The messages that take two values.
     public pure function label2(key: string, one: string, two: string) -> string {
         if key == "tempo.bpm.invalid" { return @tr("tempo.bpm.invalid" => "The tempo must be between {0} and {1} BPM.", one, two); }
+        if key == "dmx.channel.remove" { return @tr("dmx.channel.remove" => "Remove channel {0} of universe {1}", one, two); }
+        if key == "status.tempoFound" { return @tr("status.tempoFound" => "{0}: {1} BPM", one, two); }
+        if key == "voice.effective" { return @tr("voice.effective" => "Voice: {0} · From {1}", one, two); }
         return key;
     }
 }
