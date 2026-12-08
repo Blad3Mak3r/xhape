@@ -408,7 +408,7 @@ component ClipBlock inherits Rectangle {
 }
 
 // The dashes of a border: what an OSC tag has where a MIDI tag is solid, so the kind never rides on colour alone.
-component DashedFrame inherits Rectangle {
+export component DashedFrame inherits Rectangle {
     in property <color> tone;
     private property <int> across: Math.floor(root.width / 6px) + 1;
     private property <int> down: Math.floor(root.height / 6px) + 1;
@@ -549,7 +549,7 @@ component SlotView inherits Rectangle {
 }
 
 // A thin scroll bar: the thumb is where the view is in the content.
-component ScrollBar inherits Rectangle {
+export component ScrollBar inherits Rectangle {
     in property <bool> vertical;
     in property <length> content;
     in property <length> view;

@@ -14,6 +14,7 @@ pub mod graph;
 pub mod graphics;
 pub mod history;
 pub mod live;
+pub mod live_view;
 pub mod media;
 pub mod modulation;
 pub mod osc_api;

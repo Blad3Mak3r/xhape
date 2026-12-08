@@ -6,6 +6,7 @@ import { WindowButton } from "window-buttons.slint";
 import { Faceplate, LampRow, TransportMode } from "faceplate.slint";
 import { MenuBar, MenuTitle, ViewSwitch } from "widgets.slint";
 import { InspectorShell, StatusBar, TimelineData, TimelineScreen } from "timeline.slint";
+import { LiveData, LiveScreen } from "live.slint";
 
 export { LampRow, TransportMode }
 export { TimelineData }
@@ -63,6 +64,7 @@ export component EditorWindow inherits BaseWindow {
         }
     }
     init => { keys.focus(); }
+    public function focus-keys() { keys.focus(); }
 
     VerticalLayout {
         x: 0;
@@ -137,16 +139,28 @@ export component EditorWindow inherits BaseWindow {
             stop => { root.stop(); }
             lamp-clicked(index) => { root.lamp-clicked(index); }
         }
-        // `.work`: the timeline, and the inspector (C4) beside it.
-        HorizontalLayout {
+        // `.work`: the timeline, and the inspector (C4) beside it; Live shows the cues instead.
+        Rectangle {
             vertical-stretch: 1;
-            Rectangle {
-                horizontal-stretch: 1;
-                background: Theme.screen;
-                TimelineScreen { }
-                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
+            HorizontalLayout {
+                visible: !root.live;
+                width: parent.width;
+                height: parent.height;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Theme.screen;
+                    TimelineScreen { }
+                    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
+                }
+                InspectorShell { open-w: root.width <= 1440px ? 264px : Theme.inspector-w; }
             }
-            InspectorShell { open-w: root.width <= 1440px ? 264px : Theme.inspector-w; }
+            LiveScreen {
+                visible: root.live;
+                width: parent.width;
+                height: parent.height;
+                tabs: TimelineData.tabs;
+                current: TimelineData.current;
+            }
         }
         StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
     }

@@ -19,10 +19,11 @@ use xhape_project::{
     AudioAsset, FrameRate, MidiMessage, OscArg, Project, Timeline, TrackKind, VideoAsset,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CueKind {
     Operator,
+    #[default]
     Audio,
     Note,
     Midi,
@@ -75,7 +76,7 @@ impl CueAction {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cue {
     /// Id of the clip or note.
