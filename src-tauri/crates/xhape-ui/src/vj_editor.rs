@@ -26,6 +26,7 @@ use xhape_app::vj::{BeatOp, GridState};
 use xhape_app::vj_view::bar::{self, Quantize};
 use xhape_app::vj_view::cells::{self, Edge, Library, Press, Selection};
 use xhape_app::vj_view::grid::{self, Fader, Toggle};
+use xhape_app::vj_view::inspector::{Focus, Tab};
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
@@ -40,7 +41,10 @@ use crate::monitors::Monitors;
 use crate::shell::{Shell, on_vj, show};
 use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
+use crate::vj_inspector::InspectorView;
 use crate::{VjData, VjWindow, Words, links};
+
+mod insp;
 
 /// How often the UI thread looks for something new.
 const FRAME: Duration = Duration::from_millis(16);
@@ -149,6 +153,8 @@ pub struct VjEditor {
     feed: Arc<Feed>,
     timer: Timer,
     view: RefCell<VjView>,
+    /// What the inspector shows, and the state of its tabs, folds and scrubs.
+    inspector: RefCell<InspectorView>,
     monitors: RefCell<Monitors>,
 }
 
@@ -206,10 +212,12 @@ impl VjEditor {
             feed: Arc::default(),
             timer: Timer::default(),
             view: RefCell::default(),
+            inspector: RefCell::default(),
             monitors: RefCell::new(monitors),
         });
         editor.view.borrow().attach(&editor.window);
-        editor.view.borrow_mut().changed();
+        editor.inspector.borrow().attach(&editor.window);
+        editor.changed();
         editor.wire();
         editor.opened();
         editor.refresh();
@@ -294,6 +302,7 @@ impl VjEditor {
         });
         self.wire_grid();
         self.wire_bar();
+        self.wire_inspector();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.
@@ -349,8 +358,19 @@ impl VjEditor {
         self.on(
             |d, f| d.on_layer_selected(f),
             |e, at| {
-                let id = e.layer_id(at);
-                e.state.borrow_mut().selected = id;
+                // A group's header shows the group in the inspector, a layer's the layer.
+                if let Some(group) = e.group_id(at) {
+                    let mut view = e.inspector.borrow_mut();
+                    view.state.group = Some(group);
+                    view.show(Tab::Group);
+                    drop(view);
+                    e.state.borrow_mut().selected = None;
+                } else {
+                    let id = e.layer_id(at);
+                    e.state.borrow_mut().selected = id;
+                    e.inspector.borrow_mut().show(Tab::Layer);
+                }
+                e.refresh();
                 e.refresh_menus();
             },
         );
@@ -868,6 +888,15 @@ impl VjEditor {
             self.view
                 .borrow_mut()
                 .draw(&self.window, project, &state.play, &inputs, &words);
+            self.inspector.borrow_mut().draw(
+                &self.window,
+                project,
+                &Focus {
+                    clip: state.selection.clip.as_deref(),
+                    layer: state.selected.as_deref(),
+                },
+                &words,
+            );
             self.monitors
                 .borrow_mut()
                 .preview(state.selection.clip.as_deref());
@@ -1064,8 +1093,14 @@ impl VjEditor {
         }
     }
 
-    fn after_edit(self: &Rc<Self>) {
+    /// The project changed: what is drawn of it is made again.
+    fn changed(&self) {
         self.view.borrow_mut().changed();
+        self.inspector.borrow_mut().changed();
+    }
+
+    fn after_edit(self: &Rc<Self>) {
+        self.changed();
         {
             let mut state = self.state.borrow_mut();
             state.menu_state = None;
@@ -1540,6 +1575,7 @@ impl VjEditor {
             };
             state.selected = Some(target.layer.clone());
         }
+        self.inspector.borrow_mut().show(Tab::Clip);
         self.refresh();
     }
 
@@ -1590,7 +1626,7 @@ impl VjEditor {
             let changed = state.library.offline != offline;
             state.library.offline = offline;
             if changed {
-                self.view.borrow_mut().changed();
+                self.changed();
             }
             let todo: Vec<VideoAsset> = videos
                 .into_iter()
@@ -1645,7 +1681,7 @@ impl VjEditor {
                 }
             }
         }
-        self.view.borrow_mut().changed();
+        self.changed();
         self.refresh();
     }
 
@@ -1828,6 +1864,7 @@ impl VjEditor {
         w.set_composition_caption(self.say("vj.composition").into());
         w.set_preview_caption(self.say("vj.preview").into());
         w.set_preview_empty(self.say("vj.previewEmpty").into());
+        self.word_inspector();
         w.set_inspector_tabs(tabs(&[
             self.say("vj.inspector.clip"),
             self.say("vj.inspector.layer"),
@@ -2038,7 +2075,7 @@ impl VjEditor {
                     state.parked = None;
                     state.watching = None;
                 }
-                editor.view.borrow_mut().changed();
+                editor.changed();
                 editor.load_media();
                 editor.sync_clock_input();
                 editor.refresh();

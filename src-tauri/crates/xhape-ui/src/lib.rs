@@ -17,6 +17,7 @@ pub mod timeline;
 pub mod updater;
 pub mod vj;
 pub mod vj_editor;
+pub mod vj_inspector;
 pub mod welcome;
 pub mod windowing;
 
