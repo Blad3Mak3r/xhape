@@ -14,6 +14,9 @@ use xhape_project::{
 use super::lanes::{Kind, Lanes};
 use super::marks::{Mark, MarkKind};
 use super::scale::{bar_steps, frame_x, pick_ticks};
+use xhape_project::ProjectError;
+use xhape_project::routing::{AudioAssignment, AudioRoutingOp};
+
 use crate::App;
 
 /// How close, in pixels, a position must be to a line for the magnet to take it.
@@ -688,6 +691,21 @@ pub enum Request {
         track: String,
         db: f32,
     },
+    /// An edit of a clip, a note or a track that has no request of its own (the SELECTION panel's).
+    Item(ItemOp),
+    /// An edit of an event or of the port or destination of a cue track.
+    Cue(CueOp),
+    /// Where a track sends its sound.
+    Assign {
+        track: String,
+        output: AudioAssignment,
+    },
+    /// An edit of a video clip that does not read the video: where it starts, how it fits.
+    VideoClip {
+        id: String,
+        op: VideoClipOp,
+        frame: u64,
+    },
     /// The tempo of the timeline, its signature or its metronome.
     Tempo {
         bpm: Option<f64>,
@@ -1011,6 +1029,18 @@ impl App {
                 };
                 self.control_add(project, &timeline, start + at, kind, name)
             }
+            Request::Item(op) => self.item_edit(project, op).map(|edited| edited.state),
+            Request::Cue(op) => self.cue_edit(project, op).map(|edited| edited.state),
+            Request::Assign { track, output } => self
+                .audio_routing_edit(
+                    project,
+                    AudioRoutingOp::Assign {
+                        track_id: track,
+                        output,
+                    },
+                )
+                .map_err(ProjectError::AudioRouting),
+            Request::VideoClip { id, op, frame } => self.video_clip_edit(project, &id, op, frame),
             Request::TrackGain { track, db } => self
                 .item_edit(
                     project,

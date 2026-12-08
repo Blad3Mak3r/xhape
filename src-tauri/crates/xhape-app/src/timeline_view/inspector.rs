@@ -1,0 +1,1596 @@
+//! The SELECTION panel of the editor (`src/components/Inspector.tsx`, `CueEventPanel.tsx`): what it lists for the
+//! item or the track that is selected, what a typed or picked value means, and the edit it asks of the project.
+//! The window draws the [`Row`]s and says which one the user used; nothing here knows the toolkit.
+
+use xhape_core::{FrameRate, Timecode};
+use xhape_project::routing::{self, AudioAssignment};
+use xhape_project::{
+    AudioClip, CueOp, FadeCurve, ItemOp, MAX_BPM, MIN_BPM, MidiEvent, MidiMessage, MscCommand,
+    Note, OscArg, OscEvent, Project, Timeline, Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
+};
+
+use super::edit::Request;
+
+/// Says a message of the language of the window, by key, with the values of its placeholders.
+pub type Say<'a> = &'a dyn Fn(&str, &[&str]) -> String;
+
+/// How a row is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Shape {
+    /// A paragraph of help (`.field-note`).
+    #[default]
+    Note,
+    /// The heading of the panel.
+    Title,
+    /// A fact that cannot be edited: the label and its value.
+    Fact,
+    /// A text field.
+    Text,
+    /// A text field in the measure face: a timecode or a number.
+    Mono,
+    /// A field of several lines.
+    Area,
+    /// A list of `choices`, `current` of them chosen.
+    Choice,
+    /// A switch, on when `current` is 1.
+    Check,
+    /// A button.
+    Button,
+    /// The button that deletes.
+    Danger,
+    /// The colours a track can have (`choices` are `#rrggbb`) and a button, `value`, for the default one.
+    Swatches,
+}
+
+/// A row of the panel. `key` says which field it is, for [`Panel::commit`], [`Panel::pick`] and [`Panel::press`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Row {
+    pub shape: Shape,
+    pub key: String,
+    pub label: String,
+    pub value: String,
+    pub note: String,
+    pub choices: Vec<String>,
+    pub current: i32,
+    pub disabled: bool,
+}
+
+impl Row {
+    fn new(shape: Shape, key: &str, label: String) -> Self {
+        Self {
+            shape,
+            key: key.into(),
+            label,
+            current: -1,
+            ..Self::default()
+        }
+    }
+
+    fn value(mut self, value: impl Into<String>) -> Self {
+        self.value = value.into();
+        self
+    }
+
+    fn note(mut self, note: String) -> Self {
+        self.note = note;
+        self
+    }
+
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    fn choose(mut self, choices: Vec<String>, current: usize) -> Self {
+        self.choices = choices;
+        self.current = current as i32;
+        self
+    }
+}
+
+/// What using a row asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// The edit to make; the project answers with the panel's next state.
+    Edit(Request),
+    /// Delete what is selected, as the Delete key does (with its ripple).
+    Delete,
+    /// The text typed is not a value of the field: the message to show under it.
+    Invalid(String),
+    /// Nothing to do (the value is the one it was).
+    Nothing,
+}
+
+/// What the panel is about.
+#[derive(Debug, Clone, PartialEq)]
+enum Target {
+    Many,
+    Track {
+        id: String,
+        routes: Vec<String>,
+    },
+    Clip {
+        id: String,
+        track: String,
+        asset: String,
+        bpm: Option<f64>,
+        routes: Vec<String>,
+    },
+    Video {
+        id: String,
+        track: String,
+    },
+    Note {
+        id: String,
+        track: String,
+    },
+    Midi {
+        id: String,
+        message: MidiMessage,
+    },
+    Osc {
+        id: String,
+        track: String,
+        address: String,
+        args: Vec<OscArg>,
+        destinations: Vec<String>,
+    },
+}
+
+/// The rows of the panel and what they edit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Panel {
+    pub rows: Vec<Row>,
+    target: Target,
+    rate: FrameRate,
+    start: u64,
+}
+
+const FADE_CURVES: [(FadeCurve, &str); 4] = [
+    (FadeCurve::Linear, "fade.curve.linear"),
+    (FadeCurve::EqualPower, "fade.curve.equalPower"),
+    (FadeCurve::SCurve, "fade.curve.sCurve"),
+    (FadeCurve::Exponential, "fade.curve.exponential"),
+];
+
+/// The colours a track can be drawn in, as `src/timeline/palette.ts` lists them.
+pub const TRACK_COLORS: [(&str, &str); 8] = [
+    ("teal", "#66d5ba"),
+    ("cyan", "#5cd0ea"),
+    ("blue", "#92c1fd"),
+    ("violet", "#c3b0fd"),
+    ("magenta", "#eaa3da"),
+    ("rose", "#f89fbb"),
+    ("lime", "#c8c26b"),
+    ("steel", "#b4bfca"),
+];
+
+const MIDI_TYPES: [&str; 6] = [
+    "noteOn",
+    "noteOff",
+    "controlChange",
+    "programChange",
+    "msc",
+    "sysEx",
+];
+const MSC_COMMANDS: [(MscCommand, &str); 3] = [
+    (MscCommand::Go, "msc.go"),
+    (MscCommand::Stop, "msc.stop"),
+    (MscCommand::Resume, "msc.resume"),
+];
+const OSC_TYPES: [&str; 4] = ["int", "float", "string", "bool"];
+const VIDEO_FITS: [(VideoFit, &str); 4] = [
+    (VideoFit::Fit, "videoClip.fit.fit"),
+    (VideoFit::Fill, "videoClip.fit.fill"),
+    (VideoFit::Stretch, "videoClip.fit.stretch"),
+    (VideoFit::None, "videoClip.fit.none"),
+];
+
+/// The name of an audio output, for a track header and the picker.
+pub fn output_name(project: &Project, id: Option<&str>, say: Say) -> String {
+    match id {
+        None => say("routing.silent", &[]),
+        Some(routing::PROGRAMME) => say("routing.programme", &[]),
+        Some(routing::OPERATOR) => say("routing.operator", &[]),
+        Some(id) => project
+            .output
+            .audio
+            .iter()
+            .find(|bus| bus.id == id)
+            .map_or_else(|| say("routing.missing", &[]), |bus| bus.name.clone()),
+    }
+}
+
+/// Where a track sends its sound, as its header says (nothing for a track without sound).
+pub fn track_output(project: &Project, track: &Track, say: Say) -> Option<String> {
+    routing::audible(track).then(|| output_name(project, routing::target(track), say))
+}
+
+fn track_kind_key(track: &Track) -> &'static str {
+    match track.kind {
+        TrackKind::Audio { .. } => "track.kind.audio",
+        TrackKind::Operator { .. } => "track.kind.operator",
+        TrackKind::Notes { .. } => "track.kind.notes",
+        TrackKind::Midi { .. } => "track.kind.midi",
+        TrackKind::Osc { .. } => "track.kind.osc",
+        TrackKind::Dmx { .. } => "track.kind.dmx",
+        TrackKind::Video { .. } => "track.kind.video",
+    }
+}
+
+/// The picker of a track's output: inherit, silent, then the outputs of the project. The ids of the last ones.
+fn route_row(project: &Project, track: &Track, say: Say) -> (Row, Vec<String>) {
+    let choices = routing::choices(project);
+    let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
+    let mut labels = vec![say("routing.inherit", &[]), say("routing.silent", &[])];
+    labels.extend(ids.iter().map(|id| output_name(project, Some(id), say)));
+    let current = match &track.audio_output {
+        AudioAssignment::Inherit => 0,
+        AudioAssignment::Silent => 1,
+        AudioAssignment::Output { id } => ids.iter().position(|i| i == id).map_or(0, |at| at + 2),
+    };
+    let effective = output_name(project, routing::target(track), say);
+    let row = Row::new(Shape::Choice, "route", say("routing.trackOutput", &[]))
+        .choose(labels, current)
+        .note(say("routing.effective", &[&effective]));
+    (row, ids)
+}
+
+fn colour_row(track: &Track, say: Say) -> Row {
+    let mut row = Row::new(Shape::Swatches, "color", say("track.color", &[]))
+        .value(say("track.color.default", &[]));
+    row.choices = TRACK_COLORS
+        .iter()
+        .map(|(_, hex)| (*hex).to_owned())
+        .collect();
+    row.current = track
+        .color
+        .as_deref()
+        .and_then(|c| row.choices.iter().position(|hex| hex == c))
+        .map_or(-1, |at| at as i32);
+    row
+}
+
+fn name_row(track: &Track, say: Say) -> Row {
+    Row::new(Shape::Text, "track.name", say("track.name", &[])).value(track.name.clone())
+}
+
+fn delete_row(say: Say) -> Row {
+    Row::new(Shape::Danger, "delete", say("inspector.delete", &[]))
+}
+
+fn timecode(frame: u64, rate: FrameRate) -> String {
+    Timecode::from_frames(frame, rate).display(rate)
+}
+
+fn decimal(text: &str) -> Option<f64> {
+    text.trim()
+        .replace(',', ".")
+        .parse()
+        .ok()
+        .filter(|n: &f64| n.is_finite())
+}
+
+fn integer(text: &str) -> Option<i64> {
+    text.trim().parse().ok()
+}
+
+/// A whole number that goes into a byte; one that does not fit is cut to the nearest, which the project refuses
+/// with the reason when it is out of range.
+fn byte(n: i64) -> u8 {
+    n.clamp(0, 255) as u8
+}
+
+impl Panel {
+    /// The panel of what is selected on the active `timeline`: the items `ids`, or the track `track` when no item
+    /// is. `None` for what has no panel yet (voice orders, DMX scenes), which the window summarises.
+    pub fn of(
+        project: &Project,
+        timeline: &Timeline,
+        ids: &[String],
+        track: Option<&str>,
+        say: Say,
+    ) -> Option<Self> {
+        let (rate, start) = (timeline.timecode.frame_rate, timeline.timecode.start);
+        let panel = |rows, target| Self {
+            rows,
+            target,
+            rate,
+            start,
+        };
+        match ids {
+            [] => {
+                let track = timeline
+                    .tracks
+                    .iter()
+                    .find(|t| Some(t.id.as_str()) == track)?;
+                Some(Self::of_track(project, track, say, rate, start))
+            }
+            [id] => {
+                let track = timeline.tracks.iter().find(|t| holds(t, id))?;
+                Some(match &track.kind {
+                    TrackKind::Audio { clips } => {
+                        let clip = clips.iter().find(|c| &c.id == id)?;
+                        Self::of_clip(project, track, clip, say, rate, start)
+                    }
+                    TrackKind::Video { clips } => {
+                        let clip = clips.iter().find(|c| &c.id == id)?;
+                        Self::of_video(project, track, clip, say, rate, start)
+                    }
+                    TrackKind::Notes { notes } => {
+                        let note = notes.iter().find(|n| &n.id == id)?;
+                        Self::of_note(track, note, say, rate, start)
+                    }
+                    TrackKind::Midi { events, .. } => {
+                        let event = events.iter().find(|e| &e.id == id)?;
+                        Self::of_midi(event, say, rate, start)
+                    }
+                    TrackKind::Osc {
+                        events,
+                        destination,
+                    } => {
+                        let event = events.iter().find(|e| &e.id == id)?;
+                        Self::of_osc(
+                            project,
+                            track,
+                            destination.as_deref(),
+                            event,
+                            say,
+                            rate,
+                            start,
+                        )
+                    }
+                    TrackKind::Operator { .. } | TrackKind::Dmx { .. } => return None,
+                })
+            }
+            many => Some(panel(
+                vec![
+                    Row::new(
+                        Shape::Title,
+                        "",
+                        say("inspector.manySelected", &[&many.len().to_string()]),
+                    ),
+                    Row::new(Shape::Note, "", say("inspector.manyHint", &[])),
+                    delete_row(say),
+                ],
+                Target::Many,
+            )),
+        }
+    }
+
+    fn of_track(project: &Project, track: &Track, say: Say, rate: FrameRate, start: u64) -> Self {
+        let mut rows = vec![
+            Row::new(Shape::Title, "", say(track_kind_key(track), &[])),
+            name_row(track, say),
+        ];
+        let mut routes = Vec::new();
+        if routing::audible(track) {
+            let (row, ids) = route_row(project, track, say);
+            rows.push(row);
+            routes = ids;
+        }
+        rows.extend([colour_row(track, say), delete_row(say)]);
+        Self {
+            rows,
+            target: Target::Track {
+                id: track.id.clone(),
+                routes,
+            },
+            rate,
+            start,
+        }
+    }
+
+    fn of_clip(
+        project: &Project,
+        track: &Track,
+        clip: &AudioClip,
+        say: Say,
+        rate: FrameRate,
+        start: u64,
+    ) -> Self {
+        let asset = project.assets.iter().find(|a| a.id == clip.asset);
+        let file = asset.map_or(clip.asset.as_str(), |a| a.name.as_str());
+        let (route, routes) = route_row(project, track, say);
+        let fade = |key: &str, label: &str, curve: FadeCurve, length: u64| {
+            let at = FADE_CURVES
+                .iter()
+                .position(|(c, _)| *c == curve)
+                .unwrap_or(0);
+            let labels = FADE_CURVES.iter().map(|(_, k)| say(k, &[])).collect();
+            let row = Row::new(Shape::Choice, key, say(label, &[]))
+                .choose(labels, at)
+                .disabled(length == 0);
+            if length == 0 {
+                row.note(say("clip.fadeCurve.none", &[]))
+            } else {
+                row
+            }
+        };
+        let mut rows = vec![
+            Row::new(Shape::Title, "", say("clip.title", &[])),
+            Row::new(Shape::Fact, "", say("clip.name", &[])).value(file),
+            Row::new(Shape::Text, "name", say("clip.label", &[]))
+                .value(clip.name.clone().unwrap_or_default())
+                .note(say("clip.label.hint", &[file])),
+            name_row(track, say),
+            route,
+            Row::new(Shape::Mono, "start", say("clip.start", &[]))
+                .value(timecode(start + clip.start, rate)),
+            Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
+            fade(
+                "fade.in",
+                "clip.fadeInCurve",
+                clip.fade_in_curve,
+                clip.fade_in,
+            ),
+            fade(
+                "fade.out",
+                "clip.fadeOutCurve",
+                clip.fade_out_curve,
+                clip.fade_out,
+            ),
+            Row::new(Shape::Note, "", say("envelope.hint", &[])),
+        ];
+        if !clip.envelope.is_empty() {
+            rows.push(Row::new(
+                Shape::Button,
+                "envelope.clear",
+                say("envelope.remove", &[]),
+            ));
+        }
+        let bpm = asset.and_then(|a| a.bpm);
+        if asset.is_some() {
+            rows.push(
+                Row::new(Shape::Mono, "bpm", say("clip.bpm", &[]))
+                    .value(bpm.map(|b| b.to_string()).unwrap_or_default())
+                    .note(say("clip.bpm.hint", &[])),
+            );
+            rows.push(
+                Row::new(Shape::Button, "bpm.use", say("clip.bpm.use", &[]))
+                    .disabled(bpm.is_none()),
+            );
+        }
+        rows.extend([colour_row(track, say), delete_row(say)]);
+        let target = Target::Clip {
+            id: clip.id.clone(),
+            track: track.id.clone(),
+            asset: clip.asset.clone(),
+            bpm,
+            routes,
+        };
+        Self {
+            rows,
+            target,
+            rate,
+            start,
+        }
+    }
+
+    fn of_video(
+        project: &Project,
+        track: &Track,
+        clip: &VideoClip,
+        say: Say,
+        rate: FrameRate,
+        start: u64,
+    ) -> Self {
+        let file = project
+            .videos
+            .iter()
+            .find(|v| v.id == clip.asset)
+            .map_or(clip.asset.as_str(), |v| v.name.as_str());
+        let at = VIDEO_FITS
+            .iter()
+            .position(|(f, _)| *f == clip.fit)
+            .unwrap_or(0);
+        let rows = vec![
+            Row::new(Shape::Title, "", say("videoClip.title", &[])),
+            Row::new(Shape::Fact, "", say("videoClip.file", &[])).value(file),
+            name_row(track, say),
+            Row::new(Shape::Mono, "start", say("clip.start", &[]))
+                .value(timecode(start + clip.start, rate)),
+            Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
+                .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
+                .note(say("videoClip.fitHint", &[])),
+            delete_row(say),
+        ];
+        Self {
+            rows,
+            target: Target::Video {
+                id: clip.id.clone(),
+                track: track.id.clone(),
+            },
+            rate,
+            start,
+        }
+    }
+
+    fn of_note(track: &Track, note: &Note, say: Say, rate: FrameRate, start: u64) -> Self {
+        let rows = vec![
+            Row::new(Shape::Title, "", say("note.title", &[])),
+            name_row(track, say),
+            Row::new(Shape::Area, "text", say("note.text", &[])).value(note.text.clone()),
+            Row::new(Shape::Mono, "at", say("note.at", &[])).value(timecode(start + note.at, rate)),
+            Row::new(Shape::Mono, "length", say("note.length", &[]))
+                .value(timecode(note.length.unwrap_or(0), rate))
+                .note(say("note.length.hint", &[])),
+            colour_row(track, say),
+            delete_row(say),
+        ];
+        Self {
+            rows,
+            target: Target::Note {
+                id: note.id.clone(),
+                track: track.id.clone(),
+            },
+            rate,
+            start,
+        }
+    }
+
+    fn of_midi(event: &MidiEvent, say: Say, rate: FrameRate, start: u64) -> Self {
+        let message = &event.message;
+        let number = |key: &str, label: &str, value: u8| {
+            Row::new(Shape::Mono, key, say(label, &[])).value(value.to_string())
+        };
+        let mut rows = vec![
+            Row::new(Shape::Title, "", say("event.title.midi", &[])),
+            repeat_row(event.first_turn_only, say),
+            Row::new(Shape::Mono, "at", say("event.at", &[]))
+                .value(timecode(start + event.at, rate)),
+            Row::new(Shape::Choice, "midi.type", say("midi.type", &[])).choose(
+                MIDI_TYPES
+                    .iter()
+                    .map(|t| say(&format!("midi.type.{t}"), &[]))
+                    .collect(),
+                MIDI_TYPES
+                    .iter()
+                    .position(|t| *t == type_of(message))
+                    .unwrap_or(0),
+            ),
+        ];
+        match message {
+            MidiMessage::NoteOn {
+                channel,
+                note,
+                velocity,
+                length,
+            } => {
+                rows.extend([
+                    number("channel", "midi.channel", *channel),
+                    number("note", "midi.note", *note),
+                    number("velocity", "midi.velocity", *velocity),
+                    Row::new(Shape::Mono, "length", say("midi.length", &[]))
+                        .value(timecode(length.unwrap_or(0), rate))
+                        .note(say("midi.length.hint", &[])),
+                ]);
+            }
+            MidiMessage::NoteOff { channel, note } => {
+                rows.extend([
+                    number("channel", "midi.channel", *channel),
+                    number("note", "midi.note", *note),
+                ]);
+            }
+            MidiMessage::ControlChange {
+                channel,
+                controller,
+                value,
+            } => rows.extend([
+                number("channel", "midi.channel", *channel),
+                number("controller", "midi.controller", *controller),
+                number("value", "midi.value", *value),
+            ]),
+            MidiMessage::ProgramChange { channel, program } => {
+                rows.extend([
+                    number("channel", "midi.channel", *channel),
+                    number("program", "midi.program", *program),
+                ]);
+            }
+            MidiMessage::Msc {
+                device_id,
+                format,
+                command,
+                cue,
+                list,
+            } => {
+                rows.extend([
+                    number("device", "msc.device", *device_id).note(say("msc.device.hint", &[])),
+                    number("format", "msc.format", *format).note(say("msc.format.hint", &[])),
+                    Row::new(Shape::Choice, "command", say("msc.command", &[])).choose(
+                        MSC_COMMANDS.iter().map(|(_, k)| say(k, &[])).collect(),
+                        MSC_COMMANDS
+                            .iter()
+                            .position(|(c, _)| c == command)
+                            .unwrap_or(0),
+                    ),
+                    Row::new(Shape::Mono, "cue", say("msc.cue", &[]))
+                        .value(cue.clone().unwrap_or_default())
+                        .note(say("msc.cue.hint", &[])),
+                ]);
+                if cue.is_some() {
+                    rows.push(
+                        Row::new(Shape::Mono, "list", say("msc.list", &[]))
+                            .value(list.clone().unwrap_or_default()),
+                    );
+                }
+            }
+            MidiMessage::SysEx { data } => rows.push(
+                Row::new(Shape::Mono, "sysex", say("sysex.data", &[]))
+                    .value(hex(data))
+                    .note(say("sysex.data.hint", &[])),
+            ),
+        }
+        rows.push(delete_row(say));
+        Self {
+            rows,
+            target: Target::Midi {
+                id: event.id.clone(),
+                message: message.clone(),
+            },
+            rate,
+            start,
+        }
+    }
+
+    fn of_osc(
+        project: &Project,
+        track: &Track,
+        destination: Option<&str>,
+        event: &OscEvent,
+        say: Say,
+        rate: FrameRate,
+        start: u64,
+    ) -> Self {
+        let destinations: Vec<String> = project.output.osc.iter().map(|d| d.id.clone()).collect();
+        let mut labels = vec![say("osc.destination.none", &[])];
+        labels.extend(project.output.osc.iter().map(|d| d.name.clone()));
+        let current = destination
+            .and_then(|id| destinations.iter().position(|d| d == id))
+            .map_or(0, |at| at + 1);
+        let mut rows = vec![
+            Row::new(Shape::Title, "", say("event.title.osc", &[])),
+            repeat_row(event.first_turn_only, say),
+            Row::new(Shape::Choice, "destination", say("osc.destination", &[]))
+                .choose(labels, current)
+                .note(say("osc.destination.hint", &[])),
+            Row::new(Shape::Mono, "at", say("event.at", &[]))
+                .value(timecode(start + event.at, rate)),
+            Row::new(Shape::Mono, "address", say("osc.address", &[]))
+                .value(event.address.clone())
+                .note(say("osc.address.hint", &[])),
+            Row::new(Shape::Fact, "", say("osc.args", &[])),
+        ];
+        if event.args.is_empty() {
+            rows.push(Row::new(Shape::Note, "", say("osc.args.empty", &[])));
+        }
+        for (index, arg) in event.args.iter().enumerate() {
+            let number = (index + 1).to_string();
+            let kind = OSC_TYPES
+                .iter()
+                .position(|t| *t == arg_type(arg))
+                .unwrap_or(0);
+            let types = OSC_TYPES
+                .iter()
+                .map(|t| say(&format!("osc.type.{t}"), &[]))
+                .collect();
+            rows.push(
+                Row::new(
+                    Shape::Choice,
+                    &format!("arg.type.{index}"),
+                    say("osc.arg.type", &[&number]),
+                )
+                .choose(types, kind),
+            );
+            let label = say("osc.arg.value", &[&number]);
+            rows.push(match arg {
+                OscArg::Bool(on) => Row::new(Shape::Choice, &format!("arg.value.{index}"), label)
+                    .choose(
+                        vec![say("osc.bool.true", &[]), say("osc.bool.false", &[])],
+                        usize::from(!on),
+                    ),
+                OscArg::Int(n) => {
+                    Row::new(Shape::Mono, &format!("arg.value.{index}"), label).value(n.to_string())
+                }
+                OscArg::Float(n) => {
+                    Row::new(Shape::Mono, &format!("arg.value.{index}"), label).value(n.to_string())
+                }
+                OscArg::String(text) => {
+                    Row::new(Shape::Text, &format!("arg.value.{index}"), label).value(text.clone())
+                }
+            });
+            rows.push(Row::new(
+                Shape::Button,
+                &format!("arg.remove.{index}"),
+                say("osc.arg.remove", &[&number]),
+            ));
+        }
+        rows.push(Row::new(Shape::Button, "arg.add", say("osc.arg.add", &[])));
+        rows.push(delete_row(say));
+        let target = Target::Osc {
+            id: event.id.clone(),
+            track: track.id.clone(),
+            address: event.address.clone(),
+            args: event.args.clone(),
+            destinations,
+        };
+        Self {
+            rows,
+            target,
+            rate,
+            start,
+        }
+    }
+
+    /// The text of a field was typed.
+    pub fn commit(&self, key: &str, text: &str, say: Say) -> Outcome {
+        let bad = |key: &str| Outcome::Invalid(say(key, &[]));
+        let edit = |request| Outcome::Edit(request);
+        let item = |op| Outcome::Edit(Request::Item(op));
+        let cue = |op| Outcome::Edit(Request::Cue(op));
+        let frames = |text: &str| Timecode::parse_frames(text, self.rate);
+        match (&self.target, key) {
+            (Target::Track { id, .. }, "track.name")
+            | (Target::Clip { track: id, .. }, "track.name")
+            | (Target::Video { track: id, .. }, "track.name")
+            | (Target::Note { track: id, .. }, "track.name") => edit(Request::RenameTrack {
+                id: id.clone(),
+                name: text.to_owned(),
+            }),
+            (Target::Clip { id, .. }, "name") => edit(Request::RenameClip {
+                id: id.clone(),
+                name: text.to_owned(),
+            }),
+            (Target::Clip { id, .. } | Target::Note { id, .. }, "start" | "at") => {
+                match frames(text) {
+                    Some(frame) => item(ItemOp::MoveItem {
+                        id: id.clone(),
+                        at: frame.saturating_sub(self.start) as f64,
+                    }),
+                    None => bad("field.timecodeInvalid"),
+                }
+            }
+            (Target::Video { id, .. }, "start") => match frames(text) {
+                Some(frame) => edit(Request::VideoClip {
+                    id: id.clone(),
+                    op: VideoClipOp::Move,
+                    frame: frame.saturating_sub(self.start),
+                }),
+                None => bad("field.timecodeInvalid"),
+            },
+            (Target::Clip { id, .. }, "gain") => match decimal(text) {
+                Some(db) => item(ItemOp::SetClipGain {
+                    id: id.clone(),
+                    gain_db: db as f32,
+                }),
+                None => bad("field.numberInvalid"),
+            },
+            (Target::Clip { asset, .. }, "bpm") => {
+                if text.trim().is_empty() {
+                    return item(ItemOp::SetAssetBpm {
+                        id: asset.clone(),
+                        bpm: None,
+                    });
+                }
+                match decimal(text).filter(|b| (MIN_BPM..=MAX_BPM).contains(b)) {
+                    Some(bpm) => item(ItemOp::SetAssetBpm {
+                        id: asset.clone(),
+                        bpm: Some(bpm),
+                    }),
+                    None => Outcome::Invalid(say(
+                        "tempo.bpm.invalid",
+                        &[&MIN_BPM.to_string(), &MAX_BPM.to_string()],
+                    )),
+                }
+            }
+            (Target::Note { id, .. }, "text") => item(ItemOp::SetNoteText {
+                id: id.clone(),
+                text: text.to_owned(),
+            }),
+            (Target::Note { id, .. }, "length") => match frames(text) {
+                Some(length) => item(ItemOp::SetNoteLength {
+                    id: id.clone(),
+                    length: (length > 0).then_some(length as f64),
+                }),
+                None => bad("field.timecodeInvalid"),
+            },
+            (Target::Midi { id, .. } | Target::Osc { id, .. }, "at") => match frames(text) {
+                Some(frame) => cue(CueOp::MoveEvent {
+                    id: id.clone(),
+                    at: frame.saturating_sub(self.start),
+                }),
+                None => bad("field.timecodeInvalid"),
+            },
+            (Target::Midi { id, message }, key) => self.commit_midi(id, message, key, text, say),
+            (
+                Target::Osc {
+                    id, address, args, ..
+                },
+                key,
+            ) => {
+                let send = |address: String, args: Vec<OscArg>| {
+                    cue(CueOp::SetOsc {
+                        id: id.clone(),
+                        address,
+                        args,
+                    })
+                };
+                if key == "address" {
+                    return send(text.trim().to_owned(), args.clone());
+                }
+                let Some(index) = key
+                    .strip_prefix("arg.value.")
+                    .and_then(|i| i.parse::<usize>().ok())
+                else {
+                    return Outcome::Nothing;
+                };
+                let mut next = args.clone();
+                let Some(arg) = next.get_mut(index) else {
+                    return Outcome::Nothing;
+                };
+                match arg {
+                    OscArg::String(value) => *value = text.to_owned(),
+                    OscArg::Int(value) => match integer(text).and_then(|n| i32::try_from(n).ok()) {
+                        Some(n) => *value = n,
+                        None => return bad("field.integerInvalid"),
+                    },
+                    OscArg::Float(value) => match decimal(text) {
+                        Some(n) => *value = n as f32,
+                        None => return bad("field.numberInvalid"),
+                    },
+                    OscArg::Bool(_) => return Outcome::Nothing,
+                }
+                send(address.clone(), next)
+            }
+            _ => Outcome::Nothing,
+        }
+    }
+
+    fn commit_midi(
+        &self,
+        id: &str,
+        message: &MidiMessage,
+        key: &str,
+        text: &str,
+        say: Say,
+    ) -> Outcome {
+        let send = |message| {
+            Outcome::Edit(Request::Cue(CueOp::SetMidi {
+                id: id.to_owned(),
+                message,
+            }))
+        };
+        let mut next = message.clone();
+        // Most fields are one byte each.
+        if let Some(set) = byte_setter(key) {
+            return match integer(text) {
+                Some(n) => {
+                    set(&mut next, byte(n));
+                    send(next)
+                }
+                None => Outcome::Invalid(say("field.integerInvalid", &[])),
+            };
+        }
+        match (&mut next, key) {
+            (MidiMessage::NoteOn { length, .. }, "length") => {
+                match Timecode::parse_frames(text, self.rate) {
+                    Some(frames) => *length = (frames > 0).then_some(frames),
+                    None => return Outcome::Invalid(say("field.timecodeInvalid", &[])),
+                }
+            }
+            (MidiMessage::Msc { cue, list, .. }, "cue") => {
+                let text = text.trim();
+                if text.is_empty() {
+                    *cue = None;
+                    *list = None;
+                } else {
+                    *cue = Some(text.to_owned());
+                }
+            }
+            (MidiMessage::Msc { list, .. }, "list") => {
+                let text = text.trim();
+                *list = (!text.is_empty()).then(|| text.to_owned());
+            }
+            (MidiMessage::SysEx { data }, "sysex") => {
+                let parsed: Option<Vec<u8>> = text
+                    .split_whitespace()
+                    .map(|byte| {
+                        u8::from_str_radix(byte, 16)
+                            .ok()
+                            .filter(|b| byte.len() <= 2 && *b < 0x80)
+                    })
+                    .collect();
+                match parsed.filter(|d| !d.is_empty()) {
+                    Some(bytes) => *data = bytes,
+                    None => return Outcome::Invalid(say("sysex.invalid", &[])),
+                }
+            }
+            _ => return Outcome::Nothing,
+        }
+        send(next)
+    }
+
+    /// A choice of a list was made.
+    pub fn pick(&self, key: &str, index: usize, say: Say) -> Outcome {
+        let _ = say;
+        let cue = |op| Outcome::Edit(Request::Cue(op));
+        let item = |op| Outcome::Edit(Request::Item(op));
+        let assign = |track: &String, routes: &Vec<String>| {
+            let output = match index {
+                0 => AudioAssignment::Inherit,
+                1 => AudioAssignment::Silent,
+                n => match routes.get(n - 2) {
+                    Some(id) => AudioAssignment::Output { id: id.clone() },
+                    None => return Outcome::Nothing,
+                },
+            };
+            Outcome::Edit(Request::Assign {
+                track: track.clone(),
+                output,
+            })
+        };
+        match (&self.target, key) {
+            (Target::Track { id, routes }, "route") => assign(id, routes),
+            (Target::Clip { track, routes, .. }, "route") => assign(track, routes),
+            (Target::Track { id, .. }, "color")
+            | (Target::Clip { track: id, .. } | Target::Note { track: id, .. }, "color") => {
+                item(ItemOp::SetTrackColor {
+                    id: id.clone(),
+                    color: TRACK_COLORS.get(index).map(|(_, hex)| (*hex).to_owned()),
+                })
+            }
+            (Target::Clip { id, .. }, "fade.in" | "fade.out") => match FADE_CURVES.get(index) {
+                Some((curve, _)) => item(ItemOp::SetFadeCurve {
+                    id: id.clone(),
+                    fade: if key == "fade.in" {
+                        xhape_project::Fade::In
+                    } else {
+                        xhape_project::Fade::Out
+                    },
+                    curve: *curve,
+                }),
+                None => Outcome::Nothing,
+            },
+            (Target::Video { id, .. }, "fit") => match VIDEO_FITS.get(index) {
+                Some((fit, _)) => Outcome::Edit(Request::VideoClip {
+                    id: id.clone(),
+                    op: VideoClipOp::Fit(*fit),
+                    frame: 0,
+                }),
+                None => Outcome::Nothing,
+            },
+            (Target::Midi { id, message }, "midi.type") => match MIDI_TYPES.get(index) {
+                Some(kind) => cue(CueOp::SetMidi {
+                    id: id.clone(),
+                    message: starting(kind, channel_of(message)),
+                }),
+                None => Outcome::Nothing,
+            },
+            (Target::Midi { id, message }, "command") => match (message, MSC_COMMANDS.get(index)) {
+                (
+                    MidiMessage::Msc {
+                        device_id,
+                        format,
+                        cue: c,
+                        list,
+                        ..
+                    },
+                    Some((command, _)),
+                ) => cue(CueOp::SetMidi {
+                    id: id.clone(),
+                    message: MidiMessage::Msc {
+                        device_id: *device_id,
+                        format: *format,
+                        command: *command,
+                        cue: c.clone(),
+                        list: list.clone(),
+                    },
+                }),
+                _ => Outcome::Nothing,
+            },
+            (
+                Target::Osc {
+                    track,
+                    destinations,
+                    ..
+                },
+                "destination",
+            ) => cue(CueOp::SetOscDestination {
+                track_id: track.clone(),
+                destination: index
+                    .checked_sub(1)
+                    .and_then(|at| destinations.get(at))
+                    .cloned(),
+            }),
+            (
+                Target::Osc {
+                    id, address, args, ..
+                },
+                key,
+            ) => {
+                let send = |args: Vec<OscArg>| {
+                    cue(CueOp::SetOsc {
+                        id: id.clone(),
+                        address: address.clone(),
+                        args,
+                    })
+                };
+                let mut next = args.clone();
+                if let Some(at) = key
+                    .strip_prefix("arg.type.")
+                    .and_then(|i| i.parse::<usize>().ok())
+                {
+                    let (Some(arg), Some(kind)) = (next.get_mut(at), OSC_TYPES.get(index)) else {
+                        return Outcome::Nothing;
+                    };
+                    *arg = blank(kind);
+                    return send(next);
+                }
+                if let Some(at) = key
+                    .strip_prefix("arg.value.")
+                    .and_then(|i| i.parse::<usize>().ok())
+                    && let Some(arg @ OscArg::Bool(_)) = next.get_mut(at)
+                {
+                    *arg = OscArg::Bool(index == 0);
+                    return send(next);
+                }
+                Outcome::Nothing
+            }
+            _ => Outcome::Nothing,
+        }
+    }
+
+    /// A button was pressed, or a switch flipped to `on`.
+    pub fn press(&self, key: &str, on: bool) -> Outcome {
+        let item = |op| Outcome::Edit(Request::Item(op));
+        match (&self.target, key) {
+            (Target::Track { id, .. }, "delete") => {
+                Outcome::Edit(Request::RemoveTrack { id: id.clone() })
+            }
+            (_, "delete") => Outcome::Delete,
+            (Target::Clip { id, .. }, "envelope.clear") => {
+                item(ItemOp::ClearEnvelope { id: id.clone() })
+            }
+            (Target::Clip { bpm: Some(bpm), .. }, "bpm.use") => Outcome::Edit(Request::Tempo {
+                bpm: Some(*bpm),
+                beats_per_bar: None,
+                click: None,
+            }),
+            (Target::Midi { id, .. } | Target::Osc { id, .. }, "repeat") => {
+                Outcome::Edit(Request::Cue(CueOp::SetFirstTurnOnly {
+                    id: id.clone(),
+                    first_turn_only: on,
+                }))
+            }
+            (
+                Target::Osc {
+                    id, address, args, ..
+                },
+                key,
+            ) => {
+                let mut next = args.clone();
+                if key == "arg.add" {
+                    next.push(blank("int"));
+                } else if let Some(at) = key
+                    .strip_prefix("arg.remove.")
+                    .and_then(|i| i.parse::<usize>().ok())
+                {
+                    if at < next.len() {
+                        next.remove(at);
+                    }
+                } else {
+                    return Outcome::Nothing;
+                }
+                Outcome::Edit(Request::Cue(CueOp::SetOsc {
+                    id: id.clone(),
+                    address: address.clone(),
+                    args: next,
+                }))
+            }
+            _ => Outcome::Nothing,
+        }
+    }
+}
+
+fn repeat_row(on: bool, say: Say) -> Row {
+    let mut row = Row::new(Shape::Check, "repeat", say("show.firstTurnOnly", &[]));
+    row.current = i32::from(on);
+    row
+}
+
+fn holds(track: &Track, id: &str) -> bool {
+    match &track.kind {
+        TrackKind::Audio { clips } => clips.iter().any(|c| c.id == id),
+        TrackKind::Video { clips } => clips.iter().any(|c| c.id == id),
+        TrackKind::Notes { notes } => notes.iter().any(|n| n.id == id),
+        TrackKind::Midi { events, .. } => events.iter().any(|e| e.id == id),
+        TrackKind::Osc { events, .. } => events.iter().any(|e| e.id == id),
+        TrackKind::Operator { orders, .. } => orders.iter().any(|o| o.id == id),
+        TrackKind::Dmx { scenes, .. } => scenes.iter().any(|s| s.id == id),
+    }
+}
+
+fn hex(data: &[u8]) -> String {
+    data.iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn type_of(message: &MidiMessage) -> &'static str {
+    match message {
+        MidiMessage::NoteOn { .. } => "noteOn",
+        MidiMessage::NoteOff { .. } => "noteOff",
+        MidiMessage::ControlChange { .. } => "controlChange",
+        MidiMessage::ProgramChange { .. } => "programChange",
+        MidiMessage::Msc { .. } => "msc",
+        MidiMessage::SysEx { .. } => "sysEx",
+    }
+}
+
+fn channel_of(message: &MidiMessage) -> u8 {
+    match message {
+        MidiMessage::NoteOn { channel, .. }
+        | MidiMessage::NoteOff { channel, .. }
+        | MidiMessage::ControlChange { channel, .. }
+        | MidiMessage::ProgramChange { channel, .. } => *channel,
+        _ => 1,
+    }
+}
+
+/// What a one-byte field of a message sets.
+fn byte_setter(key: &str) -> Option<fn(&mut MidiMessage, u8)> {
+    Some(match key {
+        "channel" => set_channel,
+        "note" => |m, n| match m {
+            MidiMessage::NoteOn { note, .. } | MidiMessage::NoteOff { note, .. } => *note = n,
+            _ => {}
+        },
+        "velocity" => |m, n| {
+            if let MidiMessage::NoteOn { velocity, .. } = m {
+                *velocity = n;
+            }
+        },
+        "controller" => |m, n| {
+            if let MidiMessage::ControlChange { controller, .. } = m {
+                *controller = n;
+            }
+        },
+        "value" => |m, n| {
+            if let MidiMessage::ControlChange { value, .. } = m {
+                *value = n;
+            }
+        },
+        "program" => |m, n| {
+            if let MidiMessage::ProgramChange { program, .. } = m {
+                *program = n;
+            }
+        },
+        "device" => |m, n| {
+            if let MidiMessage::Msc { device_id, .. } = m {
+                *device_id = n;
+            }
+        },
+        "format" => |m, n| {
+            if let MidiMessage::Msc { format, .. } = m {
+                *format = n;
+            }
+        },
+        _ => return None,
+    })
+}
+
+fn set_channel(message: &mut MidiMessage, to: u8) {
+    if let MidiMessage::NoteOn { channel, .. }
+    | MidiMessage::NoteOff { channel, .. }
+    | MidiMessage::ControlChange { channel, .. }
+    | MidiMessage::ProgramChange { channel, .. } = message
+    {
+        *channel = to;
+    }
+}
+
+/// The message a type starts from when the user switches to it.
+fn starting(kind: &str, channel: u8) -> MidiMessage {
+    match kind {
+        "noteOn" => MidiMessage::NoteOn {
+            channel,
+            note: 60,
+            velocity: 100,
+            length: None,
+        },
+        "noteOff" => MidiMessage::NoteOff { channel, note: 60 },
+        "controlChange" => MidiMessage::ControlChange {
+            channel,
+            controller: 1,
+            value: 0,
+        },
+        "programChange" => MidiMessage::ProgramChange {
+            channel,
+            program: 0,
+        },
+        "msc" => MidiMessage::Msc {
+            device_id: 127,
+            format: 1,
+            command: MscCommand::Go,
+            cue: None,
+            list: None,
+        },
+        _ => MidiMessage::SysEx { data: vec![0x7f] },
+    }
+}
+
+fn arg_type(arg: &OscArg) -> &'static str {
+    match arg {
+        OscArg::Int(_) => "int",
+        OscArg::Float(_) => "float",
+        OscArg::String(_) => "string",
+        OscArg::Bool(_) => "bool",
+    }
+}
+
+fn blank(kind: &str) -> OscArg {
+    match kind {
+        "float" => OscArg::Float(0.0),
+        "string" => OscArg::String(String::new()),
+        "bool" => OscArg::Bool(true),
+        _ => OscArg::Int(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use xhape_project::AudioAsset;
+
+    use super::*;
+
+    fn say(key: &str, values: &[&str]) -> String {
+        if values.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{key}:{}", values.join(","))
+        }
+    }
+
+    fn track(id: &str, kind: TrackKind) -> Track {
+        Track {
+            audio_output: Default::default(),
+            id: id.into(),
+            name: id.into(),
+            muted: false,
+            gain_db: None,
+            color: None,
+            kind,
+        }
+    }
+
+    fn project() -> Project {
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        project.assets.push(AudioAsset {
+            id: "a".into(),
+            name: "song.wav".into(),
+            file: "audio/a.wav".into(),
+            link: None,
+            bpm: Some(120.0),
+        });
+        let t = &mut project.timelines[0];
+        t.timecode.start = 90_000;
+        let mut clip = AudioClip::new("c", "a", 50);
+        clip.length = Some(100);
+        clip.fade_in = 10;
+        t.tracks
+            .push(track("audio", TrackKind::Audio { clips: vec![clip] }));
+        t.tracks.push(track(
+            "notes",
+            TrackKind::Notes {
+                notes: vec![Note {
+                    id: "n".into(),
+                    at: 25,
+                    length: None,
+                    text: "hi".into(),
+                }],
+            },
+        ));
+        t.tracks.push(track(
+            "midi",
+            TrackKind::Midi {
+                port: None,
+                events: vec![MidiEvent {
+                    first_turn_only: false,
+                    id: "m".into(),
+                    at: 10,
+                    message: MidiMessage::NoteOn {
+                        channel: 1,
+                        note: 60,
+                        velocity: 100,
+                        length: None,
+                    },
+                }],
+            },
+        ));
+        t.tracks.push(track(
+            "osc",
+            TrackKind::Osc {
+                destination: None,
+                events: vec![OscEvent {
+                    first_turn_only: false,
+                    id: "o".into(),
+                    at: 5,
+                    address: "/a".into(),
+                    args: vec![OscArg::Int(1)],
+                }],
+            },
+        ));
+        project
+    }
+
+    fn panel(ids: &[&str], track: Option<&str>) -> Option<Panel> {
+        let project = project();
+        let ids: Vec<String> = ids.iter().map(|s| (*s).to_owned()).collect();
+        Panel::of(&project, &project.timelines[0], &ids, track, &say)
+    }
+
+    fn row<'a>(panel: &'a Panel, key: &str) -> &'a Row {
+        panel.rows.iter().find(|r| r.key == key).unwrap()
+    }
+
+    #[test]
+    fn a_clip_should_list_what_react_lists() {
+        let panel = panel(&["c"], None).unwrap();
+        let keys: Vec<_> = panel.rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "",
+                "",
+                "name",
+                "track.name",
+                "route",
+                "start",
+                "gain",
+                "fade.in",
+                "fade.out",
+                "",
+                "bpm",
+                "bpm.use",
+                "color",
+                "delete"
+            ]
+        );
+        // The start is shown with the offset of the timeline: 01:00:00:00 plus two seconds.
+        assert_eq!(row(&panel, "start").value, "01:00:02:00");
+        assert!(!row(&panel, "fade.in").disabled);
+        assert!(row(&panel, "fade.out").disabled);
+        assert_eq!(row(&panel, "route").choices.len(), 4);
+    }
+
+    #[test]
+    fn a_start_should_be_typed_with_the_offset_and_checked() {
+        let panel = panel(&["c"], None).unwrap();
+        assert_eq!(
+            panel.commit("start", "01:00:04:00", &say),
+            Outcome::Edit(Request::Item(ItemOp::MoveItem {
+                id: "c".into(),
+                at: 100.0
+            }))
+        );
+        assert_eq!(
+            panel.commit("start", "x", &say),
+            Outcome::Invalid("field.timecodeInvalid".into())
+        );
+        assert_eq!(
+            panel.commit("gain", "no", &say),
+            Outcome::Invalid("field.numberInvalid".into())
+        );
+        assert_eq!(
+            panel.commit("gain", "-3,5", &say),
+            Outcome::Edit(Request::Item(ItemOp::SetClipGain {
+                id: "c".into(),
+                gain_db: -3.5
+            }))
+        );
+    }
+
+    #[test]
+    fn a_tempo_should_be_within_range_or_empty() {
+        let panel = panel(&["c"], None).unwrap();
+        assert_eq!(
+            panel.commit("bpm", "", &say),
+            Outcome::Edit(Request::Item(ItemOp::SetAssetBpm {
+                id: "a".into(),
+                bpm: None
+            }))
+        );
+        assert_eq!(
+            panel.commit("bpm", "5", &say),
+            Outcome::Invalid("tempo.bpm.invalid:20,400".into())
+        );
+        assert_eq!(
+            panel.press("bpm.use", false),
+            Outcome::Edit(Request::Tempo {
+                bpm: Some(120.0),
+                beats_per_bar: None,
+                click: None
+            })
+        );
+    }
+
+    #[test]
+    fn a_route_should_assign_inherit_silent_or_an_output() {
+        let panel = panel(&["c"], None).unwrap();
+        let assign = |output| {
+            Outcome::Edit(Request::Assign {
+                track: "audio".into(),
+                output,
+            })
+        };
+        assert_eq!(
+            panel.pick("route", 0, &say),
+            assign(AudioAssignment::Inherit)
+        );
+        assert_eq!(
+            panel.pick("route", 1, &say),
+            assign(AudioAssignment::Silent)
+        );
+        assert_eq!(
+            panel.pick("route", 3, &say),
+            assign(AudioAssignment::Output {
+                id: routing::OPERATOR.into()
+            })
+        );
+        assert_eq!(panel.pick("route", 9, &say), Outcome::Nothing);
+    }
+
+    #[test]
+    fn a_track_should_list_its_name_route_colour_and_delete() {
+        let panel = panel(&[], Some("audio")).unwrap();
+        let keys: Vec<_> = panel.rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["", "track.name", "route", "color", "delete"]);
+        assert_eq!(
+            panel.pick("color", 1, &say),
+            Outcome::Edit(Request::Item(ItemOp::SetTrackColor {
+                id: "audio".into(),
+                color: Some("#5cd0ea".into())
+            }))
+        );
+        assert_eq!(
+            panel.pick("color", TRACK_COLORS.len(), &say),
+            Outcome::Edit(Request::Item(ItemOp::SetTrackColor {
+                id: "audio".into(),
+                color: None
+            }))
+        );
+        assert_eq!(
+            panel.press("delete", false),
+            Outcome::Edit(Request::RemoveTrack { id: "audio".into() })
+        );
+        assert!(
+            self::panel(&[], Some("notes"))
+                .unwrap()
+                .rows
+                .iter()
+                .all(|r| r.key != "route")
+        );
+    }
+
+    #[test]
+    fn a_note_should_show_its_length_without_the_offset() {
+        let panel = panel(&["n"], None).unwrap();
+        assert_eq!(row(&panel, "at").value, "01:00:01:00");
+        assert_eq!(row(&panel, "length").value, "00:00:00:00");
+        assert_eq!(
+            panel.commit("length", "00:00:01:00", &say),
+            Outcome::Edit(Request::Item(ItemOp::SetNoteLength {
+                id: "n".into(),
+                length: Some(25.0)
+            }))
+        );
+        assert_eq!(
+            panel.commit("length", "0", &say),
+            Outcome::Edit(Request::Item(ItemOp::SetNoteLength {
+                id: "n".into(),
+                length: None
+            }))
+        );
+        assert_eq!(panel.press("delete", false), Outcome::Delete);
+    }
+
+    #[test]
+    fn a_midi_event_should_edit_its_message() {
+        let panel = panel(&["m"], None).unwrap();
+        assert_eq!(
+            panel.commit("note", "64", &say),
+            Outcome::Edit(Request::Cue(CueOp::SetMidi {
+                id: "m".into(),
+                message: MidiMessage::NoteOn {
+                    channel: 1,
+                    note: 64,
+                    velocity: 100,
+                    length: None
+                }
+            }))
+        );
+        assert_eq!(
+            panel.commit("note", "x", &say),
+            Outcome::Invalid("field.integerInvalid".into())
+        );
+        assert_eq!(
+            panel.pick("midi.type", 3, &say),
+            Outcome::Edit(Request::Cue(CueOp::SetMidi {
+                id: "m".into(),
+                message: MidiMessage::ProgramChange {
+                    channel: 1,
+                    program: 0
+                }
+            }))
+        );
+        assert_eq!(
+            panel.commit("length", "00:00:01:00", &say),
+            Outcome::Edit(Request::Cue(CueOp::SetMidi {
+                id: "m".into(),
+                message: MidiMessage::NoteOn {
+                    channel: 1,
+                    note: 60,
+                    velocity: 100,
+                    length: Some(25)
+                }
+            }))
+        );
+    }
+
+    #[test]
+    fn an_osc_event_should_edit_its_address_and_arguments() {
+        let panel = panel(&["o"], None).unwrap();
+        let send = |address: &str, args| {
+            Outcome::Edit(Request::Cue(CueOp::SetOsc {
+                id: "o".into(),
+                address: address.into(),
+                args,
+            }))
+        };
+        assert_eq!(
+            panel.commit("address", " /b ", &say),
+            send("/b", vec![OscArg::Int(1)])
+        );
+        assert_eq!(
+            panel.commit("arg.value.0", "7", &say),
+            send("/a", vec![OscArg::Int(7)])
+        );
+        assert_eq!(
+            panel.commit("arg.value.0", "7.5", &say),
+            Outcome::Invalid("field.integerInvalid".into())
+        );
+        assert_eq!(
+            panel.pick("arg.type.0", 2, &say),
+            send("/a", vec![OscArg::String(String::new())])
+        );
+        assert_eq!(
+            panel.press("arg.add", false),
+            send("/a", vec![OscArg::Int(1), OscArg::Int(0)])
+        );
+        assert_eq!(panel.press("arg.remove.0", false), send("/a", vec![]));
+    }
+
+    #[test]
+    fn several_items_should_offer_only_delete_and_no_panel_without_a_target() {
+        let panel = panel(&["c", "n"], None).unwrap();
+        assert_eq!(panel.rows.len(), 3);
+        assert_eq!(panel.press("delete", false), Outcome::Delete);
+        assert!(self::panel(&[], None).is_none());
+        assert!(self::panel(&["missing"], None).is_none());
+    }
+
+    #[test]
+    fn a_header_should_name_where_the_sound_goes() {
+        let project = project();
+        let audio = &project.timelines[0].tracks[0];
+        assert_eq!(
+            track_output(&project, audio, &say).as_deref(),
+            Some("routing.programme")
+        );
+        assert_eq!(
+            track_output(&project, &project.timelines[0].tracks[1], &say),
+            None
+        );
+    }
+}

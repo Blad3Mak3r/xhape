@@ -9,6 +9,7 @@
 //! - [`rails`]: editing the marks, loops and waits with the pointer, their popovers and menus.
 //! - [`context`]: the right-click menus of the clips, lanes, headers and tabs, and where a dragged tab lands.
 //! - [`edit`]: what a press hits, the picks of a box, and the magnet of a drag.
+//! - [`inspector`]: the rows of the SELECTION panel, what a typed or picked value means, and the edit it asks of.
 //! - [`follow`]: the scroll that keeps the playhead in view while playing.
 //! - [`meter`]: the fader taper and the segments of a level meter.
 
@@ -16,6 +17,7 @@ pub mod blocks;
 pub mod context;
 pub mod edit;
 pub mod follow;
+pub mod inspector;
 pub mod lanes;
 pub mod marks;
 pub mod meter;
