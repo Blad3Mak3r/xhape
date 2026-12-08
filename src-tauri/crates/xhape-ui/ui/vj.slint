@@ -2307,10 +2307,16 @@ component DockGroup inherits Panel {
     }
 }
 
-// `.vj-mfoot`: a monitor, as V3 will fill it: the tab, a black picture box where the preview goes, and its footer.
+// `.vj-mfoot`: a monitor: the tab, the picture the backend draws on black (a texture of the GPU, or pixels), and its
+// footer with the name, the pill that says it is on air, and the frames per second.
 component MonitorPanel inherits Panel {
     in property <string> title;
     in property <string> caption;
+    in property <image> picture;
+    in property <string> fps;
+    // The pill of the footer, empty for none; and what the box says while there is no picture.
+    in property <string> pill;
+    in property <string> empty;
     VerticalLayout {
         HorizontalLayout {
             Rectangle {
@@ -2332,10 +2338,31 @@ component MonitorPanel inherits Panel {
             }
             Rectangle { background: Theme.vj-head; horizontal-stretch: 1; }
         }
-        // V3: the picture of the monitor is drawn here.
         Rectangle {
             vertical-stretch: 1;
-            Rectangle { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; background: Theme.vj-black; }
+            Rectangle {
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 16px;
+                background: Theme.vj-black;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.picture;
+                    image-fit: contain;
+                }
+                if root.picture.width == 0 && root.empty != "": Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.empty;
+                    color: Theme.ink-faint;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
         }
         Rectangle {
             height: Theme.compact ? 24px : 28px;
@@ -2346,6 +2373,22 @@ component MonitorPanel inherits Panel {
                 text: root.caption;
                 color: Theme.ink-dim;
                 font-size: 12px;
+                vertical-alignment: center;
+            }
+            if root.pill != "": Text {
+                x: parent.width - self.width - fps-text.width - 24px;
+                text: "● " + root.pill;
+                color: Theme.phosphor;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            fps-text := Text {
+                x: parent.width - self.width - 12px;
+                text: root.fps;
+                color: Theme.ink-dim;
+                font-size: 12px;
+                font-family: Theme.font-measure;
+                horizontal-alignment: right;
                 vertical-alignment: center;
             }
         }
@@ -2414,6 +2457,13 @@ export component VjWindow inherits BaseWindow {
     in property <string> preview-title;
     in property <string> composition-caption;
     in property <string> preview-caption;
+    // What the monitors draw: the backend's pictures, and the frames per second each is drawn at.
+    in property <image> composition-image;
+    in property <image> preview-image;
+    in property <string> composition-fps;
+    in property <string> preview-fps;
+    in property <string> composition-pill;
+    in property <string> preview-empty;
     title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
     no-frame: true;
     preferred-width: 1280px;
@@ -2494,7 +2544,7 @@ export component VjWindow inherits BaseWindow {
                 height: parent.top-h;
                 wide: root.width > 1640px;
             }
-            // The monitors: V3.
+            // The monitors.
             MonitorPanel {
                 x: 4px + parent.left-w + parent.gap;
                 y: 4px;
@@ -2502,6 +2552,9 @@ export component VjWindow inherits BaseWindow {
                 height: (parent.top-h - parent.gap) / 2;
                 title: root.composition-title;
                 caption: root.composition-caption;
+                picture: root.composition-image;
+                fps: root.composition-fps;
+                pill: root.composition-pill;
             }
             MonitorPanel {
                 x: 4px + parent.left-w + parent.gap;
@@ -2510,6 +2563,9 @@ export component VjWindow inherits BaseWindow {
                 height: (parent.top-h - parent.gap) / 2;
                 title: root.preview-title;
                 caption: root.preview-caption;
+                picture: root.preview-image;
+                fps: root.preview-fps;
+                empty: root.preview-empty;
             }
             // The inspectors: V4. The browsers: V5.
             DockGroup {

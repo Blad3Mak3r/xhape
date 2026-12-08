@@ -10256,6 +10256,7 @@ dependencies = [
  "xhape-core",
  "xhape-engine",
  "xhape-project",
+ "xhape-render",
  "xhape-text",
 ]
 

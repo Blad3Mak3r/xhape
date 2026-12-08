@@ -35,6 +35,7 @@ pub(crate) mod graph_feed;
 mod grid;
 pub(crate) mod menu;
 mod monitor_gpu;
+pub use self::monitor_gpu::{MonitorFrame, MonitorTexture, gpu_shared, share_gpu};
 pub(crate) mod outputs;
 mod preview;
 mod render;

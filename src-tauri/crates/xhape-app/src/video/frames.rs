@@ -1,7 +1,8 @@
-use super::output::{Scope, SharedVideoOutput, trace};
+use super::output::{MonitorFrame, Scope, SharedVideoOutput, trace};
 use crate::App;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -97,6 +98,40 @@ impl StreamStats {
     }
 }
 
+/// What a stream sends the canvas: a picture, or none when it could not be drawn.
+trait StreamFrame {
+    fn empty() -> Self;
+    /// The first four bytes (the size as two little-endian u16) and the length of the picture.
+    fn head(&self) -> (Option<[u8; 4]>, usize);
+}
+
+impl StreamFrame for Vec<u8> {
+    fn empty() -> Self {
+        Vec::new()
+    }
+
+    fn head(&self) -> (Option<[u8; 4]>, usize) {
+        (self.first_chunk::<4>().copied(), self.len())
+    }
+}
+
+impl StreamFrame for MonitorFrame {
+    fn empty() -> Self {
+        Self::Pixels(Vec::new())
+    }
+
+    fn head(&self) -> (Option<[u8; 4]>, usize) {
+        match self {
+            Self::Pixels(pixels) => pixels.head(),
+            Self::Texture(frame) => {
+                let (w, h) = (frame.texture.width() as u16, frame.texture.height() as u16);
+                let (w, h) = (w.to_le_bytes(), h.to_le_bytes());
+                (Some([w[0], w[1], h[0], h[1]]), 0)
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct FrameStreams(Arc<Mutex<HashMap<u32, SyncSender<()>>>>);
 
@@ -113,6 +148,21 @@ pub enum FrameSource {
 }
 
 impl FrameSource {
+    /// The monitor's frame: a texture of the shared device when `textured` and the subject is one
+    /// the GPU draws into one, else the packed pixels.
+    fn frame(&self, app: &App, textured: bool) -> std::result::Result<MonitorFrame, String> {
+        let output = app.video_output();
+        match self {
+            Self::Composition => Ok(output
+                .composition_frame(app, textured)?
+                .unwrap_or(MonitorFrame::Pixels(Vec::new()))),
+            Self::Layer(id) => output.scoped_frame(app, &Scope::Layer(id.clone()), textured),
+            Self::Group(id) => output.scoped_frame(app, &Scope::Group(id.clone()), textured),
+            Self::Preview(clip) => output.preview_frame(app, Some(clip), textured),
+            Self::Mapping | Self::Screen(_) => self.picture(app).map(MonitorFrame::Pixels),
+        }
+    }
+
     fn picture(&self, app: &App) -> std::result::Result<Vec<u8>, String> {
         let output = app.video_output();
         match self {
@@ -134,7 +184,44 @@ impl App {
         self: &Arc<Self>,
         id: u32,
         source: FrameSource,
-        mut send: impl FnMut(Vec<u8>) -> bool + Send + 'static,
+        send: impl FnMut(Vec<u8>) -> bool + Send + 'static,
+    ) -> std::result::Result<(), String> {
+        self.frames_stream(
+            id,
+            format!("{source:?}"),
+            move |app| source.picture(app),
+            send,
+        )
+    }
+
+    /// [`Self::vj_frames_watch`] for a front end that shares the GPU device (see
+    /// [`share_gpu`](super::share_gpu)): while `textured` holds, the frames of the subjects the
+    /// GPU draws are textures of that device, drawn with no copy through the CPU, and the others
+    /// are packed pixels. A front end that cannot import a texture clears `textured` and the next
+    /// frames are pixels. The textures are used in turn, so answer each frame with
+    /// [`Self::vj_frames_ready`] once it is shown.
+    pub fn vj_monitor_watch(
+        self: &Arc<Self>,
+        id: u32,
+        source: FrameSource,
+        textured: Arc<AtomicBool>,
+        send: impl FnMut(MonitorFrame) -> bool + Send + 'static,
+    ) -> std::result::Result<(), String> {
+        let name = format!("{source:?}");
+        self.frames_stream(
+            id,
+            name,
+            move |app| source.frame(app, textured.load(Ordering::Relaxed)),
+            send,
+        )
+    }
+
+    fn frames_stream<F: StreamFrame + Send + 'static>(
+        self: &Arc<Self>,
+        id: u32,
+        name: String,
+        mut make: impl FnMut(&App) -> std::result::Result<F, String> + Send + 'static,
+        mut send: impl FnMut(F) -> bool + Send + 'static,
     ) -> std::result::Result<(), String> {
         let app = Arc::clone(self);
         let streams = Arc::clone(&self.frame_streams.0);
@@ -149,7 +236,6 @@ impl App {
             .name("xhape-vj-monitor".into())
             .spawn(move || {
                 let mut failed = false;
-                let name = format!("{source:?}");
                 let mut stats = StreamStats::new();
                 while active
                     .lock()
@@ -157,26 +243,24 @@ impl App {
                     .contains_key(&id)
                 {
                     let started = Instant::now();
-                    let bytes = match source.picture(&worker_app) {
+                    let bytes = match make(&worker_app) {
                         Ok(bytes) => {
                             if std::mem::take(&mut failed) {
-                                log::info!("VJ monitor {source:?}: frame rendering recovered");
+                                log::info!("VJ monitor {name}: frame rendering recovered");
                             }
                             bytes
                         }
                         Err(error) => {
                             if !failed {
-                                log::warn!(
-                                    "VJ monitor {source:?}: frame rendering failed: {error}"
-                                );
+                                log::warn!("VJ monitor {name}: frame rendering failed: {error}");
                                 failed = true;
                             }
-                            Vec::new()
+                            F::empty()
                         }
                     };
                     let rendered = started.elapsed();
                     let sent = Instant::now();
-                    let (head, len) = (bytes.first_chunk::<4>().copied(), bytes.len());
+                    let (head, len) = bytes.head();
                     if !send(bytes) || canvas.recv_timeout(UNACKNOWLEDGED).is_err() {
                         break;
                     }

@@ -65,8 +65,9 @@ impl VideoOutputs {
     /// Saves the composition's picture as a PNG in `dir`.
     pub(super) fn snapshot(&self, app: &App, dir: &std::path::Path) -> Result<Snapshot, String> {
         let picture = self
-            .draw_composition(app, None, None, false)?
-            .ok_or("a snapshot needs a VJ show")?;
+            .draw_composition(app, None, None, false, false)?
+            .ok_or("a snapshot needs a VJ show")?
+            .pixels();
         let size = |at: usize| u32::from(u16::from_le_bytes([picture[at], picture[at + 1]]));
         let (width, height) = (size(0), size(2));
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
