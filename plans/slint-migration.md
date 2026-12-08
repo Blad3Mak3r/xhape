@@ -107,7 +107,7 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| U1 | `xhape-ui` crate and `xhape-slint` binary (Slint 1.19+, winit backend, femtovg-wgpu renderer); window management (launcher, welcome, editor, graph, advanced output); single event-loop bridge from `xhape_app::Events`. | open |
+| U1 | `xhape-ui` crate and `xhape-slint` binary (Slint 1.19+, winit backend, femtovg-wgpu renderer); window management (launcher, welcome, editor, graph, advanced output); single event-loop bridge from `xhape_app::Events`. The wgpu device comes from the rendering notifier (`gpu::gpu()`); `Windowing` is a stub until V6. | done (this PR) |
 | U2 | i18n: a script converts `src/i18n/{en,es}/*.ts` (2,644 keys) into a gettext catalogue (msgctxt = key, msgid = English, msgstr = Spanish), bundled with `slint-build`'s bundled translations; language picked from preferences at start. A test checks every key has both languages. | open |
 | U3 | Design tokens from `DESIGN.md` and `src/styles/base.css` (oklch → sRGB) as a Slint `global Theme`: panel/screen/ink, phosphor green for selected/active, vermilion for live/show, amber, signal; spacing, radii, the `(height <= 820px)` density step; bundled UI and measure fonts so the look is the same on every OS. | open |
 | U4 | Base widget kit in `.slint`: buttons, segmented EDIT/LIVE switch, fields (number, timecode, text), select, checkbox, fader, level meter, knob, tabs, dialogs, tooltips, context menus, the menu bar (`MenuBar`/`ContextMenuArea`), icons; screenshot tests with the testing backend. | open |
