@@ -11,6 +11,7 @@ use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
     VecModel,
 };
+use xhape_app::timeline_view::context::{self, Spot as Where};
 use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
 };
@@ -110,6 +111,22 @@ fn len(px: f64) -> f32 {
     px as f32
 }
 
+/// Pixels each timeline tab is wide (`TimelineData.tab-w`), so that where a dragged one lands is worked out here.
+const TAB_W: f64 = 104.0;
+/// Pixels from the left of a header to its name, and from its right edge to the end of the name's room.
+const NAME_FROM: f64 = 36.0;
+const NAME_TO: f64 = 40.0;
+/// The width of the headers (`Theme.header-w`).
+const HEADER_W: f64 = 248.0;
+
+/// What a name that is being typed belongs to, when it is not a mark of a rail.
+#[derive(Debug, Clone, PartialEq)]
+enum Naming {
+    Track(String),
+    Clip(String),
+    Timeline(String),
+}
+
 /// What the timeline of the window is showing, and the models it writes into.
 pub struct TimelineView {
     lanes: Lanes,
@@ -161,6 +178,7 @@ pub struct TimelineView {
     control_items: Vec<TimelineControl>,
     picked_mark: Option<String>,
     renaming: Option<String>,
+    naming: Option<Naming>,
     rail: RailGesture,
 }
 
@@ -290,6 +308,7 @@ impl Default for TimelineView {
             control_items: Vec::new(),
             picked_mark: None,
             renaming: None,
+            naming: None,
             rail: RailGesture::None,
         }
     }
@@ -305,6 +324,7 @@ impl TimelineView {
         data.set_marks(ModelRc::from(self.marks_model.clone()));
         data.set_controls(ModelRc::from(self.controls_model.clone()));
         data.set_follow(self.follow);
+        data.set_tab_w(len(TAB_W));
     }
 
     pub fn set_media(&mut self, media: Media) {
@@ -770,19 +790,25 @@ impl TimelineView {
         many: &dyn Fn(usize) -> String,
         hint: &str,
     ) {
+        let span = |label: String, a: f64, b: f64| {
+            let at = |frame: f64| editor::readout(start + frame as u64, rate);
+            let detail = if b > a {
+                format!("{} - {}", at(a), at(b))
+            } else {
+                at(a)
+            };
+            (label, detail)
+        };
         let (title, detail) = match self.selected.as_slice() {
-            [] => (String::new(), String::new()),
+            // A mark of a rail that is picked stands in for the items, which it let go of.
+            [] => self
+                .picked_mark
+                .as_deref()
+                .and_then(|id| self.marks.iter().chain(&self.controls).find(|m| m.id == id))
+                .map_or_else(Default::default, |m| span(m.name.clone(), m.start, m.end)),
             [id] => self
                 .describe(id)
-                .map_or_else(Default::default, |(label, a, b)| {
-                    let at = |frame: f64| editor::readout(start + frame as u64, rate);
-                    let detail = if b > a {
-                        format!("{} - {}", at(a), at(b))
-                    } else {
-                        at(a)
-                    };
-                    (label, detail)
-                }),
+                .map_or_else(Default::default, |(label, a, b)| span(label, a, b)),
             more => (many(more.len()), hint.to_owned()),
         };
         let data = window.global::<TimelineData>();
@@ -1712,6 +1738,7 @@ impl TimelineView {
         let Some((rail, mark)) = found else { return };
         self.renaming = Some(id.to_owned());
         let data = window.global::<TimelineData>();
+        data.set_rename_in(0);
         data.set_rename_rail(i32::from(rail));
         data.set_rename_x(len(frame_x(mark.start, self.px)));
         data.set_rename_w(len((frame_x(mark.end, self.px)
@@ -1723,11 +1750,25 @@ impl TimelineView {
 
     pub fn stop_rename(&mut self, window: &EditorWindow) {
         self.renaming = None;
+        self.naming = None;
         window.global::<TimelineData>().set_rename_on(false);
     }
 
     /// The name typed over a mark: the edit it asks. The field is gone either way.
     pub fn rename_request(&mut self, window: &EditorWindow, text: &str) -> Option<Request> {
+        if let Some(naming) = self.naming.clone() {
+            self.stop_rename(window);
+            let name = text.trim().to_owned();
+            return match naming {
+                Naming::Track(id) if !name.is_empty() => Some(Request::RenameTrack { id, name }),
+                // A blank name takes the clip's own name away.
+                Naming::Clip(id) => Some(Request::RenameClip { id, name }),
+                Naming::Timeline(id) if !name.is_empty() => {
+                    Some(Request::RenameTimeline { id, name })
+                }
+                _ => None,
+            };
+        }
         let id = self.renaming.clone()?;
         self.stop_rename(window);
         let kind = self
@@ -1863,5 +1904,165 @@ impl TimelineView {
             None => ControlForm::of(&self.control_items, &self.timeline_id, id)
                 .map(|form| form.remove()),
         }
+    }
+}
+
+// ---- The menus, the names and the tabs ----
+
+impl TimelineView {
+    /// What a right click landed on, in the clip area (`area` 2, at `x`, `y` of it) or in the headers (3, `y` counted
+    /// from the top of the rows). A click on an item that is not selected selects it, as a click would.
+    pub fn context_spot(
+        &mut self,
+        window: &EditorWindow,
+        area: i32,
+        (x, y): (f64, f64),
+        playhead: u64,
+    ) -> Where {
+        let snap = self.snap_on;
+        if area == 3 {
+            return match self.lanes.lane_at(y) {
+                Some(l) => {
+                    let lane = &self.lanes.lanes[l];
+                    Where::Header {
+                        kind: lane.kind,
+                        track: lane.id.clone(),
+                        muted: lane.muted,
+                        unity: lane.gain_db == 0.0,
+                        playhead,
+                        snap,
+                    }
+                }
+                None => Where::Tracks { playhead },
+            };
+        }
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let Some(hit) = self.lanes.hit(self.px, cx, cy) else {
+            return Where::Empty { playhead, snap };
+        };
+        let lane = &self.lanes.lanes[hit.lane];
+        let (kind, track) = (lane.kind, lane.id.clone());
+        // Video clips have no menu of their own: the lane's.
+        if let Some((id, _)) = hit.item.filter(|_| kind != Kind::Video) {
+            let (l, i) = self.lanes.index[&id];
+            let item = &self.lanes.lanes[l].items[i];
+            let (at, muted, unity) = (item.start as u64, lane.muted, lane.gain_db == 0.0);
+            if !self.picked.contains(&id) {
+                self.picked_mark = None;
+                self.set_selection(window, vec![id.clone()]);
+            }
+            return Where::Item {
+                kind,
+                track,
+                id,
+                at,
+                muted,
+                unity,
+                snap,
+            };
+        }
+        Where::Lane {
+            kind,
+            track,
+            at: (cx / self.px).round().max(0.0) as u64,
+            playhead,
+            snap,
+        }
+    }
+
+    /// A double click in the clip area on the empty part of a lane that holds notes, events or orders: what adding
+    /// one there does, at the frame the magnet picks.
+    pub fn add_spot(&self, x: f64, y: f64) -> Option<(Kind, String, u64)> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let hit = self.lanes.hit(self.px, cx, cy)?;
+        let lane = &self.lanes.lanes[hit.lane];
+        if hit.item.is_some() || lane.kind.is_clip() {
+            return None;
+        }
+        let frame = self
+            .magnet()
+            .point((cx / self.px).round().max(0.0), &[], false)
+            .0;
+        Some((lane.kind, lane.id.clone(), frame as u64))
+    }
+
+    /// A double click in the clip area on the label of an audio clip: its name is typed over.
+    pub fn clip_label_at(&self, x: f64, y: f64) -> Option<String> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let hit = self.lanes.hit(self.px, cx, cy)?;
+        let (id, _) = hit.item?;
+        let lane = &self.lanes.lanes[hit.lane];
+        (lane.kind == Kind::Audio && cy - lane.y < 24.0).then_some(id)
+    }
+
+    /// A double click in the headers, at `y` from the top of the rows: the track whose name it landed on.
+    pub fn header_name_at(&self, x: f64, y: f64) -> Option<String> {
+        let lane = &self.lanes.lanes[self.lanes.lane_at(y)?];
+        let top = Self::name_top(lane.kind);
+        let inside = y - lane.y >= top && y - lane.y < top + 28.0;
+        (inside && (NAME_FROM..=HEADER_W - NAME_TO).contains(&x)).then(|| lane.id.clone())
+    }
+
+    /// Where the name row of a header begins.
+    fn name_top(kind: Kind) -> f64 {
+        if kind.is_audio() { 8.0 } else { 4.0 }
+    }
+
+    fn start_naming(&mut self, window: &EditorWindow, naming: Naming, rename_in: i32, text: &str) {
+        self.stop_rename(window);
+        self.naming = Some(naming);
+        let data = window.global::<TimelineData>();
+        data.set_rename_in(rename_in);
+        data.set_rename_text(text.into());
+        data.set_rename_on(true);
+    }
+
+    /// Shows the field that types over the name of the track `id`.
+    pub fn rename_track(&mut self, window: &EditorWindow, id: &str) {
+        let Some(lane) = self.lanes.lanes.iter().find(|l| l.id == id) else {
+            return;
+        };
+        let (y, name) = (lane.y + Self::name_top(lane.kind), lane.name.clone());
+        self.start_naming(window, Naming::Track(id.to_owned()), 1, &name);
+        window.global::<TimelineData>().set_rename_y(len(y));
+    }
+
+    /// Shows the field that types over the name of the clip `id`.
+    pub fn rename_clip(&mut self, window: &EditorWindow, id: &str) {
+        let Some(&(l, i)) = self.lanes.index.get(id) else {
+            return;
+        };
+        let (x, w) = self.lanes.extent_px(l, i, self.px);
+        let lane = &self.lanes.lanes[l];
+        let (y, name) = (lane.y + 4.0, lane.items[i].label.clone());
+        self.start_naming(window, Naming::Clip(id.to_owned()), 2, &name);
+        let data = window.global::<TimelineData>();
+        data.set_rename_x(len(x));
+        data.set_rename_y(len(y));
+        data.set_rename_w(len(w));
+    }
+
+    /// Shows the field that types over the name of the tab `index`, which is `id` and is called `name`.
+    pub fn rename_tab(&mut self, window: &EditorWindow, index: usize, id: &str, name: &str) {
+        self.start_naming(window, Naming::Timeline(id.to_owned()), 3, name);
+        window
+            .global::<TimelineData>()
+            .set_rename_x(len(index as f64 * TAB_W));
+    }
+
+    /// The tab `from` was dragged `dx` pixels, among `count`: the line where it would land, and the index it takes.
+    pub fn drag_tab(&self, window: &EditorWindow, from: usize, dx: f64, count: usize) -> usize {
+        let to = context::drop_index(&vec![TAB_W; count], from, dx);
+        let above = if to <= from { to } else { to + 1 };
+        window.global::<TimelineData>().set_tab_line(if to == from {
+            len(-1.0)
+        } else {
+            len(above as f64 * TAB_W)
+        });
+        to
+    }
+
+    pub fn drop_tab(&self, window: &EditorWindow) {
+        window.global::<TimelineData>().set_tab_line(len(-1.0));
     }
 }

@@ -26,6 +26,7 @@ use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences,
 use crate::shell::{Shell, on_editor, show};
 use crate::timeline::{Mods, TimelineView, media_of};
 use crate::{EditorWindow, Words, links};
+use xhape_app::timeline_view::context;
 use xhape_app::timeline_view::edit::{self, Request};
 use xhape_app::timeline_view::rails::{self, Action};
 
@@ -69,6 +70,8 @@ struct State {
     /// The menu of the rail that was right-clicked, and what each of its rows does.
     rail_menu: Vec<Menu>,
     rail_actions: Vec<Action>,
+    /// The timeline that is about to be removed, while the confirmation is asked.
+    removing: Option<String>,
     menu_state: Option<MenuState>,
     then: Option<Then>,
 }
@@ -227,6 +230,7 @@ impl CueEditor {
                 menus: Vec::new(),
                 popups: Vec::new(),
                 rail_menu: Vec::new(),
+                removing: None,
                 rail_actions: Vec::new(),
                 menu_state: None,
                 then: None,
@@ -458,18 +462,25 @@ impl CueEditor {
         let weak = Rc::downgrade(self);
         data.on_lane_double_clicked(move |x, y| {
             if let Some(e) = weak.upgrade() {
-                let spot = e.timeline.borrow().note_spot(f64::from(x), f64::from(y));
-                if let Some((track, at)) = spot {
-                    let track_name = e.say("track.kind.notes");
-                    e.edit(Request::AddNote {
-                        track,
-                        at,
-                        track_name,
-                    });
+                let (x, y) = (f64::from(x), f64::from(y));
+                let label = e.timeline.borrow().clip_label_at(x, y);
+                if let Some(id) = label {
+                    e.timeline.borrow_mut().rename_clip(&e.window, &id);
+                    return;
+                }
+                // A double click on the empty part of a lane adds what the lane holds, as React does.
+                let spot = e.timeline.borrow().add_spot(x, y);
+                if let Some((kind, track, at)) = spot
+                    && let Some(action) = context::add_action(kind, &track, at)
+                    && let Some(request) =
+                        action.request(e.timeline.borrow().timeline_id(), &|key| e.say(key))
+                {
+                    e.edit(request);
                 }
             }
         });
         self.wire_rails();
+        self.wire_context();
         let weak = Rc::downgrade(self);
         data.on_snap_toggled(move || {
             if let Some(e) = weak.upgrade() {
@@ -641,16 +652,7 @@ impl CueEditor {
         data.on_rail_menu_requested(move |rail, x| {
             if let Some(e) = weak.upgrade() {
                 let spot = e.timeline.borrow().rail_spot(rail as u8, f64::from(x));
-                let rows = {
-                    let mut state = e.state.borrow_mut();
-                    let rows = editor::rail_rows(&rails::menu(&spot), &mut state.rail_actions);
-                    state.rail_menu = vec![Menu { title: "", rows }];
-                    state.rail_menu[0].rows.clone()
-                };
-                let state = e.state.borrow();
-                e.window
-                    .global::<TimelineData>()
-                    .set_rail_menu(editor::entries(&rows, &state.keys, &|key| e.say(key)));
+                e.show_menu(&rails::menu(&spot));
             }
         });
         let weak = Rc::downgrade(self);
@@ -722,7 +724,193 @@ impl CueEditor {
         });
     }
 
-    /// What a row of a rail's menu does: type over a name, or make the edit.
+    /// Writes the rows of a right-click menu into the one the timeline opens, and what each does.
+    fn show_menu(&self, items: &[rails::Item]) {
+        let mut state = self.state.borrow_mut();
+        let rows = editor::rail_rows(items, &mut state.rail_actions);
+        state.rail_menu = vec![Menu { title: "", rows }];
+        let entries = editor::entries(&state.rail_menu[0].rows, &state.keys, &|key| self.say(key));
+        self.window
+            .global::<crate::TimelineData>()
+            .set_rail_menu(entries);
+    }
+
+    /// The playhead as frames from the origin of the timeline, for the rows that add something at it.
+    fn playhead_offset(&self) -> u64 {
+        let state = self.state.borrow();
+        Self::frame_of(&state).saturating_sub(Self::rate_and_start(&state).1)
+    }
+
+    /// The menus of the clips, lanes, headers and tabs, the names typed over them, the tab drag and the question
+    /// before a timeline goes.
+    fn wire_context(self: &Rc<Self>) {
+        use crate::TimelineData;
+        let data = self.window.global::<TimelineData>();
+        let weak = Rc::downgrade(self);
+        data.on_context_requested(move |area, x, y| {
+            if let Some(e) = weak.upgrade() {
+                let playhead = e.playhead_offset();
+                let spot = e.timeline.borrow_mut().context_spot(
+                    &e.window,
+                    area,
+                    (f64::from(x), f64::from(y)),
+                    playhead,
+                );
+                e.show_menu(&context::menu(&spot));
+                e.after_edit_state();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_tab_menu_requested(move |index| {
+            if let Some(e) = weak.upgrade() {
+                let (id, count) = {
+                    let state = e.state.borrow();
+                    let timelines = &state.document.project().timelines;
+                    (
+                        usize::try_from(index)
+                            .ok()
+                            .and_then(|i| timelines.get(i))
+                            .map(|t| t.id.clone()),
+                        timelines.len(),
+                    )
+                };
+                if let (Some(id), Ok(index)) = (id, usize::try_from(index)) {
+                    let locked = e.playing();
+                    e.show_menu(&context::menu(&context::Spot::Tab {
+                        id,
+                        index,
+                        count,
+                        locked,
+                    }));
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_header_double_clicked(move |x, y| {
+            if let Some(e) = weak.upgrade()
+                && !e.state.borrow().show_locked
+            {
+                let track = e
+                    .timeline
+                    .borrow()
+                    .header_name_at(f64::from(x), f64::from(y));
+                if let Some(track) = track {
+                    e.timeline.borrow_mut().rename_track(&e.window, &track);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_tab_double_clicked(move |index| {
+            if let Some(e) = weak.upgrade() {
+                e.rename_tab(index);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_tab_dragged(move |index, dx| {
+            if let Some(e) = weak.upgrade() {
+                let count = e.state.borrow().document.project().timelines.len();
+                if let Ok(from) = usize::try_from(index) {
+                    e.timeline
+                        .borrow()
+                        .drag_tab(&e.window, from, f64::from(dx), count);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_tab_dropped(move |index, dx| {
+            if let Some(e) = weak.upgrade() {
+                let (count, id) = {
+                    let state = e.state.borrow();
+                    let timelines = &state.document.project().timelines;
+                    (
+                        timelines.len(),
+                        usize::try_from(index)
+                            .ok()
+                            .and_then(|i| timelines.get(i))
+                            .map(|t| t.id.clone()),
+                    )
+                };
+                let from = usize::try_from(index).unwrap_or(0);
+                let to = e
+                    .timeline
+                    .borrow()
+                    .drag_tab(&e.window, from, f64::from(dx), count);
+                e.timeline.borrow().drop_tab(&e.window);
+                if let Some(id) = id
+                    && to != from
+                    && !e.playing()
+                {
+                    e.edit(Request::MoveTimeline { id, to });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_confirm_accepted(move || {
+            if let Some(e) = weak.upgrade() {
+                let id = e.state.borrow_mut().removing.take();
+                e.window
+                    .global::<TimelineData>()
+                    .set_confirm_name(Default::default());
+                if let Some(id) = id {
+                    e.edit(Request::RemoveTimeline { id });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_confirm_cancelled(move || {
+            if let Some(e) = weak.upgrade() {
+                e.state.borrow_mut().removing = None;
+                e.window
+                    .global::<TimelineData>()
+                    .set_confirm_name(Default::default());
+            }
+        });
+    }
+
+    fn rename_tab(self: &Rc<Self>, index: i32) {
+        let found = {
+            let state = self.state.borrow();
+            usize::try_from(index).ok().and_then(|i| {
+                state
+                    .document
+                    .project()
+                    .timelines
+                    .get(i)
+                    .map(|t| (i, t.id.clone(), t.name.clone()))
+            })
+        };
+        if let Some((index, id, name)) = found
+            && !self.playing()
+        {
+            self.timeline
+                .borrow_mut()
+                .rename_tab(&self.window, index, &id, &name);
+        }
+    }
+
+    /// Asks whether to remove the timeline `id`, with its tracks.
+    fn ask_remove(&self, id: &str) {
+        let name = {
+            let state = self.state.borrow();
+            state
+                .document
+                .project()
+                .timeline(id)
+                .map(|t| t.name.clone())
+        };
+        let Some(name) = name else { return };
+        let name = if name.is_empty() {
+            self.say("timeline.default")
+        } else {
+            name
+        };
+        self.state.borrow_mut().removing = Some(id.to_owned());
+        self.window
+            .global::<crate::TimelineData>()
+            .set_confirm_name(name.into());
+    }
+
+    /// What a row of a menu of the timeline does: type over a name, go somewhere, or make the edit.
     fn rail_action(self: &Rc<Self>, index: u8) {
         let action = self
             .state
@@ -731,8 +919,47 @@ impl CueEditor {
             .get(usize::from(index))
             .cloned();
         let Some(action) = action else { return };
-        if let Action::Rename(id) = &action {
-            self.timeline.borrow_mut().start_rename(&self.window, id);
+        match &action {
+            Action::Rename(id) => {
+                self.timeline.borrow_mut().start_rename(&self.window, id);
+                return;
+            }
+            Action::RenameTrack(id) => {
+                self.timeline.borrow_mut().rename_track(&self.window, id);
+                return;
+            }
+            Action::RenameClip(id) => {
+                self.timeline.borrow_mut().rename_clip(&self.window, id);
+                return;
+            }
+            Action::RenameTimeline(id) => {
+                let index = {
+                    let state = self.state.borrow();
+                    let timelines = &state.document.project().timelines;
+                    timelines.iter().position(|t| &t.id == id)
+                };
+                if let Some(index) = index {
+                    self.rename_tab(i32::try_from(index).unwrap_or(0));
+                }
+                return;
+            }
+            Action::RemoveTimeline(id) => {
+                self.ask_remove(id);
+                return;
+            }
+            Action::GoTo(frame) => {
+                self.seek_to_offset(*frame);
+                return;
+            }
+            _ => {}
+        }
+        // Moving or removing the timelines waits until the show stops, as adding one does.
+        if matches!(
+            &action,
+            Action::Edit(Request::MoveTimeline { .. } | Request::RemoveTimeline { .. })
+        ) && self.playing()
+        {
+            self.tell("timeline.lockedPlaying");
             return;
         }
         let timeline = self.timeline.borrow().timeline_id().to_owned();

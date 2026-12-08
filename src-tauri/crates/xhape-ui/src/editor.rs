@@ -402,6 +402,10 @@ pub fn snap_rows(edit: &EditMenu) -> Vec<Row> {
 pub fn rail_rows(items: &[rails::Item], actions: &mut Vec<rails::Action>) -> Vec<Row> {
     actions.clear();
     let mut leaf = |key: &'static str, action: &rails::Action, checked: bool| {
+        // A keymap action runs as its key does, with the key's hint beside it.
+        if let rails::Action::Key(id) = action {
+            return Row::item(key, Some(id), Run::of_action(id)).ticked(checked);
+        }
         actions.push(action.clone());
         let index = u8::try_from(actions.len() - 1).unwrap_or(u8::MAX);
         Row::item(key, None, Some(Run::Rail(index))).ticked(checked)
@@ -415,6 +419,7 @@ pub fn rail_rows(items: &[rails::Item], actions: &mut Vec<rails::Action>) -> Vec
                 checked,
             } => leaf(key, action, *checked),
             rails::Item::Rule => Row::rule(),
+            rails::Item::Off { key } => Row::later(key, None),
             rails::Item::Sub { key, rows } => Row::submenu(
                 key,
                 rows.iter()
