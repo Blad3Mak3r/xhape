@@ -659,3 +659,280 @@ fn the_menus_and_the_tabs_should_draw() {
     assert_eq!(data.get_selection_title(), "Marker 1");
     assert!(!data.get_selection_detail().is_empty());
 }
+
+/// The blocks of the clips (C3): fades with their curves, the envelope with its points, an offline clip, a DMX scene
+/// with its fade and a voice order, then the pointer taking the handles and the points.
+#[test]
+fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
+    use xhape_app::timeline_view::edit::NewTrack;
+    use xhape_app::timeline_view::lanes::Kind;
+    use xhape_project::{CueTrackKind, EnvCurve, EnvPoint, FadeCurve, TrackKind, VoiceOrder};
+    let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
+        return;
+    };
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-timeline-blocks-shots");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app.project_open(show).unwrap();
+    // A DMX scene that fades for three seconds and a voice order, on tracks of their own.
+    let mut project = state.project.clone();
+    let add = |project: &xhape_project::Project, request: Request| {
+        app.timeline_edit(project.clone(), request).unwrap().project
+    };
+    project = add(
+        &project,
+        Request::AddEvent {
+            kind: CueTrackKind::Dmx,
+            track: None,
+            at: 200,
+            name: "DMX".into(),
+        },
+    );
+    project = add(
+        &project,
+        Request::AddTrack {
+            kind: NewTrack::Voice,
+            name: "Voice".into(),
+        },
+    );
+    let voice = project.timelines[0]
+        .tracks
+        .iter()
+        .find(|t| matches!(t.kind, TrackKind::Operator { .. }))
+        .unwrap()
+        .id
+        .clone();
+    project = add(
+        &project,
+        Request::AddOrder {
+            track: voice,
+            at: 300,
+        },
+    );
+    // The first song: fades with their curves and an envelope of three points.
+    let timeline = &mut project.timelines[0];
+    let mut clip_id = String::new();
+    for track in &mut timeline.tracks {
+        match &mut track.kind {
+            TrackKind::Dmx { scenes, .. } => {
+                scenes[0].fade = 75;
+                scenes[0].name = "Warm wash".into();
+            }
+            TrackKind::Operator { orders, .. } => {
+                let order: &mut VoiceOrder = &mut orders[0];
+                order.dialogue = "Ladies and gentlemen, please welcome the band".into();
+            }
+            TrackKind::Audio { clips } if clip_id.is_empty() => {
+                let clip = &mut clips[0];
+                clip.length = Some(400);
+                clip.fade_in = 60;
+                clip.fade_out = 90;
+                clip.fade_in_curve = FadeCurve::SCurve;
+                clip.fade_out_curve = FadeCurve::EqualPower;
+                clip.envelope = vec![
+                    EnvPoint {
+                        at: 60_000,
+                        gain_db: 0.0,
+                        curve: EnvCurve::Smooth,
+                    },
+                    EnvPoint {
+                        at: 200_000,
+                        gain_db: -18.0,
+                        curve: EnvCurve::Linear,
+                    },
+                    EnvPoint {
+                        at: 330_000,
+                        gain_db: -3.0,
+                        curve: EnvCurve::Linear,
+                    },
+                ];
+                clip_id = clip.id.clone();
+            }
+            _ => {}
+        }
+    }
+
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let say = |key: &str| {
+        window
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    };
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    let mut media = media_of(&app, &state.project);
+    // The second song is not found: it is offline, never an error.
+    let offline = project.assets.get(1).map(|a| a.id.clone());
+    if let Some(id) = &offline {
+        media.audio.insert(
+            id.clone(),
+            xhape_app::timeline_view::lanes::AudioMedia {
+                offline: true,
+                ..Default::default()
+            },
+        );
+    }
+    view.set_media(media);
+    view.load(&window, &project, &state.active, &say);
+    view.bar(&window, &project, &state.active, false, &say);
+    let data = window.global::<TimelineData>();
+    view.resize(
+        &window,
+        f64::from(data.get_view_w()),
+        f64::from(data.get_view_h()),
+    );
+    view.set_zoom(&window, 1.6, 0.0);
+    let none = Mods::default();
+    let (lane, index) = view.lanes().index[&clip_id];
+    let (top, start) = {
+        let l = &view.lanes().lanes[lane];
+        (l.y + 6.0, l.items[index].start * 1.6)
+    };
+    let at = |frames: f64| start + frames * 1.6;
+
+    // Selecting the clip shows its handles and the points of its envelope.
+    view.press(&window, at(150.0), top + 60.0, none);
+    assert!(view.release(&window).is_none());
+    assert_eq!(view.selection(), [clip_id.clone()]);
+    shoot(&window, 1366, 768, "c3-fades-envelope.png");
+
+    // The fade in handle is at 60 frames, and dragging it to frame 80 asks for a fade that ends there.
+    let begin = view.lanes().lanes[lane].items[index].start;
+    view.press(&window, at(60.0), top + 4.0, none);
+    view.pointer(&window, at(80.0), top + 4.0, true);
+    match view.release(&window) {
+        Some(Request::Fade {
+            out: false,
+            video: false,
+            frame,
+            ..
+        }) => assert_eq!(frame, begin as u64 + 80),
+        other => panic!("a fade in to frame 80, not {other:?}"),
+    }
+    view.load(&window, &project, &state.active, &say);
+    // The fade out handle, 90 frames from the end of a 400 frame clip.
+    view.press(&window, at(310.0), top + 4.0, none);
+    view.pointer(&window, at(300.0), top + 4.0, true);
+    assert!(matches!(
+        view.release(&window),
+        Some(Request::Fade { out: true, .. })
+    ));
+    view.load(&window, &project, &state.active, &say);
+    // The point at 200 frames and -18 dB (a third of the way up the fader) moves, and the magnet keeps whole frames.
+    let g = xhape_app::timeline_view::blocks::Geometry {
+        width: 640.0,
+        height: view.lanes().lanes[lane].h - 12.0,
+        px: 1.6,
+        offset: 0.0,
+    };
+    let y18 = xhape_app::timeline_view::blocks::env_y(-18.0, &g);
+    view.press(&window, at(200.0), top + y18, none);
+    view.pointer(&window, at(220.0), top + y18 - 10.0, true);
+    shoot(&window, 1366, 768, "c3-point-drag.png");
+    match view.release(&window) {
+        Some(Request::EnvelopeMove {
+            index: 1,
+            at,
+            gain_db,
+            ..
+        }) => {
+            assert_eq!(at, 220_000);
+            assert!(gain_db > -18.0);
+        }
+        other => panic!("the second point moved, not {other:?}"),
+    }
+    // The window reloads the lanes from the project after an edit.
+    view.load(&window, &project, &state.active, &say);
+    // Escape puts a dragged point back.
+    view.press(&window, at(200.0), top + y18, none);
+    view.pointer(&window, at(250.0), top + y18, true);
+    assert!(view.lane_cancel(&window));
+    assert_eq!(
+        view.lanes().lanes[lane].items[index].envelope[1].at,
+        200_000
+    );
+    // A double click on a point removes it, and on the body of the selected clip adds one there.
+    assert!(matches!(
+        view.envelope_request(at(200.0), top + y18),
+        Some(Request::EnvelopeRemove { index: 1, .. })
+    ));
+    match view.envelope_request(at(120.0), top + 14.0) {
+        Some(Request::EnvelopeAdd { at, gain_db, .. }) => {
+            assert_eq!(at % 1000, 0, "the magnet keeps whole frames: {at}");
+            assert!((100_000..140_000).contains(&at), "near the click: {at}");
+            assert!(gain_db > 0.0, "14 px from the top is above 0 dB: {gain_db}");
+        }
+        other => panic!("a point added, not {other:?}"),
+    }
+    // The edits go through the backend.
+    let faded = app
+        .timeline_edit(
+            project.clone(),
+            Request::Fade {
+                id: clip_id.clone(),
+                video: false,
+                out: false,
+                frame: begin as u64 + 80,
+            },
+        )
+        .unwrap();
+    let TrackKind::Audio { clips } = &faded
+        .project
+        .timelines[0]
+        .tracks
+        .iter()
+        .find(|t| matches!(&t.kind, TrackKind::Audio { clips } if clips.iter().any(|c| c.id == clip_id)))
+        .unwrap()
+        .kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(clips.iter().find(|c| c.id == clip_id).unwrap().fade_in, 80);
+    let removed = app
+        .timeline_edit(
+            project.clone(),
+            Request::EnvelopeRemove {
+                id: clip_id.clone(),
+                index: 1,
+            },
+        )
+        .unwrap();
+    assert_ne!(removed.project, project);
+    // The lanes of the other kinds, and the clips with no picture below the level of detail.
+    assert!(view.lanes().lanes.iter().any(|l| l.kind == Kind::Dmx));
+    view.deselect(&window);
+    view.load(&window, &project, &state.active, &say);
+    // The lanes under the songs: the DMX scene with its fade bar, and the voice order.
+    let dmx = view
+        .lanes()
+        .lanes
+        .iter()
+        .find(|l| l.kind == Kind::Dmx)
+        .unwrap()
+        .y;
+    view.scroll_to(&window, 0.0, dmx - 40.0);
+    shoot(&window, 1366, 768, "c3-dmx-voice.png");
+    // A clip whose song is offline keeps its name over bands and shows no picture.
+    if let Some(timeline) = project.timelines.iter().find(|t| {
+        t.tracks.iter().any(|track| {
+            matches!(&track.kind, TrackKind::Audio { clips }
+                if clips.iter().any(|c| Some(&c.asset) == offline.as_ref()))
+        })
+    }) {
+        view.load(&window, &project, &timeline.id, &say);
+        assert!(
+            view.lanes()
+                .lanes
+                .iter()
+                .flat_map(|l| &l.items)
+                .any(|item| item.offline)
+        );
+        shoot(&window, 1366, 768, "c3-offline-clip.png");
+    }
+}

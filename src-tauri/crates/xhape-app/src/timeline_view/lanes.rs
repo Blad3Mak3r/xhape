@@ -9,8 +9,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use xhape_project::{MidiMessage, Timeline, TrackKind};
+use xhape_project::{EnvPoint, FadeCurve, MidiMessage, Timeline, TrackKind, VoiceStatus};
 
+use super::blocks::{self, Fade, Geometry};
 use super::scale::frame_x;
 use super::tiles::{Peaks, Strip, TileReq, slice};
 
@@ -26,6 +27,8 @@ const MIN_SECONDS: f64 = 120.0;
 const GUESS_SECONDS: f64 = 10.0;
 /// A block narrower than this is a plain colour: no label, no picture.
 pub const LOD_PX: f64 = 30.0;
+/// What a clip's box leaves of its lane: 6 px above and below.
+pub const CLIP_INSET: f64 = 12.0;
 /// The least a clip is drawn wide.
 const MIN_CLIP_PX: f64 = 24.0;
 /// How far an event's tag reaches past its line, for finding the ones that touch the view.
@@ -74,14 +77,25 @@ pub struct VideoMedia {
     pub offline: bool,
 }
 
+/// What the operator's view of an order says of it: its status and, when it has audio, where it plays.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VoiceMedia {
+    pub status: VoiceStatus,
+    /// First frame and length in frames of the generated audio, none when there is none (or it starts before the origin).
+    pub range: Option<(f64, f64)>,
+    pub before_origin: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Media {
     pub audio: HashMap<String, AudioMedia>,
     pub video: HashMap<String, VideoMedia>,
+    /// By the id of the order.
+    pub voice: HashMap<String, VoiceMedia>,
 }
 
 /// One clip, note or event of a lane. Frames count from the timeline's origin.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Item {
     /// The id of the clip, note, event or order in the project.
     pub id: String,
@@ -95,6 +109,15 @@ pub struct Item {
     pub offline: bool,
     /// A note that lasts: drawn as a box as long as it lasts.
     pub timed: bool,
+    /// Frames each fade of a clip takes, and its curve.
+    pub fade_in: u64,
+    pub fade_out: u64,
+    pub fade_in_curve: FadeCurve,
+    pub fade_out_curve: FadeCurve,
+    /// The volume envelope of an audio clip, by position in the audio file.
+    pub envelope: Vec<EnvPoint>,
+    /// The state of a voice order: 1 no audio yet, 2 synced, 3 outdated; 0 for the rest.
+    pub state: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -115,10 +138,38 @@ pub struct Lane {
 
 impl Lane {
     /// Frame of the first item that can reach `frame` and one past the last that starts by `to`.
-    pub(super) fn span(&self, from: f64, to: f64) -> std::ops::Range<usize> {
+    pub fn span(&self, from: f64, to: f64) -> std::ops::Range<usize> {
         let lo = self.ends.partition_point(|end| *end < from);
         let hi = self.items.partition_point(|item| item.start <= to);
         lo..hi.max(lo)
+    }
+
+    /// The box of a clip of this lane, for what is drawn over it; none for the other items.
+    pub fn geometry(&self, item: &Item, px: f64) -> Option<Geometry> {
+        self.kind.is_clip().then(|| Geometry {
+            width: (item.len * px).max(MIN_CLIP_PX),
+            height: self.h - CLIP_INSET,
+            px,
+            offset: item.offset_frames as f64,
+        })
+    }
+
+    /// The grip of the clip `item` under (`x`, `y`) pixels from the top left of its box, if any. A video clip has fades
+    /// and no envelope.
+    pub fn grip(
+        &self,
+        item: &Item,
+        px: f64,
+        at: (f64, f64),
+        points: bool,
+    ) -> Option<blocks::Handle> {
+        let g = self.geometry(item, px)?;
+        let points: &[EnvPoint] = if self.kind == Kind::Audio && points {
+            &item.envelope
+        } else {
+            &[]
+        };
+        blocks::handle_at(points, item.fade_in, item.fade_out, true, &g, at)
     }
 
     /// How many slots the window keeps for this lane.
@@ -226,6 +277,12 @@ impl Lanes {
                             offset_frames: clip.offset,
                             offline: info.is_some_and(|m| m.offline),
                             timed: false,
+                            fade_in: clip.fade_in,
+                            fade_out: clip.fade_out,
+                            fade_in_curve: clip.fade_in_curve,
+                            fade_out_curve: clip.fade_out_curve,
+                            envelope: clip.envelope.clone(),
+                            state: 0,
                         });
                     }
                     Kind::Audio
@@ -262,7 +319,9 @@ impl Lanes {
                             asset: Some(clip.asset.clone()),
                             offset_frames: clip.offset,
                             offline: info.is_some_and(|v| v.offline),
-                            timed: false,
+                            fade_in: clip.fade_in,
+                            fade_out: clip.fade_out,
+                            ..Item::default()
                         });
                     }
                     Kind::Video
@@ -288,10 +347,8 @@ impl Lanes {
                                 text
                             },
                             detail: String::new(),
-                            asset: None,
-                            offset_frames: 0,
-                            offline: false,
                             timed: note.length.is_some(),
+                            ..Item::default()
                         });
                     }
                     Kind::Notes
@@ -333,7 +390,38 @@ impl Lanes {
                 }
                 TrackKind::Operator { orders, .. } => {
                     for order in orders {
-                        items.push(point(&order.id, order.at, order.dialogue.clone(), ""));
+                        let view = media.voice.get(&order.id);
+                        let status = view.map_or(VoiceStatus::Ungenerated, |v| v.status);
+                        let mut item = point(
+                            &order.id,
+                            order.at,
+                            if order.dialogue.trim().is_empty() {
+                                (words.say)("voice.empty")
+                            } else {
+                                order.dialogue.clone()
+                            },
+                            "",
+                        );
+                        let (state, key) = match status {
+                            VoiceStatus::Ungenerated => (1, "voice.status.ungenerated"),
+                            VoiceStatus::Synced => (2, "voice.status.synced"),
+                            VoiceStatus::Stale => (3, "voice.status.stale"),
+                        };
+                        item.state = state;
+                        item.detail = (words.say)(key);
+                        if let Some(view) = view {
+                            if view.before_origin {
+                                item.detail = format!(
+                                    "{} · {}",
+                                    item.detail,
+                                    (words.say)("voice.positionInvalid")
+                                );
+                            }
+                            if let Some((start, length)) = view.range.filter(|r| r.1 > 0.0) {
+                                (item.start, item.len, item.timed) = (start, length, true);
+                            }
+                        }
+                        items.push(item);
                     }
                     Kind::Voice
                 }
@@ -401,13 +489,9 @@ fn point(id: &str, at: u64, label: String, detail: &str) -> Item {
     Item {
         id: id.to_owned(),
         start: at as f64,
-        len: 0.0,
         label,
         detail: detail.to_owned(),
-        asset: None,
-        offset_frames: 0,
-        offline: false,
-        timed: false,
+        ..Item::default()
     }
 }
 
@@ -451,10 +535,24 @@ pub struct Slot {
     pub detail: String,
     pub offline: bool,
     pub timed: bool,
-    /// Set by the window, which holds the selection.
+    /// Set by the window, which holds the selection and knows where the pointer is.
     pub selected: bool,
+    pub hot: bool,
     pub wave: Option<Layer>,
     pub thumbs: Option<Layer>,
+    /// What is drawn over a clip, in the pixels of its box: the lines of its fades (the fade out is already moved to
+    /// where it is), the line and the squares of its envelope, and the left edge of the two fade handles.
+    pub fade_in: Vec<(f64, f64)>,
+    pub fade_out: Vec<(f64, f64)>,
+    pub envelope: Vec<(f64, f64)>,
+    pub points: Vec<(f64, f64)>,
+    /// The bands of an offline clip, in the pixels of its box.
+    pub stripes: Vec<[(f64, f64); 2]>,
+    pub handles: Option<[f64; 2]>,
+    /// How far the fade bar of a DMX scene reaches from its line, in pixels.
+    pub bar: f64,
+    /// The state of a voice order (see [`Item::state`]).
+    pub state: u8,
 }
 
 impl Lanes {
@@ -565,6 +663,38 @@ impl Lanes {
         }
         slot.label = item.label.clone();
         slot.detail = item.detail.clone();
+        slot.state = item.state;
+        if lane.kind == Kind::Dmx {
+            slot.bar = item.len * view.px;
+        }
+        if let Some(g) = lane.geometry(item, view.px) {
+            let (fade_in, fade_out) = blocks::fade_px(item.fade_in, item.fade_out, &g);
+            if fade_in > 0.0 {
+                slot.fade_in = blocks::fade_line(item.fade_in_curve, Fade::In, fade_in, g.height);
+            }
+            if fade_out > 0.0 {
+                slot.fade_out =
+                    blocks::fade_line(item.fade_out_curve, Fade::Out, fade_out, g.height);
+                for point in &mut slot.fade_out {
+                    point.0 += g.width - fade_out;
+                }
+            }
+            slot.handles = Some([
+                blocks::handle_left(fade_in, g.width),
+                blocks::handle_left(g.width - fade_out, g.width),
+            ]);
+            if item.offline {
+                let (x0, x1) = slice(x, g.width, view.scroll_x, view.width);
+                slot.stripes = blocks::stripes(f64::from(x0), f64::from(x1), g.height);
+            }
+            if lane.kind == Kind::Audio {
+                slot.envelope = blocks::env_line(&item.envelope, &g);
+                slot.points = blocks::env_squares(&item.envelope, &g)
+                    .into_iter()
+                    .map(|(_, x, y)| (x, y))
+                    .collect();
+            }
+        }
         if let (Some(asset), true) = (&item.asset, wide > 0.0) {
             let color = lane.color.unwrap_or([0xb4, 0xe9, 0x66]);
             let inner = lane.h - 14.0;
@@ -692,6 +822,194 @@ mod tests {
             height: 500.0,
             scale: 1,
         }
+    }
+
+    #[test]
+    fn a_clip_should_carry_its_fades_envelope_and_handles_in_the_pixels_of_its_box() {
+        let mut timeline = project(1);
+        if let TrackKind::Audio { clips } = &mut timeline.tracks[0].kind {
+            clips[0].length = Some(100);
+            clips[0].fade_in = 20;
+            clips[0].fade_out = 10;
+            clips[0].envelope = vec![
+                EnvPoint {
+                    at: 10_000,
+                    gain_db: 0.0,
+                    curve: Default::default(),
+                },
+                EnvPoint {
+                    at: 60_000,
+                    gain_db: -12.0,
+                    curve: Default::default(),
+                },
+            ];
+        }
+        let say = |key: &str| key.to_owned();
+        let lanes = Lanes::build(
+            &timeline,
+            &HashMap::new(),
+            &HashMap::new(),
+            &Media::default(),
+            &Words { say: &say },
+        );
+        let mut out = Vec::new();
+        lanes.fill(
+            &lanes.lanes[0],
+            &view(2.0, 0.0),
+            &Media::default(),
+            &mut out,
+        );
+        let slot = out.iter().find(|s| s.shown).unwrap();
+        // 100 frames at 2 px: the fade in is 40 px wide, the fade out starts 20 px before the end.
+        assert_eq!(slot.fade_in.last().map(|p| p.0), Some(40.0));
+        assert_eq!(slot.fade_out.first().map(|p| p.0), Some(180.0));
+        assert_eq!(slot.fade_out.last().map(|p| p.0), Some(200.0));
+        assert_eq!(slot.points.len(), 2);
+        assert_eq!(slot.envelope.first().map(|p| p.0), Some(0.0));
+        assert_eq!(slot.envelope.last().map(|p| p.0), Some(200.0));
+        assert_eq!(slot.handles, Some([35.0, 175.0]));
+        // Too narrow for a handle: a plain colour and nothing over it.
+        lanes.fill(
+            &lanes.lanes[0],
+            &view(0.1, 0.0),
+            &Media::default(),
+            &mut out,
+        );
+        let slot = out.iter().find(|s| s.shown).unwrap();
+        assert!(slot.lod && slot.fade_in.is_empty() && slot.handles.is_none());
+    }
+
+    #[test]
+    fn an_offline_clip_should_get_bands_and_no_picture() {
+        let timeline = project(1);
+        let mut media = Media::default();
+        media.audio.insert(
+            "a".into(),
+            AudioMedia {
+                offline: true,
+                ..AudioMedia::default()
+            },
+        );
+        let say = |key: &str| key.to_owned();
+        let lanes = Lanes::build(
+            &timeline,
+            &HashMap::new(),
+            &HashMap::new(),
+            &media,
+            &Words { say: &say },
+        );
+        assert!(lanes.lanes[0].items[0].offline);
+        let mut out = Vec::new();
+        lanes.fill(&lanes.lanes[0], &view(8.0, 0.0), &media, &mut out);
+        let slot = out.iter().find(|s| s.shown).unwrap();
+        assert!(slot.offline && slot.wave.is_none() && !slot.stripes.is_empty());
+    }
+
+    #[test]
+    fn a_voice_order_with_audio_should_be_a_box_and_one_without_a_tag() {
+        use xhape_project::Project;
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        let timeline = &mut project.timelines[0];
+        let order = xhape_project::VoiceOrder {
+            mode: Default::default(),
+            synthesis_text: None,
+            trim_start: 0,
+            trim_end: 0,
+            id: "o".into(),
+            at: 100,
+            dialogue: String::new(),
+            alignment: Default::default(),
+            generated: None,
+        };
+        timeline.tracks.push(Track {
+            audio_output: Default::default(),
+            id: "v".into(),
+            name: "Voice".into(),
+            muted: false,
+            gain_db: None,
+            color: None,
+            kind: TrackKind::Operator {
+                voice: None,
+                orders: vec![order],
+            },
+        });
+        let say = |key: &str| key.to_owned();
+        let build = |media: &Media| {
+            Lanes::build(
+                &project.timelines[0],
+                &HashMap::new(),
+                &HashMap::new(),
+                media,
+                &Words { say: &say },
+            )
+        };
+        let bare = build(&Media::default());
+        let item = &bare.lanes[0].items[0];
+        assert_eq!(
+            (item.start, item.len, item.timed, item.state),
+            (100.0, 0.0, false, 1)
+        );
+        assert_eq!(item.label, "voice.empty");
+        assert_eq!(item.detail, "voice.status.ungenerated");
+        let mut media = Media::default();
+        media.voice.insert(
+            "o".into(),
+            VoiceMedia {
+                status: VoiceStatus::Stale,
+                range: Some((90.0, 40.0)),
+                before_origin: false,
+            },
+        );
+        let item = &build(&media).lanes[0].items[0];
+        assert_eq!(
+            (item.start, item.len, item.timed, item.state),
+            (90.0, 40.0, true, 3)
+        );
+    }
+
+    #[test]
+    fn a_dmx_scene_should_show_the_bar_of_its_fade() {
+        let mut timeline = project(0);
+        timeline.tracks.clear();
+        timeline.tracks.push(Track {
+            audio_output: Default::default(),
+            id: "d".into(),
+            name: "DMX".into(),
+            muted: false,
+            gain_db: None,
+            color: None,
+            kind: TrackKind::Dmx {
+                destination: None,
+                scenes: vec![xhape_project::DmxScene {
+                    id: "s".into(),
+                    at: 10,
+                    name: "Wash".into(),
+                    fade: 50,
+                    release_others: false,
+                    channels: Vec::new(),
+                }],
+            },
+        });
+        let say = |key: &str| key.to_owned();
+        let lanes = Lanes::build(
+            &timeline,
+            &HashMap::new(),
+            &HashMap::new(),
+            &Media::default(),
+            &Words { say: &say },
+        );
+        let mut out = Vec::new();
+        lanes.fill(
+            &lanes.lanes[0],
+            &view(2.0, 0.0),
+            &Media::default(),
+            &mut out,
+        );
+        let slot = out.iter().find(|s| s.shown).unwrap();
+        assert_eq!(
+            (slot.kind, slot.bar, slot.detail.as_str()),
+            (Kind::Dmx, 100.0, "Wash")
+        );
     }
 
     #[test]
