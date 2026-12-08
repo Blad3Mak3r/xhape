@@ -1,0 +1,582 @@
+//! The right-click menus of the clips, the lanes, the track headers, the empty track list and the timeline tabs,
+//! and where a dragged tab lands. The rows of `src/components/menus.ts` (`audioMenu`, `noteMenu`,
+//! `cueTrackMenu`, `emptyMenu`, `addTracksMenu`, `timelineMenu`) and the maths of `src/timeline/reorder.ts`;
+//! the window only forwards the click and draws what this answers. The rows are the generic ones of
+//! [`super::rails`], so the window shows them the way it shows the menus of the rails.
+
+use xhape_project::CueTrackKind;
+
+use super::edit::{NewTrack, Request};
+use super::lanes::Kind;
+use super::rails::{Action, Item};
+
+/// What a right click landed on. Frames count from the origin of the timeline.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Spot {
+    /// A clip, note, event or order, which starts at `at`.
+    Item {
+        kind: Kind,
+        track: String,
+        id: String,
+        at: u64,
+        muted: bool,
+        unity: bool,
+        snap: bool,
+    },
+    /// The empty part of a lane: `at` is the frame under the pointer.
+    Lane {
+        kind: Kind,
+        track: String,
+        at: u64,
+        playhead: u64,
+        snap: bool,
+    },
+    /// A track header; the rows that add something do it at the playhead.
+    Header {
+        kind: Kind,
+        track: String,
+        muted: bool,
+        unity: bool,
+        playhead: u64,
+        snap: bool,
+    },
+    /// The empty part of the clip area, under the last lane.
+    Empty { playhead: u64, snap: bool },
+    /// The empty part of the list of headers: where tracks are added.
+    Tracks { playhead: u64 },
+    /// A timeline tab. `locked` while the show plays.
+    Tab {
+        id: String,
+        index: usize,
+        count: usize,
+        locked: bool,
+    },
+}
+
+fn row(key: &'static str, action: Action) -> Item {
+    Item::Row {
+        key,
+        action,
+        checked: false,
+    }
+}
+
+fn snap(on: bool) -> Item {
+    Item::Row {
+        key: "context.snap",
+        action: Action::Key("toggleSnap"),
+        checked: on,
+    }
+}
+
+fn mute(track: &str, muted: bool) -> Item {
+    row(
+        if muted {
+            "menu.unmuteTrack"
+        } else {
+            "menu.muteTrack"
+        },
+        Action::Edit(Request::ToggleMute {
+            track: track.to_owned(),
+        }),
+    )
+}
+
+fn reset_volume(track: &str, unity: bool) -> Item {
+    if unity {
+        return Item::Off {
+            key: "context.resetVolume",
+        };
+    }
+    row(
+        "context.resetVolume",
+        Action::Edit(Request::TrackGain {
+            track: track.to_owned(),
+            db: 0.0,
+        }),
+    )
+}
+
+fn delete_track(track: &str, key: &'static str) -> Item {
+    row(
+        key,
+        Action::Edit(Request::RemoveTrack {
+            id: track.to_owned(),
+        }),
+    )
+}
+
+fn cue_kind(kind: Kind) -> Option<CueTrackKind> {
+    match kind {
+        Kind::Midi => Some(CueTrackKind::Midi),
+        Kind::Osc => Some(CueTrackKind::Osc),
+        Kind::Dmx => Some(CueTrackKind::Dmx),
+        _ => None,
+    }
+}
+
+fn here_key(kind: CueTrackKind) -> &'static str {
+    match kind {
+        CueTrackKind::Midi => "context.addMidiHere",
+        CueTrackKind::Osc => "context.addOscHere",
+        CueTrackKind::Dmx => "context.addDmxHere",
+    }
+}
+
+/// What adding to a lane of `kind` does on `track` at `at`: a note, a MIDI, OSC or DMX event, or a voice order.
+/// None for an audio or video lane, which holds clips.
+pub fn add_action(kind: Kind, track: &str, at: u64) -> Option<Action> {
+    let track = Some(track.to_owned());
+    Some(match kind {
+        Kind::Voice => Action::Edit(Request::AddOrder { track: track?, at }),
+        Kind::Notes => Action::AddNote { track, at },
+        kind => Action::AddEvent {
+            kind: cue_kind(kind)?,
+            track,
+            at,
+        },
+    })
+}
+
+/// The row of [`add_action`].
+fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
+    let action = add_action(kind, track, at)?;
+    let key = match &action {
+        Action::Edit(_) => "voice.addOrder",
+        Action::AddNote { .. } => "context.addNoteHere",
+        Action::AddEvent { kind, .. } => here_key(*kind),
+        _ => return None,
+    };
+    Some(row(key, action))
+}
+
+/// The rows of the menu for a right click on `spot`.
+pub fn menu(spot: &Spot) -> Vec<Item> {
+    match spot {
+        Spot::Item {
+            kind,
+            track,
+            id,
+            at,
+            muted,
+            unity,
+            snap: on,
+        } => match kind {
+            Kind::Audio | Kind::Video => vec![
+                row("context.goToStart", Action::GoTo(*at)),
+                row("menu.split", Action::Key("split")),
+                row("context.renameClip", Action::RenameClip(id.clone())),
+                row("menu.renameTrack", Action::RenameTrack(track.clone())),
+                mute(track, *muted),
+                reset_volume(track, *unity),
+                Item::Rule,
+                delete_track(track, "context.deleteSong"),
+                Item::Rule,
+                snap(*on),
+            ],
+            Kind::Voice => vec![
+                row(
+                    "voice.duplicate",
+                    Action::Edit(Request::DuplicateOrder { id: id.clone() }),
+                ),
+                mute(track, *muted),
+                Item::Rule,
+                row(
+                    "inspector.delete",
+                    Action::Edit(Request::RemoveOrder { id: id.clone() }),
+                ),
+            ],
+            Kind::Notes => vec![
+                row("context.goToNote", Action::GoTo(*at)),
+                mute(track, *muted),
+                Item::Rule,
+                row("context.deleteNote", Action::Key("delete")),
+                Item::Rule,
+                snap(*on),
+            ],
+            Kind::Midi | Kind::Osc | Kind::Dmx => vec![
+                row("context.goToEvent", Action::GoTo(*at)),
+                mute(track, *muted),
+                Item::Rule,
+                row("context.deleteEvent", Action::Key("delete")),
+                Item::Rule,
+                snap(*on),
+            ],
+        },
+        Spot::Lane {
+            kind,
+            track,
+            at,
+            playhead,
+            snap: on,
+        } => vec![
+            add_here(*kind, track, *at).unwrap_or_else(|| {
+                row(
+                    "menu.addNote",
+                    Action::AddNote {
+                        track: None,
+                        at: *playhead,
+                    },
+                )
+            }),
+            Item::Off {
+                key: "menu.importAudio",
+            },
+            Item::Rule,
+            snap(*on),
+        ],
+        Spot::Empty { playhead, snap: on } => vec![
+            row(
+                "menu.addNote",
+                Action::AddNote {
+                    track: None,
+                    at: *playhead,
+                },
+            ),
+            Item::Off {
+                key: "menu.importAudio",
+            },
+            Item::Rule,
+            snap(*on),
+        ],
+        Spot::Header {
+            kind,
+            track,
+            muted,
+            unity,
+            playhead,
+            snap: on,
+        } => {
+            let rename = row("menu.renameTrack", Action::RenameTrack(track.clone()));
+            let mut rows = Vec::new();
+            match kind {
+                Kind::Audio => {
+                    rows.extend([rename, mute(track, *muted), reset_volume(track, *unity)]);
+                    rows.extend([
+                        Item::Rule,
+                        delete_track(track, "context.deleteSong"),
+                        Item::Rule,
+                        snap(*on),
+                    ]);
+                }
+                Kind::Voice => {
+                    rows.extend(add_here(*kind, track, *playhead));
+                    rows.extend([rename, mute(track, *muted), reset_volume(track, *unity)]);
+                    rows.extend([
+                        Item::Rule,
+                        delete_track(track, "menu.deleteTrack"),
+                        Item::Rule,
+                        snap(*on),
+                    ]);
+                }
+                _ => {
+                    // A note or an event at the playhead, for a track that holds them.
+                    if *kind == Kind::Notes {
+                        rows.push(row(
+                            "menu.addNote",
+                            Action::AddNote {
+                                track: Some(track.clone()),
+                                at: *playhead,
+                            },
+                        ));
+                    } else {
+                        rows.extend(add_here(*kind, track, *playhead));
+                    }
+                    rows.extend([
+                        rename,
+                        mute(track, *muted),
+                        Item::Rule,
+                        delete_track(track, "menu.deleteTrack"),
+                        Item::Rule,
+                        snap(*on),
+                    ]);
+                }
+            }
+            rows
+        }
+        Spot::Tracks { playhead } => vec![
+            Item::Off {
+                key: "menu.addSong",
+            },
+            row(
+                "menu.addNote",
+                Action::AddNote {
+                    track: None,
+                    at: *playhead,
+                },
+            ),
+            row("voice.addTrack", Action::AddTrack(NewTrack::Voice)),
+            row("menu.addMidiTrack", Action::AddTrack(NewTrack::Midi)),
+            row("menu.addOscTrack", Action::AddTrack(NewTrack::Osc)),
+            row("menu.addDmxTrack", Action::AddTrack(NewTrack::Dmx)),
+        ],
+        Spot::Tab {
+            id,
+            index,
+            count,
+            locked,
+        } => {
+            let step = |key: &'static str, to: Option<usize>| match to {
+                Some(to) if !locked => row(
+                    key,
+                    Action::Edit(Request::MoveTimeline { id: id.clone(), to }),
+                ),
+                _ => Item::Off { key },
+            };
+            vec![
+                row("timeline.rename", Action::RenameTimeline(id.clone())),
+                step("timeline.moveLeft", index.checked_sub(1)),
+                step(
+                    "timeline.moveRight",
+                    (index + 1 < *count).then_some(index + 1),
+                ),
+                Item::Rule,
+                if *count < 2 || *locked {
+                    Item::Off {
+                        key: "timeline.delete",
+                    }
+                } else {
+                    row("timeline.delete", Action::RemoveTimeline(id.clone()))
+                },
+            ]
+        }
+    }
+}
+
+/// Where a dragged tab lands: its index in the order once dropped. `widths` are the tabs' widths in the current
+/// order, `from` the dragged one and `dx` how far the pointer has moved. The tab goes after every other tab whose
+/// middle its own middle has passed.
+pub fn drop_index(widths: &[f64], from: usize, dx: f64) -> usize {
+    let mut left = 0.0;
+    let middles: Vec<f64> = widths
+        .iter()
+        .map(|width| {
+            let middle = left + width / 2.0;
+            left += width;
+            middle
+        })
+        .collect();
+    let Some(dragged) = middles.get(from).map(|middle| middle + dx) else {
+        return from;
+    };
+    middles
+        .iter()
+        .enumerate()
+        .filter(|&(index, &middle)| index != from && middle < dragged)
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(items: &[Item]) -> Vec<&'static str> {
+        items
+            .iter()
+            .map(|item| match item {
+                Item::Row { key, .. } | Item::Off { key } | Item::Sub { key, .. } => *key,
+                Item::Rule => "-",
+            })
+            .collect()
+    }
+
+    fn item(kind: Kind) -> Spot {
+        Spot::Item {
+            kind,
+            track: "t".into(),
+            id: "c".into(),
+            at: 50,
+            muted: false,
+            unity: true,
+            snap: true,
+        }
+    }
+
+    #[test]
+    fn a_clip_should_list_what_react_lists() {
+        assert_eq!(
+            keys(&menu(&item(Kind::Audio))),
+            [
+                "context.goToStart",
+                "menu.split",
+                "context.renameClip",
+                "menu.renameTrack",
+                "menu.muteTrack",
+                "context.resetVolume",
+                "-",
+                "context.deleteSong",
+                "-",
+                "context.snap"
+            ]
+        );
+        assert_eq!(
+            keys(&menu(&item(Kind::Notes))),
+            [
+                "context.goToNote",
+                "menu.muteTrack",
+                "-",
+                "context.deleteNote",
+                "-",
+                "context.snap"
+            ]
+        );
+        assert_eq!(
+            keys(&menu(&item(Kind::Voice))),
+            ["voice.duplicate", "menu.muteTrack", "-", "inspector.delete"]
+        );
+    }
+
+    #[test]
+    fn a_muted_track_should_offer_to_unmute_and_a_changed_gain_to_reset() {
+        let spot = Spot::Item {
+            kind: Kind::Audio,
+            track: "t".into(),
+            id: "c".into(),
+            at: 0,
+            muted: true,
+            unity: false,
+            snap: false,
+        };
+        let rows = menu(&spot);
+        assert!(keys(&rows).contains(&"menu.unmuteTrack"));
+        assert!(matches!(
+            &rows[5],
+            Item::Row { action: Action::Edit(Request::TrackGain { db, .. }), .. } if *db == 0.0
+        ));
+        assert!(matches!(&rows[9], Item::Row { checked: false, .. }));
+    }
+
+    #[test]
+    fn a_lane_should_add_what_it_holds_where_the_pointer_is() {
+        let lane = |kind| Spot::Lane {
+            kind,
+            track: "t".into(),
+            at: 70,
+            playhead: 5,
+            snap: true,
+        };
+        assert_eq!(keys(&menu(&lane(Kind::Midi)))[0], "context.addMidiHere");
+        assert_eq!(keys(&menu(&lane(Kind::Osc)))[0], "context.addOscHere");
+        assert_eq!(keys(&menu(&lane(Kind::Notes)))[0], "context.addNoteHere");
+        assert_eq!(keys(&menu(&lane(Kind::Voice)))[0], "voice.addOrder");
+        // An audio lane has nothing of its own to add: a note at the playhead.
+        let rows = menu(&lane(Kind::Audio));
+        assert!(matches!(
+            &rows[0],
+            Item::Row {
+                action: Action::AddNote { track: None, at: 5 },
+                ..
+            }
+        ));
+        assert!(matches!(
+            &menu(&lane(Kind::Midi))[0],
+            Item::Row {
+                action: Action::AddEvent { at: 70, .. },
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_empty_track_list_should_add_each_kind_of_track() {
+        let rows = menu(&Spot::Tracks { playhead: 0 });
+        assert_eq!(
+            keys(&rows),
+            [
+                "menu.addSong",
+                "menu.addNote",
+                "voice.addTrack",
+                "menu.addMidiTrack",
+                "menu.addOscTrack",
+                "menu.addDmxTrack"
+            ]
+        );
+        assert!(matches!(
+            &rows[4],
+            Item::Row {
+                action: Action::AddTrack(NewTrack::Osc),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_header_should_offer_what_its_kind_has() {
+        let header = |kind| Spot::Header {
+            kind,
+            track: "t".into(),
+            muted: false,
+            unity: true,
+            playhead: 9,
+            snap: true,
+        };
+        assert_eq!(
+            keys(&menu(&header(Kind::Audio))),
+            [
+                "menu.renameTrack",
+                "menu.muteTrack",
+                "context.resetVolume",
+                "-",
+                "context.deleteSong",
+                "-",
+                "context.snap"
+            ]
+        );
+        assert_eq!(
+            keys(&menu(&header(Kind::Video))),
+            [
+                "menu.renameTrack",
+                "menu.muteTrack",
+                "-",
+                "menu.deleteTrack",
+                "-",
+                "context.snap"
+            ]
+        );
+        assert_eq!(keys(&menu(&header(Kind::Dmx)))[0], "context.addDmxHere");
+        assert_eq!(keys(&menu(&header(Kind::Notes)))[0], "menu.addNote");
+    }
+
+    #[test]
+    fn a_tab_should_not_move_past_the_ends_or_while_playing() {
+        let tab = |index, count, locked| {
+            menu(&Spot::Tab {
+                id: "x".into(),
+                index,
+                count,
+                locked,
+            })
+        };
+        let rows = tab(0, 3, false);
+        assert!(matches!(&rows[1], Item::Off { .. }));
+        assert!(matches!(
+            &rows[2],
+            Item::Row {
+                action: Action::Edit(Request::MoveTimeline { to: 1, .. }),
+                ..
+            }
+        ));
+        assert!(matches!(&tab(2, 3, false)[2], Item::Off { .. }));
+        assert!(matches!(&tab(1, 3, true)[1], Item::Off { .. }));
+        assert!(matches!(&tab(0, 1, false)[4], Item::Off { .. }));
+        assert!(matches!(
+            &tab(0, 2, false)[4],
+            Item::Row {
+                action: Action::RemoveTimeline(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_dragged_tab_should_land_after_the_ones_it_passed() {
+        let widths = [100.0, 100.0, 100.0];
+        assert_eq!(drop_index(&widths, 0, 0.0), 0);
+        assert_eq!(drop_index(&widths, 0, 60.0), 0);
+        assert_eq!(drop_index(&widths, 0, 110.0), 1);
+        assert_eq!(drop_index(&widths, 0, 250.0), 2);
+        assert_eq!(drop_index(&widths, 2, -110.0), 1);
+        assert_eq!(drop_index(&widths, 2, -300.0), 0);
+        assert_eq!(drop_index(&widths, 9, 10.0), 9);
+    }
+}

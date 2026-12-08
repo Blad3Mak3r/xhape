@@ -6,8 +6,8 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    BeatSegment, ClipOp, ItemOp, ItemsOp, MarksOp, Project, ProjectState, Result, Ripple, ShowEdit,
-    TimelineControl, VideoClipOp, show::ShowControlKind,
+    BeatSegment, ClipOp, CueOp, CueTrackKind, ItemOp, ItemsOp, MarksOp, OperatorOp, Project,
+    ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp, show::ShowControlKind,
 };
 
 use super::lanes::{Kind, Lanes};
@@ -599,11 +599,61 @@ pub enum Request {
     ToggleMute {
         track: String,
     },
-    /// An empty note at `at` on a notes track.
+    /// An empty note at `at` on a notes track, or on the first one (made if there is none) when `track` is none.
     AddNote {
-        track: String,
+        track: Option<String>,
         at: u64,
         track_name: String,
+    },
+    /// An empty track of a kind, named `name`.
+    AddTrack {
+        kind: NewTrack,
+        name: String,
+    },
+    /// A MIDI, OSC or DMX event at `at` frames from the origin, on `track` (the first track of the kind, made if
+    /// there is none, when it is none).
+    AddEvent {
+        kind: CueTrackKind,
+        track: Option<String>,
+        at: u64,
+        name: String,
+    },
+    /// A voice order on a voice track.
+    AddOrder {
+        track: String,
+        at: u64,
+    },
+    RemoveTrack {
+        id: String,
+    },
+    MoveTrack {
+        id: String,
+        to: usize,
+    },
+    RenameTrack {
+        id: String,
+        name: String,
+    },
+    RenameClip {
+        id: String,
+        name: String,
+    },
+    RenameTimeline {
+        id: String,
+        name: String,
+    },
+    RemoveTimeline {
+        id: String,
+    },
+    MoveTimeline {
+        id: String,
+        to: usize,
+    },
+    DuplicateOrder {
+        id: String,
+    },
+    RemoveOrder {
+        id: String,
     },
     TrackGain {
         track: String,
@@ -645,7 +695,45 @@ pub enum Request {
     },
 }
 
+/// The kinds of track that are added empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewTrack {
+    Voice,
+    Midi,
+    Osc,
+    Dmx,
+}
+
+impl NewTrack {
+    /// The key of the default name of a track of the kind.
+    pub fn name_key(self) -> &'static str {
+        match self {
+            Self::Voice => "track.kind.operator",
+            Self::Midi => "track.kind.midi",
+            Self::Osc => "track.kind.osc",
+            Self::Dmx => "track.kind.dmx",
+        }
+    }
+
+    fn cue(self) -> Option<CueTrackKind> {
+        match self {
+            Self::Voice => None,
+            Self::Midi => Some(CueTrackKind::Midi),
+            Self::Osc => Some(CueTrackKind::Osc),
+            Self::Dmx => Some(CueTrackKind::Dmx),
+        }
+    }
+}
+
 impl App {
+    /// An edit of the voice operator's tracks, with the errors of the project (the window shows their words).
+    fn operator(&self, project: Project, op: OperatorOp) -> Result<ProjectState> {
+        self.run(move |s| {
+            s.update(project)?;
+            s.operator_edit(op)
+        })
+    }
+
     /// Makes `request` on the active timeline of `project`; the answer is the project with the edit made.
     pub fn timeline_edit(&self, project: Project, request: Request) -> Result<ProjectState> {
         match request {
@@ -703,12 +791,60 @@ impl App {
                 .item_edit(
                     project,
                     ItemOp::AddNote {
-                        track_id: Some(track),
+                        track_id: track,
                         at: at as f64,
                         track_name,
                     },
                 )
                 .map(|edited| edited.state),
+            Request::AddTrack { kind, name } => match kind.cue() {
+                Some(kind) => self
+                    .cue_edit(project, CueOp::AddTrack { kind, name })
+                    .map(|edited| edited.state),
+                None => self.operator(project, OperatorOp::AddTrack { name }),
+            },
+            Request::AddEvent {
+                kind,
+                track,
+                at,
+                name,
+            } => self
+                .cue_edit(
+                    project,
+                    CueOp::AddEvent {
+                        track_id: track,
+                        kind,
+                        at,
+                        track_name: name,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::AddOrder { track, at } => self.operator(
+                project,
+                OperatorOp::AddOrder {
+                    track_id: track,
+                    at,
+                },
+            ),
+            Request::RemoveTrack { id } => self
+                .item_edit(project, ItemOp::RemoveTrack { id })
+                .map(|edited| edited.state),
+            Request::MoveTrack { id, to } => self
+                .item_edit(project, ItemOp::MoveTrack { id, to: to as i64 })
+                .map(|edited| edited.state),
+            Request::RenameTrack { id, name } => self
+                .item_edit(project, ItemOp::RenameTrack { id, name })
+                .map(|edited| edited.state),
+            Request::RenameClip { id, name } => self
+                .item_edit(project, ItemOp::RenameClip { id, name })
+                .map(|edited| edited.state),
+            Request::RenameTimeline { id, name } => self.timeline_rename(project, &id, &name),
+            Request::RemoveTimeline { id } => self.timeline_remove(project, &id),
+            Request::MoveTimeline { id, to } => self.timeline_move(project, &id, to),
+            Request::RemoveOrder { id } => self.operator(project, OperatorOp::RemoveOrder { id }),
+            Request::DuplicateOrder { id } => {
+                self.operator(project, OperatorOp::DuplicateOrder { id })
+            }
             Request::ToggleMute { track } => self
                 .item_edit(project, ItemOp::ToggleMute { id: track })
                 .map(|edited| edited.state),
@@ -1207,5 +1343,131 @@ mod tests {
             )
             .unwrap();
         assert!(gone.project.timelines[0].controls.is_empty());
+    }
+
+    #[test]
+    fn the_menu_requests_should_edit_the_tracks_and_the_timelines() {
+        let scratch = std::env::temp_dir().join("xhape-timeline-menus-test");
+        let app = App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        });
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        fn edit(app: &App, project: &mut Project, request: Request) {
+            *project = app.timeline_edit(project.clone(), request).unwrap().project;
+        }
+        for kind in [
+            NewTrack::Midi,
+            NewTrack::Osc,
+            NewTrack::Dmx,
+            NewTrack::Voice,
+        ] {
+            edit(
+                &app,
+                &mut project,
+                Request::AddTrack {
+                    kind,
+                    name: kind.name_key().into(),
+                },
+            );
+        }
+        let tracks = |project: &Project| -> Vec<String> {
+            project.timelines[0]
+                .tracks
+                .iter()
+                .map(|t| t.id.clone())
+                .collect()
+        };
+        assert_eq!(tracks(&project).len(), 4);
+        let [midi, _, _, voice] = tracks(&project).try_into().unwrap();
+        edit(
+            &app,
+            &mut project,
+            Request::AddEvent {
+                kind: CueTrackKind::Midi,
+                track: Some(midi.clone()),
+                at: 30,
+                name: "MIDI".into(),
+            },
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::AddOrder {
+                track: voice.clone(),
+                at: 10,
+            },
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::AddNote {
+                track: None,
+                at: 5,
+                track_name: "Notes".into(),
+            },
+        );
+        assert_eq!(
+            project.timelines[0].tracks.len(),
+            5,
+            "the note made its track"
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::MoveTrack {
+                id: voice.clone(),
+                to: 0,
+            },
+        );
+        assert_eq!(tracks(&project)[0], voice);
+        edit(
+            &app,
+            &mut project,
+            Request::RenameTrack {
+                id: midi.clone(),
+                name: " Lights ".into(),
+            },
+        );
+        assert!(
+            project.timelines[0]
+                .tracks
+                .iter()
+                .any(|t| t.name == "Lights")
+        );
+        edit(
+            &app,
+            &mut project,
+            Request::ToggleMute {
+                track: midi.clone(),
+            },
+        );
+        edit(&app, &mut project, Request::RemoveTrack { id: midi });
+        assert_eq!(project.timelines[0].tracks.len(), 4);
+
+        let first = project.timelines[0].id.clone();
+        project = app.timeline_add(project, "Timeline").unwrap().project;
+        let second = project.timelines[1].id.clone();
+        edit(
+            &app,
+            &mut project,
+            Request::MoveTimeline {
+                id: second.clone(),
+                to: 0,
+            },
+        );
+        assert_eq!(project.timelines[0].id, second);
+        edit(
+            &app,
+            &mut project,
+            Request::RenameTimeline {
+                id: first.clone(),
+                name: "Encore".into(),
+            },
+        );
+        assert!(project.timelines.iter().any(|t| t.name == "Encore"));
+        edit(&app, &mut project, Request::RemoveTimeline { id: second });
+        assert_eq!(project.timelines.len(), 1);
     }
 }

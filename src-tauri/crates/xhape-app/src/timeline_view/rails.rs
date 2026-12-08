@@ -3,9 +3,9 @@
 //! `src/marks/MarkerLane.tsx` and `TempoChangeEditor.tsx`; the window only forwards the pointer and draws.
 
 use xhape_core::{FrameRate, Timecode};
-use xhape_project::{ControlKind, MarksOp, TempoChange, TimelineControl};
+use xhape_project::{ControlKind, CueTrackKind, MarksOp, TempoChange, TimelineControl};
 
-use super::edit::{Magnet, Request, Source, Target, parse_bpm};
+use super::edit::{Magnet, NewTrack, Request, Source, Target, parse_bpm};
 use super::marks::{Mark, MarkKind};
 use super::scale::frame_x;
 
@@ -440,6 +440,29 @@ pub enum Action {
     AddTempo(u64),
     AddWait(u64),
     AddLoop(u64),
+    // The rows of the menus of the lanes, the headers and the tabs (see [`super::context`]). The first four are
+    // for the window to do: it types over a name, asks first, moves the playhead, or runs the key's action.
+    RenameTrack(String),
+    RenameClip(String),
+    RenameTimeline(String),
+    RemoveTimeline(String),
+    /// Moves the playhead to a frame counted from the origin.
+    GoTo(u64),
+    /// What a keymap action does, on the selection (split, delete, the magnet).
+    Key(&'static str),
+    /// An edit that needs no words.
+    Edit(Request),
+    /// A note at `at` on `track`, or on the first notes track.
+    AddNote {
+        track: Option<String>,
+        at: u64,
+    },
+    AddTrack(NewTrack),
+    AddEvent {
+        kind: CueTrackKind,
+        track: Option<String>,
+        at: u64,
+    },
 }
 
 /// The colours a marker or a region can have: the key of its name in `src/i18n` and its `#rrggbb`.
@@ -463,6 +486,10 @@ pub enum Item {
         checked: bool,
     },
     Rule,
+    /// A row that cannot be chosen now.
+    Off {
+        key: &'static str,
+    },
     Sub {
         key: &'static str,
         rows: Vec<(&'static str, Action, bool)>,
@@ -529,7 +556,33 @@ impl Action {
     pub fn request(&self, timeline: &str, words: &dyn Fn(&str) -> String) -> Option<Request> {
         let timeline = timeline.to_owned();
         Some(match self {
-            Action::Rename(_) => return None,
+            Action::Rename(_)
+            | Action::RenameTrack(_)
+            | Action::RenameClip(_)
+            | Action::RenameTimeline(_)
+            | Action::RemoveTimeline(_)
+            | Action::GoTo(_)
+            | Action::Key(_) => return None,
+            Action::Edit(request) => request.clone(),
+            Action::AddNote { track, at } => Request::AddNote {
+                track: track.clone(),
+                at: *at,
+                track_name: words("track.kind.notes"),
+            },
+            Action::AddTrack(kind) => Request::AddTrack {
+                kind: *kind,
+                name: words(kind.name_key()),
+            },
+            Action::AddEvent { kind, track, at } => Request::AddEvent {
+                kind: *kind,
+                track: track.clone(),
+                at: *at,
+                name: words(match kind {
+                    CueTrackKind::Midi => "track.kind.midi",
+                    CueTrackKind::Osc => "track.kind.osc",
+                    CueTrackKind::Dmx => "track.kind.dmx",
+                }),
+            },
             Action::Color { kind, id, hex } => {
                 let (id, color) = (id.clone(), hex.clone());
                 Request::Marks(if *kind == MarkKind::Region {
@@ -842,6 +895,7 @@ mod tests {
                 .map(|item| match item {
                     Item::Row { key, .. } | Item::Sub { key, .. } => *key,
                     Item::Rule => "-",
+                    Item::Off { key } => *key,
                 })
                 .collect::<Vec<_>>()
         };
