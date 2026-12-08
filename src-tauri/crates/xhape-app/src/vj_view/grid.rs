@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use xhape_project::VideoAsset;
 use xhape_project::graph::{Library, PatchKind, mixer_presets};
-use xhape_project::vj::{Autopilot, Blend, Generator, Layer, Level, Side, Vj, VjOp};
+use xhape_project::vj::{Autopilot, Blend, Generator, Group, Layer, Level, Side, Vj, VjOp};
 
 use super::Name;
 use crate::vj::GridState;
@@ -105,11 +105,12 @@ fn clip_label(
     )
 }
 
-/// What a layer's blend select is on: a blend, or a mixer graph.
+/// What a blend select is on: a blend, a mixer graph, or (a transition's select only) a random blend each time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick {
     Blend(Blend),
     Mixer(String),
+    Random,
 }
 
 impl Pick {
@@ -118,6 +119,27 @@ impl Pick {
             .mixer
             .as_ref()
             .map_or(Self::Blend(layer.blend), |mixer| {
+                Self::Mixer(mixer.patch.clone())
+            })
+    }
+
+    /// What the transition select of a layer is on.
+    pub fn of_transition(layer: &Layer) -> Self {
+        if let Some(mixer) = &layer.transition_mixer {
+            Self::Mixer(mixer.clone())
+        } else if layer.transition_random {
+            Self::Random
+        } else {
+            Self::Blend(layer.transition_effect)
+        }
+    }
+
+    /// What a group's select is on.
+    pub fn of_group(group: &Group) -> Self {
+        group
+            .mixer
+            .as_ref()
+            .map_or(Self::Blend(group.blend), |mixer| {
                 Self::Mixer(mixer.patch.clone())
             })
     }
@@ -131,10 +153,12 @@ impl Pick {
     }
 }
 
-/// One row of a blend select: a group heading, a blend, or a mixer graph (by its name).
+/// One row of a blend select: a group heading, a blend, or a mixer graph (by its name); `Random` leads a
+/// transition's select.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BlendRow {
     Heading(&'static str),
+    Random,
     Blend(Blend),
     Mixer { id: String, name: String },
 }
@@ -247,13 +271,61 @@ pub fn blend_rows(graphs: &Library, current: &[&str]) -> Vec<(BlendRow, Option<S
 /// The edit a pick of a layer's blend select comes to: a mixer graph is set, a blend takes the mixer away.
 pub fn blend_edit(layer: &str, row: &BlendRow) -> Option<VjOp> {
     Some(match row {
-        BlendRow::Heading(_) => return None,
+        BlendRow::Heading(_) | BlendRow::Random => return None,
         BlendRow::Blend(blend) => VjOp::LayerBlend {
             layer: layer.to_owned(),
             blend: *blend,
         },
         BlendRow::Mixer { id, .. } => VjOp::LayerMixer {
             layer: layer.to_owned(),
+            mixer: Some(xhape_project::vj::LayerMixer {
+                patch: id.clone(),
+                values: Default::default(),
+            }),
+        },
+    })
+}
+
+/// The rows of a transition's select: Random, then what a blend select lists.
+pub fn transition_rows(graphs: &Library, current: &[&str]) -> Vec<(BlendRow, Option<String>)> {
+    let mut rows = vec![(BlendRow::Random, None)];
+    rows.extend(blend_rows(graphs, current));
+    rows
+}
+
+/// The edit a pick of a layer's transition select comes to: Random keeps the blend it falls back to, a mixer
+/// graph is set, a blend takes both away.
+pub fn transition_edit(layer: &Layer, row: &BlendRow) -> Option<VjOp> {
+    let id = layer.id.clone();
+    Some(match row {
+        BlendRow::Heading(_) => return None,
+        BlendRow::Random => VjOp::LayerTransitionEffect {
+            layer: id,
+            effect: layer.transition_effect,
+            random: true,
+        },
+        BlendRow::Blend(effect) => VjOp::LayerTransitionEffect {
+            layer: id,
+            effect: *effect,
+            random: false,
+        },
+        BlendRow::Mixer { id: mixer, .. } => VjOp::LayerTransitionMixer {
+            layer: id,
+            mixer: Some(mixer.clone()),
+        },
+    })
+}
+
+/// The edit a pick of a group's blend select comes to, as [`blend_edit`] says it of a layer.
+pub fn group_blend_edit(group: &str, row: &BlendRow) -> Option<VjOp> {
+    Some(match row {
+        BlendRow::Heading(_) | BlendRow::Random => return None,
+        BlendRow::Blend(blend) => VjOp::GroupBlend {
+            group: group.to_owned(),
+            blend: *blend,
+        },
+        BlendRow::Mixer { id, .. } => VjOp::GroupMixer {
+            group: group.to_owned(),
             mixer: Some(xhape_project::vj::LayerMixer {
                 patch: id.clone(),
                 values: Default::default(),
@@ -298,6 +370,39 @@ impl Fader {
                 Self::Video => Level::Opacity,
                 Self::Transition => Level::Transition,
             },
+        }
+    }
+
+    /// The edit of a value from 0 to 1 on a group, which has the master and the video faders only.
+    pub fn group_op(self, group: &str, value: f32) -> Option<VjOp> {
+        let group = group.to_owned();
+        let value = value.clamp(0.0, 1.0);
+        match self {
+            Self::Master => Some(VjOp::GroupMaster { group, value }),
+            Self::Video => Some(VjOp::GroupOpacity { group, value }),
+            Self::Audio | Self::Transition => None,
+        }
+    }
+
+    /// A group's fader back to the value a new group has.
+    pub fn group_reset(self, group: &str) -> Option<VjOp> {
+        let level = match self {
+            Self::Master => Level::Master,
+            Self::Video => Level::Opacity,
+            Self::Audio | Self::Transition => return None,
+        };
+        Some(VjOp::GroupLevelReset {
+            group: group.to_owned(),
+            level,
+        })
+    }
+
+    /// The fader's value from 0 to 1 on `group`.
+    pub fn group_value(self, group: &Group) -> Option<f32> {
+        match self {
+            Self::Master => Some(group.master),
+            Self::Video => Some(group.opacity),
+            Self::Audio | Self::Transition => None,
         }
     }
 
@@ -347,6 +452,10 @@ pub struct LayerRow {
     /// The transition, 0 to 1 of [`MAX_TRANSITION`].
     pub transition: f32,
     pub pick: Pick,
+    /// What the transition select is on.
+    pub transition_pick: Pick,
+    /// The group the layer is in.
+    pub group: Option<String>,
     /// The clip on air, and how far its layer's transition is while one runs.
     pub clip: Option<ClipLabel>,
     pub playing: bool,
@@ -391,6 +500,8 @@ pub fn layers(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<LayerRow>
                 video: layer.opacity,
                 transition: layer.transition / MAX_TRANSITION,
                 pick: Pick::of(layer),
+                transition_pick: Pick::of_transition(layer),
+                group: layer.group.clone(),
                 clip,
                 playing: air.is_some(),
                 stopping: air.is_some_and(|air| air.stopping),
@@ -409,6 +520,116 @@ pub fn layers(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<LayerRow>
         rows[at].split = rows[at - 1].global && !rows[at].global;
     }
     rows
+}
+
+/// What the header row of a group shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupRow {
+    pub id: String,
+    /// From 1, bottom first.
+    pub number: usize,
+    pub name: Name,
+    pub collapsed: bool,
+    pub bypass: bool,
+    pub solo: bool,
+    pub master: f32,
+    pub video: f32,
+    pub pick: Pick,
+    pub effects: usize,
+    /// How many layers the group holds.
+    pub layers: usize,
+}
+
+/// A row of the grid's left column: a group's header, or a layer's.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Row {
+    Group(GroupRow),
+    Layer(LayerRow),
+}
+
+impl Row {
+    pub fn layer(&self) -> Option<&LayerRow> {
+        match self {
+            Self::Layer(row) => Some(row),
+            Self::Group(_) => None,
+        }
+    }
+
+    pub fn group(&self) -> Option<&GroupRow> {
+        match self {
+            Self::Group(row) => Some(row),
+            Self::Layer(_) => None,
+        }
+    }
+}
+
+/// The rows as the grid draws them, the top one first: a group's header comes over its first layer, and a
+/// folded group shows nothing else.
+pub fn rows(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut previous: Option<Option<String>> = None;
+    for layer in layers(vj, videos, play) {
+        let first = previous.as_ref() != Some(&layer.group);
+        previous = Some(layer.group.clone());
+        let group = layer
+            .group
+            .as_ref()
+            .and_then(|id| vj.groups.iter().position(|g| &g.id == id));
+        let folded = group.is_some_and(|at| vj.groups[at].collapsed);
+        if let (Some(at), true) = (group, first) {
+            let group = &vj.groups[at];
+            rows.push(Row::Group(GroupRow {
+                id: group.id.clone(),
+                number: at + 1,
+                name: Name::of(group.name.as_ref(), at + 1),
+                collapsed: group.collapsed,
+                bypass: group.bypass,
+                solo: group.solo,
+                master: group.master,
+                video: group.opacity,
+                pick: Pick::of_group(group),
+                effects: group.effects.len(),
+                layers: vj
+                    .layers
+                    .iter()
+                    .filter(|l| l.group.as_ref() == Some(&group.id))
+                    .count(),
+            }));
+        }
+        if !folded {
+            rows.push(Row::Layer(layer));
+        }
+    }
+    rows
+}
+
+/// The key of the words of a group's count of layers (`vj.group.layer` for one, `vj.group.layers` for more).
+pub fn group_layers_key(count: usize) -> &'static str {
+    if count == 1 {
+        "vj.group.layer"
+    } else {
+        "vj.group.layers"
+    }
+}
+
+/// The edit of the B, S and fold keys of a group.
+pub fn toggle_group(group: &Group, key: Toggle) -> Option<VjOp> {
+    let id = group.id.clone();
+    match key {
+        Toggle::Bypass => Some(VjOp::GroupBypass {
+            group: id,
+            on: !group.bypass,
+        }),
+        Toggle::Solo => Some(VjOp::GroupSolo {
+            group: id,
+            on: !group.solo,
+        }),
+        Toggle::Fold => Some(VjOp::GroupCollapse {
+            group: id,
+            on: !group.collapsed,
+        }),
+        Toggle::Side(_) => None,
+    }
 }
 
 /// The names of the layers on a side of the crossfader, for its tooltip.
@@ -577,5 +798,110 @@ mod tests {
         ));
         assert_eq!(blend_edit("l", &BlendRow::Heading("x")), None);
         assert_eq!(Pick::key(Blend::SoftLight), "softLight");
+    }
+
+    fn grouped() -> xhape_project::Project {
+        let (mut project, _) = show();
+        let ids: Vec<String> = project.vj.layers.iter().map(|l| l.id.clone()).collect();
+        project.vj.groups.push(Group {
+            id: "grp".into(),
+            name: None,
+            master: 1.0,
+            opacity: 1.0,
+            blend: Blend::Alpha,
+            mixer: None,
+            bypass: false,
+            solo: false,
+            collapsed: false,
+            effects: Vec::new(),
+            effects_wet: 1.0,
+        });
+        // The two lowest layers are in the group.
+        for id in &ids[..2] {
+            let layer = project.vj.layers.iter_mut().find(|l| &l.id == id).unwrap();
+            layer.group = Some("grp".into());
+        }
+        project
+    }
+
+    #[test]
+    fn a_group_should_have_its_header_over_its_top_layer() {
+        let project = grouped();
+        let rows = rows(&project.vj, &project.videos, &idle());
+        // Layer 3 (alone), the group's header, then its layers 2 and 1.
+        assert_eq!(rows.len(), 4);
+        assert!(rows[0].layer().is_some_and(|l| l.number == 3));
+        let group = rows[1].group().expect("the header of the group");
+        assert_eq!((group.number, group.layers), (1, 2));
+        assert_eq!(group.name, Name::Numbered(1));
+        assert!(rows[2].layer().is_some_and(|l| l.number == 2));
+        assert!(rows[3].layer().is_some_and(|l| l.number == 1));
+    }
+
+    #[test]
+    fn a_folded_group_should_show_its_header_only() {
+        let mut project = grouped();
+        project.vj.groups[0].collapsed = true;
+        let rows = rows(&project.vj, &project.videos, &idle());
+        assert_eq!(rows.len(), 2);
+        assert!(rows[1].group().is_some_and(|g| g.collapsed));
+        assert_eq!(
+            toggle_group(&project.vj.groups[0], Toggle::Fold),
+            Some(VjOp::GroupCollapse {
+                group: "grp".into(),
+                on: false
+            })
+        );
+    }
+
+    #[test]
+    fn a_group_should_have_the_master_and_video_faders_only() {
+        assert_eq!(
+            Fader::Video.group_op("g", 2.0),
+            Some(VjOp::GroupOpacity {
+                group: "g".into(),
+                value: 1.0
+            })
+        );
+        assert!(Fader::Audio.group_op("g", 0.5).is_none());
+        assert!(Fader::Transition.group_reset("g").is_none());
+        assert!(matches!(
+            Fader::Master.group_reset("g"),
+            Some(VjOp::GroupLevelReset {
+                level: Level::Master,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_transition_select_should_lead_with_random_and_edit_the_layer() {
+        let rows = transition_rows(&Library::default(), &[]);
+        assert_eq!(rows[0].0, BlendRow::Random);
+        assert_eq!(rows[1].0, BlendRow::Heading("general"));
+        let (project, _) = show();
+        let mut layer = project.vj.layers[0].clone();
+        assert_eq!(Pick::of_transition(&layer), Pick::Blend(Blend::Alpha));
+        assert_eq!(
+            transition_edit(&layer, &BlendRow::Random),
+            Some(VjOp::LayerTransitionEffect {
+                layer: layer.id.clone(),
+                effect: Blend::Alpha,
+                random: true
+            })
+        );
+        layer.transition_random = true;
+        assert_eq!(Pick::of_transition(&layer), Pick::Random);
+        assert_eq!(transition_edit(&layer, &BlendRow::Heading("x")), None);
+        assert!(matches!(
+            transition_edit(
+                &layer,
+                &BlendRow::Mixer {
+                    id: "m".into(),
+                    name: String::new()
+                }
+            ),
+            Some(VjOp::LayerTransitionMixer { mixer: Some(_), .. })
+        ));
     }
 }
