@@ -7,10 +7,13 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use slint::Model;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
+use xhape_app::video::RecordState;
 use xhape_app::vj::GridState;
+use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj_view::grid::{self, Toggle};
 use xhape_app::{App, Paths};
 use xhape_ui::editor::{self, Keys, VjMenuState};
@@ -95,6 +98,21 @@ fn the_vj_screen_of_a_show_should_draw() {
         view.changed();
         view.draw(&window, project, &play, &Inputs::default(), &say);
     };
+    let stats = VjHardwareStats {
+        fps: Some(59.9),
+        gpu_percent: Some(23.0),
+        cpu_percent: Some(41.0),
+        ram_used_bytes: Some(9 << 30),
+        ram_total_bytes: Some(32 << 30),
+        gpu_names: vec!["Test GPU".into()],
+    };
+    let record = RecordState {
+        recording: true,
+        elapsed_ms: 83_000,
+        dropped: 3,
+        path: Some("/tmp/take.mov".into()),
+        ..RecordState::default()
+    };
 
     draw(&mut view, &state.project);
     shoot(1920, 1080, "v1-normal.png");
@@ -125,4 +143,56 @@ fn the_vj_screen_of_a_show_should_draw() {
     }
     draw(&mut view, &state.project);
     shoot(1920, 1080, "v1-solo-bypass.png");
+
+    // The two lowest layers in a group, the load readout and a recording on the way.
+    let ids: Vec<String> = state
+        .project
+        .vj
+        .layers
+        .iter()
+        .take(2)
+        .map(|layer| layer.id.clone())
+        .collect();
+    state = app
+        .vj_edit(
+            Some(state.project.clone()),
+            xhape_project::VjOp::GroupLayers { layers: ids },
+        )
+        .unwrap();
+    view.changed();
+    view.draw(
+        &window,
+        &state.project,
+        &play,
+        &Inputs {
+            stats: Some(&stats),
+            record: Some(&record),
+            ..Inputs::default()
+        },
+        &say,
+    );
+    let data = window.global::<VjData>();
+    let rows: Vec<_> = data.get_layers().iter().collect();
+    assert_eq!(rows.iter().filter(|row| row.group_row).count(), 1);
+    assert_eq!(rows.iter().filter(|row| row.in_group).count(), 2);
+    assert_eq!(data.get_fps().as_str(), "59.9");
+    assert_eq!(data.get_ram().as_str(), "28%");
+    assert!(data.get_recording());
+    assert_eq!(data.get_rec_time().as_str(), "0:01:23");
+    shoot(1920, 1080, "v1-group.png");
+
+    // Folded to its header, the group hides its layers.
+    let group = state.project.vj.groups[0].clone();
+    state = app
+        .vj_edit(
+            Some(state.project.clone()),
+            xhape_project::VjOp::GroupCollapse {
+                group: group.id,
+                on: true,
+            },
+        )
+        .unwrap();
+    draw(&mut view, &state.project);
+    assert_eq!(window.global::<VjData>().get_layers().row_count(), 2);
+    shoot(1920, 1080, "v1-group-folded.png");
 }
