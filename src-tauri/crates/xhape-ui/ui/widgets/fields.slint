@@ -27,6 +27,7 @@ export component TextField inherits Rectangle {
     in property <bool> monospace;
     in property <bool> enabled: true;
     in property <string> placeholder;
+    in property <TextHorizontalAlignment> align: left;
     // For the gallery and tests: draw the focused state without the keyboard.
     in property <bool> preview-focus;
     callback committed(string);
@@ -58,6 +59,7 @@ export component TextField inherits Rectangle {
             color: Theme.ink;
             font-family: root.monospace ? Theme.font-measure : Theme.font-ui;
             font-size: Theme.text-body;
+            horizontal-alignment: root.align;
             vertical-alignment: center;
             selection-background-color: Theme.phosphor;
             selection-foreground-color: Theme.panel-lo;

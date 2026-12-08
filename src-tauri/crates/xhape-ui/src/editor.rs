@@ -210,6 +210,20 @@ pub enum Run {
     SecondForward,
     ViewEdit,
     ViewLive,
+    SelectAll,
+    Delete,
+    Deselect,
+    Split,
+    ToggleSnap,
+    /// A source of the magnet: 0 grid, 1 items, 2 playhead, 3 markers.
+    SnapSource(u8),
+    /// A ripple mode: 0 off, 1 per track, 2 all tracks.
+    Ripple(u8),
+    CycleRipple,
+    ZoomIn,
+    ZoomOut,
+    ZoomFit,
+    Follow,
     About,
     OpenDocs,
     ReportIssue,
@@ -236,6 +250,15 @@ impl Run {
             "secondForward" => Self::SecondForward,
             "viewEdit" => Self::ViewEdit,
             "viewLive" => Self::ViewLive,
+            "selectAll" => Self::SelectAll,
+            "delete" => Self::Delete,
+            "deselect" => Self::Deselect,
+            "split" => Self::Split,
+            "toggleSnap" => Self::ToggleSnap,
+            "cycleRipple" => Self::CycleRipple,
+            "zoomIn" => Self::ZoomIn,
+            "zoomOut" => Self::ZoomOut,
+            "zoomFit" => Self::ZoomFit,
             _ => return None,
         })
     }
@@ -324,9 +347,22 @@ pub struct Menu {
     pub rows: Vec<Row>,
 }
 
+/// What the editing rows read of the timeline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditMenu {
+    pub has_selection: bool,
+    pub snap: bool,
+    /// The magnet's sources: grid, items, playhead, markers.
+    pub sources: [bool; 4],
+    /// 0 off, 1 per track, 2 all tracks.
+    pub ripple: u8,
+    pub follow: bool,
+}
+
 /// The state the rows read, from the document and the transport.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MenuState {
+    pub edit: EditMenu,
     pub can_undo: bool,
     pub can_redo: bool,
     pub playing: bool,
@@ -389,18 +425,23 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::item("menu.undo", Some("undo"), Some(Run::Undo)).off(locked || !s.can_undo),
                 Row::item("menu.redo", Some("redo"), Some(Run::Redo)).off(locked || !s.can_redo),
                 Row::rule(),
-                // C2: selection and clip editing.
-                Row::later("menu.split", Some("split")),
-                Row::later("menu.delete", Some("delete")),
-                Row::later("menu.selectAll", Some("selectAll")),
-                Row::later("menu.deselect", Some("deselect")),
+                Row::item("menu.split", Some("split"), Some(Run::Split))
+                    .off(locked || !s.edit.has_selection),
+                Row::item("menu.delete", Some("delete"), Some(Run::Delete))
+                    .off(locked || !s.edit.has_selection),
+                Row::item("menu.selectAll", Some("selectAll"), Some(Run::SelectAll)).off(locked),
+                Row::item("menu.deselect", Some("deselect"), Some(Run::Deselect))
+                    .off(!s.edit.has_selection),
                 Row::rule(),
                 Row::submenu(
                     "ripple.label",
                     vec![
-                        Row::later("ripple.mode.off", Some("cycleRipple")),
-                        Row::later("ripple.mode.track", None),
-                        Row::later("ripple.mode.all", None),
+                        Row::item("ripple.mode.off", Some("cycleRipple"), Some(Run::Ripple(0)))
+                            .ticked(s.edit.ripple == 0),
+                        Row::item("ripple.mode.track", None, Some(Run::Ripple(1)))
+                            .ticked(s.edit.ripple == 1),
+                        Row::item("ripple.mode.all", None, Some(Run::Ripple(2)))
+                            .ticked(s.edit.ripple == 2),
                     ],
                 ),
             ],
@@ -469,23 +510,28 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::later("menu.view.timeline", None).ticked(!s.live),
                 Row::later("show.workspace", None),
                 Row::rule(),
-                Row::later("timeline.zoomIn", Some("zoomIn")),
-                Row::later("timeline.zoomOut", Some("zoomOut")),
-                Row::later("menu.zoomFit", Some("zoomFit")),
+                Row::item("timeline.zoomIn", Some("zoomIn"), Some(Run::ZoomIn)),
+                Row::item("timeline.zoomOut", Some("zoomOut"), Some(Run::ZoomOut)),
+                Row::item("menu.zoomFit", Some("zoomFit"), Some(Run::ZoomFit)),
                 Row::rule(),
                 // C4: the inspector; C2: follow and snap.
                 Row::later("inspector.legend", Some("toggleInspector")).ticked(true),
-                Row::later("timeline.follow", None).ticked(true),
+                Row::item("timeline.follow", None, Some(Run::Follow)).ticked(s.edit.follow),
                 Row::submenu(
                     "context.snap",
                     vec![
-                        Row::later("context.snap", Some("toggleSnap")).ticked(true),
+                        Row::item("context.snap", Some("toggleSnap"), Some(Run::ToggleSnap))
+                            .ticked(s.edit.snap),
                         Row::rule(),
                         Row::heading(Label::Key("snap.to")),
-                        Row::later("snap.source.grid", None).ticked(true),
-                        Row::later("snap.source.items", None).ticked(true),
-                        Row::later("snap.source.playhead", None).ticked(true),
-                        Row::later("snap.source.markers", None).ticked(true),
+                        Row::item("snap.source.grid", None, Some(Run::SnapSource(0)))
+                            .ticked(s.edit.sources[0]),
+                        Row::item("snap.source.items", None, Some(Run::SnapSource(1)))
+                            .ticked(s.edit.sources[1]),
+                        Row::item("snap.source.playhead", None, Some(Run::SnapSource(2)))
+                            .ticked(s.edit.sources[2]),
+                        Row::item("snap.source.markers", None, Some(Run::SnapSource(3)))
+                            .ticked(s.edit.sources[3]),
                         Row::rule(),
                         Row::heading(Label::Key("snap.grid")),
                         Row::later("snap.step.auto", None).ticked(true),
