@@ -6,34 +6,38 @@
 //! is left in a [`Feed`]; a timer of the UI thread, at 60 Hz, draws it once when something changed.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use slint::{CloseRequestResponse, ComponentHandle, Model, Timer, TimerMode};
 use xhape_app::App;
 use xhape_app::analysis::Levels;
 use xhape_app::history::{Document, SaveResult, SavedLinks};
+use xhape_app::progress::MediaProgress;
 use xhape_app::timecode_in::{InputStatus, Source};
 use xhape_app::transport::OutputSinks;
 use xhape_app::video::RecordState;
 use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj::{BeatOp, GridState};
 use xhape_app::vj_view::bar::{self, Quantize};
+use xhape_app::vj_view::cells::{self, Edge, Library, Press, Selection};
 use xhape_app::vj_view::grid::{self, Fader, Toggle};
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
-use xhape_project::vj::{Autopilot, ClockSource, Group, Side};
+use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger};
 use xhape_project::vj_layout::ClipSize;
 use xhape_project::vj_presets::TemplateInfo;
-use xhape_project::{Project, ProjectMode, VjOp};
+use xhape_project::{Project, ProjectMode, VideoAsset, VideoFit, VjOp};
 
 use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
 use crate::live::Say;
 use crate::shell::{Shell, on_vj, show};
+use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
 use crate::{VjData, VjWindow, Words, links};
 
@@ -97,6 +101,11 @@ enum Context {
     Deck(usize),
     Layer(usize),
     Group(usize),
+    /// The column of this place in the deck.
+    Column(usize),
+    /// A clip's cell, or an empty one, by its row and column.
+    Clip(i32, i32),
+    Slot(i32, i32),
 }
 
 struct State {
@@ -122,6 +131,12 @@ struct State {
     context_rows: Vec<Menu>,
     /// The layer the Layer menu acts on, by id.
     selected: Option<String>,
+    /// The cell the keys of the grid act on, and the clip the clipboard holds (whole, for a paste to copy).
+    selection: Selection,
+    clipboard: Option<Clip>,
+    /// What is known of the videos, and the ones a worker is reading.
+    library: Library,
+    loading: HashSet<String>,
     then: Option<Then>,
 }
 
@@ -179,6 +194,10 @@ impl VjEditor {
                 context: Context::None,
                 context_rows: Vec::new(),
                 selected: None,
+                selection: Selection::default(),
+                clipboard: None,
+                library: Library::default(),
+                loading: HashSet::new(),
                 then: None,
             }),
             feed: Arc::default(),
@@ -373,6 +392,7 @@ impl VjEditor {
                 }
             },
         );
+        self.wire_cells();
         self.on(
             |d, f| d.on_record_stopped(move || f(())),
             |e, ()| e.stop_recording(),
@@ -520,6 +540,133 @@ impl VjEditor {
                 match e.app.vj_layout_set_clip_size(size) {
                     Ok(_) => e.data().set_clip_size(index),
                     Err(err) => log::warn!("the size of the clips was not kept: {err}"),
+                }
+            },
+        );
+    }
+
+    /// The cells of the grid and the heads of its columns.
+    fn wire_cells(self: &Rc<Self>) {
+        self.data().on_clip_transfer(|clip| {
+            let mut data = slint::DataTransfer::default();
+            data.set_plain_text(cells::payload(&clip).into());
+            data
+        });
+        self.data().on_clip_of(|data| {
+            data.plain_text()
+                .ok()
+                .and_then(|text| cells::dragged(&text).map(str::to_owned))
+                .unwrap_or_default()
+                .into()
+        });
+        self.on(
+            |d, f| d.on_cell_launched(move |row, column| f((row, column))),
+            |e, (row, column)| {
+                let Some(target) = e.view.borrow().target(row, column) else {
+                    return;
+                };
+                let media = target
+                    .clip
+                    .as_ref()
+                    .and_then(|clip| clip.asset.as_deref())
+                    .map_or(cells::Media::Ready, |asset| {
+                        e.state.borrow().library.media(asset)
+                    });
+                match cells::press(target.clip.as_ref(), media) {
+                    Press::Launch(clip) => {
+                        e.select(row, column);
+                        e.play_answer(|app| app.vj_launch(&clip));
+                    }
+                    Press::Stop => e.play_answer(|app| app.vj_stop(Some(&target.layer))),
+                    Press::Select(_) => e.select(row, column),
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_cell_released(move |row, column| f((row, column))),
+            |e, (row, column)| {
+                let clip = e
+                    .view
+                    .borrow()
+                    .target(row, column)
+                    .and_then(|target| target.clip)
+                    .filter(|clip| clip.trigger == Trigger::Piano);
+                if let Some(clip) = clip {
+                    e.play_answer(|app| app.vj_release(&clip.id));
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_cell_selected(move |row, column| f((row, column))),
+            |e, (row, column)| e.select(row, column),
+        );
+        self.on(
+            |d, f| d.on_cell_menu(move |row, column| f((row, column))),
+            |e, (row, column)| e.open_cell_menu(row, column),
+        );
+        self.on(
+            |d, f| d.on_cell_renamed(move |row, column, name| f((row, column, name))),
+            |e, (row, column, name)| {
+                let clip = e
+                    .view
+                    .borrow()
+                    .target(row, column)
+                    .and_then(|target| target.clip);
+                if let Some(clip) = clip {
+                    e.edit(VjOp::RenameClip {
+                        clip: clip.id,
+                        name: name.to_string(),
+                    });
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_cell_dropped(move |row, column, edge, clip| f((row, column, edge, clip))),
+            |e, (row, column, edge, clip)| {
+                let Some(target) = e.view.borrow().target(row, column) else {
+                    return;
+                };
+                let at = cells::drop_at(Edge::of(edge), &target.column, target.next.as_deref());
+                let over = target.clip.as_ref().map(|clip| clip.id.as_str());
+                if let Some(op) = cells::drop_op(&clip, &target.layer, at, over) {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_end_dropped(move |row, clip| f((row, clip))),
+            |e, (row, clip)| {
+                if let Some(layer) = e.layer_id(row)
+                    && let Some(op) = cells::drop_op(&clip, &layer, DropAt::End, None)
+                {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_column_launched(f),
+            |e, at| {
+                if let Some(column) = e.column_id(at) {
+                    e.play_answer(|app| app.vj_launch_column(&column));
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_column_menu(f),
+            |e, at| {
+                let mut state = e.state.borrow_mut();
+                state.context = Context::Column(usize::try_from(at).unwrap_or(0));
+                e.show_context(&mut state, editor::vj_column_rows());
+            },
+        );
+        self.on(
+            |d, f| d.on_column_renamed(move |at, name| f((at, name))),
+            |e, (at, name)| {
+                if let Some(column) = e.column_id(at) {
+                    e.edit(VjOp::RenameColumn {
+                        column,
+                        name: name.to_string(),
+                    });
                 }
             },
         );
@@ -710,6 +857,8 @@ impl VjEditor {
                 levels: state.levels.as_ref(),
                 stats: state.stats.as_ref(),
                 record: state.record.as_ref(),
+                library: Some(&state.library),
+                selection: Some(&state.selection),
             };
             self.view
                 .borrow_mut()
@@ -752,6 +901,8 @@ impl VjEditor {
                     })
                     .collect(),
                 layers: vj.layers.len(),
+                clip: state.selection.clip.is_some(),
+                can_paste: state.clipboard.is_some() && state.selection.target(vj).is_some(),
                 templates: state.templates.iter().map(|t| t.name.clone()).collect(),
                 layer,
             }
@@ -899,7 +1050,15 @@ impl VjEditor {
 
     fn after_edit(self: &Rc<Self>) {
         self.view.borrow_mut().changed();
-        self.state.borrow_mut().menu_state = None;
+        {
+            let mut state = self.state.borrow_mut();
+            state.menu_state = None;
+            // A clip that was removed is not selected any more.
+            if !state.selection.is_live(&state.document.project().vj) {
+                state.selection = Selection::default();
+            }
+        }
+        self.load_media();
         self.sync_clock_input();
         self.refresh();
     }
@@ -985,6 +1144,61 @@ impl VjEditor {
                     _ => self.edit(VjOp::Ungroup { group }),
                 }
             }
+            Context::Column(at) => {
+                let at = i32::try_from(at).unwrap_or(0);
+                match index {
+                    0 => self.data().set_renaming_column(at),
+                    _ => {
+                        if let Some(column) = self.column_id(at) {
+                            self.edit(VjOp::RemoveColumn { column });
+                        }
+                    }
+                }
+            }
+            Context::Slot(..) => {
+                if index == 0 {
+                    self.run(Run::PasteClip);
+                }
+            }
+            Context::Clip(row, column) => {
+                let Some(clip) = self.selected_clip() else {
+                    return;
+                };
+                match index {
+                    0 => self.run(Run::CutClip),
+                    1 => self.run(Run::CopyClip),
+                    2 => self.run(Run::PasteClip),
+                    3 => self.run(Run::DuplicateClip),
+                    4 => {
+                        let columns = self.data().get_columns().row_count();
+                        let cell = i64::from(row) * columns as i64 + i64::from(column);
+                        self.data()
+                            .set_renaming_cell(i32::try_from(cell).unwrap_or(-1));
+                    }
+                    5 => self.run(Run::ClearClip),
+                    6 | 7 => self.edit(VjOp::ClipTrigger {
+                        clip: clip.id,
+                        trigger: if index == 6 {
+                            Trigger::Normal
+                        } else {
+                            Trigger::Piano
+                        },
+                    }),
+                    _ => {
+                        let fit = [
+                            VideoFit::Fit,
+                            VideoFit::Fill,
+                            VideoFit::Stretch,
+                            VideoFit::None,
+                        ]
+                        .get(usize::from(index - 8))
+                        .copied();
+                        if let Some(fit) = fit {
+                            self.edit(VjOp::ClipFit { clip: clip.id, fit });
+                        }
+                    }
+                }
+            }
             Context::Deck(at) => {
                 let at = i32::try_from(at).unwrap_or(0);
                 match index {
@@ -1054,9 +1268,31 @@ impl VjEditor {
                     action @ ("open" | "save" | "saveAs" | "undo" | "redo") => {
                         Run::of_action(action)
                     }
+                    "copyClip" => Some(Run::CopyClip),
+                    "cutClip" => Some(Run::CutClip),
+                    "pasteClip" => Some(Run::PasteClip),
+                    "clearClip" => Some(Run::ClearClip),
                     _ => None,
                 })
         };
+        // A name typed in place keeps its own copy, paste and delete.
+        let data = self.data();
+        let typing = [
+            data.get_renaming_cell(),
+            data.get_renaming_column(),
+            data.get_renaming_layer(),
+            data.get_renaming_deck(),
+        ]
+        .iter()
+        .any(|at| *at >= 0);
+        if typing
+            && matches!(
+                run,
+                Some(Run::CopyClip | Run::CutClip | Run::PasteClip | Run::ClearClip)
+            )
+        {
+            return false;
+        }
         match run {
             Some(run) => {
                 self.run(run);
@@ -1161,6 +1397,48 @@ impl VjEditor {
                     self.edit(VjOp::RemoveDeck { deck: id });
                 }
             }
+            Run::CopyClip => {
+                let clip = self.selected_clip();
+                self.state.borrow_mut().clipboard = clip;
+                self.refresh_menus();
+            }
+            Run::CutClip => {
+                self.run(Run::CopyClip);
+                self.run(Run::ClearClip);
+            }
+            Run::ClearClip => {
+                if let Some(clip) = self.selected_clip() {
+                    self.edit(cells::remove(&clip.id));
+                }
+            }
+            Run::PasteClip => {
+                let op = {
+                    let state = self.state.borrow();
+                    let target = state.selection.target(&state.document.project().vj);
+                    state
+                        .clipboard
+                        .as_ref()
+                        .zip(target)
+                        .map(|(clip, (layer, column))| cells::paste(clip, &layer, &column))
+                };
+                if let Some(op) = op {
+                    self.edit(op);
+                }
+            }
+            Run::DuplicateClip => {
+                if let Some(clip) = self.selected_clip() {
+                    self.edit(VjOp::DuplicateClip { clip: clip.id });
+                }
+            }
+            Run::LaunchClip => {
+                if let Some(clip) = self.selected_clip() {
+                    self.play_answer(|app| app.vj_launch(&clip.id));
+                }
+            }
+            Run::Deselect => {
+                self.state.borrow_mut().selection = Selection::default();
+                self.refresh();
+            }
             Run::OpenGraph => self.with_shell(|shell| shell.open_graph()),
             Run::About => self.with_shell(|shell| shell.show_about()),
             Run::OpenDocs => links::open("docs", ""),
@@ -1210,7 +1488,6 @@ impl VjEditor {
             | Run::Panic
             | Run::SelectAll
             | Run::Delete
-            | Run::Deselect
             | Run::Split
             | Run::ToggleSnap
             | Run::SnapSource(_)
@@ -1224,6 +1501,147 @@ impl VjEditor {
             | Run::Rail(_)
             | Run::GoToTimeline(_) => {}
         }
+    }
+
+    /// The clip the keys of the grid act on, as the project has it now.
+    fn selected_clip(&self) -> Option<Clip> {
+        let state = self.state.borrow();
+        let id = state.selection.clip.as_ref()?;
+        let (_, clip) = state.document.project().vj.find_clip(id)?;
+        Some(clip.clone())
+    }
+
+    /// Makes the cell at `row` and `column` the one the keys act on, and its layer the one the Layer menu acts on.
+    fn select(&self, row: i32, column: i32) {
+        let Some(target) = self.view.borrow().target(row, column) else {
+            return;
+        };
+        {
+            let mut state = self.state.borrow_mut();
+            state.selection = match &target.clip {
+                Some(clip) => Selection::clip(&clip.id),
+                None => Selection::slot(&target.layer, &target.column),
+            };
+            state.selected = Some(target.layer.clone());
+        }
+        self.refresh();
+    }
+
+    /// Opens the menu of the cell at `row` and `column` where it was right-clicked.
+    fn open_cell_menu(&self, row: i32, column: i32) {
+        let Some(target) = self.view.borrow().target(row, column) else {
+            return;
+        };
+        let mut state = self.state.borrow_mut();
+        let can_paste = state.clipboard.is_some();
+        let rows = match &target.clip {
+            None => {
+                state.context = Context::Slot(row, column);
+                editor::vj_slot_rows(can_paste)
+            }
+            Some(clip) => {
+                state.context = Context::Clip(row, column);
+                let found = state.document.project().vj.find_clip(&clip.id);
+                let (piano, fit) = found.map_or((false, 0), |(_, found)| {
+                    (
+                        found.trigger == Trigger::Piano,
+                        match found.fit {
+                            VideoFit::Fit => 0,
+                            VideoFit::Fill => 1,
+                            VideoFit::Stretch => 2,
+                            VideoFit::None => 3,
+                        },
+                    )
+                });
+                editor::vj_clip_rows(piano, fit, can_paste)
+            }
+        };
+        self.show_context(&mut state, rows);
+    }
+
+    // ---- The videos of the clips ----
+
+    /// Reads, in a thread each, the videos of the show that were not yet: probing, thumbnails and the sound, as the
+    /// loading bar of their clips shows.
+    fn load_media(self: &Rc<Self>) {
+        let todo: Vec<VideoAsset> = {
+            let mut state = self.state.borrow_mut();
+            let project = state.document.project();
+            let offline: HashSet<String> = xhape_project::media::offline_ids(project)
+                .into_iter()
+                .collect();
+            let videos = project.videos.clone();
+            let changed = state.library.offline != offline;
+            state.library.offline = offline;
+            if changed {
+                self.view.borrow_mut().changed();
+            }
+            let todo: Vec<VideoAsset> = videos
+                .into_iter()
+                .filter(|video| {
+                    !state.library.offline.contains(&video.id)
+                        && !state.library.ready.contains(&video.id)
+                        && !state.library.failed.contains(&video.id)
+                        && !state.loading.contains(&video.id)
+                })
+                .collect();
+            for video in &todo {
+                state.loading.insert(video.id.clone());
+            }
+            todo
+        };
+        for asset in todo {
+            let id = asset.id.clone();
+            self.background(
+                move |app| {
+                    app.video_probe(&asset).map_err(|err| err.to_string())?;
+                    let strip = app
+                        .video_thumbnails_jpeg(&asset)
+                        .ok()
+                        .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg));
+                    app.vj_prepare_sound(&asset);
+                    Ok::<_, String>(strip.map(Arc::new))
+                },
+                move |editor, read| editor.media_read(&id, read),
+            );
+        }
+    }
+
+    /// A video was read, or could not be.
+    fn media_read(
+        self: &Rc<Self>,
+        asset: &str,
+        read: Result<Option<Arc<xhape_app::timeline_view::tiles::Strip>>, String>,
+    ) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.loading.remove(asset);
+            match read {
+                Ok(strip) => {
+                    if let Some(strip) = strip {
+                        state.library.strips.insert(asset.to_owned(), strip);
+                    }
+                    state.library.ready.insert(asset.to_owned());
+                }
+                Err(err) => {
+                    log::warn!("the video {asset} was not read: {err}");
+                    state.library.failed.insert(asset.to_owned());
+                }
+            }
+        }
+        self.view.borrow_mut().changed();
+        self.refresh();
+    }
+
+    /// The backend says how far it is with a file.
+    pub fn media_progress(&self, progress: &MediaProgress) {
+        self.state.borrow_mut().library.progress.update(
+            &progress.asset,
+            progress.stage,
+            progress.fraction,
+            progress.done,
+        );
+        self.refresh();
     }
 
     /// Reads the layer the Layer menu acts on, when there is one.
@@ -1378,6 +1796,7 @@ impl VjEditor {
         self.app
             .vj_record_watch(RECORD_WATCH, move |record| feed.put(&feed.record, record));
         self.sync_clock_input();
+        self.load_media();
         let name = self.state.borrow().document.project().name.clone();
         self.data()
             .set_message(self.say1("status.opened", &name).into());
@@ -1415,7 +1834,11 @@ impl VjEditor {
             move |app| {
                 let keys = app
                     .preferences_get()
-                    .map(|prefs| Keys::new(&prefs.keymap))
+                    .map(|prefs| {
+                        let mut actions = prefs.keymap.clone();
+                        actions.extend(cells::clip_keys());
+                        Keys::new(&actions)
+                    })
                     .unwrap_or_default();
                 let size = app.vj_layout_get().map(|state| state.clip_size).ok();
                 let templates = app.vj_templates_list();
@@ -1589,12 +2012,16 @@ impl VjEditor {
                     state.document = *document;
                     state.menu_state = None;
                     state.selected = None;
+                    state.selection = Selection::default();
+                    state.library = Library::default();
+                    state.loading.clear();
                     state.info = None;
                     state.position = None;
                     state.parked = None;
                     state.watching = None;
                 }
                 editor.view.borrow_mut().changed();
+                editor.load_media();
                 editor.sync_clock_input();
                 editor.refresh();
                 editor.start();

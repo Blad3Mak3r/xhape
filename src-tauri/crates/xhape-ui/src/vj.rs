@@ -11,6 +11,7 @@ use xhape_app::video::RecordState;
 use xhape_app::vj::GridState;
 use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj_view::bar::{self, Quantize, Signal, Taps};
+use xhape_app::vj_view::cells::{self, Cells, ClipCell, Library, Media, Selection};
 use xhape_app::vj_view::grid::{self, BlendRow, GroupRow, LayerRow, Pick, Row};
 use xhape_app::vj_view::status;
 use xhape_core::FrameRate;
@@ -19,7 +20,9 @@ use xhape_project::{Project, VjOp};
 
 use crate::editor::rate_key;
 use crate::live::Say;
-use crate::{AnalysisState, MenuEntry, MenuKind, VjColumn, VjData, VjDeck, VjLayer, VjWindow};
+use crate::{
+    AnalysisState, MenuEntry, MenuKind, VjCell, VjColumn, VjData, VjDeck, VjLayer, VjWindow,
+};
 
 /// What the clock and the meter are given on a frame, besides the project and what the grid plays.
 #[derive(Default)]
@@ -32,7 +35,50 @@ pub struct Inputs<'a> {
     /// The last sample of the load of the computer, and what the recording is doing.
     pub stats: Option<&'a VjHardwareStats>,
     pub record: Option<&'a RecordState>,
+    /// What is known of the videos of the clips, and the cell the keys act on.
+    pub library: Option<&'a Library>,
+    pub selection: Option<&'a Selection>,
 }
+
+/// The cell a click or a drop on the grid names, as the project has it.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub layer: String,
+    pub column: String,
+    /// The column after it, which a drop on its right edge goes before.
+    pub next: Option<String>,
+    pub clip: Option<ClipCell>,
+}
+
+/// What a cell shows that the frame changes; only the cells whose look changed are written.
+#[derive(Debug, Clone, PartialEq)]
+struct Look {
+    live: bool,
+    pending: bool,
+    selected: bool,
+    left: String,
+    progress: f32,
+}
+
+impl Look {
+    const IDLE: Self = Self {
+        live: false,
+        pending: false,
+        selected: false,
+        left: String::new(),
+        progress: -1.0,
+    };
+}
+
+/// A picture of RGBA pixels.
+fn picture(width: u32, height: u32, pixels: &[u8]) -> slint::Image {
+    slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(pixels, width, height),
+    )
+}
+
+/// Where in a video the picture of its clip is taken, as a fraction of its length.
+const THUMB_AT: f64 = 0.3;
 
 fn entry(kind: MenuKind, label: String) -> MenuEntry {
     MenuEntry {
@@ -50,6 +96,7 @@ pub struct VjView {
     layers: Rc<VecModel<VjLayer>>,
     decks: Rc<VecModel<VjDeck>>,
     columns: Rc<VecModel<VjColumn>>,
+    cells: Rc<VecModel<VjCell>>,
     blends: Rc<VecModel<MenuEntry>>,
     transitions: Rc<VecModel<MenuEntry>>,
     menu: Rc<VecModel<MenuEntry>>,
@@ -59,6 +106,9 @@ pub struct VjView {
     blend_rows: Vec<BlendRow>,
     transition_rows: Vec<BlendRow>,
     taps: Taps,
+    /// The cells as the project made them, and the look of each as it is drawn.
+    grid: Cells,
+    looks: Vec<Look>,
     /// The project changed since the decks, columns and blend rows were made.
     dirty: bool,
 }
@@ -69,6 +119,7 @@ impl VjView {
         data.set_layers(ModelRc::from(self.layers.clone()));
         data.set_decks(ModelRc::from(self.decks.clone()));
         data.set_columns(ModelRc::from(self.columns.clone()));
+        data.set_cells(ModelRc::from(self.cells.clone()));
         data.set_blends(ModelRc::from(self.blends.clone()));
         data.set_transitions(ModelRc::from(self.transitions.clone()));
         data.set_menu(ModelRc::from(self.menu.clone()));
@@ -92,6 +143,18 @@ impl VjView {
     /// The group on row `at`, when the row is one.
     pub fn group(&self, at: i32) -> Option<&GroupRow> {
         self.row(at)?.group()
+    }
+
+    /// The cell on row `row` (top first) under column `column`: a layer's, not a group's.
+    pub fn target(&self, row: i32, column: i32) -> Option<Target> {
+        let layer = self.layer(row)?;
+        let at = usize::try_from(column).ok()?;
+        Some(Target {
+            layer: layer.id.clone(),
+            column: self.grid.columns.get(at)?.clone(),
+            next: self.grid.next(at).map(str::to_owned),
+            clip: self.grid.clip(usize::try_from(row).ok()?, at).cloned(),
+        })
     }
 
     /// The edit of picking row `at` of the blend select on header row `row`, of a layer or of a group.
@@ -136,10 +199,14 @@ impl VjView {
         let bar = bar::bar(&project.vj, bpm, play);
 
         let rebuilt = std::mem::take(&mut self.dirty);
+        let none = Library::default();
+        let library = inputs.library.unwrap_or(&none);
         if rebuilt {
-            self.rebuild(&data, project, &rows, say);
+            self.rebuild(&data, project, &rows, library, say);
         }
         self.draw_layers(&rows, say, rebuilt);
+        self.draw_cells(&rows, play, library, inputs.selection);
+        self.draw_columns(play);
         self.rows = rows;
 
         self.write_bar(&data, &bar, play, say);
@@ -184,7 +251,14 @@ impl VjView {
     }
 
     /// The decks, the columns and the blend rows, which only the project changes.
-    fn rebuild(&mut self, data: &VjData<'_>, project: &Project, rows: &[Row], say: &Say<'_>) {
+    fn rebuild(
+        &mut self,
+        data: &VjData<'_>,
+        project: &Project,
+        rows: &[Row],
+        library: &Library,
+        say: &Say<'_>,
+    ) {
         let decks = grid::decks(&project.vj);
         self.decks.set_vec(
             decks
@@ -214,11 +288,28 @@ impl VjView {
                         .map(|(at, column)| VjColumn {
                             number: at as i32 + 1,
                             name: column.name.clone().unwrap_or_default().into(),
+                            live: false,
                         })
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default(),
         );
+        self.grid = cells::cells(&project.vj, &project.videos, rows);
+        let columns = self.grid.columns.len();
+        let mut flat = Vec::with_capacity(rows.len() * columns);
+        for row in &self.grid.rows {
+            for at in 0..columns {
+                flat.push(match row.get(at).and_then(Option::as_ref) {
+                    Some(clip) => slint_cell(clip, library, say),
+                    None => VjCell {
+                        progress: -1.0,
+                        ..VjCell::default()
+                    },
+                });
+            }
+        }
+        self.looks = vec![Look::IDLE; flat.len()];
+        self.cells.set_vec(flat);
         let blend_mixers = picked_mixers(rows, false);
         let blend_mixers: Vec<&str> = blend_mixers.iter().map(String::as_str).collect();
         let listed = grid::blend_rows(&project.vj.graphs, &blend_mixers);
@@ -262,6 +353,74 @@ impl VjView {
         }
         while self.layers.row_count() > drawn.len() {
             self.layers.remove(self.layers.row_count() - 1);
+        }
+    }
+
+    /// What each cell shows of what plays, what is selected and how far its file is: only the cells that differ from
+    /// what is drawn are written.
+    fn draw_cells(
+        &mut self,
+        rows: &[Row],
+        play: &GridState,
+        library: &Library,
+        selection: Option<&Selection>,
+    ) {
+        let columns = self.grid.columns.len();
+        let mut at = 0;
+        for (r, row) in rows.iter().enumerate() {
+            for c in 0..columns {
+                let look = match (row, self.grid.clip(r, c)) {
+                    (Row::Layer(layer), Some(clip)) => {
+                        let air = cells::air(play, &layer.id, &clip.id);
+                        Look {
+                            live: air.live,
+                            pending: air.pending,
+                            selected: selection
+                                .is_some_and(|s| s.clip.as_deref() == Some(clip.id.as_str())),
+                            left: air.left,
+                            progress: clip
+                                .asset
+                                .as_deref()
+                                .and_then(|asset| library.progress.shown(asset))
+                                .map_or(-1.0, |shown| shown.unwrap_or(2.0)),
+                        }
+                    }
+                    (Row::Layer(layer), None) => Look {
+                        selected: selection.is_some_and(|s| {
+                            s.slot.as_ref().is_some_and(|(l, col)| {
+                                *l == layer.id && *col == self.grid.columns[c]
+                            })
+                        }),
+                        ..Look::IDLE
+                    },
+                    _ => Look::IDLE,
+                };
+                if self.looks.get(at) != Some(&look)
+                    && let Some(mut cell) = self.cells.row_data(at)
+                {
+                    cell.live = look.live;
+                    cell.pending = look.pending;
+                    cell.selected = look.selected;
+                    cell.left = look.left.as_str().into();
+                    cell.progress = look.progress;
+                    self.cells.set_row_data(at, cell);
+                    self.looks[at] = look;
+                }
+                at += 1;
+            }
+        }
+    }
+
+    /// The column launched last is lit.
+    fn draw_columns(&self, play: &GridState) {
+        for (at, id) in self.grid.columns.iter().enumerate() {
+            let live = play.column.as_deref() == Some(id.as_str());
+            if let Some(mut column) = self.columns.row_data(at)
+                && column.live != live
+            {
+                column.live = live;
+                self.columns.set_row_data(at, column);
+            }
         }
     }
 
@@ -427,6 +586,43 @@ impl VjView {
         put(&data.get_analysis_word(), &word, || {
             data.set_analysis_word(word.as_str().into());
         });
+    }
+}
+
+/// A cell of a clip, as the project makes it: the picture, the words, and how its video is.
+fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
+    let strip = clip
+        .asset
+        .as_deref()
+        .and_then(|asset| library.strips.get(asset));
+    let image = match (&clip.swatch, strip) {
+        (Some(swatch), _) => picture(96, 54, &swatch.pixels(96, 54)),
+        (None, Some(strip)) => cells::frame(strip, THUMB_AT)
+            .map(|(w, h, pixels)| picture(w, h, &pixels))
+            .unwrap_or_default(),
+        (None, None) => slint::Image::default(),
+    };
+    let media = clip
+        .asset
+        .as_deref()
+        .map_or(Media::Ready, |asset| library.media(asset));
+    VjCell {
+        clip: clip.id.as_str().into(),
+        name: clip.label.text(say.plain).into(),
+        meta: clip.meta(say.plain).into(),
+        image,
+        state: match media {
+            Media::Ready => 0,
+            Media::Processing => 1,
+            Media::Failed => 2,
+            Media::Offline => 3,
+        },
+        live: false,
+        pending: false,
+        selected: false,
+        left: Default::default(),
+        fx: clip.effects as i32,
+        progress: -1.0,
     }
 }
 

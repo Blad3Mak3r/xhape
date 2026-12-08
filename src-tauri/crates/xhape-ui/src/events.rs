@@ -31,6 +31,10 @@ pub fn bridge(app: &Arc<App>) {
             let progress = progress.clone();
             crate::shell::on_editor(move |editor| editor.convert_progress(&progress));
         }
+        Event::MediaProgress(progress) => {
+            let progress = progress.clone();
+            crate::shell::on_vj(move |editor| editor.media_progress(&progress));
+        }
         _ => {}
     });
 }
