@@ -11,7 +11,6 @@ pub mod events;
 pub mod export;
 pub mod graph;
 pub mod history;
-pub mod hooks;
 pub mod live;
 pub mod media;
 pub mod modulation;
@@ -26,16 +25,18 @@ pub mod show;
 pub mod startup;
 pub mod timecode_in;
 pub mod transport;
+pub mod video;
 pub mod vj;
 pub mod vj_media_tempos;
 pub mod voice;
 mod voice_jobs;
 pub mod watch;
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
+
+use video::{FrameStreams, SharedProbes, SharedRecording, SharedVideoOutput, Windowing};
 
 pub use events::{Event, Events};
-pub use hooks::Hooks;
 pub use paths::Paths;
 pub use session::SharedSession;
 pub use xhape_audio::SharedAudio;
@@ -57,13 +58,18 @@ pub struct App {
     graph_preview: graph::Preview,
     graph_thumbnails: graph::Thumbnails,
     watches: watch::Watches,
-    hooks: RwLock<Arc<dyn Hooks>>,
+    video_probes: SharedProbes,
+    video_output: SharedVideoOutput,
+    recording: SharedRecording,
+    frame_streams: FrameStreams,
+    windowing: RwLock<Arc<dyn Windowing>>,
 }
 
 impl App {
     pub fn new(paths: Paths) -> Self {
         let recoveries = Arc::new(recovery::Recoveries::new(paths.data.join("recovery")));
         let analysis = analysis::SharedAnalysis::default();
+        let video_probes = Arc::new(video::VideoProbes::new(paths.cache.join("video")));
         Self {
             paths,
             events: Events::default(),
@@ -81,27 +87,27 @@ impl App {
             graph_preview: graph::Preview::default(),
             graph_thumbnails: graph::Thumbnails::default(),
             watches: watch::Watches::default(),
-            hooks: RwLock::new(Arc::new(hooks::NoHooks)),
+            video_probes,
+            video_output: SharedVideoOutput::default(),
+            recording: SharedRecording::default(),
+            frame_streams: FrameStreams::default(),
+            windowing: RwLock::new(Arc::new(video::windowing::NoWindowing)),
         }
     }
 
     /// Starts the threads that run for as long as the app lives: the audio analysis, the timer
-    /// of the grid's modulated sound, the Ableton Link session and the OSC feedback of the grid.
-    /// They end when the app is dropped.
+    /// of the grid's modulated sound, the Ableton Link session, the OSC feedback of the grid and
+    /// the one that follows the project's screens with the output windows. They end when the app
+    /// is dropped. Give the app its windowing (see [`Self::set_windowing`]) first.
     pub fn start_background(self: &Arc<Self>) {
         analysis::start(self);
         modulation::start(self);
         vj::link::start(self);
         vj::osc_feedback::start(self);
-    }
-
-    /// Gives the app what it still asks of the code that has not moved here (see [`Hooks`]).
-    pub fn set_hooks(&self, hooks: Arc<dyn Hooks>) {
-        *self.hooks.write().unwrap_or_else(PoisonError::into_inner) = hooks;
-    }
-
-    pub(crate) fn hooks(&self) -> Arc<dyn Hooks> {
-        Arc::clone(&self.hooks.read().unwrap_or_else(PoisonError::into_inner))
+        let app = Arc::downgrade(self);
+        let _ = std::thread::Builder::new()
+            .name("xhape-video-screens".into())
+            .spawn(move || video::output::restore(&app));
     }
 
     /// The decoded audio, kept for playback and the lengths of clips.
@@ -137,8 +143,7 @@ impl App {
         &self.events
     }
 
-    /// The project being edited. Shared with the parts of the app that are not moved here yet
-    /// (the video output...), which lock it as they always did.
+    /// The project being edited.
     pub fn session(&self) -> &SharedSession {
         &self.session
     }

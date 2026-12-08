@@ -1,5 +1,4 @@
 use super::*;
-use crate::watch::StartOnChannel;
 
 /// What the Output menu shows of the output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,7 +38,7 @@ pub(super) fn display_at(displays: &[Display], n: u32) -> Option<&Display> {
 }
 
 impl VideoOutputs {
-    fn output_state(&self, app: &AppHandle) -> OutputState {
+    pub(super) fn output_state(&self, app: &App) -> OutputState {
         let displays: Vec<Display> = displays(app).into_iter().map(|(d, _)| d).collect();
         let main = self
             .outputs
@@ -64,14 +63,14 @@ impl VideoOutputs {
     }
 
     /// Saves the composition's picture as a PNG in `dir`.
-    fn snapshot(&self, app: &AppHandle, dir: &std::path::Path) -> Result<Snapshot, String> {
+    pub(super) fn snapshot(&self, app: &App, dir: &std::path::Path) -> Result<Snapshot, String> {
         let picture = self
             .draw_composition(app, None, None, false)?
             .ok_or("a snapshot needs a VJ show")?;
         let size = |at: usize| u32::from(u16::from_le_bytes([picture[at], picture[at + 1]]));
         let (width, height) = (size(0), size(2));
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
-        let path = crate::snapshot::save(dir, &stamp, &picture[4..], width, height)?;
+        let path = super::super::snapshot::save(dir, &stamp, &picture[4..], width, height)?;
         Ok(Snapshot {
             path: path.to_string_lossy().into_owned(),
             width,
@@ -80,64 +79,57 @@ impl VideoOutputs {
     }
 }
 
-/// Sends whether the output is disabled or showing the test card, and where it is full screen,
-/// down `on_state` whenever it changes (a display can be plugged in or out), until
-/// [`crate::watch::watch_stop`].
-#[tauri::command]
-pub fn video_output_watch(
-    app: AppHandle,
-    output: State<'_, SharedVideoOutput>,
-    core: crate::Core<'_>,
-    on_state: tauri::ipc::Channel<OutputState>,
-) {
-    let output = Arc::clone(&output);
-    let mut changes = crate::watch::Changes::default();
-    core.watches()
-        .start_on(on_state, Duration::from_millis(1500), move || {
-            changes.next(output.output_state(&app))
-        });
+impl VideoOutputs {
+    /// Flips Disable Output or Show Test Card, and answers the state.
+    pub fn toggle(&self, app: &App, control: Control) -> OutputState {
+        let flag = match control {
+            Control::Disable => &self.controls.disabled,
+            Control::TestCard => &self.controls.card,
+        };
+        let on = !flag.fetch_xor(true, Ordering::Relaxed);
+        log::info!(
+            "video output: {control:?} {}",
+            if on { "on" } else { "off" }
+        );
+        self.output_state(app)
+    }
 }
 
-/// Flips Disable Output or Show Test Card, and answers the state.
-#[tauri::command]
-pub fn video_output_toggle(
-    app: AppHandle,
-    output: State<'_, SharedVideoOutput>,
-    control: Control,
-) -> OutputState {
-    let flag = match control {
-        Control::Disable => &output.controls.disabled,
-        Control::TestCard => &output.controls.card,
-    };
-    let on = !flag.fetch_xor(true, Ordering::Relaxed);
-    log::info!(
-        "video output: {control:?} {}",
-        if on { "on" } else { "off" }
-    );
-    output.output_state(&app)
-}
+impl App {
+    /// Sends whether the output is disabled or showing the test card, and where it is full screen,
+    /// to `sink` whenever it changes (a display can be plugged in or out), until the watch `id` is
+    /// stopped.
+    pub fn video_output_watch(
+        self: &Arc<Self>,
+        id: u32,
+        sink: impl FnMut(OutputState) -> bool + Send + 'static,
+    ) {
+        let app = Arc::clone(self);
+        let mut changes = crate::watch::Changes::default();
+        self.watches().start(
+            id,
+            Duration::from_millis(1500),
+            move || changes.next(app.video_output.output_state(&app)),
+            sink,
+        );
+    }
 
-/// Sets the main screen's display and fullscreen mode in the project.
-#[tauri::command]
-pub async fn video_output_fullscreen(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    project: xhape_project::Project,
-    display: Option<u32>,
-) -> xhape_project::Result<xhape_project::ProjectState> {
-    let session = core.session().clone();
-    use xhape_project::{ProjectError, mapping};
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
+    /// Sets the main screen's display and fullscreen mode in the project.
+    pub fn video_output_fullscreen(
+        &self,
+        project: xhape_project::Project,
+        display: Option<u32>,
+    ) -> xhape_project::Result<xhape_project::ProjectState> {
+        use xhape_project::{ProjectError, mapping};
         let chosen = display
             .map(|n| {
-                let all: Vec<_> = displays(&app).into_iter().map(|(d, _)| d).collect();
+                let all: Vec<_> = displays(self).into_iter().map(|(d, _)| d).collect();
                 display_at(&all, n)
                     .cloned()
                     .ok_or_else(|| ProjectError::Invalid(format!("there is no display {n}")))
             })
             .transpose()?;
-        let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         session.sync(project)?;
         session.change(|project, _| {
             let screen = mapping::screen_mut(&mut project.output.screens, mapping::MAIN_SCREEN)?;
@@ -151,41 +143,29 @@ pub async fn video_output_fullscreen(
             }
             Ok(())
         })
-    })
-    .await
-    .map_err(|err| ProjectError::Io(std::io::Error::other(err)))?
-}
+    }
 
-/// Saves a PNG of the composition in the snapshot folder of the preferences.
-#[tauri::command]
-pub async fn video_output_snapshot(
-    app: AppHandle,
-    output: State<'_, SharedVideoOutput>,
-) -> Result<Snapshot, String> {
-    let output = Arc::clone(&output);
-    let worker_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let chosen = preferences::get(&worker_app)?.snapshot_dir;
-        let data = worker_app
-            .path()
-            .app_data_dir()
-            .map_err(|err| err.to_string())?;
-        let dir = crate::snapshot::folder(chosen.as_deref(), dirs::picture_dir(), &data);
-        let saved = output.snapshot(&worker_app, &dir);
+    /// Saves a PNG of the composition in the snapshot folder of the preferences.
+    pub fn video_output_snapshot(&self) -> Result<Snapshot, String> {
+        let chosen = self.preferences_get()?.snapshot_dir;
+        let dir = super::super::snapshot::folder(
+            chosen.as_deref(),
+            dirs::picture_dir(),
+            &self.paths.data,
+        );
+        let saved = self.video_output.snapshot(self, &dir);
         match &saved {
             Ok(shot) => log::info!("video output: snapshot saved to {}", shot.path),
             Err(err) => log::warn!("video output: snapshot failed: {err}"),
         }
         saved
-    })
-    .await
-    .map_err(|err| err.to_string())?
+    }
 }
 
 impl VideoOutputs {
     /// The composition through the screen's slices and masks, black while the screen is off.
-    pub(crate) fn screen_frame(&self, app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
-        let session = Arc::clone(crate::core(app).session());
+    pub(crate) fn screen_frame(&self, app: &App, id: &str) -> Result<Vec<u8>, String> {
+        let session = Arc::clone(app.session());
         let Some(found) = session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -217,7 +197,7 @@ impl VideoOutputs {
                 chosen
             })
         });
-        let (ow, oh) = chosen.unwrap_or_else(|| composition_size(&session));
+        let (ow, oh) = chosen.unwrap_or_else(|| composition_size(&session, app.video_probes()));
         let off = !found.enabled || self.controls.disabled.load(Ordering::Relaxed);
         let width = MONITOR_WIDTH;
         let height = (u64::from(width) * u64::from(oh) / u64::from(ow)).max(1) as u32;
@@ -227,7 +207,7 @@ impl VideoOutputs {
             let Some(frame) = self.composition(app)? else {
                 return Ok(Vec::new());
             };
-            let size = composition_size(&session);
+            let size = composition_size(&session, app.video_probes());
             let (cw, ch) = (
                 usize::from(u16::from_le_bytes([frame[0], frame[1]])),
                 usize::from(u16::from_le_bytes([frame[2], frame[3]])),

@@ -79,9 +79,9 @@ fn draw(
         let session = app.session.lock().unwrap_or_else(PoisonError::into_inner);
         (session.tempo_bpm(), session.revision().0)
     };
-    let hooks = app.hooks();
+    // What the show drew for this revision, if the editor asked for it recently and it is fresh.
     let show = show_input
-        .then(|| hooks.graph_show(revision))
+        .then(|| app.video_output().graph_feed.sample(revision))
         .flatten()
         .filter(|frame| frame.has_picture());
     let bands = app.modulation().bands();
@@ -148,7 +148,7 @@ fn draw(
             seconds,
             beats: seconds * bpm / 60.0,
         },
-        |frame| frame.time(),
+        |frame| frame.time,
     );
     let draft = &renderer.draft;
     let mut post = Post::default().with_graph_signals(bpm, bands);
@@ -178,7 +178,7 @@ fn draw(
     let samples = [sample()];
     let generator = (kind == PatchKind::Generator).then(|| draft.patches[0].clone());
     if let Some(frame) = &show {
-        let size = frame.size();
+        let size = frame.size;
         let height = (width * size.1 / size.0.max(1)).max(1);
         let mut out = None;
         frame.with_items(time, post.has_graph_mixer(), &mut |items| {
@@ -206,16 +206,17 @@ fn draw(
         at
     });
     let mut stills = std::mem::take(&mut renderer.stills);
-    let mut out = None;
-    hooks.graph_media(patch, size, &mut stills, &mut |drawn| {
-        let items: Vec<_> = (0..slot)
-            .map(|_| hidden())
-            .chain([generator_item(patch, time, size, drawn)])
-            .collect();
-        out = Some(renderer.capture(&items, size, &post, wait));
-    });
+    // The pictures of the media nodes: a text block, the picture of a file, and a device only when
+    // a clip has it open.
+    let media = crate::video::output::preview_media(app, patch, size, &mut stills);
+    let drawn = crate::video::output::media_pictures("preview", &media);
+    let items: Vec<_> = (0..slot)
+        .map(|_| hidden())
+        .chain([generator_item(patch, time, size, &drawn)])
+        .collect();
+    let out = renderer.capture(&items, size, &post, wait);
     renderer.stills = stills;
-    out.unwrap_or_else(|| Ok(Vec::new()))
+    out
 }
 
 impl Renderer {

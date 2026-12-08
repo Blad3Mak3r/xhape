@@ -1,5 +1,6 @@
 use super::*;
-use crate::{App, Hooks};
+use crate::App;
+use crate::video::SharedProbes;
 
 fn grid_of(session: &SharedSession) -> Result<Arc<Vj>> {
     session
@@ -16,7 +17,7 @@ pub(crate) fn play(
     change: impl FnOnce(&mut GridPlay, &Vj, Tick) -> Result<()>,
 ) -> Result<GridState> {
     let session = app.session();
-    let hooks = app.hooks();
+    let probes = app.video_probes();
     let vj = grid_of(session)?;
     let bpm = session
         .lock()
@@ -25,10 +26,10 @@ pub(crate) fn play(
     let mut grid = app.grid().lock().unwrap_or_else(PoisonError::into_inner);
     let before = grid.play.clone();
     grid.play.retain(&vj);
-    let now = grid.tick(&vj, bpm, &|id| hooks.video_probed(id));
+    let now = grid.tick(&vj, bpm, &|id| probes.probed(id));
     grid.play.retime(&vj, now.time);
     change(&mut grid.play, &vj, now)?;
-    let answer = state(session, hooks.as_ref(), &vj, &grid, now, bpm);
+    let answer = state(session, probes, &vj, &grid, now, bpm);
     let advanced = grid.take_advanced();
     let changed = advanced || grid.play != before;
     drop(grid);
@@ -88,7 +89,7 @@ impl Report {
 
 pub(super) fn state(
     session: &SharedSession,
-    hooks: &dyn Hooks,
+    probes: &SharedProbes,
     vj: &Vj,
     grid: &Grid,
     tick: Tick,
@@ -115,7 +116,7 @@ pub(super) fn state(
                     .unwrap_or_else(PoisonError::into_inner)
                     .video_copy(&clip.asset);
                 asset
-                    .and_then(|asset| hooks.video_known(session, &asset))
+                    .and_then(|asset| probes.known(session, &asset))
                     .map(|probe| {
                         if probe.still {
                             duration

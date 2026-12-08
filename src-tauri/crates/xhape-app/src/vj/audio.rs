@@ -7,7 +7,8 @@ use super::SharedGrid;
 use super::stream::{self, Found};
 use crate::progress::Stage;
 use crate::transport::SharedOutput;
-use crate::{App, Events, Hooks, SharedSession};
+use crate::video::SharedProbes;
+use crate::{App, Events, SharedSession};
 use xhape_engine::grid_audio::{GridMix, GridVoice, Ramp};
 use xhape_project::VideoAsset;
 use xhape_project::playhead::{Playhead, Tick};
@@ -31,7 +32,7 @@ pub(crate) struct Sound {
     output: SharedOutput,
     grid: SharedGrid,
     modulation: SharedModulation,
-    hooks: Arc<dyn Hooks>,
+    probes: SharedProbes,
 }
 
 impl App {
@@ -42,7 +43,7 @@ impl App {
             output: Arc::clone(self.output()),
             grid: Arc::clone(self.grid()),
             modulation: Arc::clone(self.modulation()),
-            hooks: self.hooks(),
+            probes: Arc::clone(self.video_probes()),
         }
     }
 
@@ -111,7 +112,7 @@ impl Sound {
         let Some(vj) = vj else {
             return mix;
         };
-        let tick = grid.tick(&vj, bpm, &|id| self.hooks.video_probed(id));
+        let tick = grid.tick(&vj, bpm, &|id| self.probes.probed(id));
         let now = tick.time;
         let clock = Clock {
             seconds: now.as_secs_f64(),
@@ -186,7 +187,7 @@ impl Sound {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .video_copy(&clip.asset)?;
-        let Some(probe) = self.hooks.video_probed(&asset.id) else {
+        let Some(probe) = self.probes.probed(&asset.id) else {
             self.prepare(&asset);
             return None;
         };
@@ -235,7 +236,7 @@ impl Sound {
         let ready = {
             // One at a time, so a project full of clips does not start dozens at once.
             let _turn = DECODING.lock().unwrap_or_else(PoisonError::into_inner);
-            match self.hooks.video_read(session, asset) {
+            match self.probes.read(session, asset) {
                 None => {
                     log::warn!("could not read video {} for its sound", asset.name);
                     false
@@ -245,8 +246,8 @@ impl Sound {
                 Some(_) => {
                     let _stage = Stage::on(&self.events, &asset.id, "sound");
                     let opened = self
-                        .hooks
-                        .video_file(session, asset)
+                        .probes
+                        .file(session, asset)
                         .map_err(|err| err.to_string())
                         .and_then(|path| {
                             stream::prepare(&asset.id, &path).map_err(|err| err.to_string())

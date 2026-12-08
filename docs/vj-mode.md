@@ -622,7 +622,7 @@ that can write HAP: without it the item is disabled and says so.
 - **Indicator.** While recording, the composition bar shows a vermilion dot with the word REC, the time elapsed, the
   dropped frames and a stop key.
 
-The backend does all of it (`vj_record_start`, `vj_record_stop`, `vj_record_state`; `src-tauri/src/vj_record.rs`); the
+The backend does all of it (`vj_record_start`, `vj_record_stop`, `vj_record_state`; `src-tauri/crates/xhape-app/src/video/record.rs`); the
 screen only shows `vj_record_state` and sends start and stop. See [Video decoding](video.md#recording-the-composition).
 
 ## Panels and layouts

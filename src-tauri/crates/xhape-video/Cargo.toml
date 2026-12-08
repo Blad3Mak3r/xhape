@@ -15,6 +15,10 @@ thiserror = "2.0.21"
 jpeg-encoder = "0.7"
 ffmpeg-next = { version = "9.1.0", default-features = false, features = ["format", "codec", "software-scaling", "software-resampling"] }
 
+[target.'cfg(windows)'.dependencies]
+# The same version as wgpu-hal's, so the D3D12 types are the ones wgpu takes.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Security", "Win32_System_Threading"] }
+
 [dev-dependencies]
 xhape-audio = { path = "../xhape-audio" }
 tempfile = "3.27.0"

@@ -56,31 +56,20 @@ impl GraphFeed {
 }
 
 impl GraphFrame {
+    /// The graphs the show draws with.
     pub(crate) fn graphs(&self) -> &Library {
         &self.vj.graphs
     }
-}
 
-impl xhape_app::hooks::GraphShow for GraphFrame {
-    fn time(&self) -> Time {
-        self.time
-    }
-
-    fn graphs(&self) -> &Library {
-        GraphFrame::graphs(self)
-    }
-
-    fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn has_picture(&self) -> bool {
+    /// Whether any layer has a picture to show.
+    pub(crate) fn has_picture(&self) -> bool {
         self.shown
             .iter()
             .any(|layer| layer.frame.is_some() || layer.graph.is_some())
     }
 
-    fn with_items(
+    /// Gives `draw` the items of the show at `time`, the bottom first.
+    pub(crate) fn with_items(
         &self,
         time: Time,
         keep_underlay: bool,

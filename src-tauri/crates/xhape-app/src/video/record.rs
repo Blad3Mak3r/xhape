@@ -11,12 +11,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use super::files::SharedProbes;
+use super::output::{self as video_output, GridSources};
+use crate::watch::Changes;
+use crate::{App, SharedSession};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
-
-use crate::commands::SharedSession;
-use crate::video_output::{self, GridSources, SharedVideoOutput};
-use crate::watch::StartOnChannel;
 use xhape_engine::analysis::{self, Ring};
 use xhape_project::{Project, ProjectState};
 use xhape_render::Screen;
@@ -162,33 +161,11 @@ fn join_within<T: Send + 'static>(handle: JoinHandle<T>, limit: Duration) -> boo
     rx.recv_timeout(limit).is_ok()
 }
 
-/// Finishes the recording at app exit, waiting up to 3 s for the trailer. The file is not linked
-/// into any project: it is going away.
-pub fn shutdown(app: &AppHandle) {
-    let Some(active) = app
-        .state::<SharedRecording>()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-    else {
-        return;
-    };
-    active.stop.store(true, Ordering::Relaxed);
-    let path = active.path.clone();
-    if join_within(active.thread, Duration::from_secs(3)) {
-        log::info!("recording finished at exit: {}", path.display());
-    } else {
-        log::warn!(
-            "recording did not finish in time at exit: {}",
-            path.display()
-        );
-    }
-}
-
 struct Sources {
-    grid: xhape_app::vj::SharedGrid,
-    modulation: xhape_app::modulation::SharedModulation,
+    grid: crate::vj::SharedGrid,
+    modulation: crate::modulation::SharedModulation,
     deck: video_output::SharedDeck,
+    probes: SharedProbes,
 }
 
 /// Draws and records until `stop`; the file is finished before it answers.
@@ -264,7 +241,7 @@ fn record(
             changed
         };
         if changed {
-            size = video_output::composition_size(&session);
+            size = video_output::composition_size(&session, &sources.probes);
             outlines = video_output::outlines(&session);
         }
         let now = Instant::now();
@@ -278,6 +255,7 @@ fn record(
                     grid: &sources.grid,
                     modulation: &sources.modulation,
                     deck: &sources.deck,
+                    probes: &sources.probes,
                     // Its size and pace are its own: no other window's frame fits.
                     shared: None,
                 },
@@ -342,182 +320,196 @@ fn current(active: &Active) -> RecordState {
     }
 }
 
-fn start(app: &AppHandle, recording: &SharedRecording) -> Result<RecordState, String> {
-    if !xhape_video::hap_available() {
-        return Err("this build of FFmpeg cannot write HAP, which recordings use".into());
-    }
-    let mut slot = recording.lock().unwrap_or_else(PoisonError::into_inner);
-    if slot.is_some() {
-        return Err("a recording is already running".into());
-    }
-    let session = Arc::clone(crate::core(app).session());
-    let (name, rate, document) = {
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        let project = session.vj_project().ok_or("recording needs a VJ project")?;
-        let rate = session
-            .active_timeline_copy()
-            .map_or((25, 1), |t| t.timecode.frame_rate.fraction());
-        (
-            project.name.clone(),
-            (rate.0 as u32, rate.1 as u32),
-            session.recovery_revision().0.to_owned(),
-        )
-    };
-    let chosen = crate::preferences::get(app)?.recordings_dir;
-    let data = app.path().app_data_dir().map_err(|err| err.to_string())?;
-    let dir = folder(chosen.as_deref(), dirs::video_dir(), &data);
-    std::fs::create_dir_all(&dir)
-        .map_err(|err| format!("could not make the folder {}: {err}", dir.display()))?;
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
-    let path = file(&dir, &name, &stamp);
-
-    let size = video_output::composition_size(&session);
-    // The sound exists only while an audio output runs.
-    let audio = crate::core(app)
-        .output()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_some();
-    let outputs = Arc::clone(&app.state::<SharedVideoOutput>());
-    video_output::ensure_deck(outputs.deck(), app)?;
-    let recorder = Recorder::start(RecordConfig {
-        path: path.clone(),
-        size,
-        rate,
-        audio: audio.then_some((xhape_audio::ENGINE_RATE, 2)),
-    })
-    .map_err(|err| err.to_string())?;
-    let counters = Arc::clone(recorder.counters());
-    let stop = Arc::new(AtomicBool::new(false));
-    let job = Job {
-        session,
-        sources: Sources {
-            grid: Arc::clone(crate::core(app).grid()),
-            modulation: Arc::clone(crate::core(app).modulation()),
-            deck: Arc::clone(outputs.deck()),
-        },
-        recorder,
-        ring: audio.then(analysis::record_tap),
-        stop: Arc::clone(&stop),
-        rate,
-        slot: Arc::clone(recording),
-        document,
-    };
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    let thread = thread::Builder::new()
-        .name("xhape-vj-record".into())
-        .spawn(move || record(job, &ready_tx))
-        .map_err(|err| err.to_string())?;
-    match ready_rx.recv_timeout(Duration::from_secs(30)) {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => return Err(format!("no graphics device to draw the recording: {err}")),
-        Err(_) => {
-            stop.store(true, Ordering::Relaxed);
-            return Err("the graphics device did not answer".into());
+impl App {
+    /// Finishes the recording at app exit, waiting up to 3 s for the trailer. The file is not linked
+    /// into any project: it is going away.
+    pub fn video_record_shutdown(&self) {
+        let Some(active) = self
+            .recording
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        else {
+            return;
+        };
+        active.stop.store(true, Ordering::Relaxed);
+        let path = active.path.clone();
+        if join_within(active.thread, Duration::from_secs(3)) {
+            log::info!("recording finished at exit: {}", path.display());
+        } else {
+            log::warn!(
+                "recording did not finish in time at exit: {}",
+                path.display()
+            );
         }
     }
-    log::info!(
-        "recording started: {} ({}x{} at {}/{} fps, {})",
-        path.display(),
-        size.0,
-        size.1,
-        rate.0,
-        rate.1,
-        if audio { "with sound" } else { "no sound" }
-    );
-    let active = Active {
-        stop,
-        thread,
-        started: Instant::now(),
-        counters,
-        path,
-        audio,
-    };
-    let state = current(&active);
-    *slot = Some(active);
-    Ok(state)
-}
 
-/// Starts recording the composition of the VJ project to a HAP file in the recordings folder.
-#[tauri::command]
-pub async fn vj_record_start(
-    app: AppHandle,
-    recording: State<'_, SharedRecording>,
-) -> Result<RecordState, String> {
-    let recording = Arc::clone(&recording);
-    tauri::async_runtime::spawn_blocking(move || start(&app, &recording))
-        .await
-        .map_err(|err| err.to_string())?
-}
+    /// Starts recording the composition of the VJ project to a HAP file in the recordings folder.
+    pub fn vj_record_start(&self) -> Result<RecordState, String> {
+        if !xhape_video::hap_available() {
+            return Err("this build of FFmpeg cannot write HAP, which recordings use".into());
+        }
+        let mut slot = self
+            .recording
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
+            return Err("a recording is already running".into());
+        }
+        let session = Arc::clone(self.session());
+        let (name, rate, document) = {
+            let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+            let project = session.vj_project().ok_or("recording needs a VJ project")?;
+            let rate = session
+                .active_timeline_copy()
+                .map_or((25, 1), |t| t.timecode.frame_rate.fraction());
+            (
+                project.name.clone(),
+                (rate.0 as u32, rate.1 as u32),
+                session.recovery_revision().0.to_owned(),
+            )
+        };
+        let chosen = self.preferences_get()?.recordings_dir;
+        let dir = folder(chosen.as_deref(), dirs::video_dir(), &self.paths.data);
+        std::fs::create_dir_all(&dir)
+            .map_err(|err| format!("could not make the folder {}: {err}", dir.display()))?;
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
+        let path = file(&dir, &name, &stamp);
 
-/// Finishes the recording and adds the file to the project's media, linked, as the project
-/// `project` has it.
-#[tauri::command]
-pub async fn vj_record_stop(
-    core: crate::Core<'_>,
-    recording: State<'_, SharedRecording>,
-    project: Project,
-) -> Result<RecordStop, String> {
-    let session = core.session().clone();
-    let active = recording
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-        .ok_or("no recording is running")?;
-    let counters = Arc::clone(&active.counters);
-    active.stop.store(true, Ordering::Relaxed);
-    let finished = tauri::async_runtime::spawn_blocking(move || active.thread.join())
-        .await
-        .map_err(|err| err.to_string())?
-        .map_err(|_| "the recording stopped unexpectedly".to_owned())?;
-    let finished = finished.inspect_err(|err| log::warn!("recording failed: {err}"))?;
-    let (frames, dropped) = (
-        counters.written.load(Ordering::Relaxed),
-        counters.dropped.load(Ordering::Relaxed),
-    );
-    log::info!(
-        "recording saved: {} ({frames} frames, {dropped} repeated)",
-        finished.path.display()
-    );
-    let path = finished.path.clone();
-    let state = crate::commands::run(&session, move |s| {
-        s.update(project)?;
-        s.import_media(&path)
-    })
-    .await
-    .map_err(|err| err.to_string())?;
-    Ok(RecordStop {
-        state,
-        path: finished.path.to_string_lossy().into_owned(),
-        frames,
-        dropped,
-    })
+        let size = video_output::composition_size(&session, self.video_probes());
+        // The sound exists only while an audio output runs.
+        let audio = self
+            .output()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some();
+        let outputs = Arc::clone(self.video_output());
+        video_output::ensure_deck(outputs.deck(), self)?;
+        let recorder = Recorder::start(RecordConfig {
+            path: path.clone(),
+            size,
+            rate,
+            audio: audio.then_some((xhape_audio::ENGINE_RATE, 2)),
+        })
+        .map_err(|err| err.to_string())?;
+        let counters = Arc::clone(recorder.counters());
+        let stop = Arc::new(AtomicBool::new(false));
+        let job = Job {
+            session,
+            sources: Sources {
+                grid: Arc::clone(self.grid()),
+                modulation: Arc::clone(self.modulation()),
+                deck: Arc::clone(outputs.deck()),
+                probes: Arc::clone(self.video_probes()),
+            },
+            recorder,
+            ring: audio.then(analysis::record_tap),
+            stop: Arc::clone(&stop),
+            rate,
+            slot: Arc::clone(&self.recording),
+            document,
+        };
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("xhape-vj-record".into())
+            .spawn(move || record(job, &ready_tx))
+            .map_err(|err| err.to_string())?;
+        match ready_rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                return Err(format!("no graphics device to draw the recording: {err}"));
+            }
+            Err(_) => {
+                stop.store(true, Ordering::Relaxed);
+                return Err("the graphics device did not answer".into());
+            }
+        }
+        log::info!(
+            "recording started: {} ({}x{} at {}/{} fps, {})",
+            path.display(),
+            size.0,
+            size.1,
+            rate.0,
+            rate.1,
+            if audio { "with sound" } else { "no sound" }
+        );
+        let active = Active {
+            stop,
+            thread,
+            started: Instant::now(),
+            counters,
+            path,
+            audio,
+        };
+        let state = current(&active);
+        *slot = Some(active);
+        Ok(state)
+    }
+
+    /// Finishes the recording and adds the file to the project's media, linked, as the project
+    /// `project` has it.
+    pub fn vj_record_stop(&self, project: Project) -> Result<RecordStop, String> {
+        let active = self
+            .recording
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .ok_or("no recording is running")?;
+        let counters = Arc::clone(&active.counters);
+        active.stop.store(true, Ordering::Relaxed);
+        let finished = active
+            .thread
+            .join()
+            .map_err(|_| "the recording stopped unexpectedly".to_owned())?;
+        let finished = finished.inspect_err(|err| log::warn!("recording failed: {err}"))?;
+        let (frames, dropped) = (
+            counters.written.load(Ordering::Relaxed),
+            counters.dropped.load(Ordering::Relaxed),
+        );
+        log::info!(
+            "recording saved: {} ({frames} frames, {dropped} repeated)",
+            finished.path.display()
+        );
+        let state = {
+            let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+            s.update(project)
+                .and_then(|()| s.import_media(&finished.path))
+                .inspect_err(|err| log::warn!("project command failed: {err}"))
+                .map_err(|err| err.to_string())?
+        };
+        Ok(RecordStop {
+            state,
+            path: finished.path.to_string_lossy().into_owned(),
+            frames,
+            dropped,
+        })
+    }
+
+    /// Sends what the recording is doing to `sink` whenever it changes, until the watch `id` is
+    /// stopped.
+    pub fn vj_record_watch(&self, id: u32, sink: impl FnMut(RecordState) -> bool + Send + 'static) {
+        let recording = Arc::clone(&self.recording);
+        let mut changes = Changes::default();
+        self.watches().start(
+            id,
+            STATE_EVERY,
+            move || {
+                changes.next(
+                    recording
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .as_ref()
+                        .map(current)
+                        .unwrap_or_default(),
+                )
+            },
+            sink,
+        );
+    }
 }
 
 /// How often the recording is looked at for a change (its elapsed time moves while it runs).
 const STATE_EVERY: Duration = Duration::from_millis(500);
-
-/// Sends what the recording is doing down `on_state` whenever it changes, until
-/// [`crate::watch::watch_stop`].
-#[tauri::command]
-pub fn vj_record_watch(
-    recording: State<'_, SharedRecording>,
-    core: crate::Core<'_>,
-    on_state: tauri::ipc::Channel<RecordState>,
-) {
-    let recording = Arc::clone(&recording);
-    let mut changes = crate::watch::Changes::default();
-    core.watches().start_on(on_state, STATE_EVERY, move || {
-        changes.next(
-            recording
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-                .map(current)
-                .unwrap_or_default(),
-        )
-    });
-}
 
 #[cfg(test)]
 mod tests {

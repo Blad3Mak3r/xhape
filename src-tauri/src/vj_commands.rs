@@ -2,7 +2,6 @@
 //! what plays, the modulated values, the capture devices, the load of the computer and the sound of
 //! a video. The logic is `xhape_app::vj`; the monitor streaming is `frames`.
 
-use tauri::AppHandle;
 use tauri::ipc::Channel;
 use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj::{BeatOp, GridState, LightsPreset, lights_preset};
@@ -11,8 +10,6 @@ use xhape_project::vj_modulation::Values;
 use xhape_project::{Result, VideoAsset};
 
 use crate::commands::on_core;
-
-pub(crate) mod frames;
 
 /// Plays a clip of the grid on its layer from its first frame; a playing clip starts again.
 #[tauri::command]
@@ -144,13 +141,9 @@ pub fn vj_hardware_watch(core: crate::Core<'_>, on_stats: Channel<VjHardwareStat
 /// reported by its probe.
 #[tauri::command]
 pub async fn vj_prepare_sound(
-    app: AppHandle,
     core: crate::Core<'_>,
     asset: VideoAsset,
 ) -> std::result::Result<(), ()> {
-    if crate::video_commands::video_cache(&app).is_err() {
-        return Ok(());
-    }
     let core = std::sync::Arc::clone(&core);
     if let Err(err) =
         tauri::async_runtime::spawn_blocking(move || core.vj_prepare_sound(&asset)).await

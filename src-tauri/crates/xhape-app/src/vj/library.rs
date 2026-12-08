@@ -10,6 +10,7 @@ use xhape_project::vj_library::{LibraryKind, LibraryOp, LibraryView, VjLibrary};
 use xhape_project::{ProjectError, Result, VideoAsset};
 
 use crate::App;
+use crate::video::VideoThumbs;
 
 static STORE: Mutex<()> = Mutex::new(());
 static EDITING: Mutex<()> = Mutex::new(());
@@ -69,12 +70,11 @@ impl App {
         Ok(library.view(query, kind, favorites, scope))
     }
 
-    /// Runs `hover` for a file of the library (the thumbnails of a hover over it), and refuses one
-    /// that is not in it.
-    pub fn vj_library_hover<T>(&self, path: &Path, hover: impl FnOnce() -> Result<T>) -> Result<T> {
+    /// The thumbnails of a hover over a file of the library, which refuses one that is not in it.
+    pub fn vj_library_hover(&self, path: &Path, moving: bool) -> Result<VideoThumbs> {
         if !read(&self.vj_library_file())?.contains(path) {
             return Err(ProjectError::Invalid("media is not in the library".into()));
         }
-        hover()
+        crate::video::files::hover_thumbs(path, moving)
     }
 }

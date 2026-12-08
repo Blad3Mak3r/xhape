@@ -129,8 +129,8 @@ FFmpeg's HAP decoder still hands over RGBA, so the frames are uploaded to the gr
 **Composition > Start recording** in a VJ show writes the composition to a HAP `.mov` (see
 [VJ mode](vj-mode.md#recording)). Three threads share the work, none of them tied to an output window:
 
-1. `xhape-vj-record` (`src-tauri/src/vj_record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
-   exactly as an output window does (`video_output::grid_frame`: the grid's clock, the modulated values, the deck's
+1. `xhape-vj-record` (`src-tauri/crates/xhape-app/src/video/record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
+   exactly as an output window does (`video::output::grid_frame`: the grid's clock, the modulated values, the deck's
    pictures, the group looks and the composition's effects) and draws it with `xhape_render::Screen::offscreen()`, a
    device with no surface. `Screen::capture` runs the same passes as `Screen::draw` (`stage`, `draw_composition`,
    `present_pass`) into an 8-bit sRGB texture of the composition's size, copies it to one of three `MAP_READ` buffers
@@ -181,7 +181,7 @@ An open project has one or more **screens**, each with its own slices and option
 project stores the display identifier and window mode in `output.screens`. In automatic mode the output is windowed on
 Xhape’s display and full screen on another display. To share a setup across projects, see [Reusing a video output](video-output.md#reusing-a-video-output).
 
-`src-tauri/src/video_output/` owns the windows. The `xhape-video-screens` thread follows the open document, its assigned
+`src-tauri/crates/xhape-app/src/video/output/` owns the windows (the platform makes them, through `xhape_app::video::Windowing`). The `xhape-video-screens` thread follows the open document, its assigned
 displays and their availability. It closes the old project’s windows when the document changes and opens only the assigned
 screens of the current project. Each window's surface is made on the main thread (macOS requires it), and a
 render thread (`xhape-video-output`, one per window, all sharing one `VideoDeck`, so a clip is decoded once however many screens show it) starts the GPU device and then, once per display refresh, reads the transport
@@ -265,7 +265,7 @@ of Preferences, which a VJ show does not list, together with the pages it has no
 operator, LTC, MTC and OSC destinations).
 
 The VJ screen (`src/vj/`) shows the layers as strips with a fader each for master (M), audio (A), video (V) and
-transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video_output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in `npm run tauri dev`. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.
+transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video::output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in `npm run tauri dev`. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.
 
 A clip launched on the grid plays the sound of its video, at the level of the layer's A fader (`Layer.volume`) times its master and its crossfader side; the opacity is the picture's and does not touch it. A bypassed layer, or any layer while another is soloed, is silent. The backend builds the sound (`App::vj_refresh_sound`, from the grid, the project and the sound decoded for the cues, `video:<id>` in the audio cache) and leaves it to the output's audio callback through a mutex the callback only `try_lock`s (`xhape_engine::grid_audio`), so it never waits; the callback mixes it on the programme's channels whether the transport plays or not. Sound and picture wrap together (Loop, Once, PingPong, which plays the sound backwards on the way back), and a layer's transition fades the sound in and out as it does the picture. A video is decoded on a thread of its own the first time a clip of it plays, and its sound joins in step when ready. The sound needs the output to be open, as the VJ screen does; stills and generators have none. The routing of tracks to interface channels (Audio routing) does not carry it yet.
 
@@ -598,6 +598,8 @@ Xhape always ships the FFmpeg it was built against, so a user installs nothing e
 | Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries. |
 | Linux deb / rpm | The package depends on the runner's FFmpeg libraries (`libavformat60` and the rest; for rpm, their sonames), which the package manager installs. The release workflow stops if the runner's FFmpeg major versions no longer match `tauri.conf.json`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |
+
+On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `src-tauri/dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has).
 
 The shipped build is LGPL, so FFmpeg can be replaced by the user, as the licence requires.
 

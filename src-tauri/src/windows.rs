@@ -55,7 +55,7 @@ pub fn window_gone(app: &AppHandle, label: &str) {
     } else if label == GRAPH {
         let _ = app.emit_to(EDITOR, "graph-window-closed", ());
     } else if label == ADVANCED_OUTPUT {
-        crate::video_output::card::video_output_pattern(app.state(), false);
+        crate::core(app).video_output_pattern(false);
         let _ = app.emit_to(EDITOR, "advanced-output-closed", ());
     }
 }
@@ -414,7 +414,7 @@ pub async fn window_open_original(
     })
     .await
     .map_err(|err| err.to_string())?;
-    crate::video_commands::extract_embedded_videos(&app, &session);
+    core.video_extract_embedded();
     build(
         &app,
         EDITOR,

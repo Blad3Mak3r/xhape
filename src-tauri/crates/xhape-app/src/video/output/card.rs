@@ -75,24 +75,6 @@ pub(super) fn title(name: &str) -> String {
     format!("Xhape video · {name}")
 }
 
-/// The test cards laid out on the composition for Advanced Output. Empty clears the overlay.
-/// A little-endian u32 revision alone keeps the current overlay. When it changes, the revision
-/// is followed by two little-endian u16 dimensions and RGBA, clear where no card is shown.
-#[tauri::command]
-pub async fn video_card_preview(
-    app: AppHandle,
-    output: State<'_, SharedVideoOutput>,
-    screen: String,
-    revision: u32,
-) -> Result<tauri::ipc::Response, String> {
-    let output = Arc::clone(&output);
-    let bytes =
-        tauri::async_runtime::spawn_blocking(move || output.card_preview(&app, &screen, revision))
-            .await
-            .map_err(|err| err.to_string())?;
-    Ok(tauri::ipc::Response::new(bytes))
-}
-
 #[derive(PartialEq)]
 struct CardPreviewInput {
     size: (u32, u32),
@@ -141,9 +123,12 @@ impl CardPreview {
 }
 
 impl VideoOutputs {
-    fn card_preview(&self, app: &AppHandle, screen: &str, revision: u32) -> Vec<u8> {
-        let session = Arc::clone(crate::core(app).session());
-        let size = composition_size(&session);
+    /// The test cards laid out on the composition for Advanced Output. Empty clears the overlay.
+    /// A little-endian u32 revision alone keeps the current overlay. When it changes, the revision
+    /// is followed by two little-endian u16 dimensions and RGBA, clear where no card is shown.
+    pub(crate) fn card_preview(&self, app: &App, screen: &str, revision: u32) -> Vec<u8> {
+        let session = Arc::clone(app.session());
+        let size = composition_size(&session, app.video_probes());
         let screens = session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -170,9 +155,7 @@ impl VideoOutputs {
         if !everywhere && !slices.iter().any(|slice| slice.card.show) {
             return Vec::new();
         }
-        if let Ok(cache) = crate::video_commands::video_cache(app) {
-            with_logos(&mut slices, &session, &cache);
-        }
+        with_logos(&mut slices, &session, app.video_probes().cache());
         self.card_preview
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -189,16 +172,16 @@ impl VideoOutputs {
 }
 
 /// The colour (`#rrggbb`) the test card of the slice at `index` takes when it names none.
-#[tauri::command]
 pub fn video_card_base(index: usize) -> String {
     let [r, g, b] = xhape_render::palette::default_base(index);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// Shows or hides the test pattern where there is no picture.
-#[tauri::command]
-pub fn video_output_pattern(output: State<'_, SharedVideoOutput>, on: bool) {
-    output.pattern.store(on, Ordering::Relaxed);
+impl VideoOutputs {
+    /// Shows or hides the test pattern where there is no picture.
+    pub fn set_pattern(&self, on: bool) {
+        self.pattern.store(on, Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]

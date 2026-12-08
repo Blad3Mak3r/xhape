@@ -1,5 +1,5 @@
 use super::*;
-use crate::watch::StartOnChannel;
+use crate::watch::Changes;
 
 impl VideoOutputs {
     /// The deck every screen draws from, which the recorder shares.
@@ -23,7 +23,7 @@ impl VideoOutputs {
     /// Reconciles the open windows with the assigned screens in this document.
     fn sync(
         &self,
-        app: &AppHandle,
+        app: &App,
         document: Option<&str>,
         routes: &[Route],
         displays: &[(Display, Monitor)],
@@ -54,6 +54,7 @@ impl VideoOutputs {
                             controls: Arc::clone(&self.controls),
                             deck: Arc::clone(&self.deck),
                             frame: Arc::clone(&self.frame),
+                            windows: Arc::clone(&self.windows),
                         })
                     });
                     Arc::clone(output)
@@ -64,7 +65,7 @@ impl VideoOutputs {
         for output in gone {
             output.close();
         }
-        let session = crate::core(app).session().clone();
+        let session = app.session().clone();
         for (output, route) in wanted.into_iter().zip(routes) {
             if self.closing.load(Ordering::Relaxed)
                 || session
@@ -83,10 +84,10 @@ impl VideoOutputs {
         }
     }
 
-    fn status(&self, app: &AppHandle) -> VideoOutputStatus {
+    pub fn status(&self, app: &App) -> VideoOutputStatus {
         let displays: Vec<Display> = displays(app).into_iter().map(|(d, _)| d).collect();
         let (document, screens) = {
-            let session = crate::core(app).session().clone();
+            let session = app.session().clone();
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             (
                 session.document_id().map(str::to_owned),
@@ -151,7 +152,7 @@ impl VideoOutputs {
     }
 
     /// Closes every window for good: the app is quitting.
-    fn close_all(&self) {
+    pub fn close_all(&self) {
         self.closing.store(true, Ordering::Relaxed);
         let outputs =
             std::mem::take(&mut *self.outputs.lock().unwrap_or_else(PoisonError::into_inner));
@@ -159,14 +160,35 @@ impl VideoOutputs {
             output.close();
         }
     }
-}
 
-/// Closes the windows when the last window of the editor goes, so the app quits with it: a window
-/// without a webview would otherwise keep it running with nothing to bring the editor back.
-pub fn window_gone(app: &AppHandle, label: &str) {
-    if !label.starts_with(LABEL_PREFIX) && app.webview_windows().is_empty() {
-        app.state::<SharedVideoOutput>().close_all();
-        app.exit(0);
+    /// The platform says the window `label` now has this size inside, in physical pixels.
+    pub fn window_resized(&self, label: &str, size: (u32, u32)) {
+        if let Some(open) = self
+            .windows
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(label)
+        {
+            open.size.store(pack(size), Ordering::Relaxed);
+        }
+    }
+
+    /// The platform says the window `label` is gone. Closed by the user, it stays closed until the
+    /// display is chosen again.
+    pub fn window_gone(&self, label: &str) {
+        let Some(open) = self.windows.forget(label) else {
+            return;
+        };
+        open.stop.store(true, Ordering::Relaxed);
+        if let Some(output) = open.output.upgrade()
+            && let Ok(mut live) = output.live.try_lock()
+            && live
+                .as_ref()
+                .is_some_and(|l| l.stop.load(Ordering::Relaxed))
+        {
+            *live = None;
+        }
     }
 }
 
@@ -179,15 +201,21 @@ pub(super) struct Route {
     pub index: usize,
 }
 
-/// Follows the open project and connected monitors. No project means no output windows.
-pub fn restore(app: &AppHandle) {
-    let outputs = Arc::clone(&app.state::<SharedVideoOutput>());
-    let session = Arc::clone(crate::core(app).session());
+/// Follows the open project and connected monitors, for as long as the app lives. No project means
+/// no output windows.
+pub fn restore(app: &Weak<App>) {
+    let Some(outputs) = app.upgrade().map(|app| Arc::clone(app.video_output())) else {
+        return;
+    };
     let mut document = None;
     let mut routes = Vec::new();
     let mut screens = Vec::new();
     let mut revision = None;
     while !outputs.closing.load(Ordering::Relaxed) {
+        let Some(app) = app.upgrade() else {
+            return;
+        };
+        let session = Arc::clone(app.session());
         let update = {
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);
             let key = (session.document_id(), session.revision().0);
@@ -222,7 +250,7 @@ pub fn restore(app: &AppHandle) {
         let available = if wanted.is_empty() {
             Vec::new()
         } else {
-            displays(app)
+            displays(&app)
         };
         let next_screens: Vec<_> = available
             .iter()
@@ -235,28 +263,32 @@ pub fn restore(app: &AppHandle) {
             document = next_document.map(str::to_owned);
         }
         if new_document || wanted != routes || next_screens != screens {
-            outputs.sync(app, next_document, wanted, &available);
+            outputs.sync(&app, next_document, wanted, &available);
             screens = next_screens;
         }
         if let Some(next_routes) = next_routes {
             routes = next_routes;
         }
+        drop(app);
         thread::sleep(Duration::from_millis(400));
     }
 }
 
-/// Sends the displays and the state of each output screen whenever they change.
-#[tauri::command]
-pub fn video_output_status_watch(
-    app: AppHandle,
-    output: State<'_, SharedVideoOutput>,
-    core: crate::Core<'_>,
-    on_state: tauri::ipc::Channel<VideoOutputStatus>,
-) {
-    let output = Arc::clone(&output);
-    let mut changes = crate::watch::Changes::default();
-    core.watches()
-        .start_on(on_state, Duration::from_secs(2), move || {
-            changes.next(output.status(&app))
-        });
+impl App {
+    /// Sends the displays and the state of each output screen to `sink` whenever they change,
+    /// until the watch `id` is stopped.
+    pub fn video_output_status_watch(
+        self: &Arc<Self>,
+        id: u32,
+        sink: impl FnMut(VideoOutputStatus) -> bool + Send + 'static,
+    ) {
+        let app = Arc::clone(self);
+        let mut changes = Changes::default();
+        self.watches().start(
+            id,
+            Duration::from_secs(2),
+            move || changes.next(app.video_output.status(&app)),
+            sink,
+        );
+    }
 }

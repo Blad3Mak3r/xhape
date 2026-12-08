@@ -280,7 +280,7 @@ impl App {
         // Timed off the session's lock, which a save holds, and before it: a refused save changes
         // nothing, so the clips keep drawing the graph they had.
         if patch.nodes.iter().any(|node| node.kind == NodeKind::Shader) {
-            let size = self.hooks().composition_size(&self.session);
+            let size = crate::video::output::composition_size(&self.session, &self.video_probes);
             cost_gate(&patch, size, |patch| {
                 xhape_render::time_generator(patch, PROBE)
             })?;

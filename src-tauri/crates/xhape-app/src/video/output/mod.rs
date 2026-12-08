@@ -10,18 +10,18 @@
 //! the status command reports them, and a window writes one summary line of its frame times
 //! every 10 s ([`frame_stats`]).
 
-use crate::commands::SharedSession;
-use crate::preferences;
-use crate::transport_commands::SharedOutput;
+use super::files::{SharedProbes, VideoProbes};
+use super::windowing::{LABEL_PREFIX, Monitor, OutputWindow, WindowSpec, Windowing};
+use crate::transport::SharedOutput;
+use crate::{App, SharedSession};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
-use tauri::{AppHandle, Manager, Monitor, State, Window, WindowEvent};
 use xhape_engine::output::PositionReader;
 use xhape_engine::transport::TransportState;
 use xhape_project::Timeline;
@@ -41,19 +41,18 @@ mod render;
 pub(crate) mod trace;
 mod window;
 
+pub use self::card::video_card_base;
 use self::card::*;
 use self::grid::*;
 pub(crate) use self::grid::{
     GridSources, SharedFrame, composition_size, graph_media, grid_frame, media_pictures, outlines,
     routed_items,
 };
-pub use self::outputs::{restore, window_gone};
+pub use self::menu::{Control, OutputState, Snapshot};
+pub use self::outputs::restore;
 use self::preview::*;
 pub(crate) use self::preview::{ensure_deck, preview_media};
 use self::render::*;
-
-/// Every output window's label starts with it; the screen's id follows.
-const LABEL_PREFIX: &str = "video-output-";
 
 /// A display the output can open on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -98,7 +97,7 @@ pub struct ScreenStatus {
 }
 
 struct Live {
-    window: Window,
+    window: Arc<dyn OutputWindow>,
     display: String,
     name: String,
     stop: Arc<AtomicBool>,
@@ -123,6 +122,27 @@ struct VideoOutput {
     deck: SharedDeck,
     /// The grid frame the windows share.
     frame: Arc<SharedFrame>,
+    windows: Arc<Windows>,
+}
+
+/// The windows that are open, by label, so the platform's word of one that was resized or closed
+/// reaches the output it belongs to, even before that output has kept the window.
+#[derive(Default)]
+struct Windows(Mutex<HashMap<String, OpenWindow>>);
+
+impl Windows {
+    fn forget(&self, label: &str) -> Option<OpenWindow> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(label)
+    }
+}
+
+struct OpenWindow {
+    size: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
+    output: Weak<VideoOutput>,
 }
 
 /// What Output > Disable Output and Show Test Card set, for every screen at once.
@@ -149,6 +169,7 @@ pub struct VideoOutputs {
     deck: SharedDeck,
     /// The grid frame the windows share, so each refresh evaluates the grid once.
     frame: Arc<SharedFrame>,
+    windows: Arc<Windows>,
     /// The app is quitting: no window opens again.
     closing: AtomicBool,
     /// What the editor's monitor remembers of its last frame, for the composition's feedback.
@@ -203,33 +224,23 @@ pub enum Scope {
 
 pub type SharedVideoOutput = Arc<VideoOutputs>;
 
-pub(crate) use xhape_app::hooks::HardwareOutput;
-
-fn display_id(monitor: &Monitor) -> String {
-    monitor.name().cloned().unwrap_or_else(|| {
-        let at = monitor.position();
-        format!("{},{}", at.x, at.y)
-    })
+/// The cheap part of an open output window that the hardware watch samples.
+pub struct HardwareOutput {
+    pub screen: String,
+    pub frames: u64,
+    pub gpu: xhape_hardware::Gpu,
 }
 
-fn displays(app: &AppHandle) -> Vec<(Display, Monitor)> {
-    // The displays Xhape's own windows (the editor, the welcome window) are on.
-    let main: Vec<String> = app
-        .webview_windows()
-        .values()
-        .filter_map(|window| window.current_monitor().ok().flatten())
-        .map(|monitor| display_id(&monitor))
-        .collect();
-    app.available_monitors()
-        .unwrap_or_default()
+fn displays(app: &App) -> Vec<(Display, Monitor)> {
+    app.windowing()
+        .monitors()
         .into_iter()
         .map(|monitor| {
-            let id = display_id(&monitor);
             let display = Display {
-                main: main.contains(&id),
-                width: monitor.size().width,
-                height: monitor.size().height,
-                id,
+                main: monitor.main,
+                width: monitor.width,
+                height: monitor.height,
+                id: monitor.id.clone(),
             };
             (display, monitor)
         })
@@ -237,8 +248,69 @@ fn displays(app: &AppHandle) -> Vec<(Display, Monitor)> {
 }
 
 /// Whether the display named `id` is connected.
-pub fn connected(app: &AppHandle, id: &str) -> bool {
+pub fn connected(app: &App, id: &str) -> bool {
     displays(app).iter().any(|(display, _)| display.id == id)
+}
+
+impl App {
+    /// The output windows of every screen.
+    pub fn video_output(&self) -> &SharedVideoOutput {
+        &self.video_output
+    }
+
+    /// Flips Disable Output or Show Test Card, and answers the state.
+    pub fn video_output_toggle(&self, control: Control) -> OutputState {
+        self.video_output.toggle(self, control)
+    }
+
+    /// Shows or hides the test pattern where there is no picture.
+    pub fn video_output_pattern(&self, on: bool) {
+        self.video_output.set_pattern(on);
+    }
+
+    /// The test cards laid out on the composition for Advanced Output (see
+    /// [`VideoOutputs::card_preview`]).
+    pub fn video_card_preview(&self, screen: &str, revision: u32) -> Vec<u8> {
+        self.video_output.card_preview(self, screen, revision)
+    }
+
+    /// Whether the display named `id` is connected.
+    pub fn display_connected(&self, id: &str) -> bool {
+        connected(self, id)
+    }
+
+    /// The platform's word that the output window `label` now has this size inside, in physical
+    /// pixels.
+    pub fn output_window_resized(&self, label: &str, size: (u32, u32)) {
+        self.video_output.window_resized(label, size);
+    }
+
+    /// The platform's word that the output window `label` is gone.
+    pub fn output_window_gone(&self, label: &str) {
+        self.video_output.window_gone(label);
+    }
+
+    /// Closes the output windows for good: the app is quitting.
+    pub fn video_close_all(&self) {
+        self.video_output.close_all();
+    }
+
+    /// Sets what the output windows ask of the platform (see [`Windowing`]).
+    pub fn set_windowing(&self, windowing: Arc<dyn Windowing>) {
+        *self
+            .windowing
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = windowing;
+    }
+
+    pub(crate) fn windowing(&self) -> Arc<dyn Windowing> {
+        Arc::clone(
+            &self
+                .windowing
+                .read()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
 }
 
 #[cfg(test)]

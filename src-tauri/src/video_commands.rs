@@ -1,319 +1,28 @@
-//! Tauri commands for the videos of the project: what FFmpeg reads from them.
+//! Tauri commands of the video backend: the project's videos, the video output and its windows, the
+//! monitors' frame streams and the recording. The work is `xhape_app::video`, on the blocking pool;
+//! the pictures go to the webview as raw bytes.
 
-use std::collections::HashMap;
-use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::Arc;
 
-use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
-
-use crate::commands::SharedSession;
-use xhape_app::progress::Stage;
-use xhape_audio::{AudioError, Decoded, SharedAudio};
-use xhape_project::{
-    Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup,
+use tauri::ipc::{Channel, Response};
+use xhape_app::video::files::{
+    video_hap_available as hap_available, video_mapping_preview as mapping_preview,
+    video_output_preset_export as preset_export,
 };
+use xhape_app::video::{
+    Control, FrameSource, MediaKind, OutputState, RecordState, RecordStop, Snapshot,
+    VideoOutputStatus, VideoProbe, VideoSound, VideoThumbs,
+};
+use xhape_audio::AudioError;
+use xhape_project::{Project, ProjectState, Result, VideoAsset, VideoClipOp};
 
-/// What the timeline needs of a video: its length and rate, and what to say about it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoProbe {
-    pub frames: u64,
-    /// Frames per second as `num / den`, e.g. 30000/1001.
-    pub rate_num: u32,
-    pub rate_den: u32,
-    pub width: u32,
-    pub height: u32,
-    pub codec: String,
-    /// A still image (PNG, JPEG...): one frame, shown until it is stopped.
-    pub still: bool,
-    /// A still that is an SVG: an image drawn as vectors.
-    pub vector: bool,
-}
-
-/// What FFmpeg read from each video, by asset id: a video's bytes never change under its id.
-#[derive(Default)]
-pub struct VideoProbes(Mutex<HashMap<String, VideoProbe>>);
-
-pub type SharedProbes = Arc<VideoProbes>;
-
-static PROBES: OnceLock<SharedProbes> = OnceLock::new();
-
-/// The one store of what FFmpeg read, shared by the commands and by the cue lists.
-pub fn shared_probes() -> SharedProbes {
-    Arc::clone(PROBES.get_or_init(SharedProbes::default))
-}
-
-/// How many frames of a timeline at `rate` a video of the session lasts; `None` when it cannot be
-/// read, or before the app has said where its video cache is.
-pub fn timeline_frames_of(
-    session: &SharedSession,
-    asset: &VideoAsset,
-    rate: xhape_project::FrameRate,
-) -> Option<u64> {
-    let info = probe(session, &shared_probes(), asset, CACHE.get()?, false).ok()?;
-    Some(xhape_video::timeline_frames(
-        info.frames,
-        xhape_video::Rate::new(info.rate_num, info.rate_den),
-        rate,
-    ))
-}
-
-/// The size of the composition the clips are sized into and the mapping measures its picture in:
-/// the one set in the project, else the size of its first video; `None` when neither is known.
-pub fn picture_size(session: &SharedSession) -> Option<(u32, u32)> {
-    let (composition, first) = {
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        (session.composition(), session.first_video())
-    };
-    if let Some(composition) = composition {
-        return Some((composition.width, composition.height));
-    }
-    let first = first?;
-    let info = probe(session, &shared_probes(), &first, CACHE.get()?, false).ok()?;
-    Some((info.width, info.height))
-}
-
-/// The file of `asset`, ready to open. An embedded video not copied out of its archive yet is
-/// copied here when `wait` allows it (never under the session lock), otherwise it is an error the
-/// caller shows as offline and asks again later.
-fn resolve_video(
-    session: &SharedSession,
-    asset: &VideoAsset,
-    cache: &std::path::Path,
-    wait: bool,
-) -> Result<PathBuf> {
-    let lookup = session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .video_lookup(asset, cache)?;
-    match lookup {
-        VideoLookup::Ready(path) => Ok(path),
-        VideoLookup::Extract(job) if wait => job.run(),
-        VideoLookup::Extract(job) => Err(ProjectError::Extracting(job.entry().to_owned())),
-    }
-}
-
-/// Reads a video of the session with FFmpeg, or answers from what was read before. With `wait`, an
-/// embedded video still in its archive is copied out first.
-fn probe(
-    session: &SharedSession,
-    probes: &VideoProbes,
-    asset: &VideoAsset,
-    cache: &std::path::Path,
-    wait: bool,
-) -> Result<VideoProbe> {
-    if let Some(known) = probes
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&asset.id)
-    {
-        return Ok(known.clone());
-    }
-    let path = resolve_video(session, asset, cache, wait)?;
-    let info = xhape_video::info(&path)
-        .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
-    let probe = VideoProbe {
-        frames: info.frames,
-        rate_num: info.rate.num,
-        rate_den: info.rate.den,
-        width: info.width,
-        height: info.height,
-        codec: info.codec.clone(),
-        still: info.frames == 1,
-        vector: info.codec == "svg",
-    };
-    probes
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(asset.id.clone(), probe.clone());
-    Ok(probe)
-}
-
-/// The videos [`known_probe`] has started reading, so each is read once however often it is asked
-/// for, and one FFmpeg cannot read is not tried again on every call.
-static ASKED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-
-/// What FFmpeg read of `asset` if it was read already; otherwise `None`, and it is read once, on a
-/// thread of its own, so a later call has it. Never blocks on FFmpeg.
-pub fn known_probe(session: &SharedSession, asset: &VideoAsset) -> Option<VideoProbe> {
-    let probes = shared_probes();
-    if let Some(known) = probes
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&asset.id)
-    {
-        return Some(known.clone());
-    }
-    let cache = CACHE.get()?.clone();
-    let first = ASKED
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(asset.id.clone());
-    if !first {
-        return None;
-    }
-    let (session, asset) = (Arc::clone(session), asset.clone());
-    std::thread::spawn(move || {
-        if let Err(err) = probe(&session, &probes, &asset, &cache, true) {
-            log::warn!("could not read video {}: {err}", asset.name);
-        }
-    });
-    None
-}
-
-/// Forgets what was learned of the videos while they were offline or elsewhere: what FFmpeg read,
-/// and which it gave up on, so each is read again.
-pub fn media_changed() {
-    shared_probes()
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
-    if let Some(asked) = ASKED.get() {
-        asked.lock().unwrap_or_else(PoisonError::into_inner).clear();
-    }
-}
-
-/// The video cache folder, once the app has said where it is.
-static CACHE: OnceLock<PathBuf> = OnceLock::new();
-
-/// Where videos kept inside a project archive are copied for FFmpeg to read.
-pub fn video_cache(app: &AppHandle) -> Result<PathBuf> {
-    if let Some(dir) = CACHE.get() {
-        return Ok(dir.clone());
-    }
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-        .join("video");
-    Ok(CACHE.get_or_init(|| dir).clone())
-}
-
-/// Copies the videos embedded in the open project (formats before 16) out of its archive into the
-/// video cache on one background thread, so no player or render thread has to wait for a copy. Until
-/// a video is copied it reads as offline, and asks again.
-pub fn extract_embedded_videos(app: &AppHandle, session: &SharedSession) {
-    let Ok(cache) = video_cache(app) else {
-        return;
-    };
-    let jobs = session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .pending_video_extracts(&cache);
-    if jobs.is_empty() {
-        return;
-    }
-    let spawned = std::thread::Builder::new()
-        .name("xhape-media-extract".into())
-        .spawn(move || {
-            log::info!("unpacking {} embedded videos", jobs.len());
-            for job in jobs {
-                if let Err(err) = job.run() {
-                    log::warn!("could not unpack {}: {err}", job.entry());
-                }
-            }
-            log::info!("embedded videos unpacked");
-        });
-    if let Err(err) = spawned {
-        log::warn!("could not start the media extraction: {err}");
-    }
-}
-
-/// The key under which the sound of the video `id` is kept in the audio cache.
-pub fn audio_key(id: &str) -> String {
-    format!("video:{id}")
-}
-
-/// Where the file of `asset` is on disk: in place when it is linked, otherwise copied once into the
-/// video cache. Only for a thread that may wait.
-pub fn video_file(session: &SharedSession, asset: &VideoAsset) -> Result<PathBuf> {
-    let dir = CACHE
-        .get()
-        .ok_or_else(|| ProjectError::Io(io::Error::other("the video cache is not ready")))?;
-    resolve_video(session, asset, dir, true)
-}
-
-/// What FFmpeg reads of `asset`, reading it now if it was not read yet: only for a thread that may
-/// wait. `None` when it cannot be read, or before the app has said where its video cache is.
-pub fn read_probe(session: &SharedSession, asset: &VideoAsset) -> Option<VideoProbe> {
-    probe(session, &shared_probes(), asset, CACHE.get()?, true).ok()
-}
-
-/// What FFmpeg read of the video `id`, as the VJ grid asks for it; never reads.
-pub fn video_length(id: &str) -> Option<xhape_app::hooks::VideoLength> {
-    probed(id).as_ref().map(crate::hooks::length_of)
-}
-
-/// What FFmpeg read of the video `id`, if it did; never reads.
-pub fn probed(id: &str) -> Option<VideoProbe> {
-    shared_probes()
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(id)
-        .cloned()
-}
-
-/// The sound of a video for the mixer, decoding it the first time; `None` for a video without
-/// sound. Kept in the audio cache beside the project's audio, under a key no audio asset has.
-pub fn load_audio(
-    session: &SharedSession,
-    cache: &SharedAudio,
-    asset: &VideoAsset,
-) -> std::result::Result<Option<Arc<Decoded>>, AudioError> {
-    let key = audio_key(&asset.id);
-    let decoded = match cache.get(&key) {
-        Some(decoded) => decoded,
-        None => {
-            let dir = CACHE
-                .get()
-                .ok_or_else(|| AudioError::Decode("the video cache is not ready".into()))?;
-            let path = resolve_video(session, asset, dir, true)?;
-            let decoded = Arc::new(
-                match xhape_video::audio_wav(&path)
-                    .map_err(|err| AudioError::Decode(err.to_string()))?
-                {
-                    Some(wav) => xhape_audio::decode(wav, Some("wav"))?,
-                    // Kept empty, so a silent video is read once.
-                    None => Decoded {
-                        samples: Vec::new(),
-                        source_rate: xhape_audio::ENGINE_RATE,
-                    },
-                },
-            );
-            cache.insert(&key, Arc::clone(&decoded));
-            decoded
-        }
-    };
-    Ok((decoded.frames() > 0).then_some(decoded))
-}
+use crate::commands::{blocking, on_core};
 
 /// Opens a video of the project with FFmpeg and answers with its length, rate and size.
 #[tauri::command]
-pub async fn video_probe(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    probes: State<'_, SharedProbes>,
-    asset: VideoAsset,
-) -> Result<VideoProbe> {
-    let session = core.session().clone();
-    let cache = video_cache(&app)?;
-    let (session, probes) = (Arc::clone(&session), Arc::clone(&probes));
-    tauri::async_runtime::spawn_blocking(move || {
-        let _stage = Stage::start(&crate::core(&app), &asset.id, "probe");
-        probe(&session, &probes, &asset, &cache, true)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+pub async fn video_probe(core: crate::Core<'_>, asset: VideoAsset) -> Result<VideoProbe> {
+    on_core(&core, move |app| app.video_probe(&asset)).await
 }
 
 /// Moves, trims, splits or removes a video clip of the active timeline at `frame` of it (see
@@ -321,240 +30,53 @@ pub async fn video_probe(
 /// from FFmpeg.
 #[tauri::command]
 pub async fn video_clip_edit(
-    app: AppHandle,
     core: crate::Core<'_>,
-    probes: State<'_, SharedProbes>,
     project: Project,
     id: String,
     op: VideoClipOp,
     frame: u64,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let cache = video_cache(&app)?;
-    let (session, probes) = (Arc::clone(&session), Arc::clone(&probes));
-    tauri::async_runtime::spawn_blocking(move || {
-        let (asset, rate) = {
-            let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-            s.update(project)?;
-            s.video_clip_asset(&id)?
-        };
-        let info = probe(&session, &probes, &asset, &cache, true)?;
-        let frames = xhape_video::timeline_frames(
-            info.frames,
-            xhape_video::Rate::new(info.rate_num, info.rate_den),
-            rate,
-        );
-        session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .edit_video_clip(&id, op, frame, frames)
+    on_core(&core, move |app| {
+        app.video_clip_edit(project, &id, op, frame)
     })
     .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-}
-
-/// The thumbnails of a video for its clips on the timeline: `count` pictures of `width` x `height`
-/// side by side in one JPEG, the `i`th of them showing the video at `i * seconds` seconds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoThumbs {
-    pub width: u32,
-    pub height: u32,
-    pub count: u32,
-    pub seconds: f64,
-    /// The strip as a `data:` URL, for an `<img>` or a CSS background.
-    #[serde(skip_deserializing)]
-    pub data: String,
-}
-
-/// Decodes the thumbnails of a video once and keeps them in the cache by the asset's id, which
-/// never names other bytes; later calls read them back.
-fn thumbs(
-    session: &SharedSession,
-    asset: &VideoAsset,
-    cache: &std::path::Path,
-    progress: &mut dyn FnMut(f32),
-) -> Result<VideoThumbs> {
-    // A VJ clip shows only the first frame, which is much quicker to decode than a strip.
-    let vj = session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_vj();
-    let name = if vj {
-        format!("{}.first", asset.id)
-    } else {
-        asset.id.clone()
-    };
-    let dir = cache.join("thumbs");
-    let (jpeg_path, meta_path) = (
-        dir.join(format!("{name}.jpg")),
-        dir.join(format!("{name}.json")),
-    );
-    let cached = std::fs::read(&jpeg_path).ok().zip(
-        std::fs::read(&meta_path)
-            .ok()
-            .and_then(|meta| serde_json::from_slice::<VideoThumbs>(&meta).ok()),
-    );
-    let (jpeg, mut meta) = match cached {
-        Some(found) => found,
-        None => {
-            let path = resolve_video(session, asset, cache, true)?;
-            let made = if vj {
-                xhape_video::poster(&path)
-            } else {
-                xhape_video::thumbnails_with(&path, progress)
-            }
-            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
-            let meta = VideoThumbs {
-                width: made.width,
-                height: made.height,
-                count: made.count,
-                seconds: made.seconds,
-                data: String::new(),
-            };
-            std::fs::create_dir_all(&dir)?;
-            std::fs::write(&jpeg_path, &made.jpeg)?;
-            std::fs::write(
-                &meta_path,
-                serde_json::to_vec(&meta).map_err(|err| ProjectError::Io(io::Error::other(err)))?,
-            )?;
-            (made.jpeg, meta)
-        }
-    };
-    meta.data = format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg));
-    Ok(meta)
 }
 
 /// Answers with the thumbnails of a video of the project (see [`VideoThumbs`]).
 #[tauri::command]
-pub async fn video_thumbnails(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    asset: VideoAsset,
-) -> Result<VideoThumbs> {
-    let session = core.session().clone();
-    let cache = video_cache(&app)?;
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut stage = Stage::start(&crate::core(&app), &asset.id, "thumbs");
-        thumbs(&session, &asset, &cache, &mut |f| stage.report(f))
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MediaKind {
-    All,
-    Video,
-    Image,
+pub async fn video_thumbnails(core: crate::Core<'_>, asset: VideoAsset) -> Result<VideoThumbs> {
+    on_core(&core, move |app| app.video_thumbnails(&asset)).await
 }
 
 /// Finds imported media by display name, with the same order as in the project.
 #[tauri::command]
 pub fn vj_find_media(
+    core: crate::Core<'_>,
     videos: Vec<VideoAsset>,
     query: String,
     kind: MediaKind,
     favorites: bool,
 ) -> Vec<String> {
-    let query = query.trim().to_lowercase();
-    videos
-        .into_iter()
-        .filter(|video| {
-            (!favorites || (video.link.is_none() && video.favorite))
-                && (query.is_empty() || video.name.to_lowercase().contains(&query))
-                && match kind {
-                    MediaKind::All => true,
-                    MediaKind::Video | MediaKind::Image => probed(&video.id)
-                        .is_some_and(|probe| probe.still == matches!(kind, MediaKind::Image)),
-                }
-        })
-        .map(|video| video.id)
-        .collect()
+    core.vj_find_media(videos, &query, kind, favorites)
 }
 
 /// A separate lightweight preview from the start of the source; does not touch the grid.
 #[tauri::command]
-pub async fn vj_media_hover(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    asset: String,
-) -> Result<VideoThumbs> {
-    let session = core.session().clone();
-    let cache = video_cache(&app)?;
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let lookup = session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .video_lookup_id(&asset, &cache)?;
-        let path = match lookup {
-            VideoLookup::Ready(path) => path,
-            VideoLookup::Extract(job) => job.run()?,
-        };
-        hover_thumbs(&path, true)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
-}
-
-pub(crate) fn hover_thumbs(path: &std::path::Path, moving: bool) -> Result<VideoThumbs> {
-    let made = if moving {
-        xhape_video::hover_preview(path)
-    } else {
-        xhape_video::poster(path)
-    }
-    .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
-    Ok(VideoThumbs {
-        width: made.width,
-        height: made.height,
-        count: made.count,
-        seconds: made.seconds,
-        data: format!("data:image/jpeg;base64,{}", BASE64.encode(made.jpeg)),
-    })
-}
-
-/// What the timeline draws of a video's sound: its waveform, as for an audio file, and its tempo.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoSound {
-    pub duration_seconds: f64,
-    pub peaks_per_second: u32,
-    /// `[min0, max0, min1, max1, ...]` as signed bytes, full scale at -128 and 127.
-    pub peaks: Vec<i8>,
-    /// Beats per minute, or `None` when the sound shows no steady pulse.
-    pub bpm: Option<f64>,
+pub async fn vj_media_hover(core: crate::Core<'_>, asset: String) -> Result<VideoThumbs> {
+    on_core(&core, move |app| app.vj_media_hover(&asset)).await
 }
 
 /// Decodes the sound of a video (or takes it from the audio cache, where playback finds it too)
 /// and answers with its waveform and tempo; `None` for a video without sound.
 #[tauri::command]
 pub async fn video_sound(
-    app: AppHandle,
     core: crate::Core<'_>,
     asset: VideoAsset,
 ) -> std::result::Result<Option<VideoSound>, AudioError> {
-    let session = core.session().clone();
-    video_cache(&app)?;
-    let (session, audio) = (Arc::clone(&session), Arc::clone(core.audio()));
-    tauri::async_runtime::spawn_blocking(move || {
-        let sound = Stage::start(&crate::core(&app), &asset.id, "sound");
-        let Some(decoded) = load_audio(&session, &audio, &asset)? else {
-            return Ok(None);
-        };
-        drop(sound);
-        let _tempo = Stage::start(&crate::core(&app), &asset.id, "tempo");
-        Ok(Some(VideoSound {
-            duration_seconds: decoded.duration_seconds(),
-            peaks_per_second: xhape_audio::PEAKS_PER_SECOND,
-            peaks: xhape_audio::peaks(&decoded),
-            bpm: xhape_audio::detect_bpm(&decoded),
-        }))
-    })
-    .await
-    .map_err(|err| AudioError::Worker(err.to_string()))?
+    let core = Arc::clone(&core);
+    tauri::async_runtime::spawn_blocking(move || core.video_sound(&asset))
+        .await
+        .map_err(|err| AudioError::Worker(err.to_string()))?
 }
 
 /// Adds, moves or removes a slice of the video output (see [`xhape_project::mapping`]); the answer
@@ -566,15 +88,10 @@ pub async fn video_mapping_edit(
     screen: String,
     op: xhape_project::mapping::MappingOp,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.sync(project)?;
-        s.edit_mapping(&screen, op)
+    on_core(&core, move |app| {
+        app.video_mapping_edit(project, &screen, op)
     })
     .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
 }
 
 /// Adds, moves or removes a mask of a screen of the video output.
@@ -585,15 +102,7 @@ pub async fn video_mask_edit(
     screen: String,
     op: xhape_project::mapping::MaskOp,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.sync(project)?;
-        s.edit_masks(&screen, op)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+    on_core(&core, move |app| app.video_mask_edit(project, &screen, op)).await
 }
 
 /// Previews a mapping gesture without changing the project.
@@ -602,7 +111,7 @@ pub fn video_mapping_preview(
     screen: xhape_project::mapping::VideoScreen,
     transform: xhape_project::mapping::MappingTransform,
 ) -> Result<xhape_project::mapping::MappingPreview> {
-    xhape_project::mapping::preview_mapping_transform(&screen, &transform)
+    mapping_preview(&screen, &transform)
 }
 
 /// Commits the mapping gesture as one project edit.
@@ -613,15 +122,10 @@ pub async fn video_mapping_transform(
     screen: String,
     transform: xhape_project::mapping::MappingTransform,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.sync(project)?;
-        s.transform_mapping(&screen, &transform)
+    on_core(&core, move |app| {
+        app.video_mapping_transform(project, &screen, &transform)
     })
     .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
 }
 
 /// Sets the size of the composition the clips are sized into; both sides empty go back to the
@@ -633,15 +137,10 @@ pub async fn video_composition_set(
     width: String,
     height: String,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.sync(project)?;
-        s.set_composition(&width, &height)
+    on_core(&core, move |app| {
+        app.video_composition_set(project, &width, &height)
     })
     .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
 }
 
 /// Edits a screen of the video output; its window follows the project.
@@ -651,25 +150,13 @@ pub async fn video_screen_edit(
     project: Project,
     op: xhape_project::mapping::ScreenOp,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        session.sync(project)?;
-        session.edit_screens(op)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+    on_core(&core, move |app| app.video_screen_edit(project, op)).await
 }
 
 /// Saves just the video output as a reusable preset.
 #[tauri::command]
 pub async fn video_output_preset_export(project: Project, path: PathBuf) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        xhape_project::mapping::OutputPreset::from_output(&project.output).write(&path)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+    blocking(move || preset_export(&project, &path)).await
 }
 
 /// Replaces the open project's video output with the preset as one project edit.
@@ -679,138 +166,29 @@ pub async fn video_output_preset_import(
     project: Project,
     path: PathBuf,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        let preset = xhape_project::mapping::OutputPreset::read(&path)?;
-        let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        session.sync(project)?;
-        session.change(|project, _| preset.apply(project))
+    on_core(&core, move |app| {
+        app.video_output_preset_import(project, &path)
     })
     .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
 }
 
 /// Whether this build of FFmpeg can write HAP, for the inspector to offer the conversion.
 #[tauri::command]
 pub fn video_hap_available() -> bool {
-    xhape_video::hap_available()
+    hap_available()
 }
 
-/// How far a conversion has got, sent as [`CONVERT_PROGRESS`] about once a percent.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConvertProgress {
-    pub asset: String,
-    pub done: u64,
-    pub total: u64,
-}
-
-pub const CONVERT_PROGRESS: &str = "video-convert-progress";
-
-/// Set while a conversion runs: one at a time, as it already uses the whole CPU.
-static CONVERTING: AtomicBool = AtomicBool::new(false);
-static CANCEL: AtomicBool = AtomicBool::new(false);
-
-/// Writes a HAP copy of a video of the project and answers with where it is: beside the linked
-/// file (`<name> (HAP).mov`; an error when that folder cannot be written), or in the video cache for
-/// a video kept inside the project. The project does not change: [`project_replace_video`] puts the
-/// copy in, against the project as it is when the conversion ends.
+/// Writes a HAP copy of a video of the project and answers with where it is. The project does not
+/// change: [`project_replace_video`] puts the copy in.
 #[tauri::command]
-pub async fn video_convert_hap(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    asset: VideoAsset,
-) -> Result<PathBuf> {
-    let session = core.session().clone();
-    if CONVERTING.swap(true, Ordering::SeqCst) {
-        return Err(ProjectError::Invalid("a video is being converted".into()));
-    }
-    CANCEL.store(false, Ordering::SeqCst);
-    let cache = video_cache(&app);
-    let session = Arc::clone(&session);
-    let name = asset.name.clone();
-    log::info!("converting video {name} to HAP");
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let cache = cache?;
-        let src = resolve_video(&session, &asset, &cache, true)?;
-        let mut last = u64::MAX;
-        let mut progress = |done: u64, total: u64| {
-            let percent = done * 100 / total.max(1);
-            if percent != last {
-                last = percent;
-                let id = asset.id.clone();
-                let _ = app.emit(
-                    CONVERT_PROGRESS,
-                    ConvertProgress {
-                        asset: id,
-                        done,
-                        total,
-                    },
-                );
-            }
-        };
-        // A video that is linked gets its copy beside it, which is where it stays linked; one kept
-        // inside the project (from an older version) has none, so its copy goes to the cache.
-        let dst = if src.starts_with(&cache) {
-            let dir = cache.join("converted");
-            std::fs::create_dir_all(&dir)?;
-            free_name(&dir, &asset.name)
-        } else {
-            src.parent()
-                .map(|dir| free_name(dir, &asset.name))
-                .filter(|dst| writable(dst))
-                .ok_or_else(|| ProjectError::Invalid("media.error.hapFolder".into()))?
-        };
-        xhape_video::convert_to_hap(&src, &dst, &mut progress, &CANCEL)
-            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
-        Ok(dst)
-    })
-    .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))
-    .and_then(|result| result);
-    CONVERTING.store(false, Ordering::SeqCst);
-    match &result {
-        Ok(path) => log::info!("converted video {name} to {}", path.display()),
-        Err(err) => log::warn!("video {name} was not converted: {err}"),
-    }
-    result
-}
-
-/// `<name> (HAP).mov` in `dir`, or `<name> (HAP 2).mov` and on when that file exists.
-fn free_name(dir: &std::path::Path, name: &str) -> PathBuf {
-    let name: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    (1..)
-        .map(|n| match n {
-            1 => dir.join(format!("{name} (HAP).mov")),
-            n => dir.join(format!("{name} (HAP {n}).mov")),
-        })
-        .find(|path| !path.exists())
-        .unwrap_or_else(|| dir.join("video (HAP).mov"))
-}
-
-/// Whether a file can be made at `path`: the folder of an imported video may be read-only.
-fn writable(path: &std::path::Path) -> bool {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .is_ok_and(|_| std::fs::remove_file(path).is_ok())
+pub async fn video_convert_hap(core: crate::Core<'_>, asset: VideoAsset) -> Result<PathBuf> {
+    on_core(&core, move |app| app.video_convert_hap(&asset)).await
 }
 
 /// Stops the conversion running, if any; its command answers with the error.
 #[tauri::command]
 pub fn video_convert_cancel() {
-    CANCEL.store(true, Ordering::SeqCst);
+    xhape_app::video::files::video_convert_cancel();
 }
 
 /// Puts the video file at `path` (the HAP copy [`video_convert_hap`] wrote) in place of the video
@@ -822,17 +200,134 @@ pub async fn project_replace_video(
     asset: String,
     path: PathBuf,
 ) -> Result<ProjectState> {
-    let session = core.session().clone();
-    let session = Arc::clone(&session);
-    tauri::async_runtime::spawn_blocking(move || {
-        xhape_video::VideoFile::open(&path)
-            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
-        let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.update(project)?;
-        // A copy in the video cache is kept in the project; any other is linked.
-        let link = CACHE.get().is_none_or(|cache| !path.starts_with(cache));
-        s.replace_video(&asset, &path, link)
+    on_core(&core, move |app| {
+        app.project_replace_video(project, &asset, &path)
     })
     .await
-    .map_err(|err| ProjectError::Io(io::Error::other(err)))?
+}
+
+/// The test cards laid out on the composition for Advanced Output. Empty clears the overlay.
+/// A little-endian u32 revision alone keeps the current overlay. When it changes, the revision
+/// is followed by two little-endian u16 dimensions and RGBA, clear where no card is shown.
+#[tauri::command]
+pub async fn video_card_preview(
+    core: crate::Core<'_>,
+    screen: String,
+    revision: u32,
+) -> std::result::Result<Response, String> {
+    let core = Arc::clone(&core);
+    let bytes =
+        tauri::async_runtime::spawn_blocking(move || core.video_card_preview(&screen, revision))
+            .await
+            .map_err(|err| err.to_string())?;
+    Ok(Response::new(bytes))
+}
+
+/// The colour (`#rrggbb`) the test card of the slice at `index` takes when it names none.
+#[tauri::command]
+pub fn video_card_base(index: usize) -> String {
+    xhape_app::video::video_card_base(index)
+}
+
+/// Shows or hides the test pattern where there is no picture.
+#[tauri::command]
+pub fn video_output_pattern(core: crate::Core<'_>, on: bool) {
+    core.video_output_pattern(on);
+}
+
+/// Sends whether the output is disabled or showing the test card, and where it is full screen,
+/// down `on_state` whenever it changes (a display can be plugged in or out), until
+/// [`crate::watch::watch_stop`].
+#[tauri::command]
+pub fn video_output_watch(core: crate::Core<'_>, on_state: Channel<OutputState>) {
+    let (id, send) = crate::watch::sink(on_state);
+    core.video_output_watch(id, send);
+}
+
+/// Flips Disable Output or Show Test Card, and answers the state.
+#[tauri::command]
+pub fn video_output_toggle(core: crate::Core<'_>, control: Control) -> OutputState {
+    core.video_output_toggle(control)
+}
+
+/// Sets the main screen's display and fullscreen mode in the project.
+#[tauri::command]
+pub async fn video_output_fullscreen(
+    core: crate::Core<'_>,
+    project: Project,
+    display: Option<u32>,
+) -> Result<ProjectState> {
+    on_core(&core, move |app| {
+        app.video_output_fullscreen(project, display)
+    })
+    .await
+}
+
+/// Saves a PNG of the composition in the snapshot folder of the preferences.
+#[tauri::command]
+pub async fn video_output_snapshot(core: crate::Core<'_>) -> std::result::Result<Snapshot, String> {
+    let core = Arc::clone(&core);
+    tauri::async_runtime::spawn_blocking(move || core.video_output_snapshot())
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+/// Sends the displays and the state of each output screen whenever they change.
+#[tauri::command]
+pub fn video_output_status_watch(core: crate::Core<'_>, on_state: Channel<VideoOutputStatus>) {
+    let (id, send) = crate::watch::sink(on_state);
+    core.video_output_status_watch(id, send);
+}
+
+/// Sends one binary picture at a time, with the canvas acknowledging each before we render again.
+#[tauri::command]
+pub fn vj_frames_watch(
+    core: crate::Core<'_>,
+    source: FrameSource,
+    on_frame: Channel<Response>,
+) -> std::result::Result<(), String> {
+    let id = on_frame.id();
+    core.vj_frames_watch(id, source, move |bytes| {
+        on_frame.send(Response::new(bytes)).is_ok()
+    })
+}
+
+#[tauri::command]
+pub fn vj_frames_ready(core: crate::Core<'_>, id: u32) {
+    core.vj_frames_ready(id);
+}
+
+#[tauri::command]
+pub fn vj_frames_stop(core: crate::Core<'_>, id: u32) {
+    core.vj_frames_stop(id);
+}
+
+/// Starts recording the composition of the VJ project to a HAP file in the recordings folder.
+#[tauri::command]
+pub async fn vj_record_start(core: crate::Core<'_>) -> std::result::Result<RecordState, String> {
+    let core = Arc::clone(&core);
+    tauri::async_runtime::spawn_blocking(move || core.vj_record_start())
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+/// Finishes the recording and adds the file to the project's media, linked, as the project
+/// `project` has it.
+#[tauri::command]
+pub async fn vj_record_stop(
+    core: crate::Core<'_>,
+    project: Project,
+) -> std::result::Result<RecordStop, String> {
+    let core = Arc::clone(&core);
+    tauri::async_runtime::spawn_blocking(move || core.vj_record_stop(project))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+/// Sends what the recording is doing down `on_state` whenever it changes, until
+/// [`crate::watch::watch_stop`].
+#[tauri::command]
+pub fn vj_record_watch(core: crate::Core<'_>, on_state: Channel<RecordState>) {
+    let (id, send) = crate::watch::sink(on_state);
+    core.vj_record_watch(id, send);
 }

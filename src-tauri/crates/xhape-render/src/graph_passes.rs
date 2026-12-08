@@ -607,6 +607,8 @@ enum Prepared {
 /// What fills the texture of a media node: the GPU converts YUV pictures when `yuv` is given.
 pub(crate) struct Upload<'a> {
     pub yuv: Option<&'a mut Option<yuv::Converter>>,
+    /// Where pictures still in their decoder's texture are opened from, with the screen's counts.
+    pub shared: Option<&'a mut crate::shared::Shared>,
     /// Whether the GPU takes 16-bit textures, which P010 pictures need.
     pub wide: bool,
     /// The first of the converter's places for this graph's media nodes.
@@ -618,6 +620,7 @@ impl Upload<'_> {
     pub fn cpu() -> Upload<'static> {
         Upload {
             yuv: None,
+            shared: None,
             wide: false,
             slot: 0,
         }
@@ -878,6 +881,24 @@ impl State {
                 }
             });
             media.id = picture.id;
+            // A picture still in its decoder's texture is read from it, as a layer's is.
+            if let Pixels::Shared(shared) = picture.pixels
+                && let Some(converter) = upload.yuv.as_deref_mut()
+                && let Some(opener) = upload.shared.as_deref_mut()
+                && let Some(planes) = opener.import(&self.device, shared)
+            {
+                converter
+                    .get_or_insert_with(|| yuv::Converter::new(&self.device))
+                    .convert_views(
+                        (&self.device, &self.queue),
+                        encoder,
+                        (&media.view, size),
+                        (&planes.luma, &planes.chroma),
+                        shared.format(),
+                    );
+                self.media[at] = kept;
+                continue;
+            }
             let converter = upload.yuv.as_deref_mut();
             match (picture.pixels, converter) {
                 (Pixels::Yuv(planes, format), Some(converter)) if upload.wide || !format.wide => {

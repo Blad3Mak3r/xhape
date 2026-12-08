@@ -17,6 +17,10 @@ pub(crate) struct MonitorTrace {
     pub gpu: u32,
     /// Pictures from the CPU composite.
     pub cpu: u32,
+    /// Decoded pictures the monitors' GPU read in place from the decoder's texture.
+    pub shared: u32,
+    /// Decoded pictures the monitors' GPU could not open, which were copied to memory.
+    pub copied: u32,
 }
 
 thread_local! {
@@ -46,6 +50,14 @@ pub(super) fn gpu() {
 /// Counts a picture drawn on the CPU.
 pub(super) fn cpu() {
     TRACE.with_borrow_mut(|trace| trace.cpu += 1);
+}
+
+/// Counts the shared pictures a monitor's GPU opened in place and the ones it had to copy.
+pub(super) fn shared(opened: u32, copied: u32) {
+    TRACE.with_borrow_mut(|trace| {
+        trace.shared += opened;
+        trace.copied += copied;
+    });
 }
 
 /// Returns this thread's counters and resets them.

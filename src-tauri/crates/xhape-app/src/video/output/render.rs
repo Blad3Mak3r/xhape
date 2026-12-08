@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn pack(size: tauri::PhysicalSize<u32>) -> u64 {
-    (u64::from(size.width) << 32) | u64::from(size.height)
+pub(super) fn pack((width, height): (u32, u32)) -> u64 {
+    (u64::from(width) << 32) | u64::from(height)
 }
 
 pub(super) fn unpack(packed: u64) -> (u32, u32) {
@@ -10,14 +10,14 @@ pub(super) fn unpack(packed: u64) -> (u32, u32) {
 
 /// Makes the window's surface again on the main thread and draws on it from now on. On failure
 /// the screen stays stale and the next refresh tries again.
-fn renew_surface(app: &tauri::AppHandle, screen: &mut Screen) {
+fn renew_surface(windowing: &dyn Windowing, screen: &mut Screen) {
     let Some(maker) = screen.surface_maker() else {
         return;
     };
     let (tx, rx) = std::sync::mpsc::channel();
-    let sent = app.run_on_main_thread(move || {
+    let sent = windowing.run_on_main(Box::new(move || {
         let _ = tx.send(maker.make());
-    });
+    }));
     if sent.is_ok()
         && let Ok(Ok(fresh)) = rx.recv_timeout(Duration::from_secs(2))
     {
@@ -28,7 +28,7 @@ fn renew_surface(app: &tauri::AppHandle, screen: &mut Screen) {
 /// The render thread's state.
 pub(super) struct Render {
     /// Runs what the platform wants on the main thread (making the window's surface again).
-    pub(super) app: tauri::AppHandle,
+    pub(super) windowing: Arc<dyn Windowing>,
     pub(super) screen: Screen,
     /// The id of the screen it draws, whose slices it shows.
     pub(super) screen_id: String,
@@ -38,8 +38,8 @@ pub(super) struct Render {
     pub(super) deck: SharedDeck,
     pub(super) shared_frame: Arc<SharedFrame>,
     pub(super) session: SharedSession,
-    /// Where the project's media is unpacked to be read.
-    pub(super) cache: PathBuf,
+    /// What FFmpeg read of the videos, and where the project's media is unpacked to be read.
+    pub(super) probes: SharedProbes,
     pub(super) transport: SharedOutput,
     pub(super) size: Arc<AtomicU64>,
     pub(super) stop: Arc<AtomicBool>,
@@ -75,12 +75,14 @@ pub(super) struct Render {
     pub(super) players: std::collections::HashMap<String, xhape_video::Decoding>,
     /// When the decode timings were last written to the log.
     pub(super) timing_logged: Instant,
+    /// Clips that D3D12VA could not decode, as last logged.
+    pub(super) d3d12_fallbacks: u64,
     /// What the VJ grid plays, and the grid copied from the session for a VJ project, which
     /// shows its grid instead of a timeline.
-    pub(super) grid: xhape_app::vj::SharedGrid,
+    pub(super) grid: crate::vj::SharedGrid,
     pub(super) graph_feed: Arc<graph_feed::GraphFeed>,
     /// Puts the modulated values in the grid it draws.
-    pub(super) modulation: xhape_app::modulation::SharedModulation,
+    pub(super) modulation: crate::modulation::SharedModulation,
     pub(super) vj: Option<Arc<xhape_project::vj::Vj>>,
     /// The grid with its modulated values, kept between frames and patched; reset with `vj`.
     pub(super) drawn: Option<xhape_project::vj::Vj>,
@@ -143,6 +145,7 @@ impl Render {
                         grid: &self.grid,
                         modulation: &self.modulation,
                         deck: &self.deck,
+                        probes: &self.probes,
                         shared: Some((&self.shared_frame, self.seen.0)),
                     },
                     &mut self.drawn,
@@ -246,12 +249,15 @@ impl Render {
         // `xhape_render::surface_losses`, which the log lane writes); if that does not help it is
         // made anew from the window, on the thread the platform wants.
         if self.screen.surface_stale() {
-            renew_surface(&self.app, &mut self.screen);
+            renew_surface(self.windowing.as_ref(), &mut self.screen);
         }
         let presented = self
             .screen
             .draw(&pictures, self.card_size, &self.quads, &self.masks, post)
-            .unwrap_or(false);
+            .unwrap_or_else(|_| {
+                self.metrics.failed();
+                false
+            });
         if presented {
             self.frames.fetch_add(1, Ordering::Relaxed);
             self.metrics.presented(Instant::now());
@@ -324,9 +330,28 @@ impl Render {
                 log::info!("video: {}", decoding_line(&report));
             }
         }
+        let d3d12 = xhape_video::d3d12_stats();
+        if d3d12.clip_fallbacks != self.d3d12_fallbacks {
+            self.d3d12_fallbacks = d3d12.clip_fallbacks;
+            log::info!(
+                "video: D3D12VA decoding was asked for, but {} clip(s) could not use it and \
+                 decode on D3D11VA or the CPU",
+                d3d12.clip_fallbacks
+            );
+        }
         if self.timing_logged.elapsed() >= TIMING_EVERY {
             let seconds = self.timing_logged.elapsed().as_secs();
             self.timing_logged = Instant::now();
+            if d3d12.requested {
+                log::info!(
+                    "video: D3D12VA: {} clips, {} fell back, {} frames copied to memory by the decoder, \
+                     {} copied to memory for CPU drawing",
+                    d3d12.clips,
+                    d3d12.clip_fallbacks,
+                    d3d12.frame_fallbacks,
+                    d3d12.screen_copies
+                );
+            }
             let timings = self
                 .deck
                 .lock()
@@ -431,8 +456,8 @@ impl Render {
             });
         }
         drop(session);
-        with_logos(&mut card_slices, &self.session, &self.cache);
-        let size = composition_size(&self.session);
+        with_logos(&mut card_slices, &self.session, self.probes.cache());
+        let size = composition_size(&self.session, &self.probes);
         if (size, &card_slices) != (self.card_size, &self.card_slices) {
             self.card_size = size;
             self.card_slices = card_slices;

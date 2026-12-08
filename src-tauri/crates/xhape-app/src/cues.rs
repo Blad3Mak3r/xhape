@@ -43,12 +43,17 @@ impl App {
     /// The cues of `timeline`, one of the timelines of `project`. A clip whose audio cannot be read
     /// is a cue without length, never an error.
     pub fn cue_list(&self, project: &Project, timeline: &Timeline) -> CueList {
-        let hooks = self.hooks();
         CueList::build_with_video(
             project,
             timeline,
             |asset| self.samples_of(asset),
-            |video| hooks.video_frames(&self.session, video, timeline.timecode.frame_rate),
+            |video| {
+                self.video_probes.timeline_frames(
+                    &self.session,
+                    video,
+                    timeline.timecode.frame_rate,
+                )
+            },
         )
     }
 

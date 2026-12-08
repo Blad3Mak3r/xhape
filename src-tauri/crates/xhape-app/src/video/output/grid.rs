@@ -2,9 +2,11 @@ use super::*;
 
 /// What a frame of the VJ grid is drawn from.
 pub(crate) struct GridSources<'a> {
-    pub grid: &'a xhape_app::vj::SharedGrid,
-    pub modulation: &'a xhape_app::modulation::SharedModulation,
+    pub grid: &'a crate::vj::SharedGrid,
+    pub modulation: &'a crate::modulation::SharedModulation,
     pub deck: &'a SharedDeck,
+    /// What FFmpeg read of the videos, which the grid's clock asks the lengths of.
+    pub probes: &'a SharedProbes,
     /// The last frame the output windows made, shared among them; `None` evaluates every time.
     /// With the session revision the grid was copied at.
     pub shared: Option<(&'a SharedFrame, u64)>,
@@ -50,7 +52,8 @@ pub(crate) struct GridFrame {
 /// Moves the grid's clock on to now: what is playing, the instant, and the clock the modulation
 /// runs on.
 pub(super) fn tick_grid(
-    grid: &xhape_app::vj::SharedGrid,
+    grid: &crate::vj::SharedGrid,
+    probes: &VideoProbes,
     vj: &xhape_project::vj::Vj,
     bpm: f64,
 ) -> (
@@ -60,7 +63,7 @@ pub(super) fn tick_grid(
 ) {
     let (play, now) = {
         let mut grid = grid.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = grid.tick(vj, bpm, &crate::video_commands::video_length);
+        let now = grid.tick(vj, bpm, &|id| probes.probed(id));
         (grid.play.clone(), now)
     };
     let clock = xhape_project::vj_modulation::Clock {
@@ -119,7 +122,7 @@ fn evaluate(
     outlines: &[(String, xhape_project::mapping::Rect)],
     dt: f32,
 ) -> GridFrame {
-    let (play, now, clock) = tick_grid(sources.grid, vj, bpm);
+    let (play, now, clock) = tick_grid(sources.grid, sources.probes, vj, bpm);
     let beats = now.beats;
     // What is drawn is the grid with its modulated values; the stored one is not changed.
     let drawn = sources.modulation.draw(vj, drawn, clock);
@@ -268,8 +271,9 @@ pub(crate) fn outlines(session: &SharedSession) -> Vec<(String, xhape_project::m
 }
 
 /// The composition: the size the clips are sized into, the slices cut and the card drawn.
-pub(crate) fn composition_size(session: &SharedSession) -> (u32, u32) {
-    crate::video_commands::picture_size(session)
+pub(crate) fn composition_size(session: &SharedSession, probes: &VideoProbes) -> (u32, u32) {
+    probes
+        .picture_size(session)
         .filter(|&(w, h)| {
             let sides = xhape_project::mapping::COMPOSITION_SIDES;
             sides.contains(&w) && sides.contains(&h)
@@ -617,6 +621,9 @@ pub(crate) fn media_pictures<'a>(
 }
 
 fn frame_pixels(frame: &xhape_video::Frame) -> Pixels<'_> {
+    if let Some(shared) = &frame.shared {
+        return Pixels::Shared(shared);
+    }
     match &frame.texture {
         Some((xhape_video::Texture::Bc1, blocks)) => Pixels::Bc1(blocks),
         Some((xhape_video::Texture::Bc3, blocks)) => Pixels::Bc3(blocks),

@@ -21,24 +21,21 @@ mod events;
 mod export_commands;
 mod graph_commands;
 mod graphics;
-mod hooks;
 mod live_commands;
 mod media_commands;
 mod preferences;
 mod recents;
 mod show_commands;
-mod snapshot;
 mod startup;
 mod timecode_in;
 mod transport_commands;
 mod update_commands;
 mod video_commands;
-mod video_output;
+mod video_windows;
 mod vj_commands;
 mod vj_layout_commands;
 mod vj_library_commands;
 mod vj_presets_commands;
-mod vj_record;
 mod voice_commands;
 mod watch;
 mod windows;
@@ -67,10 +64,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update_commands::PendingUpdate::default())
-        .manage(vj_commands::frames::FrameStreams::default())
-        .manage(video_output::SharedVideoOutput::default())
-        .manage(vj_record::SharedRecording::default())
-        .manage(video_commands::shared_probes())
         .manage(windows::PendingOpen::from_args(std::env::args_os().skip(1)))
         .manage(windows::GraphWindow::default())
         .manage(windows::AdvancedOutputWindow::default())
@@ -81,7 +74,7 @@ pub fn run() {
                 cache: app.path().app_cache_dir()?,
             };
             let core = Arc::new(xhape_app::App::new(paths));
-            core.set_hooks(Arc::new(hooks::Pending {
+            core.set_windowing(Arc::new(video_windows::TauriWindowing {
                 app: app.handle().clone(),
             }));
             events::forward(&core, app.handle());
@@ -90,18 +83,10 @@ pub fn run() {
             app.manage(Arc::clone(&core));
             diagnostics::start(app.handle());
             log::info!("{}", graphics::describe());
-            if let Err(err) = video_commands::video_cache(app.handle()) {
-                log::warn!("no video cache folder: {err}");
-            }
             // The fonts a text block can use, read before the first one is drawn.
             xhape_text::warm();
-            let video = app.handle().clone();
             let control = Arc::clone(&core);
             tauri::async_runtime::spawn_blocking(move || control.control_start());
-            // Follows the project's screens for as long as the app runs.
-            let _ = std::thread::Builder::new()
-                .name("xhape-video-screens".into())
-                .spawn(move || video_output::restore(&video));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -243,14 +228,14 @@ pub fn run() {
             vj_commands::vj_play_watch,
             vj_commands::vj_hardware_watch,
             watch::watch_stop,
-            vj_record::vj_record_start,
-            vj_record::vj_record_stop,
-            vj_record::vj_record_watch,
+            video_commands::vj_record_start,
+            video_commands::vj_record_stop,
+            video_commands::vj_record_watch,
             vj_commands::vj_beat,
             vj_commands::vj_learn,
-            vj_commands::frames::vj_frames_watch,
-            vj_commands::frames::vj_frames_ready,
-            vj_commands::frames::vj_frames_stop,
+            video_commands::vj_frames_watch,
+            video_commands::vj_frames_ready,
+            video_commands::vj_frames_stop,
             vj_commands::vj_modulation_watch,
             analysis::vj_analysis_watch,
             video_commands::video_probe,
@@ -276,14 +261,14 @@ pub fn run() {
             media_commands::media_search_folder,
             media_commands::media_collect,
             video_commands::video_mask_edit,
-            video_output::card::video_output_pattern,
-            video_output::card::video_card_preview,
-            video_output::card::video_card_base,
-            video_output::menu::video_output_watch,
-            video_output::menu::video_output_toggle,
-            video_output::menu::video_output_fullscreen,
-            video_output::menu::video_output_snapshot,
-            video_output::outputs::video_output_status_watch,
+            video_commands::video_output_pattern,
+            video_commands::video_card_preview,
+            video_commands::video_card_base,
+            video_commands::video_output_watch,
+            video_commands::video_output_toggle,
+            video_commands::video_output_fullscreen,
+            video_commands::video_output_snapshot,
+            video_commands::video_output_status_watch,
             video_commands::video_output_preset_export,
             video_commands::video_output_preset_import,
             commands::project_save,
@@ -353,16 +338,18 @@ pub fn run() {
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
-                vj_record::shutdown(app);
+                crate::core(app).video_record_shutdown();
             }
             if let tauri::RunEvent::WindowEvent {
                 label,
-                event: tauri::WindowEvent::Destroyed,
+                event: window_event,
                 ..
             } = &event
             {
-                video_output::window_gone(app, label);
-                windows::window_gone(app, label);
+                video_windows::window_event(app, label, window_event);
+                if matches!(window_event, tauri::WindowEvent::Destroyed) {
+                    windows::window_gone(app, label);
+                }
             }
             // macOS passes the opened file in an event, not on the command line. Once the launcher
             // is past, the editor is already up and replacing it could lose unsaved work.

@@ -1,6 +1,14 @@
 use super::*;
 use crate::Event;
 
+/// How many times the graphics device and the output surface were lost.
+fn render_faults() -> (u64, u64) {
+    (
+        xhape_render::device_resets(),
+        xhape_render::surface_losses(),
+    )
+}
+
 impl Running {
     /// Gives the output the sound of the VJ grid (see [`crate::vj::audio`]).
     pub fn set_grid_audio(&self, mix: xhape_engine::grid_audio::GridMix) {
@@ -121,14 +129,13 @@ impl Running {
         let reader = running.output.reader();
         let mut log = logging::LogLane::default();
         let mut streaming = logging::StreamLane::default();
-        let hooks = Arc::clone(&context.hooks);
-        let (mut reset_logged, mut surface_logged) = hooks.render_faults();
+        let (mut reset_logged, mut surface_logged) = render_faults();
         let mut previous_routes: Vec<xhape_engine::audio_routing::AudioRouteState> = Vec::new();
         running.spawn_lane("xhape-log", move || {
             for (level, line) in log.next(reader.position(), reader.faults(), Instant::now()) {
                 log::log!(level, "{line}");
             }
-            let (resets, losses) = hooks.render_faults();
+            let (resets, losses) = render_faults();
             if resets != reset_logged {
                 log::warn!("video: the graphics device was lost and replaced ({resets} so far)");
                 reset_logged = resets;
