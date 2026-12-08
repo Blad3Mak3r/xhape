@@ -458,8 +458,14 @@ impl SharedGpu {
         })
     }
 
-    /// Whether this device can hold a picture the UI imports (see [`monitor_texture`]).
+    /// Whether this device can hold a picture the UI imports (see [`monitor_texture`]). It is drawn
+    /// through an sRGB view of an `Rgba8Unorm` texture, which the GL backend does not support (the
+    /// draw silently writes nothing), so there the monitors fall back to reading the picture back.
     pub fn can_share_pictures(&self) -> bool {
+        let downlevel = self.adapter.get_downlevel_capabilities();
+        if !downlevel.flags.contains(wgpu::DownlevelFlags::VIEW_FORMATS) {
+            return false;
+        }
         let format = self.adapter.get_texture_format_features(capture::FORMAT);
         format
             .allowed_usages
