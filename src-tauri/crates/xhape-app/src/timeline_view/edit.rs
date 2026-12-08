@@ -695,6 +695,10 @@ pub enum Request {
     Item(ItemOp),
     /// An edit of an event or of the port or destination of a cue track.
     Cue(CueOp),
+    /// An edit of a DMX scene or of the destination of a DMX track.
+    Dmx(xhape_project::DmxOp),
+    /// An edit of a voice order.
+    Operator(OperatorOp),
     /// Where a track sends its sound.
     Assign {
         track: String,
@@ -1031,6 +1035,8 @@ impl App {
             }
             Request::Item(op) => self.item_edit(project, op).map(|edited| edited.state),
             Request::Cue(op) => self.cue_edit(project, op).map(|edited| edited.state),
+            Request::Dmx(op) => self.dmx_edit(project, op).map(|edited| edited.state),
+            Request::Operator(op) => self.operator(project, op),
             Request::Assign { track, output } => self
                 .audio_routing_edit(
                     project,

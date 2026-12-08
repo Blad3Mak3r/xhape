@@ -5,11 +5,15 @@
 use xhape_core::{FrameRate, Timecode};
 use xhape_project::routing::{self, AudioAssignment};
 use xhape_project::{
-    AudioClip, CueOp, FadeCurve, ItemOp, MAX_BPM, MIN_BPM, MidiEvent, MidiMessage, MscCommand,
-    Note, OscArg, OscEvent, Project, Timeline, Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
+    AudioClip, CueOp, DmxChannel, EnvCurve, FadeCurve, ItemOp, MAX_BPM, MIN_BPM, MidiEvent,
+    MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project, Timeline, Track,
+    TrackKind, VideoClip, VideoClipOp, VideoFit,
 };
 
 use super::edit::Request;
+
+mod more;
+pub use more::{Converting, Job, Live};
 
 /// Says a message of the language of the window, by key, with the values of its placeholders.
 pub type Say<'a> = &'a dyn Fn(&str, &[&str]) -> String;
@@ -38,8 +42,15 @@ pub enum Shape {
     Button,
     /// The button that deletes.
     Danger,
-    /// The colours a track can have (`choices` are `#rrggbb`) and a button, `value`, for the default one.
+    /// The colours a track can have (`choices` are `#rrggbb`, `cells` their names) and a button, `value`, for the
+    /// default one.
     Swatches,
+    /// A line of numbers in `cells`, with a button that removes it (`label` says which); a heading when disabled.
+    Cells,
+    /// How far something has got, `current` percent.
+    Progress,
+    /// A paragraph that warns.
+    Warning,
 }
 
 /// A row of the panel. `key` says which field it is, for [`Panel::commit`], [`Panel::pick`] and [`Panel::press`].
@@ -51,8 +62,12 @@ pub struct Row {
     pub value: String,
     pub note: String,
     pub choices: Vec<String>,
+    /// For a list, the one chosen (-1 none); for a switch 1 when on; for a text area 1 when the cursor starts in it.
     pub current: i32,
     pub disabled: bool,
+    pub cells: Vec<String>,
+    /// A fact that tells something is wrong.
+    pub fault: bool,
 }
 
 impl Row {
@@ -97,6 +112,8 @@ pub enum Outcome {
     Delete,
     /// The text typed is not a value of the field: the message to show under it.
     Invalid(String),
+    /// Work for the window to run, off the UI thread when it is long.
+    Run(Job),
     /// Nothing to do (the value is the one it was).
     Nothing,
 }
@@ -115,10 +132,13 @@ enum Target {
         asset: String,
         bpm: Option<f64>,
         routes: Vec<String>,
+        /// The envelope point that is selected, if any.
+        point: Option<usize>,
     },
     Video {
         id: String,
         track: String,
+        asset: String,
     },
     Note {
         id: String,
@@ -126,7 +146,25 @@ enum Target {
     },
     Midi {
         id: String,
+        track: String,
         message: MidiMessage,
+        /// What each choice of the port picker is.
+        ports: Vec<Option<MidiPortRef>>,
+    },
+    Dmx {
+        id: String,
+        track: String,
+        name: String,
+        fade: u64,
+        release: bool,
+        channels: Vec<DmxChannel>,
+        destinations: Vec<String>,
+    },
+    Order {
+        id: String,
+        track: String,
+        at: u64,
+        routes: Vec<String>,
     },
     Osc {
         id: String,
@@ -163,6 +201,14 @@ pub const TRACK_COLORS: [(&str, &str); 8] = [
     ("rose", "#f89fbb"),
     ("lime", "#c8c26b"),
     ("steel", "#b4bfca"),
+];
+
+const ENV_CURVES: [(EnvCurve, &str); 5] = [
+    (EnvCurve::Linear, "envelope.curve.linear"),
+    (EnvCurve::Smooth, "envelope.curve.smooth"),
+    (EnvCurve::Fast, "envelope.curve.fast"),
+    (EnvCurve::Slow, "envelope.curve.slow"),
+    (EnvCurve::Hold, "envelope.curve.hold"),
 ];
 
 const MIDI_TYPES: [&str; 6] = [
@@ -218,8 +264,9 @@ fn track_kind_key(track: &Track) -> &'static str {
     }
 }
 
-/// The picker of a track's output: inherit, silent, then the outputs of the project. The ids of the last ones.
-fn route_row(project: &Project, track: &Track, say: Say) -> (Row, Vec<String>) {
+/// The picker of a track's output (inherit, silent, then the outputs of the project; the ids of the last ones) and what
+/// the running output says of it.
+fn route_rows(project: &Project, track: &Track, live: &Live, say: Say) -> (Vec<Row>, Vec<String>) {
     let choices = routing::choices(project);
     let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
     let mut labels = vec![say("routing.inherit", &[]), say("routing.silent", &[])];
@@ -230,10 +277,23 @@ fn route_row(project: &Project, track: &Track, say: Say) -> (Row, Vec<String>) {
         AudioAssignment::Output { id } => ids.iter().position(|i| i == id).map_or(0, |at| at + 2),
     };
     let effective = output_name(project, routing::target(track), say);
-    let row = Row::new(Shape::Choice, "route", say("routing.trackOutput", &[]))
-        .choose(labels, current)
-        .note(say("routing.effective", &[&effective]));
-    (row, ids)
+    let note = if live.audition {
+        say("routing.previewActive", &[&effective])
+    } else {
+        say("routing.effective", &[&effective])
+    };
+    let mut rows = vec![
+        Row::new(Shape::Choice, "route", say("routing.trackOutput", &[]))
+            .choose(labels, current)
+            .note(note),
+    ];
+    rows.extend(more::routing_rows(
+        project,
+        track,
+        live.routing.as_ref(),
+        say,
+    ));
+    (rows, ids)
 }
 
 fn colour_row(track: &Track, say: Say) -> Row {
@@ -242,6 +302,10 @@ fn colour_row(track: &Track, say: Say) -> Row {
     row.choices = TRACK_COLORS
         .iter()
         .map(|(_, hex)| (*hex).to_owned())
+        .collect();
+    row.cells = TRACK_COLORS
+        .iter()
+        .map(|(id, _)| say(&format!("track.color.{id}"), &[]))
         .collect();
     row.current = track
         .color
@@ -283,12 +347,13 @@ fn byte(n: i64) -> u8 {
 
 impl Panel {
     /// The panel of what is selected on the active `timeline`: the items `ids`, or the track `track` when no item
-    /// is. `None` for what has no panel yet (voice orders, DMX scenes), which the window summarises.
+    /// is. `None` for what has no panel (an empty selection, an item that is gone), which the window summarises.
     pub fn of(
         project: &Project,
         timeline: &Timeline,
         ids: &[String],
         track: Option<&str>,
+        live: &Live,
         say: Say,
     ) -> Option<Self> {
         let (rate, start) = (timeline.timecode.frame_rate, timeline.timecode.start);
@@ -304,26 +369,26 @@ impl Panel {
                     .tracks
                     .iter()
                     .find(|t| Some(t.id.as_str()) == track)?;
-                Some(Self::of_track(project, track, say, rate, start))
+                Some(Self::of_track(project, track, live, say, rate, start))
             }
             [id] => {
                 let track = timeline.tracks.iter().find(|t| holds(t, id))?;
                 Some(match &track.kind {
                     TrackKind::Audio { clips } => {
                         let clip = clips.iter().find(|c| &c.id == id)?;
-                        Self::of_clip(project, track, clip, say, rate, start)
+                        Self::of_clip(project, track, clip, live, say, rate, start)
                     }
                     TrackKind::Video { clips } => {
                         let clip = clips.iter().find(|c| &c.id == id)?;
-                        Self::of_video(project, track, clip, say, rate, start)
+                        Self::of_video(project, track, clip, live, say, rate, start)
                     }
                     TrackKind::Notes { notes } => {
                         let note = notes.iter().find(|n| &n.id == id)?;
                         Self::of_note(track, note, say, rate, start)
                     }
-                    TrackKind::Midi { events, .. } => {
+                    TrackKind::Midi { events, port } => {
                         let event = events.iter().find(|e| &e.id == id)?;
-                        Self::of_midi(event, say, rate, start)
+                        Self::of_midi(track, port.as_ref(), event, live, say, rate, start)
                     }
                     TrackKind::Osc {
                         events,
@@ -340,7 +405,14 @@ impl Panel {
                             start,
                         )
                     }
-                    TrackKind::Operator { .. } | TrackKind::Dmx { .. } => return None,
+                    TrackKind::Operator { orders, .. } => {
+                        let order = orders.iter().find(|o| &o.id == id)?;
+                        Self::of_order(project, track, order, live, say, rate, start)
+                    }
+                    TrackKind::Dmx { scenes, .. } => {
+                        let scene = scenes.iter().find(|s| &s.id == id)?;
+                        Self::of_dmx(project, track, scene, say, rate, start)
+                    }
                 })
             }
             many => Some(panel(
@@ -358,15 +430,22 @@ impl Panel {
         }
     }
 
-    fn of_track(project: &Project, track: &Track, say: Say, rate: FrameRate, start: u64) -> Self {
+    fn of_track(
+        project: &Project,
+        track: &Track,
+        live: &Live,
+        say: Say,
+        rate: FrameRate,
+        start: u64,
+    ) -> Self {
         let mut rows = vec![
             Row::new(Shape::Title, "", say(track_kind_key(track), &[])),
             name_row(track, say),
         ];
         let mut routes = Vec::new();
         if routing::audible(track) {
-            let (row, ids) = route_row(project, track, say);
-            rows.push(row);
+            let (route, ids) = route_rows(project, track, live, say);
+            rows.extend(route);
             routes = ids;
         }
         rows.extend([colour_row(track, say), delete_row(say)]);
@@ -385,13 +464,14 @@ impl Panel {
         project: &Project,
         track: &Track,
         clip: &AudioClip,
+        live: &Live,
         say: Say,
         rate: FrameRate,
         start: u64,
     ) -> Self {
         let asset = project.assets.iter().find(|a| a.id == clip.asset);
         let file = asset.map_or(clip.asset.as_str(), |a| a.name.as_str());
-        let (route, routes) = route_row(project, track, say);
+        let (route, routes) = route_rows(project, track, live, say);
         let fade = |key: &str, label: &str, curve: FadeCurve, length: u64| {
             let at = FADE_CURVES
                 .iter()
@@ -410,11 +490,16 @@ impl Panel {
         let mut rows = vec![
             Row::new(Shape::Title, "", say("clip.title", &[])),
             Row::new(Shape::Fact, "", say("clip.name", &[])).value(file),
+        ];
+        rows.extend(more::media_rows(live, &clip.asset, say));
+        rows.extend([
             Row::new(Shape::Text, "name", say("clip.label", &[]))
                 .value(clip.name.clone().unwrap_or_default())
                 .note(say("clip.label.hint", &[file])),
             name_row(track, say),
-            route,
+        ]);
+        rows.extend(route);
+        rows.extend([
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
             Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
@@ -431,7 +516,20 @@ impl Panel {
                 clip.fade_out,
             ),
             Row::new(Shape::Note, "", say("envelope.hint", &[])),
-        ];
+        ]);
+        let point = live.point.filter(|at| *at < clip.envelope.len());
+        if let Some(at) = point {
+            let current = ENV_CURVES
+                .iter()
+                .position(|(c, _)| *c == clip.envelope[at].curve)
+                .unwrap_or(0);
+            rows.push(
+                Row::new(Shape::Choice, "env.curve", say("envelope.title", &[])).choose(
+                    ENV_CURVES.iter().map(|(_, k)| say(k, &[])).collect(),
+                    current,
+                ),
+            );
+        }
         if !clip.envelope.is_empty() {
             rows.push(Row::new(
                 Shape::Button,
@@ -447,6 +545,10 @@ impl Panel {
                     .note(say("clip.bpm.hint", &[])),
             );
             rows.push(
+                Row::new(Shape::Button, "bpm.detect", say("clip.bpm.detect", &[]))
+                    .disabled(live.detecting.is_some()),
+            );
+            rows.push(
                 Row::new(Shape::Button, "bpm.use", say("clip.bpm.use", &[]))
                     .disabled(bpm.is_none()),
             );
@@ -458,6 +560,7 @@ impl Panel {
             asset: clip.asset.clone(),
             bpm,
             routes,
+            point,
         };
         Self {
             rows,
@@ -471,6 +574,7 @@ impl Panel {
         project: &Project,
         track: &Track,
         clip: &VideoClip,
+        live: &Live,
         say: Say,
         rate: FrameRate,
         start: u64,
@@ -484,22 +588,30 @@ impl Panel {
             .iter()
             .position(|(f, _)| *f == clip.fit)
             .unwrap_or(0);
-        let rows = vec![
+        let mut rows = vec![
             Row::new(Shape::Title, "", say("videoClip.title", &[])),
             Row::new(Shape::Fact, "", say("videoClip.file", &[])).value(file),
+        ];
+        let mut hap = more::hap_rows(live, &clip.asset, say);
+        let convert = hap.split_off(hap.len().min(1));
+        rows.extend(hap);
+        rows.extend(more::media_rows(live, &clip.asset, say));
+        rows.extend([
             name_row(track, say),
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
             Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
-            delete_row(say),
-        ];
+        ]);
+        rows.extend(convert);
+        rows.push(delete_row(say));
         Self {
             rows,
             target: Target::Video {
                 id: clip.id.clone(),
                 track: track.id.clone(),
+                asset: clip.asset.clone(),
             },
             rate,
             start,
@@ -510,7 +622,13 @@ impl Panel {
         let rows = vec![
             Row::new(Shape::Title, "", say("note.title", &[])),
             name_row(track, say),
-            Row::new(Shape::Area, "text", say("note.text", &[])).value(note.text.clone()),
+            {
+                // A new note is selected to be written: it opens with the cursor in the text.
+                let mut text =
+                    Row::new(Shape::Area, "text", say("note.text", &[])).value(note.text.clone());
+                text.current = i32::from(note.text.is_empty());
+                text
+            },
             Row::new(Shape::Mono, "at", say("note.at", &[])).value(timecode(start + note.at, rate)),
             Row::new(Shape::Mono, "length", say("note.length", &[]))
                 .value(timecode(note.length.unwrap_or(0), rate))
@@ -529,14 +647,24 @@ impl Panel {
         }
     }
 
-    fn of_midi(event: &MidiEvent, say: Say, rate: FrameRate, start: u64) -> Self {
+    fn of_midi(
+        track: &Track,
+        port: Option<&MidiPortRef>,
+        event: &MidiEvent,
+        live: &Live,
+        say: Say,
+        rate: FrameRate,
+        start: u64,
+    ) -> Self {
         let message = &event.message;
+        let (port_row, ports) = more::port_row(port, live, say);
         let number = |key: &str, label: &str, value: u8| {
             Row::new(Shape::Mono, key, say(label, &[])).value(value.to_string())
         };
         let mut rows = vec![
             Row::new(Shape::Title, "", say("event.title.midi", &[])),
             repeat_row(event.first_turn_only, say),
+            port_row,
             Row::new(Shape::Mono, "at", say("event.at", &[]))
                 .value(timecode(start + event.at, rate)),
             Row::new(Shape::Choice, "midi.type", say("midi.type", &[])).choose(
@@ -626,7 +754,9 @@ impl Panel {
             rows,
             target: Target::Midi {
                 id: event.id.clone(),
+                track: track.id.clone(),
                 message: message.clone(),
+                ports,
             },
             rate,
             start,
@@ -729,6 +859,9 @@ impl Panel {
         let item = |op| Outcome::Edit(Request::Item(op));
         let cue = |op| Outcome::Edit(Request::Cue(op));
         let frames = |text: &str| Timecode::parse_frames(text, self.rate);
+        if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
+            return self.commit_more(key, text, say);
+        }
         match (&self.target, key) {
             (Target::Track { id, .. }, "track.name")
             | (Target::Clip { track: id, .. }, "track.name")
@@ -801,7 +934,9 @@ impl Panel {
                 }),
                 None => bad("field.timecodeInvalid"),
             },
-            (Target::Midi { id, message }, key) => self.commit_midi(id, message, key, text, say),
+            (Target::Midi { id, message, .. }, key) => {
+                self.commit_midi(id, message, key, text, say)
+            }
             (
                 Target::Osc {
                     id, address, args, ..
@@ -915,6 +1050,9 @@ impl Panel {
         let _ = say;
         let cue = |op| Outcome::Edit(Request::Cue(op));
         let item = |op| Outcome::Edit(Request::Item(op));
+        if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
+            return self.pick_more(key, index);
+        }
         let assign = |track: &String, routes: &Vec<String>| {
             let output = match index {
                 0 => AudioAssignment::Inherit,
@@ -959,35 +1097,59 @@ impl Panel {
                 }),
                 None => Outcome::Nothing,
             },
-            (Target::Midi { id, message }, "midi.type") => match MIDI_TYPES.get(index) {
+            (
+                Target::Clip {
+                    id,
+                    point: Some(at),
+                    ..
+                },
+                "env.curve",
+            ) => match ENV_CURVES.get(index) {
+                Some((curve, _)) => Outcome::Edit(Request::EnvelopeCurve {
+                    id: id.clone(),
+                    index: *at,
+                    curve: *curve,
+                }),
+                None => Outcome::Nothing,
+            },
+            (Target::Midi { track, ports, .. }, "port") => match ports.get(index) {
+                Some(port) => cue(CueOp::SetMidiPort {
+                    track_id: track.clone(),
+                    port: port.clone(),
+                }),
+                None => Outcome::Nothing,
+            },
+            (Target::Midi { id, message, .. }, "midi.type") => match MIDI_TYPES.get(index) {
                 Some(kind) => cue(CueOp::SetMidi {
                     id: id.clone(),
                     message: starting(kind, channel_of(message)),
                 }),
                 None => Outcome::Nothing,
             },
-            (Target::Midi { id, message }, "command") => match (message, MSC_COMMANDS.get(index)) {
-                (
-                    MidiMessage::Msc {
-                        device_id,
-                        format,
-                        cue: c,
-                        list,
-                        ..
-                    },
-                    Some((command, _)),
-                ) => cue(CueOp::SetMidi {
-                    id: id.clone(),
-                    message: MidiMessage::Msc {
-                        device_id: *device_id,
-                        format: *format,
-                        command: *command,
-                        cue: c.clone(),
-                        list: list.clone(),
-                    },
-                }),
-                _ => Outcome::Nothing,
-            },
+            (Target::Midi { id, message, .. }, "command") => {
+                match (message, MSC_COMMANDS.get(index)) {
+                    (
+                        MidiMessage::Msc {
+                            device_id,
+                            format,
+                            cue: c,
+                            list,
+                            ..
+                        },
+                        Some((command, _)),
+                    ) => cue(CueOp::SetMidi {
+                        id: id.clone(),
+                        message: MidiMessage::Msc {
+                            device_id: *device_id,
+                            format: *format,
+                            command: *command,
+                            cue: c.clone(),
+                            list: list.clone(),
+                        },
+                    }),
+                    _ => Outcome::Nothing,
+                }
+            }
             (
                 Target::Osc {
                     track,
@@ -1043,7 +1205,18 @@ impl Panel {
     /// A button was pressed, or a switch flipped to `on`.
     pub fn press(&self, key: &str, on: bool) -> Outcome {
         let item = |op| Outcome::Edit(Request::Item(op));
+        if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
+            return self.press_more(key, on);
+        }
         match (&self.target, key) {
+            (Target::Clip { asset, .. } | Target::Video { asset, .. }, "relink") => {
+                Outcome::Run(Job::Relink(asset.clone()))
+            }
+            (Target::Clip { asset, .. }, "bpm.detect") => Outcome::Run(Job::Detect(asset.clone())),
+            (Target::Video { asset, .. }, "hap.convert") => {
+                Outcome::Run(Job::Convert(asset.clone()))
+            }
+            (Target::Video { .. }, "hap.cancel") => Outcome::Run(Job::CancelConvert),
             (Target::Track { id, .. }, "delete") => {
                 Outcome::Edit(Request::RemoveTrack { id: id.clone() })
             }
@@ -1321,13 +1494,61 @@ mod tests {
                 }],
             },
         ));
+        t.tracks.push(track(
+            "dmx",
+            TrackKind::Dmx {
+                destination: None,
+                scenes: vec![xhape_project::DmxScene {
+                    id: "d".into(),
+                    at: 50,
+                    name: "Wash".into(),
+                    fade: 25,
+                    release_others: false,
+                    channels: vec![DmxChannel {
+                        universe: 0,
+                        channel: 1,
+                        value: 255,
+                    }],
+                }],
+            },
+        ));
+        t.tracks.push(track(
+            "voice",
+            TrackKind::Operator {
+                voice: None,
+                orders: vec![xhape_project::VoiceOrder {
+                    mode: Default::default(),
+                    synthesis_text: None,
+                    trim_start: 0,
+                    trim_end: 0,
+                    id: "v".into(),
+                    at: 100,
+                    dialogue: "Hello".into(),
+                    alignment: Default::default(),
+                    generated: None,
+                }],
+            },
+        ));
         project
+    }
+
+    fn with_live(ids: &[&str], live: &Live) -> Panel {
+        let project = project();
+        let ids: Vec<String> = ids.iter().map(|s| (*s).to_owned()).collect();
+        Panel::of(&project, &project.timelines[0], &ids, None, live, &say).unwrap()
     }
 
     fn panel(ids: &[&str], track: Option<&str>) -> Option<Panel> {
         let project = project();
         let ids: Vec<String> = ids.iter().map(|s| (*s).to_owned()).collect();
-        Panel::of(&project, &project.timelines[0], &ids, track, &say)
+        Panel::of(
+            &project,
+            &project.timelines[0],
+            &ids,
+            track,
+            &Live::default(),
+            &say,
+        )
     }
 
     fn row<'a>(panel: &'a Panel, key: &str) -> &'a Row {
@@ -1352,6 +1573,7 @@ mod tests {
                 "fade.out",
                 "",
                 "bpm",
+                "bpm.detect",
                 "bpm.use",
                 "color",
                 "delete"
@@ -1592,5 +1814,352 @@ mod tests {
             track_output(&project, &project.timelines[0].tracks[1], &say),
             None
         );
+    }
+    #[test]
+    fn a_dmx_scene_should_edit_its_fields_and_channels() {
+        let panel = panel(&["d"], None).unwrap();
+        let keys: Vec<_> = panel.rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "",
+                "destination",
+                "at",
+                "name",
+                "fade",
+                "release",
+                "",
+                "",
+                "ch.0.1",
+                "ch.add",
+                "delete"
+            ]
+        );
+        assert_eq!(row(&panel, "fade").value, "00:00:01:00");
+        assert_eq!(row(&panel, "ch.0.1").cells, ["0", "1", "255"]);
+        let set = |channel, value| {
+            Outcome::Edit(Request::Dmx(xhape_project::DmxOp::SetChannel {
+                id: "d".into(),
+                from_universe: 0,
+                from_channel: 1,
+                universe: 0,
+                channel,
+                value,
+            }))
+        };
+        assert_eq!(panel.commit("ch.0.1.channel", "7", &say), set(7, 255));
+        assert_eq!(panel.commit("ch.0.1.value", "9", &say), set(1, 9));
+        assert_eq!(panel.commit("ch.0.1.value", "9", &say), set(1, 9));
+        assert_eq!(
+            panel.commit("ch.0.1.value", "256", &say),
+            Outcome::Invalid("field.integerInvalid".into())
+        );
+        assert_eq!(panel.commit("ch.0.1.value", "255", &say), Outcome::Nothing);
+        assert_eq!(
+            panel.commit("fade", "00:00:02:00", &say),
+            Outcome::Edit(Request::Dmx(xhape_project::DmxOp::SetScene {
+                id: "d".into(),
+                name: "Wash".into(),
+                fade: 50,
+                release_others: false
+            }))
+        );
+        assert_eq!(
+            panel.press("release", true),
+            Outcome::Edit(Request::Dmx(xhape_project::DmxOp::SetScene {
+                id: "d".into(),
+                name: "Wash".into(),
+                fade: 25,
+                release_others: true
+            }))
+        );
+        assert_eq!(
+            panel.press("ch.0.1.remove", false),
+            Outcome::Edit(Request::Dmx(xhape_project::DmxOp::RemoveChannel {
+                id: "d".into(),
+                universe: 0,
+                channel: 1
+            }))
+        );
+        assert_eq!(
+            panel.pick("destination", 0, &say),
+            Outcome::Edit(Request::Dmx(xhape_project::DmxOp::SetDestination {
+                track_id: "dmx".into(),
+                destination: None
+            }))
+        );
+    }
+
+    #[test]
+    fn a_voice_order_should_show_its_state_and_ask_for_work() {
+        let mut live = Live::default();
+        let panel = with_live(&["v"], &live);
+        // Stopped is not known yet: nothing can be prepared, and it says why.
+        assert!(row(&panel, "generate").disabled);
+        assert!(panel.rows.iter().any(|r| r.label == "voice.stopToGenerate"));
+        assert_eq!(row(&panel, "at").value, "01:00:04:00");
+        live.stopped = true;
+        live.views = xhape_project::operator::views(&project(), Some("voice-id"));
+        let panel = with_live(&["v"], &live);
+        assert!(!row(&panel, "generate").disabled);
+        assert_eq!(
+            panel.press("generate", false),
+            Outcome::Run(Job::Generate("v".into()))
+        );
+        assert_eq!(
+            panel.commit("at", "01:00:05:00", &say),
+            Outcome::Edit(Request::Operator(xhape_project::OperatorOp::EditOrder {
+                id: "v".into(),
+                dialogue: None,
+                at: Some(125),
+                alignment: None
+            }))
+        );
+        assert_eq!(
+            panel.commit("at", "x", &say),
+            Outcome::Invalid("voice.positionInvalid".into())
+        );
+        assert_eq!(
+            panel.pick("mode", 1, &say),
+            Outcome::Edit(Request::Operator(xhape_project::OperatorOp::SetMode {
+                id: "v".into(),
+                mode: xhape_project::operator::VoiceMode::Manual
+            }))
+        );
+        assert_eq!(
+            panel.press("add", false),
+            Outcome::Edit(Request::AddOrder {
+                track: "voice".into(),
+                at: 100
+            })
+        );
+        assert_eq!(
+            panel.press("delete", false),
+            Outcome::Edit(Request::RemoveOrder { id: "v".into() })
+        );
+        // Nothing was generated, so there is nothing to hear.
+        assert!(row(&panel, "listen").disabled);
+    }
+
+    #[test]
+    fn a_midi_event_should_pick_the_port_of_its_track() {
+        let live = Live {
+            ports: vec!["A".into(), "B".into(), "B".into()],
+            ..Live::default()
+        };
+        let panel = with_live(&["m"], &live);
+        let port = row(&panel, "port");
+        assert_eq!(port.choices, ["midi.port.none", "A", "B (1)", "B (2)"]);
+        assert_eq!(port.current, 0);
+        assert_eq!(
+            panel.pick("port", 3, &say),
+            Outcome::Edit(Request::Cue(CueOp::SetMidiPort {
+                track_id: "midi".into(),
+                port: Some(MidiPortRef {
+                    port_name: "B".into(),
+                    port_index: 1
+                })
+            }))
+        );
+        assert_eq!(
+            panel.pick("port", 0, &say),
+            Outcome::Edit(Request::Cue(CueOp::SetMidiPort {
+                track_id: "midi".into(),
+                port: None
+            }))
+        );
+    }
+
+    #[test]
+    fn a_linked_file_should_say_when_it_is_offline_and_relink() {
+        use xhape_project::media::{MediaItem, MediaKind, MediaState};
+        let item = |state| MediaItem {
+            id: "a".into(),
+            name: "song.wav".into(),
+            kind: MediaKind::Audio,
+            vector: false,
+            state,
+            path: Some("/x/song.wav".into()),
+            uses: 1,
+        };
+        let online = Live {
+            media: vec![item(MediaState::Online)],
+            ..Live::default()
+        };
+        let panel = with_live(&["c"], &online);
+        assert!(panel.rows.iter().any(|r| r.value == "/x/song.wav"));
+        assert!(panel.rows.iter().all(|r| r.key != "relink"));
+        let offline = Live {
+            media: vec![item(MediaState::Offline)],
+            ..Live::default()
+        };
+        let panel = with_live(&["c"], &offline);
+        assert!(panel.rows.iter().any(|r| r.fault));
+        assert_eq!(
+            panel.press("relink", false),
+            Outcome::Run(Job::Relink("a".into()))
+        );
+        let embedded = Live {
+            media: vec![item(MediaState::Embedded)],
+            ..Live::default()
+        };
+        assert!(
+            with_live(&["c"], &embedded)
+                .rows
+                .iter()
+                .all(|r| r.value != "/x/song.wav")
+        );
+    }
+
+    #[test]
+    fn the_buttons_of_the_tools_should_run_their_jobs() {
+        let mut live = Live {
+            detecting: Some("a".into()),
+            ..Live::default()
+        };
+        let panel = with_live(&["c"], &live);
+        assert!(row(&panel, "bpm.detect").disabled);
+        live.detecting = None;
+        let panel = with_live(&["c"], &live);
+        assert_eq!(
+            panel.press("bpm.detect", false),
+            Outcome::Run(Job::Detect("a".into()))
+        );
+    }
+
+    #[test]
+    fn the_routing_of_the_running_output_should_warn_and_wait() {
+        let project = project();
+        let audio = &project.timelines[0].tracks[0];
+        let state = |status, pending| crate::transport::AudioRoutingState {
+            active: vec![xhape_engine::audio_routing::AudioRouteState {
+                id: routing::PROGRAMME.into(),
+                device: "d".into(),
+                channels: vec![],
+                status,
+            }],
+            active_tracks: vec![routing::TrackRoute {
+                track_id: "audio".into(),
+                output: Some(routing::PROGRAMME.into()),
+            }],
+            desired_tracks: vec![],
+            pending,
+        };
+        use xhape_engine::audio_routing::AudioRouteStatus;
+        let rows = |status, pending| {
+            more::routing_rows(&project, audio, Some(&state(status, pending)), &say)
+        };
+        assert!(rows(AudioRouteStatus::Ready, false).is_empty());
+        assert_eq!(
+            rows(AudioRouteStatus::Lost, false)[0].label,
+            "routing.state.lost"
+        );
+        assert_eq!(
+            rows(AudioRouteStatus::Ready, true)[0].label,
+            "routing.pending routing.active:routing.programme"
+        );
+        // Edit auditioning says so instead of the effective output.
+        let live = Live {
+            audition: true,
+            ..Live::default()
+        };
+        let panel = with_live(&["c"], &live);
+        assert_eq!(
+            row(&panel, "route").note,
+            "routing.previewActive:routing.programme"
+        );
+    }
+
+    #[test]
+    fn a_selected_envelope_point_should_pick_its_curve() {
+        let mut project = project();
+        if let TrackKind::Audio { clips } = &mut project.timelines[0].tracks[0].kind {
+            clips[0].envelope = vec![
+                xhape_project::EnvPoint {
+                    at: 0,
+                    gain_db: 0.0,
+                    curve: Default::default(),
+                },
+                xhape_project::EnvPoint {
+                    at: 1000,
+                    gain_db: -6.0,
+                    curve: EnvCurve::Hold,
+                },
+            ];
+        }
+        let live = Live {
+            point: Some(1),
+            ..Live::default()
+        };
+        let ids = vec!["c".to_owned()];
+        let panel = Panel::of(&project, &project.timelines[0], &ids, None, &live, &say).unwrap();
+        assert_eq!(row(&panel, "env.curve").current, 4);
+        assert_eq!(
+            panel.pick("env.curve", 1, &say),
+            Outcome::Edit(Request::EnvelopeCurve {
+                id: "c".into(),
+                index: 1,
+                curve: EnvCurve::Smooth
+            })
+        );
+        // A point that is not there shows nothing.
+        let live = Live {
+            point: Some(9),
+            ..Live::default()
+        };
+        let panel = Panel::of(&project, &project.timelines[0], &ids, None, &live, &say).unwrap();
+        assert!(panel.rows.iter().all(|r| r.key != "env.curve"));
+    }
+
+    #[test]
+    fn colours_should_be_named_and_an_empty_note_should_open_for_writing() {
+        let panel = panel(&["n"], None).unwrap();
+        assert_eq!(row(&panel, "color").cells[0], "track.color.teal");
+        assert_eq!(row(&panel, "text").current, 0);
+        let mut project = project();
+        if let TrackKind::Notes { notes } = &mut project.timelines[0].tracks[1].kind {
+            notes[0].text.clear();
+        }
+        let ids = vec!["n".to_owned()];
+        let panel = Panel::of(
+            &project,
+            &project.timelines[0],
+            &ids,
+            None,
+            &Live::default(),
+            &say,
+        )
+        .unwrap();
+        assert_eq!(row(&panel, "text").current, 1);
+    }
+    #[test]
+    fn a_video_should_offer_hap_only_when_it_is_not_hap_and_show_the_progress() {
+        let codecs = |codec: &str| [("v".to_owned(), codec.to_owned())].into();
+        let keys = |live: &Live| -> Vec<String> {
+            more::hap_rows(live, "v", &say)
+                .into_iter()
+                .map(|r| r.key)
+                .collect()
+        };
+        let mut live = Live {
+            codecs: codecs("h264"),
+            hap: true,
+            ..Live::default()
+        };
+        assert_eq!(keys(&live), ["", "hap.convert", ""]);
+        live.converting = Some(Converting {
+            asset: "v".into(),
+            percent: 40,
+            cancelled: false,
+        });
+        let rows = more::hap_rows(&live, "v", &say);
+        assert_eq!(rows[1].label, "videoClip.hap.converting:40");
+        assert_eq!(rows[2].current, 40);
+        assert_eq!(rows[3].key, "hap.cancel");
+        live.codecs = codecs("hap");
+        assert_eq!(keys(&live), [""]);
+        live.hap = false;
+        live.codecs = codecs("h264");
+        assert_eq!(keys(&live), [""]);
     }
 }
