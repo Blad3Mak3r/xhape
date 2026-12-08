@@ -5,6 +5,7 @@ pub mod events;
 pub mod gpu;
 pub mod language;
 pub mod shell;
+pub mod theme;
 pub mod windowing;
 
 slint::include_modules!();

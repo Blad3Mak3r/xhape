@@ -68,6 +68,7 @@ impl Shell {
     /// Opens the launcher, which runs the startup checks and then hands over to the next window.
     pub fn start(&self) -> Result<(), PlatformError> {
         let launcher = LauncherWindow::new()?;
+        crate::apply_theme!(launcher);
         // Once a component exists; the language is read where it blocks nothing.
         self.background(
             |app| app.preferences_get().ok().and_then(|prefs| prefs.locale),
@@ -124,6 +125,7 @@ impl Shell {
 
     fn show_welcome(self: &Rc<Self>) -> Result<(), String> {
         let welcome = WelcomeWindow::new().map_err(|err| err.to_string())?;
+        crate::apply_theme!(welcome);
         let shell = Rc::downgrade(self);
         welcome.on_new_show(move || {
             if let Some(shell) = shell.upgrade() {
@@ -146,6 +148,7 @@ impl Shell {
     fn show_editor(self: &Rc<Self>, route: &str) -> Result<(), String> {
         log::info!("opening the editor at {route}");
         let editor = EditorWindow::new().map_err(|err| err.to_string())?;
+        crate::apply_theme!(editor);
         let shell = Rc::downgrade(self);
         editor.on_open_graph({
             let shell = shell.clone();
@@ -198,7 +201,10 @@ impl Shell {
         let mut windows = self.windows.borrow_mut();
         if windows.graph.is_none() {
             match GraphWindow::new() {
-                Ok(window) => windows.graph = Some(window),
+                Ok(window) => {
+                    crate::apply_theme!(window);
+                    windows.graph = Some(window);
+                }
                 Err(err) => return log::error!("the Graph Editor did not open: {err}"),
             }
         }
@@ -215,7 +221,10 @@ impl Shell {
         let mut windows = self.windows.borrow_mut();
         if windows.advanced_output.is_none() {
             match AdvancedOutputWindow::new() {
-                Ok(window) => windows.advanced_output = Some(window),
+                Ok(window) => {
+                    crate::apply_theme!(window);
+                    windows.advanced_output = Some(window);
+                }
                 Err(err) => return log::error!("the advanced output did not open: {err}"),
             }
         }

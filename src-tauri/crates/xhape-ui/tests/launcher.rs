@@ -41,3 +41,26 @@ fn the_language_should_follow_the_selected_catalogue() {
     language::select(None);
     assert_eq!(shown(&welcome, "Welcome to Xhape"), 1);
 }
+
+#[test]
+fn a_short_window_should_take_the_compact_density() {
+    use xhape_ui::Theme;
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    welcome.show().unwrap();
+    let theme = welcome.global::<Theme>();
+
+    welcome
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 900.0));
+    slint::platform::update_timers_and_animations();
+    assert!(!theme.get_compact());
+    assert_eq!(theme.get_statusbar_h(), 34.0);
+
+    welcome
+        .window()
+        .set_size(slint::LogicalSize::new(1366.0, 768.0));
+    slint::platform::update_timers_and_animations();
+    assert!(theme.get_compact());
+    assert_eq!(theme.get_statusbar_h(), 28.0);
+}
