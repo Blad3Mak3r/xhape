@@ -8,11 +8,14 @@ use std::rc::Rc;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
-use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{
+    ComponentHandle, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, SharedString, VecModel,
+};
 use xhape_app::timeline_view::edit::Request;
 use xhape_app::{App, Paths};
 use xhape_ui::timeline::{Mods, TimelineView, media_of};
-use xhape_ui::{EditorWindow, TimelineData, Words};
+use xhape_ui::{EditorWindow, MenuEntry, MenuKind, TimelineData, Words};
 
 thread_local! {
     static LAST: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
@@ -57,6 +60,21 @@ fn shoot(window: &EditorWindow, width: u32, height: u32, name: &str) {
         .unwrap();
 }
 
+/// The project with the tempo of its songs, found as the editor finds it (derived from the audio, not an edit).
+fn with_tempo(app: &App, project: &xhape_project::Project) -> xhape_project::Project {
+    let mut project = project.clone();
+    for asset in &mut project.assets {
+        if asset.bpm.is_none() {
+            asset.bpm = app
+                .audio_detect_bpm(asset)
+                .ok()
+                .flatten()
+                .map(|bpm| (bpm * 100.0).round() / 100.0);
+        }
+    }
+    project
+}
+
 #[test]
 fn the_timeline_of_a_show_should_draw() {
     let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
@@ -71,17 +89,7 @@ fn the_timeline_of_a_show_should_draw() {
     });
     let state = app.project_open(show).unwrap();
     let media = media_of(&app, &state.project);
-    // The tempo of the songs, found as the editor finds it (derived from the audio, not an edit).
-    let mut project = state.project.clone();
-    for asset in &mut project.assets {
-        if asset.bpm.is_none() {
-            asset.bpm = app
-                .audio_detect_bpm(asset)
-                .ok()
-                .flatten()
-                .map(|bpm| (bpm * 100.0).round() / 100.0);
-        }
-    }
+    let project = with_tempo(&app, &state.project);
 
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
@@ -148,7 +156,8 @@ fn the_timeline_of_a_show_should_edit() {
     let mut view = TimelineView::default();
     view.attach(&window);
     view.set_media(media_of(&app, &state.project));
-    view.load(&window, &state.project, &state.active, &say);
+    let project = with_tempo(&app, &state.project);
+    view.load(&window, &project, &state.active, &say);
     view.bar(&window, &state.project, &state.active, false, &say);
     shoot(&window, 1366, 768, "c2-edit-warmup.png");
     let data = window.global::<TimelineData>();
@@ -231,4 +240,97 @@ fn the_timeline_of_a_show_should_edit() {
     shoot(&window, 1366, 768, "c2-edit-box.png");
     view.release(&window);
     assert!(!view.selection().is_empty());
+}
+
+/// The arrow keys nudge the selection, and the popups of Snap and Ripple list their rows.
+#[test]
+fn the_selection_should_nudge_and_the_options_should_open() {
+    let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
+        return;
+    };
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-timeline-nudge-shots");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app.project_open(show).unwrap();
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let say = |key: &str| {
+        window
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    };
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.set_media(media_of(&app, &state.project));
+    view.load(&window, &state.project, &state.active, &say);
+    view.bar(&window, &state.project, &state.active, false, &say);
+    assert!(view.nudge_request(1).is_none(), "nothing selected");
+    view.set_zoom(&window, 1.6, 0.0);
+    let lane = view
+        .lanes()
+        .lanes
+        .iter()
+        .position(|l| l.name == "Stage manager")
+        .unwrap();
+    let y = view.lanes().lanes[lane].y + 20.0;
+    view.press(&window, 300.0, y, Mods::default());
+    view.release(&window);
+    match view.nudge_request(25) {
+        Some(Request::Move { delta: 25, ids, .. }) => assert_eq!(ids.len(), 1),
+        other => panic!("a move by 25 frames, not {other:?}"),
+    }
+    // Going back is stopped at the start of the timeline.
+    match view.nudge_request(-1_000_000) {
+        Some(Request::Move { delta, .. }) => assert!(delta > -1_000_000 && delta <= 0),
+        None => {}
+        other => panic!("a move, not {other:?}"),
+    }
+    view.set_grid_step(2);
+    assert_eq!(view.grid_step(), 2);
+    view.set_grid_step(0);
+
+    // The chevrons open the drawn menus of the options: the rows come from the window's glue, so give them here.
+    let data = window.global::<TimelineData>();
+    let row = |label: &str, checked: bool, kind| MenuEntry {
+        kind,
+        label: label.into(),
+        shortcut: SharedString::new(),
+        checked,
+        disabled: false,
+        sub: ModelRc::default(),
+    };
+    data.set_snap_menu(ModelRc::new(VecModel::from(vec![
+        row("Snap", true, MenuKind::Item),
+        row("", false, MenuKind::Rule),
+        row("Snap to", false, MenuKind::Heading),
+        row("Grid", true, MenuKind::Item),
+        row("Clips and notes", true, MenuKind::Item),
+        row("Playhead", true, MenuKind::Item),
+        row("Markers and regions", false, MenuKind::Item),
+        row("", false, MenuKind::Rule),
+        row("Grid step", false, MenuKind::Heading),
+        row("Automatic (follows the zoom)", true, MenuKind::Item),
+        row("Beat", false, MenuKind::Item),
+    ])));
+    shoot(&window, 1366, 768, "c2-menu-warmup.png");
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    let click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+        surface.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        surface.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    click(860.0, 159.0);
+    shoot(&window, 1366, 768, "c2-menu-snap.png");
 }
