@@ -1,0 +1,220 @@
+//! The windows of U5 draw with the software renderer and no display: the screenshots of the launcher, the
+//! welcome window, About, the update prompt and the unsaved-changes and recovery dialogs, with made-up data.
+//! They go to `XHAPE_GALLERY_DIR` (default `target/gallery`) as `u5-*.png`; the data exists only here.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, VecModel};
+use xhape_ui::{
+    AboutWindow, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow, StartupState,
+    TemplateRow, UpdateStep, UpdateView, WelcomeWindow,
+};
+
+thread_local! {
+    static LAST: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+}
+
+struct Headless;
+
+impl Platform for Headless {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        LAST.with(|last| *last.borrow_mut() = Some(window.clone()));
+        Ok(window)
+    }
+}
+
+/// `window` drawn at `width` x `height`, saved as `name`; answers the pixels.
+fn shoot<C: ComponentHandle>(window: &C, width: u32, height: u32, name: &str) -> Vec<Rgb8Pixel> {
+    window.show().unwrap();
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    let size = PhysicalSize::new(width, height);
+    surface.set_size(size);
+    slint::platform::update_timers_and_animations();
+    let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
+    let drawn = surface.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, width as usize);
+    });
+    assert!(drawn, "{name} had something to draw");
+
+    let dir = std::env::var_os("XHAPE_GALLERY_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/gallery"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::File::create(dir.join(name)).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&bytes)
+        .unwrap();
+    window.hide().unwrap();
+    pixels
+}
+
+fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows))
+}
+
+fn recent(name: &str, path: &str, vj: bool, state: i32, age: (i32, i32)) -> RecentRow {
+    RecentRow {
+        path: path.into(),
+        name: name.into(),
+        initials: name
+            .split_whitespace()
+            .filter_map(|word| word.chars().next())
+            .collect::<String>()
+            .to_uppercase()
+            .into(),
+        vj,
+        state,
+        rate: 1,
+        tracks: 12,
+        layers: 4,
+        decks: 3,
+        clips: 28,
+        age_unit: age.0,
+        age: age.1,
+    }
+}
+
+fn recents() -> ModelRc<RecentRow> {
+    model(vec![
+        recent(
+            "Opening night",
+            "/shows/opening-night.xhape",
+            false,
+            0,
+            (3, 2),
+        ),
+        recent("Club visuals", "/shows/club-visuals.xhape", true, 0, (2, 5)),
+        recent("Old tour", "/usb/old-tour.xhape", false, 2, (3, 40)),
+    ])
+}
+
+fn recoveries() -> ModelRc<RecoveryRow> {
+    model(vec![
+        RecoveryRow {
+            id: "a".into(),
+            name: "Opening night".into(),
+            path: "/shows/opening-night.xhape".into(),
+            saved_at: "2026-12-07 21:40".into(),
+            readable: true,
+        },
+        RecoveryRow {
+            id: "b".into(),
+            name: "".into(),
+            path: "".into(),
+            saved_at: "2026-12-06 09:12".into(),
+            readable: false,
+        },
+    ])
+}
+
+fn startup(state: StartupState, count: i32) -> StartupRow {
+    StartupRow {
+        state,
+        count,
+        message: "".into(),
+    }
+}
+
+fn differ(a: &[Rgb8Pixel], b: &[Rgb8Pixel]) -> bool {
+    a.len() != b.len()
+        || a.iter()
+            .zip(b)
+            .any(|(x, y)| (x.r, x.g, x.b) != (y.r, y.g, y.b))
+}
+
+#[test]
+fn the_windows_of_u5_should_draw() {
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+
+    let launcher = LauncherWindow::new().unwrap();
+    launcher.set_rows(model(vec![
+        startup(StartupState::Ready, 2),
+        startup(StartupState::Missing, 0),
+        startup(StartupState::Running, -1),
+        startup(StartupState::Waiting, -1),
+    ]));
+    let running = shoot(&launcher, 440, 260, "u5-launcher.png");
+    launcher.set_rows(model(vec![
+        startup(StartupState::Ready, 2),
+        startup(StartupState::Missing, 0),
+        startup(StartupState::Ready, -1),
+        StartupRow {
+            state: StartupState::Fault,
+            count: -1,
+            message: "MTC messages do not decode to the timecode they were built from".into(),
+        },
+    ]));
+    launcher.set_finished(true);
+    let done = shoot(&launcher, 440, 260, "u5-launcher-done.png");
+    assert!(differ(&running, &done), "the list follows the checks");
+
+    let welcome = WelcomeWindow::new().unwrap();
+    welcome.set_recents(recents());
+    let normal = shoot(&welcome, 1100, 860, "u5-welcome.png");
+    let compact = shoot(&welcome, 760, 520, "u5-welcome-compact.png");
+    assert!(differ(&normal, &compact));
+    shoot(&welcome, 640, 420, "u5-welcome-narrow.png");
+
+    welcome.set_recoveries(recoveries());
+    welcome.set_pending_name("Encore.xhape".into());
+    welcome.set_templates(model(vec![TemplateRow {
+        id: "club".into(),
+        name: "Club rig".into(),
+        layers: 4,
+        columns: 8,
+    }]));
+    shoot(&welcome, 1100, 860, "u5-welcome-recovery.png");
+    welcome.set_asking_discard_id("a".into());
+    welcome.set_asking_discard_name("Opening night".into());
+    shoot(&welcome, 1100, 860, "u5-recovery-discard.png");
+    shoot(&welcome, 760, 520, "u5-recovery-discard-compact.png");
+    welcome.set_asking_discard_id("".into());
+    welcome.set_asking_delete_path("/shows/club-visuals.xhape".into());
+    welcome.set_asking_delete_name("Club visuals".into());
+    shoot(&welcome, 1100, 860, "u5-delete-show.png");
+    welcome.set_asking_delete_path("".into());
+    welcome.set_filter(2);
+    shoot(&welcome, 1100, 860, "u5-welcome-vj-filter.png");
+
+    let empty = WelcomeWindow::new().unwrap();
+    shoot(&empty, 1100, 860, "u5-welcome-empty.png");
+
+    let about = AboutWindow::new().unwrap();
+    about.set_version("0.7.0".into());
+    let update = |step, version: &str, code: &str, progress| UpdateView {
+        step,
+        version: version.into(),
+        code: code.into(),
+        progress,
+    };
+    about.set_update(update(UpdateStep::Current, "", "", -1.0));
+    shoot(&about, 380, 760, "u5-about.png");
+    about.set_update(update(UpdateStep::Available, "0.8.0", "", -1.0));
+    shoot(&about, 380, 760, "u5-update-available.png");
+    about.set_update(update(UpdateStep::Installing, "0.8.0", "", 0.45));
+    shoot(&about, 380, 760, "u5-update-installing.png");
+    about.set_update(update(
+        UpdateStep::Failed,
+        "0.8.0",
+        "connection reset",
+        -1.0,
+    ));
+    shoot(&about, 380, 760, "u5-update-failed.png");
+
+    let editor = EditorWindow::new().unwrap();
+    editor.set_show_name("Opening night".into());
+    editor.set_asking_unsaved(true);
+    shoot(&editor, 760, 520, "u5-unsaved-compact.png");
+    shoot(&editor, 1100, 860, "u5-unsaved.png");
+}

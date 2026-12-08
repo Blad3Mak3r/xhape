@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use xhape_app::startup::StepId;
 use xhape_app::{App, Event};
 
 use crate::language;
@@ -22,16 +21,11 @@ pub fn bridge(app: &Arc<App>) {
             on_ui(move |_| language::select(locale));
         }
         Event::StartupStep(step) => {
-            let index = match step.id {
-                StepId::Audio => 0,
-                StepId::Midi => 1,
-                StepId::Ltc => 2,
-                StepId::Mtc => 3,
-            };
             if let Some(message) = &step.message {
-                log::warn!("startup step {index}: {message}");
+                log::warn!("startup step {:?}: {message}", step.id);
             }
-            on_ui(move |shell| shell.set_startup_step(index));
+            let step = step.clone();
+            on_ui(move |shell| shell.set_startup_step(&step));
         }
         _ => {}
     });

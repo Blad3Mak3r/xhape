@@ -1,0 +1,24 @@
+import { Theme } from "theme.slint";
+
+// `BrandMark`: the Xhape symbol and its wordmark. The symbol is the one file of the web UI.
+export component BrandMark inherits HorizontalLayout {
+    in property <length> symbol-height: 18px;
+    in property <length> font-size: 13px;
+    spacing: root.symbol-height * 0.45;
+    alignment: start;
+    Image {
+        source: @image-url("../../../../src/assets/xhape-symbol.svg");
+        width: root.symbol-height;
+        height: root.symbol-height;
+        image-fit: contain;
+        y: (parent.height - self.height) / 2;
+    }
+    Text {
+        text: @tr("app.title" => "Xhape");
+        color: Theme.ink;
+        font-size: root.font-size;
+        font-weight: Theme.weight-bold;
+        letter-spacing: 0.16 * root.font-size;
+        vertical-alignment: center;
+    }
+}

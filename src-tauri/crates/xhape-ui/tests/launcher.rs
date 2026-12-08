@@ -1,7 +1,7 @@
 //! The windows build and show with no display.
 
 use i_slint_backend_testing::ElementHandle;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use xhape_app::preferences::Locale;
 use xhape_ui::{
     AdvancedOutputWindow, EditorWindow, GraphWindow, LauncherWindow, WelcomeWindow, language,
@@ -12,10 +12,9 @@ fn windows_should_build_and_show_on_the_testing_backend() {
     i_slint_backend_testing::init_no_event_loop();
 
     let launcher = LauncherWindow::new().unwrap();
-    assert_eq!(launcher.get_step(), -1);
-    launcher.set_step(2);
+    assert_eq!(launcher.get_rows().row_count(), 4);
+    assert!(!launcher.get_finished());
     launcher.show().unwrap();
-    assert_eq!(launcher.get_step(), 2);
 
     WelcomeWindow::new().unwrap().show().unwrap();
     EditorWindow::new().unwrap().show().unwrap();
@@ -33,13 +32,13 @@ fn the_language_should_follow_the_selected_catalogue() {
     i_slint_backend_testing::init_no_event_loop();
     let welcome = WelcomeWindow::new().unwrap();
     welcome.show().unwrap();
-    assert_eq!(shown(&welcome, "Welcome to Xhape"), 1);
+    assert_eq!(shown(&welcome, "About Xhape"), 1);
 
     language::select(Some(Locale::Es));
-    assert_eq!(shown(&welcome, "Bienvenido a Xhape"), 1);
+    assert_eq!(shown(&welcome, "Acerca de Xhape"), 1);
 
     language::select(None);
-    assert_eq!(shown(&welcome, "Welcome to Xhape"), 1);
+    assert_eq!(shown(&welcome, "About Xhape"), 1);
 }
 
 #[test]

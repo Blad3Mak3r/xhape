@@ -228,6 +228,10 @@ export const chrome = {
   "menu.media": "Medios…",
   "launcher.starting": "Iniciando",
   "welcome.title": "Bienvenido a Xhape",
+  "welcome.ago.now": "ahora mismo",
+  "welcome.ago.minutes": "hace {count} min",
+  "welcome.ago.hours": "hace {count} h",
+  "welcome.ago.days": "hace {count} d",
   "editor.windowTitle": "Editor de Xhape",
   "ui.pending": "Esta ventana llega en una versión posterior.",
 } satisfies Partial<Record<MessageKey, string>>;

@@ -4,9 +4,12 @@
 pub mod events;
 pub mod gpu;
 pub mod language;
+pub mod links;
 pub mod menu;
 pub mod shell;
 pub mod theme;
+pub mod updater;
+pub mod welcome;
 pub mod windowing;
 
 slint::include_modules!();

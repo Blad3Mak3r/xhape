@@ -3703,6 +3703,22 @@ msgctxt "welcome.title"
 msgid "Welcome to Xhape"
 msgstr "Bienvenido a Xhape"
 
+msgctxt "welcome.ago.now"
+msgid "just now"
+msgstr "ahora mismo"
+
+msgctxt "welcome.ago.minutes"
+msgid "{0} min ago"
+msgstr "hace {0} min"
+
+msgctxt "welcome.ago.hours"
+msgid "{0} h ago"
+msgstr "hace {0} h"
+
+msgctxt "welcome.ago.days"
+msgid "{0} d ago"
+msgstr "hace {0} d"
+
 msgctxt "editor.windowTitle"
 msgid "Xhape editor"
 msgstr "Editor de Xhape"

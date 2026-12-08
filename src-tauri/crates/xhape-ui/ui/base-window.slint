@@ -1,0 +1,11 @@
+import { Theme } from "theme.slint";
+
+// What every window of the app shares: the panel ground, the fonts of the theme and the density step of the CSS
+// (short windows use the compact values of `Theme`, as `@media (height <= 820px)` does).
+export component BaseWindow inherits Window {
+    background: Theme.panel;
+    default-font-family: Theme.font-ui;
+    default-font-size: Theme.text-body;
+    init => { Theme.compact = self.height <= 820px; }
+    changed height => { Theme.compact = self.height <= 820px; }
+}

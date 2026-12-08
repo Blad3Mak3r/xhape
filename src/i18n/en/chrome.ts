@@ -226,6 +226,10 @@ export const chrome = {
   "menu.media": "Media…",
   "launcher.starting": "Starting",
   "welcome.title": "Welcome to Xhape",
+  "welcome.ago.now": "just now",
+  "welcome.ago.minutes": "{count} min ago",
+  "welcome.ago.hours": "{count} h ago",
+  "welcome.ago.days": "{count} d ago",
   "editor.windowTitle": "Xhape editor",
   "ui.pending": "This window arrives in a later version.",
 } as const;
