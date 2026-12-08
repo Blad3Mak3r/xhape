@@ -13,7 +13,9 @@ use slint::{CloseRequestResponse, ComponentHandle, PlatformError};
 use xhape_app::App;
 use xhape_app::windows::AfterLauncher;
 
-use crate::{AdvancedOutputWindow, EditorWindow, GraphWindow, LauncherWindow, WelcomeWindow, gpu};
+use crate::{
+    AdvancedOutputWindow, EditorWindow, GraphWindow, LauncherWindow, WelcomeWindow, gpu, language,
+};
 
 thread_local! {
     static SHELL: OnceCell<Rc<Shell>> = const { OnceCell::new() };
@@ -66,6 +68,11 @@ impl Shell {
     /// Opens the launcher, which runs the startup checks and then hands over to the next window.
     pub fn start(&self) -> Result<(), PlatformError> {
         let launcher = LauncherWindow::new()?;
+        // Once a component exists; the language is read where it blocks nothing.
+        self.background(
+            |app| app.preferences_get().ok().and_then(|prefs| prefs.locale),
+            |_, locale| language::select(locale),
+        );
         show(&launcher)?;
         self.windows.borrow_mut().launcher = Some(launcher);
         self.background(
