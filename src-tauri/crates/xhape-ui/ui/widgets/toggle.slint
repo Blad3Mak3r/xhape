@@ -24,9 +24,11 @@ export component Checkbox inherits Rectangle {
     in property <string> text;
     in-out property <bool> checked;
     in property <bool> enabled: true;
+    // A long text goes on to more lines instead of running past the edge.
+    in property <bool> wrap;
     callback toggled(bool);
 
-    height: 16px;
+    height: root.wrap ? max(16px, label.preferred-height) : 16px;
     preferred-width: 16px + Theme.space-m + label.preferred-width;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: checkbox;
@@ -63,9 +65,11 @@ export component Checkbox inherits Rectangle {
     }
     label := Text {
         x: 16px + Theme.space-m;
+        width: root.wrap ? root.width - 16px - Theme.space-m : self.preferred-width;
         text: root.text;
         color: Theme.ink;
-        vertical-alignment: center;
+        wrap: root.wrap ? word-wrap : no-wrap;
+        vertical-alignment: root.wrap ? top : center;
     }
     touch := TouchArea {
         enabled: root.enabled;

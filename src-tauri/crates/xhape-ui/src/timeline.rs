@@ -18,6 +18,7 @@ use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
 };
 use xhape_app::timeline_view::follow::Follower;
+use xhape_app::timeline_view::inspector::{self, Live, Outcome, Panel, Say, Shape};
 use xhape_app::timeline_view::lanes::{
     CLIP_INSET, CONTROL_RAIL_H, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View, VoiceMedia,
     Words, dim,
@@ -34,7 +35,10 @@ use xhape_project::{BeatSegment, Project, TempoChange, TempoMap, Timeline, Timel
 use crate::editor;
 use xhape_project::Ripple;
 
-use crate::{ClipSlot, EditorWindow, Ghost, HeaderRow, LaneRow, MarkRow, TickMark, TimelineData};
+use crate::{
+    ClipSlot, EditorWindow, Ghost, HeaderRow, InspectorRow, LaneRow, MarkRow, TickMark,
+    TimelineData,
+};
 use crate::{MenuEntry, MenuKind, TabItem};
 
 /// Each wheel step of Ctrl+wheel and each press of a zoom button changes the zoom by this much.
@@ -197,6 +201,13 @@ pub struct TimelineView {
     // Editing: what is selected, the gesture under the pointer, and the magnet and ripple.
     selected: Vec<String>,
     picked: HashSet<String>,
+    /// The track whose header was clicked, shown in the panel while no item is selected.
+    selected_track: Option<String>,
+    /// The envelope point that was pressed last, as the clip and its index, while that clip stays selected.
+    selected_point: Option<(String, usize)>,
+    /// What the SELECTION panel lists now, and the model it is drawn from.
+    panel: Option<Panel>,
+    inspector: Rc<VecModel<InspectorRow>>,
     gesture: Gesture,
     snap_on: bool,
     sources: Sources,
@@ -214,6 +225,74 @@ pub struct TimelineView {
     renaming: Option<String>,
     naming: Option<Naming>,
     rail: RailGesture,
+}
+
+/// What the user did in a row of the SELECTION panel.
+pub enum Used<'a> {
+    Text(&'a str),
+    Pick(usize),
+    Press(bool),
+}
+
+/// A row of the panel as the window draws it.
+fn inspector_row(row: &inspector::Row) -> InspectorRow {
+    let entry = |label: &String| MenuEntry {
+        kind: MenuKind::Item,
+        label: label.as_str().into(),
+        shortcut: SharedString::new(),
+        checked: false,
+        disabled: false,
+        sub: ModelRc::default(),
+    };
+    InspectorRow {
+        shape: match row.shape {
+            Shape::Note => 0,
+            Shape::Title => 1,
+            Shape::Fact => 2,
+            Shape::Text => 3,
+            Shape::Mono => 4,
+            Shape::Area => 5,
+            Shape::Choice => 6,
+            Shape::Check => 7,
+            Shape::Button => 8,
+            Shape::Danger => 9,
+            Shape::Swatches => 10,
+            Shape::Cells => 11,
+            Shape::Progress => 12,
+            Shape::Warning => 13,
+        },
+        key: row.key.as_str().into(),
+        label: row.label.as_str().into(),
+        value: row.value.as_str().into(),
+        note: row.note.as_str().into(),
+        invalid: row.fault,
+        disabled: row.disabled,
+        current: row.current,
+        cells: ModelRc::new(VecModel::from(
+            row.cells
+                .iter()
+                .map(|c| SharedString::from(c.as_str()))
+                .collect::<Vec<_>>(),
+        )),
+        options: if row.shape == Shape::Choice {
+            ModelRc::new(VecModel::from(
+                row.choices.iter().map(entry).collect::<Vec<_>>(),
+            ))
+        } else {
+            ModelRc::default()
+        },
+        colors: if row.shape == Shape::Swatches {
+            ModelRc::new(VecModel::from(
+                row.choices
+                    .iter()
+                    .filter_map(|hex| xhape_app::timeline_view::lanes::hex(hex))
+                    .map(|[r, g, b]| Color::from_rgb_u8(r, g, b))
+                    .collect::<Vec<_>>(),
+            ))
+        } else {
+            ModelRc::default()
+        },
+    }
 }
 
 /// The pointer gesture in progress on a rail. Positions are content pixels.
@@ -354,6 +433,10 @@ impl Default for TimelineView {
             scratch: Vec::new(),
             selected: Vec::new(),
             picked: HashSet::new(),
+            selected_track: None,
+            selected_point: None,
+            panel: None,
+            inspector: Rc::default(),
             gesture: Gesture::None,
             snap_on: true,
             sources: Sources::default(),
@@ -378,6 +461,7 @@ impl TimelineView {
         let data = window.global::<TimelineData>();
         data.set_lanes(ModelRc::from(self.lane_rows.clone()));
         data.set_headers(ModelRc::from(self.headers.clone()));
+        data.set_inspector(ModelRc::from(self.inspector.clone()));
         data.set_ticks(ModelRc::from(self.ticks.clone()));
         data.set_marks(ModelRc::from(self.marks_model.clone()));
         data.set_controls(ModelRc::from(self.controls_model.clone()));
@@ -457,6 +541,13 @@ impl TimelineView {
         self.rail = RailGesture::None;
         self.gesture = Gesture::None;
         self.selected.retain(|id| self.lanes.index.contains_key(id));
+        if self
+            .selected_track
+            .as_ref()
+            .is_some_and(|id| !self.lanes.lanes.iter().any(|l| &l.id == id))
+        {
+            self.selected_track = None;
+        }
         self.picked = self.selected.iter().cloned().collect();
         self.pools.clear();
         self.shadow.clear();
@@ -492,6 +583,14 @@ impl TimelineView {
                 gain: meter::format_db(lane.gain_db).into(),
                 lit: 0,
                 clipped: false,
+                output: timeline
+                    .tracks
+                    .iter()
+                    .find(|t| t.id == lane.id)
+                    .and_then(|t| inspector::track_output(project, t, &|k, _| say(k)))
+                    .unwrap_or_default()
+                    .into(),
+                selected: self.selected_track.as_deref() == Some(lane.id.as_str()),
             });
             self.pools.push(pool);
             self.shadow.push(vec![Slot::default(); lane.pool()]);
@@ -850,13 +949,138 @@ impl TimelineView {
     pub fn set_selection(&mut self, window: &EditorWindow, ids: Vec<String>) {
         if !ids.is_empty() {
             self.pick_mark(window, None);
+            self.pick_track(None);
         }
         if ids == self.selected {
             return;
         }
+        self.selected_point = None;
         self.picked = ids.iter().cloned().collect();
         self.selected = ids;
         self.update(window);
+    }
+
+    /// The track whose header was clicked, when no item is selected.
+    pub fn selected_track(&self) -> Option<&str> {
+        self.selected_track.as_deref()
+    }
+
+    /// Marks the header of `id` as the one selected (or none).
+    fn pick_track(&mut self, id: Option<String>) {
+        if self.selected_track == id {
+            return;
+        }
+        self.selected_track = id;
+        for (at, lane) in self.lanes.lanes.iter().enumerate() {
+            let on = self.selected_track.as_deref() == Some(lane.id.as_str());
+            if let Some(mut row) = self.headers.row_data(at)
+                && row.selected != on
+            {
+                row.selected = on;
+                self.headers.set_row_data(at, row);
+            }
+        }
+    }
+
+    /// A click on a header selects its track and lets go of the items and marks.
+    pub fn select_track(&mut self, window: &EditorWindow, id: &str) {
+        self.pick_mark(window, None);
+        self.selected.clear();
+        self.picked.clear();
+        self.pick_track(Some(id.to_owned()));
+        self.update(window);
+    }
+
+    /// The kind of lane of the one item that is selected.
+    pub fn selected_kind(&self) -> Option<Kind> {
+        let [id] = &self.selected[..] else {
+            return None;
+        };
+        let &(l, _) = self.lanes.index.get(id)?;
+        Some(self.lanes.lanes[l].kind)
+    }
+
+    /// The codec of each video of the show, by id.
+    pub fn codecs(&self) -> HashMap<String, String> {
+        self.media
+            .video
+            .iter()
+            .map(|(id, video)| (id.clone(), video.codec.clone()))
+            .collect()
+    }
+
+    /// The id of the track of the header `index`.
+    pub fn track_at(&self, index: usize) -> Option<String> {
+        self.lanes.lanes.get(index).map(|lane| lane.id.clone())
+    }
+
+    /// The id of the track whose header is at `y` pixels from the top of the rows.
+    pub fn header_at(&self, y: f64) -> Option<String> {
+        let lane = &self.lanes.lanes[self.lanes.lane_at(y)?];
+        Some(lane.id.clone())
+    }
+
+    /// Writes the rows of the SELECTION panel: of the item or track selected, if it has any.
+    pub fn show_inspector(
+        &mut self,
+        window: &EditorWindow,
+        project: &Project,
+        active: &str,
+        mut live: Live,
+        say: Say,
+    ) {
+        live.point = self
+            .selected_point
+            .as_ref()
+            .filter(|(id, _)| self.selected.len() == 1 && self.selected[0] == *id)
+            .map(|(_, index)| *index);
+        let ids = if self.selected.is_empty() {
+            &[][..]
+        } else {
+            &self.selected[..]
+        };
+        self.panel = project.timeline(active).and_then(|timeline| {
+            Panel::of(
+                project,
+                timeline,
+                ids,
+                self.selected_track.as_deref(),
+                &live,
+                say,
+            )
+        });
+        let rows: Vec<InspectorRow> = self
+            .panel
+            .iter()
+            .flat_map(|panel| &panel.rows)
+            .map(inspector_row)
+            .collect();
+        self.inspector.set_vec(rows);
+        let _ = window;
+    }
+
+    /// What a field of the panel asked for.
+    pub fn inspect(&self, key: &str, what: Used<'_>, say: Say) -> Outcome {
+        match (&self.panel, what) {
+            (Some(panel), Used::Text(text)) => panel.commit(key, text, say),
+            (Some(panel), Used::Pick(index)) => panel.pick(key, index, say),
+            (Some(panel), Used::Press(on)) => panel.press(key, on),
+            (None, _) => Outcome::Nothing,
+        }
+    }
+
+    /// The text of the field `key` was refused: it shows `message` under it.
+    pub fn refuse(&self, key: &str, message: &str) {
+        if let Some(at) = self
+            .panel
+            .as_ref()
+            .and_then(|p| p.rows.iter().position(|r| r.key == key))
+            && let Some(mut row) = self.inspector.row_data(at)
+        {
+            row.invalid = true;
+            row.note = message.into();
+            self.inspector.set_row_data(at, row);
+        }
     }
 
     pub fn select_all(&mut self, window: &EditorWindow) {
@@ -1523,8 +1747,13 @@ impl TimelineView {
             },
         };
         if !self.picked.contains(&item.id) {
-            self.set_selection(window, vec![item.id]);
+            self.set_selection(window, vec![item.id.clone()]);
         }
+        // The panel offers the curve of the point that was pressed.
+        self.selected_point = match handle {
+            Handle::Point(index) => Some((item.id, index)),
+            Handle::Fade(_) => None,
+        };
     }
 
     /// A double click at (`x`, `y`) of the clip area on the envelope of the selected audio clip: on a point it removes it,

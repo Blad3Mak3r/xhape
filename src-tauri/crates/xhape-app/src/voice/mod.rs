@@ -44,6 +44,19 @@ pub enum Error {
     Provider { error: xhape_voice::Error },
 }
 
+impl Error {
+    /// The key of the message that says what went wrong (`voice.error.*` of the language tables).
+    pub fn message_key(&self) -> String {
+        let value = serde_json::to_value(self).unwrap_or_default();
+        let code = match value["code"].as_str() {
+            Some("provider") => value["error"]["code"].as_str().unwrap_or("provider"),
+            Some(code) => code,
+            None => "provider",
+        };
+        format!("voice.error.{code}")
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// What the voice work holds: the provider key, the take being recorded, the job being made and
