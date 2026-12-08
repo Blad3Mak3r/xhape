@@ -1,0 +1,99 @@
+import { Theme } from "theme.slint";
+
+// A window of the app that only says what it is, until the item that fills it lands.
+component Placeholder inherits Window {
+    in property <string> heading;
+    in property <string> detail;
+    background: Theme.panel;
+    default-font-family: "sans-serif";
+    preferred-width: 640px;
+    preferred-height: 400px;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: root.heading;
+            color: Theme.ink;
+            font-size: 28px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.detail;
+            color: Theme.ink-dim;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+        @children
+    }
+}
+
+export component LauncherWindow inherits Placeholder {
+    // Which startup check was announced last: 0 audio, 1 MIDI, 2 LTC, 3 MTC; -1 before the first.
+    in property <int> step: -1;
+    title: @tr("Xhape");
+    heading: @tr("Xhape");
+    detail: root.step == 0 ? @tr("Checking the audio devices")
+        : root.step == 1 ? @tr("Checking the MIDI ports")
+        : root.step == 2 ? @tr("Checking the LTC output")
+        : root.step == 3 ? @tr("Checking the MTC output")
+        : @tr("Starting");
+}
+
+export component WelcomeWindow inherits Placeholder {
+    callback new-show();
+    title: @tr("Welcome to Xhape");
+    heading: @tr("Welcome to Xhape");
+    detail: @tr("Start a show");
+    Rectangle {
+        height: 32px;
+        TouchArea {
+            width: 160px;
+            clicked => { root.new-show(); }
+            Rectangle {
+                background: Theme.panel-lo;
+                border-radius: 4px;
+                Text { text: @tr("New show"); color: Theme.ink; }
+            }
+        }
+    }
+}
+
+export component EditorWindow inherits Placeholder {
+    callback close-editor();
+    callback open-graph();
+    callback open-advanced-output();
+    title: @tr("Xhape editor");
+    heading: @tr("Editor");
+    detail: @tr("The editor arrives with the CUE editor phase");
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        for action[i] in [@tr("Graph Editor"), @tr("Advanced output"), @tr("Close")]: Rectangle {
+            width: 140px;
+            height: 32px;
+            background: Theme.panel-lo;
+            border-radius: 4px;
+            Text { text: action; color: Theme.ink; }
+            TouchArea {
+                clicked => {
+                    if i == 0 { root.open-graph(); }
+                    else if i == 1 { root.open-advanced-output(); }
+                    else { root.close-editor(); }
+                }
+            }
+        }
+    }
+}
+
+export component GraphWindow inherits Placeholder {
+    title: @tr("Graph Editor");
+    heading: @tr("Graph Editor");
+    detail: @tr("Arrives with the Graph Editor phase");
+}
+
+export component AdvancedOutputWindow inherits Placeholder {
+    title: @tr("Advanced output");
+    heading: @tr("Advanced output");
+    detail: @tr("Arrives with the advanced output phase");
+}
