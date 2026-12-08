@@ -7767,6 +7767,10 @@ msgctxt "vj.transport.bar"
 msgid "Clip timeline: click or drag to move the playhead; drag the handles to set the region"
 msgstr "Línea de tiempo del clip: haz clic o arrastra para mover el cabezal; arrastra los tiradores para fijar la región"
 
+msgctxt "vj.transport.region"
+msgid "Region"
+msgstr "Región"
+
 msgctxt "vj.transport.in"
 msgid "Region start"
 msgstr "Inicio de la región"
