@@ -21,11 +21,14 @@ export component MenuBar inherits Rectangle {
     private property <int> requested: -1;
     private property <int> serial;
 
-    height: Theme.menubar-button-h;
+    // As tall as the bar it sits in: the titles are centred in it, not hung from its top.
+    min-height: Theme.menubar-button-h;
     preferred-width: row.preferred-width;
     accessible-role: tab-list;
 
     row := HorizontalLayout {
+        y: (parent.height - self.height) / 2;
+        height: Theme.menubar-button-h;
         spacing: 2px;
         alignment: start;
         for menu[i] in root.menus: Rectangle {
