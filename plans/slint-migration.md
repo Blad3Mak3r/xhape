@@ -118,7 +118,7 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| C1 | Faceplate and transport (timecode readout, rate, play/stop/locate, meters, follow). | open |
+| C1 | Faceplate and transport (timecode readout, rate, play/stop/locate, meters, follow). The editor window (`ui/editor.slint`, `src/cue_editor.rs`: frameless, menu bar with the cue show's menus, view switch, faceplate with readout, transport keys and output lamps; `src/editor.rs`: keymap lookup, menus, lamps), opening and saving a show through `xhape_app` with `history::Document` for undo and the unsaved mark, and the transport fed by the position sink (one UI update per frame). The Faceplate of the React app has no meters and no follow toggle (they are in the track headers and the timeline: C2, C3), so neither is here. Menu rows whose screens come later are present and disabled. | done (this PR) |
 | C2 | Timeline: tracks header, ruler (time and bars), playhead, zoom/scroll/fit, snap, marquee and multi-selection, drag/move/trim/split with ripple modes, markers, regions, tempo changes. Hit-testing and drag maths in Rust. | open |
 | C3 | Clip blocks: audio (waveform tiles, fades, envelope), video, notes, MIDI, OSC, DMX events; offline media. | open |
 | C4 | Inspector and cue/event panels; track routing. | open |
