@@ -15,6 +15,7 @@ import { HoldButton } from "./HoldButton";
 import { setShowLock } from "./lock";
 import { useShowLock } from "./lockStore";
 import { panic } from "./panic";
+import { LockIcon, UnlockIcon } from "../components/icons";
 import { TimelineStrip } from "../components/TimelineStrip";
 
 /**
@@ -58,12 +59,12 @@ function ShowControls() {
     <div className="show-controls">
       {locked ? (
         <HoldButton className="button show-lock" title={t("live.lock.unlockHint")} onHold={() => void setShowLock(false)}>
-          <LockIcon locked />
+          <LockIcon />
           {t("live.lock.locked")}
         </HoldButton>
       ) : (
         <button type="button" className="button show-lock" title={t("live.lock.lockHint")} onClick={() => void setShowLock(true)}>
-          <LockIcon locked={false} />
+          <UnlockIcon />
           {t("live.lock.lock")}
         </button>
       )}
@@ -71,15 +72,6 @@ function ShowControls() {
         {t("panic.label")}
       </HoldButton>
     </div>
-  );
-}
-
-function LockIcon({ locked }: { locked: boolean }) {
-  return (
-    <svg className="icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <rect x="3" y="7" width="10" height="7" rx="1" />
-      <path d={locked ? "M5 7V5a3 3 0 0 1 6 0v2" : "M5 7V5a3 3 0 0 1 5.6-1.5"} />
-    </svg>
   );
 }
 
