@@ -10250,6 +10250,7 @@ dependencies = [
  "open",
  "png",
  "rfd",
+ "serde_json",
  "slint",
  "slint-build",
  "xhape-app",
