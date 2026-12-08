@@ -53,7 +53,7 @@ steady playback they point at a slow disk or network drive.
 ### VJ output frame times
 
 Each output window writes one line every 10 s while it presents frames (the render thread of the app crate; `xhape-render`
-only keeps counters, `video_output/frame_stats.rs` formats them):
+only keeps counters, `xhape-app/src/video/output/frame_stats.rs` formats them):
 
 ```
 VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20 ms p99 19.80 ms, missed 3 (period 16.7 ms); cpu per frame: lock 0.05 ms grid 0.40 ms stage 1.20 ms (upload 0.80 ms: 12 textures 24.0 MB, 12 yuv) encode 0.30 ms submit 0.20 ms (1.0 submits) present 0.10 ms, acquire 15.20 ms; compositions 1.00/frame; gpu median 2.10 ms p95 3.00 ms (n=300)
