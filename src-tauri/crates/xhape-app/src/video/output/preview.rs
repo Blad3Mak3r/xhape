@@ -67,8 +67,9 @@ pub(crate) fn preview_media(
 }
 
 /// The monitor's picture of `shown` through the composition's effects: its width and height as
-/// two little-endian u16, then its RGBA pixels (no encoding to wait for on either side). The
-/// output and the preview monitors both come from here, so a clip looks the same in each.
+/// two little-endian u16, then its RGBA pixels (no encoding to wait for on either side), or, when
+/// `gpu` asks for a texture and the shared device can draw one, that texture. The output and the
+/// preview monitors both come from here, so a clip looks the same in each.
 #[allow(clippy::too_many_arguments)]
 fn monitor_picture(
     shown: &[xhape_video::Shown],
@@ -83,8 +84,8 @@ fn monitor_picture(
     with_post: bool,
     graph_clock: (f64, xhape_project::vj_modulation::Bands),
     with_mixer: bool,
-    gpu: Option<(&mut monitor_gpu::MonitorGpu, &str, bool)>,
-) -> Vec<u8> {
+    gpu: Option<(&mut monitor_gpu::MonitorGpu, &str, bool, bool)>,
+) -> MonitorFrame {
     let height = (u64::from(width) * u64::from(size.1) / u64::from(size.0.max(1))).max(1) as u32;
     let at = Instant::now();
     let dt = last
@@ -116,15 +117,19 @@ fn monitor_picture(
         (time, post.has_graph_mixer()),
         routing.1,
     );
-    if let Some((gpu, key, wait)) = gpu
-        && let Some(picture) = gpu.draw(key, &items, (width, height), &post, wait)
-    {
-        trace::gpu();
-        return picture;
+    if let Some((gpu, key, wait, textured)) = gpu {
+        if textured && let Some(texture) = gpu.draw_texture(key, &items, (width, height), &post) {
+            trace::gpu();
+            return MonitorFrame::Texture(texture);
+        }
+        if let Some(picture) = gpu.draw(key, &items, (width, height), &post, wait) {
+            trace::gpu();
+            return MonitorFrame::Pixels(picture);
+        }
     }
     trace::cpu();
     let rgba = xhape_render::composite_items(&items, width, height, &post, history);
-    monitor_gpu::pack_picture((width, height), &rgba)
+    MonitorFrame::Pixels(monitor_gpu::pack_picture((width, height), &rgba))
 }
 
 /// The grid cut down to `clip`'s layer, with that layer at full strength and its clip alone: what
@@ -223,12 +228,26 @@ impl VideoOutputs {
     /// project that is not VJ. It decodes the playing clips itself,
     /// so it shows them with no screen open too.
     pub fn composition(&self, app: &App) -> Result<Option<Vec<u8>>, String> {
-        self.draw_composition(app, Some(MONITOR_WIDTH), None, false)
+        Ok(self
+            .draw_composition(app, Some(MONITOR_WIDTH), None, false, false)?
+            .map(MonitorFrame::pixels))
+    }
+
+    /// [`Self::composition`] as a frame: a texture of the shared device when `textured` and the
+    /// device is shared, else the packed pixels. `None` for a project that is not VJ.
+    pub fn composition_frame(
+        &self,
+        app: &App,
+        textured: bool,
+    ) -> Result<Option<MonitorFrame>, String> {
+        self.draw_composition(app, Some(MONITOR_WIDTH), None, false, textured)
     }
 
     /// The larger composition used by the Advanced Output canvas.
     pub fn mapping_composition(&self, app: &App) -> Result<Option<Vec<u8>>, String> {
-        self.draw_composition(app, None, None, true)
+        Ok(self
+            .draw_composition(app, None, None, true, false)?
+            .map(MonitorFrame::pixels))
     }
 
     /// What `scope` alone contributes to the composition, as the picture of [`Self::composition`]
@@ -236,9 +255,19 @@ impl VideoOutputs {
     /// and blend, or the layers of a group mixed as the group is. Empty when the layer or group
     /// is unknown. It reads the pictures the shared deck decodes for the grid, so it opens nothing.
     pub fn scoped(&self, app: &App, scope: &Scope) -> Result<Vec<u8>, String> {
+        Ok(self.scoped_frame(app, scope, false)?.pixels())
+    }
+
+    /// [`Self::scoped`] as a frame (see [`Self::composition_frame`]).
+    pub fn scoped_frame(
+        &self,
+        app: &App,
+        scope: &Scope,
+        textured: bool,
+    ) -> Result<MonitorFrame, String> {
         Ok(self
-            .draw_composition(app, Some(MONITOR_WIDTH), Some(scope), false)?
-            .unwrap_or_default())
+            .draw_composition(app, Some(MONITOR_WIDTH), Some(scope), false, textured)?
+            .unwrap_or(MonitorFrame::Pixels(Vec::new())))
     }
 
     /// The composition as [`Self::composition`] draws it, `width` pixels across (its own width
@@ -249,7 +278,8 @@ impl VideoOutputs {
         width: Option<u32>,
         scope: Option<&Scope>,
         mapping: bool,
-    ) -> Result<Option<Vec<u8>>, String> {
+        textured: bool,
+    ) -> Result<Option<MonitorFrame>, String> {
         let session = Arc::clone(app.session());
         // The grid is copied again only when the session moved.
         let waiting = Instant::now();
@@ -288,11 +318,12 @@ impl VideoOutputs {
         let revision = frames.grid.as_ref().map_or(0, |(r, _, _)| *r);
         let key = scope_key(scope);
         if width == Some(MONITOR_WIDTH)
+            && !textured
             && let Some((at, rev, picture)) = frames.pictures.get(&key)
             && picture_is_fresh(at.elapsed(), *rev, revision)
         {
             trace::cached();
-            return Ok(Some(picture.clone()));
+            return Ok(Some(MonitorFrame::Pixels(picture.clone())));
         }
         let Some(vj) = frames.grid.as_ref().and_then(|(_, _, vj)| vj.as_ref()) else {
             return Ok(None);
@@ -379,13 +410,15 @@ impl VideoOutputs {
                 } else {
                     &mut frames.scoped_gpu
                 };
-                (gpu, key.as_str(), width.is_none() && !mapping)
+                (gpu, key.as_str(), width.is_none() && !mapping, textured)
             }),
         );
-        if width == Some(MONITOR_WIDTH) {
+        if width == Some(MONITOR_WIDTH)
+            && let MonitorFrame::Pixels(pixels) = &picture
+        {
             frames
                 .pictures
-                .insert(key, (Instant::now(), revision, picture.clone()));
+                .insert(key, (Instant::now(), revision, pixels.clone()));
         }
         Ok(Some(picture))
     }
@@ -395,13 +428,23 @@ impl VideoOutputs {
     /// a clock of its own from its start, whatever is on air. `None` stops the preview, and so
     /// does going unasked for a second. Empty when there is no such clip.
     pub fn preview(&self, app: &App, clip: Option<&str>) -> Result<Vec<u8>, String> {
+        Ok(self.preview_frame(app, clip, false)?.pixels())
+    }
+
+    /// [`Self::preview`] as a frame (see [`Self::composition_frame`]).
+    pub fn preview_frame(
+        &self,
+        app: &App,
+        clip: Option<&str>,
+        textured: bool,
+    ) -> Result<MonitorFrame, String> {
         let waiting = Instant::now();
         let mut guard = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
         trace::lock_waited(waiting.elapsed());
         let preview = &mut *guard;
         let Some(clip) = clip else {
             preview.stop();
-            return Ok(Vec::new());
+            return Ok(MonitorFrame::Pixels(Vec::new()));
         };
         let session = Arc::clone(app.session());
         let bpm = {
@@ -429,7 +472,7 @@ impl VideoOutputs {
         };
         let Some((_, _, _, vj)) = preview.cut.as_ref() else {
             preview.stop();
-            return Ok(Vec::new());
+            return Ok(MonitorFrame::Pixels(Vec::new()));
         };
         preview.polled = Some(Instant::now());
         if !preview.watching {
@@ -477,7 +520,7 @@ impl VideoOutputs {
             true,
             (bpm, modulation.bands()),
             false,
-            Some((&mut preview.gpu, "", false)),
+            Some((&mut preview.gpu, "", false, textured)),
         ))
     }
 }

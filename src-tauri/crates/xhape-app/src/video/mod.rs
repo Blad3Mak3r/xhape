@@ -14,8 +14,9 @@ pub use files::{
 };
 pub use frames::{FrameSource, FrameStreams};
 pub use output::{
-    Control, Display, OutputState, Scope, ScreenStatus, SharedVideoOutput, Snapshot,
-    VideoOutputStatus, VideoOutputs, video_card_base,
+    Control, Display, MonitorFrame, MonitorTexture, OutputState, Scope, ScreenStatus,
+    SharedVideoOutput, Snapshot, VideoOutputStatus, VideoOutputs, gpu_shared, share_gpu,
+    video_card_base,
 };
 pub use record::{RecordState, RecordStop, SharedRecording};
 pub use windowing::{LABEL_PREFIX, Monitor, OutputWindow, WindowSpec, Windowing};
