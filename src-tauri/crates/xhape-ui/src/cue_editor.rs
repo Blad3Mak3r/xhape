@@ -2377,7 +2377,7 @@ impl CueEditor {
 
     /// Puts what the document, the transport and the devices say into the window.
     fn refresh(&self) {
-        let (menu_state, lamps) = {
+        let menu_state = {
             let state = self.state.borrow();
             let w = &self.window;
             let (rate, start) = Self::rate_and_start(&state);
@@ -2385,7 +2385,6 @@ impl CueEditor {
                 .position
                 .map_or(TransportState::Stopped, |position| position.state);
             let frame = Self::frame_of(&state);
-            let text = editor::readout(frame, rate);
             let playing = mode == TransportState::Playing;
             w.set_show_name(state.document.project().name.as_str().into());
             w.set_dirty(state.document.is_dirty());
@@ -2414,9 +2413,6 @@ impl CueEditor {
                 }
                 .into(),
             );
-            w.set_glyphs(slint::ModelRc::new(slint::VecModel::from(editor::glyphs(
-                &text,
-            ))));
             let sliding = self.timeline.borrow_mut().playhead(
                 w,
                 frame.saturating_sub(start),
@@ -2424,15 +2420,14 @@ impl CueEditor {
                 self.began.elapsed().as_secs_f64() * 1000.0,
             );
             self.sliding.set(sliding);
-            w.set_timecode(text.into());
-            w.set_mode(editor::mode_of(mode));
-            w.set_state_word(self.say(editor::state_key(mode)).into());
-            w.set_rate(self.say(editor::rate_key(rate)).into());
-            w.set_start_text(
-                self.say1("readout.start", &editor::readout(start, rate))
-                    .into(),
-            );
-            let lamps = editor::lamps(
+            editor::set_faceplate(
+                w,
+                &editor::Readout {
+                    frame,
+                    start,
+                    rate,
+                    mode,
+                },
                 &LampInput {
                     output: &state.output,
                     presence: state.presence,
@@ -2460,27 +2455,22 @@ impl CueEditor {
                 follow: view.follow(),
             };
             drop(view);
-            (
-                MenuState {
-                    edit,
-                    can_undo: state.document.can_undo(),
-                    can_redo: state.document.can_redo(),
-                    playing,
-                    live: state.live,
-                    show_locked: state.show_locked,
-                    timelines: state
-                        .document
-                        .project()
-                        .timelines
-                        .iter()
-                        .map(|t| (t.name.clone(), t.id == active))
-                        .collect(),
-                },
-                lamps,
-            )
+            MenuState {
+                edit,
+                can_undo: state.document.can_undo(),
+                can_redo: state.document.can_redo(),
+                playing,
+                live: state.live,
+                show_locked: state.show_locked,
+                timelines: state
+                    .document
+                    .project()
+                    .timelines
+                    .iter()
+                    .map(|t| (t.name.clone(), t.id == active))
+                    .collect(),
+            }
         };
-        self.window
-            .set_lamps(slint::ModelRc::new(slint::VecModel::from(lamps)));
         // The tabs lock while the show plays.
         if self.bar_playing.replace(menu_state.playing) != menu_state.playing {
             self.reload_bar();

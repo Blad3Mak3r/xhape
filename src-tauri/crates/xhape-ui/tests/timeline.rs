@@ -2,6 +2,8 @@
 //! `xhape_app`, its lanes and media worked out by `xhape_ui::timeline`. The shots go to `XHAPE_GALLERY_DIR`
 //! (default `target/gallery`) as `c2-*.png`. The show comes from `XHAPE_SHOW` and the test is skipped without it.
 
+mod common;
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -95,6 +97,7 @@ fn the_timeline_of_a_show_should_draw() {
 
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     window.set_show_name(state.project.name.as_str().into());
     let say = |key: &str| {
         window
@@ -143,6 +146,7 @@ fn the_timeline_of_a_show_should_edit() {
     let state = app.project_open(show).unwrap();
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     let say = |key: &str| {
         window
             .global::<Words>()
@@ -260,6 +264,7 @@ fn the_selection_should_nudge_and_the_options_should_open() {
     let state = app.project_open(show).unwrap();
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     let say = |key: &str| {
         window
             .global::<Words>()
@@ -406,6 +411,7 @@ fn the_rails_should_edit_the_marks_the_loops_and_the_tempo() {
 
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     let say = |key: &str| {
         window
             .global::<Words>()
@@ -531,6 +537,7 @@ fn the_menus_and_the_tabs_should_draw() {
     }
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     let say = |key: &str| {
         window
             .global::<Words>()
@@ -760,6 +767,7 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
 
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     let say = |key: &str| {
         window
             .global::<Words>()
@@ -969,6 +977,7 @@ fn the_inspector_should_list_what_is_selected() {
         .project;
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
+    common::feed_faceplate(&window, &state.project, &state.active);
     let say_with = |key: &str, values: &[&str]| {
         let words = window.global::<Words>();
         match values {
