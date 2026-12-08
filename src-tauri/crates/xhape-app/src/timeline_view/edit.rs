@@ -6,8 +6,9 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    BeatSegment, ClipOp, CueOp, CueTrackKind, ItemOp, ItemsOp, MarksOp, OperatorOp, Project,
-    ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp, show::ShowControlKind,
+    BeatSegment, ClipOp, CueOp, CueTrackKind, EnvCurve, ItemOp, ItemsOp, MarksOp, OperatorOp,
+    Project, ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp,
+    show::ShowControlKind,
 };
 
 use super::lanes::{Kind, Lanes};
@@ -590,6 +591,34 @@ pub enum Request {
         end: bool,
         frame: u64,
     },
+    /// Sets the end of the fade in (or the start of the fade out) of a clip at `frame`.
+    Fade {
+        id: String,
+        video: bool,
+        out: bool,
+        frame: u64,
+    },
+    /// A point on the volume envelope of a clip: `at` in thousandths of a frame of its audio file.
+    EnvelopeAdd {
+        id: String,
+        at: i64,
+        gain_db: f32,
+    },
+    EnvelopeMove {
+        id: String,
+        index: usize,
+        at: i64,
+        gain_db: f32,
+    },
+    EnvelopeRemove {
+        id: String,
+        index: usize,
+    },
+    EnvelopeCurve {
+        id: String,
+        index: usize,
+        curve: EnvCurve,
+    },
     /// Cuts a clip in two at `frame`.
     Split {
         id: String,
@@ -773,6 +802,57 @@ impl App {
                 },
                 frame,
             ),
+            Request::Fade {
+                id,
+                video: false,
+                out,
+                frame,
+            } => self.clip_edit(
+                project,
+                &id,
+                if out { ClipOp::FadeOut } else { ClipOp::FadeIn },
+                frame,
+            ),
+            Request::Fade {
+                id,
+                video: true,
+                out,
+                frame,
+            } => self.video_clip_edit(
+                project,
+                &id,
+                if out {
+                    VideoClipOp::FadeOut
+                } else {
+                    VideoClipOp::FadeIn
+                },
+                frame,
+            ),
+            Request::EnvelopeAdd { id, at, gain_db } => self
+                .item_edit(project, ItemOp::AddEnvelopePoint { id, at, gain_db })
+                .map(|edited| edited.state),
+            Request::EnvelopeMove {
+                id,
+                index,
+                at,
+                gain_db,
+            } => self
+                .item_edit(
+                    project,
+                    ItemOp::MoveEnvelopePoint {
+                        id,
+                        index,
+                        at,
+                        gain_db,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::EnvelopeRemove { id, index } => self
+                .item_edit(project, ItemOp::RemoveEnvelopePoint { id, index })
+                .map(|edited| edited.state),
+            Request::EnvelopeCurve { id, index, curve } => self
+                .item_edit(project, ItemOp::SetEnvelopeCurve { id, index, curve })
+                .map(|edited| edited.state),
             Request::Split {
                 id,
                 video: false,

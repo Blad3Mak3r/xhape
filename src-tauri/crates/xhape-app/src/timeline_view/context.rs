@@ -4,7 +4,7 @@
 //! the window only forwards the click and draws what this answers. The rows are the generic ones of
 //! [`super::rails`], so the window shows them the way it shows the menus of the rails.
 
-use xhape_project::CueTrackKind;
+use xhape_project::{CueTrackKind, EnvCurve};
 
 use super::edit::{NewTrack, Request};
 use super::lanes::Kind;
@@ -30,6 +30,12 @@ pub enum Spot {
         at: u64,
         playhead: u64,
         snap: bool,
+    },
+    /// A point of the volume envelope of a clip: the curve to the next point, and removing it.
+    Point {
+        id: String,
+        index: usize,
+        curve: EnvCurve,
     },
     /// A track header; the rows that add something do it at the playhead.
     Header {
@@ -225,6 +231,32 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             Item::Rule,
             snap(*on),
         ],
+        Spot::Point { id, index, curve } => {
+            let curve_row = |key: &'static str, this: EnvCurve| Item::Row {
+                key,
+                action: Action::Edit(Request::EnvelopeCurve {
+                    id: id.clone(),
+                    index: *index,
+                    curve: this,
+                }),
+                checked: *curve == this,
+            };
+            vec![
+                curve_row("envelope.curve.linear", EnvCurve::Linear),
+                curve_row("envelope.curve.smooth", EnvCurve::Smooth),
+                curve_row("envelope.curve.fast", EnvCurve::Fast),
+                curve_row("envelope.curve.slow", EnvCurve::Slow),
+                curve_row("envelope.curve.hold", EnvCurve::Hold),
+                Item::Rule,
+                row(
+                    "envelope.removePoint",
+                    Action::Edit(Request::EnvelopeRemove {
+                        id: id.clone(),
+                        index: *index,
+                    }),
+                ),
+            ]
+        }
         Spot::Empty { playhead, snap: on } => vec![
             row(
                 "menu.addNote",
@@ -424,6 +456,33 @@ mod tests {
             keys(&menu(&item(Kind::Voice))),
             ["voice.duplicate", "menu.muteTrack", "-", "inspector.delete"]
         );
+    }
+
+    #[test]
+    fn a_point_of_the_envelope_should_offer_its_curves_and_to_go() {
+        let rows = menu(&Spot::Point {
+            id: "c".into(),
+            index: 2,
+            curve: EnvCurve::Smooth,
+        });
+        assert_eq!(rows.len(), 7);
+        let checked: Vec<_> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Item::Row {
+                    key, checked: true, ..
+                } => Some(*key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, ["envelope.curve.smooth"]);
+        assert!(matches!(
+            rows.last(),
+            Some(Item::Row {
+                action: Action::Edit(Request::EnvelopeRemove { index: 2, .. }),
+                ..
+            })
+        ));
     }
 
     #[test]
