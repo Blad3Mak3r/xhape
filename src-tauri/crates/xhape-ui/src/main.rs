@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use slint::wgpu_30::WGPUConfiguration;
 use xhape_app::{App, Paths};
+use xhape_render::SharedGpu;
 use xhape_ui::shell::Shell;
 use xhape_ui::{events, updater::StubUpdater, windowing::SlintWindowing};
 
@@ -24,13 +25,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .name("xhape-control-start".into())
         .spawn(move || control.control_start())?;
 
-    // wgpu 30, as `xhape-render`: the UI and the compositor can then share one device (see `gpu`).
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .require_wgpu_30(WGPUConfiguration::default())
-        .select()?;
+    select_backend()?;
     let shell = Shell::install(app);
     shell.start()?;
     slint::run_event_loop()?;
     Ok(())
+}
+
+/// wgpu 30, as `xhape-render`: the compositor opens the device and the UI renders on it, so the monitors are textures
+/// of it that need no copy through the CPU. When that device cannot be had or the UI refuses it, the UI picks its own
+/// and the monitors are pictures from the CPU.
+fn select_backend() -> Result<(), Box<dyn std::error::Error>> {
+    let select = |config| {
+        slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .require_wgpu_30(config)
+            .select()
+    };
+    match SharedGpu::request() {
+        Ok(gpu) => {
+            let config = WGPUConfiguration::Manual {
+                instance: gpu.instance.clone(),
+                adapter: gpu.adapter.clone(),
+                device: gpu.device.clone(),
+                queue: gpu.queue.clone(),
+            };
+            match select(config) {
+                Ok(()) => {
+                    xhape_app::video::share_gpu(gpu);
+                    return Ok(());
+                }
+                Err(error) => log::warn!("the UI did not take the shared GPU device: {error}"),
+            }
+        }
+        Err(error) => log::warn!("no GPU device to share with the UI: {error}"),
+    }
+    Ok(select(WGPUConfiguration::default())?)
 }

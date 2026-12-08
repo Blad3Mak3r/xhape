@@ -36,6 +36,7 @@ use xhape_project::{Project, ProjectMode, VideoAsset, VideoFit, VjOp};
 
 use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
 use crate::live::Say;
+use crate::monitors::Monitors;
 use crate::shell::{Shell, on_vj, show};
 use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
@@ -148,6 +149,7 @@ pub struct VjEditor {
     feed: Arc<Feed>,
     timer: Timer,
     view: RefCell<VjView>,
+    monitors: RefCell<Monitors>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -171,6 +173,7 @@ impl VjEditor {
     pub fn open(shell: &Rc<Shell>, app: Arc<App>, document: Document) -> Result<Rc<Self>, String> {
         let window = VjWindow::new().map_err(|err| err.to_string())?;
         crate::apply_widgets!(window);
+        let monitors = Monitors::new(Arc::clone(&app), &window);
         let editor = Rc::new(Self {
             app,
             shell: Rc::downgrade(shell),
@@ -203,6 +206,7 @@ impl VjEditor {
             feed: Arc::default(),
             timer: Timer::default(),
             view: RefCell::default(),
+            monitors: RefCell::new(monitors),
         });
         editor.view.borrow().attach(&editor.window);
         editor.view.borrow_mut().changed();
@@ -283,6 +287,7 @@ impl VjEditor {
         let weak = Rc::downgrade(self);
         w.window().on_close_requested(move || {
             if let Some(e) = weak.upgrade() {
+                e.monitors.borrow_mut().stop();
                 e.with_shell(|shell| shell.close_tools());
             }
             CloseRequestResponse::HideWindow
@@ -863,6 +868,17 @@ impl VjEditor {
             self.view
                 .borrow_mut()
                 .draw(&self.window, project, &state.play, &inputs, &words);
+            self.monitors
+                .borrow_mut()
+                .preview(state.selection.clip.as_deref());
+            let pill = if state.play.playing.iter().any(|p| p.level > 0.0) {
+                self.say("vj.onAir")
+            } else {
+                String::new()
+            };
+            if self.window.get_composition_pill().as_str() != pill {
+                self.window.set_composition_pill(pill.into());
+            }
             let w = &self.window;
             if w.get_show_name().as_str() != project.name {
                 w.set_show_name(project.name.as_str().into());
@@ -1811,6 +1827,7 @@ impl VjEditor {
         );
         w.set_composition_caption(self.say("vj.composition").into());
         w.set_preview_caption(self.say("vj.preview").into());
+        w.set_preview_empty(self.say("vj.previewEmpty").into());
         w.set_inspector_tabs(tabs(&[
             self.say("vj.inspector.clip"),
             self.say("vj.inspector.layer"),
@@ -1864,6 +1881,7 @@ impl VjEditor {
                         ClipSize::Large => 2,
                     });
                 }
+                editor.monitors.borrow_mut().start();
                 editor.refresh();
             },
         );
