@@ -5,12 +5,13 @@
 //! The position of the transport arrives from a lane thread about 30 times a second. The sink only stores the
 //! latest one; a timer of the UI thread, at 60 Hz, draws it when it changed.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use xhape_app::App;
@@ -23,6 +24,7 @@ use xhape_project::{OutputConfig, Project, ProjectMode};
 
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::shell::{Shell, on_editor, show};
+use crate::timeline::{TimelineView, media_of};
 use crate::{EditorWindow, Words, links};
 
 /// How often the UI thread looks for a new position.
@@ -41,6 +43,9 @@ enum Then {
 struct Feed {
     position: Mutex<Option<Position>>,
     changed: AtomicBool,
+    /// The newest peak of each track (linear, by track id).
+    levels: Mutex<HashMap<String, f32>>,
+    levels_changed: AtomicBool,
     /// Cleared with the window, so that the lane drops its sink.
     gone: AtomicBool,
 }
@@ -68,6 +73,12 @@ pub struct CueEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    timeline: RefCell<TimelineView>,
+    /// The playhead slide of the follow is not done: another frame is due.
+    sliding: Cell<bool>,
+    bar_playing: Cell<bool>,
+    began: Instant,
+    last_levels: Cell<Instant>,
 }
 
 /// How a document is found or made for the editor: the one the session already holds (a recovery copy), else
@@ -106,11 +117,19 @@ fn open_output(
     feed: &Arc<Feed>,
 ) -> Result<OutputInfo, String> {
     let sink = Arc::clone(feed);
+    let levels = Arc::clone(feed);
     let sinks = OutputSinks {
         position: Arc::new(move |position| {
             *sink.position.lock().unwrap_or_else(PoisonError::into_inner) = Some(position);
             sink.changed.store(true, Ordering::Release);
             !sink.gone.load(Ordering::Acquire)
+        }),
+        levels: Arc::new(move |peaks| {
+            let mut held = levels.levels.lock().unwrap_or_else(PoisonError::into_inner);
+            held.clear();
+            held.extend(peaks.into_iter().map(|t| (t.id, t.peak)));
+            levels.levels_changed.store(true, Ordering::Release);
+            !levels.gone.load(Ordering::Acquire)
         }),
         ..OutputSinks::silent()
     };
@@ -202,8 +221,15 @@ impl CueEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            timeline: RefCell::default(),
+            sliding: Cell::new(false),
+            bar_playing: Cell::new(false),
+            began: Instant::now(),
+            last_levels: Cell::new(Instant::now()),
         });
+        editor.timeline.borrow().attach(&editor.window);
         editor.wire();
+        editor.reload_timeline();
         editor.refresh();
         show(&editor.window).map_err(|err| err.to_string())?;
         let weak = Rc::downgrade(&editor);
@@ -284,6 +310,7 @@ impl CueEditor {
                 });
             }
         });
+        self.wire_timeline();
         // Its tools belong to the editor: they go with it.
         let weak = Rc::downgrade(self);
         w.window().on_close_requested(move || {
@@ -292,6 +319,139 @@ impl CueEditor {
             }
             CloseRequestResponse::HideWindow
         });
+    }
+
+    fn wire_timeline(self: &Rc<Self>) {
+        use crate::TimelineData;
+        let data = self.window.global::<TimelineData>();
+        let weak = Rc::downgrade(self);
+        let on = move |job: fn(&mut TimelineView, &EditorWindow)| {
+            let weak = weak.clone();
+            move || {
+                if let Some(e) = weak.upgrade() {
+                    job(&mut e.timeline.borrow_mut(), &e.window);
+                }
+            }
+        };
+        data.on_zoom_in(on(TimelineView::zoom_in));
+        data.on_zoom_out(on(TimelineView::zoom_out));
+        data.on_zoom_fit(on(TimelineView::fit));
+        let weak = Rc::downgrade(self);
+        data.on_follow_toggled(move || {
+            if let Some(e) = weak.upgrade() {
+                let mut view = e.timeline.borrow_mut();
+                let on = !view.follow();
+                view.set_follow(&e.window, on);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_ruler_picked(move |mode| {
+            if let Some(e) = weak.upgrade() {
+                e.timeline.borrow_mut().set_ruler_bars(&e.window, mode == 1);
+                e.reload_bar();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_view_changed(move || {
+            if let Some(e) = weak.upgrade() {
+                let data = e.window.global::<TimelineData>();
+                let (w, h) = (f64::from(data.get_view_w()), f64::from(data.get_view_h()));
+                e.timeline.borrow_mut().resize(&e.window, w, h);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_wheel(move |dx, dy, ctrl, shift, pointer| {
+            if let Some(e) = weak.upgrade() {
+                e.timeline.borrow_mut().wheel(
+                    &e.window,
+                    (f64::from(dx), f64::from(dy)),
+                    ctrl,
+                    shift,
+                    f64::from(pointer),
+                );
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_scrolled_to(move |x, y| {
+            if let Some(e) = weak.upgrade() {
+                e.timeline
+                    .borrow_mut()
+                    .scrolled_by_hand(&e.window, f64::from(x), f64::from(y));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_seek_at(move |x| {
+            if let Some(e) = weak.upgrade() {
+                let frame = e.timeline.borrow().frame_at(f64::from(x));
+                e.seek_to_offset(frame);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_hover_at(move |x| {
+            if let Some(e) = weak.upgrade() {
+                let frame = e.timeline.borrow_mut().hover(&e.window, f64::from(x));
+                let (rate, start) = Self::rate_and_start(&e.state.borrow());
+                e.window
+                    .global::<TimelineData>()
+                    .set_cursor(editor::readout(start + frame, rate).into());
+            }
+        });
+    }
+
+    /// Moves the playhead to a frame counted from the start of the timeline.
+    fn seek_to_offset(self: &Rc<Self>, offset: u64) {
+        let frame = Self::rate_and_start(&self.state.borrow()).1 + offset;
+        if self.state.borrow().info.is_some() {
+            self.send(Command::Seek(frame));
+        } else {
+            self.state.borrow_mut().parked = Some(frame);
+            self.refresh();
+        }
+    }
+
+    /// Builds the lanes again from the document, with the media known so far.
+    fn reload_timeline(&self) {
+        let (project, active) = {
+            let state = self.state.borrow();
+            (
+                state.document.project().clone(),
+                state.document.active().to_owned(),
+            )
+        };
+        self.timeline
+            .borrow_mut()
+            .load(&self.window, &project, &active, &|key| self.say(key));
+        self.reload_bar();
+    }
+
+    fn reload_bar(&self) {
+        let state = self.state.borrow();
+        let playing = state
+            .position
+            .is_some_and(|position| position.state == TransportState::Playing);
+        self.timeline.borrow().bar(
+            &self.window,
+            state.document.project(),
+            state.document.active(),
+            playing,
+            &|key| self.say(key),
+        );
+    }
+
+    /// Reads the audio and the video of the show (peaks, thumbnails) off the UI thread, then draws them.
+    fn load_media(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| media_of(app, &project),
+            |editor, media| {
+                editor.timeline.borrow_mut().set_media(media);
+                editor.reload_timeline();
+                editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_message(editor.say("status.analysed").into());
+            },
+        );
     }
 
     fn with_shell(&self, job: impl FnOnce(&Rc<Shell>)) {
@@ -344,6 +504,7 @@ impl CueEditor {
             )
         };
         let (live, feed) = (self.state.borrow().live, Arc::clone(&self.feed));
+        self.load_media();
         self.background(
             move |app| {
                 let keys = app
@@ -421,7 +582,23 @@ impl CueEditor {
 
     /// The latest position, when there is one the window has not drawn.
     fn tick(&self) {
-        if !self.feed.changed.swap(false, Ordering::AcqRel) {
+        if self.feed.levels_changed.swap(false, Ordering::AcqRel) {
+            let peaks = self
+                .feed
+                .levels
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let now = Instant::now();
+            let dt = now
+                .duration_since(self.last_levels.replace(now))
+                .as_secs_f32()
+                * 1000.0;
+            self.timeline
+                .borrow_mut()
+                .levels(&self.window, &peaks, dt.min(200.0));
+        }
+        if !self.feed.changed.swap(false, Ordering::AcqRel) && !self.sliding.get() {
             return;
         }
         let position = *self
@@ -477,6 +654,13 @@ impl CueEditor {
             w.set_glyphs(slint::ModelRc::new(slint::VecModel::from(editor::glyphs(
                 &text,
             ))));
+            let sliding = self.timeline.borrow_mut().playhead(
+                w,
+                frame.saturating_sub(start),
+                playing,
+                self.began.elapsed().as_secs_f64() * 1000.0,
+            );
+            self.sliding.set(sliding);
             w.set_timecode(text.into());
             w.set_mode(editor::mode_of(mode));
             w.set_state_word(self.say(editor::state_key(mode)).into());
@@ -516,6 +700,10 @@ impl CueEditor {
         };
         self.window
             .set_lamps(slint::ModelRc::new(slint::VecModel::from(lamps)));
+        // The tabs lock while the show plays.
+        if self.bar_playing.replace(menu_state.playing) != menu_state.playing {
+            self.reload_bar();
+        }
         self.refresh_menus(menu_state);
     }
 
@@ -746,6 +934,7 @@ impl CueEditor {
             }
             state.document.project().clone()
         };
+        self.reload_timeline();
         self.refresh();
         // The backend keeps the project the window shows, and says which timeline is active now.
         self.background(
@@ -753,6 +942,7 @@ impl CueEditor {
             |editor, synced| match synced {
                 Ok(active) => {
                     editor.state.borrow_mut().document.set_active(active);
+                    editor.reload_timeline();
                     editor.refresh();
                 }
                 Err(err) => log::warn!("the project was not synced: {err}"),
@@ -823,6 +1013,8 @@ impl CueEditor {
                     state.menu_state = None;
                 }
                 editor.reopen_output();
+                editor.reload_timeline();
+                editor.load_media();
                 editor.refresh();
             }
             Ok(None) => {}
