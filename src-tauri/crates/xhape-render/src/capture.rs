@@ -12,6 +12,31 @@ use crate::{Item, Post, Screen, compose};
 /// What a frame is read back in: what the window's sRGB surface holds.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
+/// What a monitor texture is stored as: 8-bit bytes the UI samples as they are. It is drawn
+/// through an sRGB view (see [`FORMAT`]), so the bytes are the ones of a CPU picture.
+const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// A texture a monitor's picture of `size` is drawn into by [`Screen::render_to`] and a UI
+/// imports as an image: `Rgba8Unorm`, drawn on and sampled.
+pub fn monitor_texture(device: &wgpu::Device, (width, height): (u32, u32)) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("monitor"),
+        size: wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: TARGET_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[FORMAT],
+    })
+}
+
 /// Frames in flight at once; a capture that finds them all busy draws nothing.
 const SLOTS: usize = 3;
 
@@ -171,17 +196,8 @@ impl Screen {
         tag: u64,
     ) {
         let size = capture.size;
-        (self.config.width, self.config.height) = size;
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let staged = self.stage(items, composition, &[], &[], post, &mut encoder);
-        self.draw_composition(
-            &mut encoder,
-            &staged.steps,
-            staged.program.clone(),
-            post,
-            composition,
-        );
-        self.present_pass(&mut encoder, &capture.view, items, staged.result);
+        self.encode_frame(&mut encoder, &capture.view, size, items, composition, post);
         let Some(slot) = capture.slots.iter_mut().find(|slot| slot.tag.is_none()) else {
             return;
         };
@@ -213,6 +229,53 @@ impl Screen {
                     Ordering::Release,
                 );
             });
+    }
+
+    /// Draws `items` as [`Screen::capture`] does, but into `target` (made by [`monitor_texture`])
+    /// and with no copy to the CPU: the texture is the picture, to be shown by whatever shares
+    /// this screen's device, and nothing is waited for. Only for a screen made with
+    /// [`Screen::on_gpu`] or [`Screen::offscreen`]; `false` when nothing was drawn.
+    pub fn render_to(
+        &mut self,
+        items: &[Item<'_>],
+        composition: (u32, u32),
+        post: &Post,
+        target: &wgpu::Texture,
+    ) -> bool {
+        if self.surface.is_some() || target.format() != TARGET_FORMAT {
+            return false;
+        }
+        let view = target.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(FORMAT),
+            ..Default::default()
+        });
+        let size = (target.width(), target.height());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.encode_frame(&mut encoder, &view, size, items, composition, post);
+        self.queue.submit([encoder.finish()]);
+        true
+    }
+
+    /// The passes that draw the composition into `view`, of `size` pixels.
+    fn encode_frame(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        size: (u32, u32),
+        items: &[Item<'_>],
+        composition: (u32, u32),
+        post: &Post,
+    ) {
+        (self.config.width, self.config.height) = size;
+        let staged = self.stage(items, composition, &[], &[], post, encoder);
+        self.draw_composition(
+            encoder,
+            &staged.steps,
+            staged.program.clone(),
+            post,
+            composition,
+        );
+        self.present_pass(encoder, view, items, staged.result);
     }
 
     /// Waits for the frames still being read and answers them, oldest first. It blocks until the
@@ -719,5 +782,71 @@ mod tests {
                 &cpu[at..at + 4]
             );
         }
+    }
+
+    /// A frame drawn into a texture of the shared device holds the bytes a capture of it reads.
+    #[test]
+    fn a_texture_of_the_shared_device_should_hold_the_picture_a_capture_reads() {
+        let Ok(gpu) = crate::SharedGpu::request() else {
+            eprintln!("no graphics adapter: shared texture test skipped");
+            return;
+        };
+        let mut screen = Screen::on_gpu(&gpu).expect("a screen on the shared device");
+        let red = [255u8, 0, 0, 255].repeat(16);
+        let items = [Item::Picture(crate::Picture {
+            id: 1,
+            width: 4,
+            height: 4,
+            pixels: crate::Pixels::Rgba(&red),
+            place: [0.0, 0.0, 0.5, 1.0],
+            opacity: 1.0,
+            blend: crate::Blend::Alpha,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            projection: None,
+            nearest: false,
+        })];
+        let size = (64, 32);
+        let mut frames = screen.capture(&items, size, &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        let expected = frames.first().expect("the capture arrives");
+
+        let texture = monitor_texture(&gpu.device, size);
+        assert!(screen.render_to(&items, size, &Post::default(), &texture));
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("read"),
+            size: u64::from(padded_row(size.0)) * u64::from(size.1),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row(size.0)),
+                    rows_per_image: Some(size.1),
+                },
+            },
+            wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let read = unpad(
+            &buffer.slice(..).get_mapped_range().unwrap(),
+            size.0,
+            size.1,
+        );
+        assert_eq!(read, expected.rgba);
+        assert_eq!(&read[..4], [255, 0, 0, 255]);
     }
 }
