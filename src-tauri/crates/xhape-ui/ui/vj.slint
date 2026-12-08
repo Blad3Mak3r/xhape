@@ -2107,6 +2107,8 @@ export component VjWindow inherits BaseWindow {
                 brand := BrandMark { }
                 MenuBar {
                     menus: root.menus;
+                    area-w: root.width;
+                    area-h: root.height;
                     activated(menu, row, sub) => { root.menu-activated(menu, row, sub); keys.focus(); }
                 }
             }

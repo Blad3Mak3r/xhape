@@ -98,6 +98,8 @@ export component EditorWindow inherits BaseWindow {
                 MenuBar {
                     menus: root.menus;
                     live: root.live;
+                    area-w: root.width;
+                    area-h: root.height;
                     activated(menu, row, sub) => { root.menu-activated(menu, row, sub); keys.focus(); }
                 }
             }

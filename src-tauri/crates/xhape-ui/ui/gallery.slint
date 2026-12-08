@@ -184,6 +184,8 @@ export component WidgetGallery inherits Window {
                         alignment: start;
                         MenuBar {
                             menus: [{ title: "File", entries: root.file-menu }, { title: "Edit", entries: [] }, { title: "View", entries: [] }, { title: "Help", entries: [] }];
+                            area-w: root.width;
+                            area-h: root.height;
                         }
                     }
                 }
