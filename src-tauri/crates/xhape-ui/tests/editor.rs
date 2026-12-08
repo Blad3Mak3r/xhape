@@ -1,6 +1,8 @@
 //! The words the editor's glue asks of `ui/words.slint`, on the testing backend (no display).
 
-use slint::ComponentHandle;
+mod common;
+
+use slint::{ComponentHandle, Model as _};
 use xhape_ui::editor::{self, Label, MenuState};
 use xhape_ui::{EditorWindow, Words};
 
@@ -138,4 +140,15 @@ fn every_word_the_context_menus_use_should_have_its_text() {
             "{key} has no text in ui/words.slint"
         );
     }
+}
+
+#[test]
+fn the_faceplate_should_show_the_readout_and_the_lamps_of_a_show() {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = EditorWindow::new().unwrap();
+    assert_eq!(window.get_glyphs().row_count(), 0, "empty until it is fed");
+    let project = xhape_project::Project::new("Show", xhape_core::FrameRate::Fps25);
+    let active = project.timelines[0].id.clone();
+    common::feed_faceplate(&window, &project, &active);
+    assert!(!window.get_timecode().is_empty());
 }
