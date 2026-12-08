@@ -131,7 +131,7 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| V1 | Composition bar (BPM, tap, Link, timecode/clock source), decks, layers (bypass/solo/fold), crossfader. | in progress: the screen, bar, decks, layers, crossfader and menus are in (`vj_view`, `vj.slint`, `vj_editor.rs`); missing: group rows, transition-mode select, REC and hardware readouts, "New cue show" and templates from the VJ menu, a non-VJ file chosen in Open |
+| V1 | Composition bar (BPM, tap, Link, timecode/clock source), decks, layers (bypass/solo/fold), crossfader. | done: the screen, bar, decks, layers, crossfader and menus (`xhape_app::vj_view`: `grid` with the group header rows, the transition select and the group faders and keys, `bar`, `status` with the load readout and the REC indicator; `vj.slint`, `vj.rs`, `vj_editor.rs`, `tests/vj.rs`). Bypassed layers are dimmed; the bar goes to two rows when the tempo and the clock do not both fit one (a recording widens it). The status bar shows the load of the computer and the bar the REC indicator with its stop key. File > New cue show and Open of a cue file hand the window to the cue editor (`Shell::switch_editor`); File > New from template lists the templates. Left to later items: the group's own inspector, effects and drag-and-drop (V4), starting a recording from the menu (V6) |
 | V2 | Clip grid: thumbnails, launch states, preload, name-strip drag, insert-between drops, multi-clip drag, context menu with cut/copy/paste/duplicate and keys. | open |
 | V3 | Monitors and output preview as wgpu textures shared with the compositor (CPU fallback kept). | open |
 | V4 | Clip/layer/composition inspectors: effects, generators, blend modes, parameters, modulation, dashboard. | open |
