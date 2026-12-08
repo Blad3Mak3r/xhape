@@ -231,9 +231,21 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
     };
     let rows = of(&project, &state, &focus);
     let add = find(&rows, "/add");
-    let Control::Select { options, .. } = &add.control else {
+    let Control::Select {
+        options, current, ..
+    } = &add.control
+    else {
         panic!("a select");
     };
+    // The select that adds has no option chosen, so the screen shows its words in the box.
+    assert_eq!(*current, None);
+    assert_eq!(add.label, Word::key("vj.effect.add"));
+    // The kind of the layer is a fact beside its label, not a note with no label.
+    assert!(matches!(
+        &find(&rows, "/kind").control,
+        Control::Value(Word::Key(key)) if key == "vj.layer.kindDeck"
+    ));
+    assert_eq!(find(&rows, "/kind").label, Word::key("vj.layer.kind"));
     // The kinds are listed by category, each under its heading, and none is for the composition only.
     assert!(options[0].heading);
     assert!(
@@ -562,6 +574,8 @@ fn the_dashboard_should_list_eight_knobs_and_the_one_picked() {
     }
     // Picking a knob shows its name, and the first has none that moves anything.
     assert_eq!(find(&rows, "/pick").press(3, false), Do::Knob(3));
+    // The eight keys are the row, so it is not labelled like the name field below them.
+    assert_eq!(find(&rows, "/pick").label, Word::raw(""));
     assert!(state.apply(&Do::Knob(3)));
     let rows = of(&project, &state, &Focus::default());
     assert!(matches!(

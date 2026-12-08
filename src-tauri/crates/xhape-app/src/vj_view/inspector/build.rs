@@ -919,13 +919,14 @@ fn layer(vj: &Vj, focus: &Focus<'_>, state: &State) -> Vec<Row> {
             .step(0.1),
         ],
     ));
-    out.push(Row::note(
+    out.push(Row::new(
         format!("{id}/kind"),
-        Word::key(if layer.global {
+        Word::key("vj.layer.kind"),
+        Control::Value(Word::key(if layer.global {
             "vj.layer.kindGlobal"
         } else {
             "vj.layer.kindDeck"
-        }),
+        })),
     ));
     out.extend(level(layer, "master", "M", "vj.fader.master", state));
     out.extend(level(layer, "volume", "A", "vj.fader.audio", state));

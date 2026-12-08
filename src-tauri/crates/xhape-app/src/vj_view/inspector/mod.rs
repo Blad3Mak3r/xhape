@@ -416,6 +416,8 @@ pub enum Control {
     Head(Head),
     /// Words, as the label.
     Note,
+    /// A fact the row states beside its label, which cannot be changed here.
+    Value(Word),
     /// One number, or two that belong together (X and Y).
     Numbers(Vec<Number>),
     Segments {
