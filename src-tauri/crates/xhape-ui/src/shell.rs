@@ -11,16 +11,18 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, PlatformError, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, PlatformError, VecModel};
 use xhape_app::App;
+use xhape_app::history::Document;
 use xhape_app::startup::{Step, StepId, StepState};
 use xhape_app::update::UpdateError;
 use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
+use crate::cue_editor::{CueEditor, load_document};
 use crate::{
-    AboutWindow, AdvancedOutputWindow, EditorWindow, GraphWindow, LauncherWindow, StartupRow,
-    StartupState, UpdateStep, UpdateView, WelcomeWindow, gpu, language, links, welcome,
+    AboutWindow, AdvancedOutputWindow, GraphWindow, LauncherWindow, StartupRow, StartupState,
+    UpdateStep, UpdateView, WelcomeWindow, Words, gpu, language, links, welcome,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -43,11 +45,21 @@ pub fn on_ui(job: impl FnOnce(&Rc<Shell>) + Send + 'static) {
     });
 }
 
+/// Runs `job` on the UI thread with the editor that is open, from any thread.
+pub fn on_editor(job: impl FnOnce(&Rc<CueEditor>) + Send + 'static) {
+    on_ui(move |shell| {
+        let editor = shell.windows.borrow().editor.clone();
+        if let Some(editor) = editor {
+            job(&editor);
+        }
+    });
+}
+
 #[derive(Default)]
 struct Windows {
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
-    editor: Option<EditorWindow>,
+    editor: Option<Rc<CueEditor>>,
     about: Option<AboutWindow>,
     graph: Option<GraphWindow>,
     advanced_output: Option<AdvancedOutputWindow>,
@@ -59,7 +71,7 @@ pub struct Shell {
 }
 
 /// Shows a window, watching for the wgpu device it renders with.
-fn show<W: ComponentHandle>(window: &W) -> Result<(), PlatformError> {
+pub(crate) fn show<W: ComponentHandle>(window: &W) -> Result<(), PlatformError> {
     gpu::watch(window)?;
     window.show()
 }
@@ -168,15 +180,66 @@ impl Shell {
     }
 
     fn after_launcher(self: &Rc<Self>, next: Result<AfterLauncher, String>) {
-        let shown = match next {
-            Ok(AfterLauncher::Welcome) => self.show_welcome(),
-            Ok(AfterLauncher::Editor(route)) => self.show_editor(&route),
-            Err(err) => Err(err),
-        };
-        match shown {
-            Ok(()) => self.windows.borrow_mut().launcher = None,
+        match next {
+            Ok(AfterLauncher::Welcome) => match self.show_welcome() {
+                Ok(()) => self.windows.borrow_mut().launcher = None,
+                Err(err) => log::error!("the launcher could not hand over: {err}"),
+            },
+            // The system asked to open a show: the editor opens it.
+            Ok(AfterLauncher::Editor(_)) => {
+                let untitled = self.say("project.untitled");
+                self.edit_with(
+                    move |app| {
+                        let path = app.pending_open().path();
+                        let mode = path
+                            .as_deref()
+                            .and_then(|p| xhape_project::read_meta(p).ok())
+                            .map_or(ProjectMode::default(), |meta| meta.mode);
+                        Ok((load_document(app, path, mode, None, &untitled)?, ()))
+                    },
+                    |shell, ()| shell.windows.borrow_mut().launcher = None,
+                    |_| {},
+                );
+            }
             Err(err) => log::error!("the launcher could not hand over: {err}"),
         }
+    }
+
+    /// Words of the UI from the first window that is open: every window evaluates the same catalogue.
+    fn say(&self, key: &str) -> String {
+        let windows = self.windows.borrow();
+        let words = if let Some(editor) = &windows.editor {
+            editor.window().global::<Words>().invoke_label(key.into())
+        } else if let Some(welcome) = &windows.welcome {
+            welcome.global::<Words>().invoke_label(key.into())
+        } else if let Some(launcher) = &windows.launcher {
+            launcher.global::<Words>().invoke_label(key.into())
+        } else {
+            return key.to_owned();
+        };
+        words.to_string()
+    }
+
+    /// Opens the editor on the document `work` loads; `shown` runs when it is up and `failed` when it is not.
+    fn edit_with<T: Send + 'static>(
+        self: &Rc<Self>,
+        work: impl FnOnce(&App) -> Result<(Document, T), String> + Send + 'static,
+        shown: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+        failed: impl FnOnce(&Rc<Self>) + Send + 'static,
+    ) {
+        self.background(work, |shell, loaded| {
+            let opened = loaded.and_then(|(document, extra)| {
+                shell.show_editor(document)?;
+                Ok(extra)
+            });
+            match opened {
+                Ok(extra) => shown(shell, extra),
+                Err(err) => {
+                    log::error!("the editor did not open: {err}");
+                    failed(shell);
+                }
+            }
+        });
     }
 
     fn show_welcome(self: &Rc<Self>) -> Result<(), String> {
@@ -354,31 +417,47 @@ impl Shell {
         template: Option<String>,
     ) {
         self.set_welcome_busy(true);
-        self.background(
-            move |app| app.window_editor_open(path, use_pending, mode, template.as_deref()),
-            |shell, route| match route.and_then(|route| shell.show_editor(&route)) {
-                Ok(()) => shell.windows.borrow_mut().welcome = None,
-                Err(err) => {
-                    log::error!("the editor did not open: {err}");
-                    shell.set_welcome_busy(false);
-                }
+        let untitled = self.say("project.untitled");
+        self.edit_with(
+            move |app| {
+                let path = if use_pending {
+                    app.pending_open().path()
+                } else {
+                    path
+                };
+                app.window_editor_open(path.clone(), false, mode, template.as_deref())?;
+                let mode = match &path {
+                    Some(path) => xhape_project::read_meta(path)
+                        .map_or(ProjectMode::default(), |meta| meta.mode),
+                    None => mode.unwrap_or_default(),
+                };
+                Ok((
+                    load_document(app, path, mode, template.as_deref(), &untitled)?,
+                    (),
+                ))
             },
+            |shell, ()| shell.windows.borrow_mut().welcome = None,
+            |shell| shell.set_welcome_busy(false),
         );
     }
 
     /// Opens the editor on a recovery copy.
     fn restore_recovery(self: &Rc<Self>, id: String) {
         self.set_welcome_busy(true);
-        self.background(
-            move |app| app.window_restore_recovery(id),
-            |shell, route| match route.and_then(|route| shell.show_editor(&route)) {
-                Ok(()) => shell.windows.borrow_mut().welcome = None,
-                Err(err) => {
-                    // The record was claimed for the editor that did not open.
-                    shell.app.recovery_abandon();
-                    log::error!("the recovery copy did not open: {err}");
-                    shell.set_welcome_busy(false);
-                }
+        let untitled = self.say("project.untitled");
+        self.edit_with(
+            move |app| {
+                app.window_restore_recovery(id)?;
+                Ok((
+                    load_document(app, None, ProjectMode::default(), None, &untitled)?,
+                    (),
+                ))
+            },
+            |shell, ()| shell.windows.borrow_mut().welcome = None,
+            |shell| {
+                // The record was claimed for the editor that did not open.
+                shell.app.recovery_abandon();
+                shell.set_welcome_busy(false);
             },
         );
     }
@@ -386,36 +465,30 @@ impl Shell {
     /// Opens the project a recovery copy was made from; the copy is dropped once the editor is up.
     fn open_original(self: &Rc<Self>, id: String) {
         self.set_welcome_busy(true);
-        self.background(
-            move |app| app.window_open_original(id),
-            |shell, opening: Result<OriginalOpening, String>| {
-                let shown = opening.and_then(|opening| {
-                    shell.show_editor(&opening.url)?;
-                    Ok(opening)
-                });
-                match shown {
-                    Ok(opening) => {
-                        shell.windows.borrow_mut().welcome = None;
-                        shell.background(
-                            move |app| app.window_original_opened(opening),
-                            |_, done| {
-                                if let Err(err) = done {
-                                    log::warn!("the recovery copy was not dropped: {err}");
-                                }
-                            },
-                        );
-                    }
-                    Err(err) => {
-                        log::error!("the original project did not open: {err}");
-                        shell.set_welcome_busy(false);
-                    }
-                }
+        let untitled = self.say("project.untitled");
+        self.edit_with(
+            move |app| {
+                let opening = app.window_open_original(id)?;
+                let document = load_document(app, None, ProjectMode::default(), None, &untitled)?;
+                Ok((document, opening))
             },
+            |shell, opening: OriginalOpening| {
+                shell.windows.borrow_mut().welcome = None;
+                shell.background(
+                    move |app| app.window_original_opened(opening),
+                    |_, done| {
+                        if let Err(err) = done {
+                            log::warn!("the recovery copy was not dropped: {err}");
+                        }
+                    },
+                );
+            },
+            |shell| shell.set_welcome_busy(false),
         );
     }
 
     /// The About window, which also looks for an update, as asking which build this is asks whether it is the latest.
-    pub fn show_about(self: &Rc<Self>) {
+    pub(crate) fn show_about(self: &Rc<Self>) {
         if self.windows.borrow().about.is_none() {
             match AboutWindow::new() {
                 Ok(window) => {
@@ -529,73 +602,24 @@ impl Shell {
         );
     }
 
-    /// Opens the editor for `route`, the place `xhape_app` readied it for. The editor of the Slint
-    /// UI reads what to open from the session; the route only tells the kind of show.
-    fn show_editor(self: &Rc<Self>, route: &str) -> Result<(), String> {
-        log::info!("opening the editor at {route}");
-        let editor = EditorWindow::new().map_err(|err| err.to_string())?;
-        crate::apply_theme!(editor);
-        let shell = Rc::downgrade(self);
-        editor.on_open_graph({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.open_graph();
-                }
-            }
-        });
-        editor.on_open_advanced_output({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.open_advanced_output();
-                }
-            }
-        });
-        editor.on_close_editor({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.close_editor();
-                }
-            }
-        });
-        editor.on_save_and_close({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.save_and_leave();
-                }
-            }
-        });
-        editor.on_discard_and_close({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.leave_editor();
-                }
-            }
-        });
-        // Its tools belong to the editor: they go with it.
-        editor.window().on_close_requested({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    let mut windows = shell.windows.borrow_mut();
-                    windows.graph = None;
-                    windows.advanced_output = None;
-                }
-                CloseRequestResponse::HideWindow
-            }
-        });
-        show(&editor).map_err(|err| err.to_string())?;
+    /// Opens the editor on `document`, the show `xhape_app` readied for it.
+    fn show_editor(self: &Rc<Self>, document: Document) -> Result<(), String> {
+        log::info!("opening the editor on {:?}", document.project().name);
+        let editor = CueEditor::open(self, Arc::clone(&self.app), document)?;
         self.app.pending_open().take();
         self.windows.borrow_mut().editor = Some(editor);
         Ok(())
     }
 
+    /// The tools of the editor go with it.
+    pub(crate) fn close_tools(&self) {
+        let mut windows = self.windows.borrow_mut();
+        windows.graph = None;
+        windows.advanced_output = None;
+    }
+
     /// The Graph Editor window, which only a VJ show has.
-    fn open_graph(self: &Rc<Self>) {
+    pub(crate) fn open_graph(self: &Rc<Self>) {
         if !self.app.project_is_vj() {
             log::warn!("the Graph Editor requires an open VJ project");
             return;
@@ -615,7 +639,7 @@ impl Shell {
         }
     }
 
-    fn open_advanced_output(self: &Rc<Self>) {
+    pub(crate) fn open_advanced_output(self: &Rc<Self>) {
         if !self.app.project_is_vj() {
             log::warn!("the advanced output requires an open VJ project");
             return;
@@ -635,56 +659,12 @@ impl Shell {
         }
     }
 
-    /// Leaves the show: asks first when it has unsaved changes.
-    fn close_editor(self: &Rc<Self>) {
-        self.background(
-            |app| {
-                let document = app.project_document().ok().flatten()?;
-                (document.project != document.baseline).then_some(document.project.name)
-            },
-            |shell, unsaved| match unsaved {
-                Some(name) => {
-                    if let Some(editor) = &shell.windows.borrow().editor {
-                        editor.set_show_name(name.into());
-                        editor.set_asking_unsaved(true);
-                    }
-                }
-                None => shell.leave_editor(),
-            },
-        );
-    }
-
-    /// Saves the show, asking where when it never was saved, and leaves it.
-    fn save_and_leave(self: &Rc<Self>) {
-        self.background(
-            |app| {
-                let Some(document) = app.project_document().ok().flatten() else {
-                    return Ok(());
-                };
-                let path = document.path.or_else(|| {
-                    rfd::FileDialog::new()
-                        .add_filter("Xhape", &["xhape"])
-                        .set_file_name(format!("{}.xhape", document.project.name))
-                        .save_file()
-                });
-                // No path is a dialog that was cancelled: the show stays open.
-                let path = path.ok_or_else(|| "the save was cancelled".to_string())?;
-                app.project_save(document.project, path)
-                    .map(drop)
-                    .map_err(|err| err.to_string())
-            },
-            |shell, saved| match saved {
-                Ok(()) => shell.leave_editor(),
-                Err(err) => log::warn!("the editor stays open: {err}"),
-            },
-        );
-    }
-
     /// Replaces the editor with the welcome window once the show can be left.
-    fn leave_editor(self: &Rc<Self>) {
+    pub(crate) fn leave_editor(self: &Rc<Self>) {
         self.background(
             |app| {
                 let _closing = app.window_editor_closing()?;
+                xhape_app::transport::release(app.output());
                 app.window_editor_closed()
             },
             |shell, closed| match closed.and_then(|()| shell.show_welcome()) {

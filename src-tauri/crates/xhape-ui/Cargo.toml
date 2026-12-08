@@ -16,6 +16,8 @@ path = "src/main.rs"
 
 [dependencies]
 xhape-app = { path = "../xhape-app" }
+xhape-core = { path = "../xhape-core" }
+xhape-engine = { path = "../xhape-engine" }
 xhape-text = { path = "../xhape-text" }
 xhape-project = { path = "../xhape-project" }
 log = "0.4"

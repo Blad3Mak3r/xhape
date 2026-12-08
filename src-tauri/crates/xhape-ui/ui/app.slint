@@ -1,7 +1,8 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { UnsavedDialog } from "dialogs.slint";
 export { Theme }
+export { EditorWindow, LampRow, TransportMode } from "editor.slint";
+export { Words } from "words.slint";
 export { StartupRow, StartupState, LauncherWindow } from "launcher.slint";
 export { RecentRow, RecoveryRow, TemplateRow, WelcomeWindow } from "welcome.slint";
 export { AboutWindow, UpdateStep, UpdateView } from "about.slint";
@@ -35,64 +36,6 @@ component Placeholder inherits BaseWindow {
             horizontal-alignment: center;
         }
         @children
-    }
-}
-
-export component EditorWindow inherits BaseWindow {
-    // Asks the shell to leave the show; the shell answers with `asking-unsaved` when it has unsaved changes.
-    callback close-editor();
-    callback save-and-close();
-    callback discard-and-close();
-    callback open-graph();
-    callback open-advanced-output();
-    in property <string> show-name;
-    in-out property <bool> asking-unsaved;
-    title: @tr("editor.windowTitle" => "Xhape editor");
-    // Framed, with the size of the Tauri window, until its screen is ported and draws its own title bar.
-    preferred-width: 1280px;
-    preferred-height: 800px;
-
-    VerticalLayout {
-        alignment: center;
-        spacing: Theme.space-sm;
-        Text {
-            text: @tr("menu.view.timeline" => "Timeline editor");
-            accessible-role: text;
-            accessible-label: self.text;
-            color: Theme.ink;
-            font-size: Theme.text-title * 2;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: @tr("ui.pending" => "This window arrives in a later version.");
-            color: Theme.ink-dim;
-            font-size: Theme.text-body;
-            horizontal-alignment: center;
-        }
-        HorizontalLayout {
-            alignment: center;
-            spacing: Theme.space-sm;
-            for action[i] in [@tr("graph.title" => "Graph editor"), @tr("vj.ao.title" => "Advanced Output"), @tr("window.close" => "Close")]: Rectangle {
-                width: 140px;
-                height: Theme.control-h;
-                background: Theme.panel-lo;
-                border-radius: Theme.radius-control;
-                Text { text: action; color: Theme.ink; }
-                TouchArea {
-                    clicked => {
-                        if i == 0 { root.open-graph(); }
-                        else if i == 1 { root.open-advanced-output(); }
-                        else { root.close-editor(); }
-                    }
-                }
-            }
-        }
-    }
-    if root.asking-unsaved: UnsavedDialog {
-        name: root.show-name;
-        save => { root.asking-unsaved = false; root.save-and-close(); }
-        discard => { root.asking-unsaved = false; root.discard-and-close(); }
-        cancelled => { root.asking-unsaved = false; }
     }
 }
 

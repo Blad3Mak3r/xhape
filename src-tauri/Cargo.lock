@@ -10252,6 +10252,8 @@ dependencies = [
  "slint",
  "slint-build",
  "xhape-app",
+ "xhape-core",
+ "xhape-engine",
  "xhape-project",
  "xhape-text",
 ]
