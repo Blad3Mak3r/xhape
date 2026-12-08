@@ -14,6 +14,7 @@ use slint::{
     ComponentHandle, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, SharedString, VecModel,
 };
 use xhape_app::timeline_view::edit::Request;
+use xhape_app::timeline_view::inspector::Live;
 use xhape_app::{App, Paths};
 use xhape_ui::timeline::{Mods, TimelineView, media_of};
 use xhape_ui::{EditorWindow, MenuEntry, MenuKind, TimelineData, Words};
@@ -1004,7 +1005,7 @@ fn the_inspector_should_list_what_is_selected() {
             &|n| say_with("inspector.manySelected", &[&n.to_string()]),
             &say("inspector.manyHint"),
         );
-        view.show_inspector(&window, &project, &timeline, &say_with);
+        view.show_inspector(&window, &project, &timeline, Live::default(), &say_with);
     };
     let first = |view: &TimelineView, kind: xhape_app::timeline_view::lanes::Kind| {
         view.lanes()
@@ -1072,4 +1073,124 @@ fn the_inspector_should_list_what_is_selected() {
     };
     click(1233.0, 340.0);
     shoot(&window, 1366, 768, "c4-routing-picker.png");
+
+    // What the panel reads from the application: the voice orders, the MIDI ports, the media, the HAP conversion.
+    view.deselect(&window);
+    // The summer tour has no lighting or voice, so a scene with channels and an order with a line are added to it.
+    let edit = |project: xhape_project::Project, request| {
+        app.timeline_edit(project, request).unwrap().project
+    };
+    let mut project = edit(
+        project.clone(),
+        Request::AddEvent {
+            kind: xhape_project::CueTrackKind::Dmx,
+            track: None,
+            at: 250,
+            name: "Lights".into(),
+        },
+    );
+    project = edit(
+        project,
+        Request::AddTrack {
+            kind: xhape_app::timeline_view::edit::NewTrack::Voice,
+            name: "Voice".into(),
+        },
+    );
+    let (scene, voice) = {
+        let tracks = &project.timeline(&timeline).unwrap().tracks;
+        let scene = tracks.iter().find_map(|t| match &t.kind {
+            xhape_project::TrackKind::Dmx { scenes, .. } => scenes.first().map(|s| s.id.clone()),
+            _ => None,
+        });
+        let voice = tracks
+            .iter()
+            .find(|t| matches!(t.kind, xhape_project::TrackKind::Operator { .. }))
+            .map(|t| t.id.clone());
+        (scene.expect("a scene"), voice.expect("a voice track"))
+    };
+    for _ in 0..3 {
+        project = edit(
+            project,
+            Request::Dmx(xhape_project::DmxOp::AddChannel { id: scene.clone() }),
+        );
+    }
+    project = edit(
+        project,
+        Request::AddOrder {
+            track: voice,
+            at: 400,
+        },
+    );
+    let order = project
+        .timeline(&timeline)
+        .unwrap()
+        .tracks
+        .iter()
+        .find_map(|t| match &t.kind {
+            xhape_project::TrackKind::Operator { orders, .. } => {
+                orders.first().map(|o| o.id.clone())
+            }
+            _ => None,
+        })
+        .expect("an order");
+    project = edit(
+        project,
+        Request::Operator(xhape_project::OperatorOp::EditOrder {
+            id: order,
+            dialogue: Some("Ladies and gentlemen, the show will begin in five minutes.".into()),
+            at: None,
+            alignment: None,
+        }),
+    );
+    view.load(&window, &project, &timeline, &say);
+    let codecs = view.codecs();
+    let live = |project: &xhape_project::Project| Live {
+        views: app.operator_views(project.clone()).unwrap_or_default(),
+        stopped: true,
+        ports: vec!["IAC Driver Bus 1".into(), "USB MIDI 2x2".into()],
+        media: app.media_list(project).items,
+        codecs: codecs.clone(),
+        hap: true,
+        ..Live::default()
+    };
+    let show_live = |view: &mut TimelineView, project: &xhape_project::Project, live: Live| {
+        view.show_inspector(&window, project, &timeline, live, &say_with);
+    };
+    let mut seen = 0;
+    for (kind, name) in [
+        (Kind::Dmx, "c4-dmx.png"),
+        (Kind::Voice, "c4-voice.png"),
+        (Kind::Midi, "c4-midi-port.png"),
+    ] {
+        if let Some(item) = first(&view, kind) {
+            view.set_selection(&window, vec![item]);
+            let now = live(&project);
+            show_live(&mut view, &project, now);
+            shoot(&window, 1366, 768, name);
+            // The whole panel, which scrolls in the real window.
+            shoot(&window, 1366, 1500, &name.replace(".png", "-tall.png"));
+            shoot(&window, 1366, 768, name);
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "the show has a DMX, voice or MIDI lane");
+    // A song whose file is gone shows its path, that it is offline and the button that relinks it.
+    let mut gone = project.clone();
+    for asset in &mut gone.assets {
+        asset.link = Some(xhape_project::MediaLink {
+            path: "/missing/folder/song.wav".into(),
+            relative: None,
+        });
+    }
+    let clip = first(&view, Kind::Audio).expect("an audio clip");
+    view.set_selection(&window, vec![clip]);
+    let now = live(&gone);
+    assert!(
+        now.media
+            .iter()
+            .any(|m| m.state == xhape_project::media::MediaState::Offline),
+        "the song is offline"
+    );
+    show_live(&mut view, &gone, now);
+    shoot(&window, 1366, 768, "c4-media-offline.png");
 }
