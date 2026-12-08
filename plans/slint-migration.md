@@ -112,6 +112,7 @@ and `cargo test -p xhape-app` covers what moved.
 | U3 | Design tokens from `DESIGN.md` and `src/styles/base.css` (oklch → sRGB) as a Slint `global Theme`: panel/screen/ink, phosphor green for selected/active, vermilion for live/show, amber, signal; spacing, radii, the `(height <= 820px)` density step; the UI and measure font families chosen at start-up from the CSS stacks (no font bundled); `npm run theme:slint` regenerates the colours from the CSS and a test keeps them equal. | done (this PR) |
 | U4 | Base widget kit in `.slint` (`ui/widgets/`, re-exported by `ui/widgets.slint`): buttons, segmented EDIT/LIVE switch, fields (number, timecode, text), select, checkbox, fader, level meter, knob, tabs, dialogs, tooltips, context menus, the menu bar, icons (`npm run icons:slint` turns `src/components/icons.tsx` into `ui/icons/*.svg` and `Icon`). The menus are drawn (`PopupWindow` over our own `MenuPanel`), not the native `MenuBar`/`ContextMenuArea`, which cannot take the look of the bar; the glue answers `MenuNav` (`xhape_ui::apply_widgets!`). `WidgetGallery` (`ui/gallery.slint`) shows every widget in every state; `cargo test -p xhape-ui --test gallery` renders it headless with the software renderer to `XHAPE_GALLERY_DIR` (`u4-gallery*.png`). | done (this PR) |
 | U5 | Launcher (`ui/launcher.slint`: scope, dot-matrix readout, startup checks), welcome screen (`ui/welcome.slint`: start cards, templates, recents with filter, recovery copies, delete and discard confirmations), About with `AboutSlint` and the update panel (`ui/about.slint`; the shell's `StubUpdater` finds no release until K2), `ConfirmDialog` and `UnsavedDialog` (`ui/dialogs.slint`; the editor asks before leaving a show with unsaved changes). Links open with `open`, shows are picked and saved with `rfd`. `cargo test -p xhape-ui --test screens` renders them to `XHAPE_GALLERY_DIR` (`u5-*.png`). | done (this PR) |
+| U6 | Field behaviours on a real window (the spike checked them headless): select all on focus (`changed has-focus`), Enter accepts, Escape reverts, IME composition (winit forwards it; check CJK and dead keys on each OS), tooltips and the macOS per-window menus, which the spike did not cover. Fix the widgets of U4 where one fails. | open |
 
 ## Phase S3: CUE editor
 
@@ -122,6 +123,7 @@ and `cargo test -p xhape-app` covers what moved.
 | C3 | Clip blocks: audio (waveform tiles, fades, envelope), video, notes, MIDI, OSC, DMX events; offline media. | open |
 | C4 | Inspector and cue/event panels; track routing. | open |
 | C5 | Live view: cue list, countdowns, go to cue, lock, hold, panic, search, show tools. | open |
+| C6 | Timeline view model (before C2 draws a clip): Rust keeps the clips of each track sorted and answers the ones in the viewport into a fixed pool of rows in Slint, a clip always in the slot `index % pool size`, so a scroll writes only the clips that enter and leave; positions are in content pixels and the scroll is one property of the view. Blocks narrower than about 30 px draw a plain colour with no label or waveform tile. Zoom rewrites every visible row, so measure it with the pool bound to the zoom too and keep the visible count bounded (for example hide waveform tiles below a width). Budget: scroll under 16 ms at 16 tracks x 2,000 clips. See the spike results. | open |
 
 ## Phase S4: VJ
 
@@ -134,6 +136,7 @@ and `cargo test -p xhape-app` covers what moved.
 | V5 | Media library, presets, layouts (dockable panels and maximised editor), media import. | open |
 | V6 | Output setup and advanced output window (screens, mapping quads, slices, test cards); recording. | open |
 | V7 | VJ keyboard and MIDI/OSC mapping UI. | open |
+| V8 | Drag and drop inside the grid (clips between cells, layers, the name strip, insert-between): `DragArea` and `DropArea` with explicit `x`, `y`, `width` and `height` (without `x` and `y` they took no pointer events in the spike), the payload an index or id as plain text in a `DataTransfer` and the move done by the backend; check in a real window on Windows, macOS and Linux that the cursor, the drag image and Escape to cancel behave as the React grid does. | open |
 
 ## Phase S5: Graph Editor
 
@@ -151,6 +154,7 @@ and `cargo test -p xhape-app` covers what moved.
 | R2 | Media dialog (list, relink, search, collect, progress), LTC export, cue sheet export, snapshots, recordings. | open |
 | R3 | Voice panels. | open |
 | R4 | Help menu: logs folder, diagnostics export; drag and drop of files from the OS; file associations and opening a project passed on the command line or by the OS. | open |
+| R5 | OS file drop hook (the mechanism of R4's drops): a `CustomApplicationHandler` on the winit backend turns `DroppedFile` (and `HoveredFile` / `HoveredFileCancelled`, to light the drop target while the file is over) into the same backend call as `drop_commands`; Slint's winit backend does not hand OS files to a `DropArea`. Sketch compiled in `examples/spike_dnd.rs`. | open |
 
 ## Phase S7: parity review
 
@@ -192,9 +196,84 @@ the small-screen layout (1366×768).
   the phases to take many PRs; S1 alone is about ten.
 - **Slint gaps to verify in a spike before C2/V2:** large virtualised lists (timeline with many clips, grid with many
   clips), text input fields with the behaviours of the current ones, drag-and-drop inside the app, tooltips,
-  per-window menus on macOS, IME. Each gap found is added here as a new item.
+  per-window menus on macOS, IME. Each gap found is added here as a new item. The spike ran on 2026-12-08, see
+  [Spike results](#spike-results-2026-12-08).
 - **wgpu sharing** is behind Slint's `unstable-` feature: pin the Slint version and test the upgrade path.
 - **Linux:** the WebKit DMA-BUF workarounds (`graphics.rs`) become unnecessary; the Intel Gen7 GL fallback stays for
   the renderer.
 - Parallel work on the React UI between now and X1 must also land in Slint; new UI features should wait for their
   Slint screen when possible.
+
+## Spike results (2026-12-08)
+
+Code: `src-tauri/crates/xhape-ui/examples/spike_*.rs` and `ui/spike/*.slint`; run one with
+`cargo run -p xhape-ui --example spike_timeline` (`spike_grid`, `spike_monitors`, `spike_dnd`). `XSPIKE=sw` (default)
+draws with the software renderer into a buffer, headless; `XSPIKE=gpu` uses the winit and femtovg-wgpu backend of the
+app, here under `xvfb-run` with `SLINT_WGPU_CPU=1` (the adapter is llvmpipe). Measured in a 4-core container with no GPU,
+Slint and the example built with `opt-level = 3`, a 1600x800 window. **Absolute numbers on CPU rendering are
+pessimistic and noisy (about 20% between runs); what matters is how they scale and whether the technique works.**
+`sw` rows: fps and mean are the whole frame (our step, layout, paint). `gpu` rows: fps is whole frames, mean is the
+time of the renderer for a frame.
+
+### 1. Timeline, 16 tracks x 2,000 clips (32,000 clips, each a rectangle, a label and a waveform tile)
+
+| Technique | sw fps (mean) | gpu fps (render) | Result |
+| --- | --- | --- | --- |
+| (a) a `for` over every clip, x from the scroll and zoom, zoom in (~20 visible per track) | 13 (75 ms) | 6 (102 ms) | Works, but every scroll re-evaluates 32,000 positions; the cost follows the total, not the viewport. |
+| (a) zoom out (~200 visible per track) | 4 (253 ms) with labels, 16 (62 ms) with level of detail | 5.5 (79 ms) | Drawing 3,200 blocks with labels and tiles is the cost; below 30 px a plain colour fixes it. |
+| (a) zoom sweep | 6.5 (155 ms) | 1.8 (314 ms) | Every binding changes. |
+| (b1) culled in Rust, `set_vec` on every scroll | 10 (103 ms) / 41 (24 ms) zoom out | 2.9 / 7.4 | Worse than (a) when zoomed in: a reset makes every row again. |
+| (b2) culled in Rust, a pool of rows (slot = `index % size`, content pixels, the scroll one property) | **43 (23 ms)** / **70 (14 ms)** zoom out | 11.5 (45 ms) / 9.5 (41 ms) | Works: the frame follows the visible count, about 3x faster than (a) zoomed in. |
+| (b2) zoom sweep | 7.4 (134 ms) | 1.8 (275 ms) | Zoom rewrites every visible row; see C6. |
+
+So Slint can hold the timeline, but only with Rust culling into a stable pool plus a level of detail for narrow blocks
+(plan item C6). Elements outside the viewport are not free in (a). Memory was not measured.
+
+### 2. Clip grid, 8 layers x 64 columns of cells (a thumbnail, a state colour, a name), in a `Flickable`
+
+| Case | sw fps (mean) | gpu fps (render) | Result |
+| --- | --- | --- | --- |
+| Scroll | 186 (5.4 ms) | 26 (12 ms) | Works. |
+| Scroll + 50 cells change state per frame (`set_row_data`) | 118 (8.5 ms) | 16 (37 ms) | Works; about 3 ms for 50 rows. |
+| Scroll + 50 new thumbnails per frame (`Image::from_rgba8` 120x68) | 96 (10.4 ms) | 27 (14 ms) | Works. |
+| 8 x 512 = 4,096 cells, scroll + 50 states | 104 (9.6 ms) | 27 (14 ms) | 8 times the cells costs about the same: a plain `for` is enough for the grid, no culling. |
+
+Note: in `Flickable` the `viewport-*` properties are deprecated for `content-*`. No gap found.
+
+### 3. Monitors: 4 pictures of 640x360 replaced every frame
+
+| Technique | sw | gpu (llvmpipe) | Result |
+| --- | --- | --- | --- |
+| (a) CPU buffer, `Image::from_rgba8` | 256 fps, 3.9 ms of which 2.7 ms is our pixel fill | 57 fps (capped by the 60 Hz present), render 1.4 ms, our step 2.9 ms (2.85 ms fill) | Works; the cost is making the pixels, Slint's part is about 1.2 ms. |
+| (b) `wgpu::Texture` made on Slint's device (`Rgba8Unorm`, `RENDER_ATTACHMENT` and `TEXTURE_BINDING`), a render pass per monitor, `Image::try_from(texture)` | not available (needs the wgpu backend) | 59 fps (capped), render 1.15 ms (p95 4.9 ms), our step 0.9 ms for 4 textures: 4 passes, one submit, 4 imports | **Works with the CPU adapter**; a screenshot showed the four distinct colours. |
+
+Details of (b): the device and queue come from the rendering notifier (`gpu.rs` does the same). Two sets of
+textures alternate: setting an image equal to the current one does not mark the property as changed, so a frame
+imported from the same texture would not be drawn again. No copy to the CPU. This is the path of V3.
+
+### 4. Text input (documentation of 1.19, plus a headless check in `spike_dnd`)
+
+| Behaviour | Support |
+| --- | --- |
+| Select all on focus | No built-in option; `changed has-focus => { if self.has-focus { self.select-all(); } }` works (typing replaced the text). Also `set-selection-offsets`, `clear-selection`. |
+| Enter | `accepted` callback. |
+| Escape and other keys | `key-pressed(event) -> EventResult`, `accept` or `reject`; Escape reverts the field in the spike. |
+| Other | `edited`, `read-only`, `input-type` (password), `input-method-hints`, undo, redo, cut, copy, paste, `focus()` and `clear-focus()`. |
+| IME | The winit backend handles IME events (`preedit-text`); not tried on a real system: item U6. |
+
+### 5. Drag and drop inside the window
+
+`DragArea` (`data`, `allow-copy/move/link`, `drag-image`, `drag-finished`) and `DropArea` (`can-drop`, `dropped`,
+`has-drag`) exist in 1.19. The payload is an opaque `data-transfer`, built in Rust (`slint::DataTransfer`: plain text, an
+image, file paths, or `set_user_data` for an object of our own that stays in the process). No backend takes native drags
+over in the winit backend yet, so the drag is armed inside the window. `spike_dnd` drags cell 0 onto cell 2 of a
+repeated `Cell` component and Rust receives `(0, 2)`, driven with synthetic pointer events on the software platform.
+**Gap:** the areas took no pointer events until they had an explicit `x`, `y`, `width` and `height`; the drop is not
+verified in a real window yet (items V8, U6). Tooltips and macOS per-window menus were not covered.
+
+### 6. OS file drop
+
+Slint's winit backend does not read `DroppedFile`: it does not reach a `DropArea`. A `CustomApplicationHandler`
+(`BackendSelector::with_winit_custom_application_handler`, with `slint::winit_030`) sees `WindowEvent::DroppedFile` and
+`HoveredFile` before Slint and can return `PreventDefault`. The sketch in `spike_dnd.rs` compiles; it was not run (no
+file manager in the container). Item R5.
