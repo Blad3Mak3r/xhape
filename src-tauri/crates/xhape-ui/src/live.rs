@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 use xhape_app::live_view::{self, HOLD_MS, Hit, Note, Panels, Playing, Row, Search, SearchKey};
+use xhape_app::show_view::{Voices, voice_note};
 use xhape_app::timeline_view::lanes::dim;
 use xhape_engine::cues::{Cue, CueKind, CueStatus, LiveState};
 
@@ -16,11 +17,7 @@ const PHOSPHOR_DIM: Color = Color::from_rgb_u8(0x6b, 0x8d, 0x38);
 const AMBER: Color = Color::from_rgb_u8(0xf9, 0xb7, 0x3f);
 const AMBER_DIM: Color = Color::from_rgb_u8(0x9e, 0x71, 0x1e);
 
-/// The words the screen asks of the window: a plain one, and one with a value.
-pub struct Say<'a> {
-    pub plain: &'a dyn Fn(&str) -> String,
-    pub with: &'a dyn Fn(&str, &str) -> String,
-}
+pub use xhape_app::show_view::Say;
 
 /// A cue's own colour and its dim, or amber for a note and phosphor for the rest.
 fn trace(color: Option<[u8; 3]>, note: bool) -> (Color, Color) {
@@ -69,6 +66,7 @@ fn slint_row(row: &Row) -> LiveRow {
         progress: row.progress,
         trace,
         trace_dim,
+        voice: row.voice.as_str().into(),
     }
 }
 
@@ -110,6 +108,9 @@ pub struct LiveView {
     notes_model: Rc<VecModel<LiveNote>>,
     hits_model: Rc<VecModel<LiveHit>>,
     panels: Panels,
+    /// The state of the voice orders, and whether the output of the operator failed while the show ran.
+    voices: Voices,
+    route_lost: bool,
     /// A state that came before the cues it is about, for them to take when they arrive.
     held: Option<LiveState>,
 }
@@ -174,6 +175,20 @@ impl LiveView {
         true
     }
 
+    /// The voices of the orders, which the rows of voice cues tell about.
+    pub fn set_voices(&mut self, window: &EditorWindow, voices: Voices, say: &Say) {
+        self.voices = voices;
+        self.draw(window, say);
+    }
+
+    /// Whether the output of the operator failed while the show ran.
+    pub fn set_route_lost(&mut self, window: &EditorWindow, lost: bool, say: &Say) {
+        if self.route_lost != lost {
+            self.route_lost = lost;
+            self.draw(window, say);
+        }
+    }
+
     /// Tells the screen whether the show plays and is locked.
     pub fn set_flags(
         &self,
@@ -203,7 +218,12 @@ impl LiveView {
     /// Writes what the cues and the state say; only what changed since the last time.
     pub fn draw(&mut self, window: &EditorWindow, say: &Say) {
         let data = window.global::<LiveData>();
-        let rows = live_view::rows(&self.cues, self.state.as_ref(), say.plain);
+        let mut rows = live_view::rows(&self.cues, self.state.as_ref(), say.plain);
+        for (row, cue) in rows.iter_mut().zip(&self.cues) {
+            if cue.kind == CueKind::Operator {
+                row.voice = voice_note(&self.voices, &cue.id, self.route_lost, say.plain);
+            }
+        }
         sync(&self.rows_model, &self.rows, &rows, slint_row);
         self.rows = rows;
         data.set_ready(self.ready);

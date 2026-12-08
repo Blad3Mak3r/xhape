@@ -1,9 +1,13 @@
 import { Theme, Motion } from "theme.slint";
 import { FocusRing, KeyFocus, Legend, TipBubble } from "widgets/base.slint";
 import { Button, ButtonVariant } from "widgets/button.slint";
+import { Icon } from "widgets/icon.slint";
 import { Lamp, LampState } from "widgets/toggle.slint";
 import { Tabs, TabItem } from "widgets/tabs.slint";
 import { ScrollBar, DashedFrame, TimelineData } from "timeline.slint";
+import { ContextMenu, MenuEntry, MenuKind } from "widgets/menu.slint";
+import { Select } from "widgets/select.slint";
+import { ShowData, ShowHead, EntryNotes, RunningOrder, ShowOptions } from "show.slint";
 
 // The Live screen (`src/live/`): the timeline as it is run on stage. Everything on it is the backend's answer
 // (`xhape_app::live_view`): this draws the rows it is given and says what was pressed.
@@ -21,6 +25,8 @@ export struct LiveRow {
     progress: float,
     trace: color,
     trace-dim: color,
+    // What follows the name of a voice order: its state; empty for any other cue.
+    voice: string,
 }
 
 export struct LiveHit {
@@ -171,17 +177,10 @@ component HoldButton inherits Rectangle {
         width: parent.width - 2 * Theme.space-md;
         spacing: Theme.space-sm;
         alignment: center;
-        if root.show-icon: Path {
-            width: 14px;
-            height: 14px;
+        if root.show-icon: Icon {
+            name: root.locked-icon ? "lock" : "unlock";
+            tint: root.ink;
             y: (parent.height - self.height) / 2;
-            viewbox-width: 16;
-            viewbox-height: 16;
-            stroke: root.ink;
-            stroke-width: 1.6px;
-            commands: root.locked-icon
-                ? "M 3 7 L 13 7 L 13 14 L 3 14 Z M 5 7 L 5 5 A 3 3 0 0 1 11 5 L 11 7"
-                : "M 3 7 L 13 7 L 13 14 L 3 14 Z M 5 7 L 5 5 A 3 3 0 0 1 10.6 3.5";
         }
         Text {
             text: root.text;
@@ -255,12 +254,14 @@ component KindSwatch inherits Rectangle {
     if root.kind == 3: DashedFrame { width: parent.width; height: parent.height; tone: root.trace-dim; }
 }
 
-// One cue (`.cue-row`). A single click only focuses it; a double click or Enter goes to the cue.
+// One cue (`.cue-row`). A single click only focuses it; a double click or Enter goes to the cue. In the sidebar of a
+// prepared show the same facts are stacked in three lines.
 component CueRowView inherits Rectangle {
     in property <LiveRow> cue;
     in property <int> index;
+    in property <bool> sidebar;
     private property <bool> faint: root.cue.status == 3 || root.cue.status == 4;
-    height: Theme.compact ? 34px : 38px;
+    height: root.sidebar ? 72px : Theme.compact ? 34px : 38px;
     background: touch.has-hover ? Theme.ghost : transparent;
     accessible-role: button;
     accessible-label: root.cue.number + " " + root.cue.name + ", " + root.cue.state;
@@ -272,7 +273,7 @@ component CueRowView inherits Rectangle {
         background: root.cue.trace.with-alpha(0.22);
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.grat-minor; }
-    HorizontalLayout {
+    if !root.sidebar: HorizontalLayout {
         padding-left: Theme.compact ? 12px : 16px;
         padding-right: Theme.compact ? 12px : 16px;
         spacing: Theme.compact ? 10px : 12px;
@@ -309,14 +310,18 @@ component CueRowView inherits Rectangle {
                 faded: root.faint;
             }
         }
-        Text {
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: root.cue.name;
-            color: root.faint ? Theme.ink-faint : Theme.ink;
-            font-size: 14px;
-            font-weight: root.cue.status == 1 || root.cue.status == 2 ? Theme.weight-bold : Theme.weight-regular;
-            vertical-alignment: center;
-            overflow: elide;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.cue.name;
+                color: root.faint ? Theme.ink-faint : Theme.ink;
+                font-size: 14px;
+                font-weight: root.cue.status == 1 || root.cue.status == 2 ? Theme.weight-bold : Theme.weight-regular;
+                overflow: elide;
+            }
+            if root.cue.voice != "": Text { text: root.cue.voice; color: Theme.ink-dim; font-size: 11px; overflow: elide; }
         }
         Text {
             width: 180px;
@@ -343,13 +348,113 @@ component CueRowView inherits Rectangle {
             vertical-alignment: center;
         }
     }
+    if root.sidebar: VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 3px;
+        alignment: center;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                width: 44px;
+                text: root.cue.number;
+                color: root.faint ? Theme.ink-faint : Theme.ink;
+                font-family: Theme.font-measure;
+                font-size: 15px;
+                font-weight: Theme.weight-bold;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.cue.name;
+                    color: root.faint ? Theme.ink-faint : Theme.ink;
+                    font-size: 14px;
+                    font-weight: root.cue.status == 1 || root.cue.status == 2 ? Theme.weight-bold : Theme.weight-regular;
+                    overflow: elide;
+                }
+                if root.cue.voice != "": Text { text: root.cue.voice; color: Theme.ink-dim; font-size: 11px; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle { width: 44px; }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.space-sm;
+                alignment: start;
+                Rectangle { width: Theme.lamp-size; StateLamp { status: root.cue.status; y: (parent.height - self.height) / 2; } }
+                Text {
+                    text: root.cue.state.to-uppercase();
+                    color: root.cue.status == 1 ? Theme.amber : root.faint ? Theme.ink-faint : Theme.ink;
+                    font-size: 11px;
+                    font-weight: Theme.weight-semibold;
+                    letter-spacing: 0.06 * 11px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            Text {
+                text: root.cue.time;
+                color: root.faint ? Theme.ink-faint : Theme.ink;
+                font-family: Theme.font-measure;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 44px;
+                KindSwatch {
+                    y: (parent.height - self.height) / 2;
+                    kind: root.cue.kind;
+                    trace: root.cue.trace;
+                    trace-dim: root.cue.trace-dim;
+                    faded: root.faint;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.cue.track;
+                color: root.faint ? Theme.ink-faint : Theme.ink-dim;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.cue.length;
+                color: root.faint ? Theme.ink-faint : Theme.ink-dim;
+                font-family: Theme.font-measure;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+        }
+    }
     // The cue on standby wears an amber outline; a muted one a dashed line.
     if root.cue.status == 1: Rectangle { border-width: Theme.rule-width; border-color: Theme.amber; }
     if root.cue.status == 4: DashedFrame { width: parent.width; height: parent.height; tone: Theme.rule-strong; }
     FocusRing { shown: keys.ring; }
+    // The menu of a right click: the one thing a show does with a cue, go to it.
+    menu := ContextMenu {
+        width: root.width;
+        height: root.height;
+        enabled: false;
+        entries: [{ kind: MenuKind.item, label: @tr("context.goToCue" => "Go to cue"), shortcut: "", checked: false, disabled: false, sub: [] }];
+        activated(row, sub) => { LiveData.go(root.index); }
+    }
     touch := TouchArea {
         clicked => { keys.focus(); }
         double-clicked => { LiveData.go(root.index); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                keys.focus();
+                menu.open(self.mouse-x, self.mouse-y);
+            }
+        }
     }
     keys := KeyFocus {
         key-pressed(event) => {
@@ -362,7 +467,9 @@ component CueRowView inherits Rectangle {
 
 // `.live-panel` of the standby: the cue to come and the time left until it.
 component StandbyPanel inherits Rectangle {
-    private property <length> big: Theme.compact ? clamp(30px, root.width * 0.072, 40px) : clamp(36px, root.width * 0.092, 56px);
+    // In the column of a prepared show the countdown stays at 40px, as `.live-countdown` there.
+    in property <bool> narrow;
+    private property <length> big: root.narrow ? clamp(30px, root.width * 0.05, 40px) : Theme.compact ? clamp(30px, root.width * 0.072, 40px) : clamp(36px, root.width * 0.092, 56px);
     LegendLine { x: 20px; y: Theme.compact ? 8px : 14px; width: parent.width - 40px; height: 16px; text: @tr("live.next" => "Standby"); }
     if LiveData.has-standby: Rectangle {
         x: 20px;
@@ -574,7 +681,8 @@ component SearchResults inherits Rectangle {
 
 // The rows, scrolled; the list keeps the standby cue in view as the show moves down it.
 component CueTable inherits Rectangle {
-    private property <length> row-h: Theme.compact ? 34px : 38px;
+    in property <bool> sidebar;
+    private property <length> row-h: root.sidebar ? 72px : Theme.compact ? 34px : 38px;
     private property <int> target: LiveData.follow;
     clip: true;
     function follow() {
@@ -595,6 +703,7 @@ component CueTable inherits Rectangle {
             width: list.content-width;
             cue: item;
             index: index;
+            sidebar: root.sidebar;
         }
     }
     ScrollBar {
@@ -609,10 +718,120 @@ component CueTable inherits Rectangle {
     }
 }
 
+// `.live-cues`: the title, the search, the legends over the columns and the rows. In the sidebar of a prepared show
+// the rows are stacked in three lines and there are no column legends.
+component CuesColumn inherits Rectangle {
+    in property <bool> sidebar;
+    private property <bool> empty: LiveData.rows.length == 0;
+    min-height: 150px;
+    if root.sidebar: Rectangle { x: 0; width: 1px; background: Theme.rule-strong; }
+    VerticalLayout {
+        Rectangle {
+            height: root.sidebar ? 32px : 32px;
+            background: root.sidebar ? Theme.panel-lo : transparent;
+            if root.sidebar: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 16px;
+                LegendLine { horizontal-stretch: root.sidebar ? 0 : 1; text: @tr("live.cues" => "Cues"); }
+                if root.sidebar: Rectangle { horizontal-stretch: 0; width: 0px; }
+                Text {
+                    horizontal-stretch: root.sidebar ? 1 : 0;
+                    text: @tr("live.hint" => "Double-click or press Enter to go to a cue");
+                    color: Theme.ink-faint;
+                    font-size: 12px;
+                    horizontal-alignment: root.sidebar ? right : left;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        search := CueSearch { }
+        // `.cue-head`
+        if !root.sidebar: Rectangle {
+            height: 24px;
+            background: Theme.panel-lo;
+            Rectangle { height: 1px; background: Theme.rule; }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+            HorizontalLayout {
+                padding-left: Theme.compact ? 12px : 16px;
+                padding-right: Theme.compact ? 12px : 16px;
+                spacing: Theme.compact ? 10px : 12px;
+                Legend { width: 44px; text: @tr("live.col.number" => "#"); font-size: 10px; vertical-alignment: center; }
+                Legend { width: 124px; text: @tr("live.col.status" => "State").to-uppercase(); font-size: 10px; vertical-alignment: center; }
+                Rectangle { width: 26px; }
+                Legend { horizontal-stretch: 1; text: @tr("live.col.cue" => "Cue").to-uppercase(); font-size: 10px; vertical-alignment: center; }
+                Legend { width: 180px; text: @tr("live.col.track" => "Track").to-uppercase(); font-size: 10px; vertical-alignment: center; }
+                Legend { width: 116px; text: @tr("live.col.time" => "Time").to-uppercase(); font-size: 10px; vertical-alignment: center; }
+                Legend { width: 116px; text: @tr("live.col.length" => "Length").to-uppercase(); font-size: 10px; vertical-alignment: center; }
+            }
+        }
+        if root.empty: VerticalLayout {
+            vertical-stretch: 1;
+            padding: 24px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: LiveData.ready ? @tr("live.empty.title" => "No cues yet") : @tr("live.loading" => "Reading the show…");
+                color: Theme.ink;
+                font-size: 18px;
+                font-weight: Theme.weight-bold;
+            }
+            if LiveData.ready: Text {
+                text: @tr("live.empty.body" => "Import audio or add notes in the Edit view and they appear here as cues.");
+                color: Theme.ink-dim;
+                wrap: word-wrap;
+            }
+        }
+        if !root.empty: CueTable { vertical-stretch: 1; sidebar: root.sidebar; }
+    }
+    if LiveData.typed: SearchResults {
+        x: 16px;
+        width: parent.width - 32px;
+        y: 32px + 6px + 28px;
+    }
+}
+
+// What the prepared show says besides its cues: the head with GO and, under it, a column that scrolls.
+component ShowOps inherits Rectangle {
+    private property <bool> has-cues: LiveData.rows.length > 0;
+    private property <length> standby-h: Theme.compact ? 104px : 112px;
+    private property <length> playing-h: (Theme.compact ? 8px : 14px) + 24px + min(LiveData.runs.length, 3) * (Theme.compact ? 42px : 46px) + 8px;
+    private property <length> notes-h: Theme.compact ? 96px : 124px;
+    VerticalLayout {
+        ShowHead { }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: column.preferred-height;
+            column := VerticalLayout {
+                alignment: start;
+                width: parent.width;
+                height: self.preferred-height;
+                if root.has-cues: Rectangle { height: root.standby-h; StandbyPanel { narrow: true; } }
+                if LiveData.runs.length > 0: Rectangle {
+                    height: root.playing-h;
+                    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Theme.rule; }
+                    PlayingPanel { }
+                }
+                if LiveData.notes.length > 0: Rectangle {
+                    height: root.notes-h;
+                    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Theme.rule; }
+                    NotesPanel { }
+                }
+                if ShowData.notes != "": EntryNotes { }
+                RunningOrder { }
+                ShowOptions { }
+            }
+        }
+    }
+}
+
 export component LiveScreen inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <int> current;
-    private property <length> row-h: Theme.compact ? 34px : 38px;
     private property <bool> empty: LiveData.rows.length == 0;
     // The head grows with the clips that play, up to three, then the panel scrolls.
     private property <length> head-h: max(Theme.compact ? 112px : 138px, (Theme.compact ? 8px : 14px) + 24px + min(LiveData.runs.length, 3) * (Theme.compact ? 42px : 46px) + 8px);
@@ -623,7 +842,8 @@ export component LiveScreen inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.height;
-        // `.screen-bar`: the word Live, the timelines, the check of the show and its lock and panic.
+        // `.screen-bar`: the word Live, the timelines (or the setlist that runs), the check of the show and its lock and
+        // panic.
         Rectangle {
             height: Theme.tab-h;
             background: Theme.panel;
@@ -634,49 +854,58 @@ export component LiveScreen inherits Rectangle {
                 padding-right: 12px;
                 spacing: 12px;
                 Legend { text: @tr("live.legend" => "Live").to-uppercase(); vertical-alignment: center; }
-                Tabs {
+                if !ShowData.prepared: Tabs {
                     tabs: root.tabs;
                     current: root.current;
                     picked(i) => { TimelineData.picked(i); }
                 }
-                Rectangle { horizontal-stretch: 1; }
+                if ShowData.prepared: Text {
+                    horizontal-stretch: 1;
+                    text: ShowData.setlist-name;
+                    color: Theme.ink-dim;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if !ShowData.prepared: Rectangle { horizontal-stretch: 1; }
                 HorizontalLayout {
                     horizontal-stretch: 0;
                     spacing: 8px;
                     alignment: end;
-                Button {
-                    y: (parent.height - self.height) / 2;
-                    height: 30px;
-                    text: @tr("check.title" => "Check show");
-                    enabled: false;
-                }
-                if !LiveData.locked: Button {
-                    y: (parent.height - self.height) / 2;
-                    height: 30px;
-                    text: @tr("live.lock.lock" => "Lock show");
-                    tooltip: @tr("live.lock.lockHint" => "Lock the show: nothing can edit, open or close the project, or leave Live");
-                    clicked => { LiveData.lock(true); }
-                }
-                if LiveData.locked: HoldButton {
-                    y: (parent.height - self.height) / 2;
-                    fill: true;
-                    show-icon: true;
-                    locked-icon: true;
-                    text: @tr("live.lock.locked" => "Locked · hold to unlock");
-                    tooltip: @tr("live.lock.unlockHint" => "The show is locked. Press and hold to unlock");
-                    held => { LiveData.lock(false); }
-                }
-                HoldButton {
-                    y: (parent.height - self.height) / 2;
-                    text: @tr("panic.label" => "MIDI panic");
-                    tooltip: @tr("panic.hint" => "Press and hold: stops the show and silences every MIDI port (all sound off, all notes off, reset controllers)");
-                    held => { LiveData.panic(); }
-                }
+                    Button {
+                        y: (parent.height - self.height) / 2;
+                        height: 30px;
+                        text: @tr("check.title" => "Check show");
+                        enabled: !LiveData.playing;
+                        clicked => { ShowData.check(); }
+                    }
+                    if !LiveData.locked: Button {
+                        y: (parent.height - self.height) / 2;
+                        height: 30px;
+                        icon: "unlock";
+                        text: @tr("live.lock.lock" => "Lock show");
+                        tooltip: @tr("live.lock.lockHint" => "Lock the show: nothing can edit, open or close the project, or leave Live");
+                        clicked => { LiveData.lock(true); }
+                    }
+                    if LiveData.locked: HoldButton {
+                        y: (parent.height - self.height) / 2;
+                        fill: true;
+                        show-icon: true;
+                        locked-icon: true;
+                        text: @tr("live.lock.locked" => "Locked · hold to unlock");
+                        tooltip: @tr("live.lock.unlockHint" => "The show is locked. Press and hold to unlock");
+                        held => { LiveData.lock(false); }
+                    }
+                    HoldButton {
+                        y: (parent.height - self.height) / 2;
+                        text: @tr("panic.label" => "MIDI panic");
+                        tooltip: @tr("panic.hint" => "Press and hold: stops the show and silences every MIDI port (all sound off, all notes off, reset controllers)");
+                        held => { LiveData.panic(); }
+                    }
                 }
             }
         }
-        // `.show-prepare`: the setlists run a show from several timelines; they are managed in Edit.
-        Rectangle {
+        // `.show-prepare`: choose a setlist and prepare it, or manage the setlists.
+        if !ShowData.prepared: Rectangle {
             height: Theme.compact ? 62px : 76px;
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
             HorizontalLayout {
@@ -690,16 +919,42 @@ export component LiveScreen inherits Rectangle {
                     Text { text: @tr("show.setlist" => "Setlist"); color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
                     Text { text: LiveData.setlist-text; color: Theme.ink-dim; font-size: Theme.text-body; overflow: elide; }
                 }
-                Button {
+                HorizontalLayout {
                     horizontal-stretch: 0;
-                    y: (parent.height - self.height) / 2;
-                    icon: "list";
-                    text: @tr("show.manage" => "Manage setlists");
-                    enabled: false;
+                    spacing: 8px;
+                    alignment: end;
+                    if ShowData.setlists.length > 0: VerticalLayout {
+                        alignment: center;
+                        Select {
+                            width: 200px;
+                            options: ShowData.setlists;
+                            current: ShowData.setlist-index;
+                            enabled: !ShowData.preparing && !LiveData.locked;
+                            picked(i) => { ShowData.pick-setlist(i); }
+                        }
+                    }
+                    if ShowData.setlists.length > 0: VerticalLayout {
+                        alignment: center;
+                        Button {
+                            variant: ButtonVariant.primary;
+                            text: ShowData.preparing ? @tr("show.preparing" => "Preparing show…") : @tr("show.startShow" => "Prepare this show");
+                            enabled: !ShowData.preparing && !LiveData.locked && !LiveData.playing;
+                            clicked => { ShowData.start(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            icon: "list";
+                            text: @tr("show.manage" => "Manage setlists");
+                            enabled: !ShowData.preparing && !LiveData.locked;
+                            clicked => { ShowData.manage(); }
+                        }
+                    }
                 }
             }
         }
-        if root.empty: Rectangle {
+        if !ShowData.prepared && root.empty: Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 x: 0;
@@ -725,7 +980,7 @@ export component LiveScreen inherits Rectangle {
             }
         }
         // `.live-head`: what the operator reads first.
-        if !root.empty: Rectangle {
+        if !ShowData.prepared && !root.empty: Rectangle {
             height: root.head-h + (LiveData.notes.length > 0 ? (Theme.compact ? 96px : 124px) : 0px);
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
             VerticalLayout {
@@ -740,48 +995,12 @@ export component LiveScreen inherits Rectangle {
                 }
             }
         }
-        // `.live-cues`: the title, the search, the legends over the columns and the rows.
-        if !root.empty: Rectangle {
+        if !ShowData.prepared && !root.empty: CuesColumn { vertical-stretch: 1; }
+        // A prepared show: the operation on the left, the cues in a column on the right, always in view.
+        if ShowData.prepared: HorizontalLayout {
             vertical-stretch: 1;
-            min-height: 150px;
-            VerticalLayout {
-                Rectangle {
-                    height: 32px;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 16px;
-                        LegendLine { horizontal-stretch: 1; text: @tr("live.cues" => "Cues"); }
-                        Text { text: @tr("live.hint" => "Double-click or press Enter to go to a cue"); color: Theme.ink-faint; font-size: 12px; vertical-alignment: center; overflow: elide; }
-                    }
-                }
-                search := CueSearch { }
-                // `.cue-head`
-                Rectangle {
-                    height: 24px;
-                    background: Theme.panel-lo;
-                    Rectangle { height: 1px; background: Theme.rule; }
-                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
-                    HorizontalLayout {
-                        padding-left: Theme.compact ? 12px : 16px;
-                        padding-right: Theme.compact ? 12px : 16px;
-                        spacing: Theme.compact ? 10px : 12px;
-                        Legend { width: 44px; text: @tr("live.col.number" => "#"); font-size: 10px; vertical-alignment: center; }
-                        Legend { width: 124px; text: @tr("live.col.status" => "State").to-uppercase(); font-size: 10px; vertical-alignment: center; }
-                        Rectangle { width: 26px; }
-                        Legend { horizontal-stretch: 1; text: @tr("live.col.cue" => "Cue").to-uppercase(); font-size: 10px; vertical-alignment: center; }
-                        Legend { width: 180px; text: @tr("live.col.track" => "Track").to-uppercase(); font-size: 10px; vertical-alignment: center; }
-                        Legend { width: 116px; text: @tr("live.col.time" => "Time").to-uppercase(); font-size: 10px; vertical-alignment: center; }
-                        Legend { width: 116px; text: @tr("live.col.length" => "Length").to-uppercase(); font-size: 10px; vertical-alignment: center; }
-                    }
-                }
-                CueTable { vertical-stretch: 1; }
-            }
-            if LiveData.typed: SearchResults {
-                x: 16px;
-                width: parent.width - 32px;
-                y: 32px + 6px + 28px;
-            }
+            ShowOps { horizontal-stretch: 1; }
+            CuesColumn { width: min(max(380px, root.width * 0.4), 520px); sidebar: true; }
         }
     }
 }

@@ -7,9 +7,11 @@ import { Faceplate, LampRow, TransportMode } from "faceplate.slint";
 import { MenuBar, MenuTitle, ViewSwitch } from "widgets.slint";
 import { InspectorShell, StatusBar, TimelineData, TimelineScreen } from "timeline.slint";
 import { LiveData, LiveScreen } from "live.slint";
+import { ShowData, SetlistsDialog, CheckDialog } from "show.slint";
 
 export { LampRow, TransportMode }
 export { TimelineData }
+export { ShowData }
 
 // The window of a cue show: the menu bar that doubles as the title bar, the faceplate, and the body that the
 // timeline (C2) fills. Everything it shows is the shell's answer; keys go to the shell, which asks the backend's
@@ -63,7 +65,9 @@ export component EditorWindow inherits BaseWindow {
             reject
         }
     }
-    init => { keys.focus(); }
+    // The step of `(height <= 820px)` in the React styles: every size of the editor reads `Theme.compact`.
+    init => { keys.focus(); Theme.compact = root.height <= 820px; }
+    changed height => { Theme.compact = root.height <= 820px; }
     public function focus-keys() { keys.focus(); }
 
     VerticalLayout {
@@ -164,6 +168,8 @@ export component EditorWindow inherits BaseWindow {
         }
         StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
     }
+    if ShowData.managing: SetlistsDialog { }
+    if ShowData.checking: CheckDialog { }
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }
