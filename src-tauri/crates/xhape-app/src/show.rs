@@ -337,11 +337,11 @@ impl App {
         &self,
         command: xhape_engine::transport::Command,
     ) -> Result<(), OutputError> {
-        self.hooks().send_transport(&self.output, command)
+        self.voice.send_transport(&self.output, command)
     }
 
     fn send_show(&self, command: ShowCommand) -> Result<(), OutputError> {
-        self.hooks().send_show(&self.output, command)
+        self.voice.send_show(&self.output, command)
     }
 }
 

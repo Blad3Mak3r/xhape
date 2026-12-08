@@ -324,11 +324,7 @@ pub async fn window_open_editor(
 
 /// Replaces the editor with the welcome window after its frontend has resolved unsaved changes.
 #[tauri::command]
-pub async fn window_close_editor(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    voice: State<'_, std::sync::Arc<crate::voice_commands::VoiceState>>,
-) -> Result<(), String> {
+pub async fn window_close_editor(app: AppHandle, core: crate::Core<'_>) -> Result<(), String> {
     let session = core.session().clone();
     // Leaving the editor closes the project: a locked show stays where it is.
     session
@@ -340,7 +336,7 @@ pub async fn window_close_editor(
             xhape_project::ProjectError::Invalid(code) => code,
             other => other.to_string(),
         })?;
-    let _voice_transition = voice.begin_transition().map_err(|e| e.to_string())?;
+    let _voice_transition = core.voice_transition().map_err(|e| e.to_string())?;
     build(&app, WELCOME, "/")?;
     on_core(&core, |app| {
         app.recovery_transition(|s| {

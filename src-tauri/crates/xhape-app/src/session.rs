@@ -14,7 +14,7 @@ use xhape_project::{
     TempoMap, marker_step,
 };
 
-use crate::{App, Event, vj_media_tempos};
+use crate::{App, Event, transport, vj_media_tempos};
 
 pub type SharedSession = Arc<Mutex<Session>>;
 
@@ -58,13 +58,17 @@ impl App {
             .ensure_editable()
     }
 
-    /// Replaces the project with a new one. The caller stopped what played it.
+    /// Stops the output and replaces the project with a new one. Fails while voice work is unsaved.
     pub fn project_new(
         &self,
         name: String,
         frame_rate: FrameRate,
         mode: Option<ProjectMode>,
     ) -> Result<ProjectState> {
+        self.project_ensure_editable()?;
+        let _voice = self.voice_transition()?;
+        transport::release(&self.output);
+        self.audio.clear();
         let mode = mode.unwrap_or_default();
         log::info!("new {mode:?} project {name:?}");
         self.recovery_transition(move |s| {
@@ -76,9 +80,13 @@ impl App {
         })
     }
 
-    /// Replaces the project with the one in `path`. The caller stopped what played the old one
-    /// and the voice (S1.6), and unpacks the embedded videos afterwards (S1.9).
+    /// Stops the output and replaces the project with the one in `path`. Fails while voice work is
+    /// unsaved. The caller unpacks the embedded videos afterwards (S1.9).
     pub fn project_open(&self, path: PathBuf) -> Result<ProjectState> {
+        self.project_ensure_editable()?;
+        let _voice = self.voice_transition()?;
+        transport::release(&self.output);
+        self.audio.clear();
         let opened = path.clone();
         let voice_directory = self.paths.data.join("generated-voice");
         let state = self.recovery_transition(move |s| {

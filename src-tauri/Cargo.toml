@@ -27,10 +27,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-xhape-voice = { path = "crates/xhape-voice" }
 xhape-app = { path = "crates/xhape-app" }
-keyring = { version = "4.2", features = ["v1"] }
-tempfile = "3.27.0"
 xhape-core = { path = "crates/xhape-core" }
 xhape-project = { path = "crates/xhape-project" }
 xhape-audio = { path = "crates/xhape-audio" }

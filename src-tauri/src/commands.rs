@@ -9,7 +9,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 
 use crate::Core;
 use crate::transport_commands::{SharedOutput, is_playing, release};
@@ -75,28 +75,12 @@ pub async fn project_new(
     name: String,
     frame_rate: FrameRate,
     mode: Option<xhape_project::ProjectMode>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
 ) -> Result<ProjectState> {
-    core.project_ensure_editable()?;
-    // S1.6: the voice transition.
-    let _voice_transition = voice.begin_transition()?;
-    release(core.output()).await;
-    core.audio().clear();
     on_core(&core, move |app| app.project_new(name, frame_rate, mode)).await
 }
 
 #[tauri::command]
-pub async fn project_open(
-    app: AppHandle,
-    core: Core<'_>,
-    path: PathBuf,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-) -> Result<ProjectState> {
-    core.project_ensure_editable()?;
-    // S1.6: the voice transition.
-    let _voice_transition = voice.begin_transition()?;
-    release(core.output()).await;
-    core.audio().clear();
+pub async fn project_open(app: AppHandle, core: Core<'_>, path: PathBuf) -> Result<ProjectState> {
     let state = on_core(&core, move |app| app.project_open(path)).await?;
     // S1.9: the video cache.
     crate::video_commands::extract_embedded_videos(&app, core.session());
@@ -438,12 +422,7 @@ pub async fn recovery_discard(core: Core<'_>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn project_close(
-    core: Core<'_>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
-) -> Result<()> {
-    // S1.6: the voice transition.
-    let _voice_transition = voice.begin_transition()?;
+pub async fn project_close(core: Core<'_>) -> Result<()> {
     on_core(&core, |app| app.project_close()).await
 }
 

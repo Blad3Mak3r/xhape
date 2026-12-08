@@ -1,6 +1,5 @@
 //! Microphone takes use the same durable job and attachment path as imported speech.
 use super::*;
-use crate::watch::StartOnChannel;
 
 pub(super) struct ActiveRecording {
     capture: xhape_engine::recording::Capture,
@@ -16,38 +15,28 @@ fn capture_error(error: xhape_engine::recording::Error) -> Error {
     }
 }
 
-#[tauri::command]
-pub async fn voice_inputs(driver: Option<String>) -> Result<Vec<xhape_engine::recording::Input>> {
-    worker(move || xhape_engine::recording::inputs(driver.as_deref()).map_err(capture_error)).await
-}
+/// How often the recording is looked at for a change.
+const STATUS_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
-#[tauri::command]
-pub async fn voice_record_start(
-    app: AppHandle,
-    core: crate::Core<'_>,
-    state: State<'_, Arc<VoiceState>>,
-    project: Project,
-    id: String,
-) -> Result<()> {
-    let session = core.session().clone();
-    let output = Arc::clone(core.output());
-    project.validate().map_err(|_| Error::InvalidInput)?;
-    let snapshot = snapshot(&project, &id, Some("recorded"))?;
-    let prefs = preferences::get(&app).map_err(|_| Error::Storage)?;
-    let mic = prefs.microphone.ok_or(Error::InvalidInput)?;
-    let directory = app
-        .path()
-        .app_cache_dir()
-        .map_err(|_| Error::Storage)?
-        .join("microphone");
-    let (state, session, output) = (
-        Arc::clone(&state),
-        Arc::clone(&session),
-        Arc::clone(&output),
-    );
-    worker(move || {
+impl App {
+    /// The microphones that can record, on the audio `driver` (the default one when `None`).
+    pub fn voice_inputs(
+        &self,
+        driver: Option<String>,
+    ) -> Result<Vec<xhape_engine::recording::Input>> {
+        xhape_engine::recording::inputs(driver.as_deref()).map_err(capture_error)
+    }
+
+    /// Starts recording the microphone the preferences name as the take of the order `id`.
+    pub fn voice_record_start(&self, project: Project, id: String) -> Result<()> {
+        let (state, session, output) = (&self.voice, &self.session, &self.output);
+        project.validate().map_err(|_| Error::InvalidInput)?;
+        let snapshot = snapshot(&project, &id, Some("recorded"))?;
+        let prefs = self.preferences_get().map_err(|_| Error::Storage)?;
+        let mic = prefs.microphone.ok_or(Error::InvalidInput)?;
+        let directory = self.paths.cache.join("microphone");
         let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
-        if !transport_stopped(&output) {
+        if !transport_stopped(output) {
             return Err(Error::Stopped);
         }
         let session_id = {
@@ -59,11 +48,8 @@ pub async fn voice_record_start(
             session.recovery_revision().0.to_owned()
         };
         let token = state.reserve()?;
-        let _reservation = Reservation {
-            state: &state,
-            token,
-        };
-        invalidate_preview(&state);
+        let _reservation = Reservation { state, token };
+        invalidate_preview(state);
         std::fs::create_dir_all(&directory).map_err(|_| Error::Storage)?;
         let path = tempfile::Builder::new()
             .suffix(".wav")
@@ -87,42 +73,37 @@ pub async fn voice_record_start(
         // The recording, rather than a short-lived worker, now owns the reservation.
         std::mem::forget(_reservation);
         Ok(())
-    })
-    .await
-}
+    }
 
-/// How often the recording is looked at for a change.
-const STATUS_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+    /// Sends how the recording goes (`None` while none runs) down `sink` whenever it changes, until
+    /// [`crate::watch::Watches::stop`] on `id`.
+    pub fn voice_record_watch(
+        &self,
+        id: u32,
+        sink: impl FnMut(Option<xhape_engine::recording::Status>) -> bool + Send + 'static,
+    ) {
+        let state = Arc::clone(&self.voice);
+        let mut changes = crate::watch::Changes::default();
+        self.watches.start(
+            id,
+            STATUS_EVERY,
+            move || {
+                let status = state
+                    .recording
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                    .map(|r| r.capture.status());
+                changes.next(status)
+            },
+            sink,
+        );
+    }
 
-/// Sends how the recording goes (`None` while none runs) down `on_status` whenever it changes, until
-/// [`crate::watch::watch_stop`].
-#[tauri::command]
-pub fn voice_record_watch(
-    state: State<'_, Arc<VoiceState>>,
-    core: crate::Core<'_>,
-    on_status: tauri::ipc::Channel<Option<xhape_engine::recording::Status>>,
-) {
-    let state = Arc::clone(&state);
-    let mut changes = crate::watch::Changes::default();
-    core.watches().start_on(on_status, STATUS_EVERY, move || {
-        let status = state
-            .recording
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .map(|r| r.capture.status());
-        changes.next(status)
-    });
-}
-
-#[tauri::command]
-pub async fn voice_record_stop(
-    app: AppHandle,
-    state: State<'_, Arc<VoiceState>>,
-) -> Result<String> {
-    let store = job_store(&app)?;
-    let state = Arc::clone(&state);
-    worker(move || {
+    /// Ends the recording and saves the take as a job.
+    pub fn voice_record_stop(&self) -> Result<String> {
+        let state = &self.voice;
+        let store = self.job_store();
         let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
         let active = state
             .recording
@@ -131,7 +112,7 @@ pub async fn voice_record_stop(
             .take()
             .ok_or(Error::Obsolete)?;
         let _reservation = Reservation {
-            state: &state,
+            state,
             token: active.token,
         };
         let bytes = active.capture.finish().map_err(capture_error)?;
@@ -154,15 +135,11 @@ pub async fn voice_record_stop(
             .filter(|p| p.token == active.token)
             .ok_or(Error::Obsolete)?
             .unsaved = Some(Arc::new(audio));
-        persist_pending(&state, &store)
-    })
-    .await
-}
+        persist_pending(state, &store)
+    }
 
-#[tauri::command]
-pub async fn voice_record_cancel(state: State<'_, Arc<VoiceState>>) -> Result<()> {
-    let state = Arc::clone(&state);
-    worker(move || {
+    pub fn voice_record_cancel(&self) -> Result<()> {
+        let state = &self.voice;
         let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(mut active) = state
             .recording
@@ -177,25 +154,18 @@ pub async fn voice_record_cancel(state: State<'_, Arc<VoiceState>>) -> Result<()
             }
         }
         Ok(())
-    })
-    .await
-}
+    }
 
-#[tauri::command]
-pub async fn voice_job_discard(
-    app: AppHandle,
-    state: State<'_, Arc<VoiceState>>,
-    core: crate::Core<'_>,
-    job_id: String,
-) -> Result<()> {
-    let session = core.session().clone();
-    let store = job_store(&app)?;
-    let state = Arc::clone(&state);
-    let session = Arc::clone(&session);
-    worker(move || {
-        let _gate = state.control.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Discards a recorded job that no project holds.
+    pub fn voice_job_discard(&self, job_id: String) -> Result<()> {
+        let store = self.job_store();
+        let _gate = self
+            .voice
+            .control
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let job = store.read(&job_id).map_err(|_| Error::Storage)?;
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         let doc = session.document().ok_or(Error::Obsolete)?;
         if doc.project.meta.id != job.snapshot.project
             || job.origin != xhape_project::operator::RecordingOrigin::Recorded
@@ -204,6 +174,5 @@ pub async fn voice_job_discard(
             return Err(Error::Obsolete);
         }
         store.discard(&job_id).map_err(|_| Error::Storage)
-    })
-    .await
+    }
 }

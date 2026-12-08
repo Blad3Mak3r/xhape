@@ -7538,6 +7538,7 @@ name = "xhape-app"
 version = "0.7.0"
 dependencies = [
  "dirs",
+ "keyring",
  "log",
  "serde",
  "serde_json",
@@ -7549,6 +7550,7 @@ dependencies = [
  "xhape-project",
  "xhape-text",
  "xhape-video",
+ "xhape-voice",
 ]
 
 [[package]]
@@ -7585,7 +7587,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs",
- "keyring",
  "log",
  "png",
  "serde",
@@ -7609,7 +7610,6 @@ dependencies = [
  "xhape-render",
  "xhape-text",
  "xhape-video",
- "xhape-voice",
  "zip",
 ]
 

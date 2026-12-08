@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use tauri::State;
 use tauri::ipc::Channel;
 use xhape_app::App;
 use xhape_app::transport::{AttachedOutput, AudioRoutingState, OutputSetup, OutputSinks};
@@ -16,9 +15,8 @@ use xhape_engine::transport::Command;
 use xhape_project::{FrameRate, Project, Tempo, TempoChange};
 
 use crate::Core;
-use crate::voice_commands::VoiceState;
 
-pub(crate) use xhape_app::transport::{SharedOutput, is_playing, send, show_send, snapshot};
+pub(crate) use xhape_app::transport::{SharedOutput, is_playing};
 
 /// The channels of a window as the sinks the lanes of an output send to.
 fn sinks(
@@ -144,38 +142,25 @@ pub async fn output_stop(core: Core<'_>) -> Result<(), OutputError> {
 }
 
 #[tauri::command(async)]
-pub fn transport_play(
-    core: Core<'_>,
-    voice: State<'_, Arc<VoiceState>>,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, core.output(), Command::Play)
+pub fn transport_play(core: Core<'_>) -> Result<(), OutputError> {
+    core.send_transport(Command::Play)
 }
 
 #[tauri::command(async)]
-pub fn transport_pause(
-    core: Core<'_>,
-    voice: State<'_, Arc<VoiceState>>,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, core.output(), Command::Pause)
+pub fn transport_pause(core: Core<'_>) -> Result<(), OutputError> {
+    core.send_transport(Command::Pause)
 }
 
 /// Stops and goes back to the start of the timeline.
 #[tauri::command(async)]
-pub fn transport_stop(
-    core: Core<'_>,
-    voice: State<'_, Arc<VoiceState>>,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, core.output(), Command::Stop)
+pub fn transport_stop(core: Core<'_>) -> Result<(), OutputError> {
+    core.send_transport(Command::Stop)
 }
 
 /// Moves to a timecode given as a frame count.
 #[tauri::command(async)]
-pub fn transport_seek(
-    core: Core<'_>,
-    voice: State<'_, Arc<VoiceState>>,
-    frame: u64,
-) -> Result<(), OutputError> {
-    crate::voice_commands::send_transport(&voice, core.output(), Command::Seek(frame))
+pub fn transport_seek(core: Core<'_>, frame: u64) -> Result<(), OutputError> {
+    core.send_transport(Command::Seek(frame))
 }
 
 /// The current position, or `null` when no output is running.

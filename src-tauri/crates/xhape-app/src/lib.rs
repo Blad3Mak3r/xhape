@@ -26,6 +26,8 @@ pub mod startup;
 pub mod timecode_in;
 pub mod transport;
 pub mod vj_media_tempos;
+pub mod voice;
+mod voice_jobs;
 pub mod watch;
 
 use std::sync::{Arc, PoisonError, RwLock};
@@ -48,6 +50,7 @@ pub struct App {
     modulation: modulation::SharedModulation,
     timecode_in: timecode_in::SharedTimecodeIn,
     control: control::SharedControl,
+    voice: Arc<voice::VoiceState>,
     watches: watch::Watches,
     hooks: RwLock<Arc<dyn Hooks>>,
 }
@@ -68,6 +71,7 @@ impl App {
             analysis,
             timecode_in: timecode_in::SharedTimecodeIn::default(),
             control: control::SharedControl::default(),
+            voice: Arc::default(),
             watches: watch::Watches::default(),
             hooks: RwLock::new(Arc::new(hooks::NoHooks)),
         }

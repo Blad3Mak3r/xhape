@@ -3,10 +3,10 @@
 //! `xhape_project::vj_presets`.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use crate::commands::run;
@@ -190,7 +190,6 @@ pub async fn vj_template_delete(app: AppHandle, id: String) -> Result<Vec<Templa
 pub async fn vj_template_new(
     app: AppHandle,
     core: crate::Core<'_>,
-    voice: State<'_, Arc<crate::voice_commands::VoiceState>>,
     id: String,
     name: String,
 ) -> Result<ProjectState> {
@@ -199,7 +198,7 @@ pub async fn vj_template_new(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .ensure_editable()?;
-    let _voice_transition = voice.begin_transition()?;
+    let _voice_transition = core.voice_transition()?;
     let dir = templates_dir(&app)?;
     let template = blocking(move || vj_presets::load_template(&dir, &id)).await?;
     release(core.output()).await;
