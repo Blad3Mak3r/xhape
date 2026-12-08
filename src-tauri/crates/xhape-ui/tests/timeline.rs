@@ -9,8 +9,9 @@ use std::rc::Rc;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
+use xhape_app::timeline_view::edit::Request;
 use xhape_app::{App, Paths};
-use xhape_ui::timeline::{TimelineView, media_of};
+use xhape_ui::timeline::{Mods, TimelineView, media_of};
 use xhape_ui::{EditorWindow, TimelineData, Words};
 
 thread_local! {
@@ -70,6 +71,17 @@ fn the_timeline_of_a_show_should_draw() {
     });
     let state = app.project_open(show).unwrap();
     let media = media_of(&app, &state.project);
+    // The tempo of the songs, found as the editor finds it (derived from the audio, not an edit).
+    let mut project = state.project.clone();
+    for asset in &mut project.assets {
+        if asset.bpm.is_none() {
+            asset.bpm = app
+                .audio_detect_bpm(asset)
+                .ok()
+                .flatten()
+                .map(|bpm| (bpm * 100.0).round() / 100.0);
+        }
+    }
 
     let window = EditorWindow::new().unwrap();
     window.show().unwrap();
@@ -83,7 +95,7 @@ fn the_timeline_of_a_show_should_draw() {
     let mut view = TimelineView::default();
     view.attach(&window);
     view.set_media(media);
-    view.load(&window, &state.project, &state.active, &say);
+    view.load(&window, &project, &state.active, &say);
     window
         .global::<TimelineData>()
         .set_message(say("status.analysed").into());
@@ -103,4 +115,120 @@ fn the_timeline_of_a_show_should_draw() {
     shoot(&window, 1366, 768, "c2-timeline-fit.png");
     view.set_ruler_bars(&window, true);
     shoot(&window, 1366, 768, "c2-timeline-bars.png");
+}
+
+/// Editing with the pointer: a selection, a drag with the magnet, a box and the undo step of a move, on the same show.
+#[test]
+fn the_timeline_of_a_show_should_edit() {
+    let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
+        return;
+    };
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-timeline-edit-shots");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app.project_open(show).unwrap();
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let say = |key: &str| {
+        window
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    };
+    let say1 = |key: &str, value: &str| {
+        window
+            .global::<Words>()
+            .invoke_label1(key.into(), value.into())
+            .to_string()
+    };
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.set_media(media_of(&app, &state.project));
+    view.load(&window, &state.project, &state.active, &say);
+    view.bar(&window, &state.project, &state.active, false, &say);
+    shoot(&window, 1366, 768, "c2-edit-warmup.png");
+    let data = window.global::<TimelineData>();
+    view.resize(
+        &window,
+        f64::from(data.get_view_w()),
+        f64::from(data.get_view_h()),
+    );
+    view.set_zoom(&window, 1.6, 0.0);
+    let panel = |view: &TimelineView| {
+        let (rate, start) = (xhape_core::FrameRate::Fps25, 90_000);
+        view.show_selection(
+            &window,
+            rate,
+            start,
+            &|n| say1("inspector.manySelected", &n.to_string()),
+            &say("inspector.manyHint"),
+        );
+    };
+    let none = Mods::default();
+
+    // A click on the audio clip selects it; the panel names it.
+    view.press(&window, 400.0, 60.0, none);
+    assert!(view.release(&window).is_none(), "a click edits nothing");
+    assert_eq!(view.selection().len(), 1);
+    panel(&view);
+    shoot(&window, 1366, 768, "c2-edit-selected.png");
+
+    // Dragging a note of the notes lane shows where it lands, and the release asks for a move.
+    let lane = view
+        .lanes()
+        .lanes
+        .iter()
+        .position(|l| l.name == "Stage manager")
+        .unwrap();
+    let y = view.lanes().lanes[lane].y + 20.0;
+    view.press(&window, 300.0, y, none);
+    view.pointer(&window, 380.0, y, true);
+    shoot(&window, 1366, 768, "c2-edit-drag.png");
+    let request = view.release(&window).expect("the drag moved the note");
+    let Request::Move { ids, delta, .. } = &request else {
+        panic!("a move, not {request:?}");
+    };
+    assert_eq!(
+        (ids.len(), *delta),
+        (1, 50),
+        "80 px at 1.6 px a frame, Alt turning the magnet off"
+    );
+    let moved = app.timeline_edit(state.project.clone(), request).unwrap();
+    view.load(&window, &moved.project, &moved.active, &say);
+    assert_ne!(moved.project, state.project);
+
+    // The left edge of the audio clip trims its start; Delete asks to remove what is selected.
+    view.press(&window, 2.0, 60.0, none);
+    view.pointer(&window, 160.0, 60.0, true);
+    match view.release(&window) {
+        Some(Request::Trim {
+            video: false,
+            end: false,
+            frame: 100,
+            ..
+        }) => {}
+        other => panic!("a trim of the start to frame 100, not {other:?}"),
+    }
+    assert!(matches!(
+        view.delete_request(),
+        Some(Request::Remove { ref ids, .. }) if ids.len() == 1
+    ));
+
+    // Ctrl+A picks everything, and a Shift click on a note takes a range.
+    view.select_all(&window);
+    assert!(view.selection().len() > 3);
+    panel(&view);
+    shoot(&window, 1366, 768, "c2-edit-all.png");
+    view.deselect(&window);
+    // A box from the empty end of the last lane up over the notes and MIDI lanes.
+    let last = view.lanes().lanes.last().unwrap().y;
+    view.press(&window, 700.0, last + 50.0, none);
+    view.pointer(&window, 200.0, last - 100.0, false);
+    shoot(&window, 1366, 768, "c2-edit-box.png");
+    view.release(&window);
+    assert!(!view.selection().is_empty());
 }
