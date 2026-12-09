@@ -1,0 +1,154 @@
+import { Theme } from "theme.slint";
+
+// The map mode of the VJ screen (plan item V7), as `src/vj/MapLayer.tsx` and `styles/map.css` draw it: an outline over
+// every control that can be mapped, a click on it waits for a source, a right click clears it, and the bar says what
+// is waited for. What a control is (`kind`, and the id of the layer, group, clip, column or deck it acts on) is all
+// Slint knows; the state of its marks, their tags and the line of the bar are `xhape_app::vj_view::map`'s.
+export global MapState {
+    in-out property <bool> on;
+    // Bumped when the mappings or the control waiting change, so that the marks ask again.
+    in-out property <int> revision;
+    in-out property <string> status;
+    // How each input is doing: 0 off, 1 on, 2 missing, 3 error.
+    in-out property <int> midi;
+    in-out property <int> osc;
+    in-out property <int> dmx;
+    // 0 free, 1 mapped, 2 waiting for a source.
+    pure callback mark-state(string, string) -> int;
+    // The tag of a control: LEARN, or its source, in a short form unless `wide`.
+    pure callback mark-tag(string, string, bool) -> string;
+    callback pick(string, string);
+    callback clear(string, string);
+    callback exit();
+}
+
+// The outline a mappable control puts over itself, sized to it (give it the control's own size, with `x` and `y`: a
+// child without them is centred). It is drawn last so that its clicks are not the control's while the mode is on.
+export component MapMark inherits Rectangle {
+    in property <string> kind;
+    in property <string> target;
+    private property <int> state: MapState.revision >= 0 ? MapState.mark-state(root.kind, root.target) : 0;
+    private property <string> tag: MapState.revision >= 0 ? MapState.mark-tag(root.kind, root.target, root.width >= 84px) : "";
+    private property <bool> narrow: root.width < 40px || root.height < 18px;
+
+    if MapState.on && root.kind != "": Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: root.state == 2 ? #f9b73f24 : root.state == 1 ? #b4e96619 : touch.has-hover ? #1a2026b3 : #10141880;
+        border-width: root.state == 2 ? 2px : 1px;
+        border-color: root.state == 2 ? Theme.amber : root.state == 1 ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-faint;
+        border-radius: 2px;
+        accessible-role: button;
+        accessible-label: root.tag;
+        if !root.narrow && root.tag != "": Rectangle {
+            x: 0px;
+            y: 0px;
+            width: min(parent.width, label.preferred-width + 6px);
+            height: 14px;
+            background: root.state == 2 ? Theme.amber : Theme.panel-lo;
+            label := Text {
+                x: 3px;
+                width: parent.width - 3px;
+                text: root.tag;
+                color: root.state == 2 ? Theme.panel-lo : Theme.phosphor;
+                font-family: Theme.font-measure;
+                font-size: 10px;
+                font-weight: root.state == 2 ? Theme.weight-bold : Theme.weight-regular;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if root.narrow && root.state != 0: Rectangle {
+            x: 2px;
+            y: 2px;
+            width: 6px;
+            height: 6px;
+            background: root.state == 2 ? Theme.amber : Theme.phosphor;
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            pointer-event(event) => {
+                if event.kind != PointerEventKind.down { return; }
+                if event.button == PointerEventButton.left { MapState.pick(root.kind, root.target); }
+                else if event.button == PointerEventButton.right && root.state == 1 { MapState.clear(root.kind, root.target); }
+            }
+        }
+    }
+}
+
+// `.vj-map-in`: an input of the controllers, with its lamp and its word.
+component MapLamp inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> state;
+    spacing: 6px;
+    Rectangle {
+        width: 8px;
+        Rectangle {
+            y: (parent.height - 8px) / 2;
+            width: 8px;
+            height: 8px;
+            background: root.state == 1 ? Theme.phosphor : root.state == 2 ? Theme.amber : root.state == 3 ? Theme.signal : Theme.rule-strong;
+        }
+    }
+    Text {
+        text: root.name + " " + (root.state == 1 ? @tr("vj.map.state.listening" => "on") : root.state == 2 ? @tr("vj.map.state.missing" => "missing") : root.state == 3 ? @tr("vj.map.state.error" => "error") : @tr("vj.map.state.off" => "off"));
+        color: Theme.ink-dim;
+        font-family: Theme.font-measure;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+}
+
+// `.vj-mapbar`: the strip in the head of the grid while the mode is on: the banner, what it waits for, what listens,
+// and the way out.
+export component MapBar inherits HorizontalLayout {
+    spacing: 12px;
+    Text {
+        text: @tr("vj.map.banner" => "MAP MODE");
+        color: Theme.amber;
+        font-size: 11px;
+        font-weight: Theme.weight-bold;
+        letter-spacing: 0.08 * 11px;
+        vertical-alignment: center;
+    }
+    Text {
+        text: MapState.status;
+        color: Theme.ink-dim;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+        min-width: 0px;
+    }
+    MapLamp { name: "MIDI"; state: MapState.midi; }
+    MapLamp { name: "OSC"; state: MapState.osc; }
+    MapLamp { name: "DMX"; state: MapState.dmx; }
+    Rectangle {
+        height: 24px;
+        y: (parent.height - self.height) / 2;
+        preferred-width: exit-row.preferred-width + 16px;
+        background: exit-touch.has-hover ? Theme.vj-ctl : transparent;
+        border-radius: Theme.radius-control;
+        accessible-role: button;
+        accessible-label: @tr("vj.map.exit" => "Exit");
+        accessible-action-default => { MapState.exit(); }
+        exit-row := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+            Text { text: @tr("vj.map.exit" => "Exit"); color: exit-touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
+            Rectangle {
+                width: kbd.preferred-width + 8px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                border-width: 1px;
+                border-color: Theme.rule-strong;
+                border-radius: 2px;
+                kbd := Text { text: "Esc"; color: Theme.ink-faint; font-family: Theme.font-measure; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        exit-touch := TouchArea { clicked => { MapState.exit(); } }
+    }
+}

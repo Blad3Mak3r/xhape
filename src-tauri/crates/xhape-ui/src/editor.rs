@@ -242,6 +242,8 @@ pub enum Run {
     NewCue,
     /// A new VJ show from the template of this place in the list.
     NewFromTemplate(u8),
+    /// Map mode of the VJ screen on or off.
+    MapMode,
     /// Files picked to add to the show's media.
     ImportMedia,
     /// The name asked for to keep this show's structure as a template, and the list of templates.
@@ -740,6 +742,8 @@ pub struct VjMenuState {
     /// What the output and the recorder report, and the words of the Full screen rows, one for each display.
     pub output: output::Menu,
     pub display_words: Vec<String>,
+    /// Map mode is on.
+    pub map: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -996,7 +1000,7 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::rule(),
                 // V7: the mapping of controllers.
                 Row::heading(Label::Key("vj.menu.control")),
-                Row::later("vj.map.mode", Some("mapMidi")),
+                Row::item("vj.map.mode", Some("mapMidi"), Some(Run::MapMode)).ticked(s.map),
                 Row::later("vj.mapfile.import", None),
                 Row::later("vj.mapfile.export", None),
             ],

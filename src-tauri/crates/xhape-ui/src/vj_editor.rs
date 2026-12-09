@@ -53,6 +53,7 @@ mod advanced;
 mod browse;
 mod dock;
 mod insp;
+mod map;
 mod outputs;
 mod presets;
 
@@ -183,6 +184,8 @@ pub struct VjEditor {
     monitors: RefCell<Monitors>,
     /// The Advanced Output window, once it was opened.
     advanced: RefCell<Option<Rc<advanced::AdvancedOutput>>>,
+    /// Map mode: what waits for a source, the marks of the mappings and the keys sent to the backend.
+    map: RefCell<map::MapView>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -252,6 +255,7 @@ impl VjEditor {
             dock: RefCell::default(),
             monitors: RefCell::new(monitors),
             advanced: RefCell::default(),
+            map: RefCell::default(),
         });
         editor.view.borrow().attach(&editor.window);
         editor.library.borrow().attach(&editor.window);
@@ -305,9 +309,15 @@ impl VjEditor {
             }
         });
         let weak = Rc::downgrade(self);
-        w.on_key(move |text, ctrl, alt, shift, meta| {
+        w.on_key(move |text, ctrl, alt, shift, meta, repeat| {
             weak.upgrade()
-                .is_some_and(|e| e.key(&text, ctrl, alt, shift, meta))
+                .is_some_and(|e| e.key(&text, [ctrl, alt, shift, meta], repeat))
+        });
+        let weak = Rc::downgrade(self);
+        w.on_key_released(move |text, ctrl, alt, shift, meta| {
+            if let Some(e) = weak.upgrade() {
+                e.key_released(&text, [ctrl, alt, shift, meta]);
+            }
         });
         let weak = w.as_weak();
         w.on_minimize(move || {
@@ -346,6 +356,7 @@ impl VjEditor {
         self.wire_library();
         self.wire_presets();
         self.wire_dock();
+        self.wire_map();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.
@@ -947,6 +958,7 @@ impl VjEditor {
             self.draw_library(&state, &words);
             let on_air = state.play.playing.iter().any(|p| p.level > 0.0);
             self.dock_draw(&shown, &words, on_air);
+            self.map_marks(&project.vj);
             let w = &self.window;
             if w.get_show_name().as_str() != project.name {
                 w.set_show_name(project.name.as_str().into());
@@ -1045,6 +1057,7 @@ impl VjEditor {
                     .display_rows()
                     .map(|n| self.say1("vj.menu.display", &n.to_string()))
                     .collect(),
+                map: self.map.borrow().on(),
             }
         };
         let mut state = self.state.borrow_mut();
@@ -1404,7 +1417,11 @@ impl VjEditor {
 
     // ---- Keys and menus ----
 
-    fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+    fn key(self: &Rc<Self>, text: &str, mods: [bool; 4], repeat: bool) -> bool {
+        if self.map_key(text, mods, repeat) {
+            return true;
+        }
+        let [ctrl, alt, shift, meta] = mods;
         let Some(combo) = editor::combo_of(text, ctrl, alt, shift, meta) else {
             return false;
         };
@@ -1419,6 +1436,7 @@ impl VjEditor {
                     action @ ("open" | "save" | "saveAs" | "undo" | "redo") => {
                         Run::of_action(action)
                     }
+                    "mapKeys" | "mapMidi" | "mapOsc" | "mapDmx" => Some(Run::MapMode),
                     "copyClip" => Some(Run::CopyClip),
                     "cutClip" => Some(Run::CutClip),
                     "pasteClip" => Some(Run::PasteClip),
@@ -1465,6 +1483,7 @@ impl VjEditor {
             Run::NewCue => self.guard(Then::NewCue),
             Run::NewFromTemplate(at) => self.guard(Then::Template(usize::from(at))),
             Run::Open => self.guard(Then::Open),
+            Run::MapMode => self.map_toggle(),
             Run::Save => self.save(false, None),
             Run::SaveAs => self.save(true, None),
             Run::Close => self.guard(Then::Leave),
@@ -1998,6 +2017,7 @@ impl VjEditor {
                     .map(|prefs| {
                         let mut actions = prefs.keymap.clone();
                         actions.extend(cells::clip_keys());
+                        actions.extend(xhape_app::vj_view::map::map_keys());
                         Keys::new(&actions)
                     })
                     .unwrap_or_default();

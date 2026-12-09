@@ -264,6 +264,7 @@ impl VjView {
             decks
                 .iter()
                 .map(|deck| VjDeck {
+                    id: deck.id.as_str().into(),
                     name: deck
                         .name
                         .text(|n| (say.with)("vj.deck.default", &n.to_string()))
@@ -286,6 +287,7 @@ impl VjView {
                         .iter()
                         .enumerate()
                         .map(|(at, column)| VjColumn {
+                            id: column.id.as_str().into(),
                             number: at as i32 + 1,
                             name: column.name.clone().unwrap_or_default().into(),
                             live: false,
@@ -426,6 +428,7 @@ impl VjView {
 
     fn slint_layer(&self, row: &LayerRow, say: &Say<'_>) -> VjLayer {
         VjLayer {
+            id: row.id.as_str().into(),
             number: row.number as i32,
             name: row
                 .name
@@ -479,6 +482,7 @@ impl VjView {
     /// A group's header row: the fields it shares with a layer's, and the count of its layers.
     fn slint_group(&self, row: &GroupRow, say: &Say<'_>) -> VjLayer {
         VjLayer {
+            id: row.id.as_str().into(),
             number: row.number as i32,
             name: row
                 .name
