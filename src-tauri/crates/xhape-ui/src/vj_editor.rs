@@ -27,6 +27,7 @@ use xhape_app::vj_view::bar::{self, Quantize};
 use xhape_app::vj_view::cells::{self, Edge, Library, Press, Selection};
 use xhape_app::vj_view::grid::{self, Fader, Toggle};
 use xhape_app::vj_view::inspector::{Focus, Tab};
+use xhape_app::vj_view::layout;
 use xhape_app::vj_view::library;
 use xhape_app::vj_view::presets::Presets;
 use xhape_core::FrameRate;
@@ -48,6 +49,7 @@ use crate::vj_library::{LibraryView, MediaInputs};
 use crate::{VjData, VjWindow, Words, links};
 
 mod browse;
+mod dock;
 mod insp;
 mod presets;
 
@@ -118,6 +120,8 @@ enum Context {
     Slot(i32, i32),
     /// The menu of presets under the key of an effect or a stack.
     Presets,
+    /// The gear of a monitor.
+    Gear,
 }
 
 struct State {
@@ -166,6 +170,8 @@ pub struct VjEditor {
     library: RefCell<LibraryView>,
     /// The presets, and which menu, question or list of them is open.
     presets: RefCell<Presets>,
+    /// The layout of the panels, and what is written of it into the window.
+    dock: RefCell<dock::Dock>,
     monitors: RefCell<Monitors>,
 }
 
@@ -226,11 +232,12 @@ impl VjEditor {
             inspector: RefCell::default(),
             library: RefCell::default(),
             presets: RefCell::default(),
+            dock: RefCell::default(),
             monitors: RefCell::new(monitors),
         });
         editor.view.borrow().attach(&editor.window);
-        editor.inspector.borrow().attach(&editor.window);
         editor.library.borrow().attach(&editor.window);
+        editor.dock.borrow().attach(&editor.window);
         editor.changed();
         editor.wire();
         editor.opened();
@@ -319,6 +326,7 @@ impl VjEditor {
         self.wire_inspector();
         self.wire_library();
         self.wire_presets();
+        self.wire_dock();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.
@@ -376,15 +384,13 @@ impl VjEditor {
             |e, at| {
                 // A group's header shows the group in the inspector, a layer's the layer.
                 if let Some(group) = e.group_id(at) {
-                    let mut view = e.inspector.borrow_mut();
-                    view.state.group = Some(group);
-                    view.show(Tab::Group);
-                    drop(view);
+                    e.inspector.borrow_mut().state.group = Some(group);
+                    e.show_inspector(Tab::Group, false);
                     e.state.borrow_mut().selected = None;
                 } else {
                     let id = e.layer_id(at);
                     e.state.borrow_mut().selected = id;
-                    e.inspector.borrow_mut().show(Tab::Layer);
+                    e.show_inspector(Tab::Layer, false);
                 }
                 e.refresh();
                 e.refresh_menus();
@@ -907,8 +913,8 @@ impl VjEditor {
             self.view
                 .borrow_mut()
                 .draw(&self.window, project, &state.play, &inputs, &words);
+            let shown = self.dock_shown();
             self.inspector.borrow_mut().draw(
-                &self.window,
                 project,
                 &Focus {
                     clip: state.selection.clip.as_deref(),
@@ -917,17 +923,8 @@ impl VjEditor {
                 &words,
             );
             self.draw_library(&state, &words);
-            self.monitors
-                .borrow_mut()
-                .preview(state.selection.clip.as_deref());
-            let pill = if state.play.playing.iter().any(|p| p.level > 0.0) {
-                self.say("vj.onAir")
-            } else {
-                String::new()
-            };
-            if self.window.get_composition_pill().as_str() != pill {
-                self.window.set_composition_pill(pill.into());
-            }
+            let on_air = state.play.playing.iter().any(|p| p.level > 0.0);
+            self.dock_draw(&shown, &words, on_air);
             let w = &self.window;
             if w.get_show_name().as_str() != project.name {
                 w.set_show_name(project.name.as_str().into());
@@ -1009,6 +1006,13 @@ impl VjEditor {
                 can_paste: state.clipboard.is_some() && state.selection.target(vj).is_some(),
                 templates: state.templates.iter().map(|t| t.name.clone()).collect(),
                 layer,
+                dock: self
+                    .dock
+                    .borrow()
+                    .state
+                    .as_ref()
+                    .map(layout::menu)
+                    .unwrap_or_default(),
             }
         };
         let mut state = self.state.borrow_mut();
@@ -1240,6 +1244,7 @@ impl VjEditor {
         match context {
             Context::None => {}
             Context::Presets => self.preset_row(usize::from(index)),
+            Context::Gear => self.gear_row(usize::from(index)),
             Context::Group(at) => {
                 let row = i32::try_from(at).unwrap_or(0);
                 let Some(group) = self.group_id(row) else {
@@ -1585,6 +1590,12 @@ impl VjEditor {
                 },
             ),
             Run::ImportMedia => self.import_media(),
+            Run::Panel(_)
+            | Run::NewMonitor(_)
+            | Run::Layout(_)
+            | Run::LayoutDelete(_)
+            | Run::LayoutSave
+            | Run::LayoutReset => self.dock_menu(run),
             Run::SaveTemplate => self.save_template(),
             Run::ManageTemplates => self.manage_templates(),
             Run::Context(index) => {
@@ -1640,7 +1651,7 @@ impl VjEditor {
             };
             state.selected = Some(target.layer.clone());
         }
-        self.inspector.borrow_mut().show(Tab::Clip);
+        self.show_inspector(Tab::Clip, false);
         self.refresh();
     }
 
@@ -1919,34 +1930,10 @@ impl VjEditor {
         let name = self.state.borrow().document.project().name.clone();
         self.data()
             .set_message(self.say1("status.opened", &name).into());
-        let w = &self.window;
-        w.set_composition_title(
-            self.say1("vj.monitor.title", &self.say("vj.composition"))
-                .into(),
-        );
-        w.set_preview_title(
-            self.say1("vj.monitor.title", &self.say("vj.preview"))
-                .into(),
-        );
-        w.set_composition_caption(self.say("vj.composition").into());
-        w.set_preview_caption(self.say("vj.preview").into());
-        w.set_preview_empty(self.say("vj.previewEmpty").into());
         self.word_inspector();
         self.word_library();
         self.sync_presets();
-        w.set_inspector_tabs(tabs(&[
-            self.say("vj.inspector.clip"),
-            self.say("vj.inspector.layer"),
-            self.say("vj.inspector.group"),
-            self.say("vj.inspector.composition"),
-            self.say("vj.dashboard.title"),
-            self.say("vj.inspector.mappings"),
-        ]));
-        w.set_browser_tabs(tabs(&[
-            self.say("vj.media"),
-            self.say("vj.browser.generators"),
-            self.say("vj.effects"),
-        ]));
+        self.word_dock();
     }
 
     /// Reads the keys and the size of the clips, then opens the output.
@@ -1963,16 +1950,16 @@ impl VjEditor {
                         Keys::new(&actions)
                     })
                     .unwrap_or_default();
-                let size = app.vj_layout_get().map(|state| state.clip_size).ok();
+                let layout = app.vj_layout_get().ok();
                 let templates = app.vj_templates_list();
                 let presets = app.vj_presets_list().unwrap_or_else(|err| {
                     log::warn!("the presets were not read: {err}");
                     Vec::new()
                 });
                 let opened = open_output(app, &project, &feed);
-                (keys, size, templates, presets, opened)
+                (keys, layout, templates, presets, opened)
             },
-            |editor, (keys, size, templates, presets, opened)| {
+            |editor, (keys, layout, templates, presets, opened)| {
                 editor.presets.borrow_mut().list = presets;
                 editor.library.borrow_mut().changed();
                 {
@@ -1986,12 +1973,13 @@ impl VjEditor {
                         Err(err) => log::warn!("the output did not open: {err}"),
                     }
                 }
-                if let Some(size) = size {
-                    editor.data().set_clip_size(match size {
+                if let Some(layout) = layout {
+                    editor.data().set_clip_size(match layout.clip_size {
                         ClipSize::Small => 0,
                         ClipSize::Medium => 1,
                         ClipSize::Large => 2,
                     });
+                    editor.dock_take(layout);
                 }
                 editor.monitors.borrow_mut().start();
                 editor.refresh();
@@ -2269,21 +2257,6 @@ impl VjEditor {
             },
         );
     }
-}
-
-/// The tabs of a dock group, the first one chosen.
-fn tabs(names: &[String]) -> slint::ModelRc<crate::TabItem> {
-    slint::ModelRc::new(slint::VecModel::from(
-        names
-            .iter()
-            .map(|name| crate::TabItem {
-                text: name.as_str().into(),
-                playing: false,
-                disabled: false,
-                tooltip: Default::default(),
-            })
-            .collect::<Vec<_>>(),
-    ))
 }
 
 fn index_of(at: i32) -> u8 {

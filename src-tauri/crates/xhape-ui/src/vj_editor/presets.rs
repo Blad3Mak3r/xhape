@@ -261,7 +261,7 @@ impl VjEditor {
         let Some(target) = target else { return };
         self.apply_preset(id, PresetTo::Stack(target.clone()));
         if target == EffectTarget::Composition {
-            self.inspector.borrow_mut().show(Inspected::Composition);
+            self.show_inspector(Inspected::Composition, true);
             self.refresh();
         }
     }

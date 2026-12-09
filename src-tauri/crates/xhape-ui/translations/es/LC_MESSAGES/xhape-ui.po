@@ -7655,6 +7655,10 @@ msgctxt "vj.dock.equalTip"
 msgid "Double-click: equal sizes"
 msgstr "Doble clic: tamaños iguales"
 
+msgctxt "vj.dock.elsewhere"
+msgid "Shown in another panel"
+msgstr "Se muestra en otro panel"
+
 msgctxt "vj.monitor.equalWidths"
 msgid "Equal widths in this row"
 msgstr "Mismo ancho en esta fila"

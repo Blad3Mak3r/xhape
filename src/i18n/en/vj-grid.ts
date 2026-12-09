@@ -253,6 +253,7 @@ export const vjGrid = {
   "vj.dock.tabs": "Panels",
   "vj.dock.resize": "Resize the panels",
   "vj.dock.equalTip": "Double-click: equal sizes",
+  "vj.dock.elsewhere": "Shown in another panel",
   "vj.monitor.equalWidths": "Equal widths in this row",
   "vj.layout.default": "Default",
   "vj.layout.performance": "Performance",

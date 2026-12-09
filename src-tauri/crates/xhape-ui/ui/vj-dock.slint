@@ -1,0 +1,233 @@
+import { Theme } from "theme.slint";
+import { Icon, TipBubble } from "widgets.slint";
+import { VjParam } from "vj-inspector.slint";
+
+// The dock of the VJ screen (plan item V5c), as `src/vj/Dock.tsx` and `src/vj/styles/dock.css` draw it: the leaves
+// of the layout (the deck, and the tab groups with their strips), the splitters between them and the pictures of the
+// monitors. Where everything goes is `xhape_app::vj_view::layout`'s; the glue (`vj_editor/dock.rs`) writes it here and
+// hears what the user did.
+
+// One tab of a strip.
+export struct DockTabItem {
+    // The id of the panel, which a drag of the tab carries.
+    panel: string,
+    title: string,
+    on: bool,
+}
+
+// A leaf of the dock: where it is, its tabs, and what its body shows (0 the deck, 1 an inspector, 2 the library,
+// 3 a monitor, 4 the library, which another leaf shows).
+export struct DockLeaf {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    tabs: [DockTabItem],
+    kind: int,
+    // The inspector tab (0 clip to 5 mappings), its rows and the place of the first among those of every tab shown.
+    tab: int,
+    rows: [VjParam],
+    first: int,
+    // The monitor, by its place in `DockData.monitors`.
+    monitor: int,
+}
+
+export struct DockSash {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    row: bool,
+}
+
+// What a monitor draws: the backend's picture, the frames per second it comes at, and what it says under it.
+export struct MonitorView {
+    // The id of the monitor panel.
+    id: string,
+    picture: image,
+    fps: string,
+    pill: string,
+    caption: string,
+    empty: string,
+}
+
+export global DockData {
+    in-out property <[DockLeaf]> leaves;
+    in-out property <[DockSash]> sashes;
+    in-out property <[MonitorView]> monitors;
+    // What the library leaf that does not show the library says.
+    in-out property <string> elsewhere;
+    // The size of the dock, said when it changes.
+    callback area(length, length);
+    callback tab-picked(int, int);
+    callback tab-closed(int, int);
+    // A tab was dropped on the tab `index` of a leaf, or on the body of a leaf in a zone (0 the middle, 1 left,
+    // 2 right, 3 top, 4 bottom); the text is the panel it carried.
+    callback tab-dropped(int, int, string);
+    callback body-dropped(int, int, string);
+    // A splitter was taken, moved (by how far the pointer is from where it took it) or let go.
+    callback sash-taken(int);
+    callback sash-moved(int, length, bool);
+    callback sash-equalized(int);
+    // The gear of a monitor was pressed.
+    callback gear(int);
+    pure callback panel-transfer(string) -> data-transfer;
+    pure callback panel-of(data-transfer) -> string;
+    pure callback zone-of(length, length, length, length, bool) -> int;
+}
+
+// `.vj-dtab`: a tab of a strip. Pressed and moved it is dragged to another strip or an edge; its close key shows
+// when it is pointed at or chosen.
+component DockTabView inherits Rectangle {
+    in property <int> leaf;
+    in property <int> index;
+    in property <string> panel;
+    in property <string> title;
+    in property <bool> on;
+    private property <bool> hot: touch.has-hover || close.has-hover || drop.has-drag;
+    max-width: 220px;
+    preferred-width: 12px + label.preferred-width + 4px + 20px + 4px;
+    background: root.on ? Theme.vj-panel : root.hot ? Theme.vj-ctl : transparent;
+    accessible-role: tab;
+    accessible-label: root.title;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { DockData.tab-picked(root.leaf, root.index); }
+    if root.on: Rectangle {
+        y: parent.height - 1px;
+        height: 2px;
+        background: Theme.phosphor;
+    }
+    DragArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        allow-move: true;
+        data: DockData.panel-transfer(root.panel);
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.default;
+            clicked => { DockData.tab-picked(root.leaf, root.index); }
+        }
+    }
+    label := Text {
+        x: 12px;
+        width: max(0px, root.width - 12px - 4px - 20px - 4px);
+        height: root.height;
+        text: root.title;
+        color: root.on ? Theme.ink : touch.has-hover ? Theme.ink-dim : Theme.ink-faint;
+        font-size: 12px;
+        font-weight: root.on ? Theme.weight-semibold : Theme.weight-regular;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: root.width - 4px - 20px;
+        y: (root.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        background: close.has-hover ? Theme.vj-ctl-hi : transparent;
+        border-radius: Theme.radius-control;
+        opacity: root.on || root.hot ? 1 : 0;
+        Icon {
+            x: 5px;
+            y: 5px;
+            name: "close";
+            tint: close.has-hover ? Theme.ink : Theme.ink-faint;
+            width: 10px;
+            height: 10px;
+        }
+        close := TouchArea {
+            accessible-role: button;
+            accessible-label: @tr("vj.dock.close" => "Close panel") + ": " + root.title;
+            clicked => { DockData.tab-closed(root.leaf, root.index); }
+        }
+        Tooltip { TipBubble { text: @tr("vj.dock.close" => "Close panel"); } }
+    }
+    // `.vj-drop-mark`: where the dragged tab would be put.
+    if drop.has-drag: Rectangle {
+        x: 0px;
+        width: 2px;
+        height: root.height;
+        background: Theme.phosphor;
+    }
+    drop := DropArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-drop(event) => { DockData.panel-of(event.data) != "" ? DragAction.move : DragAction.none }
+        dropped(event) => { DockData.tab-dropped(root.leaf, root.index, DockData.panel-of(event.data)); return DragAction.move; }
+    }
+}
+
+// `.vj-dtabs`: the strip of tabs of a group, the title of it and the handle to move it.
+export component DockStrip inherits Rectangle {
+    in property <int> leaf;
+    in property <[DockTabItem]> tabs;
+    height: Theme.vj-dock-tab-h;
+    background: Theme.vj-head;
+    accessible-role: tab-list;
+    accessible-label: @tr("vj.dock.tabs" => "Panels");
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
+    HorizontalLayout {
+        alignment: start;
+        for item[index] in root.tabs: DockTabView {
+            leaf: root.leaf;
+            index: index;
+            panel: item.panel;
+            title: item.title;
+            on: item.on;
+        }
+    }
+}
+
+// `.vj-sash`: the splitter between two panels. The hit area is wider than the gap, so it is easy to catch; the bar
+// shows when it is pointed at or held; a double click gives the panels of the split equal sizes.
+export component DockSashView inherits Rectangle {
+    in property <int> at;
+    in property <bool> beside;
+    private property <length> taken;
+    touch := TouchArea {
+        private property <length> pointer: root.beside ? self.absolute-position.x + self.mouse-x : self.absolute-position.y + self.mouse-y;
+        mouse-cursor: root.beside ? MouseCursor.col-resize : MouseCursor.row-resize;
+        accessible-role: slider;
+        accessible-label: @tr("vj.dock.resize" => "Resize the panels");
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.taken = self.pointer;
+                DockData.sash-taken(root.at);
+            }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                DockData.sash-moved(root.at, self.pointer - root.taken, true);
+            }
+        }
+        moved => { if self.pressed { DockData.sash-moved(root.at, self.pointer - root.taken, false); } }
+        double-clicked => { DockData.sash-equalized(root.at); }
+    }
+    // The bar itself is the gap, in the middle of the hit area.
+    Rectangle {
+        x: root.beside ? (root.width - 4px) / 2 : 0px;
+        y: root.beside ? 0px : (root.height - 4px) / 2;
+        width: root.beside ? 4px : root.width;
+        height: root.beside ? root.height : 4px;
+        background: touch.pressed ? Theme.phosphor : touch.has-hover ? Theme.phosphor-dim : transparent;
+    }
+    Tooltip { TipBubble { text: @tr("vj.dock.equalTip" => "Double-click: equal sizes"); } }
+}
+
+// `.vj-drop`: where a dragged tab would land: the half of the target it takes, or all of it for the middle.
+export component DockDropMark inherits Rectangle {
+    in property <int> zone;
+    // The size of the target.
+    in property <length> across;
+    in property <length> down;
+    x: root.zone == 2 ? root.across / 2 : 0px;
+    y: root.zone == 4 ? root.down / 2 : 0px;
+    width: root.zone == 1 || root.zone == 2 ? root.across / 2 : root.across;
+    height: root.zone == 3 || root.zone == 4 ? root.down / 2 : root.down;
+    background: #b4e96624;
+    border-width: 2px;
+    border-color: Theme.phosphor;
+    z: 30;
+}

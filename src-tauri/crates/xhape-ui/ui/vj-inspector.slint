@@ -58,9 +58,7 @@ export struct VjParam {
 }
 
 export global InspectorData {
-    in-out property <[VjParam]> params;
-    // The tab shown and what it says while it has nothing (the Mappings tab is the later item V7's).
-    in-out property <int> tab;
+    // What the Mappings tab says while it has nothing (it is the later item V7's).
     in-out property <string> later;
     // What the key of a modulation says.
     in-out property <string> mod-tip;
@@ -78,7 +76,6 @@ export global InspectorData {
     callback written(int, string);
     callback pressed(int, int, bool);
     callback folded(int);
-    callback tab-picked(int);
 }
 
 // A thin track with the value filled in, which a drag along it moves.
@@ -489,9 +486,13 @@ component ParamRow inherits Rectangle {
 
 // The rows of the inspector in a column that scrolls.
 export component InspectorBody inherits Rectangle {
+    // The tab it shows, its rows, and the place of the first of them among the rows of every tab shown (what a
+    // control says of its row).
+    in property <int> tab;
+    in property <[VjParam]> rows;
+    in property <int> first;
     clip: true;
     // A tab starts at its top, not where the one before was scrolled to.
-    private property <int> tab: InspectorData.tab;
     changed tab => { flick.content-y = 0; }
     flick := Flickable {
         x: 0;
@@ -507,10 +508,10 @@ export component InspectorBody inherits Rectangle {
             width: root.width - 8px;
             spacing: 1px;
             alignment: start;
-            for p[i] in InspectorData.params: ParamRow {
+            for p[i] in root.rows: ParamRow {
                 p: p;
-                at: i;
-                }
+                at: root.first + i;
+            }
         }
     }
     // The scroll bar, a thin line at the edge.

@@ -2723,6 +2723,12 @@ impl CueEditor {
             | Run::ImportMedia
             | Run::SaveTemplate
             | Run::ManageTemplates
+            | Run::Panel(_)
+            | Run::NewMonitor(_)
+            | Run::Layout(_)
+            | Run::LayoutDelete(_)
+            | Run::LayoutSave
+            | Run::LayoutReset
             | Run::StopAll
             | Run::ClockToggle
             | Run::ClockStop

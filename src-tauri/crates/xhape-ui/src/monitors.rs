@@ -1,20 +1,24 @@
-//! The two monitors of the VJ screen (composition and preview): their frame streams and what is done with each frame.
+//! The monitors of the VJ screen: one stream of frames for each monitor panel the dock shows, and what is done with
+//! each frame.
 //!
 //! The backend draws the pictures. When the GPU device is shared with the UI (see `xhape_app::video::share_gpu`) a
 //! frame is a texture of it, shown with `Image::try_from` and never copied through the CPU; the texture is one of two
 //! the backend alternates, so a frame is always another image than the one shown. When it is not shared, or the UI
 //! cannot import a texture, a frame is packed RGBA pixels (the CPU path). A frame is answered once it is shown, so
-//! the backend renders about one ahead and never a queue of them.
+//! the backend renders about one ahead and never a queue of them. A monitor whose panel is moved keeps its stream
+//! (it is the panel's id that names it); one that is hidden, or set to show something else, stops.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Weak as ArcWeak};
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Weak};
+use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, Weak};
 use xhape_app::App;
 use xhape_app::video::{FrameSource, MonitorFrame};
+use xhape_app::vj_view::layout::Source;
 
-use crate::{VjWindow, Words};
+use crate::{DockData, VjWindow, Words};
 
 static NEXT_STREAM: AtomicU32 = AtomicU32::new(1);
 
@@ -24,8 +28,10 @@ pub struct Monitors {
     window: Weak<VjWindow>,
     /// Whether frames may be textures: the device is shared and the UI has not failed to import one.
     textured: Arc<AtomicBool>,
-    composition: Option<Stream>,
-    preview: Option<(String, Stream)>,
+    /// The output is open, so the monitors may draw.
+    ready: bool,
+    /// The running streams, by the id of the monitor panel.
+    streams: HashMap<String, (Source, Stream)>,
 }
 
 /// A stream of frames, stopped when it is dropped.
@@ -38,12 +44,6 @@ impl Drop for Stream {
     fn drop(&mut self) {
         self.app.vj_frames_stop(self.id);
     }
-}
-
-#[derive(Clone, Copy)]
-enum Which {
-    Composition,
-    Preview,
 }
 
 /// What a frame is shown as: the path a monitor draws by.
@@ -65,6 +65,16 @@ pub fn path(device_shared: bool, import_failed: bool) -> Path {
     }
 }
 
+fn frame_source(source: &Source) -> FrameSource {
+    match source {
+        Source::Composition => FrameSource::Composition,
+        Source::Preview(clip) => FrameSource::Preview(clip.clone()),
+        Source::Layer(id) => FrameSource::Layer(id.clone()),
+        Source::Group(id) => FrameSource::Group(id.clone()),
+        Source::Screen(id) => FrameSource::Screen(id.clone()),
+    }
+}
+
 impl Monitors {
     pub fn new(app: Arc<App>, window: &VjWindow) -> Self {
         let textured = Arc::new(AtomicBool::new(
@@ -74,8 +84,8 @@ impl Monitors {
             app,
             window: window.as_weak(),
             textured,
-            composition: None,
-            preview: None,
+            ready: false,
+            streams: HashMap::new(),
         }
     }
 
@@ -84,43 +94,64 @@ impl Monitors {
         self.textured.load(Ordering::Relaxed)
     }
 
-    /// Starts the composition monitor, if it is not running.
+    /// The output is open: the monitors may start.
     pub fn start(&mut self) {
-        if self.composition.is_none() {
-            self.composition = self.watch(FrameSource::Composition, Which::Composition);
+        self.ready = true;
+    }
+
+    /// Makes the streams what `wanted` says: each monitor panel by its id, with what it draws (`None` for nothing).
+    /// A stream that is not wanted, or whose source changed, stops and its picture is cleared; a new one starts.
+    pub fn sync(&mut self, wanted: &[(String, Option<Source>)]) {
+        if !self.ready {
+            return;
+        }
+        let gone: Vec<String> = self
+            .streams
+            .iter()
+            .filter(|(id, (source, _))| {
+                !wanted
+                    .iter()
+                    .any(|(want, now)| want == *id && now.as_ref() == Some(source))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in gone {
+            self.streams.remove(&id);
+            self.clear(&id);
+        }
+        for (id, source) in wanted {
+            let Some(source) = source else {
+                self.clear(id);
+                continue;
+            };
+            if !self.streams.contains_key(id)
+                && let Some(stream) = self.watch(source, id)
+            {
+                self.streams.insert(id.clone(), (source.clone(), stream));
+            }
         }
     }
 
-    /// The preview monitor follows `clip`: it starts for a clip, changes with it and stops without one.
-    pub fn preview(&mut self, clip: Option<&str>) {
-        if self.composition.is_none() {
-            return;
-        }
-        if self.preview.as_ref().map(|(id, _)| id.as_str()) == clip {
-            return;
-        }
-        self.preview = None;
-        match clip {
-            Some(clip) => {
-                let stream = self.watch(FrameSource::Preview(clip.to_owned()), Which::Preview);
-                self.preview = stream.map(|stream| (clip.to_owned(), stream));
-            }
-            None => {
-                if let Some(window) = self.window.upgrade() {
-                    window.set_preview_image(Image::default());
-                    window.set_preview_fps("".into());
-                }
-            }
-        }
-    }
-
-    /// Stops both monitors.
+    /// Stops every monitor.
     pub fn stop(&mut self) {
-        self.composition = None;
-        self.preview = None;
+        self.streams.clear();
     }
 
-    fn watch(&self, source: FrameSource, which: Which) -> Option<Stream> {
+    /// Takes the picture and the rate out of the monitor `id`.
+    fn clear(&self, id: &str) {
+        if let Some(window) = self.window.upgrade() {
+            update(&window, id, |view| {
+                if view.picture.size().width == 0 && view.fps.is_empty() {
+                    return false;
+                }
+                view.picture = Image::default();
+                view.fps = "".into();
+                true
+            });
+        }
+    }
+
+    fn watch(&self, source: &Source, panel: &str) -> Option<Stream> {
         let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
         let mut rate = Rate::new();
         let window = self.window.clone();
@@ -128,13 +159,19 @@ impl Monitors {
         // Not the app itself: the stream thread must not keep the app alive.
         let app = Arc::downgrade(&self.app);
         let sent = Arc::clone(&self.textured);
+        let panel = panel.to_owned();
         let started = self
             .app
-            .vj_monitor_watch(id, source, textured, move |frame| {
+            .vj_monitor_watch(id, frame_source(source), textured, move |frame| {
                 let fps = rate.frame();
-                let (window, app, textured) = (window.clone(), app.clone(), Arc::clone(&sent));
+                let (window, app, textured, panel) = (
+                    window.clone(),
+                    app.clone(),
+                    Arc::clone(&sent),
+                    panel.clone(),
+                );
                 slint::invoke_from_event_loop(move || {
-                    show(&window, &app, id, which, frame, fps, &textured)
+                    show(&window, &app, id, &panel, frame, fps, &textured)
                 })
                 .is_ok()
             });
@@ -147,6 +184,21 @@ impl Monitors {
                 log::warn!("a VJ monitor did not start: {error}");
                 None
             }
+        }
+    }
+}
+
+/// Changes the row of the monitor `id`, once, if `change` says it did.
+fn update(window: &VjWindow, id: &str, change: impl FnOnce(&mut crate::MonitorView) -> bool) {
+    let model = window.global::<DockData>().get_monitors();
+    for at in 0..model.row_count() {
+        if let Some(mut view) = model.row_data(at)
+            && view.id == id
+        {
+            if change(&mut view) {
+                model.set_row_data(at, view);
+            }
+            return;
         }
     }
 }
@@ -182,7 +234,7 @@ fn show(
     window: &Weak<VjWindow>,
     app: &ArcWeak<App>,
     id: u32,
-    which: Which,
+    panel: &str,
     frame: MonitorFrame,
     fps: Option<u32>,
     textured: &AtomicBool,
@@ -201,21 +253,24 @@ fn show(
             },
             MonitorFrame::Pixels(pixels) => Some(pixels_image(&pixels)),
         };
-        if let Some(image) = image {
-            match which {
-                Which::Composition => window.set_composition_image(image),
-                Which::Preview => window.set_preview_image(image),
-            }
-        }
-        if let Some(fps) = fps {
-            let text = window
+        let fps = fps.map(|fps| {
+            window
                 .global::<Words>()
-                .invoke_label1("vj.monitor.fps".into(), fps.to_string().into());
-            match which {
-                Which::Composition => window.set_composition_fps(text),
-                Which::Preview => window.set_preview_fps(text),
+                .invoke_label1("vj.monitor.fps".into(), fps.to_string().into())
+        });
+        // The picture and the rate are one write of the row.
+        update(&window, panel, |view| {
+            if image.is_none() && fps.is_none() {
+                return false;
             }
-        }
+            if let Some(image) = image {
+                view.picture = image;
+            }
+            if let Some(fps) = fps {
+                view.fps = fps;
+            }
+            true
+        });
     }
     if let Some(app) = app.upgrade() {
         app.vj_frames_ready(id);
