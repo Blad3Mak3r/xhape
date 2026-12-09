@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { MapMark } from "../vj-map.slint";
 import { FocusRing, KeyFocus, TipBubble } from "base.slint";
 
 // `.fader`: a track's volume. A rail with a square thumb; the notch is the unity gain. `position` and what it
@@ -118,6 +119,9 @@ export component LayerFader inherits Rectangle {
     in property <float> progress: -1;
     in property <string> label;
     in property <bool> enabled: true;
+    // What map mode maps the fader to, and the id of what it acts on: empty for a fader that cannot be mapped.
+    in property <string> map-kind;
+    in property <string> map-target;
     callback moved(float);
     callback committed(float);
     callback cancelled();
@@ -215,4 +219,5 @@ export component LayerFader inherits Rectangle {
         }
     }
     if root.label != "": Tooltip { TipBubble { text: root.label; } }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.map-kind; target: root.map-target; }
 }

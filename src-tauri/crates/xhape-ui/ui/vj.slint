@@ -10,6 +10,7 @@ import { LibraryBody, LibraryData } from "vj-library.slint";
 import { DockData, DockDropMark, DockLeaf, DockSashView, DockStrip, MonitorView } from "vj-dock.slint";
 import { VjMenu } from "vj-menu.slint";
 import { PresetDialogs, PresetsData } from "vj-presets.slint";
+import { MapBar, MapMark, MapState } from "vj-map.slint";
 
 export { VjMenu }
 
@@ -32,6 +33,8 @@ global VjTone {
 }
 
 export struct VjLayer {
+    // The id of the layer, or of the group when the row is its header: what the mappings name it by.
+    id: string,
     number: int,
     name: string,
     // The clip on air, or empty.
@@ -77,12 +80,14 @@ export struct VjLayer {
 export enum AnalysisState { off, listening, missing, error }
 
 export struct VjDeck {
+    id: string,
     name: string,
     columns: int,
     on: bool,
 }
 
 export struct VjColumn {
+    id: string,
     number: int,
     name: string,
     // The column was launched last, and nothing was launched or stopped by hand since.
@@ -259,6 +264,8 @@ component VjKey inherits Rectangle {
     in property <length> grow: 0px;
     // `held` keys act on the press and again on the release (a nudge, a tap), the others on a click.
     in property <bool> on-press;
+    // What map mode maps the key to (`MapMark`): empty for a key that cannot be mapped.
+    in property <string> map-kind;
     callback clicked();
     callback pressed();
     callback released();
@@ -319,6 +326,7 @@ component VjKey inherits Rectangle {
         clicked => { if !root.on-press { root.clicked(); } }
     }
     if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.map-kind; }
 }
 
 // `.vj-bpm-v` and `.vj-tc-v`: a typed value in the well of the bar. Enter or leaving the field applies it, Escape
@@ -329,6 +337,7 @@ component VjInput inherits Rectangle {
     in property <TextHorizontalAlignment> align: right;
     in property <string> tip;
     in property <bool> enabled: true;
+    in property <string> map-kind;
     callback committed(string);
     out property <bool> has-focus: input.has-focus;
 
@@ -370,6 +379,7 @@ component VjInput inherits Rectangle {
         }
     }
     if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.map-kind; }
 }
 
 // `.vj-beat`: the beat in its bar of four, and a square that flashes on each beat; dim while the beats are held.
@@ -523,20 +533,22 @@ component Tempo inherits HorizontalLayout {
     VjInput {
         width: 76px;
         value: VjData.bpm;
+        map-kind: "bpm";
         tip: @tr("vj.tempo.label" => "Tempo");
         committed(text) => { VjData.bpm-typed(text); }
     }
     HorizontalLayout {
         spacing: 2px;
-        VjKey { text: "−"; tip: @tr("vj.tempo.down" => "One BPM slower"); clicked => { VjData.bpm-step(0); } }
-        VjKey { text: "+"; tip: @tr("vj.tempo.up" => "One BPM faster"); clicked => { VjData.bpm-step(1); } }
-        VjKey { text: "÷2"; tip: @tr("vj.tempo.half" => "Half the tempo"); clicked => { VjData.bpm-step(2); } }
-        VjKey { text: "×2"; tip: @tr("vj.tempo.double" => "Double the tempo"); clicked => { VjData.bpm-step(3); } }
+        VjKey { text: "−"; map-kind: "bpmMinus"; tip: @tr("vj.tempo.down" => "One BPM slower"); clicked => { VjData.bpm-step(0); } }
+        VjKey { text: "+"; map-kind: "bpmPlus"; tip: @tr("vj.tempo.up" => "One BPM faster"); clicked => { VjData.bpm-step(1); } }
+        VjKey { text: "÷2"; map-kind: "bpmHalf"; tip: @tr("vj.tempo.half" => "Half the tempo"); clicked => { VjData.bpm-step(2); } }
+        VjKey { text: "×2"; map-kind: "bpmDouble"; tip: @tr("vj.tempo.double" => "Double the tempo"); clicked => { VjData.bpm-step(3); } }
     }
     HorizontalLayout {
         spacing: 2px;
         VjKey {
             text: "|◀";
+            map-kind: "bpmNudgeDown";
             tip: @tr("vj.beat.nudgeBack" => "Hold to run the beats slower");
             on-press: true;
             pressed => { VjData.nudge(-1); }
@@ -544,6 +556,7 @@ component Tempo inherits HorizontalLayout {
         }
         VjKey {
             text: "▶|";
+            map-kind: "bpmNudgeUp";
             tip: @tr("vj.beat.nudgeForward" => "Hold to run the beats faster");
             on-press: true;
             pressed => { VjData.nudge(1); }
@@ -552,6 +565,7 @@ component Tempo inherits HorizontalLayout {
     }
     VjKey {
         text: @tr("vj.tempo.tap" => "Tap");
+        map-kind: "bpmTap";
         tip: @tr("vj.tempo.tapNote" => "Tap on the beat: the tempo follows your last taps");
         accent: true;
         on-press: true;
@@ -559,12 +573,14 @@ component Tempo inherits HorizontalLayout {
     }
     VjKey {
         text: @tr("vj.beat.resync" => "Resync");
+        map-kind: "bpmResync";
         tip: @tr("vj.beat.resyncNote" => "Make this moment the first beat of a bar");
         accent: true;
         clicked => { VjData.resynced(); }
     }
     VjKey {
         text: @tr("vj.beat.pause" => "Pause");
+        map-kind: "bpmPause";
         tip: @tr("vj.beat.pauseNote" => "Hold the beats; press again to go on from the same phase");
         accent: true;
         on: VjData.held;
@@ -920,6 +936,7 @@ component Crossfader inherits Rectangle {
         double-clicked => { root.held = -1; VjData.crossfader-reset(); }
     }
     Tooltip { TipBubble { text: @tr("vj.fader.reset" => "Right-click: reset"); } }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: "crossfader"; }
 }
 
 // A name typed in place: Enter keeps it, Escape or leaving the field puts it away.
@@ -1011,6 +1028,7 @@ component DeckTab inherits Rectangle {
         }
         double-clicked => { VjData.renaming-deck = root.index; }
     }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: "deckSelect"; target: root.deck.id; }
 }
 
 // `.vj-decks`: the crossfader under the layer headers, and the tabs of the decks beside it.
@@ -1072,6 +1090,7 @@ component DeckStrip inherits Rectangle {
             }
             step-touch := TouchArea { clicked => { VjData.deck-step(step); } }
             Tooltip { TipBubble { text: step < 0 ? @tr("vj.menu.previousDeck" => "Previous deck") : @tr("vj.menu.nextDeck" => "Next deck"); } }
+            MapMark { x: 0px; y: 0px; width: parent.width; height: parent.height; kind: step < 0 ? "deckPrev" : "deckNext"; }
         }
         for deck[i] in VjData.decks: DeckTab {
             y: (parent.height - self.height) / 2;
@@ -1151,6 +1170,11 @@ component HeaderFader inherits LayerFader {
     in property <int> at;
     in property <int> which;
     in property <float> level;
+    // The layer's or the group's id, and whether it is a group's: what map mode maps the fader to.
+    in property <string> owner;
+    in property <bool> of-group;
+    map-kind: root.of-group ? (root.which == 0 ? "groupMaster" : "groupOpacity") : (root.which == 0 ? "layerMaster" : root.which == 1 ? "layerVolume" : root.which == 2 ? "layerOpacity" : "layerTransition");
+    map-target: root.owner;
     private property <float> held: -1;
     value: root.held >= 0 ? root.held : root.level;
     moved(v) => { root.held = v; VjData.fader-moved(root.at, root.which, v); }
@@ -1187,6 +1211,14 @@ component BypassSolo inherits Rectangle {
         }
         key-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, i); } }
         Tooltip { TipBubble { text: i == 0 ? @tr("vj.layer.bypass" => "Bypass: hide the layer") : @tr("vj.layer.solo" => "Solo: show only this layer"); } }
+        MapMark {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            kind: root.layer.group-row ? (i == 0 ? "groupBypass" : "groupSolo") : (i == 0 ? "layerBypass" : "layerSolo");
+            target: root.layer.id;
+        }
     }
 }
 
@@ -1196,6 +1228,9 @@ component EjectKey inherits Rectangle {
     in property <bool> stopping;
     in property <bool> playing;
     in property <string> tip;
+    // What map mode maps the key to, and the id of what it acts on: empty for a key that cannot be mapped.
+    in property <string> map-kind;
+    in property <string> map-target;
     callback clicked();
     background: root.stopping || (root.can-stop && touch.pressed) ? Theme.signal : (touch.has-hover && root.can-stop) || (root.playing && root.can-stop) ? Theme.vj-ctl-hi : Theme.vj-ctl;
     border-radius: Theme.radius-control;
@@ -1216,6 +1251,7 @@ component EjectKey inherits Rectangle {
         clicked => { root.clicked(); }
     }
     Tooltip { TipBubble { text: root.tip; } }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.map-kind; target: root.map-target; }
 }
 
 // `.vj-lname`: the fold chevron, the number, the name, the clip on air and the crossfader side of a layer.
@@ -1404,6 +1440,8 @@ component LayerHeader inherits Rectangle {
             stopping: root.layer.stopping;
             playing: root.layer.playing;
             tip: root.layer.stopping ? @tr("vj.layer.ejecting" => "Ejecting the clip") : @tr("vj.layer.eject" => "Eject the clip");
+            map-kind: "layerStop";
+            map-target: root.layer.id;
             clicked => { VjData.layer-stopped(root.at); }
         }
         LayerName {
@@ -1428,6 +1466,8 @@ component LayerHeader inherits Rectangle {
             stopping: root.layer.stopping;
             playing: root.layer.playing;
             tip: root.layer.stopping ? @tr("vj.layer.ejecting" => "Ejecting the clip") : @tr("vj.layer.eject" => "Eject the clip");
+            map-kind: "layerStop";
+            map-target: root.layer.id;
             clicked => { VjData.layer-stopped(root.at); }
         }
         // `.vj-bsb`: its keys are the header's own, over this.
@@ -1448,6 +1488,7 @@ component LayerHeader inherits Rectangle {
             height: keys-h;
             at: root.at;
             which: i;
+            owner: root.layer.id;
             level: i == 0 ? root.layer.master : i == 1 ? root.layer.audio : root.layer.video;
             letter: letter;
             tint: i == 0 ? Theme.vj-master : i == 1 ? Theme.vj-audio : Theme.vj-video;
@@ -1510,6 +1551,7 @@ component LayerHeader inherits Rectangle {
             height: root.row-h - 4px - 3px - 20px - 4px;
             at: root.at;
             which: 3;
+            owner: root.layer.id;
             level: root.layer.transition;
             progress: root.layer.progress;
             letter: "T";
@@ -1680,6 +1722,8 @@ component GroupHeader inherits Rectangle {
             height: keys-h;
             at: root.at;
             which: i == 0 ? 0 : 2;
+            owner: root.layer.id;
+            of-group: true;
             level: i == 0 ? root.layer.master : root.layer.video;
             letter: letter;
             tint: i == 0 ? Theme.vj-master : Theme.vj-video;
@@ -2031,6 +2075,7 @@ component GridCell inherits Rectangle {
             return DragAction.move;
         }
     }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.filled ? "clipLaunch" : ""; target: root.cell.clip; }
 }
 
 // `.vj-end`: the zone after the last column of a row, where a drop adds columns at the end of the deck.
@@ -2055,6 +2100,7 @@ component MasterFader inherits LayerFader {
     private property <float> held: -1;
     horizontal: true;
     letter: "M";
+    map-kind: "compositionMaster";
     tint: Theme.vj-master;
     horizontal-stretch: 1;
     value: root.held >= 0 ? root.held : VjData.master;
@@ -2102,6 +2148,7 @@ component Grid inherits Rectangle {
                     stopping: false;
                     playing: false;
                     tip: @tr("vj.stopAll" => "Stop all");
+                    map-kind: "stopAll";
                     clicked => { VjData.stop-all(); }
                 }
                 Rectangle {
@@ -2124,6 +2171,7 @@ component Grid inherits Rectangle {
                     }
                     blackout-touch := TouchArea { clicked => { VjData.blackout-toggled(); } }
                     Tooltip { TipBubble { text: @tr("vj.blackout" => "Blackout"); } }
+                    MapMark { x: 0px; y: 0px; width: parent.width; height: parent.height; kind: "blackout"; }
                 }
                 MasterFader { }
             }
@@ -2171,6 +2219,7 @@ component Grid inherits Rectangle {
                     double-clicked => { VjData.renaming-column = i; }
                 }
                 Tooltip { TipBubble { text: @tr("vj.column.launch" => "Launch the column"); } }
+                MapMark { x: 0px; y: 0px; width: parent.width; height: parent.height; kind: "columnLaunch"; target: column.id; }
             }
         }
     }
@@ -2289,8 +2338,9 @@ component DeckPanel inherits Panel {
                     color: Theme.ink-faint;
                     font-size: 12px;
                     vertical-alignment: center;
-                    horizontal-stretch: 1;
+                    horizontal-stretch: MapState.on ? 0 : 1;
                 }
+                if MapState.on: MapBar { horizontal-stretch: 1; }
                 Segments {
                     height: 2px + (Theme.compact ? 20px : 24px) + 2px;
                     y: (parent.height - self.height) / 2;
@@ -2539,7 +2589,9 @@ export component VjWindow inherits BaseWindow {
     // A row of a menu: the menu, the row and the row of its submenu (-1 for none).
     callback menu-activated(int, int, int);
     // A key was pressed: the text of the key and whether Ctrl, Alt, Shift and Meta were down. True when it was taken.
-    callback key(string, bool, bool, bool, bool) -> bool;
+    // The last says it is the key repeating.
+    callback key(string, bool, bool, bool, bool, bool) -> bool;
+    callback key-released(string, bool, bool, bool, bool);
     in property <string> show-name;
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
@@ -2554,7 +2606,11 @@ export component VjWindow inherits BaseWindow {
     keys := FocusScope {
         key-pressed(event) => {
             if root.asking-unsaved { return reject; }
-            if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) { return accept; }
+            if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat) { return accept; }
+            reject
+        }
+        key-released(event) => {
+            root.key-released(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
             reject
         }
     }

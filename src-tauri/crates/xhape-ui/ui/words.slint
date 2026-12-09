@@ -1312,6 +1312,13 @@ export global Words {
         if key == "vj.card.logoSize" { return @tr("vj.card.logoSize" => "Logo size"); }
         if key == "vj.card.copy" { return @tr("vj.card.copy" => "Copy to all slices"); }
         if key == "vj.card.copyHint" { return @tr("vj.card.copyHint" => "Gives every slice of this screen these settings, the logo included; each keeps its own colour."); }
+        return Words.label-vj-map(key);
+    }
+
+    // The words of map mode on the VJ screen.
+    public pure function label-vj-map(key: string) -> string {
+        if key == "vj.map.learn" { return @tr("vj.map.learn" => "LEARN"); }
+        if key == "vj.map.hint" { return @tr("vj.map.hint" => "Click a control, then move a MIDI control, send an OSC message, move a DMX channel or press a key. Right-click clears."); }
         return key;
     }
 
@@ -1395,6 +1402,13 @@ export global Words {
         if key == "setup.video.disconnected" { return @tr("setup.video.disconnected" => "{0} (disconnected)", value); }
         if key == "setup.video.decodingGpu" { return @tr("setup.video.decodingGpu" => "The clips are decoded on the graphics card ({0}).", value); }
         if key == "vj.ao.selectionCount" { return @tr("vj.ao.selectionCount" => "Selected: {0}", value); }
+        return Words.label1-vj-map(key, value);
+    }
+
+    // The messages of map mode that take one value.
+    public pure function label1-vj-map(key: string, value: string) -> string {
+        if key == "vj.map.waitingFor" { return @tr("vj.map.waitingFor" => "Waiting for a control, OSC message, DMX channel or key for {0}", value); }
+        if key == "vj.map.keyTaken" { return @tr("vj.map.keyTaken" => "{0} is used by Xhape. Press another key.", value); }
         return key;
     }
 

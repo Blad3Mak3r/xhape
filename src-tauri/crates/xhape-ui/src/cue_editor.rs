@@ -2720,6 +2720,7 @@ impl CueEditor {
             Run::NewVj
             | Run::NewCue
             | Run::NewFromTemplate(_)
+            | Run::MapMode
             | Run::ImportMedia
             | Run::SaveTemplate
             | Run::ManageTemplates

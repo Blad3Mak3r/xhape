@@ -35,6 +35,18 @@ pub fn bridge(app: &Arc<App>) {
             let progress = progress.clone();
             crate::shell::on_vj(move |editor| editor.media_progress(&progress));
         }
+        Event::VjControl(controlled) => {
+            let controlled = controlled.clone();
+            crate::shell::on_vj(move |editor| editor.controlled(*controlled));
+        }
+        Event::VjLearned(source) => {
+            let source = source.clone();
+            crate::shell::on_vj(move |editor| editor.map_learned(source));
+        }
+        Event::VjLearnRefused(source) => {
+            let source = source.clone();
+            crate::shell::on_vj(move |editor| editor.map_refused(source));
+        }
         _ => {}
     });
 }
