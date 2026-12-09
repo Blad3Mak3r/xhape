@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use slint::{ModelRc, VecModel};
 use xhape_app::timeline_view::edit::GridStep;
 use xhape_app::timeline_view::rails;
-use xhape_app::vj_view::{layout, presets};
+use xhape_app::vj_view::{layout, output, presets};
 use xhape_core::{FrameRate, Timecode};
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::TransportState;
@@ -275,6 +275,15 @@ pub enum Run {
     RemoveDeck,
     RemoveDeckAt(u8),
     OpenGraph,
+    /// The Output menu: the presets of the video output, disable, the test card, a snapshot and the display the output
+    /// covers (from 1, 0 for a window); and starting or stopping a recording.
+    OutputPresetImport,
+    OutputPresetExport,
+    DisableOutput,
+    TestCard,
+    Snapshot,
+    Fullscreen(u8),
+    Record,
     /// A row of the context menu that is open: the index of what it does.
     Context(u8),
     /// The clip the grid has selected: launch, cut, copy, paste (into it or the selected slot), duplicate, remove.
@@ -726,6 +735,9 @@ pub struct VjMenuState {
     pub layer: Option<VjLayerMenu>,
     /// The panels that are open and the layouts the View menu lists.
     pub dock: layout::Menu,
+    /// What the output and the recorder report, and the words of the Full screen rows, one for each display.
+    pub output: output::Menu,
+    pub display_words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -804,8 +816,15 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
             rows: vec![
                 Row::item("vj.menu.stopAll", None, Some(Run::StopAll)),
                 Row::rule(),
-                // V6: recording.
-                Row::later("vj.menu.recordStart", None),
+                match s.output.record() {
+                    output::Record::Stop => {
+                        Row::item("vj.menu.recordStop", None, Some(Run::Record))
+                    }
+                    output::Record::NoHap => Row::later("vj.menu.recordNoHap", None),
+                    output::Record::Start => {
+                        Row::item("vj.menu.recordStart", None, Some(Run::Record))
+                    }
+                },
                 Row::rule(),
                 Row::heading(Label::Key("vj.menu.timecode")),
                 Row::item("vj.menu.playPause", None, Some(Run::ClockToggle)).off(s.external),
@@ -914,16 +933,30 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
         Menu {
             title: "vj.menu.output",
             rows: vec![
-                // V6: the output.
+                // V6b: the window of the advanced output.
                 Row::later("vj.menu.advancedOutput", Some("output")),
-                Row::later("setup.video.presetImport", None),
-                Row::later("setup.video.presetExport", None),
+                Row::item(
+                    "setup.video.presetImport",
+                    None,
+                    Some(Run::OutputPresetImport),
+                ),
+                Row::item(
+                    "setup.video.presetExport",
+                    None,
+                    Some(Run::OutputPresetExport),
+                ),
                 Row::rule(),
-                Row::later("vj.menu.disableOutput", Some("disableOutput")),
-                Row::later("vj.menu.testCard", Some("testCard")),
-                Row::later("vj.menu.snapshot", Some("snapshot")),
+                Row::item(
+                    "vj.menu.disableOutput",
+                    Some("disableOutput"),
+                    Some(Run::DisableOutput),
+                )
+                .ticked(s.output.disabled),
+                Row::item("vj.menu.testCard", Some("testCard"), Some(Run::TestCard))
+                    .ticked(s.output.test_card),
+                Row::item("vj.menu.snapshot", Some("snapshot"), Some(Run::Snapshot)),
                 Row::rule(),
-                Row::later("vj.menu.fullscreen", None),
+                Row::submenu("vj.menu.fullscreen", fullscreen_rows(s)),
             ],
         },
         Menu {
@@ -976,6 +1009,27 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
             ],
         },
     ]
+}
+
+/// The rows of the Full screen output menu: a window, then each display, ticked where the output is.
+fn fullscreen_rows(s: &VjMenuState) -> Vec<Row> {
+    let mut rows = vec![
+        Row::item("vj.menu.windowed", None, Some(Run::Fullscreen(0))).ticked(s.output.windowed()),
+        Row::rule(),
+    ];
+    rows.extend(s.output.display_rows().map(|n| {
+        let words = s
+            .display_words
+            .get(n as usize - 1)
+            .cloned()
+            .unwrap_or_default();
+        let mut row =
+            Row::new(MenuKind::Item, Label::Raw(words)).ticked(s.output.fullscreen == Some(n));
+        row.action = output::fullscreen_action(n);
+        row.run = Some(Run::Fullscreen(u8::try_from(n).unwrap_or(u8::MAX)));
+        row
+    }));
+    rows
 }
 
 /// The rows of the Layouts menu: the built-in layouts, the saved ones, saving the current one, deleting a saved one
