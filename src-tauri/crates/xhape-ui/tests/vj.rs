@@ -146,6 +146,7 @@ fn the_vj_screen_of_a_show_should_draw() {
     state = inspectors(&app, &window, state, &say);
     state = library(&app, &window, state, &say);
     draw(&mut view, &state.project);
+    preset_dialogs(&window);
 
     // The top layer folded.
     let top = state.project.vj.layers.last().unwrap().clone();
@@ -447,6 +448,40 @@ fn write_png(path: &std::path::Path, colour: [u8; 3]) {
         .unwrap();
 }
 
+/// The dialogs of the presets, over the screen: the question for a name, the list and the delete that waits.
+fn preset_dialogs(window: &VjWindow) {
+    use xhape_ui::{PresetRow, PresetsData};
+    let data = window.global::<PresetsData>();
+    data.set_ask_title("Rename preset".into());
+    data.set_ask_confirm("Rename".into());
+    data.set_ask_value("Warm".into());
+    data.set_asking(true);
+    shoot(1920, 1080, "v5b-name.png");
+    data.set_asking(false);
+    data.set_list_title("Manage presets…".into());
+    data.set_list_where("Presets are yours.".into());
+    data.set_list_delete("Delete preset".into());
+    data.set_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+        PresetRow {
+            name: "Warm".into(),
+            note: "Tint".into(),
+        },
+        PresetRow {
+            name: "Look".into(),
+            note: "2 effects".into(),
+        },
+    ])));
+    data.set_managing(true);
+    shoot(1920, 1080, "v5b-list.png");
+    data.set_templates(true);
+    shoot(1920, 1080, "v5b-templates.png");
+    data.set_remove_body("Warm will be deleted from this computer.".into());
+    data.set_removing(true);
+    shoot(1920, 1080, "v5b-delete.png");
+    data.set_removing(false);
+    data.set_managing(false);
+}
+
 /// The library panel: files imported through the backend, listed with their badge, narrowed by the search and the
 /// kind; the generators and the effects; a dragged payload read back as the edit it comes to.
 fn library(
@@ -456,8 +491,10 @@ fn library(
     say: &Say<'_>,
 ) -> xhape_project::ProjectState {
     use std::collections::{HashMap, HashSet};
+    use xhape_app::vj::presets::PresetSource;
     use xhape_app::vj_view::cells::Library;
     use xhape_app::vj_view::library::{self as lib, Dragged, Info, Kind, Tab};
+    use xhape_project::{VjOp, vj::EffectTarget};
     use xhape_ui::LibraryData;
     use xhape_ui::vj_library::{LibraryView, MediaInputs};
 
@@ -500,6 +537,7 @@ fn library(
         state: &known,
         infos: &infos,
         on_air: &on_air,
+        presets: &[],
     };
     let mut view = LibraryView::default();
     view.attach(window);
@@ -535,6 +573,66 @@ fn library(
     view.draw(window, &state.project, &media, say);
     assert!(data.get_content_height() > 600.0);
     shoot(1920, 1080, "v5a-effects.png");
+    // The presets are keys under their effect, cards of their own, and the list ends in the key that manages them.
+    // The scratch folder keeps the presets of the last run.
+    for old in app.vj_presets_list().unwrap() {
+        app.vj_preset_delete(&old.id).unwrap();
+    }
+    let layer0 = state.project.vj.layers[0].id.clone();
+    let mut with = state.project.clone();
+    for kind in ["tint", "blur"] {
+        with = app
+            .vj_edit(
+                Some(with),
+                VjOp::AddEffect {
+                    target: EffectTarget::Layer(layer0.clone()),
+                    kind: kind.into(),
+                },
+            )
+            .unwrap()
+            .project;
+    }
+    let tint = with.vj.layers[0].effects[0].id.clone();
+    app.vj_preset_save(&with, &PresetSource::Effect(tint), "Warm")
+        .unwrap();
+    let presets = app
+        .vj_preset_save(
+            &with,
+            &PresetSource::Stack(EffectTarget::Layer(layer0)),
+            "Look",
+        )
+        .unwrap();
+    let rows = data.get_items().row_count();
+    let plain = MediaInputs {
+        presets: &presets,
+        ..MediaInputs {
+            state: &known,
+            infos: &infos,
+            on_air: &on_air,
+            presets: &[],
+        }
+    };
+    view.set_width(660.0);
+    view.changed();
+    view.draw(window, &state.project, &plain, say);
+    let items = data.get_items();
+    let chips: usize = (0..items.row_count())
+        .map(|at| items.row_data(at).unwrap().presets.row_count())
+        .sum();
+    assert_eq!(chips, 1, "Warm is a key under the tint card");
+    let kinds: Vec<_> = (0..items.row_count())
+        .map(|at| items.row_data(at).unwrap().kind)
+        .collect();
+    assert_eq!(
+        kinds.iter().filter(|kind| **kind == 3).count(),
+        1,
+        "the stack Look is a card"
+    );
+    assert_eq!(kinds.last(), Some(&4), "the list ends in the manage key");
+    assert!(items.row_count() >= rows + 2);
+    shoot(1920, 1080, "v5b-effects.png");
+    view.changed();
+    view.draw(window, &state.project, &media, say);
     // A narrower panel puts fewer in a row, so it is taller.
     let wide = data.get_content_height();
     view.set_width(300.0);
