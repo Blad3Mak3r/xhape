@@ -1187,6 +1187,20 @@ export global Words {
         if key == "vj.layout.delete" { return @tr("vj.layout.delete" => "Delete layout"); }
         if key == "vj.layout.reset" { return @tr("vj.layout.reset" => "Reset layout"); }
         if key == "dialog.save" { return @tr("dialog.save" => "Save"); }
+        return Words.label-vj-output(key);
+    }
+
+    // The words of the output and the recording of the VJ screen.
+    public pure function label-vj-output(key: string) -> string {
+        if key == "vj.menu.recordStop" { return @tr("vj.menu.recordStop" => "Stop recording"); }
+        if key == "vj.menu.recordNoHap" { return @tr("vj.menu.recordNoHap" => "Start recording (this FFmpeg cannot write HAP)"); }
+        if key == "vj.menu.windowed" { return @tr("vj.menu.windowed" => "Windowed"); }
+        if key == "setup.video.presetFormat" { return @tr("setup.video.presetFormat" => "Xhape video output"); }
+        if key == "setup.video.presetReplace" { return @tr("setup.video.presetReplace" => "Replace this project’s video output with the selected preset? This changes the composition size, screens, display assignments, slices and masks. You can undo it."); }
+        if key == "setup.video.presetApply" { return @tr("setup.video.presetApply" => "Replace video output"); }
+        if key == "setup.video.presetExported" { return @tr("setup.video.presetExported" => "Video output preset saved."); }
+        if key == "setup.video.presetImported" { return @tr("setup.video.presetImported" => "Video output preset applied."); }
+        if key == "dialog.cancel" { return @tr("dialog.cancel" => "Cancel"); }
         return key;
     }
 
@@ -1217,6 +1231,7 @@ export global Words {
         if key == "show.turn" { return @tr("show.turn" => "Turn {0}", value); }
         if key == "show.sourceSummary" { return @tr("show.sourceSummary" => "Timeline: {0}", value); }
         if key == "show.summary.afterExact" { return @tr("show.summary.afterExact" => "Continues after {0} ms", value); }
+        if key == "status.snapshotSaved" { return @tr("status.snapshotSaved" => "Snapshot saved: {0}", value); }
         if key == "status.recordSaved" { return @tr("status.recordSaved" => "Recording saved: {0}", value); }
         if key == "status.opened" { return @tr("status.opened" => "Opened {0}", value); }
         if key == "vj.layer.default" { return @tr("vj.layer.default" => "Layer {0}", value); }

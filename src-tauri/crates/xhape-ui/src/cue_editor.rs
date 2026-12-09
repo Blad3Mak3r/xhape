@@ -2746,6 +2746,13 @@ impl CueEditor {
             | Run::RemoveDeck
             | Run::RemoveDeckAt(_)
             | Run::OpenGraph
+            | Run::OutputPresetImport
+            | Run::OutputPresetExport
+            | Run::DisableOutput
+            | Run::TestCard
+            | Run::Snapshot
+            | Run::Fullscreen(_)
+            | Run::Record
             | Run::LaunchClip
             | Run::CutClip
             | Run::CopyClip

@@ -20,7 +20,7 @@ use xhape_app::history::{Document, SaveResult, SavedLinks};
 use xhape_app::progress::MediaProgress;
 use xhape_app::timecode_in::{InputStatus, Source};
 use xhape_app::transport::OutputSinks;
-use xhape_app::video::RecordState;
+use xhape_app::video::{OutputState, RecordState};
 use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj::{BeatOp, GridState};
 use xhape_app::vj_view::bar::{self, Quantize};
@@ -29,6 +29,7 @@ use xhape_app::vj_view::grid::{self, Fader, Toggle};
 use xhape_app::vj_view::inspector::{Focus, Tab};
 use xhape_app::vj_view::layout;
 use xhape_app::vj_view::library;
+use xhape_app::vj_view::output;
 use xhape_app::vj_view::presets::Presets;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
@@ -51,6 +52,7 @@ use crate::{VjData, VjWindow, Words, links};
 mod browse;
 mod dock;
 mod insp;
+mod outputs;
 mod presets;
 
 /// How often the UI thread looks for something new.
@@ -62,6 +64,7 @@ const LEVELS_WATCH: u32 = 0x564a_0002;
 const TIMECODE_WATCH: u32 = 0x564a_0003;
 const HARDWARE_WATCH: u32 = 0x564a_0004;
 const RECORD_WATCH: u32 = 0x564a_0005;
+const OUTPUT_WATCH: u32 = 0x564a_0006;
 
 /// What the editor does once the unsaved changes are settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +95,7 @@ struct Feed {
     incoming: Mutex<Option<InputStatus>>,
     stats: Mutex<Option<VjHardwareStats>>,
     record: Mutex<Option<RecordState>>,
+    output: Mutex<Option<OutputState>>,
     /// Something in the feed is newer than what was drawn.
     changed: AtomicBool,
     /// Cleared with the window, so that the lanes drop their sinks.
@@ -136,6 +140,9 @@ struct State {
     incoming: Option<InputStatus>,
     stats: Option<VjHardwareStats>,
     record: Option<RecordState>,
+    /// What the output reports (disabled, test card, displays, full screen), and whether FFmpeg writes HAP once known.
+    output: OutputState,
+    hap: Option<bool>,
     /// A recording that went wrong is being stopped.
     stopping_record: bool,
     templates: Vec<TemplateInfo>,
@@ -212,6 +219,13 @@ impl VjEditor {
                 incoming: None,
                 stats: None,
                 record: None,
+                output: OutputState {
+                    disabled: false,
+                    test_card: false,
+                    displays: 1,
+                    fullscreen: None,
+                },
+                hap: None,
                 stopping_record: false,
                 templates: Vec::new(),
                 watching: None,
@@ -878,6 +892,9 @@ impl VjEditor {
             if let Some(record) = take(&self.feed.record) {
                 state.record = Some(record);
             }
+            if let Some(output) = take(&self.feed.output) {
+                state.output = output;
+            }
         }
         self.stop_failed_recording();
         self.refresh();
@@ -981,6 +998,11 @@ impl VjEditor {
             let state = self.state.borrow();
             let project = state.document.project();
             let vj = &project.vj;
+            let output = output::Menu::of(
+                &state.output,
+                state.record.as_ref().is_some_and(|record| record.recording),
+                state.hap,
+            );
             let layer = state.selected.as_ref().and_then(|id| {
                 let at = vj.layers.iter().position(|layer| &layer.id == id)?;
                 let layer = &vj.layers[at];
@@ -1013,6 +1035,11 @@ impl VjEditor {
                     .as_ref()
                     .map(layout::menu)
                     .unwrap_or_default(),
+                output,
+                display_words: output
+                    .display_rows()
+                    .map(|n| self.say1("vj.menu.display", &n.to_string()))
+                    .collect(),
             }
         };
         let mut state = self.state.borrow_mut();
@@ -1390,7 +1417,12 @@ impl VjEditor {
                     "cutClip" => Some(Run::CutClip),
                     "pasteClip" => Some(Run::PasteClip),
                     "clearClip" => Some(Run::ClearClip),
-                    _ => None,
+                    "disableOutput" => Some(Run::DisableOutput),
+                    "testCard" => Some(Run::TestCard),
+                    "snapshot" => Some(Run::Snapshot),
+                    action => output::display_of_action(action)
+                        .and_then(|n| u8::try_from(n).ok())
+                        .map(Run::Fullscreen),
                 })
         };
         // A name typed in place keeps its own copy, paste and delete.
@@ -1590,6 +1622,13 @@ impl VjEditor {
                 },
             ),
             Run::ImportMedia => self.import_media(),
+            Run::OutputPresetImport
+            | Run::OutputPresetExport
+            | Run::DisableOutput
+            | Run::TestCard
+            | Run::Snapshot
+            | Run::Fullscreen(_)
+            | Run::Record => self.output_menu(run),
             Run::Panel(_)
             | Run::NewMonitor(_)
             | Run::Layout(_)
@@ -1925,6 +1964,10 @@ impl VjEditor {
         let feed = Arc::clone(&self.feed);
         self.app
             .vj_record_watch(RECORD_WATCH, move |record| feed.put(&feed.record, record));
+        let feed = Arc::clone(&self.feed);
+        self.app
+            .video_output_watch(OUTPUT_WATCH, move |output| feed.put(&feed.output, output));
+        self.check_hap();
         self.sync_clock_input();
         self.load_media();
         let name = self.state.borrow().document.project().name.clone();
@@ -2276,5 +2319,6 @@ impl Drop for VjEditor {
         self.app.watches().stop(TIMECODE_WATCH);
         self.app.watches().stop(HARDWARE_WATCH);
         self.app.watches().stop(RECORD_WATCH);
+        self.app.watches().stop(OUTPUT_WATCH);
     }
 }
