@@ -19,7 +19,7 @@ export component Segments inherits Rectangle {
 
     background: Theme.vj-well;
     border-radius: Theme.radius-control;
-    preferred-width: row.preferred-width + 4px;
+    preferred-width: row.preferred-width;
     min-width: self.preferred-width;
     height: 2px + 24px + 2px;
     accessible-role: radio-button;
@@ -40,7 +40,9 @@ export component Segments inherits Rectangle {
         for option[index] in root.options: Rectangle {
             private property <bool> on: index == root.current;
             horizontal-stretch: root.compact-width ? 0 : 1;
-            min-width: label.preferred-width + 2 * Theme.space-sm;
+            // A picture-only segment is a fixed square (the strip's inner height), so a row of them is even.
+            min-width: option.icon != "" ? 24px : label.preferred-width + 2 * Theme.space-sm;
+            max-width: option.icon != "" ? 24px : 100000px;
             background: on ? Theme.vj-ctl-hi : cell.has-hover && option.enabled ? Theme.vj-ctl : transparent;
             border-radius: Theme.radius-control;
             opacity: option.enabled ? 1 : 0.45;
@@ -50,21 +52,22 @@ export component Segments inherits Rectangle {
             accessible-checkable: true;
             accessible-checked: on;
             accessible-action-default => { if option.enabled && !on { root.picked(index); } }
-            HorizontalLayout {
-                alignment: center;
-                if option.icon != "": Icon {
-                    name: option.icon;
-                    tint: on ? Theme.ink : Theme.ink-dim;
-                    y: (parent.height - self.height) / 2;
-                }
-                label := Text {
-                    visible: option.icon == "";
-                    text: option.icon == "" ? option.text : "";
-                    color: on ? Theme.ink : Theme.ink-dim;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
+            if option.icon != "": Icon {
+                name: option.icon;
+                tint: on ? Theme.ink : Theme.ink-dim;
+                x: (parent.width - 16px) / 2;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+            }
+            label := Text {
+                visible: option.icon == "";
+                text: option.icon == "" ? option.text : "";
+                color: on ? Theme.ink : Theme.ink-dim;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
             }
             cell := TouchArea {
                 enabled: option.enabled;

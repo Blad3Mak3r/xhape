@@ -456,7 +456,9 @@ component AoToggle inherits Rectangle {
     in property <bool> on;
     in property <string> tip;
     callback flipped();
-    width: 28px;
+    // The same square as a picture-only segment: 24px, in a 2px strip.
+    width: 24px;
+    height: 24px;
     background: root.on ? Theme.phosphor-wash : touch.has-hover ? Theme.vj-ctl : transparent;
     border-width: 1px;
     border-color: root.on ? Theme.phosphor-dim : transparent;
@@ -469,8 +471,10 @@ component AoToggle inherits Rectangle {
     Icon {
         name: root.icon;
         tint: root.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        x: (parent.width - 16px) / 2;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
     }
     touch := TouchArea { clicked => { root.flipped(); } }
     Tooltip { TipBubble { text: root.tip; } }
@@ -530,12 +534,13 @@ component Middle inherits Rectangle {
                 Rectangle {
                     y: (parent.height - self.height) / 2;
                     height: 28px;
-                    preferred-width: switches.preferred-width;
+                    width: 2px + 3 * 24px + 2 * 2px + 2px;
                     background: Theme.vj-well;
                     border-radius: Theme.radius-control;
                     switches := HorizontalLayout {
                         padding: 2px;
                         spacing: 2px;
+                        alignment: start;
                         AoToggle {
                             icon: "grid";
                             on: AoData.grid-on;

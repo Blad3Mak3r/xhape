@@ -313,7 +313,7 @@ export const ScaleIcon = () => (
 /** Rotate: an arc with an arrowhead. */
 export const RotateIcon = () => (
   <Icon>
-    <path d="M13 8 A5 5 0 1 1 8 3 H11.5 M9.5 1 L12 3 L9.5 5" />
+    <path d="M13 9 A5 5 0 1 1 8 4 H11.5 M9.5 2 L12 4 L9.5 6" />
   </Icon>
 );
 
