@@ -177,11 +177,21 @@ impl VjEditor {
                 self.inspector.borrow_mut().state.apply(&act);
                 self.edit(op.clone());
             }
-            Do::Fold(_) | Do::Open(_) | Do::Knob(_) | Do::Filter(_) => {
+            Do::Fold(_) | Do::Open(_) | Do::Filter(_) => {
                 if self.inspector.borrow_mut().state.apply(&act) {
                     self.redraw_inspector();
                 }
             }
+            Do::Knob(scope, knob) => {
+                if self.inspector.borrow_mut().state.apply(&act) {
+                    self.redraw_inspector();
+                }
+                // Picking another knob while one is being linked goes on linking, with the new one.
+                if self.map_linking(scope) {
+                    self.map_link_to(scope.clone(), *knob);
+                }
+            }
+            Do::Link(scope, knob) => self.map_link(scope.clone(), *knob),
             Do::SetCue { clip, index } => {
                 // At the playhead; a clip that does not play puts it at the start of its region.
                 let state = self.state.borrow();

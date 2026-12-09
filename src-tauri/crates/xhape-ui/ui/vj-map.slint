@@ -8,18 +8,21 @@ export global MapState {
     in-out property <bool> on;
     // Bumped when the mappings or the control waiting change, so that the marks ask again.
     in-out property <int> revision;
+    // A dashboard knob is being linked: the bar offers the way out of it.
+    in-out property <bool> linking;
     in-out property <string> status;
     // How each input is doing: 0 off, 1 on, 2 missing, 3 error.
     in-out property <int> midi;
     in-out property <int> osc;
     in-out property <int> dmx;
-    // 0 free, 1 mapped, 2 waiting for a source.
+    // 0 free, 1 mapped, 2 waiting for a source, 3 driven by the knob being linked, 4 one it cannot drive.
     pure callback mark-state(string, string) -> int;
     // The tag of a control: LEARN, or its source, in a short form unless `wide`.
     pure callback mark-tag(string, string, bool) -> string;
     callback pick(string, string);
     callback clear(string, string);
     callback exit();
+    callback link-done();
 }
 
 // The outline a mappable control puts over itself, sized to it (give it the control's own size, with `x` and `y`: a
@@ -36,9 +39,10 @@ export component MapMark inherits Rectangle {
         y: 0px;
         width: root.width;
         height: root.height;
-        background: root.state == 2 ? #f9b73f24 : root.state == 1 ? #b4e96619 : touch.has-hover ? #1a2026b3 : #10141880;
-        border-width: root.state == 2 ? 2px : 1px;
-        border-color: root.state == 2 ? Theme.amber : root.state == 1 ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-faint;
+        opacity: root.state == 4 ? 0.3 : 1;
+        background: root.state == 2 ? #f9b73f24 : root.state == 1 || root.state == 3 ? #b4e96619 : touch.has-hover ? #1a2026b3 : #10141880;
+        border-width: root.state == 2 || root.state == 3 ? 2px : 1px;
+        border-color: root.state == 2 ? Theme.amber : root.state == 1 || root.state == 3 ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-faint;
         border-radius: 2px;
         accessible-role: button;
         accessible-label: root.tag;
@@ -60,7 +64,7 @@ export component MapMark inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.narrow && root.state != 0: Rectangle {
+        if root.narrow && root.state != 0 && root.state != 4: Rectangle {
             x: 2px;
             y: 2px;
             width: 6px;
@@ -70,7 +74,7 @@ export component MapMark inherits Rectangle {
         touch := TouchArea {
             mouse-cursor: MouseCursor.pointer;
             pointer-event(event) => {
-                if event.kind != PointerEventKind.down { return; }
+                if event.kind != PointerEventKind.down || root.state == 4 { return; }
                 if event.button == PointerEventButton.left { MapState.pick(root.kind, root.target); }
                 else if event.button == PointerEventButton.right && root.state == 1 { MapState.clear(root.kind, root.target); }
             }
@@ -122,12 +126,34 @@ export component MapBar inherits HorizontalLayout {
         horizontal-stretch: 1;
         min-width: 0px;
     }
+    if MapState.linking: Rectangle {
+        height: 24px;
+        y: (parent.height - self.height) / 2;
+        min-width: done-word.preferred-width + 16px;
+        preferred-width: done-word.preferred-width + 16px;
+        background: done-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
+        border-radius: Theme.radius-control;
+        accessible-role: button;
+        accessible-label: @tr("vj.map.linkDone" => "Done");
+        accessible-action-default => { MapState.link-done(); }
+        done-word := Text {
+            x: 8px;
+            y: 0px;
+            height: parent.height;
+            text: @tr("vj.map.linkDone" => "Done");
+            color: Theme.ink;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        done-touch := TouchArea { clicked => { MapState.link-done(); } }
+    }
     MapLamp { name: "MIDI"; state: MapState.midi; }
     MapLamp { name: "OSC"; state: MapState.osc; }
     MapLamp { name: "DMX"; state: MapState.dmx; }
     Rectangle {
         height: 24px;
         y: (parent.height - self.height) / 2;
+        min-width: exit-row.preferred-width;
         preferred-width: exit-row.preferred-width + 16px;
         background: exit-touch.has-hover ? Theme.vj-ctl : transparent;
         border-radius: Theme.radius-control;

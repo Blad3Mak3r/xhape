@@ -1103,6 +1103,7 @@ fn param(row: &Row, text: &dyn Fn(&Word) -> String) -> (VjParam, String) {
         fold: -1,
         count: Default::default(),
         dim: false,
+        ..Default::default()
     };
     let mut signature = label;
     match &row.body {
@@ -1148,6 +1149,7 @@ fn param(row: &Row, text: &dyn Fn(&Word) -> String) -> (VjParam, String) {
                 can_modulate: false,
                 modulated: false,
                 open: false,
+                ..Default::default()
             };
         }
         Body::Multi { keys, summary } => {
@@ -1184,6 +1186,7 @@ fn param(row: &Row, text: &dyn Fn(&Word) -> String) -> (VjParam, String) {
                         on: key.on,
                         disabled: key.disabled,
                         menu: false,
+                        ..Default::default()
                     }
                 })
                 .collect();
