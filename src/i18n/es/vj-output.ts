@@ -44,5 +44,6 @@ export const vjOutput = {
   "vj.ao.scale": "Escalar",
   "vj.ao.rotate": "Girar",
   "vj.ao.scaleHandle": "Tirador de escala {n}",
+  "vj.ao.actions": "Acciones",
   "vj.ao.rotateHandle": "Tirador de rotación",
 } satisfies Partial<Record<MessageKey, string>>;

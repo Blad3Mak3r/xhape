@@ -10623,6 +10623,10 @@ msgctxt "vj.ao.scaleHandle"
 msgid "Selection scale handle {0}"
 msgstr "Tirador de escala {0}"
 
+msgctxt "vj.ao.actions"
+msgid "Actions"
+msgstr "Acciones"
+
 msgctxt "vj.ao.rotateHandle"
 msgid "Selection rotation handle"
 msgstr "Tirador de rotación"

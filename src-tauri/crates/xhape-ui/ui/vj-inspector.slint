@@ -32,7 +32,8 @@ export struct VjButton {
 }
 
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
-// fact stated in `text`.
+// fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
+// actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
 export struct VjParam {
     kind: int,
     label: string,
@@ -468,6 +469,15 @@ component ParamRow inherits Rectangle {
             placeholder: root.p.placeholder;
             horizontal-stretch: 1;
             committed(text) => { InspectorData.written(root.at, text); }
+        }
+        if root.p.kind >= 10: Select {
+            y: (parent.height - self.height) / 2;
+            height: 26px;
+            options: root.p.entries;
+            text: root.p.text;
+            keep-open: root.p.kind == 10;
+            horizontal-stretch: 1;
+            picked(index) => { InspectorData.pressed(root.at, index, false); }
         }
         if root.p.kind == 8: HorizontalLayout {
             spacing: 2px;

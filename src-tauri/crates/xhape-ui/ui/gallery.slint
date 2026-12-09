@@ -171,6 +171,8 @@ export component WidgetGallery inherits Window {
                 Row {
                     Specimen { caption: "select"; Select { options: root.list; current: 2; width: 200px; } }
                     Specimen { caption: "disabled"; Select { options: root.list; current: 1; enabled: false; width: 160px; } }
+                    Specimen { caption: "select, ticks that stay open"; Select { options: root.list; text: "New, Open +1"; keep-open: true; width: 200px; } }
+                    Specimen { caption: "select, actions"; Select { options: root.list; text: "Actions"; width: 160px; } }
                 }
             }
             Section {

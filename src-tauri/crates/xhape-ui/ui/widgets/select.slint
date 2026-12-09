@@ -12,6 +12,10 @@ export component Select inherits Rectangle {
     in property <bool> enabled: true;
     // What the box says while no option is chosen.
     in property <string> placeholder;
+    // What the box says in place of the chosen option, for a list of ticks (`keep-open`, which stays open while they
+    // are flipped, each press a `picked`) or of actions (which closes on one).
+    in property <string> text;
+    in property <bool> keep-open;
     callback picked(int);
     out property <bool> open: popup.is-open;
 
@@ -44,8 +48,8 @@ export component Select inherits Rectangle {
         padding-right: Theme.space-s - Theme.rule-width;
         spacing: Theme.space-s;
         Text {
-            text: root.current >= 0 ? root.options[root.current].label : root.placeholder;
-            color: root.current >= 0 ? Theme.ink : Theme.ink-dim;
+            text: root.text != "" ? root.text : root.current >= 0 ? root.options[root.current].label : root.placeholder;
+            color: root.current >= 0 || root.text != "" ? Theme.ink : Theme.ink-dim;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -74,7 +78,7 @@ export component Select inherits Rectangle {
             max-height: 360px;
             entries: root.options;
             cursor: root.current;
-            activated(row, sub) => { popup.close(); root.picked(row); }
+            activated(row, sub) => { if !root.keep-open { popup.close(); } root.picked(row); }
             dismissed => { popup.close(); }
             init => { self.grab(); }
         }

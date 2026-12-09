@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { Button, ButtonVariant, Icon, Segment, Segments, TextField, TipBubble } from "widgets.slint";
+import { Button, ButtonVariant, Icon, MenuEntry, MenuKind, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 import { InspectorBody, VjParam } from "vj-inspector.slint";
 
 // The Advanced Output window (plan item V6b), as `src/vj/AdvancedOutput.tsx` draws it: the screens with their slices
@@ -76,6 +76,9 @@ export global AoData {
     in property <string> comp-w;
     in property <string> comp-h;
     in property <bool> pattern;
+    // The one menu of the switches (grid, snap, guides) with a tick on each that is on, and what its button says.
+    in property <[MenuEntry]> view;
+    in property <string> view-summary;
     in property <bool> grid-on;
     in property <bool> snap-on;
     in property <bool> guides-on;
@@ -89,6 +92,7 @@ export global AoData {
     callback mode-picked(int);
     callback composition-typed(int, string);
     callback pattern-flipped();
+    // A switch of the tools, by its place in `view`.
     callback tool-flipped(int);
     callback tool-typed(int, string);
     callback screen-added();
@@ -103,45 +107,6 @@ export global AoData {
     callback canvas-cancelled();
     // A key of the window: the text, and whether Ctrl, Alt, Shift and Meta were down. True when it was taken.
     callback key(string, bool, bool, bool, bool) -> bool;
-}
-
-// A key that is lit while on: the tools and the switches of a row of the tree.
-component AoToggle inherits Rectangle {
-    in property <string> text;
-    in property <bool> on;
-    in property <string> icon;
-    callback clicked();
-    height: 24px;
-    preferred-width: row.preferred-width + 16px;
-    min-width: self.preferred-width;
-    background: root.on ? Theme.vj-ctl-hi : touch.has-hover ? Theme.vj-ctl : Theme.vj-well;
-    border-radius: Theme.radius-control;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-checkable: true;
-    accessible-checked: root.on;
-    accessible-action-default => { root.clicked(); }
-    row := HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 4px;
-        alignment: center;
-        if root.icon != "": Icon {
-            name: root.icon;
-            tint: root.on ? Theme.phosphor : Theme.ink-dim;
-            y: (parent.height - self.height) / 2;
-            width: 14px;
-            height: 14px;
-        }
-        Text {
-            text: root.text;
-            color: root.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
-            font-size: 11px;
-            font-weight: Theme.weight-semibold;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea { clicked => { root.clicked(); } }
 }
 
 // The switch of a screen, in front of its name (`.vj-sw`).
@@ -465,7 +430,7 @@ component NumberBox inherits HorizontalLayout {
     TextField {
         y: (parent.height - self.height) / 2;
         height: 25px;
-        preferred-width: 64px;
+        preferred-width: 56px;
         monospace: true;
         value: root.value;
         committed(text) => { root.committed(text); }
@@ -486,55 +451,45 @@ component Middle inherits Rectangle {
             background: Theme.vj-head;
             tools := HorizontalLayout {
                 padding: 6px;
-                spacing: 12px;
+                spacing: 8px;
                 alignment: start;
-                Segments {
+                Select {
                     y: (parent.height - self.height) / 2;
+                    height: 26px;
+                    preferred-width: 104px;
                     options: [
-                        { text: @tr("vj.ao.move" => "Move"), enabled: true },
-                        { text: @tr("vj.ao.scale" => "Scale"), enabled: true },
-                        { text: @tr("vj.ao.rotate" => "Rotate"), enabled: AoData.stage == 1 },
+                        { kind: MenuKind.item, label: @tr("vj.ao.move" => "Move") },
+                        { kind: MenuKind.item, label: @tr("vj.ao.scale" => "Scale") },
+                        { kind: MenuKind.item, label: @tr("vj.ao.rotate" => "Rotate"), disabled: AoData.stage != 1 },
                     ];
                     current: AoData.mode;
-                    compact-width: true;
                     picked(index) => { AoData.mode-picked(index); }
                 }
-                HorizontalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    AoToggle {
-                        y: (parent.height - self.height) / 2;
-                        text: @tr("vj.ao.grid" => "Grid");
-                        on: AoData.grid-on;
-                        clicked => { AoData.tool-flipped(0); }
-                    }
-                    AoToggle {
-                        y: (parent.height - self.height) / 2;
-                        text: @tr("vj.ao.snap" => "Snap");
-                        on: AoData.snap-on;
-                        clicked => { AoData.tool-flipped(1); }
-                    }
-                    AoToggle {
-                        y: (parent.height - self.height) / 2;
-                        text: @tr("vj.ao.guides" => "Guides");
-                        on: AoData.guides-on;
-                        clicked => { AoData.tool-flipped(2); }
-                    }
-                    NumberBox {
-                        tag: "X";
-                        value: AoData.grid-w;
-                        committed(text) => { AoData.tool-typed(0, text); }
-                    }
-                    NumberBox {
-                        tag: "Y";
-                        value: AoData.grid-h;
-                        committed(text) => { AoData.tool-typed(1, text); }
-                    }
-                    NumberBox {
-                        tag: @tr("vj.ao.snapDistance" => "Snap distance (px)");
-                        value: AoData.snap-d;
-                        committed(text) => { AoData.tool-typed(2, text); }
-                    }
+                // Grid, snap and guides in one menu that stays open while they are ticked; the numbers of a switch
+                // come beside it while it is on.
+                Select {
+                    y: (parent.height - self.height) / 2;
+                    height: 26px;
+                    preferred-width: 150px;
+                    options: AoData.view;
+                    text: AoData.view-summary;
+                    keep-open: true;
+                    picked(index) => { AoData.tool-flipped(index); }
+                }
+                if AoData.grid-on: NumberBox {
+                    tag: @tr("vj.ao.grid" => "Grid") + " X";
+                    value: AoData.grid-w;
+                    committed(text) => { AoData.tool-typed(0, text); }
+                }
+                if AoData.grid-on: NumberBox {
+                    tag: "Y";
+                    value: AoData.grid-h;
+                    committed(text) => { AoData.tool-typed(1, text); }
+                }
+                if AoData.snap-on: NumberBox {
+                    tag: @tr("vj.ao.snap" => "Snap") + " (px)";
+                    value: AoData.snap-d;
+                    committed(text) => { AoData.tool-typed(2, text); }
                 }
             }
         }

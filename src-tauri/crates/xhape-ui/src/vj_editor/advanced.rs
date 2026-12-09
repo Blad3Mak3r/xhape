@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use xhape_app::App;
 use xhape_app::video::{FrameSource, VideoOutputStatus};
 use xhape_app::vj_view::advanced::{
@@ -25,7 +25,7 @@ use crate::monitors::{self, Stream};
 use crate::shell::show;
 use crate::{
     AdvancedOutputWindow, AoBlock, AoData, AoGrip, AoRow, AoShape, InspectorData, MenuEntry,
-    MenuKind, Segment, VjButton, VjNumber, VjParam, Words,
+    MenuKind, VjButton, VjNumber, VjParam, Words,
 };
 
 /// How often the displays and the state of each screen are asked again while the window is open.
@@ -59,8 +59,8 @@ struct Inner {
     asking: bool,
     tree: Vec<TreeRow>,
     rows: Vec<Row>,
-    /// What the rows show, so that they are written only when it changed.
-    sig: String,
+    /// What each row shows, so that a row is written only when it changed.
+    sigs: Vec<String>,
     serial: i32,
     /// Which screen and surfaces the properties were last made for.
     shown: (String, usize),
@@ -75,6 +75,8 @@ struct Models {
     shapes: Rc<VecModel<AoShape>>,
     grips: Rc<VecModel<AoGrip>>,
     props: Rc<VecModel<VjParam>>,
+    /// The rows of the one menu of the tools' switches.
+    view: Rc<VecModel<MenuEntry>>,
 }
 
 pub struct AdvancedOutput {
@@ -148,13 +150,24 @@ fn colour(hex: &str) -> slint::Color {
 }
 
 fn entry(label: String) -> MenuEntry {
+    ticked(label, false, false)
+}
+
+fn ticked(label: String, checked: bool, disabled: bool) -> MenuEntry {
     MenuEntry {
         kind: MenuKind::Item,
         label: label.into(),
         shortcut: Default::default(),
-        checked: false,
-        disabled: false,
+        checked,
+        disabled,
         sub: ModelRc::default(),
+    }
+}
+
+fn rule() -> MenuEntry {
+    MenuEntry {
+        kind: MenuKind::Rule,
+        ..entry(String::new())
     }
 }
 
@@ -227,6 +240,7 @@ impl AdvancedOutput {
             shapes: Rc::default(),
             grips: Rc::default(),
             props: Rc::default(),
+            view: Rc::default(),
         };
         let data = window.global::<AoData>();
         data.set_tree(ModelRc::from(models.tree.clone()));
@@ -234,6 +248,7 @@ impl AdvancedOutput {
         data.set_shapes(ModelRc::from(models.shapes.clone()));
         data.set_grips(ModelRc::from(models.grips.clone()));
         data.set_props(ModelRc::from(models.props.clone()));
+        data.set_view(ModelRc::from(models.view.clone()));
         let ao = Rc::new(Self {
             editor: Rc::downgrade(editor),
             app: Arc::clone(&editor.app),
@@ -245,7 +260,7 @@ impl AdvancedOutput {
                 asking: false,
                 tree: Vec::new(),
                 rows: Vec::new(),
-                sig: String::new(),
+                sigs: Vec::new(),
                 serial: 0,
                 shown: (String::new(), 0),
                 stream: None,
@@ -501,6 +516,19 @@ impl AdvancedOutput {
         data.set_grid_on(tools.grid);
         data.set_snap_on(tools.snap);
         data.set_guides_on(tools.guides);
+        let (switches, summary) = tools.view();
+        let entries: Vec<MenuEntry> = switches
+            .iter()
+            .map(|(word, on)| ticked(text(word), *on, false))
+            .collect();
+        let model = &self.models.view;
+        if model.row_count() != entries.len()
+            || (0..entries.len())
+                .any(|i| model.row_data(i).map(|e| e.checked) != Some(entries[i].checked))
+        {
+            model.set_vec(entries);
+        }
+        data.set_view_summary(text(&summary).into());
         data.set_grid_w(tools.grid_width.to_string().into());
         data.set_grid_h(tools.grid_height.to_string().into());
         data.set_snap_d(tools.snap_distance.to_string().into());
@@ -539,23 +567,37 @@ impl AdvancedOutput {
                 images: view.images.clone(),
             });
             let params: Vec<(VjParam, String)> = rows.iter().map(|row| param(row, &text)).collect();
-            let sig: String = rows
+            let sigs: Vec<String> = rows
                 .iter()
                 .zip(&params)
-                .map(|(row, (_, label))| format!("{label}|{:?}|{:?}\n", row.hint, row.body))
+                .map(|(row, (_, label))| format!("{label}|{:?}|{:?}", row.hint, row.body))
                 .collect();
             let shown = (current.id.clone(), inner.ao.selection.surfaces.len());
-            if shown != inner.shown {
+            let fresh = shown != inner.shown;
+            if fresh {
                 inner.serial += 1;
                 inner.shown = shown;
                 data.set_props_serial(inner.serial);
             }
-            if sig != inner.sig {
+            if fresh {
                 self.models
                     .props
                     .set_vec(params.into_iter().map(|(p, _)| p).collect::<Vec<_>>());
-                inner.sig = sig;
+            } else if sigs != inner.sigs {
+                // A row is written where it is, so a dropdown that is open while its ticks are flipped stays open.
+                let model = &self.models.props;
+                for (at, (p, _)) in params.into_iter().enumerate() {
+                    if at >= model.row_count() {
+                        model.push(p);
+                    } else if inner.sigs.get(at) != Some(&sigs[at]) {
+                        model.set_row_data(at, p);
+                    }
+                }
+                while model.row_count() > sigs.len() {
+                    model.remove(model.row_count() - 1);
+                }
             }
+            inner.sigs = sigs;
             inner.rows = rows;
         }
 
@@ -605,10 +647,7 @@ impl AdvancedOutput {
         self.on(
             |d, f| d.on_tool_flipped(f),
             |ao, i| {
-                let switch = [Switch::Grid, Switch::Snap, Switch::Guides]
-                    .get(usize::try_from(i).unwrap_or(9))
-                    .copied();
-                if let Some(switch) = switch {
+                if let Some(switch) = Switch::from_index(i) {
                     ao.inner.borrow_mut().ao.tools.flip(switch);
                 }
                 ao.draw();
@@ -1094,19 +1133,6 @@ fn param(row: &Row, text: &dyn Fn(&Word) -> String) -> (VjParam, String) {
             param.kind = 6;
             param.on = *on;
         }
-        Body::Segments { options, current } => {
-            param.kind = 3;
-            let list: Vec<Segment> = options
-                .iter()
-                .map(|word| Segment {
-                    text: text(word).into(),
-                    icon: Default::default(),
-                    enabled: true,
-                })
-                .collect();
-            param.segments = ModelRc::from(Rc::new(VecModel::from(list)));
-            param.current = *current as i32;
-        }
         Body::Select { options, current } => {
             param.kind = 4;
             let list: Vec<MenuEntry> = options.iter().map(|word| entry(text(word))).collect();
@@ -1128,6 +1154,27 @@ fn param(row: &Row, text: &dyn Fn(&Word) -> String) -> (VjParam, String) {
                 modulated: false,
                 open: false,
             };
+        }
+        Body::Multi { keys, summary } => {
+            param.kind = 10;
+            let list: Vec<MenuEntry> = keys
+                .iter()
+                .map(|key| ticked(text(&key.text), key.on, key.disabled))
+                .collect();
+            param.entries = ModelRc::from(Rc::new(VecModel::from(list)));
+            param.text = text(summary).into();
+        }
+        Body::Menu { title, items } => {
+            param.kind = 11;
+            let list: Vec<MenuEntry> = items
+                .iter()
+                .map(|item| match item {
+                    Some(key) => ticked(text(&key.text), key.on, key.disabled),
+                    None => rule(),
+                })
+                .collect();
+            param.entries = ModelRc::from(Rc::new(VecModel::from(list)));
+            param.text = text(title).into();
         }
         Body::Keys(keys) => {
             param.kind = 8;
