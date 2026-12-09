@@ -12,6 +12,7 @@ export { InspectorData, VjButton, VjNumber, VjParam } from "vj-inspector.slint";
 export { LibChip, LibItem, LibraryData } from "vj-library.slint";
 export { PresetRow, PresetsData } from "vj-presets.slint";
 export { Words } from "words.slint";
+export { AdvancedOutputWindow, AoBlock, AoData, AoGrip, AoRow, AoShape } from "advanced-output.slint";
 export { StartupRow, StartupState, LauncherWindow } from "launcher.slint";
 export { RecentRow, RecoveryRow, TemplateRow, WelcomeWindow } from "welcome.slint";
 export { AboutWindow, UpdateStep, UpdateView } from "about.slint";
@@ -51,13 +52,5 @@ component Placeholder inherits BaseWindow {
 export component GraphWindow inherits Placeholder {
     title: @tr("graph.windowTitle" => "Xhape Graphs Editor");
     heading: @tr("graph.title" => "Graph editor");
-    detail: @tr("ui.pending" => "This window arrives in a later version.");
-}
-
-export component AdvancedOutputWindow inherits Placeholder {
-    title: @tr("vj.ao.title" => "Advanced Output");
-    heading: @tr("vj.ao.title" => "Advanced Output");
-    preferred-width: 1200px;
-    preferred-height: 760px;
     detail: @tr("ui.pending" => "This window arrives in a later version.");
 }

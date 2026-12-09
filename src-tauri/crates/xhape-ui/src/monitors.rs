@@ -35,7 +35,7 @@ pub struct Monitors {
 }
 
 /// A stream of frames, stopped when it is dropped.
-struct Stream {
+pub(crate) struct Stream {
     app: Arc<App>,
     id: u32,
 }
@@ -188,6 +188,57 @@ impl Monitors {
     }
 }
 
+/// Follows the frames of `source` outside the dock: each one is given to `shown` on the UI thread, which has drawn it
+/// once it returns. `textured` says whether frames may be textures, as for a monitor.
+pub(crate) fn follow(
+    app: &Arc<App>,
+    source: FrameSource,
+    textured: &Arc<AtomicBool>,
+    shown: impl Fn(Image) + Send + Sync + 'static,
+) -> Option<Stream> {
+    let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
+    let (weak, sent, shown) = (Arc::downgrade(app), Arc::clone(textured), Arc::new(shown));
+    let started = app.vj_monitor_watch(id, source, Arc::clone(textured), move |frame| {
+        let (weak, sent, shown) = (weak.clone(), Arc::clone(&sent), Arc::clone(&shown));
+        slint::invoke_from_event_loop(move || {
+            if let Some(image) = frame_image(frame, &sent) {
+                shown(image);
+            }
+            if let Some(app) = weak.upgrade() {
+                app.vj_frames_ready(id);
+            }
+        })
+        .is_ok()
+    });
+    match started {
+        Ok(()) => Some(Stream {
+            app: Arc::clone(app),
+            id,
+        }),
+        Err(error) => {
+            log::warn!("a picture did not start: {error}");
+            None
+        }
+    }
+}
+
+/// The picture of a frame; a texture the UI cannot import turns the stream to pixels, and this frame is lost.
+fn frame_image(frame: MonitorFrame, textured: &AtomicBool) -> Option<Image> {
+    match frame {
+        MonitorFrame::Texture(frame) => match Image::try_from(frame.texture) {
+            Ok(image) => Some(image),
+            Err(error) => {
+                // From here on the backend sends pixels.
+                if textured.swap(false, Ordering::Relaxed) {
+                    log::warn!("a monitor texture cannot be shown, using the CPU: {error}");
+                }
+                None
+            }
+        },
+        MonitorFrame::Pixels(pixels) => Some(pixels_image(&pixels)),
+    }
+}
+
 /// Changes the row of the monitor `id`, once, if `change` says it did.
 fn update(window: &VjWindow, id: &str, change: impl FnOnce(&mut crate::MonitorView) -> bool) {
     let model = window.global::<DockData>().get_monitors();
@@ -240,19 +291,7 @@ fn show(
     textured: &AtomicBool,
 ) {
     if let Some(window) = window.upgrade() {
-        let image = match frame {
-            MonitorFrame::Texture(frame) => match Image::try_from(frame.texture) {
-                Ok(image) => Some(image),
-                Err(error) => {
-                    // From here on the backend sends pixels.
-                    if textured.swap(false, Ordering::Relaxed) {
-                        log::warn!("a monitor texture cannot be shown, using the CPU: {error}");
-                    }
-                    None
-                }
-            },
-            MonitorFrame::Pixels(pixels) => Some(pixels_image(&pixels)),
-        };
+        let image = frame_image(frame, textured);
         let fps = fps.map(|fps| {
             window
                 .global::<Words>()

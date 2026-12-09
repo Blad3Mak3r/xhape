@@ -49,6 +49,7 @@ use crate::vj_inspector::InspectorView;
 use crate::vj_library::{LibraryView, MediaInputs};
 use crate::{VjData, VjWindow, Words, links};
 
+mod advanced;
 mod browse;
 mod dock;
 mod insp;
@@ -180,6 +181,8 @@ pub struct VjEditor {
     /// The layout of the panels, and what is written of it into the window.
     dock: RefCell<dock::Dock>,
     monitors: RefCell<Monitors>,
+    /// The Advanced Output window, once it was opened.
+    advanced: RefCell<Option<Rc<advanced::AdvancedOutput>>>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -248,6 +251,7 @@ impl VjEditor {
             presets: RefCell::default(),
             dock: RefCell::default(),
             monitors: RefCell::new(monitors),
+            advanced: RefCell::default(),
         });
         editor.view.borrow().attach(&editor.window);
         editor.library.borrow().attach(&editor.window);
@@ -331,6 +335,7 @@ impl VjEditor {
         w.window().on_close_requested(move || {
             if let Some(e) = weak.upgrade() {
                 e.monitors.borrow_mut().stop();
+                e.close_advanced();
                 e.with_shell(|shell| shell.close_tools());
             }
             CloseRequestResponse::HideWindow
@@ -1202,6 +1207,7 @@ impl VjEditor {
         self.load_media();
         self.sync_clock_input();
         self.refresh();
+        self.advanced_changed();
     }
 
     /// What the grid plays after an operator's action: the answer replaces what was shown.
@@ -1420,6 +1426,7 @@ impl VjEditor {
                     "disableOutput" => Some(Run::DisableOutput),
                     "testCard" => Some(Run::TestCard),
                     "snapshot" => Some(Run::Snapshot),
+                    "output" => Some(Run::AdvancedOutput),
                     action => output::display_of_action(action)
                         .and_then(|n| u8::try_from(n).ok())
                         .map(Run::Fullscreen),
@@ -1629,6 +1636,7 @@ impl VjEditor {
             | Run::Snapshot
             | Run::Fullscreen(_)
             | Run::Record => self.output_menu(run),
+            Run::AdvancedOutput => self.open_advanced(),
             Run::Panel(_)
             | Run::NewMonitor(_)
             | Run::Layout(_)
@@ -2313,6 +2321,7 @@ fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
 
 impl Drop for VjEditor {
     fn drop(&mut self) {
+        self.close_advanced();
         self.feed.gone.store(true, Ordering::Release);
         self.app.watches().stop(PLAY_WATCH);
         self.app.watches().stop(LEVELS_WATCH);

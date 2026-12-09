@@ -1,0 +1,731 @@
+import { Theme } from "theme.slint";
+import { BaseWindow } from "base-window.slint";
+import { Button, ButtonVariant, Icon, Segments, TextField, TipBubble } from "widgets.slint";
+import { InspectorBody, VjParam } from "vj-inspector.slint";
+
+// The Advanced Output window (plan item V6b), as `src/vj/AdvancedOutput.tsx` draws it: the screens with their slices
+// and masks on the left, the composition or one screen in the middle, what is picked on the right. Nothing here knows
+// what a slice is or where a handle lies: `xhape_app::vj_view::advanced` makes every shape and answers every press,
+// and the glue (`src/advanced_output.rs`) writes them here in the fractions of the picture.
+
+// A row of the tree: 0 a screen, 1 a slice, 2 a mask, 3 the keys that add a slice or a mask.
+export struct AoRow {
+    kind: int,
+    name: string,
+    hidden: bool,
+    selected: bool,
+    // A screen that outputs, and whose window is open.
+    on: bool,
+    open: bool,
+}
+
+// A slice on the picture (the input stage), in fractions.
+export struct AoBlock {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: string,
+    selected: bool,
+    hidden: bool,
+}
+
+// A slice's corners or a mask's points on a screen (the output stage), as the commands of a path in a box 1000 high and `aspect` times that wide.
+export struct AoShape {
+    commands: string,
+    selected: bool,
+    hidden: bool,
+    mask: bool,
+    invert: bool,
+}
+
+// A handle: 0 a square of the scale box, 1 the ring of rotating, 2 a corner of a slice, 3 a point of a mask. It is
+// centred on its place, a fraction of the picture; `side` is its width, a ring's its diameter.
+export struct AoGrip {
+    x: float,
+    y: float,
+    side: length,
+    kind: int,
+    selected: bool,
+    first: bool,
+}
+
+// The middle of what is picked, with its name, as a fraction of the picture.
+export struct AoMark {
+    x: float,
+    y: float,
+    name: string,
+}
+
+export global AoData {
+    // 0 the composition (Input selection), 1 a screen (Output transformation); the tool; the width over the height of
+    // what the middle shows.
+    in-out property <int> stage;
+    in-out property <int> mode;
+    in property <float> aspect: 1.7778;
+    in property <image> picture;
+    in property <[AoRow]> tree;
+    in property <[AoBlock]> blocks;
+    in property <[AoShape]> shapes;
+    in property <[AoGrip]> grips;
+    in property <[AoMark]> marks;
+    // The box round what is picked, in fractions; the width is zero when there is none.
+    in property <float> box-x;
+    in property <float> box-y;
+    in property <float> box-w;
+    in property <float> box-h;
+    // The grid and the guides of a snap, as the commands of a path in a box 1000 high and `aspect` times that wide.
+    in property <string> grid-path;
+    in property <string> guides-path;
+    in property <[VjParam]> props;
+    in property <int> props-serial;
+    in property <string> comp-w;
+    in property <string> comp-h;
+    in property <bool> pattern;
+    // The switches of the tools: lit while on, and the numbers of a switch come beside them.
+    in property <bool> grid-on;
+    in property <bool> snap-on;
+    in property <bool> guides-on;
+    in property <string> grid-w;
+    in property <string> grid-h;
+    in property <string> snap-d;
+    in property <string> hint;
+    in property <string> hint-more;
+    in property <string> message;
+    callback stage-picked(int);
+    callback mode-picked(int);
+    callback composition-typed(int, string);
+    callback pattern-flipped();
+    // A switch of the tools: 0 grid, 1 snap, 2 guides.
+    callback tool-flipped(int);
+    callback tool-typed(int, string);
+    callback screen-added();
+    callback slice-added();
+    callback mask-added();
+    callback row-clicked(int, bool);
+    callback row-hidden(int);
+    callback row-switched(int);
+    callback canvas-down(float, float, length, length, bool);
+    callback canvas-moved(float, float, bool);
+    callback canvas-up(float, float, bool);
+    callback canvas-cancelled();
+    // A key of the window: the text, and whether Ctrl, Alt, Shift and Meta were down. True when it was taken.
+    callback key(string, bool, bool, bool, bool) -> bool;
+}
+
+// The switch of a screen, in front of its name (`.vj-sw`).
+component AoSwitch inherits Rectangle {
+    in property <bool> on;
+    in property <string> name;
+    callback flipped();
+    width: 30px;
+    height: 16px;
+    background: root.on ? Theme.phosphor-dim : Theme.vj-well;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.on ? Theme.phosphor : Theme.rule-strong;
+    accessible-role: checkbox;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flipped(); }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: root.on ? Theme.ink : Theme.ink-dim;
+    }
+    TouchArea { clicked => { root.flipped(); } }
+}
+
+// A small key with an icon and words, as the tree's `+ Slice`.
+component AddKey inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 24px;
+    preferred-width: row.preferred-width + 12px;
+    background: touch.has-hover ? Theme.vj-ctl : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        alignment: center;
+        Icon {
+            name: "plus";
+            tint: Theme.ink-dim;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+        }
+        Text {
+            text: root.text;
+            color: Theme.ink-dim;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// The screens, their slices and masks.
+component Tree inherits Rectangle {
+    background: Theme.vj-panel;
+    border-radius: 2px;
+    VerticalLayout {
+        Rectangle {
+            height: 32px;
+            background: Theme.vj-head;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 6px;
+                alignment: stretch;
+                Text {
+                    text: @tr("setup.video.screens" => "Screens");
+                    color: Theme.ink;
+                    font-size: 12.5px;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                AddKey {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("vj.ao.screen" => "Screen");
+                    clicked => { AoData.screen-added(); }
+                }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            interactive: false;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                alignment: start;
+                for row[at] in AoData.tree: Rectangle {
+                    height: row.kind == 3 ? 30px : 28px;
+                    background: row.selected ? #b4e96629 : touch.has-hover && row.kind != 3 ? Theme.vj-ctl : transparent;
+                    touch := TouchArea {
+                        enabled: row.kind != 3;
+                        pointer-event(event) => {
+                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && self.has-hover {
+                                AoData.row-clicked(at, event.modifiers.shift);
+                            }
+                        }
+                    }
+                    if row.selected: Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: 2px;
+                        height: parent.height;
+                        background: Theme.phosphor;
+                    }
+                    if row.kind != 3: HorizontalLayout {
+                        padding-left: row.kind == 0 ? 8px : 26px;
+                        padding-right: 4px;
+                        spacing: 8px;
+                        if row.kind == 0: AoSwitch {
+                            y: (parent.height - self.height) / 2;
+                            on: row.on;
+                            name: @tr("vj.ao.screenOutput" => "Output to this screen");
+                            flipped => { AoData.row-switched(at); }
+                        }
+                        Icon {
+                            name: row.kind == 0 ? "screen" : row.kind == 1 ? "slice" : "mask";
+                            tint: row.hidden ? Theme.ink-faint : Theme.ink-dim;
+                            y: (parent.height - self.height) / 2;
+                            width: 14px;
+                            height: 14px;
+                        }
+                        Text {
+                            text: row.name;
+                            color: row.hidden ? Theme.ink-faint : row.kind == 0 || row.selected ? Theme.ink : Theme.ink-dim;
+                            font-size: 12.5px;
+                            font-weight: row.kind == 0 ? Theme.weight-semibold : Theme.weight-regular;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if row.kind == 0: Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: row.open ? Theme.phosphor : Theme.lamp-off;
+                        }
+                        if row.kind != 0: Rectangle {
+                            width: 26px;
+                            Icon {
+                                name: row.hidden ? "eye-off" : "eye";
+                                tint: eye.has-hover ? Theme.ink : Theme.ink-faint;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 14px;
+                                height: 14px;
+                            }
+                            eye := TouchArea {
+                                clicked => { AoData.row-hidden(at); }
+                            }
+                        }
+                    }
+                    if row.kind == 3: HorizontalLayout {
+                        padding-left: 22px;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        alignment: start;
+                        AddKey {
+                            y: (parent.height - self.height) / 2;
+                            text: @tr("vj.ao.slice" => "Slice");
+                            clicked => { AoData.slice-added(); }
+                        }
+                        AddKey {
+                            y: (parent.height - self.height) / 2;
+                            text: @tr("vj.ao.mask" => "Mask");
+                            clicked => { AoData.mask-added(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The picture with the shapes over it: a press says where it fell and the backend's answer redraws what is picked.
+component Canvas inherits Rectangle {
+    in property <length> area-w;
+    in property <length> area-h;
+    width: min(root.area-w, root.area-h * AoData.aspect);
+    height: self.width / AoData.aspect;
+    background: #000000;
+    border-width: 1px;
+    border-color: Theme.rule-strong;
+
+    Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: AoData.picture;
+        image-fit: fill;
+    }
+    if AoData.grid-path != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000 * AoData.aspect;
+        viewbox-height: 1000;
+        commands: AoData.grid-path;
+        stroke: #ebe7df4d;
+        stroke-width: 1px;
+    }
+    for block in AoData.blocks: Rectangle {
+        x: block.x * root.width;
+        y: block.y * root.height;
+        width: block.w * root.width;
+        height: block.h * root.height;
+        background: block.selected ? #b4e96624 : #b6b0a61f;
+        border-width: 1px;
+        border-color: block.selected ? Theme.phosphor : Theme.ink-dim;
+        opacity: block.hidden ? 0.4 : 1;
+        Text {
+            x: 4px;
+            y: 2px;
+            width: parent.width - 8px;
+            text: block.name;
+            color: Theme.ink;
+            font-size: 10px;
+            overflow: elide;
+        }
+    }
+    for shape in AoData.shapes: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000 * AoData.aspect;
+        viewbox-height: 1000;
+        commands: shape.commands;
+        fill: shape.mask ? (shape.invert ? #ebe7df14 : #0000008c) : #b6b0a61f;
+        stroke: shape.selected ? Theme.phosphor : shape.mask ? Theme.ink : Theme.ink-dim;
+        stroke-width: shape.selected ? 1.5px : 1px;
+        opacity: shape.hidden ? 0.4 : 1;
+    }
+    if AoData.box-w > 0 : Rectangle {
+        x: AoData.box-x * root.width;
+        y: AoData.box-y * root.height;
+        width: AoData.box-w * root.width;
+        height: AoData.box-h * root.height;
+        border-width: 1px;
+        border-color: Theme.ink;
+    }
+    if AoData.guides-path != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000 * AoData.aspect;
+        viewbox-height: 1000;
+        commands: AoData.guides-path;
+        stroke: Theme.ink;
+        stroke-width: 1px;
+    }
+    for mark in AoData.marks: Rectangle {
+        x: mark.x * root.width;
+        y: mark.y * root.height;
+        width: 0px;
+        height: 0px;
+        // The diamond at the middle, which a press there moves the shape by.
+        Path {
+            x: -5px;
+            y: -5px;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            commands: "M5 0 L10 5 L5 10 L0 5 Z";
+            fill: Theme.phosphor;
+            stroke: Theme.vj-ground;
+            stroke-width: 1px;
+        }
+        if mark.name != "": Text {
+            x: -60px;
+            y: -24px;
+            width: 120px;
+            height: 14px;
+            text: mark.name;
+            color: Theme.phosphor;
+            font-size: 10px;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    for grip in AoData.grips: Rectangle {
+        x: grip.x * root.width - grip.side / 2;
+        y: grip.y * root.height - grip.side / 2;
+        width: grip.side;
+        height: grip.side;
+        border-radius: grip.kind == 1 ? grip.side / 2 : 0px;
+        background: grip.kind == 1 ? transparent : grip.first || (grip.selected && grip.kind == 3) ? Theme.phosphor : Theme.vj-ground;
+        border-width: 1px;
+        border-color: Theme.phosphor;
+        // A picked point has a ring round it.
+        if grip.selected: Rectangle {
+            x: -3px;
+            y: -3px;
+            width: parent.width + 6px;
+            height: parent.height + 6px;
+            border-radius: 0px;
+            border-width: 1px;
+            border-color: Theme.ink;
+        }
+    }
+    // A little wider than the picture, so that the handles that sit half outside it can be taken.
+    touch := TouchArea {
+        x: -24px;
+        y: -24px;
+        width: root.width + 48px;
+        height: root.height + 48px;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                AoData.canvas-down((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, root.width, root.height, event.modifiers.shift);
+            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                AoData.canvas-up((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, event.modifiers.alt);
+            } else if event.kind == PointerEventKind.cancel {
+                AoData.canvas-cancelled();
+            }
+        }
+        moved => { AoData.canvas-moved((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, false); }
+    }
+}
+
+// An icon switch of the tools: lit in phosphor while on, and its name in a tooltip.
+component AoToggle inherits Rectangle {
+    in property <string> icon;
+    in property <bool> on;
+    in property <string> tip;
+    callback flipped();
+    // The same square as a picture-only segment: 24px, in a 2px strip.
+    width: 24px;
+    height: 24px;
+    background: root.on ? Theme.phosphor-wash : touch.has-hover ? Theme.vj-ctl : transparent;
+    border-width: 1px;
+    border-color: root.on ? Theme.phosphor-dim : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: checkbox;
+    accessible-label: root.tip;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flipped(); }
+    Icon {
+        name: root.icon;
+        tint: root.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
+        x: (parent.width - 16px) / 2;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+    }
+    touch := TouchArea { clicked => { root.flipped(); } }
+    Tooltip { TipBubble { text: root.tip; } }
+}
+
+component NumberBox inherits HorizontalLayout {
+    in property <string> tag;
+    in property <string> value;
+    in property <string> tip;
+    callback committed(string);
+    spacing: 4px;
+    Text {
+        text: root.tag;
+        color: Theme.ink-dim;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    TextField {
+        y: (parent.height - self.height) / 2;
+        height: 25px;
+        preferred-width: 56px;
+        monospace: true;
+        value: root.value;
+        committed(text) => { root.committed(text); }
+    }
+}
+
+// The middle: the tools over the picture, and the hints under it.
+component Middle inherits Rectangle {
+    background: Theme.vj-well;
+    border-radius: 2px;
+    VerticalLayout {
+        Rectangle {
+            vertical-stretch: 0;
+            height: tools.preferred-height + 12px;
+            // The tools never push the middle wider than its share; at a narrow window the last ones clip.
+            min-width: 0;
+            clip: true;
+            background: Theme.vj-head;
+            tools := HorizontalLayout {
+                padding: 6px;
+                spacing: 8px;
+                alignment: start;
+                Segments {
+                    y: (parent.height - self.height) / 2;
+                    options: [
+                        { text: @tr("vj.ao.move" => "Move"), icon: "move", enabled: true },
+                        { text: @tr("vj.ao.scale" => "Scale"), icon: "scale", enabled: true },
+                        { text: @tr("vj.ao.rotate" => "Rotate"), icon: "rotate", enabled: AoData.stage == 1 },
+                    ];
+                    current: AoData.mode;
+                    compact-width: true;
+                    picked(index) => { AoData.mode-picked(index); }
+                }
+                // Grid, snap and guides: each its own switch, lit while on; the numbers of a switch come beside
+                // them while it is on.
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 28px;
+                    width: 2px + 3 * 24px + 2 * 2px + 2px;
+                    background: Theme.vj-well;
+                    border-radius: Theme.radius-control;
+                    switches := HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+                        alignment: start;
+                        AoToggle {
+                            icon: "grid";
+                            on: AoData.grid-on;
+                            tip: @tr("vj.ao.grid" => "Grid");
+                            flipped => { AoData.tool-flipped(0); }
+                        }
+                        AoToggle {
+                            icon: "snap";
+                            on: AoData.snap-on;
+                            tip: @tr("vj.ao.snap" => "Snap");
+                            flipped => { AoData.tool-flipped(1); }
+                        }
+                        AoToggle {
+                            icon: "guides";
+                            on: AoData.guides-on;
+                            tip: @tr("vj.ao.guides" => "Guides");
+                            flipped => { AoData.tool-flipped(2); }
+                        }
+                    }
+                }
+                if AoData.grid-on: NumberBox {
+                    tag: @tr("vj.ao.grid" => "Grid") + " X";
+                    value: AoData.grid-w;
+                    committed(text) => { AoData.tool-typed(0, text); }
+                }
+                if AoData.grid-on: NumberBox {
+                    tag: "Y";
+                    value: AoData.grid-h;
+                    committed(text) => { AoData.tool-typed(1, text); }
+                }
+                if AoData.snap-on: NumberBox {
+                    tag: @tr("vj.ao.snap" => "Snap") + " (px)";
+                    value: AoData.snap-d;
+                    committed(text) => { AoData.tool-typed(2, text); }
+                }
+            }
+        }
+        fit := Rectangle {
+            vertical-stretch: 1;
+            Canvas {
+                area-w: fit.width - 48px;
+                area-h: fit.height - 48px;
+                x: (fit.width - self.width) / 2;
+                y: (fit.height - self.height) / 2;
+            }
+        }
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-bottom: 10px;
+            padding-top: 4px;
+            spacing: 2px;
+            Text {
+                text: AoData.hint;
+                color: Theme.ink-faint;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AoData.hint-more;
+                color: Theme.ink-faint;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            if AoData.message != "": Text {
+                text: AoData.message;
+                color: Theme.signal;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component AdvancedOutputWindow inherits BaseWindow {
+    title: @tr("vj.ao.title" => "Advanced Output");
+    background: Theme.vj-ground;
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 760px;
+    min-height: 480px;
+    public function focus-keys() { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if AoData.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) { return accept; }
+            reject
+        }
+    }
+    init => { keys.focus(); }
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        Rectangle {
+            vertical-stretch: 0;
+            height: 44px;
+            background: Theme.vj-head;
+            Rectangle {
+                x: 0;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.vj-line;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                alignment: start;
+                Segments {
+                    y: (parent.height - self.height) / 2;
+                    options: [
+                        { text: @tr("vj.ao.input" => "Input selection"), enabled: true },
+                        { text: @tr("vj.ao.output" => "Output transformation"), enabled: true },
+                    ];
+                    current: AoData.stage;
+                    compact-width: true;
+                    picked(index) => { AoData.stage-picked(index); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: @tr("setup.video.composition" => "Composition");
+                        color: Theme.ink-faint;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    TextField {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        preferred-width: 76px;
+                        monospace: true;
+                        value: AoData.comp-w;
+                        committed(text) => { AoData.composition-typed(0, text); }
+                    }
+                    Text {
+                        text: "×";
+                        color: Theme.ink-faint;
+                        vertical-alignment: center;
+                    }
+                    TextField {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        preferred-width: 76px;
+                        monospace: true;
+                        value: AoData.comp-h;
+                        committed(text) => { AoData.composition-typed(1, text); }
+                    }
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("setup.video.pattern" => "Test pattern");
+                    variant: AoData.pattern ? ButtonVariant.primary : ButtonVariant.neutral;
+                    tooltip: @tr("vj.ao.patternNote" => "Shows a test card on the screens where there is no picture, to line the slices up with.");
+                    clicked => { AoData.pattern-flipped(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
+            Tree {
+                width: clamp(root.width * 0.18, 148px, 252px);
+            }
+            Middle {
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                width: clamp(root.width * 0.26, 260px, 344px);
+                background: Theme.vj-panel;
+                border-radius: 2px;
+                InspectorBody {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    tab: AoData.props-serial;
+                    rows: AoData.props;
+                    first: 0;
+                    label-w: 72px;
+                }
+            }
+        }
+    }
+}

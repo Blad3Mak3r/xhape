@@ -32,7 +32,8 @@ export struct VjButton {
 }
 
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
-// fact stated in `text`.
+// fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
+// actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
 export struct VjParam {
     kind: int,
     label: string,
@@ -208,8 +209,9 @@ component ParamKey inherits Rectangle {
     // Rests in a well, as the keys of a row of them do.
     in property <bool> well;
     callback clicked(bool);
-    min-width: 24px;
-    preferred-width: self.min-width;
+    // Keys sized to their words, which give up a little padding when the row is tight.
+    min-width: root.key.icon == "" ? word.preferred-width + 4px : 24px;
+    preferred-width: root.key.icon == "" ? word.preferred-width + 12px : 24px;
     height: 24px;
     background: root.key.on ? Theme.vj-ctl-hi : touch.has-hover && !root.key.disabled ? Theme.vj-ctl : root.well ? Theme.vj-well : transparent;
     border-radius: Theme.radius-control;
@@ -226,8 +228,9 @@ component ParamKey inherits Rectangle {
         width: 14px;
         height: 14px;
     }
-    if root.key.icon == "": Text {
-        text: root.key.text;
+    word := Text {
+        visible: root.key.icon == "";
+        text: root.key.icon == "" ? root.key.text : "";
         color: root.key.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
         font-size: 11px;
         font-weight: Theme.weight-semibold;
@@ -278,7 +281,7 @@ component ParamRow inherits Rectangle {
     in property <VjParam> p;
     in property <int> at;
     private property <bool> sub: root.p.depth > 0;
-    private property <length> label-w: 118px;
+    in property <length> label-w: 118px;
 
     height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
         : root.p.kind == 1 ? note.preferred-height + 8px
@@ -467,6 +470,15 @@ component ParamRow inherits Rectangle {
             horizontal-stretch: 1;
             committed(text) => { InspectorData.written(root.at, text); }
         }
+        if root.p.kind >= 10: Select {
+            y: (parent.height - self.height) / 2;
+            height: 26px;
+            options: root.p.entries;
+            text: root.p.text;
+            keep-open: root.p.kind == 10;
+            horizontal-stretch: 1;
+            picked(index) => { InspectorData.pressed(root.at, index, false); }
+        }
         if root.p.kind == 8: HorizontalLayout {
             spacing: 2px;
             horizontal-stretch: 1;
@@ -491,6 +503,8 @@ export component InspectorBody inherits Rectangle {
     in property <int> tab;
     in property <[VjParam]> rows;
     in property <int> first;
+    // The width of the label column; a narrow panel takes a narrower one, as `.tc .vj-f` does.
+    in property <length> label-w: 118px;
     clip: true;
     // A tab starts at its top, not where the one before was scrolled to.
     changed tab => { flick.content-y = 0; }
@@ -511,6 +525,7 @@ export component InspectorBody inherits Rectangle {
             for p[i] in root.rows: ParamRow {
                 p: p;
                 at: root.first + i;
+                label-w: root.label-w;
             }
         }
     }
