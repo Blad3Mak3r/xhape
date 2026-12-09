@@ -3,10 +3,11 @@ import { BaseWindow } from "base-window.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
-import { ContextMenu, DockTabs, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TabItem, TipBubble } from "widgets.slint";
+import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble } from "widgets.slint";
 import { StatusBar } from "timeline.slint";
-import { InspectorBody, InspectorData } from "vj-inspector.slint";
+import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
 import { LibraryBody, LibraryData } from "vj-library.slint";
+import { DockData, DockDropMark, DockLeaf, DockSashView, DockStrip, MonitorView } from "vj-dock.slint";
 import { VjMenu } from "vj-menu.slint";
 import { PresetDialogs, PresetsData } from "vj-presets.slint";
 
@@ -2313,34 +2314,29 @@ component DeckPanel inherits Panel {
     }
 }
 
-// ---- The inspectors and the library ----
+// ---- The panels of the dock ----
 
-// The inspector: the tabs of what it shows, and the rows of the one chosen (`vj-inspector.slint`). The Mappings tab
-// is the later item V7's.
-component InspectorPanel inherits Panel {
-    in property <[TabItem]> tabs;
-    VerticalLayout {
-        DockTabs {
-            tabs: root.tabs;
-            current: InspectorData.tab;
-            picked(index) => { InspectorData.tab-picked(index); }
-        }
-        Rectangle {
-            vertical-stretch: 1;
-            if InspectorData.tab != 5: InspectorBody {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-            }
-            if InspectorData.tab == 5: Text {
-                x: 12px;
-                y: 10px;
-                text: InspectorData.later;
-                color: Theme.ink-faint;
-                font-size: 12px;
-            }
-        }
+// The inspector: the rows of the tab (`vj-inspector.slint`), which are `first` up to `last` of the rows the glue wrote.
+// The Mappings tab is the later item V7's.
+component InspectorBox inherits Rectangle {
+    in property <int> tab;
+    in property <[VjParam]> rows;
+    in property <int> first;
+    if root.tab != 5: InspectorBody {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        tab: root.tab;
+        rows: root.rows;
+        first: root.first;
+    }
+    if root.tab == 5: Text {
+        x: 12px;
+        y: 10px;
+        text: InspectorData.later;
+        color: Theme.ink-faint;
+        font-size: 12px;
     }
     // An effect of the library dropped anywhere on the panel goes to the stack of the tab (its own, not the Mappings).
     drop := DropArea {
@@ -2348,7 +2344,7 @@ component InspectorPanel inherits Panel {
         y: 0px;
         width: root.width;
         height: root.height;
-        can-drop(event) => { LibraryData.effect-of(event.data) != "" && InspectorData.tab < 4 ? DragAction.move : DragAction.none }
+        can-drop(event) => { LibraryData.effect-of(event.data) != "" && root.tab < 4 ? DragAction.move : DragAction.none }
         dropped(event) => { LibraryData.effect-dropped(LibraryData.effect-of(event.data)); return DragAction.move; }
     }
     // `.vj-panel.over`: where the drop would land.
@@ -2360,53 +2356,12 @@ component InspectorPanel inherits Panel {
     }
 }
 
-// The library: its tabs, and the list of the one chosen (`vj-library.slint`).
-component LibraryDock inherits Panel {
-    in property <[TabItem]> tabs;
+// `.vj-mfoot`: a monitor: the picture the backend draws on black (a texture of the GPU, or pixels), and its footer
+// with the name, the pill that says it is on air, the frames per second and the gear.
+component MonitorBox inherits Rectangle {
+    in property <int> at;
+    private property <MonitorView> view: DockData.monitors[root.at];
     VerticalLayout {
-        DockTabs {
-            tabs: root.tabs;
-            current: LibraryData.tab;
-            picked(index) => { LibraryData.tab-picked(index); }
-        }
-        Rectangle {
-            vertical-stretch: 1;
-            LibraryBody { x: 0px; y: 0px; width: parent.width; height: parent.height; }
-        }
-    }
-}
-
-// `.vj-mfoot`: a monitor: the tab, the picture the backend draws on black (a texture of the GPU, or pixels), and its
-// footer with the name, the pill that says it is on air, and the frames per second.
-component MonitorPanel inherits Panel {
-    in property <string> title;
-    in property <string> caption;
-    in property <image> picture;
-    in property <string> fps;
-    // The pill of the footer, empty for none; and what the box says while there is no picture.
-    in property <string> pill;
-    in property <string> empty;
-    VerticalLayout {
-        HorizontalLayout {
-            Rectangle {
-                height: Theme.vj-dock-tab-h;
-                background: Theme.vj-head;
-                preferred-width: tab-text.preferred-width + 24px;
-                max-width: 220px;
-                horizontal-stretch: 0;
-                Rectangle { y: parent.height - 2px; height: 2px; background: Theme.phosphor; }
-                tab-text := Text {
-                    x: 12px;
-                    text: root.title;
-                    color: Theme.ink;
-                    font-size: 12px;
-                    font-weight: Theme.weight-semibold;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-            Rectangle { background: Theme.vj-head; horizontal-stretch: 1; }
-        }
         Rectangle {
             vertical-stretch: 1;
             Rectangle {
@@ -2418,13 +2373,13 @@ component MonitorPanel inherits Panel {
                 Image {
                     width: parent.width;
                     height: parent.height;
-                    source: root.picture;
+                    source: root.view.picture;
                     image-fit: contain;
                 }
-                if root.picture.width == 0 && root.empty != "": Text {
+                if root.view.picture.width == 0 && root.view.empty != "": Text {
                     width: parent.width;
                     height: parent.height;
-                    text: root.empty;
+                    text: root.view.empty;
                     color: Theme.ink-faint;
                     font-size: 12px;
                     horizontal-alignment: center;
@@ -2439,29 +2394,98 @@ component MonitorPanel inherits Panel {
             Rectangle { y: 0; height: 1px; background: Theme.vj-ground; }
             Text {
                 x: 12px;
-                text: root.caption;
+                width: max(0px, parent.width - 12px - 28px - fps-text.preferred-width - 12px - (root.view.pill != "" ? pill-text.preferred-width + 12px : 0px));
+                text: root.view.caption;
                 color: Theme.ink-dim;
                 font-size: 12px;
                 vertical-alignment: center;
+                overflow: elide;
             }
-            if root.pill != "": Text {
-                x: parent.width - self.width - fps-text.width - 24px;
-                text: "● " + root.pill;
+            pill-text := Text {
+                x: parent.width - 28px - fps-text.width - 12px - self.width - 12px;
+                text: root.view.pill != "" ? "● " + root.view.pill : "";
                 color: Theme.phosphor;
                 font-size: 12px;
                 vertical-alignment: center;
             }
             fps-text := Text {
-                x: parent.width - self.width - 12px;
-                text: root.fps;
+                x: parent.width - 28px - self.width - 4px;
+                text: root.view.fps;
                 color: Theme.ink-dim;
                 font-size: 12px;
                 font-family: Theme.font-measure;
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
+            // `.vj-gear`: what the monitor shows.
+            Rectangle {
+                x: parent.width - 28px;
+                width: 24px;
+                height: 24px;
+                y: (parent.height - self.height) / 2;
+                background: gear.has-hover ? Theme.vj-ctl : transparent;
+                border-radius: Theme.radius-control;
+                Icon { x: 5px; y: 5px; name: "gear"; tint: gear.has-hover ? Theme.ink : Theme.ink-dim; width: 14px; height: 14px; }
+                gear := TouchArea {
+                    accessible-role: button;
+                    accessible-label: @tr("vj.monitor.settings" => "Monitor settings");
+                    clicked => {
+                        DockData.gear(root.at);
+                        VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height);
+                    }
+                }
+                Tooltip { TipBubble { text: @tr("vj.monitor.settings" => "Monitor settings"); } }
+            }
         }
     }
+}
+
+// A leaf of the dock: the deck, or a group of panels under the strip of its tabs. A tab dropped on it lands where the
+// pointer is: in the middle it joins the group, near an edge it takes that half.
+component DockLeafView inherits Rectangle {
+    in property <int> at;
+    in property <DockLeaf> leaf;
+    in property <bool> wide;
+    private property <int> zone: 0;
+    private property <bool> tabbed: root.leaf.tabs.length > 0;
+    drop := DropArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-drop(event) => {
+            if DockData.panel-of(event.data) == "" { return DragAction.none; }
+            root.zone = root.tabbed && event.position.y < Theme.vj-dock-tab-h ? 0 : DockData.zone-of(root.width, root.height, event.position.x, event.position.y, root.tabbed);
+            DragAction.move
+        }
+        dropped(event) => { DockData.body-dropped(root.at, root.zone, DockData.panel-of(event.data)); return DragAction.move; }
+    }
+    if !root.tabbed: DeckPanel { x: 0px; y: 0px; width: root.width; height: root.height; wide: root.wide; }
+    if root.tabbed: Panel {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        VerticalLayout {
+            DockStrip { leaf: root.at; tabs: root.leaf.tabs; }
+            Rectangle {
+                vertical-stretch: 1;
+                if root.leaf.kind == 1: InspectorBox { x: 0px; y: 0px; width: parent.width; height: parent.height; tab: root.leaf.tab; rows: root.leaf.rows; first: root.leaf.first; }
+                if root.leaf.kind == 2: LibraryBody { x: 0px; y: 0px; width: parent.width; height: parent.height; }
+                if root.leaf.kind == 3: MonitorBox { x: 0px; y: 0px; width: parent.width; height: parent.height; at: root.leaf.monitor; }
+                if root.leaf.kind == 4: Text {
+                    x: 12px;
+                    y: 10px;
+                    width: parent.width - 24px;
+                    text: DockData.elsewhere;
+                    color: Theme.ink-faint;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if drop.has-drag: DockDropMark { zone: root.zone; across: root.width; down: root.height; }
 }
 
 // `.vj-stats`: the compact reading at the right of the status bar: frames per second, GPU, CPU and memory.
@@ -2520,19 +2544,6 @@ export component VjWindow inherits BaseWindow {
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
     in property <[MenuTitle]> menus;
-    in property <[TabItem]> inspector-tabs;
-    in property <[TabItem]> browser-tabs;
-    in property <string> composition-title;
-    in property <string> preview-title;
-    in property <string> composition-caption;
-    in property <string> preview-caption;
-    // What the monitors draw: the backend's pictures, and the frames per second each is drawn at.
-    in property <image> composition-image;
-    in property <image> preview-image;
-    in property <string> composition-fps;
-    in property <string> preview-fps;
-    in property <string> composition-pill;
-    in property <string> preview-empty;
     title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
     no-frame: true;
     preferred-width: 1280px;
@@ -2599,57 +2610,26 @@ export component VjWindow inherits BaseWindow {
         Rectangle {
             vertical-stretch: 1;
             background: Theme.vj-ground;
-            private property <length> gap: 4px;
-            private property <length> inner-w: self.width - 8px;
-            private property <length> inner-h: self.height - 8px;
-            private property <length> top-h: (self.inner-h - self.gap) * 0.6;
-            private property <length> left-w: (self.inner-w - self.gap) * 0.75;
-            private property <length> bottom-left-w: (self.inner-w - self.gap) * 0.65;
-
-            DeckPanel {
-                x: 4px;
-                y: 4px;
-                width: parent.left-w;
-                height: parent.top-h;
+            changed width => { DockData.area(self.width, self.height); }
+            changed height => { DockData.area(self.width, self.height); }
+            init => { DockData.area(self.width, self.height); }
+            for leaf[i] in DockData.leaves: DockLeafView {
+                x: leaf.x;
+                y: leaf.y;
+                width: leaf.width;
+                height: leaf.height;
+                at: i;
+                leaf: leaf;
                 wide: root.width > 1640px;
             }
-            // The monitors.
-            MonitorPanel {
-                x: 4px + parent.left-w + parent.gap;
-                y: 4px;
-                width: parent.inner-w - parent.left-w - parent.gap;
-                height: (parent.top-h - parent.gap) / 2;
-                title: root.composition-title;
-                caption: root.composition-caption;
-                picture: root.composition-image;
-                fps: root.composition-fps;
-                pill: root.composition-pill;
-            }
-            MonitorPanel {
-                x: 4px + parent.left-w + parent.gap;
-                y: 4px + (parent.top-h + parent.gap) / 2;
-                width: parent.inner-w - parent.left-w - parent.gap;
-                height: (parent.top-h - parent.gap) / 2;
-                title: root.preview-title;
-                caption: root.preview-caption;
-                picture: root.preview-image;
-                fps: root.preview-fps;
-                empty: root.preview-empty;
-            }
-            // The inspectors and the library.
-            InspectorPanel {
-                x: 4px;
-                y: 4px + parent.top-h + parent.gap;
-                width: parent.bottom-left-w;
-                height: parent.inner-h - parent.top-h - parent.gap;
-                tabs: root.inspector-tabs;
-            }
-            LibraryDock {
-                x: 4px + parent.bottom-left-w + parent.gap;
-                y: 4px + parent.top-h + parent.gap;
-                width: parent.inner-w - parent.bottom-left-w - parent.gap;
-                height: parent.inner-h - parent.top-h - parent.gap;
-                tabs: root.browser-tabs;
+            for sash[i] in DockData.sashes: DockSashView {
+                x: sash.row ? sash.x - 3px : sash.x;
+                y: sash.row ? sash.y : sash.y - 3px;
+                width: sash.row ? sash.width + 6px : sash.width;
+                height: sash.row ? sash.height : sash.height + 6px;
+                z: 40;
+                at: i;
+                beside: sash.row;
             }
         }
         Rectangle {

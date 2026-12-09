@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use slint::{ModelRc, VecModel};
 use xhape_app::timeline_view::edit::GridStep;
 use xhape_app::timeline_view::rails;
-use xhape_app::vj_view::presets;
+use xhape_app::vj_view::{layout, presets};
 use xhape_core::{FrameRate, Timecode};
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::TransportState;
@@ -247,6 +247,14 @@ pub enum Run {
     /// The name asked for to keep this show's structure as a template, and the list of templates.
     SaveTemplate,
     ManageTemplates,
+    /// The dock: a panel of the Panels menu shown or hidden, a monitor of the New monitor menu, and the layouts (a
+    /// built-in one or a saved one by its place in the list, and a saved one to delete).
+    Panel(u8),
+    NewMonitor(u8),
+    Layout(u8),
+    LayoutDelete(u8),
+    LayoutSave,
+    LayoutReset,
     StopAll,
     ClockToggle,
     ClockStop,
@@ -716,6 +724,8 @@ pub struct VjMenuState {
     pub templates: Vec<String>,
     /// The layer the Layer menu acts on, by its place from the bottom.
     pub layer: Option<VjLayerMenu>,
+    /// The panels that are open and the layouts the View menu lists.
+    pub dock: layout::Menu,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -919,10 +929,29 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
         Menu {
             title: "menu.view",
             rows: vec![
-                // V5: the dock layouts.
-                Row::later("vj.menu.panels", None),
-                Row::later("vj.menu.newMonitor", None),
-                Row::later("vj.menu.layouts", None),
+                Row::submenu(
+                    "vj.menu.panels",
+                    layout::PANELS
+                        .iter()
+                        .enumerate()
+                        .map(|(i, id)| {
+                            Row::item(layout::title_key(id), None, Some(Run::Panel(i as u8)))
+                                .ticked(s.dock.open.get(i).copied().unwrap_or(false))
+                        })
+                        .collect(),
+                ),
+                Row::submenu(
+                    "vj.menu.newMonitor",
+                    layout::KINDS
+                        .iter()
+                        .enumerate()
+                        .map(|(i, kind)| {
+                            Row::item(layout::kind_key(kind), None, Some(Run::NewMonitor(i as u8)))
+                        })
+                        .collect(),
+                )
+                .off(s.dock.full),
+                Row::submenu("vj.menu.layouts", layout_rows(&s.dock)),
                 Row::rule(),
                 Row::item("graph.title", None, Some(Run::OpenGraph)),
                 Row::later("vj.stats.show", None),
@@ -947,6 +976,43 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
             ],
         },
     ]
+}
+
+/// The rows of the Layouts menu: the built-in layouts, the saved ones, saving the current one, deleting a saved one
+/// and putting the default back.
+fn layout_rows(dock: &layout::Menu) -> Vec<Row> {
+    let mut rows: Vec<Row> = dock
+        .factory
+        .iter()
+        .enumerate()
+        .map(|(i, id)| Row::item(layout::factory_key(id), None, Some(Run::Layout(i as u8))))
+        .collect();
+    let named = |at: usize, name: &str, run: fn(u8) -> Run| {
+        let mut row = Row::new(MenuKind::Item, Label::Raw(name.to_owned()));
+        row.run = Some(run(at.min(255) as u8));
+        row
+    };
+    if !dock.saved.is_empty() {
+        rows.push(Row::rule());
+        for (at, (_, name)) in dock.saved.iter().enumerate() {
+            rows.push(named(dock.factory.len() + at, name, Run::Layout));
+        }
+    }
+    rows.extend([
+        Row::rule(),
+        Row::item("vj.layout.save", None, Some(Run::LayoutSave)),
+    ]);
+    if !dock.saved.is_empty() {
+        rows.push(Row::heading(Label::Key("vj.layout.delete")));
+        for (at, (_, name)) in dock.saved.iter().enumerate() {
+            rows.push(named(at, name, Run::LayoutDelete));
+        }
+    }
+    rows.extend([
+        Row::rule(),
+        Row::item("vj.layout.reset", None, Some(Run::LayoutReset)),
+    ]);
+    rows
 }
 
 /// The right-click menu of a deck tab: Rename (`Context(0)`) and Remove (`Context(1)`).
@@ -981,6 +1047,31 @@ pub fn vj_preset_rows(
                     ..Row::new(MenuKind::Item, label)
                 }
                 .off(!enabled),
+            }
+        })
+        .collect()
+}
+
+/// The menu of the gear of a monitor: the rows of `lines`, each worded by `text`. A row that is chosen is
+/// `Context(its place)`.
+pub fn vj_gear_rows(
+    lines: &[layout::Line],
+    text: &dyn Fn(&xhape_app::vj_view::inspector::Word) -> String,
+) -> Vec<Row> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let run = Some(Run::Context(u8::try_from(at).unwrap_or(u8::MAX)));
+            match line {
+                layout::Line::Heading(word) => Row::heading(Label::Raw(text(word))),
+                layout::Line::Rule => Row::rule(),
+                layout::Line::Show(word, _, on) => Row {
+                    run,
+                    ..Row::new(MenuKind::Item, Label::Raw(text(word)))
+                }
+                .ticked(*on),
+                layout::Line::Equalize(_) => Row::item("vj.monitor.equalWidths", None, run),
             }
         })
         .collect()

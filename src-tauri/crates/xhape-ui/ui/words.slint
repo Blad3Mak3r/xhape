@@ -1167,6 +1167,26 @@ export global Words {
         if key == "vj.template.where" { return @tr("vj.template.where" => "A template keeps the layers, groups, decks, effects, mappings and output of a show, without its clips."); }
         if key == "vj.template.none" { return @tr("vj.template.none" => "No templates yet"); }
         if key == "vj.menu.saveTemplate" { return @tr("vj.menu.saveTemplate" => "Save as template…"); }
+        return Words.label-vj-dock(key);
+    }
+
+    // The words of the dock of the VJ screen: the layouts, the monitors and their gear.
+    public pure function label-vj-dock(key: string) -> string {
+        if key == "vj.dock.elsewhere" { return @tr("vj.dock.elsewhere" => "Shown in another panel"); }
+        if key == "vj.monitor.show" { return @tr("vj.monitor.show" => "Show"); }
+        if key == "vj.monitor.follow" { return @tr("vj.monitor.follow" => "Follow selection"); }
+        if key == "vj.monitor.screen" { return @tr("vj.monitor.screen" => "Screen"); }
+        if key == "vj.monitor.screens" { return @tr("vj.monitor.screens" => "Screens"); }
+        if key == "vj.monitor.screenMissing" { return @tr("vj.monitor.screenMissing" => "This screen is not in this project."); }
+        if key == "vj.monitor.equalWidths" { return @tr("vj.monitor.equalWidths" => "Equal widths in this row"); }
+        if key == "vj.layout.default" { return @tr("vj.layout.default" => "Default"); }
+        if key == "vj.layout.performance" { return @tr("vj.layout.performance" => "Performance"); }
+        if key == "vj.layout.monitors" { return @tr("vj.layout.monitors" => "Monitors"); }
+        if key == "vj.layout.save" { return @tr("vj.layout.save" => "Save layout…"); }
+        if key == "vj.layout.saveTitle" { return @tr("vj.layout.saveTitle" => "Save layout"); }
+        if key == "vj.layout.delete" { return @tr("vj.layout.delete" => "Delete layout"); }
+        if key == "vj.layout.reset" { return @tr("vj.layout.reset" => "Reset layout"); }
+        if key == "dialog.save" { return @tr("dialog.save" => "Save"); }
         return key;
     }
 
@@ -1236,6 +1256,7 @@ export global Words {
         if key == "vj.preset.stackOf" { return @tr("vj.preset.stackOf" => "{0} effects", value); }
         if key == "vj.template.saved" { return @tr("vj.template.saved" => "Template {0} saved", value); }
         if key == "vj.library.deleteBody" { return @tr("vj.library.deleteBody" => "{0} will be deleted from this computer. This cannot be undone.", value); }
+        if key == "vj.layout.saved" { return @tr("vj.layout.saved" => "Layout {0} saved", value); }
         return key;
     }
 

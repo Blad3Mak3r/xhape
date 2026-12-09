@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use xhape_app::vj_view::inspector::{self, Do, Tab};
+use xhape_app::vj_view::inspector::{self, Do};
 use xhape_project::VjOp;
 
 use super::VjEditor;
@@ -150,15 +150,6 @@ impl VjEditor {
                 let act = e.inspector.borrow().row(row).map(|r| r.fold());
                 if let Some(act) = act {
                     e.run_do(act);
-                }
-            },
-        );
-        self.on_inspector(
-            |d, f| d.on_tab_picked(f),
-            |e, index| {
-                if let Some(tab) = Tab::from_index(index) {
-                    e.inspector.borrow_mut().show(tab);
-                    e.refresh();
                 }
             },
         );

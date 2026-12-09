@@ -5,14 +5,14 @@
 
 use std::rc::Rc;
 
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 use xhape_app::vj_view::inspector::{
     self, Button, Choice, Control, Do, Focus, Number, Row, State, Tab, Word,
 };
 use xhape_project::Project;
 
 use crate::live::Say;
-use crate::{InspectorData, MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam, VjWindow};
+use crate::{MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam};
 
 /// A number being scrubbed by its handle: which, and what it was when the hand took hold of it.
 #[derive(Debug, Clone)]
@@ -24,19 +24,21 @@ pub struct Scrub {
 
 #[derive(Default)]
 pub struct InspectorView {
-    model: Rc<VecModel<VjParam>>,
+    /// The rows of each tab, as the window draws them: a model of its own, so that tabs can be shown side by side.
+    models: [Rc<VecModel<VjParam>>; 6],
     /// The rows as the backend gave them, for the controls that name one by its place.
     rows: Vec<Row>,
-    /// What each row of the model shows, as text: a row is written only when this differs.
-    sigs: Vec<String>,
+    /// What each row of a tab shows, as its id and its text: a row is written only when this differs.
+    sigs: [Vec<(String, String)>; 6],
     pub state: State,
     /// The scrub under the hand, and whether a move of the hand has been previewed since it began.
     pub scrub: Option<Scrub>,
     pub moved: bool,
     /// The project or what the rows are drawn from changed since they were made.
     dirty: bool,
-    /// The tab written into the window.
-    tab: i32,
+    /// The tabs the dock shows now, and where the rows of each are among those of the window.
+    visible: Vec<Tab>,
+    ranges: Vec<(Tab, usize, usize)>,
 }
 
 fn text(word: &Word, say: &Say<'_>) -> String {
@@ -246,10 +248,9 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
 }
 
 impl InspectorView {
-    pub fn attach(&self, window: &VjWindow) {
-        window
-            .global::<InspectorData>()
-            .set_params(ModelRc::from(self.model.clone()));
+    /// The rows of `tab`, which a leaf of the dock draws.
+    pub fn model(&self, tab: Tab) -> ModelRc<VjParam> {
+        ModelRc::from(self.models[tab.index() as usize].clone())
     }
 
     /// The rows are made again on the next draw.
@@ -265,41 +266,68 @@ impl InspectorView {
         self.row(at)?.number(usize::try_from(field).ok()?).cloned()
     }
 
-    /// Shows the tab `tab` and its rows.
+    /// Makes `tab` the one the inspector acts on (the stack an effect is dropped on, the one the keys follow).
     pub fn show(&mut self, tab: Tab) {
         self.state.tab = tab;
         self.dirty = true;
     }
 
-    /// Makes the rows of the panel shown, if anything they are drawn from changed, and writes those that differ.
-    pub fn draw(&mut self, window: &VjWindow, project: &Project, focus: &Focus<'_>, say: &Say<'_>) {
-        let data = window.global::<InspectorData>();
-        if self.tab != self.state.tab.index() || data.get_tab() != self.state.tab.index() {
-            self.tab = self.state.tab.index();
-            data.set_tab(self.tab);
+    /// Says which tabs the dock shows now, in order: the rows of each are made, one after the other.
+    pub fn set_visible(&mut self, tabs: &[Tab]) {
+        if self.visible != tabs {
+            self.visible = tabs.to_vec();
+            self.dirty = true;
         }
+    }
+
+    /// The rows of `tab` among those written: where they start and end, as the window counts them.
+    pub fn range(&self, tab: Tab) -> (i32, i32) {
+        self.ranges
+            .iter()
+            .find(|(of, ..)| *of == tab)
+            .map_or((0, 0), |(_, first, last)| (*first as i32, *last as i32))
+    }
+
+    /// Makes the rows of the tabs shown, if anything they are drawn from changed, and writes those that differ.
+    pub fn draw(&mut self, project: &Project, focus: &Focus<'_>, say: &Say<'_>) {
         if !std::mem::take(&mut self.dirty) {
             return;
         }
-        let rows = inspector::rows(&project.vj, &project.videos, focus, &self.state);
+        let mut rows = Vec::new();
+        self.ranges.clear();
+        for tab in &self.visible {
+            let state = State {
+                tab: *tab,
+                ..self.state.clone()
+            };
+            let first = rows.len();
+            rows.extend(inspector::rows(&project.vj, &project.videos, focus, &state));
+            self.ranges.push((*tab, first, rows.len()));
+        }
         let drawn: Vec<(VjParam, String)> = rows.iter().map(|row| slint_row(row, say)).collect();
-        let same =
-            rows.len() == self.rows.len() && rows.iter().zip(&self.rows).all(|(a, b)| a.id == b.id);
-        if same {
-            for (at, (param, sig)) in drawn.into_iter().enumerate() {
-                if self.sigs[at] != sig {
-                    self.model.set_row_data(at, param);
-                    self.sigs[at] = sig;
+        for (tab, first, last) in &self.ranges {
+            let at = tab.index() as usize;
+            let model = &self.models[at];
+            let now: Vec<(String, String)> = (*first..*last)
+                .map(|i| (rows[i].id.clone(), drawn[i].1.clone()))
+                .collect();
+            let same = now.len() == self.sigs[at].len()
+                && now.iter().zip(&self.sigs[at]).all(|(a, b)| a.0 == b.0);
+            if same {
+                for (i, (param, sig)) in drawn[*first..*last].iter().enumerate() {
+                    if self.sigs[at][i].1 != *sig {
+                        model.set_row_data(i, param.clone());
+                    }
                 }
+            } else {
+                model.set_vec(
+                    drawn[*first..*last]
+                        .iter()
+                        .map(|(p, _)| p.clone())
+                        .collect::<Vec<_>>(),
+                );
             }
-        } else {
-            self.sigs = drawn.iter().map(|(_, sig)| sig.clone()).collect();
-            self.model.set_vec(
-                drawn
-                    .into_iter()
-                    .map(|(param, _)| param)
-                    .collect::<Vec<_>>(),
-            );
+            self.sigs[at] = now;
         }
         self.rows = rows;
     }

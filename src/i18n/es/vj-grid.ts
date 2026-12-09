@@ -255,6 +255,7 @@ export const vjGrid = {
   "vj.dock.tabs": "Paneles",
   "vj.dock.resize": "Cambiar el tamaño de los paneles",
   "vj.dock.equalTip": "Doble clic: tamaños iguales",
+  "vj.dock.elsewhere": "Se muestra en otro panel",
   "vj.monitor.equalWidths": "Mismo ancho en esta fila",
   "vj.layout.default": "Por defecto",
   "vj.layout.performance": "Directo",

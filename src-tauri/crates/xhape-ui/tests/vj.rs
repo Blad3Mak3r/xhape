@@ -15,6 +15,7 @@ use xhape_app::video::RecordState;
 use xhape_app::vj::GridState;
 use xhape_app::vj::hardware::VjHardwareStats;
 use xhape_app::vj_view::grid::{self, Toggle};
+use xhape_app::vj_view::inspector::Tab;
 use xhape_app::{App, Paths};
 use xhape_ui::editor::{self, Keys, VjMenuState};
 use xhape_ui::live::Say;
@@ -35,9 +36,126 @@ impl Platform for Headless {
     }
 }
 
+/// What the dock draws in a shot: the window, the tab of the inspector and its rows.
+type Shown = (
+    slint::Weak<VjWindow>,
+    Tab,
+    slint::ModelRc<xhape_ui::VjParam>,
+);
+
+thread_local! {
+    static DOCK: RefCell<Option<Shown>> = const { RefCell::new(None) };
+}
+
+/// Makes the dock of the default layout what the next shots show, with the inspector on `tab`.
+fn dock_on(window: &VjWindow, tab: Tab, rows: slint::ModelRc<xhape_ui::VjParam>) {
+    DOCK.with(|dock| *dock.borrow_mut() = Some((window.as_weak(), tab, rows)));
+}
+
+/// Writes the leaves, the splitters and the monitors of the default layout for a window of `width` by `height`.
+fn fill_dock(
+    window: &VjWindow,
+    width: f32,
+    height: f32,
+    tab: Tab,
+    rows: slint::ModelRc<xhape_ui::VjParam>,
+) {
+    use slint::{ModelRc, VecModel};
+    use xhape_app::vj_view::layout::{self, Body, Panel, Plan};
+    use xhape_project::vj_layout::Store;
+    use xhape_ui::{DockData, DockLeaf, DockSash, DockTabItem, MonitorView};
+    let words = window.global::<Words>();
+    let plain = |key: &str| words.invoke_label(key.into()).to_string();
+    let state = Store::default().state();
+    // The bars above and under the dock.
+    let plan = Plan::of(&state, width, height - 72.0);
+    let mut monitors = Vec::new();
+    let mut leaves = Vec::new();
+    for leaf in &plan.leaves {
+        let mut row = DockLeaf {
+            x: leaf.rect.x,
+            y: leaf.rect.y,
+            width: leaf.rect.w,
+            height: leaf.rect.h,
+            tabs: ModelRc::default(),
+            kind: 0,
+            tab: 0,
+            rows: ModelRc::default(),
+            first: 0,
+            monitor: 0,
+        };
+        if let Body::Group { panels, active } = &leaf.body {
+            let shown = match Panel::of(&panels[*active], &state.current) {
+                Some(Panel::Inspector(_)) => {
+                    row.kind = 1;
+                    row.tab = tab.index();
+                    row.rows = rows.clone();
+                    layout::inspector_id(tab)
+                }
+                Some(Panel::Library(_)) => {
+                    row.kind = 2;
+                    panels[*active].as_str()
+                }
+                _ => {
+                    row.kind = 3;
+                    row.monitor = monitors.len() as i32;
+                    monitors.push(MonitorView {
+                        id: panels[*active].as_str().into(),
+                        picture: Default::default(),
+                        fps: "".into(),
+                        pill: "".into(),
+                        caption: plain("vj.composition").into(),
+                        empty: "".into(),
+                    });
+                    panels[*active].as_str()
+                }
+            };
+            let titled = |id: &str| match Panel::of(id, &state.current) {
+                Some(Panel::Monitor(_)) => words
+                    .invoke_label1("vj.monitor.title".into(), plain("vj.composition").into())
+                    .to_string(),
+                _ => plain(layout::title_key(id)),
+            };
+            row.tabs = ModelRc::new(VecModel::from(
+                panels
+                    .iter()
+                    .map(|id| DockTabItem {
+                        panel: id.as_str().into(),
+                        title: titled(id).into(),
+                        on: id == shown,
+                    })
+                    .collect::<Vec<_>>(),
+            ));
+        }
+        leaves.push(row);
+    }
+    let data = window.global::<DockData>();
+    data.set_leaves(ModelRc::new(VecModel::from(leaves)));
+    data.set_monitors(ModelRc::new(VecModel::from(monitors)));
+    data.set_sashes(ModelRc::new(VecModel::from(
+        plan.sashes
+            .iter()
+            .map(|sash| DockSash {
+                x: sash.rect.x,
+                y: sash.rect.y,
+                width: sash.rect.w,
+                height: sash.rect.h,
+                row: sash.row,
+            })
+            .collect::<Vec<_>>(),
+    )));
+}
+
 fn shoot(width: u32, height: u32, name: &str) {
     let surface = LAST.with(|last| last.borrow().clone()).unwrap();
     surface.set_size(PhysicalSize::new(width, height));
+    DOCK.with(|dock| {
+        if let Some((window, tab, rows)) = dock.borrow().as_ref()
+            && let Some(window) = window.upgrade()
+        {
+            fill_dock(&window, width as f32, height as f32, *tab, rows.clone());
+        }
+    });
     slint::platform::update_timers_and_animations();
     let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
     surface.draw_if_needed(|renderer| {
@@ -84,40 +202,12 @@ fn the_vj_screen_of_a_show_should_draw() {
     };
     let menus = editor::vj_menus(&VjMenuState::default());
     window.set_menus(editor::titles(&menus, &Keys::default(), &plain));
-    window.set_composition_title(with("vj.monitor.title", &plain("vj.composition")).into());
-    window.set_preview_title(with("vj.monitor.title", &plain("vj.preview")).into());
-    window.set_composition_caption(plain("vj.composition").into());
-    window.set_preview_caption(plain("vj.preview").into());
     window
         .global::<VjData>()
         .set_message(with("status.opened", &state.project.name).into());
-    let tab_items = |keys: &[&str]| {
-        slint::ModelRc::new(slint::VecModel::from(
-            keys.iter()
-                .map(|key| xhape_ui::TabItem {
-                    text: plain(key).into(),
-                    playing: false,
-                    disabled: false,
-                    tooltip: Default::default(),
-                })
-                .collect::<Vec<_>>(),
-        ))
-    };
-    window.set_inspector_tabs(tab_items(&[
-        "vj.inspector.clip",
-        "vj.inspector.layer",
-        "vj.inspector.group",
-        "vj.inspector.composition",
-        "vj.dashboard.title",
-        "vj.inspector.mappings",
-    ]));
-    window.set_browser_tabs(tab_items(&[
-        "vj.media",
-        "vj.browser.generators",
-        "vj.effects",
-    ]));
     let mut view = VjView::default();
     view.attach(&window);
+    dock_on(&window, Tab::Clip, Default::default());
     let play = GridState::default();
     let draw = |view: &mut VjView, project: &xhape_project::Project| {
         view.changed();
@@ -290,12 +380,9 @@ fn inspectors(
     mut state: xhape_project::ProjectState,
     say: &Say<'_>,
 ) -> xhape_project::ProjectState {
-    use xhape_app::vj_view::inspector::{Do, Focus, Tab};
-    use xhape_ui::InspectorData;
+    use xhape_app::vj_view::inspector::{Do, Focus};
     use xhape_ui::vj_inspector::InspectorView;
     let mut view = InspectorView::default();
-    view.attach(window);
-    let data = window.global::<InspectorData>();
     let clip = state
         .project
         .vj
@@ -328,8 +415,9 @@ fn inspectors(
     let at = focus(&clip.id, &layer);
     let draw = |view: &mut InspectorView, project: &xhape_project::Project, tab: Tab| {
         view.show(tab);
+        view.set_visible(&[tab]);
+        dock_on(window, tab, view.model(tab));
         view.draw(
-            window,
             project,
             &Focus {
                 clip: Some(&at.0),
@@ -339,7 +427,7 @@ fn inspectors(
         );
     };
     draw(&mut view, &state.project, Tab::Clip);
-    assert!(data.get_params().row_count() > 10, "the clip's rows");
+    assert!(view.model(Tab::Clip).row_count() > 10, "the clip's rows");
     shoot(1920, 1080, "v4-clip.png");
     shoot(1366, 768, "v4-clip-compact.png");
     // An effect from the select, the way a pick of it goes: the backend answers with the project.
@@ -380,7 +468,7 @@ fn inspectors(
     }
     view.changed();
     draw(&mut view, &state.project, Tab::Clip);
-    let before = data.get_params().row_count();
+    let before = view.model(Tab::Clip).row_count();
     shoot(1920, 1080, "v4-clip-effects.png");
     // A modulation started on the first number of the first effect opens its rows under it.
     let effect = state
@@ -417,7 +505,7 @@ fn inspectors(
     view.changed();
     draw(&mut view, &state.project, Tab::Clip);
     assert!(
-        data.get_params().row_count() > before,
+        view.model(Tab::Clip).row_count() > before,
         "the modulation's rows"
     );
     shoot(1920, 1080, "v4-clip-modulation.png");
@@ -428,7 +516,7 @@ fn inspectors(
     ] {
         view.changed();
         draw(&mut view, &state.project, tab);
-        assert_eq!(data.get_tab(), tab.index());
+        assert!(view.model(tab).row_count() > 0 || tab == Tab::Mappings);
         shoot(1920, 1080, name);
     }
     state

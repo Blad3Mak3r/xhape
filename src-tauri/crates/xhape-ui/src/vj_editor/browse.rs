@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use xhape_app::vj_view::inspector::{Focus, Tab as Inspected};
-use xhape_app::vj_view::library::{self, Dragged, Entry, Kind, Tab};
+use xhape_app::vj_view::library::{self, Dragged, Entry, Kind};
 use xhape_project::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use xhape_project::vj::EffectTarget;
 
@@ -56,15 +56,6 @@ impl VjEditor {
                 .as_str()
                 .into()
         });
-        self.on_library(
-            |d, f| d.on_tab_picked(f),
-            |e, index| {
-                if let Some(tab) = Tab::from_index(index) {
-                    e.library.borrow_mut().show(tab);
-                    e.refresh();
-                }
-            },
-        );
         self.on_library(
             |d, f| d.on_query_edited(move |text| f(text.to_string())),
             |e, text| {
@@ -190,7 +181,7 @@ impl VjEditor {
         self.edit(op);
         // The composition's stack is on its own tab, which comes forward.
         if to == EffectTarget::Composition {
-            self.inspector.borrow_mut().show(Inspected::Composition);
+            self.show_inspector(Inspected::Composition, true);
             self.refresh();
         }
     }
@@ -274,6 +265,7 @@ impl VjEditor {
         let asset = library::asset_of(&self.state.borrow().document.project().vj, clip);
         if let Some(asset) = asset {
             self.library.borrow_mut().reveal(&asset);
+            self.reveal_panel("files", true);
             self.refresh();
         }
     }
