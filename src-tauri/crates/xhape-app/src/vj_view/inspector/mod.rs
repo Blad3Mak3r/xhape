@@ -187,6 +187,8 @@ pub enum Do {
     },
     /// Picks a knob of the dashboard.
     Knob(usize),
+    /// Opens the menu of presets of an effect or a stack, under the key that was pressed.
+    Presets(super::presets::Menu),
 }
 
 /// What a setting is modulated by, and whether its rows are open.

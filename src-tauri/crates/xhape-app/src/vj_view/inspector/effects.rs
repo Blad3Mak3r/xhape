@@ -5,21 +5,18 @@
 use xhape_project::vj::{Effect, EffectKind, EffectTarget, MAX_EFFECTS, Vj, VjOp};
 use xhape_project::vj_effects::{CATEGORIES, catalog};
 
+use super::super::library::graph_word;
+use super::super::presets;
 use super::params::effect_rows;
 use super::{Button, Choice, Control, Do, Head, Number, Row, State, Word};
 
 /// The words of an effect: its name, or the graph's it uses.
 fn name(vj: &Vj, effect: &Effect) -> Word {
     match &effect.kind {
-        EffectKind::Graph { patch, .. } => vj
-            .graphs
-            .patches
-            .iter()
-            .find(|p| p.id == *patch)
-            .map_or_else(
-                || Word::key("vj.effect.graphMissing"),
-                |p| Word::raw(&p.name),
-            ),
+        EffectKind::Graph { patch, .. } => vj.graphs.effect(patch).map_or_else(
+            || Word::key("vj.effect.graphMissing"),
+            |p| graph_word(&p.id, &p.name),
+        ),
         kind => Word::key(format!("vj.effect.{}", kind.name())),
     }
 }
@@ -48,6 +45,20 @@ pub(super) fn stack(
         }),
         Head {
             count: Some(format!("{}/{MAX_EFFECTS}", effects.len())),
+            buttons: vec![Button::icon(
+                "preset",
+                "vj.preset.button",
+                Do::Presets(presets::Menu {
+                    target: presets::Target::Stack(target.clone()),
+                    suggestion: Word::key(if composition {
+                        "vj.composition.effects"
+                    } else {
+                        "vj.effects"
+                    }),
+                    only: None,
+                    can_save: !effects.is_empty(),
+                }),
+            )],
             ..Head::default()
         },
     )];
@@ -183,6 +194,16 @@ fn effect_head_and_settings(
         )
         .on(effect.solo)
         .disabled(effect.bypass),
+        Button::icon(
+            "preset",
+            "vj.preset.button",
+            Do::Presets(presets::Menu {
+                target: presets::Target::Effect(id.clone()),
+                suggestion: name(vj, effect),
+                only: Some(effect.kind.name()),
+                can_save: true,
+            }),
+        ),
         Button::icon(
             "duplicate",
             "vj.effect.duplicate",

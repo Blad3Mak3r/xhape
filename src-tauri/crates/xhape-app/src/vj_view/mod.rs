@@ -7,6 +7,7 @@ pub mod cells;
 pub mod grid;
 pub mod inspector;
 pub mod library;
+pub mod presets;
 pub mod sketch;
 pub mod status;
 

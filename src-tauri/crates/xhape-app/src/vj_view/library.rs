@@ -8,9 +8,11 @@ use xhape_project::VideoAsset;
 use xhape_project::graph::{PatchKind, effect_presets, generator_presets};
 use xhape_project::vj::{DropAt, DropSource, EffectTarget, Generator, Vj, VjOp};
 use xhape_project::vj_effects::{CATEGORIES, catalog};
+use xhape_project::vj_presets::EffectPreset;
 
 use super::cells::{self, Media};
 use super::inspector::{Focus, Tab as Inspected, Word};
+use super::presets::{self, Kind as Fits};
 use crate::video::VideoProbe;
 
 // ---- The tabs and the filter ----
@@ -159,6 +161,24 @@ pub struct Card {
     pub composition_only: bool,
     /// The kind of the effect, for the double click.
     pub kind: Dragged,
+    /// The presets of this effect, to add it with.
+    pub presets: Vec<Chip>,
+}
+
+/// A preset of an effect, as a small key under its card.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chip {
+    pub id: String,
+    pub name: String,
+}
+
+/// A preset that is a card of its own: one of a graph effect, or a stack of effects.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PresetCard {
+    pub id: String,
+    pub name: String,
+    /// How many effects a stack holds.
+    pub stack: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +186,10 @@ pub enum Entry {
     Heading(Word),
     Tile(Tile),
     Card(Card),
+    /// A preset to add with a click.
+    Preset(PresetCard),
+    /// The key that opens the list of presets.
+    Manage,
 }
 
 /// The media of the show that match `filter`, in the order of the show. A kind other than all needs the file to have
@@ -315,8 +339,17 @@ pub fn generators(vj: &Vj) -> Vec<Entry> {
     out
 }
 
-/// The effects by category, then the graphs that make effects (built in, then the show's own).
-pub fn effects(vj: &Vj) -> Vec<Entry> {
+/// The effects by category, then the graphs that make effects (built in, then the show's own), then the presets that
+/// are cards of their own, and the key of the list of presets. A preset of one effect is a key under its card.
+pub fn effects(vj: &Vj, presets: &[EffectPreset]) -> Vec<Entry> {
+    let chips = |kind: &str| -> Vec<Chip> {
+        presets::fitting(presets, Some(kind))
+            .map(|preset| Chip {
+                id: preset.id.clone(),
+                name: preset.name.clone(),
+            })
+            .collect()
+    };
     let mut out = Vec::new();
     for category in CATEGORIES {
         let listed: Vec<_> = catalog()
@@ -338,6 +371,7 @@ pub fn effects(vj: &Vj) -> Vec<Entry> {
                 animated: spec.animated,
                 composition_only: spec.composition_only,
                 kind,
+                presets: chips(spec.name),
             })
         }));
     }
@@ -347,7 +381,8 @@ pub fn effects(vj: &Vj) -> Vec<Entry> {
         .iter()
         .filter(|patch| patch.kind == PatchKind::Effect);
     let graphs: Vec<_> = effect_presets().iter().chain(own).collect();
-    if !graphs.is_empty() {
+    let of_graphs = presets::fitting(presets, Some("graph")).collect::<Vec<_>>();
+    if !graphs.is_empty() || !of_graphs.is_empty() {
         out.push(Entry::Heading(Word::key("vj.effect.graphs")));
         out.extend(graphs.into_iter().map(|patch| {
             let kind = Dragged::GraphEffect(patch.id.clone());
@@ -358,9 +393,33 @@ pub fn effects(vj: &Vj) -> Vec<Entry> {
                 animated: false,
                 composition_only: false,
                 kind,
+                presets: Vec::new(),
+            })
+        }));
+        out.extend(of_graphs.into_iter().map(|preset| {
+            Entry::Preset(PresetCard {
+                id: preset.id.clone(),
+                name: preset.name.clone(),
+                stack: None,
             })
         }));
     }
+    let stacks: Vec<_> = presets
+        .iter()
+        .filter_map(|preset| match presets::kind(preset) {
+            Fits::Stack(n) => Some(Entry::Preset(PresetCard {
+                id: preset.id.clone(),
+                name: preset.name.clone(),
+                stack: Some(n),
+            })),
+            Fits::Effect(_) => None,
+        })
+        .collect();
+    if !stacks.is_empty() {
+        out.push(Entry::Heading(Word::key("vj.preset.stacks")));
+        out.extend(stacks);
+    }
+    out.push(Entry::Manage);
     out
 }
 
@@ -387,6 +446,11 @@ pub struct Flow {
 const PAD: f32 = 12.0;
 const CAPTION_H: f32 = 22.0;
 const CARD_H: f32 = 60.0;
+/// A preset key under a card, and the gap above it.
+const CHIP_H: f32 = 20.0;
+const CHIP_GAP: f32 = 4.0;
+/// The key of the list of presets: its box, and the space around it.
+const MANAGE: (f32, f32) = (176.0, 26.0);
 
 struct Grid {
     min: f32,
@@ -428,6 +492,21 @@ pub fn flow(entries: &[Entry], tab: Tab, width: f32) -> Flow {
     let mut column = 0;
     let mut row_h: f32 = 0.0;
     for entry in entries {
+        if let Entry::Manage = entry {
+            if column > 0 {
+                y += row_h + grid.gap_y;
+                column = 0;
+                row_h = 0.0;
+            }
+            rects.push(Rect {
+                x: PAD,
+                y: y + 4.0,
+                w: MANAGE.0.min(inner),
+                h: MANAGE.1,
+            });
+            y += 4.0 + MANAGE.1 + grid.gap_y;
+            continue;
+        }
         if let Entry::Heading(_) = entry {
             if column > 0 {
                 y += row_h + grid.gap_y;
@@ -447,7 +526,8 @@ pub fn flow(entries: &[Entry], tab: Tab, width: f32) -> Flow {
             continue;
         }
         let h = match entry {
-            Entry::Card(_) => CARD_H,
+            Entry::Card(card) => CARD_H + card.presets.len() as f32 * (CHIP_H + CHIP_GAP),
+            Entry::Preset(_) => CARD_H,
             _ => cell_w * 9.0 / 16.0 + CAPTION_H,
         };
         rects.push(Rect {
@@ -651,6 +731,16 @@ pub fn add_op(dragged: &Dragged, target: Option<EffectTarget>) -> Option<(VjOp, 
         _ => target?,
     };
     effect_op(dragged, &to).map(|op| (op, to))
+}
+
+/// The stack a preset is added to when its key is clicked: the composition's for an effect that only works there, else
+/// the one `target` says.
+pub fn preset_target(composition_only: bool, target: Option<EffectTarget>) -> Option<EffectTarget> {
+    if composition_only {
+        Some(EffectTarget::Composition)
+    } else {
+        target
+    }
 }
 
 // ---- Show in media ----
@@ -876,7 +966,7 @@ mod tests {
 
     #[test]
     fn the_effects_should_come_by_category_in_the_order_of_the_catalogue() {
-        let entries = effects(&Vj::default());
+        let entries = effects(&Vj::default(), &[]);
         let headings: Vec<_> = entries
             .iter()
             .filter_map(|e| match e {
@@ -898,6 +988,98 @@ mod tests {
             .iter()
             .any(|e| matches!(e, Entry::Card(c) if c.composition_only));
         assert!(only, "an effect for the composition says so");
+    }
+
+    fn preset(id: &str, name: &str, kinds: &[&str]) -> EffectPreset {
+        EffectPreset {
+            id: id.into(),
+            name: name.into(),
+            effects: kinds
+                .iter()
+                .map(|kind| xhape_project::vj_presets::PresetEffect {
+                    settings: serde_json::json!({ "effect": kind })
+                        .as_object()
+                        .cloned()
+                        .unwrap(),
+                    modulation: Default::default(),
+                    bypass: false,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_preset_of_one_effect_should_sit_under_its_card_and_the_others_in_cards_of_their_own() {
+        let presets = [
+            preset("1", "Warm", &["tint"]),
+            preset("2", "Look", &["tint", "blur"]),
+            preset("3", "Mine", &["graph"]),
+        ];
+        let entries = effects(&Vj::default(), &presets);
+        let tint = entries
+            .iter()
+            .find_map(|e| match e {
+                Entry::Card(c) if c.kind == Dragged::Effect("tint".into()) => Some(c),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(tint.presets.len(), 1);
+        assert_eq!(tint.presets[0].name, "Warm");
+        let cards: Vec<_> = entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Preset(card) => Some((card.name.as_str(), card.stack)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cards, [("Mine", None), ("Look", Some(2))]);
+        assert!(
+            entries
+                .iter()
+                .any(|e| matches!(e, Entry::Heading(Word::Key(k)) if k == "vj.preset.stacks"))
+        );
+        assert_eq!(entries.last(), Some(&Entry::Manage));
+        // With no preset the list still ends in the key that manages them.
+        assert_eq!(effects(&Vj::default(), &[]).last(), Some(&Entry::Manage));
+    }
+
+    #[test]
+    fn a_card_with_presets_should_be_taller_and_the_manage_key_should_take_a_row() {
+        let presets = [
+            preset("1", "Warm", &["tint"]),
+            preset("2", "Cold", &["tint"]),
+        ];
+        let plain = effects(&Vj::default(), &[]);
+        let rich = effects(&Vj::default(), &presets);
+        let first_tint = |entries: &[Entry]| {
+            entries
+                .iter()
+                .position(
+                    |e| matches!(e, Entry::Card(c) if c.kind == Dragged::Effect("tint".into())),
+                )
+                .unwrap()
+        };
+        let a = flow(&plain, Tab::Effects, 560.0);
+        let b = flow(&rich, Tab::Effects, 560.0);
+        assert_eq!(a.rects[first_tint(&plain)].h, CARD_H);
+        assert_eq!(
+            b.rects[first_tint(&rich)].h,
+            CARD_H + 2.0 * (CHIP_H + CHIP_GAP)
+        );
+        let manage = b.rects.last().unwrap();
+        assert_eq!(manage.x, PAD);
+        assert!(manage.y + manage.h < b.height);
+    }
+
+    #[test]
+    fn a_preset_of_an_effect_for_the_composition_only_should_go_there() {
+        let layer = Some(EffectTarget::Layer("l".into()));
+        assert_eq!(
+            preset_target(true, layer.clone()),
+            Some(EffectTarget::Composition)
+        );
+        assert_eq!(preset_target(false, layer.clone()), layer);
+        assert_eq!(preset_target(false, None), None);
     }
 
     #[test]
@@ -931,7 +1113,7 @@ mod tests {
 
     #[test]
     fn a_flow_should_end_a_short_row_before_a_heading() {
-        let entries = effects(&Vj::default());
+        let entries = effects(&Vj::default(), &[]);
         let laid = flow(&entries, Tab::Effects, 560.0);
         let mut last_row = None;
         for (entry, rect) in entries.iter().zip(&laid.rects) {
