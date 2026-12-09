@@ -275,6 +275,7 @@ impl Advanced {
             self.stage,
             &self.selection,
             &self.tools,
+            self.mode,
             (size.width, size.height),
             self.draft.as_ref(),
         ))
@@ -329,7 +330,7 @@ impl Advanced {
             }
             Hit::Grip(which, from, anchor) => {
                 grip = true;
-                tool = if which == Handle::Rotate {
+                tool = if matches!(which, Handle::Rotate(_)) {
                     Mode::Rotate
                 } else {
                     Mode::Scale

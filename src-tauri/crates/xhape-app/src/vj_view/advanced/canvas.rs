@@ -8,16 +8,15 @@ use xhape_project::mapping::{Point, Rect, VideoScreen};
 
 use super::gesture::{Draft, Guide, Segment};
 use super::select::{Kind, Selection, Surface};
-use super::tools::{Stage, Tools};
+use super::tools::{Mode, Stage, Tools};
 
-/// How far a scale handle sits from the corner of the box, and its side, in pixels.
+/// The sides of the handles, in pixels: a square is centred on its point, as a ring (rotate) is, which takes hold
+/// between its inner and its outer radius so that a corner inside it stays a corner.
 const SCALE_SIDE: f32 = 10.0;
-/// The rotate handle: its side and how far above the box its top is.
-const ROTATE_SIDE: f32 = 10.0;
-const ROTATE_RISE: f32 = 20.0;
-/// The handles of a corner of a slice and of a point of a mask.
-const CORNER_SIDE: f32 = 12.0;
-const POINT_SIDE: f32 = 10.0;
+const CORNER_SIDE: f32 = 10.0;
+const POINT_SIDE: f32 = 8.0;
+const RING_OUTER: f32 = 12.0;
+const RING_INNER: f32 = 6.5;
 
 /// A slice on the picture, as the rectangle it takes (the input stage).
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +32,7 @@ pub struct Block {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     pub surface: Surface,
+    pub name: String,
     pub points: Vec<Point>,
     pub selected: bool,
     pub hidden: bool,
@@ -41,26 +41,32 @@ pub struct Shape {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handle {
-    /// A corner of the box round what is picked, from the top left clockwise.
+    /// A corner (0 to 3, from the top left clockwise) or the middle of an edge (4 to 7, top, right, bottom, left) of
+    /// the box round what is picked.
     Scale(usize),
-    Rotate,
+    /// The ring round a corner of the box (0 to 3), which turns what is picked about its middle.
+    Rotate(usize),
     /// A corner of the slice that is alone, or a point of the mask that is.
     Point(usize),
 }
 
-/// A handle: its place, and the box it is drawn in, which is a number of pixels away from it.
+/// A handle: its place, which it is drawn centred on, and its side (a ring's, its diameter) in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grip {
     pub handle: Handle,
     pub at: Point,
-    /// The top left of the box from `at`, and its side, in pixels.
-    pub dx: f32,
-    pub dy: f32,
     pub side: f32,
     pub selected: bool,
     /// The first corner of a slice, which is drawn filled.
     pub first: bool,
     pub mask: bool,
+}
+
+/// The middle of what is picked, with its name when it has one to show there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub at: Point,
+    pub name: String,
 }
 
 /// What a press lands on.
@@ -79,6 +85,7 @@ pub struct Canvas {
     pub blocks: Vec<Block>,
     pub shapes: Vec<Shape>,
     pub grips: Vec<Grip>,
+    pub marks: Vec<Mark>,
     pub bounds: Option<Rect>,
     pub guides: Vec<Guide>,
     pub segments: Vec<Segment>,
@@ -129,7 +136,26 @@ fn in_rect(rect: Rect, p: Point) -> bool {
     p.x >= rect.x && p.x <= rect.x + rect.width && p.y >= rect.y && p.y <= rect.y + rect.height
 }
 
-const BOX_CORNERS: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+/// Where the handles of the box lie, as fractions of it: the corners, then the middles of the edges.
+const BOX_PLACES: [(f32, f32); 8] = [
+    (0.0, 0.0),
+    (1.0, 0.0),
+    (1.0, 1.0),
+    (0.0, 1.0),
+    (0.5, 0.0),
+    (1.0, 0.5),
+    (0.5, 1.0),
+    (0.0, 0.5),
+];
+
+/// The middle of some points.
+fn middle(points: &[Point]) -> Option<Point> {
+    let n = points.len() as f32;
+    (n > 0.0).then(|| Point {
+        x: points.iter().map(|p| p.x).sum::<f32>() / n,
+        y: points.iter().map(|p| p.y).sum::<f32>() / n,
+    })
+}
 
 impl Canvas {
     /// The canvas of `screen` for the stage, with the shapes where the draft has them. `size` is the picture's
@@ -139,6 +165,7 @@ impl Canvas {
         stage: Stage,
         selection: &Selection,
         tools: &Tools,
+        mode: Mode,
         size: (f32, f32),
         draft: Option<&Draft>,
     ) -> Self {
@@ -167,6 +194,13 @@ impl Canvas {
                 let selected = on(&Surface::slice(&slice.id));
                 if selected {
                     let r = slice.input;
+                    canvas.marks.push(Mark {
+                        at: Point {
+                            x: r.x + r.width / 2.0,
+                            y: r.y + r.height / 2.0,
+                        },
+                        name: String::new(),
+                    });
                     bounds.push(Point { x: r.x, y: r.y });
                     bounds.push(Point {
                         x: r.x + r.width,
@@ -187,6 +221,7 @@ impl Canvas {
             for slice in &screen.slices {
                 canvas.shapes.push(Shape {
                     surface: Surface::slice(&slice.id),
+                    name: slice.name.clone(),
                     points: slice.corners.to_vec(),
                     selected: on(&Surface::slice(&slice.id)),
                     hidden: slice.hidden,
@@ -196,6 +231,7 @@ impl Canvas {
             for mask in &screen.masks {
                 canvas.shapes.push(Shape {
                     surface: Surface::mask(&mask.id),
+                    name: mask.name.clone(),
                     points: mask.points.clone(),
                     selected: on(&Surface::mask(&mask.id)),
                     hidden: mask.hidden,
@@ -210,8 +246,6 @@ impl Canvas {
                     canvas.grips.push(Grip {
                         handle: Handle::Point(index),
                         at,
-                        dx: -side / 2.0,
-                        dy: -side / 2.0,
                         side,
                         selected: selection.points.contains(&index),
                         first: !mask && index == 0,
@@ -235,43 +269,48 @@ impl Canvas {
                     .collect(),
             };
         }
-        canvas.bounds = visible_bounds(&bounds);
-        if let Some(b) = canvas.bounds {
-            let offsets = [
-                (-SCALE_SIDE, -SCALE_SIDE),
-                (0.0, -SCALE_SIDE),
-                (0.0, 0.0),
-                (-SCALE_SIDE, 0.0),
-            ];
-            for (index, (cx, cy)) in BOX_CORNERS.into_iter().enumerate() {
-                canvas.grips.push(Grip {
-                    handle: Handle::Scale(index),
-                    at: Point {
-                        x: b.x + cx * b.width,
-                        y: b.y + cy * b.height,
-                    },
-                    dx: offsets[index].0,
-                    dy: offsets[index].1,
-                    side: SCALE_SIDE,
-                    selected: false,
-                    first: false,
-                    mask: false,
+        for shape in canvas.shapes.iter().filter(|shape| shape.selected) {
+            if let Some(at) = middle(&shape.points) {
+                canvas.marks.push(Mark {
+                    at,
+                    name: shape.name.clone(),
                 });
             }
-            if stage == Stage::Output {
-                canvas.grips.push(Grip {
-                    handle: Handle::Rotate,
-                    at: Point {
-                        x: b.x + b.width / 2.0,
-                        y: b.y,
-                    },
-                    dx: -ROTATE_SIDE / 2.0,
-                    dy: -ROTATE_RISE,
-                    side: ROTATE_SIDE,
-                    selected: false,
-                    first: false,
-                    mask: false,
-                });
+        }
+        canvas.bounds = visible_bounds(&bounds);
+        if let Some(b) = canvas.bounds {
+            let place = |(fx, fy): (f32, f32)| Point {
+                x: b.x + fx * b.width,
+                y: b.y + fy * b.height,
+            };
+            let grip = |handle, at, side| Grip {
+                handle,
+                at,
+                side,
+                selected: false,
+                first: false,
+                mask: false,
+            };
+            // The scale handles are the ones of Scale, and of Move where there are no points to take instead.
+            let points = canvas
+                .grips
+                .iter()
+                .any(|g| matches!(g.handle, Handle::Point(_)));
+            if mode == Mode::Scale || (mode == Mode::Move && !points) {
+                for (index, &fraction) in BOX_PLACES.iter().enumerate() {
+                    canvas
+                        .grips
+                        .push(grip(Handle::Scale(index), place(fraction), SCALE_SIDE));
+                }
+            }
+            if mode == Mode::Rotate && stage == Stage::Output {
+                for (index, &fraction) in BOX_PLACES[..4].iter().enumerate() {
+                    canvas.grips.push(grip(
+                        Handle::Rotate(index),
+                        place(fraction),
+                        RING_OUTER * 2.0,
+                    ));
+                }
             }
         }
         canvas
@@ -282,8 +321,11 @@ impl Canvas {
     pub fn hit(&self, at: Point, viewport: (f32, f32)) -> Hit {
         let (px, py) = (at.x * viewport.0, at.y * viewport.1);
         let over = |g: &Grip| {
-            let (x, y) = (g.at.x * viewport.0 + g.dx, g.at.y * viewport.1 + g.dy);
-            px >= x && px <= x + g.side && py >= y && py <= y + g.side
+            let (dx, dy) = (px - g.at.x * viewport.0, py - g.at.y * viewport.1);
+            match g.handle {
+                Handle::Rotate(_) => (RING_INNER..=g.side / 2.0).contains(&dx.hypot(dy)),
+                _ => dx.abs() <= g.side / 2.0 && dy.abs() <= g.side / 2.0,
+            }
         };
         // The box's handles are drawn over the points, and a later point over an earlier one.
         let boxed = self
@@ -296,13 +338,13 @@ impl Canvas {
                 let from = grip.at;
                 return match (grip.handle, self.bounds) {
                     (Handle::Scale(index), Some(b)) => {
-                        let (cx, cy) = BOX_CORNERS[index];
+                        let (fx, fy) = BOX_PLACES[index];
                         Hit::Grip(
                             grip.handle,
                             from,
                             Some(Point {
-                                x: b.x + (1.0 - cx) * b.width,
-                                y: b.y + (1.0 - cy) * b.height,
+                                x: b.x + (1.0 - fx) * b.width,
+                                y: b.y + (1.0 - fy) * b.height,
                             }),
                         )
                     }
@@ -368,11 +410,16 @@ mod tests {
     }
 
     fn of(stage: Stage, selection: &Selection) -> Canvas {
+        in_mode(stage, selection, Mode::Move)
+    }
+
+    fn in_mode(stage: Stage, selection: &Selection, mode: Mode) -> Canvas {
         Canvas::of(
             &screen(),
             stage,
             selection,
             &Tools::default(),
+            mode,
             (1920.0, 1080.0),
             None,
         )
@@ -417,37 +464,128 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_slice_that_is_alone_has_its_corners_to_grab_and_a_box_to_scale_by() {
-        let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
-        let canvas = of(Stage::Output, &selection);
-        assert_eq!(canvas.grips.len(), 4 + 4 + 1);
-        // The second corner, 12 px wide and centred on its place.
-        let hit = canvas.hit(pt(0.5, 0.0), (800.0, 450.0));
-        assert_eq!(
-            hit,
-            Hit::Grip(Handle::Scale(1), pt(0.5, 0.0), Some(pt(0.0, 0.5)))
-        );
-        // Away from the box's handle, on the point of the corner at the bottom right.
-        let hit = canvas.hit(pt(0.5, 0.5 - 2.0 / 450.0), (800.0, 450.0));
-        assert_eq!(hit, Hit::Point(Surface::slice("a"), 2));
-        // The rotate handle is above the middle of the top edge.
-        let hit = canvas.hit(pt(0.25, -15.0 / 450.0), (800.0, 450.0));
-        assert_eq!(hit, Hit::Grip(Handle::Rotate, pt(0.25, 0.0), None));
+    const VIEW: (f32, f32) = (800.0, 450.0);
+
+    fn alone() -> Selection {
+        Selection::default().pick_surface(&Surface::slice("a"), false, false)
     }
 
     #[test]
-    fn the_input_stage_has_no_rotate_handle_and_a_group_gets_one_box() {
-        let one = Selection::default().pick_surface(&Surface::slice("a"), false, false);
-        let canvas = of(Stage::Input, &one);
-        assert!(canvas.grips.iter().all(|g| g.handle != Handle::Rotate));
+    fn a_slice_that_is_alone_has_its_corners_to_grab_centred_on_them() {
+        let canvas = of(Stage::Output, &alone());
+        // Move mode: the four corners and nothing round the box.
+        assert_eq!(canvas.grips.len(), 4);
+        // On the second corner, and 4 px off it still (the square is 10 px).
+        assert_eq!(
+            canvas.hit(pt(0.5, 0.0), VIEW),
+            Hit::Point(Surface::slice("a"), 1)
+        );
+        assert_eq!(
+            canvas.hit(pt(0.5 + 4.0 / 800.0, -4.0 / 450.0), VIEW),
+            Hit::Point(Surface::slice("a"), 1)
+        );
+        // 8 px away, inside the slice, is no longer on it.
+        assert_eq!(
+            canvas.hit(pt(0.5 - 8.0 / 800.0, 4.0 / 450.0), VIEW),
+            Hit::Surface(Surface::slice("a"))
+        );
+        // The body moves.
+        assert_eq!(
+            canvas.hit(pt(0.25, 0.25), VIEW),
+            Hit::Surface(Surface::slice("a"))
+        );
+        // The middle of the slice is marked with its name.
+        assert_eq!(
+            canvas.marks,
+            vec![Mark {
+                at: pt(0.25, 0.25),
+                name: "Slice 1".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn scale_has_a_square_on_each_corner_and_each_edge_middle() {
+        let canvas = in_mode(Stage::Output, &alone(), Mode::Scale);
+        assert_eq!(canvas.grips.len(), 4 + 8);
+        // On the corner, the point that stays is the opposite one.
+        assert_eq!(
+            canvas.hit(pt(0.5, 0.0), VIEW),
+            Hit::Grip(Handle::Scale(1), pt(0.5, 0.0), Some(pt(0.0, 0.5)))
+        );
+        // On the middle of the top edge: the bottom edge's middle stays, so only the height changes.
+        assert_eq!(
+            canvas.hit(pt(0.25, 0.0), VIEW),
+            Hit::Grip(Handle::Scale(4), pt(0.25, 0.0), Some(pt(0.25, 0.5)))
+        );
+        // The middle of the left edge.
+        assert_eq!(
+            canvas.hit(pt(0.0, 0.25 + 3.0 / 450.0), VIEW),
+            Hit::Grip(Handle::Scale(7), pt(0.0, 0.25), Some(pt(0.5, 0.25)))
+        );
+    }
+
+    #[test]
+    fn a_handle_on_the_edge_of_the_picture_reaches_outside_it() {
+        let canvas = in_mode(Stage::Output, &alone(), Mode::Scale);
+        let hit = canvas.hit(pt(-4.0 / 800.0, -4.0 / 450.0), VIEW);
+        assert_eq!(
+            hit,
+            Hit::Grip(Handle::Scale(0), pt(0.0, 0.0), Some(pt(0.5, 0.5)))
+        );
+    }
+
+    #[test]
+    fn rotate_has_a_ring_round_each_corner_and_the_corner_stays_a_corner() {
+        let canvas = in_mode(Stage::Output, &alone(), Mode::Rotate);
+        assert_eq!(canvas.grips.len(), 4 + 4);
+        // 9 px from the top right corner: on its ring.
+        let hit = canvas.hit(pt(0.5 + 9.0 / 800.0, 0.0), VIEW);
+        assert_eq!(hit, Hit::Grip(Handle::Rotate(1), pt(0.5, 0.0), None));
+        // On the corner itself, inside the ring: the corner.
+        assert_eq!(
+            canvas.hit(pt(0.5, 0.0), VIEW),
+            Hit::Point(Surface::slice("a"), 1)
+        );
+        // Past the ring, off the slice: nothing to take.
+        assert_eq!(canvas.hit(pt(0.5 + 16.0 / 800.0, 0.0), VIEW), Hit::Nothing);
+    }
+
+    #[test]
+    fn the_input_stage_has_scale_handles_in_move_and_no_rings() {
+        let canvas = of(Stage::Input, &alone());
+        assert_eq!(canvas.grips.len(), 8);
+        assert!(
+            canvas
+                .grips
+                .iter()
+                .all(|g| matches!(g.handle, Handle::Scale(_)))
+        );
         assert!(canvas.bounds.is_some());
-        let both = one.pick_surface(&Surface::mask("m"), true, false);
+        let canvas = in_mode(Stage::Input, &alone(), Mode::Rotate);
+        assert!(
+            canvas
+                .grips
+                .iter()
+                .all(|g| !matches!(g.handle, Handle::Rotate(_)))
+        );
+        // The rectangle's body, and the diamond at its middle.
+        assert_eq!(
+            canvas.hit(pt(0.3, 0.3), VIEW),
+            Hit::Surface(Surface::slice("a"))
+        );
+        assert_eq!(canvas.marks.len(), 1);
+    }
+
+    #[test]
+    fn a_group_gets_one_box_and_no_points_to_grab() {
+        let both = alone().pick_surface(&Surface::mask("m"), true, false);
         let canvas = of(Stage::Output, &both);
         let b = canvas.bounds.unwrap();
         assert_eq!((b.x, b.y), (0.0, 0.0));
         assert!((b.width - 0.9).abs() < 1e-6);
-        // Several surfaces have no points to grab.
+        // Several surfaces have no points to grab, so Move shows the box's handles.
+        assert_eq!(canvas.grips.len(), 8);
         assert!(
             canvas
                 .grips
