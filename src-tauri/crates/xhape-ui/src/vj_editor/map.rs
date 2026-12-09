@@ -122,6 +122,8 @@ impl VjEditor {
             if let (Some(editor), Some(target)) = (weak.upgrade(), map::target_of(&kind, &target)) {
                 editor.map.borrow_mut().mode.pick(target);
                 editor.map_sync();
+                // A box of the inspector that was typed in would take the key that is being waited for.
+                editor.window.invoke_focus_keys();
             }
         });
         let weak = Rc::downgrade(self);
@@ -187,6 +189,13 @@ impl VjEditor {
         let vj = &state.document.project().vj;
         self.map.borrow_mut().marks = Marks::of(&vj.mappings);
         self.map_draw(vj);
+        // The switch of the Mappings panel shows the mode.
+        let on = self.map.borrow().mode.on;
+        let mut inspector = self.inspector.borrow_mut();
+        if inspector.state.map_on != on {
+            inspector.state.map_on = on;
+            inspector.changed();
+        }
     }
 
     fn map_draw(&self, vj: &Vj) {

@@ -11,7 +11,7 @@ use super::params::effect_rows;
 use super::{Button, Choice, Control, Do, Head, Number, Row, State, Word};
 
 /// The words of an effect: its name, or the graph's it uses.
-fn name(vj: &Vj, effect: &Effect) -> Word {
+pub(super) fn name(vj: &Vj, effect: &Effect) -> Word {
     match &effect.kind {
         EffectKind::Graph { patch, .. } => vj.graphs.effect(patch).map_or_else(
             || Word::key("vj.effect.graphMissing"),

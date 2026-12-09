@@ -95,6 +95,38 @@ fn everything() -> (Project, Vec<String>, String, String) {
     (project, clips, layer, first)
 }
 
+/// Collects the keys of `word` that have no words.
+fn lacking(
+    word: &Word,
+    say: &dyn Fn(&str) -> String,
+    with: &dyn Fn(&str, &str) -> String,
+    missing: &mut std::collections::BTreeSet<String>,
+) {
+    match word {
+        Word::Raw(_) => {}
+        Word::Key(key) => {
+            if say(key) == *key {
+                missing.insert(key.clone());
+            }
+        }
+        Word::With(key, value) => {
+            if with(key, value) == *key {
+                missing.insert(key.clone());
+            }
+        }
+        Word::First(keys, _) => {
+            if keys.iter().all(|key| say(key) == *key) {
+                missing.insert(keys.join(" | "));
+            }
+        }
+        Word::Join(parts, _) => {
+            for part in parts {
+                lacking(part, say, with, missing);
+            }
+        }
+    }
+}
+
 fn words_of(row: &Row) -> Vec<&Word> {
     let mut found = vec![&row.label];
     found.extend(row.hint.as_ref());
@@ -105,6 +137,10 @@ fn words_of(row: &Row) -> Vec<&Word> {
         Control::Text { placeholder, .. } => found.push(placeholder),
         Control::Head(head) => found.extend(head.buttons.iter().map(|b| &b.label)),
         Control::Buttons(buttons) => found.extend(buttons.iter().map(|b| &b.label)),
+        Control::Menu { title, items } => {
+            found.push(title);
+            found.extend(items.iter().map(|i| &i.word));
+        }
         _ => {}
     }
     found
@@ -155,29 +191,109 @@ fn every_word_the_inspector_asks_for_should_have_its_text() {
             for row in rows(&project.vj, &project.videos, &focus, &state) {
                 count += 1;
                 for word in words_of(&row) {
-                    match word {
-                        Word::Raw(_) => {}
-                        Word::Key(key) => {
-                            if say(key) == *key {
-                                missing.insert(key.clone());
-                            }
-                        }
-                        Word::With(key, value) => {
-                            if with(key, value) == *key {
-                                missing.insert(key.clone());
-                            }
-                        }
-                        Word::First(keys, _) => {
-                            if keys.iter().all(|key| say(key) == *key) {
-                                missing.insert(keys.join(" | "));
-                            }
-                        }
-                    }
+                    lacking(word, &say, &with, &mut missing);
                 }
             }
         }
     }
     assert!(count > 500, "{count} rows");
+    assert!(
+        missing.is_empty(),
+        "no words in ui/words.slint for: {missing:#?}"
+    );
+}
+
+/// The Mappings panel, with a mapping of every kind of target the show has and every fold open, has its words.
+#[test]
+fn every_word_the_mappings_panel_asks_for_should_have_its_text() {
+    use xhape_project::vj_mapping::{MidiKind, Source, Target};
+    i_slint_backend_testing::init_no_event_loop();
+    let window = VjWindow::new().unwrap();
+    let words = window.global::<Words>();
+    let say = |key: &str| words.invoke_label(key.into()).to_string();
+    let with = |key: &str, value: &str| words.invoke_label1(key.into(), value.into()).to_string();
+    let (mut project, clips, layer, _) = everything();
+    let group = project.vj.groups[0].id.clone();
+    let column = project.vj.decks[0].columns[0].id.clone();
+    let deck = project.vj.decks[0].id.clone();
+    let mut targets = vec![
+        Target::LayerOpacity {
+            layer: layer.clone(),
+        },
+        Target::LayerBypass {
+            layer: layer.clone(),
+        },
+        Target::LayerStop {
+            layer: layer.clone(),
+        },
+        Target::LayerTransition {
+            layer: layer.clone(),
+        },
+        Target::GroupMaster {
+            group: group.clone(),
+        },
+        Target::GroupBypass { group },
+        Target::ColumnLaunch { column },
+        Target::DeckSelect { deck },
+        Target::Dashboard { knob: 0 },
+        Target::LayerDashboard {
+            layer: layer.clone(),
+            knob: 1,
+        },
+        Target::ClipDashboard {
+            clip: clips[0].clone(),
+            knob: 2,
+        },
+        Target::ClipSpeed {
+            clip: clips[0].clone(),
+        },
+        Target::Crossfader,
+        Target::Bpm,
+        Target::StopAll,
+        Target::Blackout,
+        Target::BpmTap,
+    ];
+    targets.extend(
+        clips
+            .iter()
+            .map(|clip| Target::ClipLaunch { clip: clip.clone() }),
+    );
+    for effect in project.vj.layers[0].effects.clone() {
+        targets.push(Target::EffectBypass {
+            effect: effect.id.clone(),
+        });
+    }
+    for (at, target) in targets.into_iter().enumerate() {
+        // MIDI, with a controller that has a colour table now and then, so that the pads are of both kinds.
+        let source = Source::Midi {
+            port: (at % 2 == 0).then(|| "APC40".to_owned()),
+            channel: 1,
+            kind: MidiKind::Note,
+            number: (at % 100) as u8,
+        };
+        put(&mut project, VjOp::AddMapping { source, target });
+    }
+    let mut state = State {
+        tab: Tab::Mappings,
+        ..State::default()
+    };
+    // Every fold of the panel open: the pads show, a mapping is not folded.
+    for row in rows(&project.vj, &project.videos, &Focus::default(), &state) {
+        if let Control::Head(head) = &row.control
+            && let Some((id, _)) = &head.fold
+            && id.starts_with("pads:")
+        {
+            state.folded.insert(id.clone());
+        }
+    }
+    let mut missing = std::collections::BTreeSet::new();
+    let listed = rows(&project.vj, &project.videos, &Focus::default(), &state);
+    assert!(listed.len() > 100, "{} rows", listed.len());
+    for row in &listed {
+        for word in words_of(row) {
+            lacking(word, &say, &with, &mut missing);
+        }
+    }
     assert!(
         missing.is_empty(),
         "no words in ui/words.slint for: {missing:#?}"

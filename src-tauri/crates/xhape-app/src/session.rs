@@ -22,10 +22,10 @@ pub type SharedSession = Arc<Mutex<Session>>;
 #[derive(Serialize)]
 pub struct MappingsImported {
     #[serde(flatten)]
-    state: ProjectState,
-    imported: usize,
-    skipped: usize,
-    kept: usize,
+    pub state: ProjectState,
+    pub imported: usize,
+    pub skipped: usize,
+    pub kept: usize,
 }
 
 impl App {

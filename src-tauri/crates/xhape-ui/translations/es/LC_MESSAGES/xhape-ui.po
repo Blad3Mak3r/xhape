@@ -10019,6 +10019,18 @@ msgctxt "vj.mappings.invertNote"
 msgid "Turn the source round: its maximum gives the low end"
 msgstr "Da la vuelta al origen: su máximo da el valor bajo"
 
+msgctxt "vj.mappings.range"
+msgid "Range"
+msgstr "Rango"
+
+msgctxt "vj.mappings.mode"
+msgid "Button"
+msgstr "Botón"
+
+msgctxt "vj.mappings.followLabel"
+msgid "Follows"
+msgstr "Sigue"
+
 msgctxt "vj.mappings.delete"
 msgid "Delete the mapping"
 msgstr "Borrar la asignación"

@@ -8,8 +8,9 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value};
 use xhape_project::generator;
-use xhape_project::vj::{Clip, Effect, Generator, ModTarget, Modulation, VjOp};
+use xhape_project::vj::{Clip, Effect, Generator, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
+use xhape_project::vj_mapping::Target;
 
 use super::modulation::{self, Range, beat_label};
 use super::{Control, Number, Row, Word};
@@ -353,6 +354,30 @@ fn written(value: f64, whole: bool) -> Value {
         Value::from(value as i64)
     } else {
         Value::from(value)
+    }
+}
+
+/// How the number a mapping drives is counted when its target has a setting of its own: what the shown number is the
+/// value times, its unit and its decimals.
+pub(super) fn units_of(vj: &Vj, target: &Target) -> Option<(f64, String, usize)> {
+    let counted = |spec: Spec| match spec {
+        Spec::Number(n) => Some((n.shown, n.unit.to_owned(), n.decimals)),
+        _ => None,
+    };
+    match target {
+        Target::GeneratorNumber { name, .. } => generator_number(name).and_then(counted),
+        Target::EffectParam { effect, param } => {
+            let name = vj.find_effect(effect)?.kind.name();
+            let spec = xhape_project::vj_effects::catalog()
+                .iter()
+                .find(|spec| spec.name == name)?;
+            spec.params
+                .iter()
+                .map(Spec::from)
+                .find(|spec| spec.key() == param)
+                .and_then(counted)
+        }
+        _ => None,
     }
 }
 

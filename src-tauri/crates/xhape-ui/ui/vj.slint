@@ -9,6 +9,7 @@ import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
 import { LibraryBody, LibraryData } from "vj-library.slint";
 import { DockData, DockDropMark, DockLeaf, DockSashView, DockStrip, MonitorView } from "vj-dock.slint";
 import { VjMenu } from "vj-menu.slint";
+import { MapFileData, MapFileDialogs } from "vj-mapfile.slint";
 import { PresetDialogs, PresetsData } from "vj-presets.slint";
 import { MapBar, MapMark, MapState } from "vj-map.slint";
 
@@ -2367,12 +2368,11 @@ component DeckPanel inherits Panel {
 // ---- The panels of the dock ----
 
 // The inspector: the rows of the tab (`vj-inspector.slint`), which are `first` up to `last` of the rows the glue wrote.
-// The Mappings tab is the later item V7's.
 component InspectorBox inherits Rectangle {
     in property <int> tab;
     in property <[VjParam]> rows;
     in property <int> first;
-    if root.tab != 5: InspectorBody {
+    InspectorBody {
         x: 0;
         y: 0;
         width: root.width;
@@ -2380,13 +2380,6 @@ component InspectorBox inherits Rectangle {
         tab: root.tab;
         rows: root.rows;
         first: root.first;
-    }
-    if root.tab == 5: Text {
-        x: 12px;
-        y: 10px;
-        text: InspectorData.later;
-        color: Theme.ink-faint;
-        font-size: 12px;
     }
     // An effect of the library dropped anywhere on the panel goes to the stack of the tab (its own, not the Mappings).
     drop := DropArea {
@@ -2710,6 +2703,10 @@ export component VjWindow inherits BaseWindow {
     PresetDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
     private property <bool> presets-open: PresetsData.managing || PresetsData.asking || PresetsData.removing;
     changed presets-open => { if !root.presets-open { keys.focus(); } }
+    // The question an import of mappings asks.
+    MapFileDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
+    changed map-file-open => { if !root.map-file-open { keys.focus(); } }
+    private property <bool> map-file-open: MapFileData.asking;
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }
