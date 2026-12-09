@@ -25,7 +25,7 @@ pub fn rows(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) ->
         Tab::Group => group(vj, state),
         Tab::Composition => composition(vj, state),
         Tab::Dashboard => dashboard::rows(vj, &Scope::Composition, &vj.dashboard, state),
-        Tab::Mappings => Vec::new(),
+        Tab::Mappings => super::mappings::rows(vj, videos, state),
     }
 }
 
@@ -94,7 +94,7 @@ fn flag(id: String, label: &str, on: bool, set: impl Fn(bool) -> VjOp + 'static)
 
 // ---- Names ----
 
-fn layer_word(vj: &Vj, layer: &Layer) -> Word {
+pub(super) fn layer_word(vj: &Vj, layer: &Layer) -> Word {
     match &layer.name {
         Some(name) => Word::raw(name),
         None => Word::with(
@@ -104,7 +104,7 @@ fn layer_word(vj: &Vj, layer: &Layer) -> Word {
     }
 }
 
-fn clip_word(label: &ClipLabel) -> Word {
+pub(super) fn clip_word(label: &ClipLabel) -> Word {
     match label {
         ClipLabel::Named(name) | ClipLabel::Video(name) => Word::raw(name),
         ClipLabel::Generator(kind) => Word::key(format!("vj.generator.{kind}")),

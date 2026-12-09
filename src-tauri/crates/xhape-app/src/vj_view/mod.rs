@@ -10,6 +10,7 @@ pub mod inspector;
 pub mod layout;
 pub mod library;
 pub mod map;
+pub mod mapfile;
 pub mod output;
 pub mod presets;
 pub mod sketch;

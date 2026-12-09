@@ -758,6 +758,12 @@ fn words_should_ask_the_first_key_that_has_words() {
     assert_eq!(Word::first(&["a".into()], "raw").text(&say, &with), "raw");
     assert_eq!(Word::with("k", 3).text(&say, &with), "k:3");
     assert_eq!(first.keys(), vec!["a", "b"]);
+    let joined = Word::join(
+        vec![Word::key("b"), Word::raw("x"), Word::with("k", 3)],
+        " · ",
+    );
+    assert_eq!(joined.text(&say, &with), "Bee · x · k:3");
+    assert_eq!(joined.keys(), vec!["b", "k"]);
 }
 
 #[test]

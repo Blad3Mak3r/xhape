@@ -13,6 +13,7 @@ mod build;
 mod dashboard;
 mod effects;
 mod live;
+mod mappings;
 mod modulation;
 mod params;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod tests;
 
 pub use build::rows;
 pub use live::{commit, drag};
+pub use mappings::{Filter, target_word};
 
 /// A text of the screen: its own, or the words of a key of `src/i18n` (the first of a list that has words).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +32,8 @@ pub enum Word {
     First(Vec<String>, String),
     /// A key whose words take one value.
     With(String, String),
+    /// Words one after the other, set apart by the text (a place and what of it: `Layer 1 · Video`).
+    Join(Vec<Word>, &'static str),
 }
 
 impl Word {
@@ -45,6 +49,11 @@ impl Word {
         Self::With(key.into(), value.to_string())
     }
 
+    /// Words that follow one another, set apart by `apart`.
+    pub fn join(parts: Vec<Self>, apart: &'static str) -> Self {
+        Self::Join(parts, apart)
+    }
+
     /// The first of `keys` that has words, and else `fallback`.
     pub fn first(keys: &[String], fallback: &str) -> Self {
         Self::First(keys.to_vec(), fallback.to_owned())
@@ -56,6 +65,7 @@ impl Word {
             Self::Raw(_) => Vec::new(),
             Self::Key(key) | Self::With(key, _) => vec![key],
             Self::First(keys, _) => keys.iter().map(String::as_str).collect(),
+            Self::Join(parts, _) => parts.iter().flat_map(Self::keys).collect(),
         }
     }
 
@@ -79,6 +89,11 @@ impl Word {
                 }
                 fallback.clone()
             }
+            Self::Join(parts, apart) => parts
+                .iter()
+                .map(|part| part.text(say, with))
+                .collect::<Vec<_>>()
+                .join(apart),
         }
     }
 }
@@ -125,6 +140,10 @@ pub struct State {
     pub open: HashSet<String>,
     /// The knob of the dashboard whose name, modulation and links are shown.
     pub knob: usize,
+    /// The kind of source the Mappings panel lists.
+    pub filter: Filter,
+    /// Whether map mode is on, which the panel's switch shows (the screen keeps the mode, not this).
+    pub map_on: bool,
 }
 
 impl State {
@@ -149,6 +168,10 @@ impl State {
             }
             Do::Knob(knob) => {
                 self.knob = *knob;
+                true
+            }
+            Do::Filter(filter) => {
+                self.filter = *filter;
                 true
             }
             _ => false,
@@ -189,6 +212,13 @@ pub enum Do {
     Knob(usize),
     /// Opens the menu of presets of an effect or a stack, under the key that was pressed.
     Presets(super::presets::Menu),
+    /// Turns map mode on or off.
+    MapMode,
+    /// Picks a `.xhapemap` file to read the mappings of, and the one to write them to.
+    ImportMappings,
+    ExportMappings,
+    /// Lists only the mappings of this kind of source.
+    Filter(Filter),
 }
 
 /// What a setting is modulated by, and whether its rows are open.
@@ -446,6 +476,24 @@ pub enum Control {
         set: Setter<String>,
     },
     Buttons(Vec<Button>),
+    /// A switch whose flip is not an edit of the project: what it asks for.
+    Switch {
+        on: bool,
+        act: Do,
+    },
+    /// A dropdown of actions, under a title that says what is chosen; each item asks for something.
+    Menu {
+        title: Word,
+        items: Vec<MenuItem>,
+    },
+}
+
+/// An item of a menu: its words, whether it is the one chosen and what it asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuItem {
+    pub word: Word,
+    pub on: bool,
+    pub act: Do,
 }
 
 /// One row of an inspector.
@@ -516,6 +564,14 @@ impl Row {
         }
     }
 
+    /// What flipping the switch of the row to `on` asks for.
+    pub fn flip(&self, on: bool) -> Do {
+        match &self.control {
+            Control::Switch { act, .. } => act.clone(),
+            _ => self.flag(on).map_or(Do::Nothing, Do::Edit),
+        }
+    }
+
     /// The edit of a colour or a text typed in the row.
     pub fn text(&self, text: String) -> Option<VjOp> {
         match &self.control {
@@ -527,6 +583,9 @@ impl Row {
     /// What button `at` asks for; with `alt`, what an Alt-click does.
     pub fn press(&self, at: usize, alt: bool) -> Do {
         let buttons = match &self.control {
+            Control::Menu { items, .. } => {
+                return items.get(at).map_or(Do::Nothing, |item| item.act.clone());
+            }
             Control::Buttons(buttons) => buttons,
             Control::Head(head) => &head.buttons,
             _ => return Do::Nothing,
