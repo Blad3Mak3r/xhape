@@ -4,6 +4,7 @@
 
 use xhape_project::vj::{Effect, EffectKind, EffectTarget, MAX_EFFECTS, Vj, VjOp};
 use xhape_project::vj_effects::{CATEGORIES, catalog};
+use xhape_project::vj_mapping::Target;
 
 use super::super::library::graph_word;
 use super::super::presets;
@@ -183,7 +184,8 @@ fn effect_head_and_settings(
                 bypass: !effect.bypass,
             }),
         )
-        .on(effect.bypass),
+        .on(effect.bypass)
+        .mapped(Target::EffectBypass { effect: id.clone() }),
         Button::text(
             "S",
             Word::key("vj.effect.solo"),

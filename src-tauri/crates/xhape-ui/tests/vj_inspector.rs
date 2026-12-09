@@ -299,3 +299,17 @@ fn every_word_the_mappings_panel_asks_for_should_have_its_text() {
         "no words in ui/words.slint for: {missing:#?}"
     );
 }
+
+/// The words of linking a dashboard knob, in the bar of map mode and on the marks, have their text.
+#[test]
+fn the_words_of_linking_a_knob_should_have_their_text() {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = VjWindow::new().unwrap();
+    let words = window.global::<Words>();
+    for key in ["vj.map.linked", "vj.dashboard.link", "vj.dashboard.linking"] {
+        let text = words.invoke_label(key.into()).to_string();
+        assert_ne!(text, key, "{key}");
+    }
+    let bar = words.invoke_label1("vj.map.linkingKnob".into(), "3".into());
+    assert!(bar.contains('3') && !bar.contains("vj.map"), "{bar}");
+}

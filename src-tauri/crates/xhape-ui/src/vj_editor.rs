@@ -318,6 +318,12 @@ impl VjEditor {
                 .is_some_and(|e| e.key(&text, [ctrl, alt, shift, meta], repeat))
         });
         let weak = Rc::downgrade(self);
+        w.on_keys_lost(move || {
+            if let Some(e) = weak.upgrade() {
+                e.release_keys();
+            }
+        });
+        let weak = Rc::downgrade(self);
         w.on_key_released(move |text, ctrl, alt, shift, meta| {
             if let Some(e) = weak.upgrade() {
                 e.key_released(&text, [ctrl, alt, shift, meta]);

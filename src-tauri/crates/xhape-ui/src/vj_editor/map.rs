@@ -9,9 +9,9 @@ use slint::ComponentHandle;
 use slint::platform::Key;
 use xhape_app::control::LinkState;
 use xhape_app::vj::control::Controlled;
-use xhape_app::vj_view::map::{self, Escaped, MapMode, Marks};
+use xhape_app::vj_view::map::{self, Escaped, MapMode, Marks, Picked};
 use xhape_engine::control::KeyMsg;
-use xhape_project::vj::Vj;
+use xhape_project::vj::{Scope, Vj};
 use xhape_project::vj_mapping::Source;
 use xhape_project::{Project, VjOp};
 
@@ -120,10 +120,17 @@ impl VjEditor {
         let weak = Rc::downgrade(self);
         state.on_pick(move |kind, target| {
             if let (Some(editor), Some(target)) = (weak.upgrade(), map::target_of(&kind, &target)) {
-                editor.map.borrow_mut().mode.pick(target);
-                editor.map_sync();
-                // A box of the inspector that was typed in would take the key that is being waited for.
-                editor.window.invoke_focus_keys();
+                let picked = editor.map.borrow_mut().mode.pick(target);
+                match picked {
+                    Picked::Learn => {
+                        editor.map_sync();
+                        // A box of the inspector that was typed in would take the key that is being waited for.
+                        editor.window.invoke_focus_keys();
+                    }
+                    // The knob goes on being linked: the marks show the new link once the show is drawn.
+                    Picked::Link(op) => editor.edit(op),
+                    Picked::Nothing => {}
+                }
             }
         });
         let weak = Rc::downgrade(self);
@@ -136,6 +143,14 @@ impl VjEditor {
         state.on_exit(move || {
             if let Some(editor) = weak.upgrade() {
                 editor.map_set(false);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        state.on_link_done(move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.map.borrow_mut().mode.linking = None;
+                editor.map_sync();
+                editor.refresh();
             }
         });
     }
@@ -156,6 +171,35 @@ impl VjEditor {
         self.refresh();
     }
 
+    /// Starts linking the knob `knob` of the dashboard of `scope` to the numbers that are picked, or stops it; map mode
+    /// turns on.
+    pub(super) fn map_link(&self, scope: Scope, knob: usize) {
+        let was_on = self.map.borrow().mode.on;
+        self.map.borrow_mut().mode.link(scope, knob);
+        if !was_on {
+            self.map_lamps();
+        }
+        self.map_sync();
+        self.refresh();
+    }
+
+    /// Goes on linking, with the knob `knob` of `scope`.
+    pub(super) fn map_link_to(&self, scope: Scope, knob: usize) {
+        self.map.borrow_mut().mode.linking = Some((scope, knob));
+        self.map_sync();
+        self.refresh();
+    }
+
+    /// Whether a knob of the dashboard of `scope` is being linked.
+    pub(super) fn map_linking(&self, scope: &Scope) -> bool {
+        self.map
+            .borrow()
+            .mode
+            .linking
+            .as_ref()
+            .is_some_and(|(linking, _)| linking == scope)
+    }
+
     /// Escape leaves the wait for a source, then the mode; `false` when the mode is off and it means something else.
     fn map_escape(&self) -> bool {
         let escaped = self.map.borrow_mut().mode.escape();
@@ -172,7 +216,7 @@ impl VjEditor {
     pub(super) fn map_marks(&self, vj: &Vj) {
         let changed = {
             let mut view = self.map.borrow_mut();
-            let marks = Marks::of(&vj.mappings);
+            let marks = Marks::of_show(vj, view.mode.linking.as_ref());
             view.mode.on && view.marks != marks && {
                 view.marks = marks;
                 true
@@ -187,13 +231,20 @@ impl VjEditor {
     fn map_sync(&self) {
         let state = self.state.borrow();
         let vj = &state.document.project().vj;
-        self.map.borrow_mut().marks = Marks::of(&vj.mappings);
+        {
+            let mut view = self.map.borrow_mut();
+            view.marks = Marks::of_show(vj, view.mode.linking.as_ref());
+        }
         self.map_draw(vj);
-        // The switch of the Mappings panel shows the mode.
-        let on = self.map.borrow().mode.on;
+        // The switch of the Mappings panel shows the mode, and the key of a dashboard knob whether it is linked.
+        let (on, linking) = {
+            let view = self.map.borrow();
+            (view.mode.on, view.mode.linking.clone())
+        };
         let mut inspector = self.inspector.borrow_mut();
-        if inspector.state.map_on != on {
+        if inspector.state.map_on != on || inspector.state.linking != linking {
             inspector.state.map_on = on;
+            inspector.state.linking = linking;
             inspector.changed();
         }
     }
@@ -206,6 +257,7 @@ impl VjEditor {
         let status = view.mode.status(vj, &say, &with);
         let global = self.map_global();
         global.set_on(view.mode.on);
+        global.set_linking(view.mode.linking.is_some());
         // The head of the grid may have no room for the line: the status bar says it too.
         if view.mode.on {
             self.data().set_message(status.clone().into());
@@ -299,6 +351,14 @@ impl VjEditor {
         let Some(code) = code_of(text) else { return };
         let down = self.map.borrow_mut().down.remove(&code);
         if let Some(mods) = down {
+            self.send_key(code, mods, false);
+        }
+    }
+
+    /// The window lost the focus: every key that went down is let go, as the release would not come.
+    pub(super) fn release_keys(&self) {
+        let down: Vec<(String, [bool; 4])> = self.map.borrow_mut().down.drain().collect();
+        for (code, mods) in down {
             self.send_key(code, mods, false);
         }
     }

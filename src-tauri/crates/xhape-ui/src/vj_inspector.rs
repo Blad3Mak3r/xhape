@@ -9,7 +9,9 @@ use slint::{Model, ModelRc, VecModel};
 use xhape_app::vj_view::inspector::{
     self, Button, Choice, Control, Do, Focus, Number, Row, State, Tab, Word,
 };
+use xhape_app::vj_view::map::id_of;
 use xhape_project::Project;
+use xhape_project::vj_mapping::Target;
 
 use crate::live::Say;
 use crate::{MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam};
@@ -65,6 +67,13 @@ fn colour(hex: &str) -> slint::Color {
     slint::Color::from_rgb_u8(byte(1), byte(3), byte(5))
 }
 
+/// What a control that maps `target` tells the marks, as its kind and id (empty for a control that is not mapped).
+fn mapped(target: Option<&Target>, sig: &mut String) -> (slint::SharedString, slint::SharedString) {
+    let (kind, id) = target.map(id_of).unwrap_or_default();
+    sig.push_str(&format!("{{{kind}|{id}}}"));
+    (kind.into(), id.into())
+}
+
 fn number(number: &Number, say: &Say<'_>, sig: &mut String) -> VjNumber {
     let tag = text(&number.tag, say);
     let shown = number.text();
@@ -76,7 +85,10 @@ fn number(number: &Number, say: &Say<'_>, sig: &mut String) -> VjNumber {
         modulation.is_some_and(|m| m.on),
         modulation.is_some_and(|m| m.open),
     ));
+    let (map_kind, map_id) = mapped(number.map.as_ref(), sig);
     VjNumber {
+        map_kind,
+        map_id,
         present: true,
         tag: tag.into(),
         text: shown.into(),
@@ -103,7 +115,10 @@ fn buttons(buttons: &[Button], say: &Say<'_>, sig: &mut String) -> ModelRc<VjBut
                 "<{}|{letters}|{tip}|{}{}>",
                 button.icon, button.on, button.disabled
             ));
+            let (map_kind, map_id) = mapped(button.map.as_ref(), sig);
             VjButton {
+                map_kind,
+                map_id,
                 icon: button.icon.into(),
                 text: letters.into(),
                 tip: tip.into(),
@@ -144,7 +159,10 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         .map(|hint| text(hint, say))
         .unwrap_or_default();
     let mut sig = format!("{}|{label}|{hint}|{}|", row.id, row.depth);
+    let (map_kind, map_id) = mapped(row.map.as_ref(), &mut sig);
     let mut param = VjParam {
+        map_kind,
+        map_id,
         kind: 1,
         label: label.as_str().into(),
         hint: hint.into(),

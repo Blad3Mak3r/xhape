@@ -3,9 +3,11 @@
 //! is linked to a number from the map mode (V7), so here the links of the knob picked are shown, their limits set
 //! and a link taken away.
 
+use xhape_project::VideoAsset;
 use xhape_project::vj::{Knob, ModTarget, Scope, Vj, VjOp};
-use xhape_project::vj_mapping::KNOBS;
+use xhape_project::vj_mapping::{KNOBS, Target};
 
+use super::mappings::{target_word, units};
 use super::modulation::{self, Range};
 use super::{Button, Control, Do, Head, Number, Row, State, Word};
 
@@ -23,8 +25,29 @@ fn target(scope: &Scope, knob: usize) -> ModTarget {
     }
 }
 
+/// What a mapping of the knob `knob` of the dashboard of `scope` drives.
+fn knob_target(scope: &Scope, knob: usize) -> Target {
+    match scope {
+        Scope::Composition => Target::Dashboard { knob },
+        Scope::Layer { layer } => Target::LayerDashboard {
+            layer: layer.clone(),
+            knob,
+        },
+        Scope::Clip { clip } => Target::ClipDashboard {
+            clip: clip.clone(),
+            knob,
+        },
+    }
+}
+
 /// The rows of the dashboard of `scope`, whose knobs are `knobs`.
-pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec<Row> {
+pub(super) fn rows(
+    vj: &Vj,
+    videos: &[VideoAsset],
+    scope: &Scope,
+    knobs: &[Knob],
+    state: &State,
+) -> Vec<Row> {
     let (id, title, note) = match scope {
         Scope::Composition => (
             "dashboard".to_owned(),
@@ -55,6 +78,7 @@ pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec
             .as_ref()
             .filter(|name| !name.is_empty())
             .map_or_else(|| Word::with("vj.dashboard.knob", at + 1), Word::raw);
+        let map = knob_target(scope, at);
         let (scope, here) = (scope.clone(), at);
         let number = Number::new(
             Word::raw((at + 1).to_string()),
@@ -69,7 +93,8 @@ pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec
                 })
             },
         )
-        .percent();
+        .percent()
+        .mapped(map);
         out.push(Row::numbers(format!("{id}/knob/{at}"), label, vec![number]));
     }
     // The knob picked: which, its name, what turns it by itself, and what it moves.
@@ -78,7 +103,7 @@ pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec
             Button::text(
                 &(at + 1).to_string(),
                 Word::with("vj.dashboard.knob", at + 1),
-                Do::Knob(at),
+                Do::Knob(scope.clone(), at),
             )
             .on(at == picked)
         })
@@ -91,6 +116,7 @@ pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec
     ));
     out.extend(picked_rows(
         vj,
+        videos,
         scope,
         knobs.get(picked).unwrap_or(&empty),
         picked,
@@ -102,6 +128,7 @@ pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec
 
 fn picked_rows(
     vj: &Vj,
+    videos: &[VideoAsset],
     scope: &Scope,
     knob: &Knob,
     at: usize,
@@ -127,6 +154,24 @@ fn picked_rows(
             placeholder: Word::with("vj.dashboard.knob", at + 1),
             set: renamer,
         },
+    ));
+    // Linking turns map mode on: the numbers the knob moves are picked from their marks.
+    let linking = state.linking.as_ref() == Some(&(scope.clone(), at));
+    out.push(Row::new(
+        format!("{id}/link-key/{at}"),
+        Word::raw(""),
+        Control::Buttons(vec![
+            Button::text(
+                "",
+                Word::key(if linking {
+                    "vj.dashboard.linking"
+                } else {
+                    "vj.dashboard.link"
+                }),
+                Do::Link(scope.clone(), at),
+            )
+            .on(linking),
+        ]),
     ));
     let range = Range::new(0.0, 1.0, 100.0, "%", 0);
     let mod_target = target(scope, at);
@@ -163,14 +208,10 @@ fn picked_rows(
         ));
     }
     for (index, link) in knob.links.iter().enumerate() {
-        let kind = serde_json::to_value(&link.target)
-            .ok()
-            .and_then(|json| json.get("kind").and_then(|k| k.as_str().map(str::to_owned)))
-            .unwrap_or_default();
         let row = format!("{id}/link/{at}/{index}");
         out.push(Row::head(
             row.clone(),
-            Word::first(&[format!("vj.map.target.{kind}")], &kind),
+            target_word(vj, videos, &link.target),
             Head {
                 buttons: vec![Button::icon(
                     "close",
@@ -187,6 +228,7 @@ fn picked_rows(
         let Some((lo, hi)) = link.target.range(vj) else {
             continue;
         };
+        let (shown, unit, decimals) = units(vj, &link.target);
         let bound = |max: bool| {
             let (scope, target, other) = (
                 scope.clone(),
@@ -210,6 +252,8 @@ fn picked_rows(
                     })
                 },
             )
+            .unit(&unit, decimals)
+            .scaled(shown)
         };
         out.push(Row::numbers(
             format!("{row}/range"),

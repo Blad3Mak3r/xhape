@@ -315,6 +315,25 @@ impl Owner<'_> {
         }
     }
 
+    /// What a mapping of the number `key` drives, when it can be mapped.
+    fn map(&self, key: &str) -> Option<Target> {
+        match self {
+            Self::Effect(effect) => Some(Target::EffectParam {
+                effect: effect.id.clone(),
+                param: key.to_owned(),
+            }),
+            Self::Generator(clip, generator) => {
+                generator
+                    .numbers()
+                    .contains(&key)
+                    .then(|| Target::GeneratorNumber {
+                        clip: clip.id.clone(),
+                        name: key.to_owned(),
+                    })
+            }
+        }
+    }
+
     /// What drives the number `key` by itself: what a modulation of it is set on, and what it is now.
     fn modulation(&self, spec: &NumSpec) -> Option<(ModTarget, Option<Modulation>, Range)> {
         if !spec.modulatable {
@@ -448,6 +467,7 @@ fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String
         if let Some((target, current, range)) = owner.modulation(spec) {
             number.modulation = Some(modulation::button(&target, current.as_ref(), &range, open));
         }
+        number.map = owner.map(&spec.key);
         number
     };
     // The rows of the modulation of a number, under the row that holds it.

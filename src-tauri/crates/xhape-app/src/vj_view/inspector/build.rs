@@ -8,6 +8,7 @@ use xhape_project::vj::{
     MAX_SCALE, MAX_SPEED, MAX_TRANSITION, MIN_SPEED, ModTarget, Playback, Scope, TEMPO_BEATS,
     Tempo, Transform, TransformField, Trigger, Vj, VjOp,
 };
+use xhape_project::vj_mapping::Target;
 use xhape_project::{MediaKind, VideoAsset, VideoFit, media_kind};
 
 use super::dashboard;
@@ -21,10 +22,10 @@ use crate::vj_view::grid::{self, BlendRow, ClipLabel, Pick};
 pub fn rows(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec<Row> {
     match state.tab {
         Tab::Clip => clip(vj, videos, focus, state),
-        Tab::Layer => layer(vj, focus, state),
+        Tab::Layer => layer(vj, videos, focus, state),
         Tab::Group => group(vj, state),
         Tab::Composition => composition(vj, state),
-        Tab::Dashboard => dashboard::rows(vj, &Scope::Composition, &vj.dashboard, state),
+        Tab::Dashboard => dashboard::rows(vj, videos, &Scope::Composition, &vj.dashboard, state),
         Tab::Mappings => super::mappings::rows(vj, videos, state),
     }
 }
@@ -544,7 +545,8 @@ fn transport(clip: &Clip, timed: bool) -> Vec<Row> {
                 },
             )
             .unit("×", 2)
-            .step(0.05),
+            .step(0.05)
+            .mapped(Target::ClipSpeed { clip: id.clone() }),
         ],
     );
     if beats {
@@ -738,6 +740,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     ));
     out.extend(dashboard::rows(
         vj,
+        videos,
         &Scope::Clip { clip: id },
         &clip.dashboard,
         state,
@@ -794,7 +797,7 @@ fn level(layer: &Layer, field: &'static str, tag: &str, label: &str, state: &Sta
     )
 }
 
-fn layer(vj: &Vj, focus: &Focus<'_>, state: &State) -> Vec<Row> {
+fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec<Row> {
     let found = focus
         .layer
         .and_then(|id| vj.layers.iter().find(|layer| layer.id == id))
@@ -888,16 +891,19 @@ fn layer(vj: &Vj, focus: &Focus<'_>, state: &State) -> Vec<Row> {
         move |row| grid::transition_edit(&own, row),
     ));
     let layer_id = id.clone();
-    out.push(segments(
-        format!("{id}/autopilot"),
-        "vj.layer.autopilot",
-        &keyed("vj.autopilot", &AUTOPILOTS),
-        layer.autopilot,
-        move |mode| VjOp::LayerAutopilot {
-            layer: layer_id.clone(),
-            mode,
-        },
-    ));
+    out.push(
+        segments(
+            format!("{id}/autopilot"),
+            "vj.layer.autopilot",
+            &keyed("vj.autopilot", &AUTOPILOTS),
+            layer.autopilot,
+            move |mode| VjOp::LayerAutopilot {
+                layer: layer_id.clone(),
+                mode,
+            },
+        )
+        .mapped(Target::LayerAutopilot { layer: id.clone() }),
+    );
     let layer_id = id.clone();
     out.push(Row::numbers(
         format!("{id}/transition"),
@@ -941,6 +947,7 @@ fn layer(vj: &Vj, focus: &Focus<'_>, state: &State) -> Vec<Row> {
     ));
     out.extend(dashboard::rows(
         vj,
+        videos,
         &Scope::Layer { layer: id },
         &layer.dashboard,
         state,

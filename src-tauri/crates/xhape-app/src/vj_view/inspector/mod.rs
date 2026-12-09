@@ -7,7 +7,8 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use xhape_project::vj::VjOp;
+use xhape_project::vj::{Scope, VjOp};
+use xhape_project::vj_mapping::Target;
 
 mod build;
 mod dashboard;
@@ -144,6 +145,8 @@ pub struct State {
     pub filter: Filter,
     /// Whether map mode is on, which the panel's switch shows (the screen keeps the mode, not this).
     pub map_on: bool,
+    /// The dashboard knob being linked, which its key shows (the screen keeps this too).
+    pub linking: Option<(Scope, usize)>,
 }
 
 impl State {
@@ -166,7 +169,7 @@ impl State {
                 self.open.insert(key.clone());
                 true
             }
-            Do::Knob(knob) => {
+            Do::Knob(_, knob) => {
                 self.knob = *knob;
                 true
             }
@@ -208,8 +211,10 @@ pub enum Do {
         clip: String,
         index: usize,
     },
-    /// Picks a knob of the dashboard.
-    Knob(usize),
+    /// Picks a knob of the dashboard of a scope.
+    Knob(Scope, usize),
+    /// Starts linking a knob of the dashboard of a scope to the numbers picked, or stops it.
+    Link(Scope, usize),
     /// Opens the menu of presets of an effect or a stack, under the key that was pressed.
     Presets(super::presets::Menu),
     /// Turns map mode on or off.
@@ -262,6 +267,8 @@ pub struct Number {
     pub step: f64,
     pub whole: bool,
     pub modulation: Option<Mod>,
+    /// What a mapping of it drives, in map mode.
+    pub map: Option<Target>,
     set: Setter<f64>,
 }
 
@@ -286,6 +293,7 @@ impl Number {
             step: (max - min) / 100.0,
             whole: false,
             modulation: None,
+            map: None,
             set: Rc::new(set),
         }
     }
@@ -321,6 +329,11 @@ impl Number {
 
     pub(crate) fn step(mut self, step: f64) -> Self {
         self.step = step;
+        self
+    }
+
+    pub(crate) fn mapped(mut self, target: Target) -> Self {
+        self.map = Some(target);
         self
     }
 
@@ -385,6 +398,8 @@ pub struct Button {
     pub act: Do,
     /// What an Alt-click does instead.
     pub alt: Option<Do>,
+    /// What a mapping of it drives, in map mode.
+    pub map: Option<Target>,
 }
 
 impl Button {
@@ -397,6 +412,7 @@ impl Button {
             disabled: false,
             act,
             alt: None,
+            map: None,
         }
     }
 
@@ -409,6 +425,7 @@ impl Button {
             disabled: false,
             act,
             alt: None,
+            map: None,
         }
     }
 
@@ -419,6 +436,11 @@ impl Button {
 
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub(crate) fn mapped(mut self, target: Target) -> Self {
+        self.map = Some(target);
         self
     }
 }
@@ -506,6 +528,8 @@ pub struct Row {
     /// 1 for the rows of a modulation, under their setting.
     pub depth: u8,
     pub control: Control,
+    /// What a mapping of the whole row drives, in map mode.
+    pub map: Option<Target>,
 }
 
 impl Row {
@@ -516,6 +540,7 @@ impl Row {
             hint: None,
             depth: 0,
             control,
+            map: None,
         }
     }
 
@@ -533,6 +558,11 @@ impl Row {
 
     pub(crate) fn hint(mut self, hint: Word) -> Self {
         self.hint = Some(hint);
+        self
+    }
+
+    pub(crate) fn mapped(mut self, target: Target) -> Self {
+        self.map = Some(target);
         self
     }
 

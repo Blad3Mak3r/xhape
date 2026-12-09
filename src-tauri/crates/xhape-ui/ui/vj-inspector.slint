@@ -1,5 +1,6 @@
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
+import { MapMark } from "vj-map.slint";
 import { Icon, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
@@ -19,6 +20,9 @@ export struct VjNumber {
     can-modulate: bool,
     modulated: bool,
     open: bool,
+    // What a mapping of it drives in map mode (`xhape_app::vj_view::map`): a kind and an id, empty for none.
+    map-kind: string,
+    map-id: string,
 }
 
 export struct VjButton {
@@ -29,6 +33,8 @@ export struct VjButton {
     disabled: bool,
     // Pressing it opens a menu, which the glue fills, under the key.
     menu: bool,
+    map-kind: string,
+    map-id: string,
 }
 
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
@@ -56,6 +62,9 @@ export struct VjParam {
     // The small text at the end of a head.
     count: string,
     dim: bool,
+    // What a mapping of the whole row drives.
+    map-kind: string,
+    map-id: string,
 }
 
 export global InspectorData {
@@ -160,7 +169,7 @@ component ModKey inherits Rectangle {
 }
 
 // A number of a row: the slider (when it has the row to itself), the box and the modulation key.
-component ParamNumber inherits HorizontalLayout {
+component ParamNumber inherits Rectangle {
     in property <VjNumber> number;
     in property <bool> slider;
     in property <string> name;
@@ -171,33 +180,43 @@ component ParamNumber inherits HorizontalLayout {
     callback stepped(int, bool);
     callback reset();
     callback modulate();
-    spacing: 6px;
-    if root.slider: ParamSlider {
-        name: root.name;
-        fraction: root.number.fraction;
-        horizontal-stretch: 1;
-        moved(f) => { root.slid(f); }
-        ended(f) => { root.slid-end(f); }
+    HorizontalLayout {
+        spacing: 6px;
+        if root.slider: ParamSlider {
+            name: root.name;
+            fraction: root.number.fraction;
+            horizontal-stretch: 1;
+            moved(f) => { root.slid(f); }
+            ended(f) => { root.slid-end(f); }
+        }
+        NumberField {
+            label: root.number.tag;
+            unit: root.number.unit;
+            text: root.number.text;
+            min-width: 96px;
+            horizontal-stretch: root.slider ? 0 : 1;
+            preferred-width: root.slider ? 112px : 100px;
+            scrub-moved(dx, fine) => { root.scrubbed(dx, fine, false); }
+            scrub-ended(dx, fine) => { root.scrubbed(dx, fine, true); }
+            scrub-cancelled => { root.scrubbed(0px, false, true); }
+            stepped(direction, fine) => { root.stepped(direction, fine); }
+            typed(text) => { root.typed(text); }
+            reset => { root.reset(); }
+        }
+        if root.number.can-modulate: ModKey {
+            on: root.number.modulated;
+            open: root.number.open;
+            tip: InspectorData.mod-tip;
+            clicked => { root.modulate(); }
+        }
     }
-    NumberField {
-        label: root.number.tag;
-        unit: root.number.unit;
-        text: root.number.text;
-        min-width: 96px;
-        horizontal-stretch: root.slider ? 0 : 1;
-        preferred-width: root.slider ? 112px : 100px;
-        scrub-moved(dx, fine) => { root.scrubbed(dx, fine, false); }
-        scrub-ended(dx, fine) => { root.scrubbed(dx, fine, true); }
-        scrub-cancelled => { root.scrubbed(0px, false, true); }
-        stepped(direction, fine) => { root.stepped(direction, fine); }
-        typed(text) => { root.typed(text); }
-        reset => { root.reset(); }
-    }
-    if root.number.can-modulate: ModKey {
-        on: root.number.modulated;
-        open: root.number.open;
-        tip: InspectorData.mod-tip;
-        clicked => { root.modulate(); }
+    MapMark {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        kind: root.number.map-kind;
+        target: root.number.map-id;
     }
 }
 
@@ -244,6 +263,14 @@ component ParamKey inherits Rectangle {
         }
     }
     if root.key.tip != "": Tooltip { TipBubble { text: root.key.tip; } }
+    MapMark {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        kind: root.key.map-kind;
+        target: root.key.map-id;
+    }
 }
 
 // A switch (`.vj-sw`).
@@ -491,6 +518,14 @@ component ParamRow inherits Rectangle {
                 }
             }
         }
+    }
+    MapMark {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        kind: root.p.map-kind;
+        target: root.p.map-id;
     }
 }
 

@@ -1318,6 +1318,7 @@ export global Words {
     // The words of map mode on the VJ screen.
     public pure function label-vj-map(key: string) -> string {
         if key == "vj.map.learn" { return @tr("vj.map.learn" => "LEARN"); }
+        if key == "vj.map.linked" { return @tr("vj.map.linked" => "LINKED"); }
         if key == "vj.map.hint" { return @tr("vj.map.hint" => "Click a control, then move a MIDI control, send an OSC message, move a DMX channel or press a key. Right-click clears."); }
         return Words.label-vj-mappings(key);
     }
@@ -1462,6 +1463,7 @@ export global Words {
     // The messages of map mode that take one value.
     public pure function label1-vj-map(key: string, value: string) -> string {
         if key == "vj.map.waitingFor" { return @tr("vj.map.waitingFor" => "Waiting for a control, OSC message, DMX channel or key for {0}", value); }
+        if key == "vj.map.linkingKnob" { return @tr("vj.map.linkingKnob" => "Linking knob {0}: click the numbers it moves", value); }
         if key == "vj.map.keyTaken" { return @tr("vj.map.keyTaken" => "{0} is used by Xhape. Press another key.", value); }
         if key == "vj.mappings.count" { return @tr("vj.mappings.count" => "{0} mapped", value); }
         if key == "vj.mapfile.conflictTitle" { return @tr("vj.mapfile.conflictTitle" => "Mappings that would be overwritten: {0}", value); }

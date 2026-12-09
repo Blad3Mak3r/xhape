@@ -239,7 +239,7 @@ pub fn target_word(vj: &Vj, videos: &[VideoAsset], target: &Target) -> Word {
 
 /// How the number a continuous target takes is counted: the shown number is the value times the first, then its unit
 /// and its decimals.
-fn units(vj: &Vj, target: &Target) -> (f64, String, usize) {
+pub(super) fn units(vj: &Vj, target: &Target) -> (f64, String, usize) {
     match target {
         Target::LayerMaster { .. }
         | Target::LayerVolume { .. }
