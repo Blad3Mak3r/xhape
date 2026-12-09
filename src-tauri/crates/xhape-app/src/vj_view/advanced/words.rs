@@ -14,6 +14,8 @@ pub enum Word {
     Raw(String),
     Key(&'static str),
     Args(&'static str, Vec<Arg>),
+    /// Words joined by commas, then how many more there are (`Grid, Ids +2`); the summary of a menu of switches.
+    List(Vec<Word>, usize),
 }
 
 impl Word {
@@ -23,6 +25,14 @@ impl Word {
 
     pub fn args(key: &'static str, args: Vec<Arg>) -> Self {
         Self::Args(key, args)
+    }
+
+    /// The words of what is on, the first two and how many more; `none` when nothing is.
+    pub fn summary(on: Vec<Word>, none: Word) -> Self {
+        match on.len() {
+            0 => none,
+            n => Self::List(on.into_iter().take(2).collect(), n.saturating_sub(2)),
+        }
     }
 
     /// A key that takes one number or name.
@@ -46,6 +56,7 @@ impl Word {
                 }
                 found
             }
+            Self::List(words, _) => words.iter().flat_map(Self::keys).collect(),
         }
     }
 
@@ -68,6 +79,13 @@ impl Word {
                     })
                     .collect();
                 with(key, &values)
+            }
+            Self::List(words, more) => {
+                let shown: Vec<String> = words.iter().map(|word| word.text(say, with)).collect();
+                match more {
+                    0 => shown.join(", "),
+                    more => format!("{} +{more}", shown.join(", ")),
+                }
             }
         }
     }
@@ -96,5 +114,21 @@ mod tests {
                 ("setup.video.cornerName.topLeft", 0)
             ]
         );
+    }
+
+    #[test]
+    fn a_summary_names_two_and_counts_the_rest() {
+        let say = |key: &str| key.to_owned();
+        let with = |key: &str, _: &[String]| key.to_owned();
+        let name = |keys: &[&'static str]| {
+            Word::summary(
+                keys.iter().map(|k| Word::Key(k)).collect(),
+                Word::Key("none"),
+            )
+        };
+        assert_eq!(name(&[]).text(&say, &with), "none");
+        assert_eq!(name(&["a", "b"]).text(&say, &with), "a, b");
+        assert_eq!(name(&["a", "b", "c", "d"]).text(&say, &with), "a, b +2");
+        assert_eq!(name(&["a", "b", "c"]).keys(), [("a", 0), ("b", 0)]);
     }
 }

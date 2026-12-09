@@ -1,5 +1,7 @@
 //! The tools of the Advanced Output's middle: what it shows, how a drag moves things and what helps place them.
 
+use super::words::Word;
+
 /// What the middle shows: the composition the slices are cut from, or a screen they are placed on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Stage {
@@ -44,6 +46,23 @@ pub enum Switch {
     Grid,
     Snap,
     Guides,
+}
+
+impl Switch {
+    pub const ALL: [Self; 3] = [Self::Grid, Self::Snap, Self::Guides];
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        Self::ALL.get(usize::try_from(index).ok()?).copied()
+    }
+
+    /// The key of its words.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Grid => "vj.ao.grid",
+            Self::Snap => "vj.ao.snap",
+            Self::Guides => "vj.ao.guides",
+        }
+    }
 }
 
 /// A number of the tools, in pixels.
@@ -107,6 +126,22 @@ impl Tools {
         *flag = !*flag;
     }
 
+    pub fn is_on(&self, switch: Switch) -> bool {
+        match switch {
+            Switch::Grid => self.grid,
+            Switch::Snap => self.snap,
+            Switch::Guides => self.guides,
+        }
+    }
+
+    /// What the one menu of the switches shows: each switch with whether it is on, and what the button says.
+    pub fn view(&self) -> ([(Word, bool); 3], Word) {
+        let rows = Switch::ALL.map(|s| (Word::Key(s.key()), self.is_on(s)));
+        let on = rows.iter().filter(|(_, on)| *on).map(|(w, _)| w.clone());
+        let summary = Word::summary(on.collect(), Word::Key("setup.video.off"));
+        (rows, summary)
+    }
+
     pub fn get(&self, number: Number) -> u32 {
         match number {
             Number::GridWidth => self.grid_width,
@@ -149,6 +184,28 @@ mod tests {
         assert_eq!(tools.grid_width, 250);
         assert!(!tools.set(Number::SnapDistance, "65"));
         assert!(tools.set(Number::SnapDistance, "64"));
+    }
+
+    #[test]
+    fn the_menu_of_switches_says_which_are_on() {
+        let mut tools = Tools::default();
+        let say = |key: &str| key.to_owned();
+        let with = |key: &str, _: &[String]| key.to_owned();
+        let (rows, summary) = tools.view();
+        assert_eq!(rows[2], (Word::Key("vj.ao.guides"), true));
+        assert_eq!(summary.text(&say, &with), "vj.ao.guides");
+        tools.flip(Switch::Grid);
+        tools.flip(Switch::Snap);
+        assert_eq!(
+            tools.view().1.text(&say, &with),
+            "vj.ao.grid, vj.ao.snap +1"
+        );
+        tools.flip(Switch::Grid);
+        tools.flip(Switch::Snap);
+        tools.flip(Switch::Guides);
+        assert_eq!(tools.view().1.text(&say, &with), "setup.video.off");
+        assert_eq!(Switch::from_index(1), Some(Switch::Snap));
+        assert_eq!(Switch::from_index(3), None);
     }
 
     #[test]

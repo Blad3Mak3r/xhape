@@ -79,10 +79,6 @@ pub enum Body {
     },
     Colour(String),
     Flag(bool),
-    Segments {
-        options: Vec<Word>,
-        current: usize,
-    },
     Select {
         options: Vec<Word>,
         current: Option<usize>,
@@ -93,6 +89,18 @@ pub enum Body {
         fraction: f32,
     },
     Keys(Vec<Key>),
+    /// Switches in one dropdown, which stays open while they are flipped: each key's `on` is its tick, and `summary`
+    /// is what the closed dropdown says. A press of a key flips it.
+    Multi {
+        keys: Vec<Key>,
+        summary: Word,
+    },
+    /// One-shot actions in a dropdown that closes when one is chosen; `None` is a rule between groups (the
+    /// destructive ones go last, apart). A key's `on` is a tick. A press is of the entry, rules counting.
+    Menu {
+        title: Word,
+        items: Vec<Option<Key>>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -257,6 +265,25 @@ fn key(text: Word, on: bool, disabled: bool) -> Key {
     Key { text, on, disabled }
 }
 
+/// The Actions dropdown of an item: its keys with what each does, and `None` for a rule between groups.
+fn menu(items: Vec<Option<(Key, Do<()>)>>) -> Row {
+    let (keys, acts) = items
+        .into_iter()
+        .map(|item| match item {
+            Some((key, act)) => (Some(key), act),
+            None => (None, Rc::new(|()| Outcome::Nothing) as Do<()>),
+        })
+        .unzip();
+    Row::new(
+        Word::raw(""),
+        Body::Menu {
+            title: k("vj.ao.actions"),
+            items: keys,
+        },
+    )
+    .pressing(acts)
+}
+
 fn k(key: &'static str) -> Word {
     Word::Key(key)
 }
@@ -333,6 +360,42 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
             }
         }),
     );
+    let (hide, reset, remove) = (
+        {
+            let (sid, id, hidden) = (sid.clone(), id.clone(), slice.hidden);
+            Rc::new(move |()| {
+                mapping(
+                    &sid,
+                    MappingOp::SetHidden {
+                        id: id.clone(),
+                        hidden: !hidden,
+                    },
+                )
+            }) as Do<()>
+        },
+        {
+            let (sid, id) = (sid.clone(), id.clone());
+            Rc::new(move |()| mapping(&sid, MappingOp::ResetCorners { id: id.clone() })) as Do<()>
+        },
+        {
+            let (sid, id) = (sid.clone(), id.clone());
+            Rc::new(move |()| {
+                Outcome::Edit(
+                    Request::Mapping {
+                        screen: sid.clone(),
+                        op: MappingOp::Remove { id: id.clone() },
+                    },
+                    After::Clear,
+                )
+            }) as Do<()>
+        },
+    );
+    rows.push(menu(vec![
+        Some((key(k("setup.video.hide"), slice.hidden, false), hide)),
+        Some((key(k("setup.video.resetCorners"), false, false), reset)),
+        None,
+        Some((key(k("setup.video.removeSlice"), false, false), remove)),
+    ]));
     head(rows, "setup.video.inputValues");
     let input = slice.input;
     let fields = [
@@ -468,47 +531,6 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
             }),
         );
     }
-    let acts: Vec<Do<()>> = vec![
-        {
-            let (sid, id, hidden) = (sid.clone(), id.clone(), slice.hidden);
-            Rc::new(move |()| {
-                mapping(
-                    &sid,
-                    MappingOp::SetHidden {
-                        id: id.clone(),
-                        hidden: !hidden,
-                    },
-                )
-            })
-        },
-        {
-            let (sid, id) = (sid.clone(), id.clone());
-            Rc::new(move |()| mapping(&sid, MappingOp::ResetCorners { id: id.clone() }))
-        },
-        {
-            let (sid, id) = (sid, id);
-            Rc::new(move |()| {
-                Outcome::Edit(
-                    Request::Mapping {
-                        screen: sid.clone(),
-                        op: MappingOp::Remove { id: id.clone() },
-                    },
-                    After::Clear,
-                )
-            })
-        },
-    ];
-    rows.push(
-        Row::new(
-            Word::raw(""),
-            Body::Keys(vec![
-                key(k("setup.video.hide"), slice.hidden, false),
-                key(k("setup.video.resetCorners"), false, false),
-                key(k("setup.video.removeSlice"), false, false),
-            ]),
-        )
-        .pressing(acts),
-    );
 }
 
 fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
@@ -541,60 +563,58 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
         let sid = sid.clone();
         Rc::new(move |()| mask(&sid, op.clone(), after.clone()))
     };
-    let first = vec![
-        op(
-            MaskOp::SetInvert {
-                id: id.clone(),
-                invert: !mask_.invert,
-            },
-            After::Nothing,
-        ),
-        op(
-            MaskOp::SetHidden {
-                id: id.clone(),
-                hidden: !mask_.hidden,
-            },
-            After::Nothing,
-        ),
-    ];
-    let second = vec![
-        op(
-            MaskOp::AddPoint {
-                id: id.clone(),
-                after: at,
-            },
-            After::Points(vec![point + 1]),
-        ),
-        op(
-            MaskOp::RemovePoint {
-                id: id.clone(),
-                index: at,
-            },
-            After::Points(vec![point.saturating_sub(1)]),
-        ),
-        op(MaskOp::Remove { id }, After::Clear),
-    ];
     rows.push(
-        Row::new(
-            Word::raw(""),
-            Body::Keys(vec![
-                key(k("setup.video.invertMask"), mask_.invert, false),
-                key(k("setup.video.hide"), mask_.hidden, false),
-            ]),
-        )
-        .pressing(first),
+        Row::new(k("setup.video.invertMask"), Body::Flag(mask_.invert)).flipping({
+            let (sid, id) = (sid.clone(), id.clone());
+            move |invert| {
+                mask(
+                    &sid,
+                    MaskOp::SetInvert {
+                        id: id.clone(),
+                        invert,
+                    },
+                    After::Nothing,
+                )
+            }
+        }),
     );
-    rows.push(
-        Row::new(
-            Word::raw(""),
-            Body::Keys(vec![
-                key(k("setup.video.addPoint"), false, false),
-                key(k("setup.video.removePoint"), false, mask_.points.len() <= 3),
-                key(k("setup.video.removeMask"), false, false),
-            ]),
-        )
-        .pressing(second),
-    );
+    rows.push(menu(vec![
+        Some((
+            key(k("setup.video.hide"), mask_.hidden, false),
+            op(
+                MaskOp::SetHidden {
+                    id: id.clone(),
+                    hidden: !mask_.hidden,
+                },
+                After::Nothing,
+            ),
+        )),
+        Some((
+            key(k("setup.video.addPoint"), false, false),
+            op(
+                MaskOp::AddPoint {
+                    id: id.clone(),
+                    after: at,
+                },
+                After::Points(vec![point + 1]),
+            ),
+        )),
+        Some((
+            key(k("setup.video.removePoint"), false, mask_.points.len() <= 3),
+            op(
+                MaskOp::RemovePoint {
+                    id: id.clone(),
+                    index: at,
+                },
+                After::Points(vec![point.saturating_sub(1)]),
+            ),
+        )),
+        None,
+        Some((
+            key(k("setup.video.removeMask"), false, false),
+            op(MaskOp::Remove { id }, After::Clear),
+        )),
+    ]));
     rows.push(Row::new(k("setup.video.maskNote"), Body::Note));
 }
 
@@ -863,12 +883,19 @@ fn slider(
     })
 }
 
-/// A row of chips: each one a switch of the card.
+/// A dropdown of switches of the card, with a tick on each that is on.
 fn chips(label: Word, list: Vec<Chip>, edit: &Rc<CardEdit>) -> Row {
-    let keys = list
+    let keys: Vec<Key> = list
         .iter()
         .map(|(text, on, _)| key(k(text), *on, false))
         .collect();
+    let summary = Word::summary(
+        keys.iter()
+            .filter(|key| key.on)
+            .map(|key| key.text.clone())
+            .collect(),
+        k("setup.video.off"),
+    );
     let acts = list
         .into_iter()
         .map(|(_, _, flip)| {
@@ -876,7 +903,15 @@ fn chips(label: Word, list: Vec<Chip>, edit: &Rc<CardEdit>) -> Row {
             Rc::new(move |()| edit.with(flip)) as Do<()>
         })
         .collect();
-    Row::new(label, Body::Keys(keys)).pressing(acts)
+    Row::new(label, Body::Multi { keys, summary }).pressing(acts)
+}
+
+/// A switch of the card on its own row.
+fn flag(label: &'static str, on: bool, edit: &Rc<CardEdit>, set: fn(&mut TestCard, bool)) -> Row {
+    Row::new(k(label), Body::Flag(on)).flipping({
+        let edit = Rc::clone(edit);
+        move |on| edit.with(|c| set(c, on))
+    })
 }
 
 fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx: &Context<'_>) {
@@ -887,11 +922,7 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
         card: card.clone(),
     });
     head(rows, "vj.card.title");
-    rows.push(chips(
-        Word::raw(""),
-        vec![("vj.card.show", card.show, |c| c.show = !c.show)],
-        &edit,
-    ));
+    rows.push(flag("vj.card.show", card.show, &edit, |c, on| c.show = on));
     rows.push(Row::new(k("vj.card.showNote"), Body::Note));
     rows.push(
         Row::new(
@@ -936,9 +967,9 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
         rows.push(
             Row::new(
                 k("vj.card.cabinet"),
-                Body::Segments {
+                Body::Select {
                     options,
-                    current: preset.unwrap_or(0),
+                    current: Some(preset.unwrap_or(0)),
                 },
             )
             .hint(k("vj.card.cabinetHint"))
@@ -986,12 +1017,15 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
         } else {
             card.base.clone()
         };
+        let base_now = base.clone();
         rows.push(colour("vj.card.base", base, |c, v| c.base = v));
-        rows.push(chips(
-            Word::raw(""),
-            vec![("vj.card.auto", card.base.is_empty(), |c| c.base.clear())],
-            &edit,
-        ));
+        // Off keeps the colour it has now, which is then its own.
+        rows.push(
+            Row::new(k("vj.card.auto"), Body::Flag(card.base.is_empty())).flipping({
+                let (edit, base) = (Rc::clone(&edit), base_now);
+                move |on| edit.with(|c| c.base = if on { String::new() } else { base.clone() })
+            }),
+        );
         rows.push(
             Row::new(
                 k("vj.card.scheme"),
@@ -1012,12 +1046,14 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
         rows.push(
             Row::new(
                 k("vj.card.numbering"),
-                Body::Segments {
+                Body::Select {
                     options: NUMBERINGS.iter().map(|(_, key)| k(key)).collect(),
-                    current: NUMBERINGS
-                        .iter()
-                        .position(|(n, _)| *n == card.numbering)
-                        .unwrap_or(0),
+                    current: Some(
+                        NUMBERINGS
+                            .iter()
+                            .position(|(n, _)| *n == card.numbering)
+                            .unwrap_or(0),
+                    ),
                 },
             )
             .picking({
@@ -1045,12 +1081,6 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
                 ("vj.card.layer.diagonals", l.diagonals, |c| {
                     c.layers.diagonals = !c.layers.diagonals
                 }),
-            ],
-            &edit,
-        ));
-        rows.push(chips(
-            Word::raw(" "),
-            vec![
                 ("vj.card.layer.crosshair", l.crosshair, |c| {
                     c.layers.crosshair = !c.layers.crosshair
                 }),
@@ -1069,12 +1099,14 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
         rows.push(
             Row::new(
                 k("vj.card.guide"),
-                Body::Segments {
+                Body::Select {
                     options: WIDTHS.iter().map(|w| Word::raw(w.to_string())).collect(),
-                    current: WIDTHS
-                        .iter()
-                        .position(|w| *w == card.guide_width)
-                        .unwrap_or(1),
+                    current: Some(
+                        WIDTHS
+                            .iter()
+                            .position(|w| *w == card.guide_width)
+                            .unwrap_or(1),
+                    ),
                 },
             )
             .hint(k("vj.card.guideHint"))
@@ -1111,13 +1143,9 @@ fn card_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, index: usize, ctx
                 |c, v| c.label_y = v,
             ));
         }
-        rows.push(chips(
-            k("vj.card.logo"),
-            vec![("vj.card.logoShow", card.show_logo, |c| {
-                c.show_logo = !c.show_logo
-            })],
-            &edit,
-        ));
+        rows.push(flag("vj.card.logo", card.show_logo, &edit, |c, on| {
+            c.show_logo = on
+        }));
         if card.show_logo {
             let mut options = vec![k("vj.card.logoNone")];
             options.extend(ctx.images.iter().map(|(_, name)| Word::raw(name.clone())));

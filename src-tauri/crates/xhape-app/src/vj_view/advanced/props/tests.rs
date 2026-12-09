@@ -77,10 +77,12 @@ fn a_slice_shows_its_pixels_and_a_typed_value_goes_to_the_backend_as_the_text() 
     let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
     let rows = rows(&selection, &context(&screen, &status));
     assert_eq!(text_of(&rows[0]), "Slice 1");
+    // The actions dropdown comes right after the name.
+    assert!(matches!(rows[1].body, Body::Menu { .. }));
     // The input rectangle, in pixels of the composition: x, y, width, height.
-    let shown: Vec<&str> = rows[2..6].iter().map(text_of).collect();
+    let shown: Vec<&str> = rows[3..7].iter().map(text_of).collect();
     assert_eq!(shown, ["0", "0", "960", "540"]);
-    let outcome = rows[4].written("1000");
+    let outcome = rows[5].written("1000");
     let Outcome::Edit(Request::Mapping { screen, op }, After::Nothing) = outcome else {
         panic!("{outcome:?}");
     };
@@ -90,7 +92,7 @@ fn a_slice_shows_its_pixels_and_a_typed_value_goes_to_the_backend_as_the_text() 
     };
     assert_eq!((text.as_str(), size.width), ("1000", 1920.0));
     // The corners are in pixels of the display the screen is on.
-    assert_eq!(text_of(&rows[7 + 2]), "640");
+    assert_eq!(text_of(&rows[8 + 2]), "640");
 }
 
 #[test]
@@ -98,11 +100,22 @@ fn deleting_a_slice_lets_go_of_the_selection() {
     let (screen, status) = (screen(), status());
     let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
     let rows = rows(&selection, &context(&screen, &status));
-    let keys = rows
+    let actions = rows
         .iter()
-        .find(|row| matches!(&row.body, Body::Keys(keys) if keys.len() == 3))
+        .find(|row| matches!(&row.body, Body::Menu { .. }))
         .unwrap();
-    let Outcome::Edit(Request::Mapping { op, .. }, after) = keys.pressed(2) else {
+    // Hide, Reset corners, a rule, then the delete, which comes last and apart.
+    let Body::Menu { items, .. } = &actions.body else {
+        unreachable!()
+    };
+    assert_eq!(items.len(), 4);
+    assert!(items[2].is_none());
+    assert_eq!(
+        items[3].as_ref().unwrap().text,
+        Word::Key("setup.video.removeSlice")
+    );
+    assert_eq!(actions.pressed(2), Outcome::Nothing);
+    let Outcome::Edit(Request::Mapping { op, .. }, after) = actions.pressed(3) else {
         panic!("not an edit");
     };
     assert_eq!(op, MappingOp::Remove { id: "a".into() });
@@ -116,9 +129,10 @@ fn the_test_card_edits_send_the_whole_card_with_the_one_change() {
     let rows = rows(&selection, &context(&screen, &status));
     let show = rows
         .iter()
-        .find(|row| matches!(&row.body, Body::Keys(keys) if keys.len() == 1 && keys[0].text == Word::Key("vj.card.show")))
+        .find(|row| row.label == Word::Key("vj.card.show"))
         .unwrap();
-    let Outcome::Edit(Request::Mapping { op, .. }, _) = show.pressed(0) else {
+    assert_eq!(show.body, Body::Flag(false));
+    let Outcome::Edit(Request::Mapping { op, .. }, _) = show.flipped(true) else {
         panic!("not an edit");
     };
     let MappingOp::SetTestCard { id, card } = op else {
@@ -157,19 +171,21 @@ fn a_mask_keeps_three_points_and_adding_one_picks_the_next() {
     let (screen, status) = (screen(), status());
     let selection = Selection::default().pick_point(&Surface::mask("m"), 1, false);
     let rows = rows(&selection, &context(&screen, &status));
-    let Some(Body::Keys(keys)) = rows.iter().rev().find_map(|r| match &r.body {
-        Body::Keys(keys) if keys.len() == 3 => Some(r.body.clone()),
-        _ => None,
-    }) else {
-        panic!("no keys");
-    };
-    assert!(keys[1].disabled, "three points are the least");
-    let keys_row = rows
+    let actions = rows
         .iter()
-        .rev()
-        .find(|r| matches!(&r.body, Body::Keys(k) if k.len() == 3))
+        .find(|r| matches!(&r.body, Body::Menu { .. }))
         .unwrap();
-    let Outcome::Edit(Request::Mask { op, .. }, after) = keys_row.pressed(0) else {
+    let Body::Menu { items, .. } = &actions.body else {
+        unreachable!()
+    };
+    // Hide, Add point, Remove point, a rule, Delete mask.
+    assert_eq!(items.len(), 5);
+    assert!(
+        items[2].as_ref().unwrap().disabled,
+        "three points are the least"
+    );
+    assert!(items[3].is_none());
+    let Outcome::Edit(Request::Mask { op, .. }, after) = actions.pressed(1) else {
         panic!("not an edit");
     };
     assert_eq!(
@@ -180,6 +196,100 @@ fn a_mask_keeps_three_points_and_adding_one_picks_the_next() {
         }
     );
     assert_eq!(after, After::Points(vec![2]));
+    // Invert is a switch of its own.
+    let invert = rows
+        .iter()
+        .find(|r| r.label == Word::Key("setup.video.invertMask"))
+        .unwrap();
+    let Outcome::Edit(Request::Mask { op, .. }, _) = invert.flipped(true) else {
+        panic!("not an edit");
+    };
+    assert_eq!(
+        op,
+        MaskOp::SetInvert {
+            id: "m".into(),
+            invert: true
+        }
+    );
+}
+
+#[test]
+fn no_choice_of_three_or_more_is_a_row_of_keys() {
+    let (screen, status) = (screen(), status());
+    let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
+    let rows = rows(&selection, &context(&screen, &status));
+    for row in &rows {
+        if let Body::Keys(keys) = &row.body {
+            assert!(keys.len() < 3, "{:?}", row.label);
+        }
+    }
+    // The cabinet, the numbering and the guides are lists to pick from.
+    for label in ["vj.card.cabinet", "vj.card.numbering", "vj.card.guide"] {
+        let row = rows.iter().find(|r| r.label == Word::Key(label)).unwrap();
+        assert!(matches!(row.body, Body::Select { .. }), "{label}");
+    }
+}
+
+#[test]
+fn the_layers_are_one_dropdown_that_says_which_are_on_and_flips_one() {
+    let (screen, status) = (screen(), status());
+    let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
+    let rows = rows(&selection, &context(&screen, &status));
+    let layers = rows
+        .iter()
+        .find(|r| r.label == Word::Key("vj.card.layers"))
+        .unwrap();
+    let Body::Multi { keys, summary } = &layers.body else {
+        panic!("not a multi");
+    };
+    assert_eq!(keys.len(), 8);
+    let on: Vec<&Key> = keys.iter().filter(|k| k.on).collect();
+    let Word::List(shown, more) = summary else {
+        panic!("{summary:?}");
+    };
+    assert_eq!(shown.len(), on.len().min(2));
+    assert_eq!(*more, on.len().saturating_sub(2));
+    // The first key is the grid; flipping it sends the card with it the other way.
+    let was = keys[0].on;
+    let Outcome::Edit(Request::Mapping { op, .. }, _) = layers.pressed(0) else {
+        panic!("not an edit");
+    };
+    let MappingOp::SetTestCard { card, .. } = op else {
+        panic!("{op:?}");
+    };
+    assert_eq!(card.layers.grid, !was);
+    // The parts of the label are the other dropdown, there while the label layer is on.
+    let label = rows
+        .iter()
+        .find(|r| r.label == Word::Key("vj.card.label"))
+        .unwrap();
+    assert!(matches!(&label.body, Body::Multi { keys, .. } if keys.len() == 3));
+}
+
+#[test]
+fn auto_colour_is_a_switch_and_off_keeps_the_colour_it_has() {
+    let (screen, status) = (screen(), status());
+    let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
+    let rows = rows(&selection, &context(&screen, &status));
+    let auto = rows
+        .iter()
+        .find(|r| r.label == Word::Key("vj.card.auto"))
+        .unwrap();
+    assert_eq!(auto.body, Body::Flag(true));
+    let Outcome::Edit(Request::Mapping { op, .. }, _) = auto.flipped(false) else {
+        panic!("not an edit");
+    };
+    let MappingOp::SetTestCard { card, .. } = op else {
+        panic!("{op:?}");
+    };
+    assert!(card.base.starts_with('#'), "{}", card.base);
+    let Outcome::Edit(Request::Mapping { op, .. }, _) = auto.flipped(true) else {
+        panic!("not an edit");
+    };
+    let MappingOp::SetTestCard { card, .. } = op else {
+        panic!("{op:?}");
+    };
+    assert!(card.base.is_empty());
 }
 
 #[test]
