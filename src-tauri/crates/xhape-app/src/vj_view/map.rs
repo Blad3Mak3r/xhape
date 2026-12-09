@@ -2,11 +2,11 @@
 //! says about its mappings (a word and a source), and what Escape does. Nothing in this module knows Slint; the
 //! screen asks about a control by what it is (`kind` and the id of what it acts on) and draws the answer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use xhape_project::keymap::ActionView;
-use xhape_project::vj::Vj;
-use xhape_project::vj_mapping::{Mapping, MidiKind, Source, Target};
+use xhape_project::vj::{Scope, Vj, VjOp};
+use xhape_project::vj_mapping::{Mapping, MidiKind, Source, Target, linkable};
 
 use super::Name;
 use super::grid::clip_label;
@@ -15,17 +15,65 @@ use super::grid::clip_label;
 pub type Say<'a> = &'a dyn Fn(&str) -> String;
 pub type Say1<'a> = &'a dyn Fn(&str, &str) -> String;
 
+/// Between the parts of the id of a target that names more than one thing (an effect and its setting).
+const PART: char = '\u{1f}';
+
+/// The fields a target of this kind names, in the order its id gives them.
+fn fields_of(kind: &str) -> Vec<&'static str> {
+    match kind {
+        "effectBypass" => vec!["effect"],
+        "effectParam" => vec!["effect", "param"],
+        "generatorNumber" => vec!["clip", "name"],
+        "layerMixer" => vec!["layer", "name"],
+        "groupMixer" => vec!["group", "name"],
+        "dashboard" => vec!["knob"],
+        "layerDashboard" => vec!["layer", "knob"],
+        "clipDashboard" => vec!["clip", "knob"],
+        "clipSpeed" => vec!["clip"],
+        _ => ["layer", "group", "clip", "column", "deck"]
+            .into_iter()
+            .find(|field| kind.starts_with(field))
+            .into_iter()
+            .collect(),
+    }
+}
+
 /// The target a control is, from its kind (the serde name of the target) and the id of the layer, group, clip,
-/// column or deck it acts on (empty for the controls of the composition). `None` for what that does not name.
+/// column or deck it acts on (empty for the controls of the composition); a target that names several things has
+/// them joined by a separator (see [`id_of`]). `None` for what that does not name.
 pub fn target_of(kind: &str, id: &str) -> Option<Target> {
     let mut value = serde_json::json!({ "kind": kind });
-    let field = ["layer", "group", "clip", "column", "deck"]
-        .into_iter()
-        .find(|field| kind.starts_with(field));
-    if let (Some(field), false) = (field, id.is_empty()) {
-        value[field] = id.into();
+    let fields = fields_of(kind);
+    // A kind that starts like a thing (`deckNext`) and has no id names the composition's control.
+    if !fields.is_empty() && !(id.is_empty() && fields.len() == 1 && kind.starts_with(fields[0])) {
+        let parts: Vec<&str> = id.split(PART).collect();
+        if parts.len() != fields.len() || parts.iter().any(|part| part.is_empty()) {
+            return None;
+        }
+        for (field, part) in fields.into_iter().zip(parts) {
+            value[field] = if field == "knob" {
+                part.parse::<usize>().ok()?.into()
+            } else {
+                part.into()
+            };
+        }
     }
     serde_json::from_value(value).ok()
+}
+
+/// The kind and the id a control that maps `target` gives the screen: the inverse of [`target_of`].
+pub fn id_of(target: &Target) -> (String, String) {
+    let value = serde_json::to_value(target).unwrap_or_default();
+    let kind = value["kind"].as_str().unwrap_or_default().to_owned();
+    let id = fields_of(&kind)
+        .into_iter()
+        .map(|field| match &value[field] {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(&PART.to_string());
+    (kind, id)
 }
 
 /// What a control shows in map mode.
@@ -35,6 +83,10 @@ pub enum State {
     Mapped,
     /// The control waits for a source.
     Learning,
+    /// A knob being linked drives it.
+    Linked,
+    /// A knob being linked cannot drive it.
+    Off,
 }
 
 /// What Escape did.
@@ -44,14 +96,46 @@ pub enum Escaped {
     Nothing,
     /// The wait for a source was left.
     Learn,
+    /// The linking of a knob was left.
+    Link,
     /// Map mode was left.
     Mode,
+}
+
+/// What a click on a control did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Picked {
+    /// The control waits for a source.
+    Learn,
+    /// A knob being linked took the control: the edit that links it.
+    Link(VjOp),
+    /// A knob is being linked and cannot drive this control.
+    Nothing,
 }
 
 /// The sources of every target of the show, in the order the mappings are kept.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Marks {
     by_target: HashMap<Target, Vec<Source>>,
+    /// What the knob being linked drives.
+    linked: HashSet<Target>,
+}
+
+/// The targets the knob `knob` of the dashboard of `scope` drives.
+fn links_of(vj: &Vj, scope: &Scope, knob: usize) -> HashSet<Target> {
+    let knobs = match scope {
+        Scope::Composition => Some(&vj.dashboard),
+        Scope::Layer { layer } => vj
+            .layers
+            .iter()
+            .find(|l| l.id == *layer)
+            .map(|l| &l.dashboard),
+        Scope::Clip { clip } => vj.find_clip(clip).map(|(_, clip)| &clip.dashboard),
+    };
+    knobs
+        .and_then(|knobs| knobs.get(knob))
+        .map(|knob| knob.links.iter().map(|link| link.target.clone()).collect())
+        .unwrap_or_default()
 }
 
 impl Marks {
@@ -63,7 +147,19 @@ impl Marks {
                 .or_default()
                 .push(mapping.source.clone());
         }
-        Self { by_target }
+        Self {
+            by_target,
+            linked: HashSet::new(),
+        }
+    }
+
+    /// The marks of the show, with what the knob being linked drives.
+    pub fn of_show(vj: &Vj, linking: Option<&(Scope, usize)>) -> Self {
+        let mut marks = Self::of(&vj.mappings);
+        if let Some((scope, knob)) = linking {
+            marks.linked = links_of(vj, scope, *knob);
+        }
+        marks
     }
 
     pub fn sources(&self, target: &Target) -> &[Source] {
@@ -109,6 +205,8 @@ pub struct MapMode {
     pub learned: Option<Source>,
     /// The key that was refused because the app uses it, until the next try.
     pub refused: Option<Source>,
+    /// The dashboard knob (of the composition, a layer or a clip) whose numbers are being picked.
+    pub linking: Option<(Scope, usize)>,
 }
 
 impl MapMode {
@@ -124,23 +222,49 @@ impl MapMode {
         true
     }
 
-    /// Escape leaves the wait for a source first, then the mode.
+    /// Escape leaves the wait for a source first, then the linking, then the mode.
     pub fn escape(&mut self) -> Escaped {
         if !self.on {
             Escaped::Nothing
         } else if self.learn.take().is_some() {
             Escaped::Learn
+        } else if self.linking.take().is_some() {
+            Escaped::Link
         } else {
             self.set(false);
             Escaped::Mode
         }
     }
 
-    /// A click on a control: wait for its source.
-    pub fn pick(&mut self, target: Target) {
+    /// A click on a control: with a knob being linked, link it; otherwise wait for its source.
+    pub fn pick(&mut self, target: Target) -> Picked {
+        if let Some((scope, knob)) = &self.linking {
+            return if linkable(&target) {
+                Picked::Link(VjOp::DashboardLink {
+                    scope: scope.clone(),
+                    knob: *knob,
+                    target,
+                    min: None,
+                    max: None,
+                })
+            } else {
+                Picked::Nothing
+            };
+        }
         self.learn = Some(target);
         self.learned = None;
         self.refused = None;
+        Picked::Learn
+    }
+
+    /// Starts linking the knob `knob` of `scope`, which turns the mode on, or stops it when it was that one.
+    pub fn link(&mut self, scope: Scope, knob: usize) {
+        let same = self.linking.as_ref() == Some(&(scope.clone(), knob));
+        self.on = true;
+        self.learn = None;
+        self.learned = None;
+        self.refused = None;
+        self.linking = if same { None } else { Some((scope, knob)) };
     }
 
     /// The backend learned `source` for the target that waited.
@@ -156,7 +280,11 @@ impl MapMode {
     }
 
     pub fn state(&self, marks: &Marks, target: &Target) -> State {
-        if self.learn.as_ref() == Some(target) {
+        if self.linking.is_some() && !linkable(target) {
+            State::Off
+        } else if self.linking.is_some() && marks.linked.contains(target) {
+            State::Linked
+        } else if self.learn.as_ref() == Some(target) {
             State::Learning
         } else if marks.sources(target).is_empty() {
             State::Free
@@ -171,6 +299,7 @@ impl MapMode {
         let sources = marks.sources(target);
         match (self.state(marks, target), sources.first()) {
             (State::Learning, _) => say("vj.map.learn"),
+            (State::Linked, _) => say("vj.map.linked"),
             (_, Some(first)) => {
                 let label = source_label(first);
                 let more = sources.len() - 1;
@@ -193,6 +322,9 @@ impl MapMode {
                 "vj.map.keyTaken",
                 label.strip_prefix("Key ").unwrap_or(&label),
             );
+        }
+        if let Some((_, knob)) = &self.linking {
+            return with("vj.map.linkingKnob", &(knob + 1).to_string());
         }
         match &self.learn {
             Some(target) => with("vj.map.waitingFor", &target_label(target, vj, say, with)),
@@ -580,6 +712,113 @@ mod tests {
             mode.status(&project.vj, &say, &with),
             "vj.map.keyTaken(Ctrl+S)"
         );
+    }
+
+    #[test]
+    fn a_target_of_several_parts_should_go_through_its_id_and_back() {
+        let targets = [
+            Target::EffectBypass { effect: "e".into() },
+            Target::EffectParam {
+                effect: "e".into(),
+                param: "amount".into(),
+            },
+            Target::GeneratorNumber {
+                clip: "c".into(),
+                name: "size".into(),
+            },
+            Target::ClipSpeed { clip: "c".into() },
+            Target::Dashboard { knob: 3 },
+            Target::LayerDashboard {
+                layer: "l".into(),
+                knob: 7,
+            },
+            Target::ClipDashboard {
+                clip: "c".into(),
+                knob: 0,
+            },
+            Target::LayerAutopilot { layer: "l".into() },
+            Target::Crossfader,
+        ];
+        for target in targets {
+            let (kind, id) = id_of(&target);
+            assert_eq!(target_of(&kind, &id), Some(target), "{kind}");
+        }
+        assert_eq!(target_of("effectParam", "e"), None);
+        assert_eq!(target_of("dashboard", "x"), None);
+    }
+
+    #[test]
+    fn linking_should_mark_what_the_knob_drives_and_dim_what_it_cannot() {
+        let mut project = show();
+        let layer = project.vj.layers[0].id.clone();
+        let opacity = Target::LayerOpacity {
+            layer: layer.clone(),
+        };
+        let bypass = Target::LayerBypass { layer };
+        xhape_project::vj::apply(
+            &mut project,
+            VjOp::DashboardLink {
+                scope: Scope::Composition,
+                knob: 0,
+                target: opacity.clone(),
+                min: None,
+                max: None,
+            },
+            || "x".to_owned(),
+        )
+        .unwrap();
+        let mut mode = MapMode::default();
+        mode.link(Scope::Composition, 0);
+        assert!(mode.on);
+        let marks = Marks::of_show(&project.vj, mode.linking.as_ref());
+        assert_eq!(mode.state(&marks, &opacity), State::Linked);
+        assert_eq!(mode.tag(&marks, &opacity, true, &say), "vj.map.linked");
+        assert_eq!(mode.state(&marks, &bypass), State::Off);
+        assert_eq!(
+            mode.state(&marks, &Target::Dashboard { knob: 1 }),
+            State::Off
+        );
+        // Another knob drives nothing yet.
+        mode.link(Scope::Composition, 1);
+        let marks = Marks::of_show(&project.vj, mode.linking.as_ref());
+        assert_eq!(mode.state(&marks, &opacity), State::Free);
+        assert_eq!(
+            mode.status(&project.vj, &say, &with),
+            "vj.map.linkingKnob(2)"
+        );
+    }
+
+    #[test]
+    fn a_click_while_linking_should_link_what_can_be_linked() {
+        let mut mode = MapMode::default();
+        mode.link(Scope::Composition, 2);
+        let target = Target::LayerOpacity { layer: "l".into() };
+        assert_eq!(
+            mode.pick(target.clone()),
+            Picked::Link(VjOp::DashboardLink {
+                scope: Scope::Composition,
+                knob: 2,
+                target,
+                min: None,
+                max: None,
+            })
+        );
+        assert_eq!(mode.pick(Target::Blackout), Picked::Nothing);
+        assert!(mode.learn.is_none());
+        // The key of the knob that was being linked stops it.
+        mode.link(Scope::Composition, 2);
+        assert!(mode.on && mode.linking.is_none());
+        assert_eq!(mode.pick(Target::Blackout), Picked::Learn);
+    }
+
+    #[test]
+    fn escape_should_leave_the_wait_then_the_linking_then_the_mode() {
+        let mut mode = MapMode::default();
+        mode.link(Scope::Composition, 0);
+        assert_eq!(mode.escape(), Escaped::Link);
+        assert!(mode.on && mode.linking.is_none());
+        assert_eq!(mode.escape(), Escaped::Mode);
+        assert!(!mode.on);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use xhape_core::FrameRate;
-use xhape_project::vj::{Generator, Vj, VjOp};
+use xhape_project::vj::{Generator, Scope, Vj, VjOp};
+use xhape_project::vj_mapping::Target;
 use xhape_project::{Project, ProjectMode};
 
 use super::*;
@@ -588,10 +589,13 @@ fn the_dashboard_should_list_eight_knobs_and_the_one_picked() {
         ));
     }
     // Picking a knob shows its name, and the first has none that moves anything.
-    assert_eq!(find(&rows, "/pick").press(3, false), Do::Knob(3));
+    assert_eq!(
+        find(&rows, "/pick").press(3, false),
+        Do::Knob(Scope::Composition, 3)
+    );
     // The eight keys are the row, so it is not labelled like the name field below them.
     assert_eq!(find(&rows, "/pick").label, Word::raw(""));
-    assert!(state.apply(&Do::Knob(3)));
+    assert!(state.apply(&Do::Knob(Scope::Composition, 3)));
     let rows = of(&project, &state, &Focus::default());
     assert!(matches!(
         find(&rows, "/name/3").text("Strobe".into()),
@@ -619,6 +623,12 @@ fn the_links_of_a_knob_should_be_unlinked_and_limited() {
     };
     let rows = of(&project, &state, &Focus::default());
     let link = find(&rows, "/link/0/0");
+    // The row names the number by where it is and what of it.
+    assert_eq!(
+        link.label
+            .text(&|k| k.to_owned(), &|k, v| format!("{k}({v})")),
+        "vj.layer.default(1) · vj.map.target.layerMaster"
+    );
     assert!(matches!(
         link.press(0, false),
         Do::Edit(VjOp::DashboardUnlink { .. })
@@ -790,4 +800,104 @@ fn a_built_in_graph_effect_should_be_added_and_named_not_missing() {
     let head = find(&rows, &effect);
     assert_eq!(head.label, Word::key("vj.graphEffect.softGlow"));
     assert_ne!(head.label, Word::key("vj.effect.graphMissing"));
+}
+
+#[test]
+fn a_knob_should_have_a_key_that_links_it_and_shows_when_it_does() {
+    let project = show();
+    let mut state = State {
+        tab: Tab::Dashboard,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    let key = find(&rows, "/link-key/0");
+    assert_eq!(key.press(0, false), Do::Link(Scope::Composition, 0));
+    let Control::Buttons(buttons) = &key.control else {
+        panic!("a key");
+    };
+    assert!(!buttons[0].on);
+    assert_eq!(buttons[0].label, Word::key("vj.dashboard.link"));
+    state.linking = Some((Scope::Composition, 0));
+    let rows = of(&project, &state, &Focus::default());
+    let Control::Buttons(buttons) = &find(&rows, "/link-key/0").control else {
+        panic!("a key");
+    };
+    assert!(buttons[0].on);
+    assert_eq!(buttons[0].label, Word::key("vj.dashboard.linking"));
+}
+
+#[test]
+fn the_controls_that_can_be_mapped_should_name_their_target() {
+    let (mut project, layer, clip) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Layer(layer.clone()),
+            kind: "kaleidoscope".into(),
+        },
+    );
+    let effect = project.vj.layers[0].effects[0].id.clone();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    // A generator number, and the speed of the clip.
+    let state = State {
+        tab: Tab::Clip,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &focus);
+    assert_eq!(
+        find(&rows, &format!("{clip}/generator/rate"))
+            .number(0)
+            .unwrap()
+            .map,
+        Some(Target::GeneratorNumber {
+            clip: clip.clone(),
+            name: "rate".into()
+        })
+    );
+    assert_eq!(
+        find(&rows, &format!("{clip}/speed")).number(0).unwrap().map,
+        Some(Target::ClipSpeed { clip: clip.clone() })
+    );
+    // The bypass of an effect and its numbers, and the autopilot of the layer.
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &focus);
+    let Control::Head(head) = &find(&rows, &effect).control else {
+        panic!("a head");
+    };
+    assert_eq!(
+        head.buttons[0].map,
+        Some(Target::EffectBypass {
+            effect: effect.clone()
+        })
+    );
+    assert_eq!(
+        find(&rows, &format!("{effect}/segments"))
+            .number(0)
+            .unwrap()
+            .map,
+        Some(Target::EffectParam {
+            effect,
+            param: "segments".into()
+        })
+    );
+    assert_eq!(
+        find(&rows, &format!("{layer}/autopilot")).map,
+        Some(Target::LayerAutopilot { layer })
+    );
+    // The knobs of the dashboard.
+    let state = State {
+        tab: Tab::Dashboard,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    assert_eq!(
+        find(&rows, "/knob/2").number(0).unwrap().map,
+        Some(Target::Dashboard { knob: 2 })
+    );
 }
