@@ -168,7 +168,7 @@ fn every_word_the_vj_clip_menus_use_should_have_its_text() {
         .into_iter()
         .flat_map(|menu| menu.rows)
         .collect();
-    rows.extend(editor::vj_clip_rows(true, 1, true));
+    rows.extend(editor::vj_clip_rows(true, 1, true, Some(true)));
     rows.extend(editor::vj_slot_rows(true));
     rows.extend(editor::vj_column_rows());
     let mut keys: Vec<&str> = vec!["vj.trigger.short.normal", "vj.trigger.short.piano"];

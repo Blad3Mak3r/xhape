@@ -144,6 +144,7 @@ fn the_vj_screen_of_a_show_should_draw() {
     shoot(1366, 768, "v1-compact.png");
     clip_grid(&app, &window, &mut view, &state.project, &say);
     state = inspectors(&app, &window, state, &say);
+    state = library(&app, &window, state, &say);
     draw(&mut view, &state.project);
 
     // The top layer folded.
@@ -429,5 +430,135 @@ fn inspectors(
         assert_eq!(data.get_tab(), tab.index());
         shoot(1920, 1080, name);
     }
+    state
+}
+
+/// A picture of one colour, written as a PNG file.
+fn write_png(path: &std::path::Path, colour: [u8; 3]) {
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), 64, 36);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let bytes: Vec<u8> = (0..64 * 36).flat_map(|_| colour).collect();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&bytes)
+        .unwrap();
+}
+
+/// The library panel: files imported through the backend, listed with their badge, narrowed by the search and the
+/// kind; the generators and the effects; a dragged payload read back as the edit it comes to.
+fn library(
+    app: &App,
+    window: &VjWindow,
+    state: xhape_project::ProjectState,
+    say: &Say<'_>,
+) -> xhape_project::ProjectState {
+    use std::collections::{HashMap, HashSet};
+    use xhape_app::vj_view::cells::Library;
+    use xhape_app::vj_view::library::{self as lib, Dragged, Info, Kind, Tab};
+    use xhape_ui::LibraryData;
+    use xhape_ui::vj_library::{LibraryView, MediaInputs};
+
+    let folder = std::env::temp_dir().join("xhape-vj-library-test");
+    std::fs::create_dir_all(&folder).unwrap();
+    let files: Vec<_> = [
+        ("Sunrise", [250, 170, 60]),
+        ("Logo", [60, 160, 250]),
+        ("Sunset", [220, 60, 90]),
+    ]
+    .iter()
+    .map(|(name, colour)| {
+        let path = folder.join(format!("{name}.png"));
+        write_png(&path, *colour);
+        path
+    })
+    .collect();
+    let notes = folder.join("notes.txt");
+    std::fs::write(&notes, "not media").unwrap();
+    let mut paths = files.clone();
+    paths.push(notes);
+    let before = state.project.videos.len();
+    let placed = app
+        .project_add_vj_media(state.project.clone(), &paths)
+        .unwrap();
+    assert_eq!(placed.skipped, 1, "a text file is not media");
+    assert_eq!(placed.state.project.videos.len(), before + 3);
+    let state = placed.state;
+
+    let mut infos = HashMap::new();
+    let mut known = Library::default();
+    for video in &state.project.videos {
+        let probe = app.video_probe(video).unwrap();
+        assert!(probe.still);
+        infos.insert(video.id.clone(), Info::of(&probe));
+        known.ready.insert(video.id.clone());
+    }
+    let on_air = HashSet::new();
+    let media = MediaInputs {
+        state: &known,
+        infos: &infos,
+        on_air: &on_air,
+    };
+    let mut view = LibraryView::default();
+    view.attach(window);
+    view.word(window, say);
+    view.set_width(660.0);
+    let data = window.global::<LibraryData>();
+    view.draw(window, &state.project, &media, say);
+    assert_eq!(data.get_items().row_count(), before + 3);
+    assert_eq!(data.get_empty().as_str(), "");
+    let first = data.get_items().row_data(0).unwrap();
+    assert_eq!(first.badge.as_str(), (say.plain)("vj.media.still"));
+    shoot(1920, 1080, "v5a-media.png");
+
+    // The search and the kind narrow the list; the words of an empty list say why.
+    view.filter.query = "sun".into();
+    view.draw(window, &state.project, &media, say);
+    assert_eq!(data.get_items().row_count(), 2);
+    view.filter.kind = Kind::Video;
+    view.draw(window, &state.project, &media, say);
+    assert_eq!(data.get_items().row_count(), 0);
+    assert_eq!(data.get_empty().as_str(), (say.plain)("vj.media.none"));
+    shoot(1920, 1080, "v5a-media-none.png");
+    view.filter = Default::default();
+    view.draw(window, &state.project, &media, say);
+    assert_eq!(data.get_items().row_count(), before + 3);
+
+    view.show(Tab::Generators);
+    view.draw(window, &state.project, &media, say);
+    assert!(data.get_items().row_count() > 20);
+    assert_eq!(data.get_tab(), 1);
+    shoot(1920, 1080, "v5a-generators.png");
+    view.show(Tab::Effects);
+    view.draw(window, &state.project, &media, say);
+    assert!(data.get_content_height() > 600.0);
+    shoot(1920, 1080, "v5a-effects.png");
+    // A narrower panel puts fewer in a row, so it is taller.
+    let wide = data.get_content_height();
+    view.set_width(300.0);
+    view.draw(window, &state.project, &media, say);
+    assert!(data.get_content_height() > wide);
+
+    // A file dragged to a cell is a clip there, one step of undo in the backend's answer.
+    let asset = state.project.videos.last().unwrap().id.clone();
+    let layer = state.project.vj.layers[0].id.clone();
+    let column = state.project.vj.decks[0].columns[0].id.clone();
+    let op = lib::drop_op(
+        &lib::dragged(&lib::payload(&Dragged::Asset(asset.clone()))).unwrap(),
+        &layer,
+        xhape_project::vj::DropAt::Cell { column },
+        None,
+    )
+    .unwrap();
+    let state = app.vj_edit(Some(state.project.clone()), op).unwrap();
+    assert!(
+        state.project.vj.layers[0]
+            .clips
+            .iter()
+            .any(|clip| clip.asset == asset),
+        "the file is on the layer"
+    );
     state
 }
