@@ -113,9 +113,9 @@ impl VjEditor {
         self.on_inspector(
             |d, f| d.on_flipped(move |row, on| f((row, on))),
             |e, (row, on)| {
-                let op = e.inspector.borrow().row(row).and_then(|r| r.flag(on));
-                if let Some(op) = op {
-                    e.edit(op);
+                let act = e.inspector.borrow().row(row).map(|r| r.flip(on));
+                if let Some(act) = act {
+                    e.run_do(act);
                 }
             },
         );
@@ -160,12 +160,10 @@ impl VjEditor {
         use slint::ComponentHandle;
         let data = self.window.global::<InspectorData>();
         data.set_mod_tip(self.say("vj.mod.label").into());
-        // The Mappings tab is the later item V7's.
-        data.set_later("V7".into());
     }
 
     /// Makes the rows again, so that a control that was typed in shows what the project holds.
-    fn redraw_inspector(&self) {
+    pub(super) fn redraw_inspector(&self) {
         self.inspector.borrow_mut().changed();
         self.refresh();
     }
@@ -179,7 +177,7 @@ impl VjEditor {
                 self.inspector.borrow_mut().state.apply(&act);
                 self.edit(op.clone());
             }
-            Do::Fold(_) | Do::Open(_) | Do::Knob(_) => {
+            Do::Fold(_) | Do::Open(_) | Do::Knob(_) | Do::Filter(_) => {
                 if self.inspector.borrow_mut().state.apply(&act) {
                     self.redraw_inspector();
                 }
@@ -213,6 +211,9 @@ impl VjEditor {
                 self.play_answer(|app| app.vj_cue(clip, *index));
             }
             Do::Presets(menu) => self.open_presets_menu(menu.clone()),
+            Do::MapMode => self.map_toggle(),
+            Do::ImportMappings => self.import_mappings(),
+            Do::ExportMappings => self.export_mappings(),
         }
     }
 

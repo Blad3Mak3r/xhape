@@ -2721,6 +2721,8 @@ impl CueEditor {
             | Run::NewCue
             | Run::NewFromTemplate(_)
             | Run::MapMode
+            | Run::MapImport
+            | Run::MapExport
             | Run::ImportMedia
             | Run::SaveTemplate
             | Run::ManageTemplates

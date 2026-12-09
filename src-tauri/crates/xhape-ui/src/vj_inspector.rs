@@ -93,13 +93,19 @@ fn buttons(buttons: &[Button], say: &Say<'_>, sig: &mut String) -> ModelRc<VjBut
         .iter()
         .map(|button| {
             let tip = text(&button.label, say);
+            // A key with neither an icon nor letters of its own says what its tip says.
+            let letters = if button.icon.is_empty() && button.text.is_empty() {
+                tip.as_str()
+            } else {
+                button.text.as_str()
+            };
             sig.push_str(&format!(
-                "<{}|{}|{tip}|{}{}>",
-                button.icon, button.text, button.on, button.disabled
+                "<{}|{letters}|{tip}|{}{}>",
+                button.icon, button.on, button.disabled
             ));
             VjButton {
                 icon: button.icon.into(),
-                text: button.text.as_str().into(),
+                text: letters.into(),
                 tip: tip.into(),
                 on: button.on,
                 disabled: button.disabled,
@@ -242,6 +248,29 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         Control::Buttons(list) => {
             param.kind = 8;
             param.buttons = buttons(list, say, &mut sig);
+        }
+        Control::Switch { on, .. } => {
+            param.kind = 6;
+            param.on = *on;
+            sig.push_str(&on.to_string());
+        }
+        Control::Menu { title, items } => {
+            param.kind = 11;
+            let title = text(title, say);
+            let list: Vec<MenuEntry> = items
+                .iter()
+                .map(|item| {
+                    let label = text(&item.word, say);
+                    sig.push_str(&format!("({label}|{})", item.on));
+                    MenuEntry {
+                        checked: item.on,
+                        ..entry(MenuKind::Item, label)
+                    }
+                })
+                .collect();
+            param.entries = ModelRc::from(Rc::new(VecModel::from(list)));
+            sig.push_str(&title);
+            param.text = title.into();
         }
     }
     (param, sig)

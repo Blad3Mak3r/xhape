@@ -1319,6 +1319,60 @@ export global Words {
     public pure function label-vj-map(key: string) -> string {
         if key == "vj.map.learn" { return @tr("vj.map.learn" => "LEARN"); }
         if key == "vj.map.hint" { return @tr("vj.map.hint" => "Click a control, then move a MIDI control, send an OSC message, move a DMX channel or press a key. Right-click clears."); }
+        return Words.label-vj-mappings(key);
+    }
+
+    // The words of the Mappings panel: the list, its options and the colours of the pads.
+    public pure function label-vj-mappings(key: string) -> string {
+        if key == "vj.mappings.parked" { return @tr("vj.mappings.parked" => "Empty slot"); }
+        if key == "vj.mappings.parkedNote" { return @tr("vj.mappings.parkedNote" => "Nothing is in this slot now. The mapping works again when something is put there."); }
+        if key == "vj.mappings.emptyFilter" { return @tr("vj.mappings.emptyFilter" => "No mapping with this kind of source."); }
+        if key == "vj.mappings.empty" { return @tr("vj.mappings.empty" => "Nothing is mapped yet. Turn on map mode (Ctrl+Shift+M), click a control, then move a MIDI control, send an OSC message, move a DMX channel or press a key."); }
+        if key == "vj.mappings.source" { return @tr("vj.mappings.source" => "Source"); }
+        if key == "vj.mappings.range" { return @tr("vj.mappings.range" => "Range"); }
+        if key == "vj.mappings.mode" { return @tr("vj.mappings.mode" => "Button"); }
+        if key == "vj.mappings.followLabel" { return @tr("vj.mappings.followLabel" => "Follows"); }
+        if key == "vj.mappings.invert" { return @tr("vj.mappings.invert" => "Invert"); }
+        if key == "vj.mappings.delete" { return @tr("vj.mappings.delete" => "Delete the mapping"); }
+        if key == "vj.mappings.mode.trigger" { return @tr("vj.mappings.mode.trigger" => "Trigger"); }
+        if key == "vj.mappings.mode.toggle" { return @tr("vj.mappings.mode.toggle" => "Toggle"); }
+        if key == "vj.mappings.mode.hold" { return @tr("vj.mappings.mode.hold" => "Hold"); }
+        if key == "vj.mappings.follow.position" { return @tr("vj.mappings.follow.position" => "By position"); }
+        if key == "vj.mappings.follow.id" { return @tr("vj.mappings.follow.id" => "This one"); }
+        if key == "vj.mappings.fine" { return @tr("vj.mappings.fine" => "16-bit"); }
+        if key == "vj.mappings.filter.all" { return @tr("vj.mappings.filter.all" => "All"); }
+        if key == "vj.mappings.filter.midi" { return @tr("vj.mappings.filter.midi" => "MIDI"); }
+        if key == "vj.mappings.filter.osc" { return @tr("vj.mappings.filter.osc" => "OSC"); }
+        if key == "vj.mappings.filter.dmx" { return @tr("vj.mappings.filter.dmx" => "DMX"); }
+        if key == "vj.mappings.filter.key" { return @tr("vj.mappings.filter.key" => "Key"); }
+        if key == "vj.lights.title" { return @tr("vj.lights.title" => "Pad colours"); }
+        if key == "vj.lights.grid" { return @tr("vj.lights.grid" => "Pad colours"); }
+        if key == "vj.lights.off" { return @tr("vj.lights.off" => "Off"); }
+        if key == "vj.lights.loaded" { return @tr("vj.lights.loaded" => "Clip"); }
+        if key == "vj.lights.on" { return @tr("vj.lights.on" => "On"); }
+        if key == "vj.lights.reset" { return @tr("vj.lights.reset" => "Default"); }
+        if key == "vj.lights.apc.0" { return @tr("vj.lights.apc.0" => "Off"); }
+        if key == "vj.lights.apc.1" { return @tr("vj.lights.apc.1" => "Green"); }
+        if key == "vj.lights.apc.2" { return @tr("vj.lights.apc.2" => "Green blink"); }
+        if key == "vj.lights.apc.3" { return @tr("vj.lights.apc.3" => "Red"); }
+        if key == "vj.lights.apc.4" { return @tr("vj.lights.apc.4" => "Red blink"); }
+        if key == "vj.lights.apc.5" { return @tr("vj.lights.apc.5" => "Yellow"); }
+        if key == "vj.lights.apc.6" { return @tr("vj.lights.apc.6" => "Yellow blink"); }
+        return Words.label-vj-mapfile(key);
+    }
+
+    // The words of the OSC feedback and of the files of mappings.
+    public pure function label-vj-mapfile(key: string) -> string {
+        if key == "vj.oscFeedback" { return @tr("vj.oscFeedback" => "OSC feedback"); }
+        if key == "vj.oscFeedback.note" { return @tr("vj.oscFeedback.note" => "Sends the grid's state back to these OSC destinations (host:port, separated by commas) on the addresses that control it. Empty is off."); }
+        if key == "vj.oscFeedback.placeholder" { return @tr("vj.oscFeedback.placeholder" => "host:port"); }
+        if key == "vj.mapfile.exported" { return @tr("vj.mapfile.exported" => "Mappings exported"); }
+        if key == "vj.mapfile.overwrite" { return @tr("vj.mapfile.overwrite" => "Overwrite"); }
+        if key == "vj.mapfile.keep" { return @tr("vj.mapfile.keep" => "Keep mine"); }
+        if key == "vj.mapfile.overwriteAll" { return @tr("vj.mapfile.overwriteAll" => "Overwrite all"); }
+        if key == "vj.mapfile.apply" { return @tr("vj.mapfile.apply" => "Import"); }
+        if key == "vj.mapfile.keepExisting" { return @tr("vj.mapfile.keepExisting" => "Keep existing"); }
+        if key == "vj.mapfile.replaceAll" { return @tr("vj.mapfile.replaceAll" => "Replace all mappings"); }
         return key;
     }
 
@@ -1409,6 +1463,8 @@ export global Words {
     public pure function label1-vj-map(key: string, value: string) -> string {
         if key == "vj.map.waitingFor" { return @tr("vj.map.waitingFor" => "Waiting for a control, OSC message, DMX channel or key for {0}", value); }
         if key == "vj.map.keyTaken" { return @tr("vj.map.keyTaken" => "{0} is used by Xhape. Press another key.", value); }
+        if key == "vj.mappings.count" { return @tr("vj.mappings.count" => "{0} mapped", value); }
+        if key == "vj.mapfile.conflictTitle" { return @tr("vj.mapfile.conflictTitle" => "Mappings that would be overwritten: {0}", value); }
         return key;
     }
 
@@ -1419,6 +1475,7 @@ export global Words {
         if key == "status.tempoFound" { return @tr("status.tempoFound" => "{0}: {1} BPM", one, two); }
         if key == "voice.effective" { return @tr("voice.effective" => "Voice: {0} · From {1}", one, two); }
         if key == "vj.template.summary" { return @tr("vj.template.summary" => "{0} layers, {1} columns", one, two); }
+        if key == "vj.mapfile.conflictBody" { return @tr("vj.mapfile.conflictBody" => "{0} can be imported and {1} do not fit this show. Choose what happens to the ones that clash.", one, two); }
         if key == "vj.ao.outputHint" { return @tr("vj.ao.outputHint" => "Drag a slice's corners to place it on the screen ({0} × {1} px), or its middle to move it. Masks black out their shape.", one, two); }
         return key;
     }
@@ -1426,6 +1483,7 @@ export global Words {
     // The messages that take three values.
     public pure function label3(key: string, one: string, two: string, three: string) -> string {
         if key == "setup.video.choice" { return @tr("setup.video.choice" => "Display {0} · {1}×{2}", one, two, three); }
+        if key == "vj.mapfile.imported" { return @tr("vj.mapfile.imported" => "{0} imported, {1} skipped, {2} kept", one, two, three); }
         return key;
     }
 }

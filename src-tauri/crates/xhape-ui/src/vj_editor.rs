@@ -54,6 +54,7 @@ mod browse;
 mod dock;
 mod insp;
 mod map;
+mod mapfile;
 mod outputs;
 mod presets;
 
@@ -186,6 +187,8 @@ pub struct VjEditor {
     advanced: RefCell<Option<Rc<advanced::AdvancedOutput>>>,
     /// Map mode: what waits for a source, the marks of the mappings and the keys sent to the backend.
     map: RefCell<map::MapView>,
+    /// The import of mappings that waits for the user to decide about the ones it would overwrite.
+    mapfile: RefCell<Option<xhape_app::vj_view::mapfile::Pending>>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -256,6 +259,7 @@ impl VjEditor {
             monitors: RefCell::new(monitors),
             advanced: RefCell::default(),
             map: RefCell::default(),
+            mapfile: RefCell::default(),
         });
         editor.view.borrow().attach(&editor.window);
         editor.library.borrow().attach(&editor.window);
@@ -357,6 +361,7 @@ impl VjEditor {
         self.wire_presets();
         self.wire_dock();
         self.wire_map();
+        self.wire_mapfile();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.
@@ -1197,6 +1202,8 @@ impl VjEditor {
             Err(err) => {
                 log::warn!("the edit was refused: {err}");
                 self.data().set_message(err.to_string().into());
+                // A box that was typed in shows what the project holds again.
+                self.redraw_inspector();
             }
         }
     }
@@ -1484,6 +1491,8 @@ impl VjEditor {
             Run::NewFromTemplate(at) => self.guard(Then::Template(usize::from(at))),
             Run::Open => self.guard(Then::Open),
             Run::MapMode => self.map_toggle(),
+            Run::MapImport => self.import_mappings(),
+            Run::MapExport => self.export_mappings(),
             Run::Save => self.save(false, None),
             Run::SaveAs => self.save(true, None),
             Run::Close => self.guard(Then::Leave),

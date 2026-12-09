@@ -244,6 +244,9 @@ pub enum Run {
     NewFromTemplate(u8),
     /// Map mode of the VJ screen on or off.
     MapMode,
+    /// A file of mappings read into the VJ show, and the show's mappings written to one.
+    MapImport,
+    MapExport,
     /// Files picked to add to the show's media.
     ImportMedia,
     /// The name asked for to keep this show's structure as a template, and the list of templates.
@@ -998,11 +1001,10 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("graph.title", None, Some(Run::OpenGraph)),
                 Row::later("vj.stats.show", None),
                 Row::rule(),
-                // V7: the mapping of controllers.
                 Row::heading(Label::Key("vj.menu.control")),
                 Row::item("vj.map.mode", Some("mapMidi"), Some(Run::MapMode)).ticked(s.map),
-                Row::later("vj.mapfile.import", None),
-                Row::later("vj.mapfile.export", None),
+                Row::item("vj.mapfile.import", None, Some(Run::MapImport)),
+                Row::item("vj.mapfile.export", None, Some(Run::MapExport)),
             ],
         },
         Menu {
