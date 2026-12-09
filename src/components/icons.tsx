@@ -295,3 +295,45 @@ export const GearIcon = () => (
     <path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8M3.4 12.6l1.8-1.8M10.8 5.2l1.8-1.8" />
   </Icon>
 );
+
+/** Move: arrows to the four sides. */
+export const MoveIcon = () => (
+  <Icon>
+    <path d="M8 1.5 V14.5 M1.5 8 H14.5 M6 3.5 L8 1.5 L10 3.5 M6 12.5 L8 14.5 L10 12.5 M3.5 6 L1.5 8 L3.5 10 M12.5 6 L14.5 8 L12.5 10" />
+  </Icon>
+);
+
+/** Scale: a small box that grows towards a corner. */
+export const ScaleIcon = () => (
+  <Icon>
+    <path d="M2.5 8 H8 V13.5 H2.5 Z M8 8 L13.5 2.5 M9.5 2.5 H13.5 V6.5" />
+  </Icon>
+);
+
+/** Rotate: an arc with an arrowhead. */
+export const RotateIcon = () => (
+  <Icon>
+    <path d="M13 8 A5 5 0 1 1 8 3 H11.5 M9.5 1 L12 3 L9.5 5" />
+  </Icon>
+);
+
+/** Grid: a square cut into cells. */
+export const GridIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5 H13.5 V13.5 H2.5 Z M2.5 6.2 H13.5 M2.5 9.8 H13.5 M6.2 2.5 V13.5 M9.8 2.5 V13.5" />
+  </Icon>
+);
+
+/** Snap: a magnet. */
+export const SnapIcon = () => (
+  <Icon>
+    <path d="M3 2.5 V8 A5 5 0 0 0 13 8 V2.5 H10 V8 A2 2 0 0 1 6 8 V2.5 Z M3 5.5 H6 M10 5.5 H13" />
+  </Icon>
+);
+
+/** Guides: dashed lines that cross. */
+export const GuidesIcon = () => (
+  <Icon>
+    <path d="M5.5 1.5 V14.5 M1.5 10.5 H14.5" strokeDasharray="2 1.5" />
+  </Icon>
+);

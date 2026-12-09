@@ -24,8 +24,8 @@ use super::VjEditor;
 use crate::monitors::{self, Stream};
 use crate::shell::show;
 use crate::{
-    AdvancedOutputWindow, AoBlock, AoData, AoGrip, AoRow, AoShape, InspectorData, MenuEntry,
-    MenuKind, VjButton, VjNumber, VjParam, Words,
+    AdvancedOutputWindow, AoBlock, AoData, AoGrip, AoMark, AoRow, AoShape, InspectorData,
+    MenuEntry, MenuKind, VjButton, VjNumber, VjParam, Words,
 };
 
 /// How often the displays and the state of each screen are asked again while the window is open.
@@ -74,9 +74,8 @@ struct Models {
     blocks: Rc<VecModel<AoBlock>>,
     shapes: Rc<VecModel<AoShape>>,
     grips: Rc<VecModel<AoGrip>>,
+    marks: Rc<VecModel<AoMark>>,
     props: Rc<VecModel<VjParam>>,
-    /// The rows of the one menu of the tools' switches.
-    view: Rc<VecModel<MenuEntry>>,
 }
 
 pub struct AdvancedOutput {
@@ -239,16 +238,16 @@ impl AdvancedOutput {
             blocks: Rc::default(),
             shapes: Rc::default(),
             grips: Rc::default(),
+            marks: Rc::default(),
             props: Rc::default(),
-            view: Rc::default(),
         };
         let data = window.global::<AoData>();
         data.set_tree(ModelRc::from(models.tree.clone()));
         data.set_blocks(ModelRc::from(models.blocks.clone()));
         data.set_shapes(ModelRc::from(models.shapes.clone()));
         data.set_grips(ModelRc::from(models.grips.clone()));
+        data.set_marks(ModelRc::from(models.marks.clone()));
         data.set_props(ModelRc::from(models.props.clone()));
-        data.set_view(ModelRc::from(models.view.clone()));
         let ao = Rc::new(Self {
             editor: Rc::downgrade(editor),
             app: Arc::clone(&editor.app),
@@ -454,12 +453,10 @@ impl AdvancedOutput {
                     .map(|g| AoGrip {
                         x: g.at.x,
                         y: g.at.y,
-                        dx: g.dx,
-                        dy: g.dy,
                         side: g.side,
                         kind: match g.handle {
                             Handle::Scale(_) => 0,
-                            Handle::Rotate => 1,
+                            Handle::Rotate(_) => 1,
                             Handle::Point(_) if g.mask => 3,
                             Handle::Point(_) => 2,
                         },
@@ -469,6 +466,17 @@ impl AdvancedOutput {
                     .collect::<Vec<_>>(),
             );
             let bounds = canvas.bounds;
+            self.models.marks.set_vec(
+                canvas
+                    .marks
+                    .iter()
+                    .map(|m| AoMark {
+                        x: m.at.x,
+                        y: m.at.y,
+                        name: m.name.as_str().into(),
+                    })
+                    .collect::<Vec<_>>(),
+            );
             data.set_box_x(bounds.map_or(0.0, |b| b.x));
             data.set_box_y(bounds.map_or(0.0, |b| b.y));
             data.set_box_w(bounds.map_or(0.0, |b| b.width));
@@ -516,19 +524,6 @@ impl AdvancedOutput {
         data.set_grid_on(tools.grid);
         data.set_snap_on(tools.snap);
         data.set_guides_on(tools.guides);
-        let (switches, summary) = tools.view();
-        let entries: Vec<MenuEntry> = switches
-            .iter()
-            .map(|(word, on)| ticked(text(word), *on, false))
-            .collect();
-        let model = &self.models.view;
-        if model.row_count() != entries.len()
-            || (0..entries.len())
-                .any(|i| model.row_data(i).map(|e| e.checked) != Some(entries[i].checked))
-        {
-            model.set_vec(entries);
-        }
-        data.set_view_summary(text(&summary).into());
         data.set_grid_w(tools.grid_width.to_string().into());
         data.set_grid_h(tools.grid_height.to_string().into());
         data.set_snap_d(tools.snap_distance.to_string().into());

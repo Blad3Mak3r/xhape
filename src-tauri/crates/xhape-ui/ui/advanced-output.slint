@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { Button, ButtonVariant, Icon, MenuEntry, MenuKind, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { Button, ButtonVariant, Icon, Segments, TextField, TipBubble } from "widgets.slint";
 import { InspectorBody, VjParam } from "vj-inspector.slint";
 
 // The Advanced Output window (plan item V6b), as `src/vj/AdvancedOutput.tsx` draws it: the screens with their slices
@@ -39,17 +39,22 @@ export struct AoShape {
     invert: bool,
 }
 
-// A handle: 0 a corner of the scale box, 1 the rotate handle, 2 a corner of a slice, 3 a point of a mask. Its place is
-// a fraction of the picture, its box a number of pixels from there.
+// A handle: 0 a square of the scale box, 1 the ring of rotating, 2 a corner of a slice, 3 a point of a mask. It is
+// centred on its place, a fraction of the picture; `side` is its width, a ring's its diameter.
 export struct AoGrip {
     x: float,
     y: float,
-    dx: length,
-    dy: length,
     side: length,
     kind: int,
     selected: bool,
     first: bool,
+}
+
+// The middle of what is picked, with its name, as a fraction of the picture.
+export struct AoMark {
+    x: float,
+    y: float,
+    name: string,
 }
 
 export global AoData {
@@ -63,6 +68,7 @@ export global AoData {
     in property <[AoBlock]> blocks;
     in property <[AoShape]> shapes;
     in property <[AoGrip]> grips;
+    in property <[AoMark]> marks;
     // The box round what is picked, in fractions; the width is zero when there is none.
     in property <float> box-x;
     in property <float> box-y;
@@ -76,9 +82,7 @@ export global AoData {
     in property <string> comp-w;
     in property <string> comp-h;
     in property <bool> pattern;
-    // The one menu of the switches (grid, snap, guides) with a tick on each that is on, and what its button says.
-    in property <[MenuEntry]> view;
-    in property <string> view-summary;
+    // The switches of the tools: lit while on, and the numbers of a switch come beside them.
     in property <bool> grid-on;
     in property <bool> snap-on;
     in property <bool> guides-on;
@@ -92,7 +96,7 @@ export global AoData {
     callback mode-picked(int);
     callback composition-typed(int, string);
     callback pattern-flipped();
-    // A switch of the tools, by its place in `view`.
+    // A switch of the tools: 0 grid, 1 snap, 2 guides.
     callback tool-flipped(int);
     callback tool-typed(int, string);
     callback screen-added();
@@ -352,7 +356,7 @@ component Canvas inherits Rectangle {
         commands: shape.commands;
         fill: shape.mask ? (shape.invert ? #ebe7df14 : #0000008c) : #b6b0a61f;
         stroke: shape.selected ? Theme.phosphor : shape.mask ? Theme.ink : Theme.ink-dim;
-        stroke-width: shape.selected ? 2px : 1px;
+        stroke-width: shape.selected ? 1.5px : 1px;
         opacity: shape.hidden ? 0.4 : 1;
     }
     if AoData.box-w > 0 : Rectangle {
@@ -376,27 +380,58 @@ component Canvas inherits Rectangle {
         stroke: Theme.ink;
         stroke-width: 1px;
     }
+    for mark in AoData.marks: Rectangle {
+        x: mark.x * root.width;
+        y: mark.y * root.height;
+        width: 0px;
+        height: 0px;
+        // The diamond at the middle, which a press there moves the shape by.
+        Path {
+            x: -5px;
+            y: -5px;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            commands: "M5 0 L10 5 L5 10 L0 5 Z";
+            fill: Theme.phosphor;
+            stroke: Theme.vj-ground;
+            stroke-width: 1px;
+        }
+        if mark.name != "": Text {
+            x: -60px;
+            y: -24px;
+            width: 120px;
+            height: 14px;
+            text: mark.name;
+            color: Theme.phosphor;
+            font-size: 10px;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
     for grip in AoData.grips: Rectangle {
-        x: grip.x * root.width + grip.dx;
-        y: grip.y * root.height + grip.dy;
+        x: grip.x * root.width - grip.side / 2;
+        y: grip.y * root.height - grip.side / 2;
         width: grip.side;
         height: grip.side;
-        border-radius: grip.kind == 0 ? 0px : grip.side / 2;
-        background: grip.kind == 0 ? Theme.vj-ground : grip.first || (grip.selected && grip.kind == 3) ? Theme.phosphor : grip.kind == 1 ? Theme.vj-ground : #031315;
-        border-width: grip.kind <= 1 ? 1px : 2px;
-        border-color: grip.kind <= 1 ? Theme.ink : Theme.phosphor;
+        border-radius: grip.kind == 1 ? grip.side / 2 : 0px;
+        background: grip.kind == 1 ? transparent : grip.first || (grip.selected && grip.kind == 3) ? Theme.phosphor : Theme.vj-ground;
+        border-width: 1px;
+        border-color: Theme.phosphor;
         // A picked point has a ring round it.
         if grip.selected: Rectangle {
             x: -3px;
             y: -3px;
             width: parent.width + 6px;
             height: parent.height + 6px;
-            border-radius: grip.side / 2 + 3px;
-            border-width: 2px;
+            border-radius: 0px;
+            border-width: 1px;
             border-color: Theme.ink;
         }
     }
-    // A little wider than the picture, so that the handles that hang outside it can be taken.
+    // A little wider than the picture, so that the handles that sit half outside it can be taken.
     touch := TouchArea {
         x: -24px;
         y: -24px;
@@ -413,6 +448,32 @@ component Canvas inherits Rectangle {
         }
         moved => { AoData.canvas-moved((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, false); }
     }
+}
+
+// An icon switch of the tools: lit in phosphor while on, and its name in a tooltip.
+component AoToggle inherits Rectangle {
+    in property <string> icon;
+    in property <bool> on;
+    in property <string> tip;
+    callback flipped();
+    width: 28px;
+    background: root.on ? Theme.phosphor-wash : touch.has-hover ? Theme.vj-ctl : transparent;
+    border-width: 1px;
+    border-color: root.on ? Theme.phosphor-dim : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: checkbox;
+    accessible-label: root.tip;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flipped(); }
+    Icon {
+        name: root.icon;
+        tint: root.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea { clicked => { root.flipped(); } }
+    Tooltip { TipBubble { text: root.tip; } }
 }
 
 component NumberBox inherits HorizontalLayout {
@@ -453,28 +514,47 @@ component Middle inherits Rectangle {
                 padding: 6px;
                 spacing: 8px;
                 alignment: start;
-                Select {
+                Segments {
                     y: (parent.height - self.height) / 2;
-                    height: 26px;
-                    preferred-width: 104px;
                     options: [
-                        { kind: MenuKind.item, label: @tr("vj.ao.move" => "Move") },
-                        { kind: MenuKind.item, label: @tr("vj.ao.scale" => "Scale") },
-                        { kind: MenuKind.item, label: @tr("vj.ao.rotate" => "Rotate"), disabled: AoData.stage != 1 },
+                        { text: @tr("vj.ao.move" => "Move"), icon: "move", enabled: true },
+                        { text: @tr("vj.ao.scale" => "Scale"), icon: "scale", enabled: true },
+                        { text: @tr("vj.ao.rotate" => "Rotate"), icon: "rotate", enabled: AoData.stage == 1 },
                     ];
                     current: AoData.mode;
+                    compact-width: true;
                     picked(index) => { AoData.mode-picked(index); }
                 }
-                // Grid, snap and guides in one menu that stays open while they are ticked; the numbers of a switch
-                // come beside it while it is on.
-                Select {
+                // Grid, snap and guides: each its own switch, lit while on; the numbers of a switch come beside
+                // them while it is on.
+                Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 26px;
-                    preferred-width: 150px;
-                    options: AoData.view;
-                    text: AoData.view-summary;
-                    keep-open: true;
-                    picked(index) => { AoData.tool-flipped(index); }
+                    height: 28px;
+                    preferred-width: switches.preferred-width;
+                    background: Theme.vj-well;
+                    border-radius: Theme.radius-control;
+                    switches := HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+                        AoToggle {
+                            icon: "grid";
+                            on: AoData.grid-on;
+                            tip: @tr("vj.ao.grid" => "Grid");
+                            flipped => { AoData.tool-flipped(0); }
+                        }
+                        AoToggle {
+                            icon: "snap";
+                            on: AoData.snap-on;
+                            tip: @tr("vj.ao.snap" => "Snap");
+                            flipped => { AoData.tool-flipped(1); }
+                        }
+                        AoToggle {
+                            icon: "guides";
+                            on: AoData.guides-on;
+                            tip: @tr("vj.ao.guides" => "Guides");
+                            flipped => { AoData.tool-flipped(2); }
+                        }
+                    }
                 }
                 if AoData.grid-on: NumberBox {
                     tag: @tr("vj.ao.grid" => "Grid") + " X";
