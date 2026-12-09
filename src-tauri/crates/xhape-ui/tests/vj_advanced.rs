@@ -4,7 +4,9 @@
 
 use slint::ComponentHandle;
 use xhape_app::video::{Display, ScreenStatus, VideoOutputStatus};
-use xhape_app::vj_view::advanced::{Body, Context, Row, Selection, Surface, Word, rows};
+use xhape_app::vj_view::advanced::{
+    Body, Context, Row, Selection, Surface, Switch, Tools, Word, rows,
+};
 use xhape_project::mapping::{CardMode, Size, VideoScreen};
 use xhape_ui::{AdvancedOutputWindow, Words};
 
@@ -58,8 +60,16 @@ fn words_of(row: &Row) -> Vec<&Word> {
     match &row.body {
         Body::Fact(word) => found.push(word),
         Body::Text { placeholder, .. } => found.extend(placeholder.as_ref()),
-        Body::Segments { options, .. } | Body::Select { options, .. } => found.extend(options),
+        Body::Select { options, .. } => found.extend(options),
         Body::Keys(keys) => found.extend(keys.iter().map(|k| &k.text)),
+        Body::Multi { keys, summary } => {
+            found.extend(keys.iter().map(|k| &k.text));
+            found.push(summary);
+        }
+        Body::Menu { title, items } => {
+            found.push(title);
+            found.extend(items.iter().flatten().map(|k| &k.text));
+        }
         _ => {}
     }
     found
@@ -138,6 +148,21 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
             for selection in [&Selection::default(), &slice, &mask, &many_picked] {
                 check(&screen, &status, selection);
             }
+        }
+    }
+    // The tools' menu of switches, in each state it can be in.
+    let mut tools = Tools::default();
+    for _ in 0..2 {
+        let (rows, summary) = tools.view();
+        for word in rows.iter().map(|(w, _)| w).chain([&summary]) {
+            for (key, _) in word.keys() {
+                if say(key) == key {
+                    missing.insert(key.to_owned());
+                }
+            }
+        }
+        for switch in Switch::ALL {
+            tools.flip(switch);
         }
     }
     assert!(count > 100, "{count} rows");
