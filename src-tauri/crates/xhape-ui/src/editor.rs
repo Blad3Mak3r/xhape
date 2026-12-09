@@ -284,6 +284,8 @@ pub enum Run {
     Snapshot,
     Fullscreen(u8),
     Record,
+    /// The window of the advanced output, which only a VJ show has.
+    AdvancedOutput,
     /// A row of the context menu that is open: the index of what it does.
     Context(u8),
     /// The clip the grid has selected: launch, cut, copy, paste (into it or the selected slot), duplicate, remove.
@@ -933,8 +935,11 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
         Menu {
             title: "vj.menu.output",
             rows: vec![
-                // V6b: the window of the advanced output.
-                Row::later("vj.menu.advancedOutput", Some("output")),
+                Row::item(
+                    "vj.menu.advancedOutput",
+                    Some("output"),
+                    Some(Run::AdvancedOutput),
+                ),
                 Row::item(
                     "setup.video.presetImport",
                     None,

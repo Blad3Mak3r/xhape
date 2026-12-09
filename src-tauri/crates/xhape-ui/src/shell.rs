@@ -22,8 +22,8 @@ use xhape_project::ProjectMode;
 use crate::cue_editor::{CueEditor, load_document};
 use crate::vj_editor::VjEditor;
 use crate::{
-    AboutWindow, AdvancedOutputWindow, GraphWindow, LauncherWindow, StartupRow, StartupState,
-    UpdateStep, UpdateView, WelcomeWindow, Words, gpu, language, links, welcome,
+    AboutWindow, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
+    WelcomeWindow, Words, gpu, language, links, welcome,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -74,7 +74,6 @@ struct Windows {
     editor: Option<Rc<CueEditor>>,
     about: Option<AboutWindow>,
     graph: Option<GraphWindow>,
-    advanced_output: Option<AdvancedOutputWindow>,
 }
 
 pub struct Shell {
@@ -635,7 +634,6 @@ impl Shell {
     pub(crate) fn close_tools(&self) {
         let mut windows = self.windows.borrow_mut();
         windows.graph = None;
-        windows.advanced_output = None;
     }
 
     /// The Graph Editor window, which only a VJ show has.
@@ -659,23 +657,15 @@ impl Shell {
         }
     }
 
+    /// The Advanced Output window, which only a VJ show has; the editor of the show owns it.
     pub(crate) fn open_advanced_output(self: &Rc<Self>) {
         if !self.app.project_is_vj() {
             log::warn!("the advanced output requires an open VJ project");
             return;
         }
-        let mut windows = self.windows.borrow_mut();
-        if windows.advanced_output.is_none() {
-            match AdvancedOutputWindow::new() {
-                Ok(window) => {
-                    crate::apply_theme!(window);
-                    windows.advanced_output = Some(window);
-                }
-                Err(err) => return log::error!("the advanced output did not open: {err}"),
-            }
-        }
-        if let Some(Err(err)) = windows.advanced_output.as_ref().map(show) {
-            log::error!("the advanced output did not open: {err}");
+        let editor = self.windows.borrow().vj.clone();
+        if let Some(editor) = editor {
+            editor.open_advanced();
         }
     }
 
@@ -698,7 +688,6 @@ impl Shell {
                 // The new editor is in its place: the one of the other kind goes, with its tools.
                 let mut windows = shell.windows.borrow_mut();
                 windows.graph = None;
-                windows.advanced_output = None;
                 // A window that is shown outlives its handle: it is hidden before it goes.
                 if mode == ProjectMode::Vj {
                     if let Some(old) = windows.editor.take() {
@@ -724,7 +713,6 @@ impl Shell {
                 Ok(()) => {
                     let mut windows = shell.windows.borrow_mut();
                     windows.graph = None;
-                    windows.advanced_output = None;
                     // A window that is shown outlives its handle: it is hidden before it goes.
                     if let Some(old) = windows.editor.take() {
                         let _ = old.window().hide();

@@ -1201,6 +1201,113 @@ export global Words {
         if key == "setup.video.presetExported" { return @tr("setup.video.presetExported" => "Video output preset saved."); }
         if key == "setup.video.presetImported" { return @tr("setup.video.presetImported" => "Video output preset applied."); }
         if key == "dialog.cancel" { return @tr("dialog.cancel" => "Cancel"); }
+        return Words.label-ao(key);
+    }
+
+    // The words of the Advanced Output: the properties of a screen, a slice and a mask, and its hints.
+    public pure function label-ao(key: string) -> string {
+        if key == "setup.video.sliceName" { return @tr("setup.video.sliceName" => "Slice name"); }
+        if key == "setup.video.inputValues" { return @tr("setup.video.inputValues" => "Picture, in pixels"); }
+        if key == "setup.video.field.x" { return @tr("setup.video.field.x" => "X"); }
+        if key == "setup.video.field.y" { return @tr("setup.video.field.y" => "Y"); }
+        if key == "setup.video.field.width" { return @tr("setup.video.field.width" => "Width"); }
+        if key == "setup.video.field.height" { return @tr("setup.video.field.height" => "Height"); }
+        if key == "setup.video.cornerValues" { return @tr("setup.video.cornerValues" => "Corners on the screen, in pixels"); }
+        if key == "setup.video.cornerName.topLeft" { return @tr("setup.video.cornerName.topLeft" => "Top left"); }
+        if key == "setup.video.cornerName.topRight" { return @tr("setup.video.cornerName.topRight" => "Top right"); }
+        if key == "setup.video.cornerName.bottomRight" { return @tr("setup.video.cornerName.bottomRight" => "Bottom right"); }
+        if key == "setup.video.cornerName.bottomLeft" { return @tr("setup.video.cornerName.bottomLeft" => "Bottom left"); }
+        if key == "setup.video.softEdge" { return @tr("setup.video.softEdge" => "Soft edge, in % of the slice"); }
+        if key == "setup.video.edge.left" { return @tr("setup.video.edge.left" => "Left"); }
+        if key == "setup.video.edge.right" { return @tr("setup.video.edge.right" => "Right"); }
+        if key == "setup.video.edge.top" { return @tr("setup.video.edge.top" => "Top"); }
+        if key == "setup.video.edge.bottom" { return @tr("setup.video.edge.bottom" => "Bottom"); }
+        if key == "setup.video.edge.gamma" { return @tr("setup.video.edge.gamma" => "Curve"); }
+        if key == "setup.video.hide" { return @tr("setup.video.hide" => "Hide"); }
+        if key == "setup.video.resetCorners" { return @tr("setup.video.resetCorners" => "Reset corners"); }
+        if key == "setup.video.removeSlice" { return @tr("setup.video.removeSlice" => "Delete slice"); }
+        if key == "setup.video.maskName" { return @tr("setup.video.maskName" => "Mask name"); }
+        if key == "setup.video.invertMask" { return @tr("setup.video.invertMask" => "Invert"); }
+        if key == "setup.video.addPoint" { return @tr("setup.video.addPoint" => "Add point"); }
+        if key == "setup.video.removePoint" { return @tr("setup.video.removePoint" => "Remove point"); }
+        if key == "setup.video.removeMask" { return @tr("setup.video.removeMask" => "Delete mask"); }
+        if key == "setup.video.maskNote" { return @tr("setup.video.maskNote" => "A mask blacks out its shape on this screen, over every slice; inverted, it blacks out everything but its shape. Add point puts one after the selected point."); }
+        if key == "setup.video.missing" { return @tr("setup.video.missing" => "The saved display is disconnected. Connect it or choose another display."); }
+        if key == "setup.video.open" { return @tr("setup.video.open" => "The output is open."); }
+        if key == "setup.video.closed" { return @tr("setup.video.closed" => "The output window was closed. Set Display to Off, then select the display again to reopen it."); }
+        if key == "setup.video.offNote" { return @tr("setup.video.offNote" => "The output is off."); }
+        if key == "setup.video.screenName" { return @tr("setup.video.screenName" => "Screen name"); }
+        if key == "setup.video.display" { return @tr("setup.video.display" => "Display"); }
+        if key == "setup.video.off" { return @tr("setup.video.off" => "Off"); }
+        if key == "setup.video.windowMode" { return @tr("setup.video.windowMode" => "Window mode"); }
+        if key == "setup.video.automatic" { return @tr("setup.video.automatic" => "Automatic"); }
+        if key == "setup.video.fullscreen" { return @tr("setup.video.fullscreen" => "Full screen"); }
+        if key == "vj.menu.windowed" { return @tr("vj.menu.windowed" => "Windowed"); }
+        if key == "setup.video.mainNote" { return @tr("setup.video.mainNote" => "In Automatic mode, the output opens in a window on Xhape’s display and fills any other display."); }
+        if key == "setup.video.decodingCpu" { return @tr("setup.video.decodingCpu" => "The clips are decoded on the processor: this computer has no graphics card decoder for them. HAP or a lower resolution plays more smoothly."); }
+        if key == "setup.video.removeScreen" { return @tr("setup.video.removeScreen" => "Remove screen"); }
+        if key == "vj.ao.screenOutput" { return @tr("vj.ao.screenOutput" => "Output to this screen"); }
+        if key == "vj.ao.slices" { return @tr("vj.ao.slices" => "Slices"); }
+        if key == "vj.ao.masks" { return @tr("vj.ao.masks" => "Masks"); }
+        if key == "vj.ao.inputHint" { return @tr("vj.ao.inputHint" => "Drag a slice over the composition to choose the part it takes, and its corner to resize it."); }
+        if key == "vj.ao.noSlices" { return @tr("vj.ao.noSlices" => "No slices: the whole composition fills the screen. Add a slice to cut out a part of it."); }
+        if key == "vj.ao.selectHint" { return @tr("vj.ao.selectHint" => "Shift-click to add or remove a shape or point. Press Esc to cancel a drag or clear the selection."); }
+        if key == "vj.card.title" { return @tr("vj.card.title" => "Test card"); }
+        if key == "vj.card.show" { return @tr("vj.card.show" => "Show on this slice"); }
+        return Words.label-ao-card(key);
+    }
+
+    // The words of the test card of a slice.
+    public pure function label-ao-card(key: string) -> string {
+        if key == "vj.card.showNote" { return @tr("vj.card.showNote" => "Lays this slice's card over the show while the output's card is off, to test one slice alone."); }
+        if key == "vj.card.mode" { return @tr("vj.card.mode" => "Fill"); }
+        if key == "vj.card.mode.pattern" { return @tr("vj.card.mode.pattern" => "Pattern"); }
+        if key == "vj.card.mode.red" { return @tr("vj.card.mode.red" => "Red"); }
+        if key == "vj.card.mode.green" { return @tr("vj.card.mode.green" => "Green"); }
+        if key == "vj.card.mode.blue" { return @tr("vj.card.mode.blue" => "Blue"); }
+        if key == "vj.card.mode.white" { return @tr("vj.card.mode.white" => "White"); }
+        if key == "vj.card.mode.black" { return @tr("vj.card.mode.black" => "Black"); }
+        if key == "vj.card.mode.custom" { return @tr("vj.card.mode.custom" => "Custom colour"); }
+        if key == "vj.card.custom" { return @tr("vj.card.custom" => "Colour"); }
+        if key == "vj.card.cabinet" { return @tr("vj.card.cabinet" => "Cabinet"); }
+        if key == "vj.card.cabinetHint" { return @tr("vj.card.cabinetHint" => "The size in pixels of one physical LED cabinet. The grid lines fall on its edges."); }
+        if key == "vj.card.presetCustom" { return @tr("vj.card.presetCustom" => "Custom"); }
+        if key == "vj.card.base" { return @tr("vj.card.base" => "Base colour"); }
+        if key == "vj.card.auto" { return @tr("vj.card.auto" => "Auto"); }
+        if key == "vj.card.scheme" { return @tr("vj.card.scheme" => "Palette"); }
+        if key == "vj.card.scheme.vivid" { return @tr("vj.card.scheme.vivid" => "Vivid"); }
+        if key == "vj.card.scheme.dark" { return @tr("vj.card.scheme.dark" => "Dark"); }
+        if key == "vj.card.scheme.light" { return @tr("vj.card.scheme.light" => "Light"); }
+        if key == "vj.card.scheme.contrast" { return @tr("vj.card.scheme.contrast" => "Contrast"); }
+        if key == "vj.card.numbering" { return @tr("vj.card.numbering" => "Numbering"); }
+        if key == "vj.card.numbering.alpha" { return @tr("vj.card.numbering.alpha" => "A1"); }
+        if key == "vj.card.numbering.dotted" { return @tr("vj.card.numbering.dotted" => "1.1"); }
+        if key == "vj.card.numbering.sequence" { return @tr("vj.card.numbering.sequence" => "01"); }
+        if key == "vj.card.layers" { return @tr("vj.card.layers" => "Layers"); }
+        if key == "vj.card.layer.grid" { return @tr("vj.card.layer.grid" => "Grid"); }
+        if key == "vj.card.layer.numbers" { return @tr("vj.card.layer.numbers" => "Ids"); }
+        if key == "vj.card.layer.circle" { return @tr("vj.card.layer.circle" => "Circle"); }
+        if key == "vj.card.layer.diagonals" { return @tr("vj.card.layer.diagonals" => "Diagonals"); }
+        if key == "vj.card.layer.crosshair" { return @tr("vj.card.layer.crosshair" => "Centre lines"); }
+        if key == "vj.card.layer.label" { return @tr("vj.card.layer.label" => "Label"); }
+        if key == "vj.card.layer.bars" { return @tr("vj.card.layer.bars" => "Bars"); }
+        if key == "vj.card.layer.motion" { return @tr("vj.card.layer.motion" => "Motion"); }
+        if key == "vj.card.guide" { return @tr("vj.card.guide" => "Guides"); }
+        if key == "vj.card.guideHint" { return @tr("vj.card.guideHint" => "How thick the circle, the diagonals and the centre lines are, in pixels."); }
+        if key == "vj.card.label" { return @tr("vj.card.label" => "Label"); }
+        if key == "vj.card.showName" { return @tr("vj.card.showName" => "Name"); }
+        if key == "vj.card.showResolution" { return @tr("vj.card.showResolution" => "Resolution"); }
+        if key == "vj.card.plate" { return @tr("vj.card.plate" => "Plate"); }
+        if key == "vj.card.labelY" { return @tr("vj.card.labelY" => "Label height"); }
+        if key == "vj.card.logo" { return @tr("vj.card.logo" => "Logo"); }
+        if key == "vj.card.logoShow" { return @tr("vj.card.logoShow" => "Show logo"); }
+        if key == "vj.card.logoImage" { return @tr("vj.card.logoImage" => "Image"); }
+        if key == "vj.card.logoNone" { return @tr("vj.card.logoNone" => "No image"); }
+        if key == "vj.card.logoImport" { return @tr("vj.card.logoImport" => "Import image…"); }
+        if key == "vj.card.logoBack" { return @tr("vj.card.logoBack" => "Disc"); }
+        if key == "vj.card.logoSize" { return @tr("vj.card.logoSize" => "Logo size"); }
+        if key == "vj.card.copy" { return @tr("vj.card.copy" => "Copy to all slices"); }
+        if key == "vj.card.copyHint" { return @tr("vj.card.copyHint" => "Gives every slice of this screen these settings, the logo included; each keeps its own colour."); }
         return key;
     }
 
@@ -1272,6 +1379,18 @@ export global Words {
         if key == "vj.template.saved" { return @tr("vj.template.saved" => "Template {0} saved", value); }
         if key == "vj.library.deleteBody" { return @tr("vj.library.deleteBody" => "{0} will be deleted from this computer. This cannot be undone.", value); }
         if key == "vj.layout.saved" { return @tr("vj.layout.saved" => "Layout {0} saved", value); }
+        return Words.label1-ao(key, value);
+    }
+
+    // The messages of the Advanced Output that take one value.
+    public pure function label1-ao(key: string, value: string) -> string {
+        if key == "setup.video.cornerAxis.x" { return @tr("setup.video.cornerAxis.x" => "{0} X", value); }
+        if key == "setup.video.cornerAxis.y" { return @tr("setup.video.cornerAxis.y" => "{0} Y", value); }
+        if key == "setup.video.error" { return @tr("setup.video.error" => "The output could not open: {0}", value); }
+        if key == "setup.video.thisScreen" { return @tr("setup.video.thisScreen" => "{0} (this screen)", value); }
+        if key == "setup.video.disconnected" { return @tr("setup.video.disconnected" => "{0} (disconnected)", value); }
+        if key == "setup.video.decodingGpu" { return @tr("setup.video.decodingGpu" => "The clips are decoded on the graphics card ({0}).", value); }
+        if key == "vj.ao.selectionCount" { return @tr("vj.ao.selectionCount" => "Selected: {0}", value); }
         return key;
     }
 
@@ -1282,6 +1401,13 @@ export global Words {
         if key == "status.tempoFound" { return @tr("status.tempoFound" => "{0}: {1} BPM", one, two); }
         if key == "voice.effective" { return @tr("voice.effective" => "Voice: {0} · From {1}", one, two); }
         if key == "vj.template.summary" { return @tr("vj.template.summary" => "{0} layers, {1} columns", one, two); }
+        if key == "vj.ao.outputHint" { return @tr("vj.ao.outputHint" => "Drag a slice's corners to place it on the screen ({0} × {1} px), or its middle to move it. Masks black out their shape.", one, two); }
+        return key;
+    }
+
+    // The messages that take three values.
+    public pure function label3(key: string, one: string, two: string, three: string) -> string {
+        if key == "setup.video.choice" { return @tr("setup.video.choice" => "Display {0} · {1}×{2}", one, two, three); }
         return key;
     }
 }

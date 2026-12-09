@@ -2753,6 +2753,7 @@ impl CueEditor {
             | Run::Snapshot
             | Run::Fullscreen(_)
             | Run::Record
+            | Run::AdvancedOutput
             | Run::LaunchClip
             | Run::CutClip
             | Run::CopyClip
