@@ -279,9 +279,9 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
     assert_eq!(heads, 2);
     let head = find(&rows, &first);
     // Move up is not possible on the first, bypass is an edit, and the name folds the effect.
-    assert_eq!(head.press(4, false), Do::Nothing, "the first cannot go up");
+    assert_eq!(head.press(5, false), Do::Nothing, "the first cannot go up");
     assert!(matches!(
-        head.press(5, false),
+        head.press(6, false),
         Do::Edit(VjOp::MoveEffect { index: 1, .. })
     ));
     assert!(matches!(
@@ -289,6 +289,21 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
         Do::Edit(VjOp::EffectBypass { bypass: true, .. })
     ));
     assert!(matches!(head.fold(), Do::Fold(_)));
+    // The preset key offers the presets of its own kind of effect, and can always save.
+    let Do::Presets(menu) = head.press(2, false) else {
+        panic!("the preset key opens a menu");
+    };
+    assert_eq!(
+        menu.target,
+        crate::vj_view::presets::Target::Effect(first.clone())
+    );
+    assert_eq!(menu.only.as_deref(), Some("brightness"));
+    assert!(menu.can_save);
+    // The stack's own key offers every preset, and saves what it holds.
+    let Do::Presets(stack) = find(&rows, "/fx").press(0, false) else {
+        panic!("the stack has a preset key");
+    };
+    assert_eq!((stack.only, stack.can_save), (None, true));
     // Its settings follow it, each from the catalogue.
     let amount = find(&rows, &format!("{first}/amount")).number(0).unwrap();
     assert_eq!((amount.min, amount.max, amount.value), (-1.0, 1.0, 0.0));
@@ -743,4 +758,30 @@ fn words_should_ask_the_first_key_that_has_words() {
     assert_eq!(Word::first(&["a".into()], "raw").text(&say, &with), "raw");
     assert_eq!(Word::with("k", 3).text(&say, &with), "k:3");
     assert_eq!(first.keys(), vec!["a", "b"]);
+}
+
+#[test]
+fn a_built_in_graph_effect_should_be_added_and_named_not_missing() {
+    use super::super::library::{Dragged, effect_op};
+    use xhape_project::vj::EffectTarget;
+    let (mut project, layer, clip) = strobe();
+    let op = effect_op(
+        &Dragged::GraphEffect("builtin/soft-glow".into()),
+        &EffectTarget::Clip(clip.clone()),
+    )
+    .expect("a graph effect goes on a clip");
+    put(&mut project, op);
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    let state = State {
+        tab: Tab::Clip,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &focus);
+    let effect = project.vj.layers[0].clips[0].effects[0].id.clone();
+    let head = find(&rows, &effect);
+    assert_eq!(head.label, Word::key("vj.graphEffect.softGlow"));
+    assert_ne!(head.label, Word::key("vj.effect.graphMissing"));
 }

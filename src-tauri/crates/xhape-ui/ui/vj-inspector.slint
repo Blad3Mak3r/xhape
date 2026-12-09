@@ -1,4 +1,5 @@
 import { Theme, Motion } from "theme.slint";
+import { VjMenu } from "vj-menu.slint";
 import { Icon, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
@@ -26,6 +27,8 @@ export struct VjButton {
     tip: string,
     on: bool,
     disabled: bool,
+    // Pressing it opens a menu, which the glue fills, under the key.
+    menu: bool,
 }
 
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
@@ -357,8 +360,12 @@ component ParamRow inherits Rectangle {
             }
             for k[b] in root.p.buttons: ParamKey {
                 y: (parent.height - self.height) / 2;
+                horizontal-stretch: 0;
                 key: k;
-                clicked(alt) => { InspectorData.pressed(root.at, b, alt); }
+                clicked(alt) => {
+                    InspectorData.pressed(root.at, b, alt);
+                    if k.menu { VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height); }
+                }
             }
         }
     }
@@ -471,7 +478,10 @@ component ParamRow inherits Rectangle {
                 well: true;
                 y: (parent.height - self.height) / 2;
                 key: k;
-                clicked(alt) => { InspectorData.pressed(root.at, b, alt); }
+                clicked(alt) => {
+                    InspectorData.pressed(root.at, b, alt);
+                    if k.menu { VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height); }
+                }
             }
         }
     }

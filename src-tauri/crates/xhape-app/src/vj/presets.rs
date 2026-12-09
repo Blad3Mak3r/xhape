@@ -18,7 +18,7 @@ static LIBRARY: Mutex<()> = Mutex::new(());
 
 /// What a preset is made from: one effect, or the whole stack of a clip, a layer, a group or the
 /// composition.
-#[derive(Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PresetSource {
     Effect(String),
@@ -26,7 +26,7 @@ pub enum PresetSource {
 }
 
 /// What a preset is used on: an effect of its kind, or the end of a stack.
-#[derive(Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PresetTo {
     Effect(String),

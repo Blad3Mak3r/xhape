@@ -1142,6 +1142,31 @@ export global Words {
         if key == "vj.effect.feedback.hint" { return @tr("vj.effect.feedback.hint" => "Draws the last frame again, zoomed and turned: tunnels and spirals. Composition only."); }
         if key == "vj.effect.trails.hint" { return @tr("vj.effect.trails.hint" => "Leaves a fading trail behind whatever moves. Composition only."); }
         if key == "vj.effect.bloom.hint" { return @tr("vj.effect.bloom.hint" => "Spreads a glow around what is bright. Composition only."); }
+        return Words.label-vj-presets(key);
+    }
+
+    // The messages of the presets and templates of the VJ screen.
+    public pure function label-vj-presets(key: string) -> string {
+        if key == "vj.preset.button" { return @tr("vj.preset.button" => "Presets"); }
+        if key == "vj.preset.menu" { return @tr("vj.preset.menu" => "Presets"); }
+        if key == "vj.preset.none" { return @tr("vj.preset.none" => "No presets yet"); }
+        if key == "vj.preset.saveAs" { return @tr("vj.preset.saveAs" => "Save as preset…"); }
+        if key == "vj.preset.save" { return @tr("vj.preset.save" => "Save"); }
+        if key == "vj.preset.saveTitle" { return @tr("vj.preset.saveTitle" => "Save as preset"); }
+        if key == "vj.preset.rename" { return @tr("vj.preset.rename" => "Rename"); }
+        if key == "vj.preset.renameTitle" { return @tr("vj.preset.renameTitle" => "Rename preset"); }
+        if key == "vj.preset.delete" { return @tr("vj.preset.delete" => "Delete preset"); }
+        if key == "vj.preset.manage" { return @tr("vj.preset.manage" => "Manage presets…"); }
+        if key == "vj.preset.where" { return @tr("vj.preset.where" => "Presets are yours: they stay on this computer and work in every show."); }
+        if key == "vj.preset.stacks" { return @tr("vj.preset.stacks" => "Stack presets"); }
+        if key == "vj.template.saveTitle" { return @tr("vj.template.saveTitle" => "Save as template"); }
+        if key == "vj.template.save" { return @tr("vj.template.save" => "Save"); }
+        if key == "vj.template.renameTitle" { return @tr("vj.template.renameTitle" => "Rename template"); }
+        if key == "vj.template.delete" { return @tr("vj.template.delete" => "Delete template"); }
+        if key == "vj.template.manage" { return @tr("vj.template.manage" => "Templates"); }
+        if key == "vj.template.where" { return @tr("vj.template.where" => "A template keeps the layers, groups, decks, effects, mappings and output of a show, without its clips."); }
+        if key == "vj.template.none" { return @tr("vj.template.none" => "No templates yet"); }
+        if key == "vj.menu.saveTemplate" { return @tr("vj.menu.saveTemplate" => "Save as template…"); }
         return key;
     }
 
@@ -1201,6 +1226,16 @@ export global Words {
         if key == "status.imported" { return @tr("status.imported" => "Imported {0}", value); }
         if key == "status.importedMany" { return @tr("status.importedMany" => "Imported {0} files", value); }
         if key == "status.dropSkipped" { return @tr("status.dropSkipped" => "Left out {0} dropped files that Xhape cannot import", value); }
+        return Words.label1-presets(key, value);
+    }
+
+    // The messages of the presets that take one value.
+    public pure function label1-presets(key: string, value: string) -> string {
+        if key == "vj.preset.saved" { return @tr("vj.preset.saved" => "Preset {0} saved", value); }
+        if key == "vj.preset.use" { return @tr("vj.preset.use" => "Add with preset {0}", value); }
+        if key == "vj.preset.stackOf" { return @tr("vj.preset.stackOf" => "{0} effects", value); }
+        if key == "vj.template.saved" { return @tr("vj.template.saved" => "Template {0} saved", value); }
+        if key == "vj.library.deleteBody" { return @tr("vj.library.deleteBody" => "{0} will be deleted from this computer. This cannot be undone.", value); }
         return key;
     }
 
@@ -1210,6 +1245,7 @@ export global Words {
         if key == "dmx.channel.remove" { return @tr("dmx.channel.remove" => "Remove channel {0} of universe {1}", one, two); }
         if key == "status.tempoFound" { return @tr("status.tempoFound" => "{0}: {1} BPM", one, two); }
         if key == "voice.effective" { return @tr("voice.effective" => "Voice: {0} · From {1}", one, two); }
+        if key == "vj.template.summary" { return @tr("vj.template.summary" => "{0} layers, {1} columns", one, two); }
         return key;
     }
 }

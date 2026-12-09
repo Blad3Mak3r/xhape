@@ -1,0 +1,12 @@
+// The one place the context menus of the screen open from: they ask for it by coordinates of the window.
+export global VjMenu {
+    in-out property <int> serial;
+    in-out property <length> at-x;
+    in-out property <length> at-y;
+    public function open(x: length, y: length) {
+        VjMenu.at-x = x;
+        VjMenu.at-y = y;
+        VjMenu.serial += 1;
+    }
+}
+
