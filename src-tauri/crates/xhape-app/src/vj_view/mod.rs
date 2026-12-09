@@ -2,6 +2,7 @@
 //! the crossfader show of the show and of what the grid plays, and what a typed or tapped value means. Nothing
 //! in this module knows Slint; the screen only draws what it gets and says what the user did.
 
+pub mod advanced;
 pub mod bar;
 pub mod cells;
 pub mod grid;

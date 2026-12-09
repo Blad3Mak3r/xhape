@@ -275,6 +275,17 @@ impl App {
         self.video_output.card_preview(self, screen, revision)
     }
 
+    /// The displays and the state of each screen, as the setup page and the Advanced Output show them. It asks the
+    /// platform for the displays, so it is not for the thread of the UI.
+    pub fn video_output_status(&self) -> VideoOutputStatus {
+        self.video_output.status(self)
+    }
+
+    /// The size of the composition: the one the project sets, else its first video's, else the card's.
+    pub fn video_composition_size(&self) -> (u32, u32) {
+        composition_size(&self.session, &self.video_probes)
+    }
+
     /// Whether the display named `id` is connected.
     pub fn display_connected(&self, id: &str) -> bool {
         connected(self, id)
