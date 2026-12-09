@@ -177,6 +177,8 @@ pub enum Subject {
     RenamePreset(String),
     SaveTemplate,
     RenameTemplate(String),
+    /// The layout of the dock, kept under the name.
+    SaveLayout,
 }
 
 /// A question for a name: the words of its title and key, and what the text starts as.
@@ -193,6 +195,8 @@ pub struct Ask {
 pub struct Outcome {
     pub presets: Option<Vec<EffectPreset>>,
     pub templates: Option<Vec<TemplateInfo>>,
+    /// The layouts, after one was saved.
+    pub layout: Option<xhape_project::vj_layout::State>,
     /// The key and the name of what was saved, for the status line.
     pub saved: Option<(&'static str, String)>,
 }
@@ -234,6 +238,15 @@ impl Ask {
         }
     }
 
+    pub fn save_layout() -> Self {
+        Self {
+            subject: Subject::SaveLayout,
+            title: "vj.layout.saveTitle",
+            confirm: "dialog.save",
+            value: String::new(),
+        }
+    }
+
     /// Whether `name` can answer: it holds something besides spaces.
     pub fn accepts(name: &str) -> bool {
         !name.trim().is_empty()
@@ -258,6 +271,11 @@ impl Ask {
             },
             Subject::RenameTemplate(id) => Outcome {
                 templates: Some(app.vj_template_rename(id, name)?),
+                ..Outcome::default()
+            },
+            Subject::SaveLayout => Outcome {
+                layout: Some(app.vj_layout_save(name.trim())?),
+                saved: Some(("vj.layout.saved", name.trim().to_owned())),
                 ..Outcome::default()
             },
         })
