@@ -10,6 +10,8 @@ export component Select inherits Rectangle {
     in property <[MenuEntry]> options;
     in property <int> current: -1;
     in property <bool> enabled: true;
+    // What the box says while no option is chosen.
+    in property <string> placeholder;
     callback picked(int);
     out property <bool> open: popup.is-open;
 
@@ -42,8 +44,8 @@ export component Select inherits Rectangle {
         padding-right: Theme.space-s - Theme.rule-width;
         spacing: Theme.space-s;
         Text {
-            text: root.current >= 0 ? root.options[root.current].label : "";
-            color: Theme.ink;
+            text: root.current >= 0 ? root.options[root.current].label : root.placeholder;
+            color: root.current >= 0 ? Theme.ink : Theme.ink-dim;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;

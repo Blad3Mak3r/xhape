@@ -169,6 +169,12 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         Control::Note => {
             param.kind = 1;
         }
+        Control::Value(value) => {
+            param.kind = 9;
+            let value = text(value, say);
+            param.text = value.as_str().into();
+            sig.push_str(&value);
+        }
         Control::Numbers(numbers) => {
             param.kind = 2;
             if let Some(first) = numbers.first() {
@@ -204,6 +210,10 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             param.kind = 4;
             param.entries = choices(options, say, &mut sig);
             param.current = current.map_or(-1, |at| at as i32);
+            if current.is_none() {
+                // A select that adds, as `Add effect...`, says so in its own box and has no label beside it.
+                param.placeholder = std::mem::take(&mut param.label);
+            }
             sig.push_str(&format!("{current:?}"));
         }
         Control::Colour { value, .. } => {

@@ -85,7 +85,8 @@ pub(super) fn rows(vj: &Vj, scope: &Scope, knobs: &[Knob], state: &State) -> Vec
         .collect();
     out.push(Row::new(
         format!("{id}/pick"),
-        Word::key("vj.dashboard.name"),
+        // The eight keys are the row: it has no label of its own, and the field below is the one that names a knob.
+        Word::raw(""),
         Control::Buttons(buttons),
     ));
     out.extend(picked_rows(

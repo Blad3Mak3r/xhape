@@ -251,8 +251,8 @@ component RecentItem inherits Rectangle {
                     if root.readable: VerticalLayout { alignment: center; ModeTag { vj: root.item.vj; } }
                     if root.readable && !root.item.vj: Meta { font-family: Theme.font-measure; text: root.rate(); }
                     if root.readable && !root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.tracks" => "{0} tr", root.item.tracks); }
-                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.layers" => "{0} layers", root.item.layers); }
-                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.decks" => "{0} decks", root.item.decks); }
+                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: root.item.layers == 1 ? @tr("welcome.layer" => "1 layer") : @tr("welcome.layers" => "{0} layers", root.item.layers); }
+                    if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: root.item.decks == 1 ? @tr("welcome.deck" => "1 deck") : @tr("welcome.decks" => "{0} decks", root.item.decks); }
                     if root.readable && root.item.vj: Meta { font-family: Theme.font-measure; text: @tr("welcome.clips" => "{0} clips", root.item.clips); }
                     if root.readable: Meta { text: root.age(); }
                     // The state is a word, never only a colour.
