@@ -28,6 +28,7 @@ use xhape_app::vj_view::cells::{self, Edge, Library, Press, Selection};
 use xhape_app::vj_view::grid::{self, Fader, Toggle};
 use xhape_app::vj_view::inspector::{Focus, Tab};
 use xhape_app::vj_view::library;
+use xhape_app::vj_view::presets::Presets;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
@@ -48,6 +49,7 @@ use crate::{VjData, VjWindow, Words, links};
 
 mod browse;
 mod insp;
+mod presets;
 
 /// How often the UI thread looks for something new.
 const FRAME: Duration = Duration::from_millis(16);
@@ -114,6 +116,8 @@ enum Context {
     /// A clip's cell, or an empty one, by its row and column.
     Clip(i32, i32),
     Slot(i32, i32),
+    /// The menu of presets under the key of an effect or a stack.
+    Presets,
 }
 
 struct State {
@@ -160,6 +164,8 @@ pub struct VjEditor {
     inspector: RefCell<InspectorView>,
     /// What the library panel lists, and the state of its tab, filter and picked file.
     library: RefCell<LibraryView>,
+    /// The presets, and which menu, question or list of them is open.
+    presets: RefCell<Presets>,
     monitors: RefCell<Monitors>,
 }
 
@@ -219,6 +225,7 @@ impl VjEditor {
             view: RefCell::default(),
             inspector: RefCell::default(),
             library: RefCell::default(),
+            presets: RefCell::default(),
             monitors: RefCell::new(monitors),
         });
         editor.view.borrow().attach(&editor.window);
@@ -311,6 +318,7 @@ impl VjEditor {
         self.wire_bar();
         self.wire_inspector();
         self.wire_library();
+        self.wire_presets();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.
@@ -956,6 +964,7 @@ impl VjEditor {
         } else {
             Default::default()
         };
+        let presets = self.presets.borrow();
         view.draw(
             &self.window,
             project,
@@ -963,6 +972,7 @@ impl VjEditor {
                 state: &state.library,
                 infos: &infos,
                 on_air: &on_air,
+                presets: &presets.list,
             },
             words,
         );
@@ -1229,6 +1239,7 @@ impl VjEditor {
     fn context_row(self: &Rc<Self>, context: Context, index: u8) {
         match context {
             Context::None => {}
+            Context::Presets => self.preset_row(usize::from(index)),
             Context::Group(at) => {
                 let row = i32::try_from(at).unwrap_or(0);
                 let Some(group) = self.group_id(row) else {
@@ -1574,6 +1585,8 @@ impl VjEditor {
                 },
             ),
             Run::ImportMedia => self.import_media(),
+            Run::SaveTemplate => self.save_template(),
+            Run::ManageTemplates => self.manage_templates(),
             Run::Context(index) => {
                 let context = self.state.borrow().context;
                 self.context_row(context, index);
@@ -1920,6 +1933,7 @@ impl VjEditor {
         w.set_preview_empty(self.say("vj.previewEmpty").into());
         self.word_inspector();
         self.word_library();
+        self.sync_presets();
         w.set_inspector_tabs(tabs(&[
             self.say("vj.inspector.clip"),
             self.say("vj.inspector.layer"),
@@ -1951,10 +1965,16 @@ impl VjEditor {
                     .unwrap_or_default();
                 let size = app.vj_layout_get().map(|state| state.clip_size).ok();
                 let templates = app.vj_templates_list();
+                let presets = app.vj_presets_list().unwrap_or_else(|err| {
+                    log::warn!("the presets were not read: {err}");
+                    Vec::new()
+                });
                 let opened = open_output(app, &project, &feed);
-                (keys, size, templates, opened)
+                (keys, size, templates, presets, opened)
             },
-            |editor, (keys, size, templates, opened)| {
+            |editor, (keys, size, templates, presets, opened)| {
+                editor.presets.borrow_mut().list = presets;
+                editor.library.borrow_mut().changed();
                 {
                     let mut state = editor.state.borrow_mut();
                     state.keys = keys;

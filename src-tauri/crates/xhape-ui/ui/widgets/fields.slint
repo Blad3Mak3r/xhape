@@ -31,6 +31,11 @@ export component TextField inherits Rectangle {
     // For the gallery and tests: draw the focused state without the keyboard.
     in property <bool> preview-focus;
     callback committed(string);
+    // For a field that is answered as it is typed, as the name of a dialog: every change of the text, Enter alone
+    // (without the commit that leaving the field is), and Escape after the text was put back.
+    callback typed(string);
+    callback entered(string);
+    callback escaped();
     out property <bool> has-focus: input.has-focus;
 
     // Puts the caret in the field with its text selected, for a name that is typed over.
@@ -70,11 +75,13 @@ export component TextField inherits Rectangle {
             selection-background-color: Theme.phosphor;
             selection-foreground-color: Theme.panel-lo;
             single-line: true;
-            accepted => { root.commit(); }
+            edited => { root.typed(self.text); }
+            accepted => { root.entered(self.text); root.commit(); }
             key-pressed(event) => {
                 if event.text == Key.Escape {
                     self.text = root.value;
                     self.clear-focus();
+                    root.escaped();
                     return accept;
                 }
                 reject

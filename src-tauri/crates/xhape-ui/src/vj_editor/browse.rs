@@ -89,11 +89,39 @@ impl VjEditor {
             |d, f| d.on_item_clicked(f),
             |e, at| {
                 let mut view = e.library.borrow_mut();
-                if let Some(Entry::Tile(tile)) = view.entry(at) {
-                    let asset = tile.asset.clone();
-                    view.picked = if view.picked == asset { None } else { asset };
-                    drop(view);
-                    e.refresh();
+                match view.entry(at) {
+                    Some(Entry::Tile(tile)) => {
+                        let asset = tile.asset.clone();
+                        view.picked = if view.picked == asset { None } else { asset };
+                        drop(view);
+                        e.refresh();
+                    }
+                    // A preset that is a card of its own adds its effects; the key lists them all.
+                    Some(Entry::Preset(card)) => {
+                        let id = card.id.clone();
+                        drop(view);
+                        e.add_preset(&id, false);
+                    }
+                    Some(Entry::Manage) => {
+                        drop(view);
+                        e.manage_presets();
+                    }
+                    _ => {}
+                }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_preset_clicked(move |at, chip| f((at, chip))),
+            |e, (at, chip)| {
+                let used = match e.library.borrow().entry(at) {
+                    Some(Entry::Card(card)) => usize::try_from(chip)
+                        .ok()
+                        .and_then(|chip| card.presets.get(chip))
+                        .map(|chip| (chip.id.clone(), card.composition_only)),
+                    _ => None,
+                };
+                if let Some((id, composition_only)) = used {
+                    e.add_preset(&id, composition_only);
                 }
             },
         );
@@ -156,22 +184,7 @@ impl VjEditor {
     /// A double click on an effect of the library: it goes to the clip, the layer, the group or the composition the
     /// inspector is about.
     fn add_effect(self: &Rc<Self>, dragged: &Dragged) {
-        let added = {
-            let state = self.state.borrow();
-            let inspector = self.inspector.borrow();
-            let focus = Focus {
-                clip: state.selection.clip.as_deref(),
-                layer: state.selected.as_deref(),
-            };
-            let target = library::browser_target(
-                &state.document.project().vj,
-                inspector.state.tab,
-                &focus,
-                inspector.state.group.as_deref(),
-            );
-            library::add_op(dragged, target)
-        };
-        let Some((op, to)) = added else {
+        let Some((op, to)) = library::add_op(dragged, self.browser_target()) else {
             return;
         };
         self.edit(op);
@@ -180,6 +193,22 @@ impl VjEditor {
             self.inspector.borrow_mut().show(Inspected::Composition);
             self.refresh();
         }
+    }
+
+    /// The stack a double click on an effect, or a click on a preset, of the library goes to.
+    pub(super) fn browser_target(&self) -> Option<EffectTarget> {
+        let state = self.state.borrow();
+        let inspector = self.inspector.borrow();
+        let focus = Focus {
+            clip: state.selection.clip.as_deref(),
+            layer: state.selected.as_deref(),
+        };
+        library::browser_target(
+            &state.document.project().vj,
+            inspector.state.tab,
+            &focus,
+            inspector.state.group.as_deref(),
+        )
     }
 
     /// Asks which files to add to the media of the show, where nothing waits for it.

@@ -2721,6 +2721,8 @@ impl CueEditor {
             | Run::NewCue
             | Run::NewFromTemplate(_)
             | Run::ImportMedia
+            | Run::SaveTemplate
+            | Run::ManageTemplates
             | Run::StopAll
             | Run::ClockToggle
             | Run::ClockStop

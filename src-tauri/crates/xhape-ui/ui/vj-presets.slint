@@ -1,0 +1,241 @@
+import { Theme } from "theme.slint";
+import { ConfirmDialog } from "dialogs.slint";
+import { Button, ButtonVariant, Icon, Legend, ModalFrame, TextField, TipBubble } from "widgets.slint";
+
+// The dialogs of the presets and templates of the VJ screen (plan item V5b), as `src/vj/PresetDialogs.tsx` and
+// `src/vj/styles/map.css` draw them: the question for a name, the list to rename and delete from, and the
+// confirmation before a delete. What is asked and listed is `xhape_app::vj_view::presets`'s; the glue
+// (`src/vj_editor/presets.rs`) writes it here and hears what the user answered.
+
+// A row of the list: a name and what it is.
+export struct PresetRow {
+    name: string,
+    note: string,
+}
+
+export global PresetsData {
+    // The question for a name: its title, the key that answers it and the text it starts as.
+    in-out property <bool> asking;
+    in-out property <string> ask-title;
+    in-out property <string> ask-confirm;
+    in-out property <string> ask-value;
+    // The list: its words, its rows and whether it is the templates (which start a show and add this one).
+    in-out property <bool> managing;
+    in-out property <bool> templates;
+    in-out property <string> list-title;
+    in-out property <string> list-where;
+    in-out property <string> list-none;
+    in-out property <string> list-delete;
+    in-out property <[PresetRow]> rows;
+    // The delete that waits for a yes.
+    in-out property <bool> removing;
+    in-out property <string> remove-body;
+    callback ask-answered(string);
+    callback ask-cancelled();
+    callback list-closed();
+    callback row-renamed(int);
+    callback row-removed(int);
+    callback row-started(int);
+    callback template-wanted();
+    callback removal-confirmed();
+    callback removal-cancelled();
+}
+
+// A small key of a row of the list: a few words, or an icon.
+component RowKey inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> tip;
+    callback clicked();
+    height: 24px;
+    min-width: 24px;
+    preferred-width: row.preferred-width + 14px;
+    max-width: self.preferred-width;
+    horizontal-stretch: 0;
+    background: touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.tip != "" ? root.tip : root.text;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        x: 7px;
+        width: parent.width - 14px;
+        spacing: 5px;
+        alignment: center;
+        if root.icon != "": Icon {
+            name: root.icon;
+            tint: touch.has-hover ? Theme.ink : Theme.ink-dim;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: touch.has-hover ? Theme.ink : Theme.ink-dim;
+            font-size: 11.5px;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
+// `.dialog.vj-name`: the question for a name. Enter answers it, Escape drops it; a name with nothing in it cannot
+// be answered.
+component NameDialog inherits ModalFrame {
+    private property <string> draft: PresetsData.ask-value;
+    title: PresetsData.ask-title;
+    dialog-width: 380px;
+    dismissed => { PresetsData.ask-cancelled(); }
+    // The text is taken in once the window has the field, so that it starts selected, to be typed over: tried again
+    // until the field has the focus, so that a name typed over the offered one never ends up beside it.
+    Timer {
+        interval: 40ms;
+        running: true;
+        triggered => { field.focus-all(); if field.has-focus { self.running = false; } }
+    }
+
+    Text {
+        text: root.title;
+        color: Theme.ink;
+        font-size: Theme.text-title;
+        font-weight: Theme.weight-bold;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-md; }
+    Legend { text: @tr("vj.preset.name" => "Name").to-uppercase(); }
+    Rectangle { height: Theme.space-s; }
+    field := TextField {
+        value: PresetsData.ask-value;
+        typed(text) => { root.draft = text; }
+        entered(text) => { if text != "" { PresetsData.ask-answered(text); } }
+        escaped => { PresetsData.ask-cancelled(); }
+    }
+    Rectangle { height: 16px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: start;
+        Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { PresetsData.ask-cancelled(); } }
+        Button {
+            text: PresetsData.ask-confirm;
+            variant: ButtonVariant.primary;
+            enabled: root.draft != "";
+            clicked => { PresetsData.ask-answered(root.draft); }
+        }
+    }
+}
+
+// `.dialog.vj-lib`: the presets or the templates, to rename, delete and, for templates, start a show from.
+component ListDialog inherits ModalFrame {
+    private property <length> list-h: min(PresetsData.rows.length * 34px, root.height * 0.46);
+    title: PresetsData.list-title;
+    dialog-width: 560px;
+    dismissed => { PresetsData.list-closed(); }
+
+    Text {
+        text: root.title;
+        color: Theme.ink;
+        font-size: Theme.text-title;
+        font-weight: Theme.weight-bold;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-sm; }
+    Text {
+        text: PresetsData.list-where;
+        color: Theme.ink-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 8px; }
+    if PresetsData.rows.length > 0: Rectangle {
+        height: root.list-h + 2px;
+        border-width: 1px;
+        border-color: Theme.vj-line;
+        clip: true;
+        Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-height: PresetsData.rows.length * 34px;
+            for row[i] in PresetsData.rows: Rectangle {
+                x: 0px;
+                y: i * 34px;
+                width: parent.width;
+                height: 34px;
+                if i > 0: Rectangle { y: 0px; height: 1px; background: Theme.vj-line; }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Text {
+                        text: row.name;
+                        color: Theme.ink;
+                        font-size: 12.5px;
+                        font-weight: Theme.weight-bold;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: row.note;
+                        color: Theme.ink-faint;
+                        font-size: 12.5px;
+                        vertical-alignment: center;
+                    }
+                    if PresetsData.templates: RowKey {
+                        y: (parent.height - self.height) / 2;
+                        icon: "duplicate";
+                        text: @tr("vj.template.new" => "New show");
+                        tip: @tr("vj.template.newNote" => "Start a new show with this structure");
+                        clicked => { PresetsData.row-started(i); }
+                    }
+                    RowKey {
+                        y: (parent.height - self.height) / 2;
+                        text: @tr("vj.preset.rename" => "Rename");
+                        clicked => { PresetsData.row-renamed(i); }
+                    }
+                    RowKey {
+                        y: (parent.height - self.height) / 2;
+                        icon: "close";
+                        tip: PresetsData.list-delete;
+                        clicked => { PresetsData.row-removed(i); }
+                    }
+                }
+            }
+        }
+    }
+    if PresetsData.rows.length == 0: Text {
+        text: PresetsData.list-none;
+        color: Theme.ink-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 16px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: start;
+        if PresetsData.templates: Button {
+            icon: "plus";
+            text: @tr("vj.template.saveAs" => "Save this show as template…");
+            clicked => { PresetsData.template-wanted(); }
+        }
+        Button { text: @tr("dialog.close" => "Close"); clicked => { PresetsData.list-closed(); } }
+    }
+}
+
+// The dialogs of the presets, one over the other as they are opened: the list, a name asked from it, a delete.
+export component PresetDialogs inherits Rectangle {
+    if PresetsData.managing: ListDialog { x: 0px; y: 0px; width: root.width; height: root.height; }
+    if PresetsData.asking: NameDialog { x: 0px; y: 0px; width: root.width; height: root.height; }
+    if PresetsData.removing: ConfirmDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        title: PresetsData.list-delete;
+        body: PresetsData.remove-body;
+        confirm-label: PresetsData.list-delete;
+        confirmed => { PresetsData.removal-confirmed(); }
+        cancelled => { PresetsData.removal-cancelled(); }
+    }
+}

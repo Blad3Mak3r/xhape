@@ -9,19 +9,22 @@ use std::rc::Rc;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use xhape_app::vj_view::cells::{self, Library, Media};
 use xhape_app::vj_view::library::{
-    self, Badge, Card, Entry, Filter, Flow, Info, Kind, Picture, Tab, Tile,
+    self, Badge, Card, Entry, Filter, Flow, Info, Kind, Picture, PresetCard, Tab, Tile,
 };
 use xhape_project::Project;
+use xhape_project::vj_presets::EffectPreset;
 
 use crate::live::Say;
 use crate::vj::{THUMB_AT, picture};
-use crate::{LibItem, LibraryData, Segment, VjWindow};
+use crate::{LibChip, LibItem, LibraryData, Segment, VjWindow};
 
 /// What the media tab is drawn from besides the project.
 pub struct MediaInputs<'a> {
     pub state: &'a Library,
     pub infos: &'a HashMap<String, Info>,
     pub on_air: &'a HashSet<String>,
+    /// The user's presets, listed in the effects.
+    pub presets: &'a [EffectPreset],
 }
 
 #[derive(Default)]
@@ -131,7 +134,7 @@ impl LibraryView {
             ),
             _ if !self.dirty => return,
             Tab::Generators => library::generators(&project.vj),
-            Tab::Effects => library::effects(&project.vj),
+            Tab::Effects => library::effects(&project.vj, media.presets),
         };
         self.dirty = false;
         let flow = library::flow(&entries, self.tab, self.width);
@@ -185,6 +188,17 @@ impl LibraryView {
             }
             Entry::Tile(tile) => self.tile(tile, &at, rect, picked, state, say, old),
             Entry::Card(card) => card_row(card, &at, rect, say, old),
+            Entry::Preset(card) => preset_row(card, &at, rect, say, old),
+            Entry::Manage => {
+                let title = (say.plain)("vj.preset.manage");
+                let sig = format!("m|{title}|{at}");
+                let item = (old != Some(sig.as_str())).then(|| LibItem {
+                    kind: 4,
+                    title: title.as_str().into(),
+                    ..blank(rect)
+                });
+                (sig, item)
+            }
         }
     }
 
@@ -318,6 +332,7 @@ fn blank(rect: &library::Rect) -> LibItem {
         sel: false,
         animated: false,
         payload: Default::default(),
+        presets: ModelRc::default(),
         x: rect.x,
         y: rect.y,
         w: rect.w,
@@ -344,8 +359,17 @@ fn card_row(
     } else {
         String::new()
     };
+    let chips: Vec<LibChip> = card
+        .presets
+        .iter()
+        .map(|chip| LibChip {
+            name: chip.name.as_str().into(),
+            tip: (say.with)("vj.preset.use", &chip.name).into(),
+        })
+        .collect();
+    let names: Vec<&str> = card.presets.iter().map(|chip| chip.name.as_str()).collect();
     let sig = format!(
-        "c|{}|{title}|{hint}|{tag}|{}|{at}",
+        "c|{}|{title}|{hint}|{tag}|{}|{names:?}|{at}",
         card.payload, card.animated
     );
     if old == Some(sig.as_str()) {
@@ -358,7 +382,34 @@ fn card_row(
         badge: tag.as_str().into(),
         animated: card.animated,
         payload: card.payload.as_str().into(),
+        presets: ModelRc::new(VecModel::from(chips)),
         tip: (say.plain)("vj.effects.note").into(),
+        ..blank(rect)
+    };
+    (sig, Some(item))
+}
+
+/// A preset that is a card of its own: its name, and how many effects a stack holds.
+fn preset_row(
+    card: &PresetCard,
+    at: &str,
+    rect: &library::Rect,
+    say: &Say<'_>,
+    old: Option<&str>,
+) -> (String, Option<LibItem>) {
+    let caption = card
+        .stack
+        .map(|n| (say.with)("vj.preset.stackOf", &n.to_string()))
+        .unwrap_or_default();
+    let sig = format!("p|{}|{}|{caption}|{at}", card.id, card.name);
+    if old == Some(sig.as_str()) {
+        return (sig, None);
+    }
+    let item = LibItem {
+        kind: 3,
+        title: card.name.as_str().into(),
+        caption: caption.as_str().into(),
+        tip: (say.with)("vj.preset.use", &card.name).into(),
         ..blank(rect)
     };
     (sig, Some(item))

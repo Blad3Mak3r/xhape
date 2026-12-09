@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use xhape_app::vj_view::inspector::{
-    self, Button, Choice, Control, Focus, Number, Row, State, Tab, Word,
+    self, Button, Choice, Control, Do, Focus, Number, Row, State, Tab, Word,
 };
 use xhape_project::Project;
 
@@ -101,6 +101,7 @@ fn buttons(buttons: &[Button], say: &Say<'_>, sig: &mut String) -> ModelRc<VjBut
                 tip: tip.into(),
                 on: button.on,
                 disabled: button.disabled,
+                menu: matches!(button.act, Do::Presets(_)),
             }
         })
         .collect();

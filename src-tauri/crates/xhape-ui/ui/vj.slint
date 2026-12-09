@@ -7,6 +7,10 @@ import { ContextMenu, DockTabs, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, 
 import { StatusBar } from "timeline.slint";
 import { InspectorBody, InspectorData } from "vj-inspector.slint";
 import { LibraryBody, LibraryData } from "vj-library.slint";
+import { VjMenu } from "vj-menu.slint";
+import { PresetDialogs, PresetsData } from "vj-presets.slint";
+
+export { VjMenu }
 
 // The VJ screen (plan item V1): the composition bar, the decks, the layer headers and the crossfader, as
 // `src/vj/*.tsx` and `src/vj/styles/*.css` draw them. The clip grid is V2's; the panels the later items fill (the
@@ -1005,18 +1009,6 @@ component DeckTab inherits Rectangle {
             else if event.button == PointerEventButton.right { VjData.deck-menu(root.index); VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
         }
         double-clicked => { VjData.renaming-deck = root.index; }
-    }
-}
-
-// The one place the context menus of the screen open from: they ask for it by coordinates of the window.
-export global VjMenu {
-    in-out property <int> serial;
-    in-out property <length> at-x;
-    in-out property <length> at-y;
-    public function open(x: length, y: length) {
-        VjMenu.at-x = x;
-        VjMenu.at-y = y;
-        VjMenu.serial += 1;
     }
 }
 
@@ -2678,6 +2670,10 @@ export component VjWindow inherits BaseWindow {
     }
     private property <int> menu-serial: VjMenu.serial;
     changed menu-serial => { menu.open(min(VjMenu.at-x, root.width - 240px), min(VjMenu.at-y, root.height - VjData.menu.length * 30px - 12px)); }
+    // The presets: the list, the question for a name and the confirmation. Closing the last of them gives the keys back.
+    PresetDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
+    private property <bool> presets-open: PresetsData.managing || PresetsData.asking || PresetsData.removing;
+    changed presets-open => { if !root.presets-open { keys.focus(); } }
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }

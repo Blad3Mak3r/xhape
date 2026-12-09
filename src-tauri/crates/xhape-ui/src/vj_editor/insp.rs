@@ -221,6 +221,7 @@ impl VjEditor {
             Do::Jump { clip, index } => {
                 self.play_answer(|app| app.vj_cue(clip, *index));
             }
+            Do::Presets(menu) => self.open_presets_menu(menu.clone()),
         }
     }
 

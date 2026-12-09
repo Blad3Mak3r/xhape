@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use slint::{ModelRc, VecModel};
 use xhape_app::timeline_view::edit::GridStep;
 use xhape_app::timeline_view::rails;
+use xhape_app::vj_view::presets;
 use xhape_core::{FrameRate, Timecode};
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::TransportState;
@@ -243,6 +244,9 @@ pub enum Run {
     NewFromTemplate(u8),
     /// Files picked to add to the show's media.
     ImportMedia,
+    /// The name asked for to keep this show's structure as a template, and the list of templates.
+    SaveTemplate,
+    ManageTemplates,
     StopAll,
     ClockToggle,
     ClockStop,
@@ -758,10 +762,11 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("menu.saveAs", Some("saveAs"), Some(Run::SaveAs)),
                 Row::item("menu.close", None, Some(Run::Close)),
                 Row::rule(),
-                // V5: the media dialog; R2: templates.
+                // V5: the media dialog.
                 Row::item("vj.menu.importMedia", None, Some(Run::ImportMedia)),
                 Row::later("menu.media", None),
-                Row::later("vj.menu.saveTemplate", None),
+                Row::item("vj.menu.saveTemplate", None, Some(Run::SaveTemplate)),
+                Row::item("vj.template.manage", None, Some(Run::ManageTemplates)),
                 Row::rule(),
                 // R1: preferences.
                 Row::later("menu.setup", Some("setup")),
@@ -950,6 +955,35 @@ pub fn vj_deck_rows(only: bool) -> Vec<Row> {
         Row::item("vj.deck.rename", None, Some(Run::Context(0))),
         Row::item("vj.deck.remove", None, Some(Run::Context(1))).off(only),
     ]
+}
+
+/// The menu of the preset key of an effect or a stack: the rows of `lines`, each worded by `text`. A row that is
+/// chosen is `Context(its place)`.
+pub fn vj_preset_rows(
+    lines: &[presets::Line],
+    text: &dyn Fn(&presets::Line) -> String,
+) -> Vec<Row> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let label = Label::Raw(text(line));
+            match line {
+                presets::Line::Heading(_) => Row::heading(label),
+                presets::Line::Rule => Row::rule(),
+                presets::Line::Empty(_) => Row::new(MenuKind::Item, label).off(true),
+                presets::Line::Preset { .. } | presets::Line::Manage => Row {
+                    run: Some(Run::Context(u8::try_from(at).unwrap_or(u8::MAX))),
+                    ..Row::new(MenuKind::Item, label)
+                },
+                presets::Line::Save { enabled } => Row {
+                    run: Some(Run::Context(u8::try_from(at).unwrap_or(u8::MAX))),
+                    ..Row::new(MenuKind::Item, label)
+                }
+                .off(!enabled),
+            }
+        })
+        .collect()
 }
 
 /// The right-click menu of a column head: Rename (`Context(0)`) and Remove (`Context(1)`).
