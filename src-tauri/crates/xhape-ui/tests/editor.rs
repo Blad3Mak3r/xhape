@@ -3,6 +3,7 @@
 mod common;
 
 use slint::{ComponentHandle, Model as _};
+use xhape_app::vj_view::output;
 use xhape_ui::editor::{self, Label, MenuState};
 use xhape_ui::{EditorWindow, Words};
 
@@ -168,6 +169,18 @@ fn every_word_the_vj_clip_menus_use_should_have_its_text() {
         .into_iter()
         .flat_map(|menu| menu.rows)
         .collect();
+    // The other words of the recording row.
+    for (recording, hap) in [(true, None), (false, Some(false))] {
+        let state = editor::VjMenuState {
+            output: output::Menu {
+                recording,
+                hap,
+                ..output::Menu::default()
+            },
+            ..editor::VjMenuState::default()
+        };
+        rows.extend(editor::vj_menus(&state).remove(2).rows);
+    }
     rows.extend(editor::vj_clip_rows(true, 1, true, Some(true)));
     rows.extend(editor::vj_slot_rows(true));
     rows.extend(editor::vj_column_rows());
@@ -189,4 +202,38 @@ fn every_word_the_vj_clip_menus_use_should_have_its_text() {
             "{key} has no text in ui/words.slint"
         );
     }
+}
+
+/// The Output menu follows what the output reports: what is ticked, the displays it lists and the row that records.
+#[test]
+fn the_output_menu_should_tick_what_the_output_reports() {
+    let state = editor::VjMenuState {
+        output: output::Menu {
+            disabled: true,
+            displays: 2,
+            fullscreen: Some(2),
+            ..output::Menu::default()
+        },
+        display_words: vec!["Display 1".into(), "Display 2".into()],
+        ..editor::VjMenuState::default()
+    };
+    let menus = editor::vj_menus(&state);
+    let rows = &menus[6].rows;
+    assert_eq!(menus[6].title, "vj.menu.output");
+    let ticked = |key: &'static str| {
+        rows.iter()
+            .find(|row| row.label == Label::Key(key))
+            .is_some_and(|row| row.checked)
+    };
+    assert!(ticked("vj.menu.disableOutput"));
+    assert!(!ticked("vj.menu.testCard"));
+    let fullscreen = rows
+        .iter()
+        .find(|row| row.label == Label::Key("vj.menu.fullscreen"))
+        .unwrap();
+    let ticks: Vec<bool> = fullscreen.sub.iter().map(|row| row.checked).collect();
+    // Windowed, a rule, display 1 and display 2.
+    assert_eq!(ticks, [false, false, false, true]);
+    assert_eq!(fullscreen.sub[3].run, Some(editor::Run::Fullscreen(2)));
+    assert_eq!(fullscreen.sub[3].action, Some("fullscreen2"));
 }
