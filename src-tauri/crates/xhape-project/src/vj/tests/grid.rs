@@ -602,4 +602,13 @@ fn a_look_only_preview_should_leave_the_sound_out() {
     };
     assert!(opacity.is_look_only() && opacity.is_preview());
     assert!(!volume.is_look_only() && volume.is_preview());
+    // The range of a mapping is moved by hand in the Mappings panel.
+    let range = VjOp::SetMapping {
+        mapping: "m".into(),
+        min: 0.0,
+        max: 1.0,
+        invert: false,
+        mode: crate::vj_mapping::ButtonMode::Trigger,
+    };
+    assert!(range.is_preview() && !range.is_look_only());
 }

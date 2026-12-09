@@ -580,6 +580,7 @@ impl VjOp {
                 | Self::EffectWet { .. }
                 | Self::SetModulation { .. }
                 | Self::DashboardValue { .. }
+                | Self::SetMapping { .. }
         )
     }
 
