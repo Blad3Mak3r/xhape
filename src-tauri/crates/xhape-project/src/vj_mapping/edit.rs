@@ -2,7 +2,7 @@ use super::*;
 
 /// Whether a knob can drive `target`: a number stored with the grid (not a runtime fader,
 /// and not another knob).
-pub(crate) fn linkable(target: &Target) -> bool {
+pub fn linkable(target: &Target) -> bool {
     target.class() == Class::Continuous
         && !matches!(
             target,

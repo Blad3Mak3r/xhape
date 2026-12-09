@@ -32,12 +32,11 @@ mod osc;
 mod react;
 
 pub use self::catalog::{TargetKind, target_kinds};
-pub use self::edit::prune;
 pub(crate) use self::edit::{
-    add_mapping, check_knob, drive, drive_knob, finite, link_knob, linkable, rebind,
-    remove_mapping, rename_knob, set_mapping, set_mapping_fine, set_mapping_follow,
-    set_mapping_lights, validate,
+    add_mapping, check_knob, drive, drive_knob, finite, link_knob, rebind, remove_mapping,
+    rename_knob, set_mapping, set_mapping_fine, set_mapping_follow, set_mapping_lights, validate,
 };
+pub use self::edit::{linkable, prune};
 pub use self::model::{
     ButtonMode, Class, DMX_CHANNELS, Follow, Knob, Link, MAX_UNIVERSE, Mapping, MidiKind, Source,
     Target,
