@@ -1076,6 +1076,72 @@ export global Words {
         if key == "vj.map.target.groupOpacity" { return @tr("vj.map.target.groupOpacity" => "Video"); }
         if key == "vj.transport.durationHint" { return @tr("vj.transport.durationHint" => "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over."); }
         if key == "vj.transport.region" { return @tr("vj.transport.region" => "Region"); }
+        return Words.label-vj-library(key);
+    }
+
+    // The messages of the library of the VJ screen.
+    public pure function label-vj-library(key: string) -> string {
+        if key == "vj.media.search" { return @tr("vj.media.search" => "Search media"); }
+        if key == "vj.media.import" { return @tr("vj.media.import" => "Import"); }
+        if key == "vj.media.importNote" { return @tr("vj.media.importNote" => "Adds videos or images to the project's media; they are not placed on any clip"); }
+        if key == "vj.media.empty" { return @tr("vj.media.empty" => "No media yet. Import videos or images and drag them onto the grid."); }
+        if key == "vj.media.none" { return @tr("vj.media.none" => "No media matches these filters."); }
+        if key == "vj.media.kind.all" { return @tr("vj.media.kind.all" => "All"); }
+        if key == "vj.media.kind.video" { return @tr("vj.media.kind.video" => "Video"); }
+        if key == "vj.media.kind.image" { return @tr("vj.media.kind.image" => "Image"); }
+        if key == "vj.media.still" { return @tr("vj.media.still" => "Image"); }
+        if key == "vj.media.vector" { return @tr("vj.media.vector" => "Vector"); }
+        if key == "vj.generators.note" { return @tr("vj.generators.note" => "Drag a generator onto a cell of the grid. It fills the composition."); }
+        if key == "vj.generators.standard" { return @tr("vj.generators.standard" => "Standard generators"); }
+        if key == "vj.generators.graphs" { return @tr("vj.generators.graphs" => "Graph generators"); }
+        if key == "vj.composition.onlyHint" { return @tr("vj.composition.onlyHint" => "Only works on the composition: it needs the frames before it or the pixels around it."); }
+        if key == "vj.state.offline" { return @tr("vj.state.offline" => "Offline"); }
+        if key == "vj.state.processing" { return @tr("vj.state.processing" => "Processing…"); }
+        if key == "vj.state.failed" { return @tr("vj.state.failed" => "Can't read"); }
+        if key == "vj.graphEffect.softGlow" { return @tr("vj.graphEffect.softGlow" => "Soft Glow"); }
+        if key == "vj.graphEffect.echoTrails" { return @tr("vj.graphEffect.echoTrails" => "Echo Trails"); }
+        if key == "vj.graphEffect.rgbSplit" { return @tr("vj.graphEffect.rgbSplit" => "RGB Split"); }
+        if key == "vj.graphEffect.kaleidoMirror" { return @tr("vj.graphEffect.kaleidoMirror" => "Kaleido Mirror"); }
+        if key == "media.reveal" { return @tr("media.reveal" => "Show in folder"); }
+        if key == "vj.effect.brightness.hint" { return @tr("vj.effect.brightness.hint" => "Adds or removes light from every colour."); }
+        if key == "vj.effect.contrast.hint" { return @tr("vj.effect.contrast.hint" => "Spreads the colours away from mid grey."); }
+        if key == "vj.effect.saturation.hint" { return @tr("vj.effect.saturation.hint" => "From black and white to vivid colour."); }
+        if key == "vj.effect.hue.hint" { return @tr("vj.effect.hue.hint" => "Turns every colour round the colour wheel."); }
+        if key == "vj.effect.tint.hint" { return @tr("vj.effect.tint.hint" => "Washes the picture with one colour."); }
+        if key == "vj.effect.invert.hint" { return @tr("vj.effect.invert.hint" => "Turns the picture into its negative."); }
+        if key == "vj.effect.levels.hint" { return @tr("vj.effect.levels.hint" => "Sets the black and white points and the mid tones."); }
+        if key == "vj.effect.colorize.hint" { return @tr("vj.effect.colorize.hint" => "Paints the greys from a dark to a light colour."); }
+        if key == "vj.effect.solarize.hint" { return @tr("vj.effect.solarize.hint" => "Turns the light tones into their negative."); }
+        if key == "vj.effect.mirror.hint" { return @tr("vj.effect.mirror.hint" => "Folds one half of the picture onto the other."); }
+        if key == "vj.effect.zoom.hint" { return @tr("vj.effect.zoom.hint" => "Draws the picture larger or smaller about its centre."); }
+        if key == "vj.effect.shift.hint" { return @tr("vj.effect.shift.hint" => "Moves the picture; what leaves one side comes back on the other."); }
+        if key == "vj.effect.rotate.hint" { return @tr("vj.effect.rotate.hint" => "Turns the picture, still or spinning."); }
+        if key == "vj.effect.kaleidoscope.hint" { return @tr("vj.effect.kaleidoscope.hint" => "Repeats a wedge of the picture round a point."); }
+        if key == "vj.effect.polar.hint" { return @tr("vj.effect.polar.hint" => "Bends the picture from a rectangle into a disc."); }
+        if key == "vj.effect.wave.hint" { return @tr("vj.effect.wave.hint" => "Ripples the picture with travelling waves."); }
+        if key == "vj.effect.twirl.hint" { return @tr("vj.effect.twirl.hint" => "Spins the picture about a point, most at its centre."); }
+        if key == "vj.effect.bulge.hint" { return @tr("vj.effect.bulge.hint" => "Swells or pinches the picture, like a fisheye."); }
+        if key == "vj.effect.tile.hint" { return @tr("vj.effect.tile.hint" => "Repeats the picture in rows and columns."); }
+        if key == "vj.effect.pixelate.hint" { return @tr("vj.effect.pixelate.hint" => "Breaks the picture into big square pixels."); }
+        if key == "vj.effect.displace.hint" { return @tr("vj.effect.displace.hint" => "Pushes the picture about with drifting noise."); }
+        if key == "vj.effect.blur.hint" { return @tr("vj.effect.blur.hint" => "Softens the picture."); }
+        if key == "vj.effect.radialBlur.hint" { return @tr("vj.effect.radialBlur.hint" => "Smears the picture round a point."); }
+        if key == "vj.effect.zoomBlur.hint" { return @tr("vj.effect.zoomBlur.hint" => "Smears the picture along rays from a point."); }
+        if key == "vj.effect.shiftGlitch.hint" { return @tr("vj.effect.shiftGlitch.hint" => "Shifts random bands sideways and splits their colours."); }
+        if key == "vj.effect.twitch.hint" { return @tr("vj.effect.twitch.hint" => "Jumps the picture's place, size and light at random."); }
+        if key == "vj.effect.rgbSplit.hint" { return @tr("vj.effect.rgbSplit.hint" => "Pulls the red and the blue apart."); }
+        if key == "vj.effect.posterize.hint" { return @tr("vj.effect.posterize.hint" => "Cuts every colour to a few steps."); }
+        if key == "vj.effect.threshold.hint" { return @tr("vj.effect.threshold.hint" => "Turns the picture into two colours."); }
+        if key == "vj.effect.edgeDetect.hint" { return @tr("vj.effect.edgeDetect.hint" => "Draws the outlines of the picture."); }
+        if key == "vj.effect.vignette.hint" { return @tr("vj.effect.vignette.hint" => "Darkens the corners of the picture."); }
+        if key == "vj.effect.noise.hint" { return @tr("vj.effect.noise.hint" => "Adds noise, still or moving."); }
+        if key == "vj.effect.scanlines.hint" { return @tr("vj.effect.scanlines.hint" => "Dark lines across the picture, like a monitor."); }
+        if key == "vj.effect.strobe.hint" { return @tr("vj.effect.strobe.hint" => "Flashes the picture or blacks it out in time."); }
+        if key == "vj.effect.slide.hint" { return @tr("vj.effect.slide.hint" => "Scrolls the picture without stopping."); }
+        if key == "vj.effect.roll.hint" { return @tr("vj.effect.roll.hint" => "Rolls the picture like a TV out of vertical hold."); }
+        if key == "vj.effect.feedback.hint" { return @tr("vj.effect.feedback.hint" => "Draws the last frame again, zoomed and turned: tunnels and spirals. Composition only."); }
+        if key == "vj.effect.trails.hint" { return @tr("vj.effect.trails.hint" => "Leaves a fading trail behind whatever moves. Composition only."); }
+        if key == "vj.effect.bloom.hint" { return @tr("vj.effect.bloom.hint" => "Spreads a glow around what is bright. Composition only."); }
         return key;
     }
 
@@ -1132,6 +1198,9 @@ export global Words {
         if key == "vj.effect.full" { return @tr("vj.effect.full" => "A stack holds at most {0} effects", value); }
         if key == "vj.effect.badge" { return @tr("vj.effect.badge" => "{0} effects", value); }
         if key == "vj.mod.meterOpen" { return @tr("vj.mod.meterOpen" => "Audio analysis: {0}. Click to choose what it listens to.", value); }
+        if key == "status.imported" { return @tr("status.imported" => "Imported {0}", value); }
+        if key == "status.importedMany" { return @tr("status.importedMany" => "Imported {0} files", value); }
+        if key == "status.dropSkipped" { return @tr("status.dropSkipped" => "Left out {0} dropped files that Xhape cannot import", value); }
         return key;
     }
 

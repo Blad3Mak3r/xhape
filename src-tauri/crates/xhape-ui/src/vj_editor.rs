@@ -27,6 +27,7 @@ use xhape_app::vj_view::bar::{self, Quantize};
 use xhape_app::vj_view::cells::{self, Edge, Library, Press, Selection};
 use xhape_app::vj_view::grid::{self, Fader, Toggle};
 use xhape_app::vj_view::inspector::{Focus, Tab};
+use xhape_app::vj_view::library;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
@@ -42,8 +43,10 @@ use crate::shell::{Shell, on_vj, show};
 use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
 use crate::vj_inspector::InspectorView;
+use crate::vj_library::{LibraryView, MediaInputs};
 use crate::{VjData, VjWindow, Words, links};
 
+mod browse;
 mod insp;
 
 /// How often the UI thread looks for something new.
@@ -155,6 +158,8 @@ pub struct VjEditor {
     view: RefCell<VjView>,
     /// What the inspector shows, and the state of its tabs, folds and scrubs.
     inspector: RefCell<InspectorView>,
+    /// What the library panel lists, and the state of its tab, filter and picked file.
+    library: RefCell<LibraryView>,
     monitors: RefCell<Monitors>,
 }
 
@@ -213,10 +218,12 @@ impl VjEditor {
             timer: Timer::default(),
             view: RefCell::default(),
             inspector: RefCell::default(),
+            library: RefCell::default(),
             monitors: RefCell::new(monitors),
         });
         editor.view.borrow().attach(&editor.window);
         editor.inspector.borrow().attach(&editor.window);
+        editor.library.borrow().attach(&editor.window);
         editor.changed();
         editor.wire();
         editor.opened();
@@ -303,6 +310,7 @@ impl VjEditor {
         self.wire_grid();
         self.wire_bar();
         self.wire_inspector();
+        self.wire_library();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.
@@ -647,22 +655,25 @@ impl VjEditor {
         );
         self.on(
             |d, f| d.on_cell_dropped(move |row, column, edge, clip| f((row, column, edge, clip))),
-            |e, (row, column, edge, clip)| {
-                let Some(target) = e.view.borrow().target(row, column) else {
+            |e, (row, column, edge, text)| {
+                let (Some(target), Some(dragged)) =
+                    (e.view.borrow().target(row, column), library::dragged(&text))
+                else {
                     return;
                 };
                 let at = cells::drop_at(Edge::of(edge), &target.column, target.next.as_deref());
                 let over = target.clip.as_ref().map(|clip| clip.id.as_str());
-                if let Some(op) = cells::drop_op(&clip, &target.layer, at, over) {
+                if let Some(op) = library::drop_op(&dragged, &target.layer, at, over) {
                     e.edit(op);
                 }
             },
         );
         self.on(
             |d, f| d.on_end_dropped(move |row, clip| f((row, clip))),
-            |e, (row, clip)| {
+            |e, (row, text)| {
                 if let Some(layer) = e.layer_id(row)
-                    && let Some(op) = cells::drop_op(&clip, &layer, DropAt::End, None)
+                    && let Some(dragged) = library::dragged(&text)
+                    && let Some(op) = library::drop_op(&dragged, &layer, DropAt::End, None)
                 {
                     e.edit(op);
                 }
@@ -897,6 +908,7 @@ impl VjEditor {
                 },
                 &words,
             );
+            self.draw_library(&state, &words);
             self.monitors
                 .borrow_mut()
                 .preview(state.selection.clip.as_deref());
@@ -917,6 +929,43 @@ impl VjEditor {
             }
         }
         self.refresh_menus();
+    }
+
+    /// Writes the library panel: the show's media as they are read and as clips play them, or the generators or the
+    /// effects.
+    fn draw_library(&self, state: &State, words: &Say<'_>) {
+        let project = state.document.project();
+        let mut view = self.library.borrow_mut();
+        let (infos, on_air) = if view.tab == library::Tab::Media {
+            let probes = self.app.video_probes();
+            (
+                project
+                    .videos
+                    .iter()
+                    .filter_map(|video| {
+                        probes
+                            .probed(&video.id)
+                            .map(|probe| (video.id.clone(), library::Info::of(&probe)))
+                    })
+                    .collect(),
+                library::on_air(
+                    &project.vj,
+                    state.play.playing.iter().map(|p| p.clip.as_str()),
+                ),
+            )
+        } else {
+            Default::default()
+        };
+        view.draw(
+            &self.window,
+            project,
+            &MediaInputs {
+                state: &state.library,
+                infos: &infos,
+                on_air: &on_air,
+            },
+            words,
+        );
     }
 
     /// The rows of the menus, made again when what they read changed.
@@ -1235,6 +1284,8 @@ impl VjEditor {
                             Trigger::Piano
                         },
                     }),
+                    12 => self.show_in_media(&clip.id),
+                    13 => self.reveal_media(&clip.id),
                     _ => {
                         let fit = [
                             VideoFit::Fit,
@@ -1522,6 +1573,7 @@ impl VjEditor {
                     }
                 },
             ),
+            Run::ImportMedia => self.import_media(),
             Run::Context(index) => {
                 let context = self.state.borrow().context;
                 self.context_row(context, index);
@@ -1605,7 +1657,9 @@ impl VjEditor {
                         },
                     )
                 });
-                editor::vj_clip_rows(piano, fit, can_paste)
+                let video =
+                    browse::on_disk(state.document.project(), &state.library.offline, &clip.id);
+                editor::vj_clip_rows(piano, fit, can_paste, video)
             }
         };
         self.show_context(&mut state, rows);
@@ -1865,6 +1919,7 @@ impl VjEditor {
         w.set_preview_caption(self.say("vj.preview").into());
         w.set_preview_empty(self.say("vj.previewEmpty").into());
         self.word_inspector();
+        self.word_library();
         w.set_inspector_tabs(tabs(&[
             self.say("vj.inspector.clip"),
             self.say("vj.inspector.layer"),

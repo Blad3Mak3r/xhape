@@ -1,0 +1,446 @@
+import { Theme } from "theme.slint";
+import { Icon, Segment, Segments, TipBubble } from "widgets.slint";
+
+// The library panel of the VJ screen (plan item V5a): the show's media, the generators and the effects, as
+// `src/vj/BrowserPanels.tsx` and `src/vj/styles/media.css` draw them. What each tab lists, where each entry sits and
+// what a drag of it carries is `xhape_app::vj_view::library`'s; the glue (`src/vj_library.rs`) writes it all here, so
+// nothing below knows what a generator or an effect is.
+
+// An entry of a tab: a heading over a group, a tile (a picture over its name) or a card (an effect).
+export struct LibItem {
+    // 0 a heading, 1 a tile, 2 a card.
+    kind: int,
+    title: string,
+    // A tile: the codec of its file. A card: what the effect does.
+    caption: string,
+    // The badge over the picture of a tile (its length, or what kind of picture it is); the tag of a card that only
+    // works on the composition.
+    badge: string,
+    // What a tile says over its picture while its file is not ready, and how the file is: 0 ready, 1 being read,
+    // 2 cannot be read, 3 offline.
+    state-text: string,
+    state: int,
+    image: image,
+    // A generator's sketch covers its box; the picture of a video fits in it.
+    cover: bool,
+    // A clip of the grid plays it; it is the one the user asked to see.
+    using: bool,
+    sel: bool,
+    // The effect moves with time.
+    animated: bool,
+    // What a drag of it carries.
+    payload: string,
+    // Where it sits in the list, in pixels.
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    tip: string,
+}
+
+export global LibraryData {
+    in-out property <[LibItem]> items;
+    // The tab shown (0 media, 1 generators, 2 effects) and the height of the whole list.
+    in-out property <int> tab;
+    in-out property <length> content-height;
+    // The header of the Media tab: the search, the kinds and what the import key says.
+    in-out property <[Segment]> kinds;
+    in-out property <int> kind;
+    in-out property <string> query;
+    in-out property <string> search;
+    in-out property <string> import-label;
+    in-out property <string> import-tip;
+    // What the tab says in its header (the other tabs), and while it lists nothing.
+    in-out property <string> note;
+    in-out property <string> empty;
+    // A list item the glue wants in view: its top, and a number that changes each time.
+    in-out property <length> focus-y;
+    in-out property <int> focus-serial;
+    // The effect dropped on the inspector (the text its drag carried).
+    callback effect-dropped(string);
+    callback tab-picked(int);
+    callback query-edited(string);
+    callback kind-picked(int);
+    callback import-clicked();
+    callback item-clicked(int);
+    callback item-activated(int);
+    callback width-changed(length);
+    // What a drag of an entry carries as text, and what a drop of it names: a clip, a file, a generator or an effect
+    // (empty for anything else); `effect-of` only for an effect.
+    pure callback transfer(string) -> data-transfer;
+    pure callback payload-of(data-transfer) -> string;
+    pure callback effect-of(data-transfer) -> string;
+}
+
+// `.vj-input` of the header: the search of the media, which narrows the list as it is typed.
+component SearchBox inherits Rectangle {
+    height: 28px;
+    background: Theme.vj-well;
+    border-width: Theme.rule-width;
+    border-color: input.has-focus ? Theme.phosphor : Theme.vj-line;
+    border-radius: 2px;
+    accessible-role: text-input;
+    accessible-label: LibraryData.search;
+    accessible-value: input.text;
+    private property <string> query: LibraryData.query;
+    init => { input.text = LibraryData.query; }
+    changed query => { if !input.has-focus { input.text = root.query; } }
+    input := TextInput {
+        x: 9px;
+        y: 0px;
+        width: parent.width - 18px;
+        height: parent.height;
+        accessible-role: none;
+        color: Theme.ink;
+        font-family: Theme.font-ui;
+        font-size: 12.5px;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: Theme.phosphor;
+        selection-foreground-color: Theme.panel-lo;
+        edited => { LibraryData.query-edited(self.text); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { self.text = ""; LibraryData.query-edited(""); self.clear-focus(); return accept; }
+            reject
+        }
+    }
+    if input.text == "": Text {
+        x: 9px;
+        y: 0px;
+        height: parent.height;
+        text: LibraryData.search;
+        color: Theme.ink-faint;
+        font-size: 12.5px;
+        vertical-alignment: center;
+    }
+}
+
+// `.vj-tb`: the key that imports files.
+component ImportKey inherits Rectangle {
+    height: 24px;
+    preferred-width: row.preferred-width + 16px;
+    background: touch.has-hover ? Theme.vj-ctl : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: LibraryData.import-label;
+    accessible-action-default => { LibraryData.import-clicked(); }
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        Icon { name: "import"; tint: touch.has-hover ? Theme.ink : Theme.ink-dim; width: 14px; height: 14px; y: (parent.height - self.height) / 2; }
+        Text { text: LibraryData.import-label; color: touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
+    }
+    touch := TouchArea { clicked => { LibraryData.import-clicked(); } }
+    Tooltip { TipBubble { text: LibraryData.import-tip; } }
+}
+
+// `.vj-generator-heading` and `.vj-fxs h3`: the title of a group.
+component Heading inherits Rectangle {
+    in property <LibItem> item;
+    private property <bool> effects: LibraryData.tab == 2;
+    if !root.effects: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.rule;
+    }
+    Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.effects ? parent.height : parent.height - 7px;
+        text: root.effects ? root.item.title.to-uppercase() : root.item.title;
+        color: root.effects ? Theme.ink-dim : Theme.ink;
+        font-size: root.effects ? 11px : 12px;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: top;
+        overflow: elide;
+    }
+}
+
+// `.vj-m`: a picture over its name. A drag of it carries what it is.
+component Tile inherits Rectangle {
+    in property <LibItem> item;
+    in property <int> at;
+    private property <length> thumb-h: root.height - 22px;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.thumb-h;
+        background: Theme.vj-black;
+        border-radius: 1px;
+        clip: true;
+        Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: root.item.image;
+            image-fit: root.item.cover ? ImageFit.cover : ImageFit.contain;
+        }
+        if root.item.state == 3: Rectangle {
+            background: #000000b8;
+        }
+        if root.item.badge != "": Rectangle {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - 4px;
+            width: badge.preferred-width + 8px;
+            height: badge.preferred-height + 2px;
+            background: #00000099;
+            border-radius: 2px;
+            badge := Text {
+                x: 4px;
+                y: 1px;
+                text: root.item.badge;
+                color: Theme.ink-dim;
+                font-family: Theme.font-measure;
+                font-size: 10.5px;
+            }
+        }
+        if root.item.state-text != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(state.preferred-width + 16px, parent.width - 8px);
+            height: state.preferred-height + 6px;
+            background: #000000b3;
+            border-radius: 2px;
+            border-width: root.item.state == 3 ? 1px : 0px;
+            border-color: Theme.signal;
+            state := Text {
+                x: 8px;
+                y: 3px;
+                width: parent.width - 16px;
+                text: root.item.state-text;
+                color: root.item.state == 3 ? Theme.signal : root.item.state == 2 ? Theme.amber : Theme.ink;
+                font-size: 11px;
+                font-weight: root.item.state == 3 ? Theme.weight-bold : Theme.weight-regular;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+        // A picked file: a phosphor outline on its picture.
+        if root.item.sel: Rectangle {
+            border-width: 2px;
+            border-color: Theme.phosphor;
+        }
+    }
+    // The name, the dot that says a clip plays it, and the codec.
+    name := Text {
+        x: 0px;
+        y: root.thumb-h + 6px;
+        width: max(0px, root.width - (root.item.using ? 11px : 0px) - codec.preferred-width - 6px);
+        height: 16px;
+        text: root.item.title;
+        color: Theme.ink-dim;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.item.using: Rectangle {
+        x: min(name.preferred-width, name.width) + 6px;
+        y: root.thumb-h + 6px + 6px;
+        width: 5px;
+        height: 5px;
+        background: Theme.signal;
+        border-radius: 3px;
+    }
+    codec := Text {
+        x: root.width - self.width;
+        y: root.thumb-h + 6px;
+        height: 16px;
+        text: root.item.caption;
+        color: Theme.ink-faint;
+        font-family: Theme.font-measure;
+        font-size: 10.5px;
+        vertical-alignment: center;
+    }
+    DragArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        allow-move: true;
+        data: LibraryData.transfer(root.item.payload);
+        TouchArea {
+            mouse-cursor: MouseCursor.grab;
+            clicked => { LibraryData.item-clicked(root.at); }
+        }
+    }
+    if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
+}
+
+// `.vj-fxc`: an effect, by its name and what it does. A double click adds it.
+component Card inherits Rectangle {
+    in property <LibItem> item;
+    in property <int> at;
+    background: touch.has-hover ? Theme.vj-ctl : Theme.vj-row;
+    border-width: 1px;
+    border-color: Theme.vj-line;
+    border-radius: 2px;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-action-default => { LibraryData.item-activated(root.at); }
+
+    title := Text {
+        x: 8px;
+        y: 6px;
+        text: root.item.title;
+        color: Theme.ink;
+        font-size: 12.5px;
+        font-weight: Theme.weight-semibold;
+        height: 16px;
+        vertical-alignment: center;
+    }
+    if root.item.animated: Text {
+        x: title.x + title.preferred-width + 6px;
+        y: 6px;
+        height: 16px;
+        text: "↻";
+        color: Theme.phosphor-dim;
+        font-size: 12.5px;
+        vertical-alignment: center;
+    }
+    if root.item.badge != "": Rectangle {
+        x: title.x + title.preferred-width + 6px + (root.item.animated ? 18px : 0px);
+        y: 8px;
+        width: tag.preferred-width + 8px;
+        height: 13px;
+        border-width: 1px;
+        border-color: Theme.ink-dim;
+        border-radius: 2px;
+        opacity: 0.85;
+        tag := Text {
+            x: 4px;
+            width: parent.width - 8px;
+            height: parent.height;
+            text: root.item.badge.to-uppercase();
+            color: Theme.ink-dim;
+            font-family: Theme.font-measure;
+            font-size: 9px;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 8px;
+        y: 24px;
+        width: parent.width - 16px;
+        height: 30px;
+        text: root.item.caption;
+        color: touch.has-hover ? Theme.ink : Theme.ink-dim;
+        font-size: 11.5px;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    DragArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        allow-move: true;
+        data: LibraryData.transfer(root.item.payload);
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.grab;
+            double-clicked => { LibraryData.item-activated(root.at); }
+        }
+    }
+    if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
+}
+
+// The panel under the tabs: the header of the tab, and its list.
+export component LibraryBody inherits Rectangle {
+    clip: true;
+    private property <int> tab: LibraryData.tab;
+    private property <int> serial: LibraryData.focus-serial;
+    // A tab starts at its top, not where the one before was scrolled to.
+    changed tab => { flick.content-y = 0; }
+    changed serial => {
+        flick.content-y = -max(0px, min(LibraryData.focus-y - 12px, flick.content-height - flick.height));
+    }
+    changed width => { LibraryData.width-changed(self.width); }
+    init => { LibraryData.width-changed(self.width); }
+
+    // `.vj-ph`: the head of the panel.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: Theme.vj-panel-head-h;
+        background: Theme.vj-head;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
+        if LibraryData.tab == 0: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            spacing: 8px;
+            SearchBox { horizontal-stretch: 1; min-width: 80px; y: (parent.height - self.height) / 2; }
+            Segments {
+                options: LibraryData.kinds;
+                current: LibraryData.kind;
+                compact-width: true;
+                y: (parent.height - self.height) / 2;
+                picked(index) => { LibraryData.kind-picked(index); }
+            }
+            ImportKey { y: (parent.height - self.height) / 2; }
+        }
+        if LibraryData.tab != 0: Text {
+            x: 12px;
+            y: 0px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: LibraryData.note;
+            color: Theme.ink-faint;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    // `.vj-pb`: the list.
+    Rectangle {
+        x: 0px;
+        y: Theme.vj-panel-head-h;
+        width: root.width;
+        height: root.height - Theme.vj-panel-head-h;
+        clip: true;
+        flick := Flickable {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            interactive: false;
+            content-width: parent.width;
+            content-height: max(LibraryData.content-height, parent.height);
+            for item[i] in LibraryData.items: Rectangle {
+                x: item.x;
+                y: item.y;
+                width: item.w;
+                height: item.h;
+                if item.kind == 0: Heading { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; }
+                if item.kind == 1: Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; }
+                if item.kind == 2: Card { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; }
+            }
+        }
+        if LibraryData.items.length == 0 && LibraryData.empty != "": Text {
+            x: 16px;
+            y: 12px;
+            width: parent.width - 32px;
+            text: LibraryData.empty;
+            color: Theme.ink-faint;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        // The scroll bar, a thin line at the edge.
+        if flick.content-height > parent.height + 1px: Rectangle {
+            x: parent.width - 4px;
+            y: -flick.content-y / flick.content-height * parent.height;
+            width: 3px;
+            height: parent.height / flick.content-height * parent.height;
+            background: Theme.rule-strong;
+            border-radius: 2px;
+        }
+    }
+}

@@ -71,14 +71,14 @@ impl Look {
 }
 
 /// A picture of RGBA pixels.
-fn picture(width: u32, height: u32, pixels: &[u8]) -> slint::Image {
+pub(crate) fn picture(width: u32, height: u32, pixels: &[u8]) -> slint::Image {
     slint::Image::from_rgba8(
         slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(pixels, width, height),
     )
 }
 
 /// Where in a video the picture of its clip is taken, as a fraction of its length.
-const THUMB_AT: f64 = 0.3;
+pub(crate) const THUMB_AT: f64 = 0.3;
 
 fn entry(kind: MenuKind, label: String) -> MenuEntry {
     MenuEntry {

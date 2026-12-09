@@ -18,6 +18,7 @@ pub mod updater;
 pub mod vj;
 pub mod vj_editor;
 pub mod vj_inspector;
+pub mod vj_library;
 pub mod welcome;
 pub mod windowing;
 

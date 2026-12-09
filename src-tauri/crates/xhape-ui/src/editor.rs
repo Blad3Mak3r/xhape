@@ -241,6 +241,8 @@ pub enum Run {
     NewCue,
     /// A new VJ show from the template of this place in the list.
     NewFromTemplate(u8),
+    /// Files picked to add to the show's media.
+    ImportMedia,
     StopAll,
     ClockToggle,
     ClockStop,
@@ -756,8 +758,8 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("menu.saveAs", Some("saveAs"), Some(Run::SaveAs)),
                 Row::item("menu.close", None, Some(Run::Close)),
                 Row::rule(),
-                // V5: media import and the media dialog; R2: templates.
-                Row::later("vj.menu.importMedia", None),
+                // V5: the media dialog; R2: templates.
+                Row::item("vj.menu.importMedia", None, Some(Run::ImportMedia)),
                 Row::later("menu.media", None),
                 Row::later("vj.menu.saveTemplate", None),
                 Row::rule(),
@@ -965,7 +967,10 @@ pub fn vj_slot_rows(can_paste: bool) -> Vec<Row> {
 
 /// The right-click menu of a clip: cut (`Context(0)`), copy (1), paste (2), duplicate (3), rename (4), clear (5), the
 /// trigger style (6 normal, 7 piano) and how it is resized (8 to 11, in the order of the fits).
-pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool) -> Vec<Row> {
+///
+/// A clip of a video also offers to show it in the media list (`Context(12)`) and, when its file is on the disk, to
+/// show that in its folder (`Context(13)`).
+pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool, video: Option<bool>) -> Vec<Row> {
     let mut rows = vec![
         Row::item("vj.clip.cut", Some("cutClip"), Some(Run::Context(0))),
         Row::item("vj.clip.copy", Some("copyClip"), Some(Run::Context(1))),
@@ -992,6 +997,17 @@ pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool) -> Vec<Row> {
         rows.push(
             Row::item(key, None, Some(Run::Context(8 + at as u8))).ticked(usize::from(fit) == at),
         );
+    }
+    if let Some(on_disk) = video {
+        rows.push(Row::rule());
+        rows.push(Row::item(
+            "vj.clip.showInMedia",
+            None,
+            Some(Run::Context(12)),
+        ));
+        if on_disk {
+            rows.push(Row::item("media.reveal", None, Some(Run::Context(13))));
+        }
     }
     rows
 }
