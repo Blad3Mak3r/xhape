@@ -19,8 +19,8 @@ use crate::{App, SharedSession, vj_media_tempos};
 #[derive(Serialize)]
 pub struct DropPlaced {
     #[serde(flatten)]
-    state: ProjectState,
-    skipped: usize,
+    pub state: ProjectState,
+    pub skipped: usize,
 }
 
 impl App {

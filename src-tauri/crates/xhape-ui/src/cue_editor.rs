@@ -2720,6 +2720,7 @@ impl CueEditor {
             Run::NewVj
             | Run::NewCue
             | Run::NewFromTemplate(_)
+            | Run::ImportMedia
             | Run::StopAll
             | Run::ClockToggle
             | Run::ClockStop

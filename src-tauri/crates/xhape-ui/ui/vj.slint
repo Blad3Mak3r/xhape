@@ -6,11 +6,12 @@ import { WindowButton } from "window-buttons.slint";
 import { ContextMenu, DockTabs, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TabItem, TipBubble } from "widgets.slint";
 import { StatusBar } from "timeline.slint";
 import { InspectorBody, InspectorData } from "vj-inspector.slint";
+import { LibraryBody, LibraryData } from "vj-library.slint";
 
 // The VJ screen (plan item V1): the composition bar, the decks, the layer headers and the crossfader, as
 // `src/vj/*.tsx` and `src/vj/styles/*.css` draw them. The clip grid is V2's; the panels the later items fill (the
-// monitors V3, the browsers V5) are drawn as empty regions of the size they have, so the
-// layout is already the final one. Everything shown is what the glue (`src/vj.rs`) writes into `VjData`; what the
+// monitors V3) are drawn as empty regions of the size they have, so the layout is already the final one. The
+// library is V5's (`vj-library.slint`). Everything shown is what the glue (`src/vj.rs`) writes into `VjData`; what the
 // user does is said back through its callbacks, and what it means is `xhape_app::vj_view`'s.
 
 // The inks the CSS writes inline (oklch of the rule that uses them).
@@ -183,8 +184,8 @@ export global VjData {
     callback cell-selected(int, int);
     callback cell-menu(int, int);
     callback cell-renamed(int, int, string);
-    // What was dropped (the text a drag carries) on a row's cell, and where on it: -1 its left edge, 0 the middle, 1 its
-    // right edge; or on the zone after the last column.
+    // What was dropped (the text its drag carried: a clip, a file, a generator or an effect) on a row's cell, and where
+    // on it: -1 its left edge, 0 the middle, 1 its right edge; or on the zone after the last column.
     callback cell-dropped(int, int, int, string);
     callback end-dropped(int, string);
     callback column-launched(int);
@@ -2024,12 +2025,15 @@ component GridCell inherits Rectangle {
         height: root.height;
         can-drop(event) => {
             root.edge = event.position.x < root.edge-w ? -1 : event.position.x > root.width - root.edge-w ? 1 : 0;
+            if LibraryData.payload-of(event.data) == "" { return DragAction.none; }
+            // An effect goes on the clip under the pointer, not between two.
+            if LibraryData.effect-of(event.data) != "" { return root.filled && root.edge == 0 ? DragAction.move : DragAction.none; }
             // A clip over its own cell stays where it is.
-            if root.edge == 0 && VjData.clip-of(event.data) == root.cell.clip { return DragAction.none; }
-            VjData.clip-of(event.data) != "" ? DragAction.move : DragAction.none
+            if root.edge == 0 && VjData.clip-of(event.data) != "" && VjData.clip-of(event.data) == root.cell.clip { return DragAction.none; }
+            DragAction.move
         }
         dropped(event) => {
-            VjData.cell-dropped(root.at-row, root.at-col, root.edge, VjData.clip-of(event.data));
+            VjData.cell-dropped(root.at-row, root.at-col, root.edge, LibraryData.payload-of(event.data));
             root.edge = 0;
             return DragAction.move;
         }
@@ -2048,8 +2052,8 @@ component EndZone inherits Rectangle {
         y: 0px;
         width: root.width;
         height: root.height;
-        can-drop(event) => { VjData.clip-of(event.data) != "" ? DragAction.move : DragAction.none }
-        dropped(event) => { VjData.end-dropped(root.at-row, VjData.clip-of(event.data)); return DragAction.move; }
+        can-drop(event) => { LibraryData.payload-of(event.data) != "" && LibraryData.effect-of(event.data) == "" ? DragAction.move : DragAction.none }
+        dropped(event) => { VjData.end-dropped(root.at-row, LibraryData.payload-of(event.data)); return DragAction.move; }
     }
 }
 
@@ -2317,7 +2321,7 @@ component DeckPanel inherits Panel {
     }
 }
 
-// ---- The inspectors and the panels of the later items ----
+// ---- The inspectors and the library ----
 
 // The inspector: the tabs of what it shows, and the rows of the one chosen (`vj-inspector.slint`). The Mappings tab
 // is the later item V7's.
@@ -2346,23 +2350,36 @@ component InspectorPanel inherits Panel {
             }
         }
     }
+    // An effect of the library dropped anywhere on the panel goes to the stack of the tab (its own, not the Mappings).
+    drop := DropArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-drop(event) => { LibraryData.effect-of(event.data) != "" && InspectorData.tab < 4 ? DragAction.move : DragAction.none }
+        dropped(event) => { LibraryData.effect-dropped(LibraryData.effect-of(event.data)); return DragAction.move; }
+    }
+    // `.vj-panel.over`: where the drop would land.
+    if drop.has-drag: Rectangle {
+        border-width: 1px;
+        border-color: Theme.phosphor;
+        border-radius: Theme.radius-control;
+        z: 20;
+    }
 }
 
-// The strip of tabs of a docked group, with its panel empty until the item that fills it lands.
-component DockGroup inherits Panel {
+// The library: its tabs, and the list of the one chosen (`vj-library.slint`).
+component LibraryDock inherits Panel {
     in property <[TabItem]> tabs;
-    in property <string> later;
     VerticalLayout {
-        DockTabs { tabs: root.tabs; current: 0; }
+        DockTabs {
+            tabs: root.tabs;
+            current: LibraryData.tab;
+            picked(index) => { LibraryData.tab-picked(index); }
+        }
         Rectangle {
             vertical-stretch: 1;
-            Text {
-                x: 12px;
-                y: 10px;
-                text: root.later;
-                color: Theme.ink-faint;
-                font-size: 12px;
-            }
+            LibraryBody { x: 0px; y: 0px; width: parent.width; height: parent.height; }
         }
     }
 }
@@ -2627,7 +2644,7 @@ export component VjWindow inherits BaseWindow {
                 fps: root.preview-fps;
                 empty: root.preview-empty;
             }
-            // The inspectors. The browsers: V5.
+            // The inspectors and the library.
             InspectorPanel {
                 x: 4px;
                 y: 4px + parent.top-h + parent.gap;
@@ -2635,13 +2652,12 @@ export component VjWindow inherits BaseWindow {
                 height: parent.inner-h - parent.top-h - parent.gap;
                 tabs: root.inspector-tabs;
             }
-            DockGroup {
+            LibraryDock {
                 x: 4px + parent.bottom-left-w + parent.gap;
                 y: 4px + parent.top-h + parent.gap;
                 width: parent.inner-w - parent.bottom-left-w - parent.gap;
                 height: parent.inner-h - parent.top-h - parent.gap;
                 tabs: root.browser-tabs;
-                later: "V5";
             }
         }
         Rectangle {

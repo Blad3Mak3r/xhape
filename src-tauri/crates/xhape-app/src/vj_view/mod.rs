@@ -6,6 +6,7 @@ pub mod bar;
 pub mod cells;
 pub mod grid;
 pub mod inspector;
+pub mod library;
 pub mod sketch;
 pub mod status;
 
