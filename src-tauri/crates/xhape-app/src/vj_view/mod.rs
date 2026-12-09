@@ -8,6 +8,7 @@ pub mod grid;
 pub mod inspector;
 pub mod layout;
 pub mod library;
+pub mod output;
 pub mod presets;
 pub mod sketch;
 pub mod status;
