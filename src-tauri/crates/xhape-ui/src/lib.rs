@@ -5,6 +5,7 @@ pub mod cue_editor;
 pub mod editor;
 pub mod events;
 pub mod gpu;
+mod graph_editor;
 pub mod language;
 pub mod links;
 pub mod live;

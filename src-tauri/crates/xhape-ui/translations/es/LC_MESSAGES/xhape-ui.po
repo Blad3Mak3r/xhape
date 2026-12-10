@@ -3839,6 +3839,10 @@ msgctxt "graph.saved"
 msgid "Applied to project"
 msgstr "Aplicado al proyecto"
 
+msgctxt "graph.discardBody"
+msgid "Discard the changes to this graph draft?"
+msgstr "¿Descartar los cambios de este borrador de grafo?"
+
 msgctxt "graph.unsaved"
 msgid "Draft changes"
 msgstr "Cambios en borrador"
@@ -4894,6 +4898,10 @@ msgstr "Desvincular"
 msgctxt "graph.linkedMacro"
 msgid "Copy of the macro {0}"
 msgstr "Copia de la macro {0}"
+
+msgctxt "graph.insertMacro"
+msgid "Insert macro"
+msgstr "Insertar macro"
 
 msgctxt "graph.macros"
 msgid "Macros"

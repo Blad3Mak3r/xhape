@@ -1,0 +1,499 @@
+import { Theme } from "theme.slint";
+import { BaseWindow } from "base-window.slint";
+import { Button, ButtonVariant, MenuEntry, Select, TextField } from "widgets.slint";
+
+export struct GraphPort {
+    x: length,
+    y: length,
+    image-port: bool,
+    label: string,
+    input-port: bool,
+}
+
+export struct GraphItem {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    label: string,
+    selected: bool,
+    output: bool,
+    comment: bool,
+    ports: [GraphPort],
+    thumbnail: image,
+    thumbnail-height: length,
+}
+
+export struct GraphWire {
+    path: string,
+    image-wire: bool,
+}
+
+export struct GraphParameter {
+    key: string,
+    label: string,
+    value: string,
+    choices: [MenuEntry],
+    choice: int,
+    wired: bool,
+}
+
+component GraphLabel inherits Text {
+    color: Theme.ink-dim;
+    font-size: Theme.text-status;
+    font-weight: Theme.weight-semibold;
+    overflow: elide;
+}
+
+component GraphCanvas inherits Rectangle {
+    in property <[GraphItem]> items;
+    in property <[GraphWire]> wires;
+    in property <float> zoom: 1;
+    in property <string> grid;
+    in property <string> connection;
+    callback resize(float, float);
+    callback press(float, float, bool, bool, bool);
+    callback moved(float, float);
+    callback release(float, float);
+    callback cancel();
+    callback action(string);
+    callback zoomed(float, float, float);
+
+    background: Theme.screen;
+    clip: true;
+    changed width => { root.resize(self.width / 1px, self.height / 1px); }
+    changed height => { root.resize(self.width / 1px, self.height / 1px); }
+
+    if root.grid != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: root.grid;
+        stroke: Theme.grat-minor;
+        stroke-width: 1px;
+    }
+
+    for wire in root.wires: Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: wire.path;
+        stroke: wire.image-wire ? Theme.phosphor-dim : Theme.amber-dim;
+        stroke-width: 2px;
+    }
+
+    if root.connection != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: root.connection;
+        stroke: Theme.ink;
+        stroke-width: 2px;
+    }
+
+    for item in root.items: Rectangle {
+        x: item.x;
+        y: item.y;
+        width: item.w;
+        height: item.h;
+        background: item.comment ? Theme.panel-lo : Theme.panel;
+        border-width: item.selected ? 2px : 1px;
+        border-color: item.selected ? Theme.phosphor : Theme.rule-strong;
+        accessible-role: text;
+        accessible-label: item.label;
+
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: 26px * root.zoom;
+            background: item.output ? Theme.panel-hi : Theme.panel-lo;
+            Text {
+                x: 9px * root.zoom;
+                width: parent.width - self.x - 6px;
+                text: item.label;
+                color: item.output ? Theme.phosphor : Theme.ink;
+                font-size: max(8px, Theme.text-body * root.zoom);
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if item.thumbnail-height > 0px: Rectangle {
+            x: 8px * root.zoom;
+            y: parent.height - self.height - 5px * root.zoom;
+            width: parent.width - 16px * root.zoom;
+            height: item.thumbnail-height;
+            background: Theme.screen;
+            Image { source: item.thumbnail; image-fit: contain; width: parent.width; height: parent.height; }
+        }
+
+        for port in item.ports: Rectangle {
+            x: port.x - self.width / 2;
+            y: port.y - self.height / 2;
+            width: max(6px, 8px * root.zoom);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: port.image-port ? Theme.phosphor : Theme.amber;
+            border-width: 1px;
+            border-color: Theme.panel-lo;
+            if port.label != "": Text {
+                x: port.input-port ? 9px * root.zoom : -self.width - 3px;
+                y: (parent.height - self.height) / 2;
+                width: item.w * 0.75;
+                text: port.label;
+                color: Theme.ink-dim;
+                font-size: max(8px, Theme.text-status * root.zoom);
+                horizontal-alignment: port.input-port ? left : right;
+                overflow: elide;
+            }
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Delete { root.action("delete"); return accept; }
+            if event.text == Key.Return { root.action("enter"); return accept; }
+            if event.text == "0" { root.action("reset"); return accept; }
+            if event.modifiers.control || event.modifiers.meta {
+                if event.text == "c" { root.action("copy"); return accept; }
+                if event.text == "v" { root.action("paste"); return accept; }
+                if event.text == "d" { root.action("duplicate"); return accept; }
+                if event.text == "z" { root.action(event.modifiers.shift ? "redo" : "undo"); return accept; }
+            }
+            reject
+        }
+    }
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && (event.button == PointerEventButton.left || event.button == PointerEventButton.middle) {
+                keys.focus();
+                root.press(self.mouse-x / 1px, self.mouse-y / 1px, event.modifiers.shift, event.modifiers.alt, event.button == PointerEventButton.middle);
+            } else if event.kind == PointerEventKind.up {
+                root.release(self.mouse-x / 1px, self.mouse-y / 1px);
+            } else if event.kind == PointerEventKind.cancel {
+                root.cancel();
+            }
+        }
+        moved => { root.moved(self.mouse-x / 1px, self.mouse-y / 1px); }
+        double-clicked => { root.action("enter"); }
+        scroll-event(event) => {
+            root.zoomed(self.mouse-x / 1px, self.mouse-y / 1px, event.delta-y / 1px);
+            accept
+        }
+    }
+}
+
+export component GraphWindow inherits BaseWindow {
+    title: @tr("graph.windowTitle" => "Xhape Graphs Editor");
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 520px;
+    in property <[MenuEntry]> patches;
+    in property <[MenuEntry]> presets;
+    in property <[MenuEntry]> results;
+    in property <[MenuEntry]> media;
+    in property <[MenuEntry]> macro-rows;
+    in property <int> macro-index: -1;
+    in property <string> macro-name;
+    in property <[GraphItem]> items;
+    in property <[GraphWire]> wires;
+    in property <[GraphParameter]> parameters;
+    in property <string> grid;
+    in property <string> connection;
+    in property <string> draft-name;
+    in property <string> selection-name;
+    in property <string> group-name;
+    in property <string> scope-name;
+    in property <string> status;
+    in property <bool> failed;
+    in property <bool> draft;
+    in property <bool> dirty;
+    in property <bool> groupable;
+    in property <bool> selected-group;
+    in property <bool> comment-selected;
+    in property <string> comment-text;
+    in property <bool> group-linked;
+    in property <bool> output-capable;
+    in property <bool> media-selected;
+    in property <bool> shader-selected;
+    in property <bool> saved;
+    in property <bool> mixer;
+    in property <bool> generator;
+    in property <string> duration;
+    in property <string> shader-code;
+    in-out property <bool> shader-open;
+    in property <bool> active;
+    in property <bool> paused;
+    in property <bool> thumbnails: true;
+    in property <bool> show-source;
+    in property <image> preview;
+    in property <string> preview-status;
+    in property <float> zoom: 1;
+    callback action(string);
+    callback choice(string, int);
+    callback typed(string, string);
+    callback canvas-size(float, float);
+    callback canvas-press(float, float, bool, bool, bool);
+    callback canvas-move(float, float);
+    callback canvas-release(float, float);
+    callback canvas-zoom(float, float, float);
+
+    VerticalLayout {
+        spacing: 0;
+        HorizontalLayout {
+            padding: Theme.space-sm;
+            spacing: Theme.space-sm;
+            Button { text: @tr("graph.generator" => "Generator"); clicked => { root.action("new-generator"); } }
+            Button { text: @tr("graph.effect" => "Effect"); clicked => { root.action("new-effect"); } }
+            Button { text: @tr("graph.mixer" => "Mixer"); clicked => { root.action("new-mixer"); } }
+            Button { text: @tr("graph.import" => "Import graph…"); clicked => { root.action("import"); } }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: @tr("graph.export" => "Export graph…"); enabled: root.draft; clicked => { root.action("export"); } }
+            Button { text: @tr("graph.save" => "Apply graph"); variant: ButtonVariant.primary; enabled: root.draft && root.dirty; clicked => { root.action("save"); } }
+        }
+        Rectangle { height: 1px; background: Theme.rule; }
+
+        HorizontalLayout {
+            spacing: 0;
+            VerticalLayout {
+                width: 185px;
+                padding: Theme.space-sm;
+                spacing: Theme.space-sm;
+                GraphLabel { text: @tr("graph.library" => "Project graphs"); }
+                Select { options: root.patches; placeholder: @tr("graph.library" => "Project graphs"); enabled: root.patches.length > 0; picked(row) => { root.choice("patch", row); } }
+                Select { options: root.presets; placeholder: @tr("graph.builtInPresets" => "Built-in presets"); picked(row) => { root.choice("preset", row); } }
+                if root.saved && root.mixer: Button {
+                    text: root.active ? @tr("graph.deactivate" => "Restore standard blending") : @tr("graph.activate" => "Use for layer blending");
+                    clicked => { root.action("activate"); }
+                }
+                if root.saved: Button {
+                    text: @tr("graph.delete" => "Delete graph");
+                    clicked => { root.action("remove"); }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                GraphLabel { text: @tr("graph.addNode" => "Add node"); }
+                TextField {
+                    enabled: root.draft;
+                    placeholder: @tr("graph.search" => "Find a node to add");
+                    typed(value) => { root.typed("search", value); }
+                    entered(value) => { root.choice("add", 0); }
+                }
+                Select {
+                    options: root.results;
+                    placeholder: @tr("graph.addNode" => "Add node");
+                    enabled: root.draft && root.results.length > 0;
+                    picked(row) => { root.choice("add", row); }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                GraphLabel { text: @tr("graph.macros" => "Macros"); }
+                Select {
+                    options: root.macro-rows;
+                    current: root.macro-index;
+                    placeholder: @tr("graph.macros" => "Macros");
+                    enabled: root.macro-rows.length > 0;
+                    picked(row) => { root.choice("macro", row); }
+                }
+                if root.macro-index >= 0: TextField { value: root.macro-name; placeholder: @tr("graph.macroName" => "Macro name"); committed(v) => { root.typed("macro-name",v); } }
+                if root.macro-index >= 0: Button {
+                    text: @tr("graph.insertMacro" => "Insert macro");
+                    enabled: root.draft && root.scope-name == "";
+                    clicked => { root.action("insert-macro"); }
+                }
+                if root.macro-index >= 0: Button {
+                    text: @tr("graph.deleteMacro" => "Delete macro");
+                    clicked => { root.action("delete-macro"); }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+            Rectangle { width: 1px; background: Theme.rule; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-s;
+                    Button { text: @tr("graph.pathRoot" => "Graph"); enabled: root.scope-name != ""; clicked => { root.action("back"); } }
+                    GraphLabel { text: root.scope-name; vertical-alignment: center; horizontal-stretch: 1; }
+                    Button { text: @tr("graph.fit" => "Fit graph to view"); enabled: root.draft; clicked => { root.action("fit"); } }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                Rectangle {
+                    vertical-stretch: 1;
+                    GraphCanvas {
+                        items: root.items;
+                        wires: root.wires;
+                        grid: root.grid;
+                        connection: root.connection;
+                        zoom: root.zoom;
+                        resize(w,h) => { root.canvas-size(w,h); }
+                        press(x,y,shift,alt,middle) => { root.canvas-press(x,y,shift,alt,middle); }
+                        moved(x,y) => { root.canvas-move(x,y); }
+                        release(x,y) => { root.canvas-release(x,y); }
+                        cancel => { root.action("cancel"); }
+                        action(key) => { root.action(key); }
+                        zoomed(x,y,dy) => { root.canvas-zoom(x,y,dy); }
+                    }
+                    if !root.draft: Text {
+                        x: 24px;
+                        width: parent.width - 48px;
+                        text: @tr("graph.empty" => "Create a graph, select a project graph, or edit a copy of a built-in preset.");
+                        color: Theme.ink-dim;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                HorizontalLayout {
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
+                    Button { text: @tr("graph.addComment" => "Add comment"); enabled: root.draft && root.scope-name == ""; clicked => { root.action("add-comment"); } }
+                    Button { text: @tr("graph.group" => "Group"); enabled: root.groupable; clicked => { root.action("group"); } }
+                    Button { text: @tr("graph.deleteSelection" => "Delete selection"); enabled: root.selection-name != ""; clicked => { root.action("delete"); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    GraphLabel { text: root.dirty ? @tr("graph.unsaved" => "Draft changes") : root.saved ? @tr("graph.saved" => "Applied to project") : ""; vertical-alignment: center; }
+                }
+            }
+            Rectangle { width: 1px; background: Theme.rule; }
+            VerticalLayout {
+                width: 236px;
+                padding: Theme.space-sm;
+                spacing: Theme.space-sm;
+                GraphLabel { text: @tr("graph.preview" => "Preview"); }
+                Rectangle {
+                    height: 119px;
+                    background: Theme.screen;
+                    Image { source: root.preview; width: parent.width; height: parent.height; image-fit: contain; }
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: root.preview-status;
+                        color: Theme.ink-dim;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Button { text: root.paused ? @tr("graph.previewResume" => "Resume") : @tr("graph.previewPause" => "Pause"); enabled: root.draft; clicked => { root.action("pause"); } }
+                    Button { text: @tr("graph.thumbnails" => "Thumbnails"); variant: root.thumbnails ? ButtonVariant.primary : ButtonVariant.neutral; clicked => { root.action("thumbnails"); } }
+                }
+                if root.draft: Button {
+                    text: root.show-source ? @tr("graph.previewShow" => "Current show") : @tr("graph.previewSample" => "Sample inputs");
+                    clicked => { root.action("source"); }
+                }
+                Rectangle { height: 1px; background: Theme.rule; }
+                GraphLabel { text: @tr("graph.inspector" => "Inspector"); }
+                if root.draft: TextField { value: root.draft-name; placeholder: @tr("graph.name" => "Graph name"); committed(v) => { root.typed("name",v); } }
+                if root.generator: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    GraphLabel { text: @tr("graph.duration" => "New clip duration (s)"); vertical-alignment: center; horizontal-stretch: 1; }
+                    TextField { width: 68px; value: root.duration; monospace: true; committed(v) => { root.typed("duration",v); } }
+                }
+                if root.selection-name != "": GraphLabel { text: root.selection-name; }
+                if root.output-capable: Button { text: @tr("graph.makeOutput" => "Use as graph output"); clicked => { root.action("output"); } }
+                if root.comment-selected: TextField { value: root.comment-text; placeholder: @tr("graph.comment" => "Graph comment"); committed(v) => { root.typed("comment",v); } }
+                if root.selected-group: TextField { value: root.group-name; placeholder: @tr("graph.groupName" => "Subgraph name"); committed(v) => { root.typed("group-name",v); } }
+                if root.selected-group: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Button { text: @tr("graph.openGroup" => "Open subgraph"); clicked => { root.action("enter"); } }
+                    Button { text: @tr("graph.ungroup" => "Ungroup"); clicked => { root.action("ungroup"); } }
+                }
+                if root.selected-group: Button { text: root.group-linked ? @tr("graph.updateMacro" => "Update macro") : @tr("graph.saveMacro" => "Save as macro…"); clicked => { root.action("macro"); } }
+                if root.group-linked: Button { text: @tr("graph.unlinkMacro" => "Unlink"); clicked => { root.action("unlink"); } }
+                if root.media-selected: Select { options: root.media; placeholder: @tr("graph.mediaFile" => "Video or image"); picked(row) => { root.choice("media",row); } }
+                if root.shader-selected: Button { text: @tr("graph.shaderCode" => "Shader code (WGSL)"); clicked => { root.action("shader"); } }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: params.preferred-height;
+                    params := VerticalLayout {
+                        spacing: Theme.space-s;
+                        for input in root.parameters: HorizontalLayout {
+                            spacing: Theme.space-s;
+                            GraphLabel { text: input.label; vertical-alignment: center; horizontal-stretch: 1; }
+                            if input.choices.length == 0: TextField {
+                                width: 88px;
+                                value: input.value;
+                                enabled: !input.wired;
+                                monospace: true;
+                                committed(value) => { root.typed(input.key,value); }
+                            }
+                            if input.choices.length != 0: Select {
+                                width: 104px;
+                                options: input.choices;
+                                current: input.choice;
+                                enabled: !input.wired;
+                                picked(index) => { root.typed(input.key, "\{index}"); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.status != "": Text {
+            text: root.status;
+            height: 26px;
+            color: root.failed ? Theme.signal : Theme.ink-dim;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if root.shader-open: Rectangle {
+        background: #000a;
+        TouchArea { }
+        Rectangle {
+            width: parent.width - 90px;
+            height: parent.height - 70px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            VerticalLayout {
+                padding: Theme.space-md;
+                spacing: Theme.space-sm;
+                GraphLabel { text: @tr("graph.shaderCode" => "Shader code (WGSL)"); }
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.screen;
+                    clip: true;
+                    shader := TextInput {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height - 16px;
+                        text: root.shader-code;
+                        single-line: false;
+                        wrap: word-wrap;
+                        color: Theme.ink;
+                        font-family: Theme.font-measure;
+                        font-size: Theme.text-body;
+                        init => { self.focus(); }
+                        key-pressed(event) => {
+                            if event.text == Key.Escape { root.shader-open = false; return accept; }
+                            if event.text == Key.Return && event.modifiers.control {
+                                root.typed("shader-code", self.text);
+                                root.shader-open = false;
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Theme.space-sm;
+                    Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { root.shader-open = false; } }
+                    Button { text: @tr("graph.save" => "Apply graph"); variant: ButtonVariant.primary; clicked => { root.typed("shader-code",shader.text); root.shader-open = false; } }
+                }
+            }
+        }
+    }
+}

@@ -3,9 +3,10 @@ use std::time::{Duration, Instant};
 
 use xhape_project::Result;
 use xhape_project::graph::{Library, Patch, PatchKind, invalid};
-use xhape_render::{Blend, Effects, Item, Picture, Post, Screen, Time};
+use xhape_render::{Blend, Effects, Item, Picture, Post, Screen, SharedGpu, Time};
 
 use crate::App;
+use crate::video::{MonitorFrame, MonitorTexture};
 
 #[derive(Default)]
 pub struct Preview(Mutex<Renderer>);
@@ -18,6 +19,7 @@ pub struct Thumbnails(Mutex<Renderer>);
 #[derive(Default)]
 struct Renderer {
     screen: Option<Screen>,
+    shared: bool,
     patch: Option<Patch>,
     draft: Library,
     source: Option<(bool, u64)>,
@@ -36,8 +38,21 @@ const WIDTH: u32 = 384;
 /// The width of a node thumbnail; its picture is 16:9. Twice what the canvas shows, for a dense screen.
 const THUMBNAIL_WIDTH: u32 = 192;
 
-pub(super) fn preview(app: &App, patch: Patch, show_input: bool) -> Result<Vec<u8>> {
-    draw(app, &app.graph_preview.0, patch, show_input, WIDTH, None)
+pub(super) fn preview(
+    app: &App,
+    patch: Patch,
+    show_input: bool,
+    textured: bool,
+) -> Result<MonitorFrame> {
+    draw(
+        app,
+        &app.graph_preview.0,
+        patch,
+        show_input,
+        WIDTH,
+        None,
+        textured,
+    )
 }
 
 /// The picture of `node` in `patch`, small: the patch is drawn with that node as its output, for
@@ -47,7 +62,8 @@ pub(super) fn thumbnail(
     mut patch: Patch,
     node: String,
     show_input: bool,
-) -> Result<Vec<u8>> {
+    textured: bool,
+) -> Result<MonitorFrame> {
     if !patch.nodes.iter().any(|n| n.id == node) {
         return Err(invalid("the graph node is missing"));
     }
@@ -59,6 +75,7 @@ pub(super) fn thumbnail(
         show_input,
         THUMBNAIL_WIDTH,
         Some(&node),
+        textured,
     )
 }
 
@@ -69,9 +86,13 @@ fn draw(
     show_input: bool,
     width: u32,
     thumbnail: Option<&str>,
-) -> Result<Vec<u8>> {
+    textured: bool,
+) -> Result<MonitorFrame> {
     // A thumbnail is read back before it answers: the next one may be of another node.
     let wait = thumbnail.is_some();
+    let gpu = textured
+        .then(crate::video::output::shared_picture_gpu)
+        .flatten();
     let live: Vec<String> = patch.nodes.iter().map(|node| node.id.clone()).collect();
     let kind = patch.kind;
     let show_input = show_input && kind != PatchKind::Generator;
@@ -135,7 +156,7 @@ fn draw(
         renderer.origin = None;
     }
     if show_input && show.is_none() {
-        return Ok(vec![0]);
+        return Ok(MonitorFrame::Pixels(vec![0]));
     }
 
     let seconds = renderer
@@ -182,13 +203,13 @@ fn draw(
         let height = (width * size.1 / size.0.max(1)).max(1);
         let mut out = None;
         frame.with_items(time, post.has_graph_mixer(), &mut |items| {
-            out = Some(renderer.capture(items, (width, height), &post, wait));
+            out = Some(renderer.capture(items, (width, height), &post, wait, gpu));
         });
-        return out.unwrap_or_else(|| Ok(Vec::new()));
+        return out.unwrap_or_else(|| Ok(MonitorFrame::Pixels(Vec::new())));
     }
     let size = (width, width * 9 / 16);
     let Some(patch) = &generator else {
-        return renderer.capture(&samples, size, &post, wait);
+        return renderer.capture(&samples, size, &post, wait, gpu);
     };
     // Placed in the picture slot of its node, behind pictures that are not drawn.
     let slot = thumbnail.map_or(0, |node| {
@@ -214,7 +235,7 @@ fn draw(
         .map(|_| hidden())
         .chain([generator_item(patch, time, size, &drawn)])
         .collect();
-    let out = renderer.capture(&items, size, &post, wait);
+    let out = renderer.capture(&items, size, &post, wait, gpu);
     renderer.stills = stills;
     out
 }
@@ -226,21 +247,47 @@ impl Renderer {
         size: (u32, u32),
         post: &Post,
         wait: bool,
-    ) -> Result<Vec<u8>> {
+        gpu: Option<&SharedGpu>,
+    ) -> Result<MonitorFrame> {
+        if self.shared != gpu.is_some() {
+            self.screen = None;
+            self.shared = gpu.is_some();
+        }
         // A lost device is replaced; if that fails the next call starts a screen again.
         if let Some(screen) = &mut self.screen
             && screen.device_lost()
-            && screen.recover().is_err()
+            && (self.shared || screen.recover().is_err())
         {
             self.screen = None;
         }
         if self.screen.is_none() {
-            self.screen = Some(Screen::offscreen().map_err(|err| invalid(err.to_string()))?);
+            self.screen = Some(
+                gpu.map_or_else(Screen::offscreen, Screen::on_gpu)
+                    .map_err(|err| invalid(err.to_string()))?,
+            );
         }
         let screen = self
             .screen
             .as_mut()
             .ok_or_else(|| invalid("graph preview GPU unavailable"))?;
+        if let Some(gpu) = gpu {
+            let texture = xhape_render::monitor_texture(&gpu.device, size);
+            let drawn = screen.render_to(pictures, size, post, &texture);
+            let error = screen
+                .errors()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(error) = error {
+                self.screen = None;
+                return Err(invalid(error));
+            }
+            return Ok(if drawn {
+                MonitorFrame::Texture(MonitorTexture { texture })
+            } else {
+                MonitorFrame::Pixels(Vec::new())
+            });
+        }
         self.tag += 1;
         let mut frames = screen.capture(pictures, size, post, self.tag);
         if wait {
@@ -265,14 +312,14 @@ impl Renderer {
             rgba.extend_from_slice(&(frame.width as u16).to_le_bytes());
             rgba.extend_from_slice(&(frame.height as u16).to_le_bytes());
             rgba.extend_from_slice(&frame.rgba);
-            Ok(rgba)
+            Ok(MonitorFrame::Pixels(rgba))
         } else if self.progress.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2)
         {
             self.screen = None;
             self.progress = None;
             Err(invalid("graph preview GPU readback timed out"))
         } else {
-            Ok(Vec::new())
+            Ok(MonitorFrame::Pixels(Vec::new()))
         }
     }
 }

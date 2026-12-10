@@ -354,6 +354,12 @@ impl VjEditor {
         let weak = Rc::downgrade(self);
         w.window().on_close_requested(move || {
             if let Some(e) = weak.upgrade() {
+                if e.shell
+                    .upgrade()
+                    .is_some_and(|shell| !shell.can_close_tools())
+                {
+                    return CloseRequestResponse::KeepWindowShown;
+                }
                 e.monitors.borrow_mut().stop();
                 e.close_advanced();
                 e.with_shell(|shell| shell.close_tools());
@@ -1212,6 +1218,18 @@ impl VjEditor {
                 self.redraw_inspector();
             }
         }
+    }
+
+    pub(crate) fn graph_changed(
+        self: &Rc<Self>,
+        project_id: &str,
+        graphs: xhape_project::graph::Library,
+    ) {
+        self.state
+            .borrow_mut()
+            .document
+            .set_graphs(project_id, graphs);
+        self.after_edit();
     }
 
     /// The project changed: what is drawn of it is made again.
@@ -2209,8 +2227,16 @@ impl VjEditor {
         self: &Rc<Self>,
         make: impl FnOnce(&App) -> Result<Option<Next>, String> + Send + 'static,
     ) {
+        if self
+            .shell
+            .upgrade()
+            .is_some_and(|shell| !shell.can_close_tools())
+        {
+            return;
+        }
         self.background(make, |editor, made| match made {
             Ok(Some(Next::Here(document))) => {
+                editor.with_shell(|shell| shell.close_tools());
                 {
                     let mut state = editor.state.borrow_mut();
                     state.document = *document;
@@ -2231,7 +2257,7 @@ impl VjEditor {
                 editor.start();
             }
             Ok(Some(Next::Switch(path))) => {
-                editor.with_shell(|shell| shell.switch_editor(Some(path), None));
+                editor.with_shell(|shell| shell.switch_editor_after_confirmation(Some(path), None));
             }
             Ok(None) => {}
             Err(err) => {
