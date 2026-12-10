@@ -161,8 +161,8 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
   - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace` — from `src-tauri/`.
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`: the frontend checks and build on Linux,
-  `cargo fmt` on Linux, `cargo clippy -- -D warnings` and `cargo test` on Linux, Windows and macOS, and a debug
-  `tauri build` on the same three. Run the same commands locally first, with `-D warnings` on clippy, since CI fails on any warning. Tests must
+  `cargo fmt` on Linux, `cargo clippy -- -D warnings` and `cargo test` on Linux and Windows, and a debug
+  `tauri build` on both. macOS support and CI are deferred. Run the same commands locally first, with `-D warnings` on clippy, since CI fails on any warning. Tests must
   not need audio or MIDI hardware: a runner has none.
 - **Releases** (`.github/workflows/release.yml`) are run by hand with a version `X.Y.Z`. `scripts/set-version.mjs` writes it into
   every file that carries it (`package*.json`, `tauri.conf.json`, the Cargo manifests and `Cargo.lock`, the README), so never

@@ -13,7 +13,7 @@ A native desktop application for live entertainment, built with Rust and Slint: 
   <img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-BAFF42?style=flat-square&labelColor=101820">
   <img alt="Slint 1.19" src="https://img.shields.io/badge/Slint-1.19-2379F4?style=flat-square&labelColor=101820&logo=slint&logoColor=white">
   <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&labelColor=101820&logo=rust&logoColor=white">
-  <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-8A9BA8?style=flat-square&labelColor=101820">
+  <img alt="Windows, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-8A9BA8?style=flat-square&labelColor=101820">
 </p>
 
 [VJ mode](#vj-mode) ·
@@ -173,7 +173,7 @@ runs the show.
 - **English and Spanish.** The language is saved per computer.
 - **Automatic updates.** Published Windows and Linux AppImage builds update themselves and refuse to update while the
   transport is playing. The native build’s updater is still being integrated.
-- **Platforms.** Windows and Linux releases are published. macOS release builds are not available yet.
+- **Platforms.** Windows and Linux are the supported desktop platforms. macOS support, CI and releases are out of scope for now.
 
 ## Download
 
@@ -225,7 +225,6 @@ The native executable is currently named `xhape-slint`.
 - On Windows: MSVC and the Windows SDK, LLVM/libclang and PowerShell 7 (`pwsh`).
 - On Linux: `pkg-config`, GTK 3 development files for native dialogs, and the ALSA, JACK, PipeWire, D-Bus and FFmpeg
   development libraries. See the [Linux dependency setup](.github/actions/linux-deps/action.yml) for the workspace's CI environment.
-- On macOS: Xcode command line tools, FFmpeg and pkg-config; install CMake and libclang if not already available.
 - For real output: an audio interface, a MIDI interface and/or displays, depending on the mode.
 
 On Windows, run the following from the repository root before starting or building the native application.
@@ -314,7 +313,7 @@ The following table describes the published product’s feature set, not a guara
 | Available today | Not built yet |
 | --- | --- |
 | **VJ:** clip grid with layers, groups and decks, quantized launch | **CUE:** chasing an external timecode |
-| **VJ:** 39 effects, 10 generators, 29 blend modes and the Graph editor | macOS release builds |
+| **VJ:** 39 effects, 10 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
 | **VJ:** BPM bar, Ableton Link, MIDI clock, map mode with LED and OSC feedback | **VJ:** clip triggering from timecode |
 | **VJ:** Advanced Output with slices, soft edges and masks; recording | **VJ:** image sequences as clips |
 | **CUE:** several timelines, audio, notes, MIDI, OSC, DMX and video tracks | **VJ:** parameter envelopes with keyframes |
