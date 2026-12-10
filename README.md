@@ -6,14 +6,13 @@
 
 **Professional live visuals and show control for the stage.**
 
-A desktop application for live entertainment: perform video live in VJ mode, or run a timecoded show in CUE mode.
+A native desktop application for live entertainment, built with Rust and Slint: perform video live in VJ mode, or run a timecoded show in CUE mode.
 
 <p>
   <img alt="Status: early development" src="https://img.shields.io/badge/status-early%20development-83F300?style=flat-square&labelColor=101820">
   <img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-BAFF42?style=flat-square&labelColor=101820">
-  <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&labelColor=101820&logo=tauri&logoColor=white">
+  <img alt="Slint 1.19" src="https://img.shields.io/badge/Slint-1.19-2379F4?style=flat-square&labelColor=101820&logo=slint&logoColor=white">
   <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&labelColor=101820&logo=rust&logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&labelColor=101820&logo=react&logoColor=white">
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-8A9BA8?style=flat-square&labelColor=101820">
 </p>
 
@@ -28,7 +27,7 @@ A desktop application for live entertainment: perform video live in VJ mode, or 
 
 <img src="site/public/img/vj-workspace.webp" alt="Xhape VJ mode playing the Club night sample show: the clip grid with its layers, decks and crossfader, the composition bar with the tempo, and the monitors" width="860">
 
-<sub>VJ mode playing a sample show. A real screenshot of the app.</sub>
+<sub>VJ mode playing a sample show in a published build.</sub>
 
 </div>
 
@@ -128,7 +127,7 @@ runs the show.
 
 <img src="docs/screenshots/edit-1440.jpg" alt="Xhape Edit view while playing: the timecode readout and transport on top, then an audio track, a video track with thumbnails, operator notes, MIDI Show Control cues and OSC cues under the playhead" width="860">
 
-<sub>The Edit view playing a sample show, at twice the pixel density. A real screenshot of the app.</sub>
+<sub>The Edit view playing a sample show in a published build, at twice the pixel density.</sub>
 
 </div>
 
@@ -172,14 +171,17 @@ runs the show.
   opening a project.
 - **Diagnostics.** A rotating log and a one-click zip of logs plus a system and device report, from the Help menu.
 - **English and Spanish.** The language is saved per computer.
-- **Automatic updates.** The app updates itself on Windows and for the Linux AppImage, and refuses to update while the
-  transport is playing.
+- **Automatic updates.** Published Windows and Linux AppImage builds update themselves and refuse to update while the
+  transport is playing. The native build’s updater is still being integrated.
 - **Platforms.** Windows and Linux releases are published. macOS release builds are not available yet.
 
 ## Download
 
 Get the latest release from [GitHub Releases](https://github.com/Blad3Mak3r/xhape/releases/latest): a setup `.exe` for
 Windows x64, and `.deb`, `.rpm` and `.AppImage` packages for Linux. More at [xhape.app](https://xhape.app).
+
+These are the published builds. Native Slint development builds can be run from source using the instructions below;
+native installers and automatic updates are tracked in the [migration plan](plans/slint-migration.md).
 
 ## Documentation
 
@@ -211,54 +213,85 @@ Product intent and visual language live in [PRODUCT.md](PRODUCT.md) and [DESIGN.
 
 ## Building from source
 
+The native application is built with Cargo. [Slint](https://slint.dev/) 1.19 provides the desktop UI, compiled from
+declarative `.slint` components by `slint-build`, with Rust bindings and a winit / FemtoVG renderer backed by wgpu.
+The native executable is currently named `xhape-slint`.
+
 **Prerequisites**
 
-- [Node.js](https://nodejs.org/) and npm
-- The [Rust toolchain](https://rustup.rs/) (edition 2024)
-- The [Tauri v2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your platform
-- FFmpeg's development files, for video (see [Video decoding](docs/video.md#building); on Windows, PowerShell 7 (`pwsh`) is needed to download the SDK automatically)
-- For real output: an audio interface, a MIDI interface and/or displays, depending on the mode
+- The [Rust toolchain](https://rustup.rs/) (edition 2024) and Cargo.
+- A native C/C++ toolchain, CMake and libclang (for FFmpeg, Ableton Link and platform audio bindings).
+- FFmpeg development libraries (see [Video decoding](docs/video.md#building)).
+- On Windows: MSVC and the Windows SDK, LLVM/libclang and PowerShell 7 (`pwsh`).
+- On Linux: `pkg-config`, GTK 3 development files for native dialogs, and the ALSA, JACK, PipeWire, D-Bus and FFmpeg
+  development libraries. See the [Linux dependency setup](.github/actions/linux-deps/action.yml) for the workspace's CI environment.
+- On macOS: Xcode command line tools, FFmpeg and pkg-config; install CMake and libclang if not already available.
+- For real output: an audio interface, a MIDI interface and/or displays, depending on the mode.
 
-On Windows, `npm run tauri dev` and `npm run tauri build` use the project-local FFmpeg SDK,
-overriding any inherited `FFMPEG_DIR`. For direct Cargo commands, run `pwsh scripts/fetch-ffmpeg.ps1`
-and set `$env:FFMPEG_DIR = "$PWD\src-tauri\ffmpeg"` from the repository root first.
+On Windows, run the following from the repository root before starting or building the native application.
+Use an MSVC developer environment with libclang available (set `LIBCLANG_PATH` if necessary).
 
-**Run it, build a bundle, check your changes**
-
-```bash
-npm install
-npm run tauri dev      # run the desktop app
-npm run tauri build    # production bundle
-npm run typecheck      # TypeScript
-npm test               # frontend unit tests
+```powershell
+pwsh scripts/fetch-ffmpeg.ps1
+$env:FFMPEG_DIR = "$PWD\src-tauri\ffmpeg"
+$env:PATH = "$env:FFMPEG_DIR\bin;$env:PATH"
 ```
+
+**Run, build and test the native desktop application**
+
+From the repository root:
 
 ```bash
 cd src-tauri
+cargo run -p xhape-ui --bin xhape-slint
+cargo build --release -p xhape-ui --bin xhape-slint
 cargo fmt --all --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
+cargo clippy -p xhape-app -p xhape-ui --all-targets -- -D warnings
+cargo test -p xhape-app -p xhape-ui
 ```
 
-> [!NOTE]
-> Test Xhape through `npm run tauri dev`, not the Vite dev server in a browser. The UI depends on the Rust backend
-> for cues, transport, devices and project files, and it only behaves truthfully inside Tauri.
+The release command builds the native executable in `src-tauri/target/release/`; it does not create an installer.
+The Windows executable needs the matching FFmpeg DLLs available on its PATH. Native packaging and updater
+integration are still in progress (see [the migration plan](plans/slint-migration.md)).
 
-**The backend does the thinking, the frontend does the showing.** All logic and every complex operation lives in
-Rust; the UI renders what the backend sends and forwards the user's intent.
+Node.js and npm are not needed to compile or run the native desktop binary. They are still used by separate
+documentation and asset-generation tools, including the translation catalogue and icon generation.
+
+> [!NOTE]
+> Test Xhape in the actual native desktop window. The application uses the real Rust runtime for transport, cues,
+> devices, project files and video rendering. The native UI also has headless tests, including software-rendered
+> screenshots, in `src-tauri/crates/xhape-ui/tests/`.
+
+### Architecture
+
+**Rust owns the application logic; Slint presents state and forwards user intent.** The toolkit-independent
+`xhape-app` crate owns application state, editing operations, undo/redo and the event bus. The
+`xhape-ui` crate provides the native launcher, VJ and CUE interfaces through Slint components and Rust glue.
+The UI and video compositor can share the wgpu device, allowing monitor textures to be displayed without
+a CPU copy when supported. Video output windows remain owned by the wgpu compositor.
 
 ### Project layout
 
 ```text
-src/             React + TypeScript UI (VJ, Edit, Live, preferences, i18n)
-src-tauri/       Tauri app crate and Cargo workspace root
-  crates/        Logic that does not depend on Tauri
-branding/        Logo and app icon
-docs/            Specs and guides
+src-tauri/                     Cargo workspace root (current directory name)
+  crates/
+    xhape-app/                 Toolkit-independent application API and runtime
+    xhape-ui/                  Native desktop UI and xhape-slint executable
+      ui/                      Slint components, widgets and icons
+      src/                     Rust bindings, windowing and application integration
+      translations/            Bundled gettext translations
+      tests/                   Native UI and headless rendering tests
+    xhape-*/                   Core, project, audio, video, rendering and other engines
+branding/                      Logo and app icon
+docs/                          Specs and guides
+plans/                         Development and migration plans
+scripts/                       Build and asset-generation tools
 ```
 
 | Crate | Holds |
 | --- | --- |
+| `xhape-app` | Toolkit-independent application runtime, operations, state, undo/redo and events. |
+| `xhape-ui` | Native Slint interface, Rust bindings, windowing and the `xhape-slint` executable. |
 | `xhape-core` | Frame rates, timecode and the sample clock. |
 | `xhape-project` | The `.xhape` model, archive, migrations and the editing session. |
 | `xhape-audio` | Audio decoding, waveform peaks and tempo detection. |
@@ -274,7 +307,9 @@ docs/            Specs and guides
 
 ## Status
 
-Xhape is in early development (`0.7.0`).
+Xhape is in early development (`0.7.0`). The native Slint UI is under active development on this branch.
+The following table describes the published product’s feature set, not a guarantee of native UI parity. Follow the
+[Slint migration plan](plans/slint-migration.md) for the implementation, parity review, packaging and switch-over status.
 
 | Available today | Not built yet |
 | --- | --- |
@@ -291,7 +326,9 @@ Xhape is in early development (`0.7.0`).
 
 Read [AGENTS.md](AGENTS.md) first: it covers the architecture rules, conventions, the testing approach and the git
 workflow. In short, code, docs and commit messages are in English, work happens on a branch and goes through a pull
-request, and every user-facing string goes through `src/i18n`.
+request. Native UI strings use Slint’s `@tr` translations and the bundled gettext catalogue in
+`src-tauri/crates/xhape-ui/translations/`. During migration, regenerate the catalogue with `npm run i18n:po`
+when updating the shared translation sources.
 
 ## License
 
