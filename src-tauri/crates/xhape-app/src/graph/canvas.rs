@@ -454,6 +454,13 @@ fn bend(x: f32, tx: f32) -> f32 {
     ((tx - x).abs() * 0.45).max(38.0)
 }
 
+pub fn kind_key(kind: xhape_project::graph::NodeKind) -> String {
+    serde_json::to_value(kind)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,11 +525,4 @@ mod tests {
         let after = view.to_canvas(at);
         assert!((before.0 - after.0).abs() < 0.001 && (before.1 - after.1).abs() < 0.001);
     }
-}
-
-pub fn kind_key(kind: xhape_project::graph::NodeKind) -> String {
-    serde_json::to_value(kind)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
