@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,7 @@ pub struct Thumbnails(Mutex<Renderer>);
 struct Renderer {
     screen: Option<Screen>,
     shared: bool,
+    shared_unavailable: bool,
     patch: Option<Patch>,
     draft: Library,
     source: Option<(bool, u64)>,
@@ -32,10 +34,13 @@ struct Renderer {
     /// The nodes whose thumbnails each have a picture slot of the screen, which keeps the node's
     /// compiled pipeline between draws; a slot of a node that is gone is free again.
     thumbnail_slots: [Option<String>; xhape_render::MAX_LAYERS],
+    /// The draft before replacing its output, and exactly which replacements passed validation.
+    thumbnail_draft: Option<Patch>,
+    validated_outputs: BTreeSet<String>,
 }
 
 const WIDTH: u32 = 384;
-/// The width of a node thumbnail; its picture is 16:9. Twice what the canvas shows, for a dense screen.
+/// The width of a node viewer frame; its picture is 16:9.
 const THUMBNAIL_WIDTH: u32 = 192;
 
 pub(super) fn preview(
@@ -59,7 +64,7 @@ pub(super) fn preview(
 /// this one picture only (the patch the caller holds is not changed).
 pub(super) fn thumbnail(
     app: &App,
-    mut patch: Patch,
+    patch: Patch,
     node: String,
     show_input: bool,
     textured: bool,
@@ -67,7 +72,6 @@ pub(super) fn thumbnail(
     if !patch.nodes.iter().any(|n| n.id == node) {
         return Err(invalid("the graph node is missing"));
     }
-    patch.output.clone_from(&node);
     draw(
         app,
         &app.graph_thumbnails.0,
@@ -107,13 +111,28 @@ fn draw(
         .filter(|frame| frame.has_picture());
     let bands = app.modulation().bands();
     let mut renderer = renderer.lock().unwrap_or_else(PoisonError::into_inner);
+    let already_validated = if let Some(node) = thumbnail {
+        if renderer.thumbnail_draft.as_ref() != Some(&patch) {
+            renderer.thumbnail_draft = Some(patch.clone());
+            renderer.validated_outputs.clear();
+        }
+        patch.output = node.to_owned();
+        renderer.validated_outputs.contains(node)
+    } else {
+        false
+    };
     let switched = renderer
         .patch
         .as_ref()
         .is_none_or(|before| before.id != patch.id);
     let changed = renderer.patch.as_ref() != Some(&patch);
     if changed {
-        xhape_render::validate_graph(&patch)?;
+        if !already_validated {
+            xhape_render::validate_graph(&patch)?;
+            if let Some(node) = thumbnail {
+                renderer.validated_outputs.insert(node.to_owned());
+            }
+        }
         renderer.patch = Some(patch.clone());
         // A show layer and the preview can reference two versions of the same graph.
         // A thumbnail's graph has an ID of its node, so the renderer keeps one compiled program
@@ -249,6 +268,10 @@ impl Renderer {
         wait: bool,
         gpu: Option<&SharedGpu>,
     ) -> Result<MonitorFrame> {
+        if self.shared && self.screen.as_ref().is_some_and(Screen::device_lost) {
+            self.shared_unavailable = true;
+        }
+        let gpu = gpu.filter(|_| !self.shared_unavailable);
         if self.shared != gpu.is_some() {
             self.screen = None;
             self.shared = gpu.is_some();
@@ -261,32 +284,30 @@ impl Renderer {
             self.screen = None;
         }
         if self.screen.is_none() {
-            self.screen = Some(
-                gpu.map_or_else(Screen::offscreen, Screen::on_gpu)
-                    .map_err(|err| invalid(err.to_string()))?,
-            );
+            let setup = if let Some(gpu) = gpu {
+                Screen::viewer_on_gpu(gpu)
+            } else {
+                Screen::offscreen().map_err(|error| error.to_string())
+            };
+            match setup {
+                Ok(screen) => self.screen = Some(screen),
+                Err(_) if gpu.is_some() => {
+                    self.shared_unavailable = true;
+                    return self.capture(pictures, size, post, wait, None);
+                }
+                Err(error) => return Err(invalid(error.to_string())),
+            }
         }
         let screen = self
             .screen
             .as_mut()
             .ok_or_else(|| invalid("graph preview GPU unavailable"))?;
-        if let Some(gpu) = gpu {
-            let texture = xhape_render::monitor_texture(&gpu.device, size);
-            let drawn = screen.render_to(pictures, size, post, &texture);
-            let error = screen
-                .errors()
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            if let Some(error) = error {
-                self.screen = None;
-                return Err(invalid(error));
+        if gpu.is_some() {
+            if let Ok(Some(texture)) = screen.render_viewer(pictures, size, post) {
+                return Ok(MonitorFrame::Texture(MonitorTexture { texture }));
             }
-            return Ok(if drawn {
-                MonitorFrame::Texture(MonitorTexture { texture })
-            } else {
-                MonitorFrame::Pixels(Vec::new())
-            });
+            self.shared_unavailable = true;
+            return self.capture(pictures, size, post, wait, None);
         }
         self.tag += 1;
         let mut frames = screen.capture(pictures, size, post, self.tag);

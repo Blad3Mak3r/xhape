@@ -4,20 +4,22 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 
-use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel};
-use xhape_app::App;
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
 use xhape_app::graph::{
     self, MediaAsset,
     canvas::{self, Canvas, Hit, Point, Viewport},
 };
+use xhape_app::{App, video::MonitorFrame};
 use xhape_project::graph::{
     CanvasClipboard, CanvasEdit, Macro, NodeKind, NodeMedia, Patch, PatchKind, ValueType,
 };
 
-use crate::{GraphItem, GraphParameter, GraphPort, GraphWindow, GraphWire, MenuEntry, Words};
+use crate::{
+    GraphItem, GraphParameter, GraphPatchRow, GraphPort, GraphWindow, GraphWire, MenuEntry, Words,
+};
 
 #[derive(Default)]
 struct Draft {
@@ -74,6 +76,7 @@ enum Gesture {
 struct CanvasState {
     view: Viewport,
     size: Point,
+    fit_pending: bool,
     pointer: Point,
     gesture: Option<Gesture>,
     connection: Option<(String, Point)>,
@@ -95,20 +98,87 @@ pub struct GraphEditor {
     search: RefCell<String>,
     active: RefCell<BTreeMap<PatchKind, String>>,
     images: RefCell<BTreeMap<String, Image>>,
+    items: Rc<VecModel<GraphItem>>,
+    visible_viewers: RefCell<Vec<(String, usize)>>,
     timer: Timer,
     generation: Cell<u64>,
-    rendering: Cell<bool>,
-    thumbnail_cursor: Cell<usize>,
-    frames: RefCell<Option<mpsc::Receiver<Frames>>>,
+    textured: Cell<bool>,
+    viewer_cursor: Cell<usize>,
+    preview_request: FrameRequest<Frame>,
+    viewer_request: FrameRequest<(String, Frame)>,
 }
 
-struct Frames {
-    generation: u64,
-    preview: xhape_project::Result<xhape_app::video::MonitorFrame>,
-    thumbnail: Option<(String, xhape_app::video::MonitorFrame)>,
+type Frame = xhape_project::Result<MonitorFrame>;
+type FrameRequest<T> = RefCell<Option<mpsc::Receiver<(u64, T)>>>;
+
+fn frame_ready<T>(pending: &FrameRequest<T>) -> Option<(u64, T)> {
+    let result = pending.borrow().as_ref()?.try_recv();
+    match result {
+        Ok(frame) => {
+            pending.take();
+            Some(frame)
+        }
+        Err(mpsc::TryRecvError::Disconnected) => {
+            pending.take();
+            None
+        }
+        Err(mpsc::TryRecvError::Empty) => None,
+    }
 }
 
-fn model<T: 'static>(rows: impl IntoIterator<Item = T>) -> ModelRc<T> {
+type FrameJob = Box<dyn FnOnce() + Send>;
+
+struct FrameWorker {
+    name: &'static str,
+    sender: OnceLock<Option<mpsc::SyncSender<FrameJob>>>,
+}
+
+impl FrameWorker {
+    const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            sender: OnceLock::new(),
+        }
+    }
+
+    fn request<T: Send + 'static>(
+        &self,
+        pending: &FrameRequest<T>,
+        generation: u64,
+        render: impl FnOnce() -> T + Send + 'static,
+    ) -> bool {
+        let worker = self.sender.get_or_init(|| {
+            let (sender, jobs) = mpsc::sync_channel::<FrameJob>(1);
+            std::thread::Builder::new()
+                .name(self.name.into())
+                .spawn(move || {
+                    for job in jobs {
+                        job();
+                    }
+                })
+                .ok()?;
+            Some(sender)
+        });
+        let Some(worker) = worker else { return false };
+        let (send, receive) = mpsc::channel();
+        if worker
+            .try_send(Box::new(move || {
+                let _ = send.send((generation, render()));
+            }))
+            .is_err()
+        {
+            return false;
+        }
+        pending.replace(Some(receive));
+        true
+    }
+}
+
+// wgpu allocates one error-scope stack per calling thread. Keep each graphics lane for the app's lifetime.
+static PREVIEW_WORKER: FrameWorker = FrameWorker::new("xhape-graph-preview");
+static VIEWER_WORKER: FrameWorker = FrameWorker::new("xhape-graph-viewer");
+
+fn model<T: Clone + 'static>(rows: impl IntoIterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows.into_iter().collect::<Vec<_>>()))
 }
 
@@ -145,14 +215,26 @@ impl GraphEditor {
             search: RefCell::default(),
             active: RefCell::default(),
             images: RefCell::default(),
+            items: Rc::default(),
+            visible_viewers: RefCell::default(),
             timer: Timer::default(),
             generation: Cell::default(),
-            rendering: Cell::default(),
-            thumbnail_cursor: Cell::default(),
-            frames: RefCell::default(),
+            textured: Cell::new(true),
+            viewer_cursor: Cell::default(),
+            preview_request: RefCell::default(),
+            viewer_request: RefCell::default(),
         });
+        editor
+            .window
+            .set_items(ModelRc::from(Rc::clone(&editor.items)));
         editor.window.set_presets(model(
             editor.presets.iter().map(|patch| entry(&patch.name[..])),
+        ));
+        editor.window.set_templates(model(
+            ["graph.generator", "graph.effect", "graph.mixer"].map(|key| entry(editor.say(key))),
+        ));
+        editor.window.set_sources(model(
+            ["graph.previewSample", "graph.previewShow"].map(|key| entry(editor.say(key))),
         ));
         editor.load_library();
         editor.bind();
@@ -180,8 +262,15 @@ impl GraphEditor {
             |e: &Self, key: slint::SharedString, value: slint::SharedString| e.typed(&key, &value)
         });
         bind!(on_canvas_size, |w, h| |e: &Self, w, h| {
-            e.canvas.borrow_mut().size = Point(w, h);
-            e.draw();
+            let mut canvas = e.canvas.borrow_mut();
+            canvas.size = Point(w, h);
+            let fit = w > 0.0 && h > 0.0 && std::mem::take(&mut canvas.fit_pending);
+            drop(canvas);
+            if fit {
+                e.action("fit");
+            } else {
+                e.draw();
+            }
         });
         bind!(on_canvas_press, |x, y, shift, alt, pan| {
             |e: &Self, x, y, shift, alt, pan| e.press(Point(x, y), shift, alt, pan)
@@ -191,28 +280,46 @@ impl GraphEditor {
             .release(Point(x, y)));
         bind!(on_canvas_zoom, |x, y, delta| {
             |e: &Self, x, y, delta: f32| {
-                e.canvas
-                    .borrow_mut()
-                    .view
-                    .zoom(Point(x, y), (delta * 0.002).clamp(-0.4, 0.4).exp());
+                let mut canvas = e.canvas.borrow_mut();
+                if canvas.gesture.is_none() {
+                    canvas
+                        .view
+                        .zoom(Point(x, y), (delta * 0.002).clamp(-0.4, 0.4).exp());
+                    drop(canvas);
+                    e.draw();
+                }
+            }
+        });
+        bind!(on_canvas_wheel_pan, |x, y| |e: &Self, x, y| {
+            let mut canvas = e.canvas.borrow_mut();
+            if canvas.gesture.is_none() {
+                canvas.view.offset.0 += x;
+                canvas.view.offset.1 += y;
+                drop(canvas);
                 e.draw();
             }
         });
         let weak = Rc::downgrade(self);
         self.window.window().on_close_requested(move || {
-            if let Some(editor) = weak.upgrade() {
-                if !editor.can_discard() {
-                    return slint::CloseRequestResponse::KeepWindowShown;
-                }
-                editor.timer.stop();
-                if editor.draft.borrow().dirty() {
-                    editor.draft.replace(Draft::default());
-                    editor.invalidate_images();
-                    editor.refresh();
-                }
+            if weak.upgrade().is_some_and(|editor| !editor.prepare_close()) {
+                slint::CloseRequestResponse::KeepWindowShown
+            } else {
+                slint::CloseRequestResponse::HideWindow
             }
-            slint::CloseRequestResponse::HideWindow
         });
+    }
+
+    fn prepare_close(&self) -> bool {
+        if !self.can_discard() {
+            return false;
+        }
+        self.timer.stop();
+        if self.draft.borrow().dirty() {
+            self.draft.replace(Draft::default());
+            self.invalidate_images();
+            self.refresh();
+        }
+        true
     }
 
     pub fn show(self: &Rc<Self>) -> Result<(), slint::PlatformError> {
@@ -239,6 +346,27 @@ impl GraphEditor {
             .to_string()
     }
 
+    fn say1(&self, key: &str, value: &str) -> String {
+        self.window
+            .global::<Words>()
+            .invoke_label1(key.into(), value.into())
+            .to_string()
+    }
+
+    fn kind_label(&self, kind: PatchKind) -> String {
+        self.say(match kind {
+            PatchKind::Generator => "graph.generator",
+            PatchKind::Effect => "graph.effect",
+            PatchKind::Mixer => "graph.mixer",
+        })
+    }
+
+    fn input_label(&self, name: &str) -> String {
+        let key = format!("graph.input.{name}");
+        let label = self.say(&key);
+        if label == key { name.into() } else { label }
+    }
+
     fn message(&self, error: impl std::fmt::Display) {
         self.window.set_failed(true);
         self.window.set_status(error.to_string().into());
@@ -246,9 +374,6 @@ impl GraphEditor {
 
     pub fn load_library(&self) {
         if let Ok(patches) = self.app.graph_patches() {
-            self.window.set_patches(model(
-                patches.iter().map(|patch| entry(patch.name.as_str())),
-            ));
             let mut draft = self.draft.borrow_mut();
             if !draft.dirty()
                 && let Some(saved) = &draft.saved
@@ -298,9 +423,23 @@ impl GraphEditor {
         );
     }
 
-    fn invalidate_images(&self) {
+    fn invalidate_frames(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
+        self.viewer_cursor.set(0);
+    }
+
+    fn invalidate_images(&self) {
+        self.invalidate_frames();
         self.images.borrow_mut().clear();
+        for index in 0..self.items.row_count() {
+            if let Some(mut item) = self.items.row_data(index)
+                && item.thumbnail_ready
+            {
+                item.thumbnail = Image::default();
+                item.thumbnail_ready = false;
+                self.items.set_row_data(index, item);
+            }
+        }
         self.window.set_preview(Image::default());
         self.window.set_preview_status("".into());
     }
@@ -321,12 +460,17 @@ impl GraphEditor {
     }
 
     fn open(&self, patch: Patch, saved: bool) {
+        let had_canvas = self.draft.borrow().patch.is_some();
         self.draft.replace(Draft {
             saved: saved.then(|| patch.clone()),
             patch: Some(patch),
             ..Draft::default()
         });
-        let size = self.canvas.borrow().size;
+        let size = if had_canvas {
+            self.canvas.borrow().size
+        } else {
+            Point::default()
+        };
         self.canvas.replace(CanvasState {
             size,
             ..CanvasState::default()
@@ -359,15 +503,27 @@ impl GraphEditor {
         let draft = self.draft.borrow();
         let canvas = self.canvas.borrow();
         let view = canvas.view;
-        let images = self.images.borrow();
+        let mut images = self.images.borrow_mut();
+        if let Some(patch) = &draft.patch {
+            images.retain(|id, _| patch.nodes.iter().any(|node| node.id == *id));
+        } else {
+            images.clear();
+        }
         if let Some(Gesture::Move(start)) = canvas.gesture {
             let from = view.to_canvas(start);
             let to = view.to_canvas(canvas.pointer);
             layout.move_items(&draft.selection, Point(to.0 - from.0, to.1 - from.1));
         }
         self.window.set_zoom(view.scale);
+        self.window.set_zoom_readout(
+            format!(
+                "{}%",
+                format!("{:.1}", view.scale * 100.0).trim_end_matches(".0")
+            )
+            .into(),
+        );
         let mut grid = String::new();
-        let step = (32.0 * view.scale).max(16.0);
+        let step = 24.0;
         let mut x = view.offset.0.rem_euclid(step);
         while x < canvas.size.0 {
             let _ = write!(grid, "M{x} 0v{} ", canvas.size.1);
@@ -396,13 +552,27 @@ impl GraphEditor {
         self.window
             .set_wires(model(layout.wires.into_iter().map(|(from, to, image)| {
                 GraphWire {
-                    path: canvas::wire(view.to_screen(from), view.to_screen(to)).into(),
+                    path: canvas::wire_display(
+                        view.to_screen(from),
+                        view.to_screen(to),
+                        image,
+                        view.scale,
+                    )
+                    .into(),
                     image_wire: image,
                 }
             })));
-        self.window
-            .set_items(model(layout.items.into_iter().map(|item| {
+        let mut viewers = Vec::new();
+        let items: Vec<_> = layout
+            .items
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| {
                 let Point(x, y) = view.to_screen(item.at);
+                let selected = draft.selection.contains(&item.id);
+                if item.viewer_visible(view, canvas.size) {
+                    viewers.push((selected, item.id.clone(), index));
+                }
                 let label = if draft
                     .patch
                     .as_ref()
@@ -413,6 +583,8 @@ impl GraphEditor {
                     self.say("graph.commentEmpty")
                 } else if item.label.is_empty() {
                     self.say("graph.outlet")
+                } else if !item.selectable {
+                    self.say(&format!("graph.node.{}", item.label))
                 } else {
                     item.label.clone()
                 };
@@ -421,25 +593,64 @@ impl GraphEditor {
                     y,
                     w: item.width() * view.scale,
                     h: item.height() * view.scale,
-                    label: label.into(),
-                    selected: draft.selection.contains(&item.id),
+                    label: label.clone().into(),
+                    selected,
                     output: item.output,
                     comment: item.comment,
+                    group: item.group,
+                    stub: !item.selectable,
                     thumbnail: images.get(&item.id).cloned().unwrap_or_default(),
-                    thumbnail_height: if item.image { 58.0 * view.scale } else { 0.0 },
-                    ports: model(item.ports.into_iter().map(|port| GraphPort {
-                        x: port.at.0 * view.scale,
-                        y: port.at.1 * view.scale,
-                        image_port: port.image,
-                        label: if port.label.is_empty() {
-                            "".into()
+                    thumbnail_height: if item.image {
+                        canvas::VIEWER_HEIGHT * view.scale
+                    } else {
+                        0.0
+                    },
+                    thumbnail_ready: images.contains_key(&item.id),
+                    port_height: item.port_height() * view.scale,
+                    ports: model(item.ports.into_iter().map(|port| {
+                        let name = if !item.selectable {
+                            if port.input.is_none() {
+                                self.say1("graph.inlet", &label)
+                            } else {
+                                label.clone()
+                            }
+                        } else if port.input.is_some() {
+                            self.input_label(&port.label)
+                        } else if item.group && !port.label.is_empty() {
+                            self.say(&format!("graph.node.{}", port.label))
                         } else {
-                            self.say(&format!("graph.input.{}", port.label)).into()
-                        },
-                        input_port: port.input.is_some(),
+                            self.say(if item.output {
+                                "graph.patchOutput"
+                            } else {
+                                "graph.output"
+                            })
+                        };
+                        let kind = self.say(if port.image {
+                            "graph.imagePort"
+                        } else {
+                            "graph.scalarPort"
+                        });
+                        GraphPort {
+                            x: port.at.0 * view.scale,
+                            y: port.at.1 * view.scale,
+                            image_port: port.image,
+                            label: format!("{name} · {kind}").into(),
+                            input_port: port.input.is_some(),
+                            linked: port.linked,
+                        }
                     })),
                 }
-            })));
+            })
+            .collect();
+        viewers.sort_by_key(|(selected, _, _)| !selected);
+        self.visible_viewers.replace(
+            viewers
+                .into_iter()
+                .map(|(_, id, index)| (id, index))
+                .collect(),
+        );
+        drop(images);
+        self.items.set_vec(items);
     }
 
     fn refresh(&self) {
@@ -448,6 +659,34 @@ impl GraphEditor {
         let id = (draft.selection.len() == 1).then(|| &draft.selection[0]);
         let node = patch.and_then(|patch| patch.nodes.iter().find(|node| Some(&node.id) == id));
         let group = patch.and_then(|patch| patch.groups.iter().find(|group| Some(&group.id) == id));
+        self.window
+            .set_patch_rows(model(self.patches.borrow().iter().map(|row| {
+                let mut detail = self.kind_label(row.kind);
+                if self.active.borrow().get(&row.kind) == Some(&row.id) {
+                    detail.push_str(" · ");
+                    detail.push_str(&self.say("graph.active"));
+                }
+                GraphPatchRow {
+                    label: row.name.as_str().into(),
+                    detail: detail.into(),
+                    selected: patch.is_some_and(|patch| patch.id == row.id),
+                }
+            })));
+        self.window.set_draft_kind(
+            patch
+                .map_or_else(String::new, |patch| self.kind_label(patch.kind))
+                .into(),
+        );
+        self.window.set_can_undo(!draft.past.is_empty());
+        self.window.set_can_redo(!draft.future.is_empty());
+        self.window.set_can_paste(draft.clipboard.is_some());
+        self.window.set_has_selection(!draft.selection.is_empty());
+        self.window.set_multi_selection(draft.selection.len() > 1);
+        self.window.set_selection_node(node.is_some());
+        self.window.set_selection_output(
+            node.zip(patch)
+                .is_some_and(|(node, patch)| node.id == patch.output),
+        );
         self.window.set_draft(patch.is_some());
         self.window.set_dirty(draft.dirty());
         self.window.set_saved(draft.saved.is_some());
@@ -508,7 +747,7 @@ impl GraphEditor {
             } else if draft.selection.is_empty() {
                 String::new()
             } else {
-                draft.selection.len().to_string()
+                self.say1("graph.selectionCount", &draft.selection.len().to_string())
             }
             .into(),
         );
@@ -516,21 +755,42 @@ impl GraphEditor {
             .set_parameters(model(node.zip(patch).into_iter().flat_map(
                 |(node, patch)| {
                     node.kind.spec().inputs.iter().filter_map(move |input| {
-                        let value = node.values.get(input.name).copied().or(input.default)?;
+                        let edge = patch
+                            .edges
+                            .iter()
+                            .find(|edge| edge.to == node.id && edge.input == input.name);
+                        let value = node.values.get(input.name).copied().or(input.default);
+                        if edge.is_none() && value.is_none() {
+                            return None;
+                        }
+                        let value = value.unwrap_or_default();
+                        let source = edge
+                            .and_then(|edge| patch.nodes.iter().find(|node| node.id == edge.from));
                         Some(GraphParameter {
                             key: input.name.into(),
-                            label: self.say(&format!("graph.input.{}", input.name)).into(),
+                            label: self.input_label(input.name).into(),
                             value: value.to_string().into(),
                             choice: value as i32,
-                            choices: model(
-                                input.options.iter().map(|option| {
-                                    entry(self.say(&format!("graph.option.{option}")))
-                                }),
-                            ),
-                            wired: patch
-                                .edges
-                                .iter()
-                                .any(|edge| edge.to == node.id && edge.input == input.name),
+                            choices: model(input.options.iter().map(|option| {
+                                let table = if node.kind == NodeKind::Blend {
+                                    "vj.blend"
+                                } else {
+                                    "graph.option"
+                                };
+                                entry(self.say(&format!("{table}.{option}")))
+                            })),
+                            wired: edge.is_some(),
+                            connected_from: source
+                                .map_or_else(String::new, |node| {
+                                    self.say1(
+                                        "graph.connected",
+                                        &self.say(&format!(
+                                            "graph.node.{}",
+                                            canvas::kind_key(node.kind)
+                                        )),
+                                    )
+                                })
+                                .into(),
                         })
                     })
                 },
@@ -551,6 +811,7 @@ impl GraphEditor {
             .and_then(|(from, _)| graph::graph_connectable(patch, from).ok());
         let mut results = Vec::new();
         let mut choices = Vec::new();
+        let mut category = None;
         for spec in NodeKind::catalog() {
             if (!spec.patch_kinds.is_empty() && !spec.patch_kinds.contains(&patch.kind))
                 || connected
@@ -561,20 +822,29 @@ impl GraphEditor {
             }
             let label = self.say(&format!("graph.node.{}", canvas::kind_key(spec.kind)));
             if label.to_lowercase().contains(&query) {
-                results.push(entry(label));
+                let mut row = entry(label);
+                if category != Some(spec.category) {
+                    let key = format!("graph.category.{:?}", spec.category).to_ascii_lowercase();
+                    row.shortcut = self.say(&key).into();
+                    category = Some(spec.category);
+                }
+                results.push(row);
                 choices.push(Pick::Node(spec.kind));
             }
         }
         if draft.scope.is_none() && connected.is_none() {
-            for item in self.macros.borrow().iter() {
-                if item.name.to_lowercase().contains(&query) {
-                    results.push(entry(format!(
-                        "{} · {}",
-                        self.say("graph.macros"),
-                        item.name
-                    )));
-                    choices.push(Pick::Macro(item.id.clone()));
+            let macros = self.macros.borrow();
+            for (index, item) in macros
+                .iter()
+                .filter(|item| item.name.to_lowercase().contains(&query))
+                .enumerate()
+            {
+                let mut row = entry(item.name.as_str());
+                if index == 0 {
+                    row.shortcut = self.say("graph.macros").into();
                 }
+                results.push(row);
+                choices.push(Pick::Macro(item.id.clone()));
             }
         }
         self.window.set_results(model(results));
@@ -593,6 +863,7 @@ impl GraphEditor {
             Ok(answer) => {
                 if let Some(patch) = answer.patch {
                     draft.set(patch);
+                    self.invalidate_frames();
                 }
                 if answer.clipboard.is_some() {
                     draft.clipboard = answer.clipboard;
@@ -614,6 +885,7 @@ impl GraphEditor {
         match update(&mut patch, draft.selection.first().map(String::as_str)) {
             Ok(()) if draft.patch.as_ref() != Some(&patch) => {
                 draft.set(patch);
+                self.invalidate_frames();
                 self.window.set_status("".into());
             }
             Ok(()) => {}
@@ -625,6 +897,15 @@ impl GraphEditor {
 
     fn typed(&self, key: &str, value: &str) {
         match key {
+            "disconnect" => {
+                let node = self.draft.borrow().selection.first().cloned();
+                if let Some(node) = node {
+                    self.edit(CanvasEdit::Disconnect {
+                        node,
+                        input: value.into(),
+                    });
+                }
+            }
             "search" => {
                 self.search.replace(value.into());
                 self.search();
@@ -712,16 +993,35 @@ impl GraphEditor {
     fn choice(&self, key: &str, row: i32) {
         let Ok(at) = usize::try_from(row) else { return };
         match key {
+            "template" => self.action(match at {
+                1 => "new-effect",
+                2 => "new-mixer",
+                _ => "new-generator",
+            }),
+            "preview-source" => {
+                self.window.set_show_source(at == 1);
+                self.invalidate_images();
+            }
             "patch" => {
                 let patch = self.patches.borrow().get(at).cloned();
-                if let Some(patch) = patch.filter(|_| self.can_discard()) {
+                if let Some(patch) = patch.filter(|patch| {
+                    self.draft
+                        .borrow()
+                        .patch
+                        .as_ref()
+                        .is_none_or(|current| current.id != patch.id)
+                        && self.can_discard()
+                }) {
                     self.open(patch, true);
                 }
             }
             "preset" if self.can_discard() => {
                 if let Some(preset) = self.presets.get(at) {
                     match graph::graph_copy_preset(&preset.id) {
-                        Ok(patch) => self.open(patch, false),
+                        Ok(mut patch) => {
+                            patch.name = self.say1("graph.copyName", &preset.name);
+                            self.open(patch, false);
+                        }
                         Err(error) => self.message(error),
                     }
                 }
@@ -917,6 +1217,35 @@ impl GraphEditor {
 
     fn action(&self, key: &str) {
         match key {
+            "window-close" => {
+                if self.prepare_close() {
+                    let _ = self.window.hide();
+                }
+            }
+            "window-minimize" => self.window.window().set_minimized(true),
+            "window-maximize" => {
+                let window = self.window.window();
+                window.set_maximized(!window.is_maximized());
+            }
+            "window-drag" => {
+                use slint::winit_030::WinitWindowAccessor;
+                self.window.window().with_winit_window(|window| {
+                    let _ = window.drag_window();
+                });
+            }
+            "zoom-in" | "zoom-out" => {
+                let mut state = self.canvas.borrow_mut();
+                let Point(w, h) = state.size;
+                state.view.zoom(
+                    Point(w / 2.0, h / 2.0),
+                    if key == "zoom-in" { 1.25 } else { 0.8 },
+                );
+                drop(state);
+                self.draw();
+            }
+            "align-left" | "align-top" => self.edit(CanvasEdit::Align {
+                vertical: key == "align-left",
+            }),
             "new-generator" | "new-effect" | "new-mixer" if self.can_discard() => {
                 let kind = match key {
                     "new-effect" => PatchKind::Effect,
@@ -935,6 +1264,11 @@ impl GraphEditor {
                 let layout = self.canvas_model();
                 let mut canvas = self.canvas.borrow_mut();
                 let size = canvas.size;
+                if key == "fit" && (size.0 <= 0.0 || size.1 <= 0.0) {
+                    canvas.fit_pending = true;
+                    return;
+                }
+                canvas.fit_pending = false;
                 if key == "fit" {
                     canvas.view.fit(&layout.items, size);
                 } else {
@@ -972,6 +1306,7 @@ impl GraphEditor {
                 }
                 draft.selection.clear();
                 drop(draft);
+                self.invalidate_frames();
                 self.refresh();
                 self.action("fit");
             }
@@ -989,6 +1324,7 @@ impl GraphEditor {
             }
             "undo" | "redo" => {
                 self.draft.borrow_mut().step(key == "undo");
+                self.invalidate_frames();
                 self.refresh();
             }
             "add-comment" => {
@@ -1081,6 +1417,7 @@ impl GraphEditor {
             "pause" => self.window.set_paused(!self.window.get_paused()),
             "thumbnails" => {
                 self.window.set_thumbnails(!self.window.get_thumbnails());
+                self.invalidate_frames();
                 self.draw();
             }
             "source" => {
@@ -1103,6 +1440,7 @@ impl GraphEditor {
                 draft.patch = Some(patch.clone());
                 draft.saved = Some(patch);
                 drop(draft);
+                self.invalidate_frames();
                 self.window.set_status("".into());
                 self.load_library();
             }
@@ -1136,6 +1474,7 @@ impl GraphEditor {
                 }
                 draft.set(answer.patch);
                 drop(draft);
+                self.invalidate_frames();
                 self.mutate_macro(Ok(answer.macros));
             }
             Err(error) => self.message(error),
@@ -1188,77 +1527,82 @@ impl GraphEditor {
         }
     }
 
+    fn picture(&self, frame: MonitorFrame) -> (Option<Image>, Option<&'static str>) {
+        let textured = matches!(&frame, MonitorFrame::Texture(_));
+        let answer = frame_image(frame);
+        if textured && answer.0.is_none() {
+            self.textured.set(false);
+        }
+        answer
+    }
+
     fn preview(&self) {
-        let ready = self.frames.borrow().as_ref().map(mpsc::Receiver::try_recv);
-        if let Some(Ok(frame)) = ready {
-            self.rendering.set(false);
-            if frame.generation == self.generation.get() {
-                match frame.preview {
-                    Ok(frame) => {
-                        let (image, status) = frame_image(frame);
-                        if let Some(image) = image {
-                            self.window.set_preview(image);
-                        }
-                        self.window.set_preview_status(
-                            status.map_or_else(Default::default, |key| self.say(key).into()),
-                        );
+        let generation = self.generation.get();
+        if let Some((at, answer)) = frame_ready(&self.preview_request)
+            && at == generation
+        {
+            match answer {
+                Ok(frame) => {
+                    let (image, status) = self.picture(frame);
+                    if let Some(image) = image {
+                        self.window.set_preview(image);
+                        self.window.set_preview_status("".into());
+                    } else if let Some(status) = status {
+                        self.window.set_preview_status(self.say(status).into());
                     }
-                    Err(error) => self.window.set_preview_status(error.to_string().into()),
                 }
-                if let Some((id, frame)) = frame.thumbnail
-                    && let (Some(image), _) = frame_image(frame)
-                {
-                    self.images.borrow_mut().insert(id, image);
-                    self.draw();
-                }
+                Err(error) => self.window.set_preview_status(error.to_string().into()),
             }
-        } else if matches!(ready, Some(Err(mpsc::TryRecvError::Disconnected))) {
-            self.rendering.set(false);
+        }
+        if let Some((at, (id, answer))) = frame_ready(&self.viewer_request)
+            && at == generation
+            && let Ok(frame) = answer
+            && let (Some(image), _) = self.picture(frame)
+        {
+            self.images.borrow_mut().insert(id.clone(), image.clone());
+            let row = self
+                .visible_viewers
+                .borrow()
+                .iter()
+                .find(|(viewer, _)| *viewer == id)
+                .map(|(_, row)| *row);
+            if let Some(index) = row
+                && let Some(mut item) = self.items.row_data(index)
+            {
+                item.thumbnail = image;
+                item.thumbnail_ready = true;
+                self.items.set_row_data(index, item);
+            }
+        }
+
+        if self.window.get_paused() {
+            return;
         }
         let draft = self.draft.borrow();
-        if self.rendering.get() || self.window.get_paused() {
-            return;
-        }
-        let Some(patch) = draft.patch.clone() else {
-            return;
-        };
+        let Some(patch) = &draft.patch else { return };
         let show = self.window.get_show_source();
-        let generation = self.generation.get();
-        let candidate = if self.window.get_thumbnails() {
-            let layout = self.scope(&patch, draft.scope.as_deref());
-            let images: Vec<_> = layout
-                .items
-                .into_iter()
-                .filter(|item| item.image)
-                .map(|item| item.id)
-                .collect();
-            let at = self.thumbnail_cursor.get();
-            self.thumbnail_cursor.set(at.wrapping_add(1));
-            if images.is_empty() {
-                None
-            } else {
-                Some(images[at % images.len()].clone())
+        let textured = self.textured.get();
+
+        if self.preview_request.borrow().is_none() {
+            let (app, patch) = (self.app.clone(), patch.clone());
+            PREVIEW_WORKER.request(&self.preview_request, generation, move || {
+                app.graph_preview_frame(patch, show, textured)
+            });
+        }
+        if self.viewer_request.borrow().is_none() {
+            let visible = self.visible_viewers.borrow();
+            if !visible.is_empty() {
+                let at = self.viewer_cursor.get() % visible.len();
+                let id = visible[at].0.clone();
+                let (app, patch) = (self.app.clone(), patch.clone());
+                if VIEWER_WORKER.request(&self.viewer_request, generation, move || {
+                    let answer = app.graph_thumbnail_frame(patch, id.clone(), show, textured);
+                    (id, answer)
+                }) {
+                    self.viewer_cursor.set(at + 1);
+                }
             }
-        } else {
-            None
-        };
-        let app = self.app.clone();
-        let (send, receive) = mpsc::channel();
-        self.frames.replace(Some(receive));
-        self.rendering.set(true);
-        std::thread::spawn(move || {
-            let preview = app.graph_preview_frame(patch.clone(), show);
-            let thumbnail = candidate.and_then(|id| {
-                app.graph_thumbnail_frame(patch, id.clone(), show)
-                    .ok()
-                    .map(|frame| (id, frame))
-            });
-            let _ = send.send(Frames {
-                generation,
-                preview,
-                thumbnail,
-            });
-        });
+        }
     }
 }
 

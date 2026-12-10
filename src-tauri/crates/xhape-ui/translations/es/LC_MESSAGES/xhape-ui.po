@@ -3935,6 +3935,10 @@ msgctxt "graph.connectHint"
 msgid "Drag an output to an input, or select both in order. Drop a wire on empty canvas to add a node."
 msgstr "Arrastra una salida a una entrada o selecciona ambas en ese orden. Suelta un cable en un lugar vacío para añadir un nodo."
 
+msgctxt "graph.nodeViewers"
+msgid "Node viewers"
+msgstr "Visores de nodo"
+
 msgctxt "graph.thumbnails"
 msgid "Thumbnails"
 msgstr "Miniaturas"

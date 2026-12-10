@@ -2,10 +2,13 @@
 
 use xhape_project::graph::{Patch, ScopeView, ValueType, ViewEnd};
 
-const WIDTH: f32 = 156.0;
-const HEADER: f32 = 28.0;
-const ROW: f32 = 19.0;
-const THUMBNAIL: f32 = 66.0;
+pub const WIDTH: f32 = 176.0;
+pub const HEADER: f32 = 38.0;
+pub const ROW: f32 = 30.0;
+pub const VIEWER_WIDTH: f32 = 136.0;
+pub const VIEWER_HEIGHT: f32 = VIEWER_WIDTH * 9.0 / 16.0;
+const VIEWER_MARGIN: f32 = 4.0;
+const STUB: f32 = 132.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Point(pub f32, pub f32);
@@ -19,7 +22,7 @@ pub struct Viewport {
 impl Default for Viewport {
     fn default() -> Self {
         Self {
-            offset: Point(24.0, 24.0),
+            offset: Point(0.0, 0.0),
             scale: 1.0,
         }
     }
@@ -42,7 +45,7 @@ impl Viewport {
 
     pub fn zoom(&mut self, at: Point, amount: f32) {
         let anchor = self.to_canvas(at);
-        self.scale = (self.scale * amount).clamp(0.35, 2.5);
+        self.scale = (self.scale * amount).clamp(0.1, 3.0);
         self.offset = Point(at.0 - anchor.0 * self.scale, at.1 - anchor.1 * self.scale);
     }
 
@@ -52,16 +55,16 @@ impl Viewport {
             return;
         };
         let (mut left, mut top) = (first.at.0, first.at.1);
-        let (mut right, mut bottom) = (left + WIDTH, top + first.height());
+        let (mut right, mut bottom) = (left + first.width(), top + first.height());
         for item in items {
             left = left.min(item.at.0);
             top = top.min(item.at.1);
-            right = right.max(item.at.0 + WIDTH);
+            right = right.max(item.at.0 + item.width());
             bottom = bottom.max(item.at.1 + item.height());
         }
-        self.scale = ((width - 48.0) / (right - left))
-            .min((height - 48.0) / (bottom - top))
-            .clamp(0.35, 1.5);
+        self.scale = ((width - 64.0) / (right - left))
+            .min((height - 64.0) / (bottom - top))
+            .clamp(0.1, 3.0);
         self.offset = Point(
             (width - (left + right) * self.scale) / 2.0,
             (height - (top + bottom) * self.scale) / 2.0,
@@ -74,6 +77,7 @@ pub struct Port {
     pub input: Option<String>,
     pub label: String,
     pub image: bool,
+    pub linked: bool,
     pub at: Point,
 }
 
@@ -86,34 +90,68 @@ pub struct Item {
     pub output: bool,
     pub selectable: bool,
     pub comment: bool,
+    pub group: bool,
 }
 
 impl Item {
     pub fn width(&self) -> f32 {
-        WIDTH
+        if self.selectable { WIDTH } else { STUB }
     }
 
     pub fn height(&self) -> f32 {
-        self.ports
-            .iter()
-            .map(|port| port.at.1 + ROW / 2.0)
-            .fold(HEADER + ROW, f32::max)
-            + if self.image { THUMBNAIL } else { 0.0 }
+        if self.comment {
+            110.0
+        } else if !self.selectable {
+            ROW
+        } else {
+            HEADER + self.viewer_space() + self.port_height() * self.ports.len().max(1) as f32
+        }
+    }
+
+    pub fn viewer_space(&self) -> f32 {
+        if self.image {
+            VIEWER_HEIGHT + 2.0 * VIEWER_MARGIN
+        } else {
+            0.0
+        }
+    }
+
+    /// Give the viewer space without needlessly growing the node beyond its existing layout.
+    pub fn port_height(&self) -> f32 {
+        if self.image { 17.0 } else { ROW }
+    }
+
+    /// The inset viewer's actual intersection with the viewport, before a frame is requested.
+    pub fn viewer_visible(&self, view: Viewport, size: Point) -> bool {
+        if !self.image || size.0 <= 0.0 || size.1 <= 0.0 {
+            return false;
+        }
+        let Point(x, y) = view.to_screen(Point(
+            self.at.0 + (WIDTH - VIEWER_WIDTH) / 2.0,
+            self.at.1 + HEADER + VIEWER_MARGIN,
+        ));
+        let scale = view.scale;
+        x < size.0
+            && y < size.1
+            && x + VIEWER_WIDTH * scale > 0.0
+            && y + VIEWER_HEIGHT * scale > 0.0
     }
 
     fn port(&mut self, node: &str, input: Option<&str>, label: &str, ty: ValueType) {
-        let index = self
-            .ports
-            .iter()
-            .filter(|port| port.input.is_some() == input.is_some())
-            .count();
-        let x = if input.is_some() { 0.0 } else { WIDTH };
+        let header = if self.selectable {
+            HEADER + self.viewer_space()
+        } else {
+            0.0
+        };
+        let row = self.ports.len() as f32;
+        let x = if input.is_some() { 0.0 } else { self.width() };
         self.ports.push(Port {
             node: node.into(),
             input: input.map(str::to_owned),
             label: label.into(),
             image: ty == ValueType::Image,
-            at: Point(x, HEADER + ROW * (index as f32 + 0.5)),
+            linked: false,
+            at: Point(x, header + self.port_height() * (row + 0.5)),
         });
     }
 
@@ -127,6 +165,7 @@ impl Item {
             output: false,
             selectable: true,
             comment: false,
+            group: false,
         }
     }
 }
@@ -156,6 +195,7 @@ impl Canvas {
             let mut item = Item::new(&node.id, &kind_key(spec.kind), Point(node.x, node.y));
             item.image = thumbnails && spec.output == ValueType::Image;
             item.output = patch.output == node.id;
+            item.port(&node.id, None, "", spec.output);
             for input in spec.inputs {
                 if node.kind != xhape_project::graph::NodeKind::Media
                     || !matches!(input.name, "speed" | "offset")
@@ -163,7 +203,6 @@ impl Canvas {
                     item.port(&node.id, Some(input.name), input.name, input.ty);
                 }
             }
-            item.port(&node.id, None, "", spec.output);
             canvas.items.push(item);
         }
         if top_level {
@@ -176,7 +215,8 @@ impl Canvas {
         for group in &scope.groups {
             let mut item = Item::new(&group.id, &group.name, Point(group.x, group.y));
             item.output = group.contains_output;
-            for port in group.inputs.iter().chain(&group.outputs) {
+            item.group = true;
+            for port in group.outputs.iter().chain(&group.inputs) {
                 item.port(&port.node, port.input.as_deref(), &port.name, port.ty);
             }
             canvas.items.push(item);
@@ -203,7 +243,7 @@ impl Canvas {
             let mut item = Item::new(
                 &inlet.id,
                 &inlet.name,
-                Point(left - WIDTH - 64.0, top + index as f32 * 64.0),
+                Point(left - STUB - 72.0, top + index as f32 * 54.0),
             );
             item.selectable = false;
             item.port(&inlet.source, None, "", inlet.ty);
@@ -213,7 +253,7 @@ impl Canvas {
             let mut item = Item::new(
                 &outlet.id,
                 "",
-                Point(right + 64.0, top + index as f32 * 64.0),
+                Point(right + 72.0, top + index as f32 * 54.0),
             );
             item.selectable = false;
             let ty = patch
@@ -223,6 +263,19 @@ impl Canvas {
                 .map_or(ValueType::Image, |node| node.kind.spec().output);
             item.port(&outlet.node, Some(""), "", ty);
             canvas.items.push(item);
+        }
+        for item in &mut canvas.items {
+            for port in &mut item.ports {
+                port.linked = if let Some(input) = &port.input {
+                    input.is_empty()
+                        || patch
+                            .edges
+                            .iter()
+                            .any(|edge| edge.to == port.node && edge.input == *input)
+                } else {
+                    patch.edges.iter().any(|edge| edge.from == port.node)
+                };
+            }
         }
         for edge in &scope.edges {
             let Some((from, image)) = canvas.endpoint(&edge.from) else {
@@ -317,11 +370,17 @@ impl Canvas {
         for item in self.items.iter().rev() {
             let (dx, dy) = (x - item.at.0, y - item.at.1);
             let radius = 8.0 / view.scale;
-            if let Some(port) = item.ports.iter().find(|port| {
-                (dx - port.at.0).abs() <= radius
-                    && (dy - port.at.1).abs() <= radius
-                    && port.input.as_deref() != Some("")
-            }) {
+            let nearest = item
+                .ports
+                .iter()
+                .filter_map(|port| {
+                    let x = dx - port.at.0;
+                    let y = dy - port.at.1;
+                    (x.abs() <= radius && y.abs() <= radius && port.input.as_deref() != Some(""))
+                        .then_some((x * x + y * y, port))
+                })
+                .min_by(|(left, _), (right, _)| left.total_cmp(right));
+            if let Some((_, port)) = nearest {
                 return Hit::Port(port);
             }
             if item.selectable
@@ -340,13 +399,115 @@ pub fn wire(Point(x, y): Point, Point(tx, ty): Point) -> String {
     format!("M{x} {y} C{} {y} {} {ty} {tx} {ty}", x + curve, tx - curve)
 }
 
+/// Scalar wires use the graph editor's 4:3 dash pattern. Sampling keeps the pattern uniform along bends.
+pub fn wire_display(from: Point, to: Point, image: bool, zoom: f32) -> String {
+    use std::fmt::Write as _;
+    if image {
+        return wire(from, to);
+    }
+    let Point(x, y) = from;
+    let Point(tx, ty) = to;
+    let curve = bend(x, tx);
+    let mut previous = from;
+    let mut commands = format!("M{x} {y} ");
+    let mut drawing = true;
+    let mut remaining = 4.0 * zoom;
+    let steps = (((tx - x).abs() + (ty - y).abs() + curve * 2.0) / (3.0 * zoom))
+        .ceil()
+        .clamp(16.0, 512.0) as usize;
+    for step in 1..=steps {
+        let t = step as f32 / steps as f32;
+        let u = 1.0 - t;
+        let next = Point(
+            u * u * u * x
+                + 3.0 * u * u * t * (x + curve)
+                + 3.0 * u * t * t * (tx - curve)
+                + t * t * t * tx,
+            u * u * u * y + 3.0 * u * u * t * y + 3.0 * u * t * t * ty + t * t * t * ty,
+        );
+        let mut length = (next.0 - previous.0).hypot(next.1 - previous.1);
+        while length >= remaining {
+            let at = remaining / length;
+            previous = Point(
+                previous.0 + at * (next.0 - previous.0),
+                previous.1 + at * (next.1 - previous.1),
+            );
+            if drawing {
+                let _ = write!(commands, "L{} {} ", previous.0, previous.1);
+            } else {
+                let _ = write!(commands, "M{} {} ", previous.0, previous.1);
+            }
+            drawing = !drawing;
+            length -= remaining;
+            remaining = if drawing { 4.0 } else { 3.0 } * zoom;
+        }
+        if drawing && length > 0.0 {
+            let _ = write!(commands, "L{} {} ", next.0, next.1);
+        }
+        previous = next;
+        remaining -= length;
+    }
+    commands
+}
+
 fn bend(x: f32, tx: f32) -> f32 {
-    ((tx - x).abs() * 0.45).max(28.0)
+    ((tx - x).abs() * 0.45).max(38.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_viewer_ports_choose_the_nearest_match_when_zoomed_out() {
+        let mut item = Item::new("source", "Source", Point::default());
+        item.image = true;
+        item.port("source", Some("first"), "First", ValueType::Image);
+        item.port("source", Some("second"), "Second", ValueType::Image);
+        let port = item.ports[1].at;
+        let view = Viewport {
+            scale: 0.3,
+            ..Viewport::default()
+        };
+        let canvas = Canvas {
+            items: vec![item],
+            ..Canvas::default()
+        };
+        let Hit::Port(held) = canvas.hit(view, view.to_screen(port)) else {
+            panic!("port was not hit")
+        };
+        assert_eq!(held.input.as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn only_a_viewer_in_the_viewport_is_eligible_for_a_frame() {
+        let view = Viewport::default();
+        let size = Point(176.0, 100.0);
+        let mut item = Item::new("source", "Source", Point(0.0, 60.0));
+        item.image = true;
+        assert!(!item.viewer_visible(view, size));
+        item.at.1 = 0.0;
+        assert!(item.viewer_visible(view, size));
+        item.image = false;
+        assert!(!item.viewer_visible(view, size));
+    }
+
+    #[test]
+    fn image_viewer_reserves_space_for_its_ports_without_changing_node_width() {
+        let mut item = Item::new("source", "Source", Point::default());
+        let old_height = item.height();
+        item.image = true;
+        item.port("source", None, "", ValueType::Image);
+        assert_eq!(item.width(), WIDTH);
+        assert_eq!(
+            item.height(),
+            old_height + item.viewer_space() - ROW + item.port_height()
+        );
+        assert_eq!(
+            item.ports[0].at.1,
+            HEADER + item.viewer_space() + item.port_height() / 2.0
+        );
+    }
 
     #[test]
     fn zoom_keeps_the_world_point_under_the_cursor() {

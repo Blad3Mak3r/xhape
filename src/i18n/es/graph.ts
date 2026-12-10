@@ -51,6 +51,7 @@ export const graph = {
   "graph.removeNode": "Eliminar nodo",
   "graph.removeEdge": "Desconectar",
   "graph.connectHint": "Arrastra una salida a una entrada o selecciona ambas en ese orden. Suelta un cable en un lugar vacío para añadir un nodo.",
+  "graph.nodeViewers": "Visores de nodo",
   "graph.thumbnails": "Miniaturas",
   "graph.thumbnailsHint": "Muestra una pequeña imagen en vivo en cada nodo que produce una imagen",
   "graph.value": "{name}: {value}",

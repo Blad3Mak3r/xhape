@@ -51,6 +51,7 @@ export const graph = {
   "graph.removeNode": "Remove node",
   "graph.removeEdge": "Disconnect",
   "graph.connectHint": "Drag an output to an input, or select both in order. Drop a wire on empty canvas to add a node.",
+  "graph.nodeViewers": "Node viewers",
   "graph.thumbnails": "Thumbnails",
   "graph.thumbnailsHint": "Show a small live picture on each node that makes an image",
   "graph.value": "{name}: {value}",

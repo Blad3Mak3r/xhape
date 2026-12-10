@@ -390,8 +390,9 @@ impl App {
         &self,
         patch: Patch,
         show_input: bool,
+        textured: bool,
     ) -> Result<crate::video::MonitorFrame> {
-        preview::preview(self, patch, show_input, true)
+        preview::preview(self, patch, show_input, textured)
     }
 
     /// Native graph editor thumbnail for one image-producing node.
@@ -400,8 +401,9 @@ impl App {
         patch: Patch,
         node: String,
         show_input: bool,
+        textured: bool,
     ) -> Result<crate::video::MonitorFrame> {
-        preview::thumbnail(self, patch, node, show_input, true)
+        preview::thumbnail(self, patch, node, show_input, textured)
     }
 }
 

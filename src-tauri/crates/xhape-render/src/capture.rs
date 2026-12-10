@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::{Item, Post, Screen, compose};
+use crate::{Item, Post, Screen, SharedGpu, compose};
 
 /// What a frame is read back in: what the window's sRGB surface holds.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -256,6 +256,29 @@ impl Screen {
         true
     }
 
+    /// Creates an editor viewer screen with errors attributed to the setup request.
+    pub fn viewer_on_gpu(gpu: &SharedGpu) -> Result<Self, String> {
+        scoped_gpu(&gpu.device, || Screen::on_gpu(gpu))
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
+    }
+
+    /// Draws a fresh texture for an editor viewer and attributes errors to this request.
+    /// The device can also be drawing a monitor or another viewer, so do not read its shared mailbox.
+    pub fn render_viewer(
+        &mut self,
+        items: &[Item<'_>],
+        size: (u32, u32),
+        post: &Post,
+    ) -> Result<Option<wgpu::Texture>, wgpu::Error> {
+        let device = self.device.clone();
+        scoped_gpu(&device, || {
+            let texture = monitor_texture(&device, size);
+            self.render_to(items, size, post, &texture)
+                .then_some(texture)
+        })
+    }
+
     /// The passes that draw the composition into `view`, of `size` pixels.
     fn encode_frame(
         &mut self,
@@ -299,6 +322,21 @@ impl Screen {
         if let Some(compose) = &mut self.compose {
             compose.forget();
         }
+    }
+}
+
+fn scoped_gpu<T>(device: &wgpu::Device, draw: impl FnOnce() -> T) -> Result<T, wgpu::Error> {
+    let allocation = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let result = draw();
+    // Scopes are thread-local and must all be popped in reverse order, even after an error.
+    let validation = pollster::block_on(validation.pop());
+    let internal = pollster::block_on(internal.pop());
+    let allocation = pollster::block_on(allocation.pop());
+    match validation.or(internal).or(allocation) {
+        Some(error) => Err(error),
+        None => Ok(result),
     }
 }
 
