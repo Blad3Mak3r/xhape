@@ -227,8 +227,22 @@ The native executable is currently named `xhape-slint`.
   development libraries. See the [Linux dependency setup](.github/actions/linux-deps/action.yml) for the workspace's CI environment.
 - For real output: an audio interface, a MIDI interface and/or displays, depending on the mode.
 
-On Windows, run the following from the repository root before starting or building the native application.
-Use an MSVC developer environment with libclang available (set `LIBCLANG_PATH` if necessary).
+On Windows, the native development launcher detects Visual Studio 2022 or newer, loads the x64 MSVC and Windows
+SDK environment, configures libclang and Bindgen, and fetches the repository's FFmpeg development libraries. It
+runs the Slint application in Release mode by default, without changing persistent Windows environment variables.
+From the repository root, even in a regular PowerShell terminal:
+
+```powershell
+pwsh -File scripts/dev-windows.ps1
+pwsh -File scripts/dev-windows.ps1 -Configuration Debug
+pwsh -File scripts/dev-windows.ps1 -CheckOnly
+```
+
+`-CheckOnly` prepares and checks prerequisites without building or launching the application. Install the Rust
+`stable-x86_64-pc-windows-msvc` toolchain, the Visual Studio C++ desktop workload (including the Windows SDK and
+CMake), and 64-bit LLVM first. Set `LIBCLANG_PATH` if LLVM is installed in a non-standard location.
+
+For manual Cargo commands on Windows, use an x64 MSVC developer environment with libclang available and run:
 
 ```powershell
 pwsh scripts/fetch-ffmpeg.ps1
