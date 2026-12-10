@@ -162,9 +162,25 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
+| Q0 | Dependency and toolchain refresh before parity validation. Upgrade Rust/Cargo to the latest stable toolchain and review every direct dependency of the native application and its retained workspace crates against the latest stable release available at implementation time. Start with Slint 1.19.1 (or a newer stable release if available): keep `slint`, `slint-build`, `i-slint-backend-testing` and related Slint crates on the same compatible release, and align wgpu, winit and the shared GPU integration. Review FFmpeg bindings and SDK, audio/MIDI, capture, rendering, networking, serialization and platform dependencies as well as native packaging/updater tooling when introduced. Update all affected manifests, `Cargo.lock`, build scripts and CI toolchain configuration; review transitive dependencies, duplicate versions, advisories, licenses, MSRV and breaking changes. Prefer the latest stable releases, including major upgrades where compatible; no alpha, beta, RC, nightly or unreviewed Git dependencies. If an upgrade is blocked by platform support or API/ABI compatibility, document the pinned version, reason and follow-up. Run the validation checklist below. | open |
 | Q1 | Side-by-side screenshots of every screen in the [Parity](#parity) list at 1920×1080 and 1366×768, in English and Spanish, Tauri vs Slint, reviewed with `impeccable`; fixes until each screen passes. | open |
 | Q2 | Behaviour checklist run in the real Slint app on Windows and Linux (and macOS when available). | open |
 | Q3 | Performance check against the R8 baseline (output fps, monitor latency, UI frame time). | open |
+
+### Q0 acceptance criteria
+
+- Record the stable versions checked and the final versions selected, including any documented exceptions. Refresh
+  `Cargo.lock` deliberately; use `cargo tree -d` and an advisory check (such as `cargo audit`) to review the resulting
+  dependency graph. Keep the temporary legacy adapter buildable until S9; do not spend this refresh upgrading
+  dependencies that will be removed at switch-over unless needed for compatibility or security.
+- Pass `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`
+  and a release build of `xhape-slint`. Validate on Windows, Linux and macOS where supported, with platform
+  dependencies and CI kept in sync. Run the real native app and exercise launcher, CUE and VJ operation,
+  playback, GPU sharing, monitors, advanced output, timecode, MIDI/OSC and audio/video devices; run the headless
+  UI/screenshot tests and compare performance during Q1–Q3.
+- Before S9, recheck stable versions and advisories for the final native dependency graph, including the packaging
+  and updater dependencies introduced in S8. Resolve regressions and document any remaining version pins before
+  merging `native-ui` into `main`.
 
 ## Phase S8: packaging and updates
 
