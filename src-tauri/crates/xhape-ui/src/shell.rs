@@ -663,12 +663,9 @@ impl Shell {
     }
 
     fn update_busy(&self) -> bool {
-        self.about_update
-            .borrow()
-            .as_ref()
-            .is_some_and(|update| {
-                matches!(update.step, UpdateStep::Checking | UpdateStep::Installing)
-            })
+        self.about_update.borrow().as_ref().is_some_and(|update| {
+            matches!(update.step, UpdateStep::Checking | UpdateStep::Installing)
+        })
     }
 
     fn set_update(&self, step: UpdateStep, version: &str, code: &str, progress: f32) {
@@ -681,7 +678,10 @@ impl Shell {
         *self.about_update.borrow_mut() = Some(update.clone());
         let windows = self.windows.borrow();
         if let Some(editor) = &windows.editor {
-            editor.window().global::<AboutState>().set_update(update.clone());
+            editor
+                .window()
+                .global::<AboutState>()
+                .set_update(update.clone());
         }
         if let Some(editor) = &windows.vj {
             editor.window().global::<AboutState>().set_update(update);

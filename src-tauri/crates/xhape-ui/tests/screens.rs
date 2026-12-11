@@ -223,7 +223,9 @@ fn the_windows_of_u5_should_draw() {
     about.set_update(update(UpdateStep::Current, "", "", -1.0));
     shoot(&about_host, 1100, 860, "u5-about-cue.png");
     let vj_about = xhape_ui::VjWindow::new().unwrap();
-    vj_about.global::<AboutState>().set_animate_transitions(false);
+    vj_about
+        .global::<AboutState>()
+        .set_animate_transitions(false);
     vj_about.global::<AboutState>().set_version("0.7.0".into());
     vj_about.global::<AboutState>().set_visible(true);
     shoot(&vj_about, 1280, 800, "u5-about-vj.png");
