@@ -177,6 +177,133 @@ fn shoot(width: u32, height: u32, name: &str) {
         .unwrap();
 }
 
+// Exercise the actual grid without a project, video decoder or GPU: the hover is a local visual state.
+#[test]
+fn occupied_inactive_clips_should_show_an_outline_on_hover() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::WindowEvent;
+    use slint::{Image, LogicalPosition, ModelRc, SharedPixelBuffer, VecModel};
+    use std::cell::Cell;
+    use xhape_ui::{DockData, DockLeaf, Theme, VjCell, VjColumn, VjLayer};
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+    let window = VjWindow::new().unwrap();
+    window.show().unwrap();
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    let (width, height) = (1280u32, 800u32);
+    surface.set_size(PhysicalSize::new(width, height));
+    window
+        .global::<DockData>()
+        .set_leaves(ModelRc::new(VecModel::from(vec![DockLeaf {
+            width: 1100.0,
+            height: 650.0,
+            ..Default::default()
+        }])));
+    let data = window.global::<VjData>();
+    data.set_layers(ModelRc::new(VecModel::from(vec![VjLayer {
+        id: "layer".into(),
+        name: "Hover test layer".into(),
+        ..Default::default()
+    }])));
+    data.set_columns(ModelRc::new(VecModel::from(
+        (0..3)
+            .map(|number| VjColumn {
+                id: number.to_string().into(),
+                number: number + 1,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    )));
+    let picture = |value| {
+        let mut pixels = SharedPixelBuffer::<Rgb8Pixel>::new(16, 9);
+        pixels.make_mut_slice().fill(Rgb8Pixel {
+            r: value,
+            g: value,
+            b: value,
+        });
+        Image::from_rgb8(pixels)
+    };
+    let clip = |name: &str, value| VjCell {
+        clip: name.into(),
+        name: name.into(),
+        image: picture(value),
+        progress: -1.0,
+        ..Default::default()
+    };
+    data.set_cells(ModelRc::new(VecModel::from(vec![
+        clip("Dark clip", 0),
+        clip("Light clip", 255),
+        VjCell {
+            name: "Empty slot".into(),
+            progress: -1.0,
+            ..Default::default()
+        },
+    ])));
+
+    let actions = Rc::new(Cell::new(0));
+    let launched = actions.clone();
+    data.on_cell_launched(move |_, _| launched.set(launched.get() + 1));
+    let selected = actions.clone();
+    data.on_cell_selected(move |_, _| selected.set(selected.get() + 1));
+
+    let ink = window.global::<Theme>().get_ink();
+    let ink = (ink.red(), ink.green(), ink.blue());
+    let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
+    let mut sample = |x: u32, y: u32| {
+        slint::platform::update_timers_and_animations();
+        surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, width as usize);
+        });
+        let p = pixels[(y * width + x) as usize];
+        (p.r, p.g, p.b)
+    };
+    let move_to = |x, y| {
+        surface.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(x, y),
+        });
+    };
+    let cell_at = |name| {
+        let element = ElementHandle::find_by_accessible_label(&window, name)
+            .next()
+            .expect("the grid cell is visible");
+        let p = element.absolute_position();
+        let size = element.size();
+        (p.x + size.width / 2.0, p.y, size.height)
+    };
+    let cells = data.get_cells();
+    for size in 0..3 {
+        data.set_clip_size(size);
+        move_to(1.0, 1.0);
+        slint::platform::update_timers_and_animations();
+        for (row, name) in [(0, "Dark clip"), (1, "Light clip")] {
+            let (x, y, h) = cell_at(name);
+            let edge = (x as u32, y as u32 + 1);
+            let before = sample(edge.0, edge.1);
+            assert_ne!(before, ink);
+            move_to(x, y + 8.0);
+            assert_eq!(sample(edge.0, edge.1), ink, "{name}, size {size}");
+            move_to(x, y + h - 8.0);
+            assert_eq!(sample(edge.0, edge.1), ink, "name strip hover");
+
+            let mut active = cells.row_data(row).unwrap();
+            active.live = true;
+            cells.set_row_data(row, active);
+            assert_ne!(sample(edge.0, edge.1), ink, "active clip while hovered");
+            let mut inactive = cells.row_data(row).unwrap();
+            inactive.live = false;
+            cells.set_row_data(row, inactive);
+            assert_eq!(sample(edge.0, edge.1), ink, "inactive again");
+
+            move_to(1.0, 1.0);
+            assert_eq!(sample(edge.0, edge.1), before, "pointer left");
+        }
+        let (x, y, _) = cell_at("Empty slot");
+        move_to(x, y + 8.0);
+        assert_ne!(sample(x as u32, y as u32 + 1), ink, "empty slot");
+    }
+    assert_eq!(actions.get(), 0, "hover must not select or launch a clip");
+}
+
 #[test]
 fn the_vj_screen_of_a_show_should_draw() {
     let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
