@@ -32,7 +32,11 @@ pub(crate) fn play(
     let answer = state(session, probes, &vj, &grid, now, bpm);
     let advanced = grid.take_advanced();
     let changed = advanced || grid.play != before;
+    let blackout_changed = grid.play.blackout() != before.blackout();
     drop(grid);
+    if blackout_changed {
+        log::info!("VJ blackout: {}", if answer.blackout { "on" } else { "off" });
+    }
     // The window asks for the state all the time; the sound changes only when what plays does.
     if changed {
         app.vj_refresh_sound();
