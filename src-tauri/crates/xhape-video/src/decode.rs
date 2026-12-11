@@ -277,6 +277,9 @@ pub struct VideoFile {
     ahead_packet: Option<(u64, Vec<u8>)>,
     /// Nanoseconds the last decoded frame spent in the GPU-to-memory copy; 0 without one.
     transfer_nanos: u64,
+    /// Worker-local counters; taking a sample needs no lock or atomic on the decoder hot path.
+    seeks: u64,
+    source_pictures: u64,
     /// Keeps the frames of a D3D12VA decoder in the GPU, as shared pictures.
     #[cfg(windows)]
     sharer: Option<crate::d3d12::Sharer>,
@@ -398,6 +401,8 @@ impl VideoFile {
             direct,
             ahead_packet: None,
             transfer_nanos: 0,
+            seeks: 0,
+            source_pictures: 0,
             #[cfg(windows)]
             sharer: (decoding == Decoding::Hardware(D3D12)).then(Default::default),
         })
@@ -411,6 +416,15 @@ impl VideoFile {
     /// How long the last frame took to copy from the GPU to memory, 0 when it did not.
     pub fn transfer_nanos(&self) -> u64 {
         self.transfer_nanos
+    }
+
+    /// Seek attempts and source pictures consumed since the last sample. DXV counts packets
+    /// visited, including those skipped without unpacking; other codecs count decoder output.
+    pub(crate) fn take_decode_work(&mut self) -> (u64, u64) {
+        (
+            std::mem::take(&mut self.seeks),
+            std::mem::take(&mut self.source_pictures),
+        )
     }
 
     /// Goes on decoding after the GPU failed, on the other GPU decoders when `hardware` (D3D12VA
@@ -567,7 +581,7 @@ impl VideoFile {
     fn next_packet(&mut self) -> Option<(u64, Vec<u8>)> {
         self.untouched = false;
         let (start, time_base, rate) = (self.start_pts, self.time_base, self.info.rate);
-        self.input.packets().find_map(|(stream, packet)| {
+        let next = self.input.packets().find_map(|(stream, packet)| {
             let data = packet.data()?;
             let pts = packet.pts().or(packet.dts()).unwrap_or(start);
             (stream.index() == self.stream).then(|| {
@@ -576,7 +590,9 @@ impl VideoFile {
                     data.to_vec(),
                 )
             })
-        })
+        });
+        self.source_pictures += u64::from(next.is_some());
+        next
     }
 
     /// The frame at `index` out of `packet`, as the blocks in it.
@@ -603,6 +619,7 @@ impl VideoFile {
         let pts = self.start_pts + index_to_ticks(index, self.time_base, self.info.rate);
         let ts = rescale(pts, self.time_base, Rational::new(1, AV_TIME_BASE as i32));
         // The keyframe at or before `ts` (FFmpeg takes the end of the range as inclusive).
+        self.seeks += 1;
         self.input.seek(ts, ..ts)?;
         self.decoder.flush();
         self.ahead = None;
@@ -629,6 +646,7 @@ impl VideoFile {
             let mut picture = frame::Video::empty();
             match self.decoder.receive_frame(&mut picture) {
                 Ok(()) => {
+                    self.source_pictures += 1;
                     let at = self.index_of(&picture);
                     self.decoded = Some(at);
                     match at.cmp(&index) {
@@ -1233,6 +1251,41 @@ mod tests {
     fn pack_rows_should_drop_the_stride_padding() {
         let data = [1, 2, 3, 9, 9, 4, 5, 6, 9, 9];
         assert_eq!(&pack_rows(&data, 5, 3, 2)[..], [1, 2, 3, 4, 5, 6]);
+    }
+
+    // The tiny interframe fixture gives a reproducible work baseline, independent of GPU or wall time.
+    // Compare the actual frame contents too: skipping source frames must not change the picture chosen.
+    #[test]
+    fn playback_speed_probe_preserves_frame_content_and_reports_decoder_work() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gray25.mp4");
+        let mut reference = VideoFile::open(&path).unwrap();
+        let levels: Vec<_> = (0..50)
+            .map(|index| reference.frame(index).unwrap().rgba()[0])
+            .collect();
+        for stride in [1, 2, 4] {
+            for reverse in [false, true] {
+                let mut file = VideoFile::open(&path).unwrap();
+                let mut requested: Vec<_> = (0..50u64).step_by(stride).collect();
+                if reverse {
+                    requested.reverse();
+                }
+                for &index in &requested {
+                    let picture = file.frame(index).unwrap();
+                    assert_eq!(picture.index, index);
+                    assert_eq!(picture.rgba()[0], levels[index as usize]);
+                }
+                let (seeks, pictures) = file.take_decode_work();
+                assert!(pictures >= requested.len() as u64);
+                println!(
+                    "{stride}x reverse={reverse}: {} requests, {seeks} seeks, {pictures} source pictures",
+                    requested.len()
+                );
+                assert_eq!(file.take_decode_work(), (0, 0));
+            }
+        }
+        let mut file = VideoFile::open(&path).unwrap();
+        file.frame(37).unwrap();
+        assert!(file.take_decode_work().0 > 0, "a cold random access seeks");
     }
 
     #[test]
