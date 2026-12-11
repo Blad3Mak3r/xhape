@@ -431,10 +431,10 @@ impl VideoDeck {
                     }
                     None => match self.svgs.get_mut(&layer.clip) {
                         Some(svg) => Some(svg.picture(size, layer.fit, layer.clip_transform.scale)),
-                        None => self.players.get(&layer.clip).and_then(|player| {
-                            player.request(layer.frame);
-                            player.latest()
-                        }),
+                        None => self
+                            .players
+                            .get(&layer.clip)
+                            .and_then(|player| player.request_latest(layer.frame)),
                     },
                 };
                 let (graph, media) = match &layer.generator {
@@ -568,8 +568,7 @@ impl VideoDeck {
         }
         let player = self.players.get(key)?;
         let info = player.info()?;
-        player.request(media_frame(seconds, speed, offset, info.rate, info.frames));
-        player.latest()
+        player.request_latest(media_frame(seconds, speed, offset, info.rate, info.frames))
     }
 
     /// The newest picture of the live input `device` for a media node of a graph, opening it if no
