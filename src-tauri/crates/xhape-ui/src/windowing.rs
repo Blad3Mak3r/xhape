@@ -9,12 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize};
+use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::winit::event_loop::ActiveEventLoop;
 use slint::winit_030::winit::monitor::MonitorHandle;
 use slint::winit_030::winit::window::{Fullscreen, Window, WindowAttributes, WindowId};
-use slint::winit_030::{CustomApplicationHandler, EventResult, invoke_from_active_event_loop};
+use slint::winit_030::{
+    CustomApplicationHandler, EventResult, WinitWindowAccessor, invoke_from_active_event_loop,
+};
 use xhape_app::App;
 use xhape_app::video::{Monitor, OutputWindow, WindowSpec, Windowing};
 use xhape_render::rwh::{
@@ -79,6 +81,125 @@ impl Default for SlintWindowing {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Positions the normal-size window on the current display before asking the OS to maximize it.
+pub(crate) fn place<W: slint::ComponentHandle + 'static>(
+    window: &W,
+    target: Option<MonitorHandle>,
+    maximize: bool,
+) {
+    let weak = window.as_weak();
+    if let Err(err) = slint::spawn_local(async move {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let Ok(native) = window.window().winit_window().await else {
+            return;
+        };
+        if let Some(monitor) = target.or_else(|| native.current_monitor()) {
+            let origin = monitor.position();
+            let size = monitor.size();
+            let bounds = [
+                origin.x,
+                origin.y,
+                origin.x + size.width as i32,
+                origin.y + size.height as i32,
+            ];
+            let work = work_area(&native, bounds).unwrap_or(bounds);
+            let size = native
+                .inner_size()
+                .to_logical::<f64>(native.scale_factor())
+                .to_physical(monitor.scale_factor());
+            native.set_outer_position(centered_position(work, size));
+        }
+        drop(native);
+        if maximize {
+            window.window().set_maximized(true);
+        }
+    }) {
+        log::warn!("the window could not be positioned: {err}");
+    }
+}
+
+fn centered_position(
+    [left, top, right, bottom]: [i32; 4],
+    size: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    PhysicalPosition::new(
+        left + (right - left - size.width as i32).max(0) / 2,
+        top + (bottom - top - size.height as i32).max(0) / 2,
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn work_area(_: &Window, [left, top, right, bottom]: [i32; 4]) -> Option<[i32; 4]> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+
+    let point = POINT {
+        x: left + (right - left) / 2,
+        y: top + (bottom - top) / 2,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // A monitor handle is borrowed from the OS, and info points to a correctly sized MONITORINFO.
+    let ok =
+        unsafe { GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &mut info) };
+    (ok != 0).then(|| {
+        let work = info.rcWork;
+        [work.left, work.top, work.right, work.bottom]
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn work_area(native: &Window, [left, top, right, bottom]: [i32; 4]) -> Option<[i32; 4]> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+
+    let display = native.display_handle().ok()?.as_raw();
+    if !matches!(
+        display,
+        xhape_render::rwh::RawDisplayHandle::Xlib(_) | xhape_render::rwh::RawDisplayHandle::Xcb(_)
+    ) {
+        return None;
+    }
+
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let cardinals = |name: &[u8], offset, count| {
+        let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
+        let reply = connection
+            .get_property(false, root, atom, AtomEnum::CARDINAL, offset, count)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some(reply.value32()?.collect::<Vec<_>>())
+    };
+    let desktop = *cardinals(b"_NET_CURRENT_DESKTOP", 0, 1)?.first()?;
+    let rect = cardinals(b"_NET_WORKAREA", desktop.checked_mul(4)?, 4)?;
+    let &[x, y, width, height] = rect.as_slice() else {
+        return None;
+    };
+    // EWMH gives one workspace rectangle. Its intersection gives the work area on this monitor.
+    let x = x as i32;
+    let y = y as i32;
+    let rect = [
+        left.max(x),
+        top.max(y),
+        right.min(x.saturating_add(width as i32)),
+        bottom.min(y.saturating_add(height as i32)),
+    ];
+    (rect[0] < rect[2] && rect[1] < rect[3]).then_some(rect)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn work_area(_: &Window, _: [i32; 4]) -> Option<[i32; 4]> {
+    None
 }
 
 /// The display identifier the project saves: the name the system gives it, else where it starts.
@@ -279,5 +400,27 @@ impl CustomApplicationHandler for OutputEvents {
             _ => {}
         }
         EventResult::PreventDefault
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn centers_on_the_work_area_of_a_monitor_left_of_the_primary_at_150_percent() {
+        let size = LogicalSize::new(760, 520).to_physical(1.5);
+        assert_eq!(
+            centered_position([-1920, 48, 0, 1080], size),
+            PhysicalPosition::new(-1530, 174),
+        );
+    }
+
+    #[test]
+    fn keeps_the_title_bar_inside_the_work_area_when_the_window_is_too_tall() {
+        assert_eq!(
+            centered_position([0, 32, 800, 600], PhysicalSize::new(760, 640)),
+            PhysicalPosition::new(20, 32),
+        );
     }
 }

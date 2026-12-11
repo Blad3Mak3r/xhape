@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use slint::winit_030::{WinitWindowAccessor, winit::monitor::MonitorHandle};
 use slint::{ComponentHandle, Model, ModelRc, PlatformError, VecModel};
 use xhape_app::App;
 use xhape_app::history::Document;
@@ -23,7 +24,7 @@ use crate::cue_editor::{CueEditor, load_document};
 use crate::vj_editor::VjEditor;
 use crate::{
     AboutWindow, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
-    WelcomeWindow, Words, gpu, language, links, welcome,
+    WelcomeWindow, Words, gpu, language, links, welcome, windowing,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -84,7 +85,17 @@ pub struct Shell {
 /// Shows a window, watching for the wgpu device it renders with.
 pub(crate) fn show<W: ComponentHandle>(window: &W) -> Result<(), PlatformError> {
     gpu::watch(window)?;
-    window.show()
+    if let Err(err) = window.show() {
+        hide(window);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn hide<W: ComponentHandle>(window: &W) {
+    if let Err(err) = window.hide() {
+        log::warn!("the window could not be hidden: {err}");
+    }
 }
 
 impl Shell {
@@ -110,6 +121,7 @@ impl Shell {
             |_, locale| language::select(locale),
         );
         show(&launcher)?;
+        windowing::place(&launcher, None, false);
         self.windows.borrow_mut().launcher = Some(launcher);
         let app = Arc::clone(&self.app);
         self.background(
@@ -192,10 +204,7 @@ impl Shell {
 
     fn after_launcher(self: &Rc<Self>, next: Result<AfterLauncher, String>) {
         match next {
-            Ok(AfterLauncher::Welcome) => match self.show_welcome() {
-                Ok(()) => self.windows.borrow_mut().launcher = None,
-                Err(err) => log::error!("the launcher could not hand over: {err}"),
-            },
+            Ok(AfterLauncher::Welcome) => self.welcome_after_launcher(),
             // The system asked to open a show: the editor opens it.
             Ok(AfterLauncher::Editor(_)) => {
                 let untitled = self.say("project.untitled");
@@ -208,12 +217,79 @@ impl Shell {
                             .map_or(ProjectMode::default(), |meta| meta.mode);
                         Ok((load_document(app, path, mode, None, &untitled)?, ()))
                     },
-                    |shell, ()| shell.windows.borrow_mut().launcher = None,
-                    |_| {},
+                    |shell, ()| shell.hide_launcher(),
+                    Self::welcome_after_launcher,
                 );
             }
+            Err(err) => {
+                log::error!("the launcher could not choose a window: {err}");
+                self.welcome_after_launcher();
+            }
+        }
+    }
+
+    fn welcome_after_launcher(self: &Rc<Self>) {
+        match self.show_welcome() {
+            Ok(()) => self.hide_launcher(),
             Err(err) => log::error!("the launcher could not hand over: {err}"),
         }
+    }
+
+    fn hide_launcher(&self) {
+        if let Some(launcher) = self.windows.borrow_mut().launcher.take() {
+            hide(&launcher);
+        }
+    }
+
+    fn hide_welcome(&self) {
+        let mut windows = self.windows.borrow_mut();
+        if let Some(welcome) = windows.welcome.take() {
+            if let Some(about) = &windows.about {
+                hide(about);
+            }
+            hide(&welcome);
+        }
+    }
+
+    fn close_welcome(&self) {
+        let busy = self
+            .windows
+            .borrow()
+            .welcome
+            .as_ref()
+            .is_some_and(WelcomeWindow::get_busy);
+        if !busy {
+            self.hide_welcome();
+        }
+    }
+
+    fn current_monitor(&self) -> Option<MonitorHandle> {
+        let windows = self.windows.borrow();
+        let window = windows
+            .welcome
+            .as_ref()
+            .map(ComponentHandle::window)
+            .or_else(|| windows.launcher.as_ref().map(ComponentHandle::window))
+            .or_else(|| {
+                windows
+                    .editor
+                    .as_ref()
+                    .map(|editor| editor.window().window())
+            })
+            .or_else(|| windows.vj.as_ref().map(|editor| editor.window().window()))?;
+        window
+            .with_winit_window(|native| native.current_monitor())
+            .flatten()
+    }
+
+    pub(crate) fn show_editor_window<W: ComponentHandle + 'static>(
+        &self,
+        editor: &W,
+    ) -> Result<(), PlatformError> {
+        let monitor = self.current_monitor();
+        show(editor)?;
+        windowing::place(editor, monitor, true);
+        Ok(())
     }
 
     /// Words of the UI from the first window that is open: every window evaluates the same catalogue.
@@ -256,6 +332,10 @@ impl Shell {
     }
 
     fn show_welcome(self: &Rc<Self>) -> Result<(), String> {
+        if self.windows.borrow().welcome.is_some() {
+            return Ok(());
+        }
+        let monitor = self.current_monitor();
         let welcome = WelcomeWindow::new().map_err(|err| err.to_string())?;
         crate::apply_theme!(welcome);
         let shell = Rc::downgrade(self);
@@ -295,13 +375,15 @@ impl Shell {
                     });
                 }
             });
-            let window = welcome.as_weak();
-            welcome.on_close_window(move || {
-                if let Some(window) = window.upgrade() {
-                    let _ = window.hide();
+            let weak = shell.clone();
+            welcome.window().on_close_requested(move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.close_welcome();
                 }
+                slint::CloseRequestResponse::KeepWindowShown
             });
         }
+        forward!(on_close_window, |shell| shell.close_welcome());
         forward!(on_open_picker, |shell| shell.pick_and_open());
         forward!(on_open_show, |shell, path| shell.open_editor(
             Some(PathBuf::from(path.as_str())),
@@ -348,6 +430,7 @@ impl Shell {
         forward!(on_open_original, |shell, id| shell
             .open_original(id.to_string()));
         show(&welcome).map_err(|err| err.to_string())?;
+        windowing::place(&welcome, monitor, false);
         self.windows.borrow_mut().welcome = Some(welcome);
         self.reload_welcome();
         Ok(())
@@ -407,17 +490,44 @@ impl Shell {
     /// Asks for a show with the file dialog and opens it.
     fn pick_and_open(self: &Rc<Self>) {
         self.set_welcome_busy(true);
+        let dialog = rfd::FileDialog::new().add_filter("Xhape", &["xhape"]);
+        let windows = self.windows.borrow();
+        let Some(welcome) = &windows.welcome else {
+            return;
+        };
+        let dialog = welcome
+            .window()
+            .with_winit_window(|native| dialog.clone().set_parent(native))
+            .unwrap_or(dialog);
+        #[cfg(target_os = "linux")]
+        Self::set_gtk_picker_open(welcome, true);
         self.background(
-            |_| {
-                rfd::FileDialog::new()
-                    .add_filter("Xhape", &["xhape"])
-                    .pick_file()
-            },
-            |shell, picked| match picked {
-                Some(path) => shell.open_editor(Some(path), false, None, None),
-                None => shell.set_welcome_busy(false),
+            move |_| dialog.pick_file(),
+            |shell, picked| {
+                #[cfg(target_os = "linux")]
+                if let Some(welcome) = &shell.windows.borrow().welcome {
+                    Self::set_gtk_picker_open(welcome, false);
+                }
+                match picked {
+                    Some(path) => shell.open_editor(Some(path), false, None, None),
+                    None => shell.set_welcome_busy(false),
+                }
             },
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_gtk_picker_open(welcome: &WelcomeWindow, open: bool) {
+        use slint::winit_030::winit::window::WindowLevel;
+
+        // rfd's GTK backend ignores set_parent, so let its picker appear over Welcome.
+        welcome.window().with_winit_window(|native| {
+            native.set_window_level(if open {
+                WindowLevel::Normal
+            } else {
+                WindowLevel::AlwaysOnTop
+            });
+        });
     }
 
     /// Replaces the welcome window with the editor on `path` (or the pending file), or on a new show of
@@ -449,7 +559,7 @@ impl Shell {
                     (),
                 ))
             },
-            |shell, ()| shell.windows.borrow_mut().welcome = None,
+            |shell, ()| shell.hide_welcome(),
             |shell| shell.set_welcome_busy(false),
         );
     }
@@ -466,7 +576,7 @@ impl Shell {
                     (),
                 ))
             },
-            |shell, ()| shell.windows.borrow_mut().welcome = None,
+            |shell, ()| shell.hide_welcome(),
             |shell| {
                 // The record was claimed for the editor that did not open.
                 shell.app.recovery_abandon();
@@ -486,7 +596,7 @@ impl Shell {
                 Ok((document, opening))
             },
             |shell, opening: OriginalOpening| {
-                shell.windows.borrow_mut().welcome = None;
+                shell.hide_welcome();
                 shell.background(
                     move |app| app.window_original_opened(opening),
                     |_, done| {
@@ -515,6 +625,7 @@ impl Shell {
         }
         let windows = self.windows.borrow();
         if let Some(window) = &windows.about {
+            window.set_welcome_visible(windows.welcome.is_some());
             if let Err(err) = show(window) {
                 return log::error!("About did not open: {err}");
             }
@@ -621,19 +732,24 @@ impl Shell {
         if document.project().mode == ProjectMode::Vj {
             let editor = VjEditor::open(self, Arc::clone(&self.app), document)?;
             self.app.pending_open().take();
-            self.windows.borrow_mut().vj = Some(editor);
+            if let Some(old) = self.windows.borrow_mut().vj.replace(editor) {
+                hide(old.window());
+            }
             return Ok(());
         }
         let editor = CueEditor::open(self, Arc::clone(&self.app), document)?;
         self.app.pending_open().take();
-        self.windows.borrow_mut().editor = Some(editor);
+        if let Some(old) = self.windows.borrow_mut().editor.replace(editor) {
+            hide(old.window());
+        }
         Ok(())
     }
 
     /// The tools of the editor go with it.
     pub(crate) fn close_tools(&self) {
-        let mut windows = self.windows.borrow_mut();
-        windows.graph = None;
+        if let Some(graph) = self.windows.borrow_mut().graph.take() {
+            hide(&graph);
+        }
     }
 
     /// The Graph Editor window, which only a VJ show has.
@@ -682,19 +798,20 @@ impl Shell {
                         .map_or(ProjectMode::default(), |meta| meta.mode),
                     None => mode.unwrap_or_default(),
                 };
-                Ok((load_document(app, path, mode, None, &untitled)?, mode))
+                let document = load_document(app, path, mode, None, &untitled)?;
+                let mode = document.project().mode;
+                Ok((document, mode))
             },
             |shell, mode| {
                 // The new editor is in its place: the one of the other kind goes, with its tools.
+                shell.close_tools();
                 let mut windows = shell.windows.borrow_mut();
-                windows.graph = None;
-                // A window that is shown outlives its handle: it is hidden before it goes.
                 if mode == ProjectMode::Vj {
                     if let Some(old) = windows.editor.take() {
-                        let _ = old.window().hide();
+                        hide(old.window());
                     }
                 } else if let Some(old) = windows.vj.take() {
-                    let _ = old.window().hide();
+                    hide(old.window());
                 }
             },
             |_| {},
@@ -711,14 +828,16 @@ impl Shell {
             },
             |shell, closed| match closed.and_then(|()| shell.show_welcome()) {
                 Ok(()) => {
+                    shell.close_tools();
                     let mut windows = shell.windows.borrow_mut();
-                    windows.graph = None;
-                    // A window that is shown outlives its handle: it is hidden before it goes.
+                    if let Some(about) = &windows.about {
+                        hide(about);
+                    }
                     if let Some(old) = windows.editor.take() {
-                        let _ = old.window().hide();
+                        hide(old.window());
                     }
                     if let Some(old) = windows.vj.take() {
-                        let _ = old.window().hide();
+                        hide(old.window());
                     }
                 }
                 Err(err) => log::warn!("the editor stays open: {err}"),
@@ -733,5 +852,32 @@ fn update_code(err: &UpdateError) -> String {
         UpdateError::Playing => "updatePlaying".into(),
         UpdateError::NothingPending => "updateNothingPending".into(),
         UpdateError::Updater(words) => words.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_the_welcome_leaves_no_window_to_reuse() {
+        i_slint_backend_testing::init_no_event_loop();
+        let shell = Shell::install(Arc::new(App::new(xhape_app::Paths {
+            data: PathBuf::new(),
+            logs: PathBuf::new(),
+            cache: PathBuf::new(),
+        })));
+        let welcome = WelcomeWindow::new().unwrap();
+        welcome.show().unwrap();
+        let weak = welcome.as_weak();
+        shell.windows.borrow_mut().welcome = Some(welcome);
+
+        shell.set_welcome_busy(true);
+        shell.close_welcome();
+        assert!(weak.upgrade().is_some());
+
+        shell.set_welcome_busy(false);
+        shell.close_welcome();
+        assert!(weak.upgrade().is_none());
     }
 }

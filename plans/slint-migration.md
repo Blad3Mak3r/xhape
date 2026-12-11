@@ -168,6 +168,13 @@ and `cargo test -p xhape-app` covers what moved.
 | Q2 | Behaviour checklist run in the real Slint app on Windows and Linux. | open |
 | Q3 | Performance check against the R8 baseline (output fps, monitor latency, UI frame time). | open |
 
+For [#328](https://github.com/Blad3Mak3r/xhape/issues/328), U1/U5 use an explicit window handoff
+after a successful open, and both editors request native maximization. For Q2, exercise new and
+recent CUE and VJ shows, a cancelled picker, a corrupt project, and closing a show back to one
+Welcome window. On Windows, repeat on monitors with different scaling and taskbar placement,
+and check Restore and Minimize. On Linux, check the X11 work area and picker stacking. Wayland's
+compositor controls window placement and stacking.
+
 ### Q0 acceptance criteria
 
 - Record the stable versions checked and the final versions selected, including any documented exceptions. Refresh

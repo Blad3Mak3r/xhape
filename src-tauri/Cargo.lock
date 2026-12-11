@@ -10253,6 +10253,8 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "windows-sys 0.61.2",
+ "x11rb",
  "xhape-app",
  "xhape-core",
  "xhape-engine",
