@@ -43,6 +43,7 @@ slint = { version = "~1.19", default-features = false, features = [
 rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
 
 [build-dependencies]
+embed-resource = "3"
 slint-build = "~1.19"
 
 [dev-dependencies]
