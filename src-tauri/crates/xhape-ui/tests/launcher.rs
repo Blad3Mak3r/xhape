@@ -23,22 +23,22 @@ fn windows_should_build_and_show_on_the_testing_backend() {
 }
 
 /// How many elements of the window show `text`.
-fn shown(window: &WelcomeWindow, text: &str) -> usize {
+fn shown(window: &EditorWindow, text: &str) -> usize {
     ElementHandle::find_by_accessible_label(window, text).count()
 }
 
 #[test]
 fn the_language_should_follow_the_selected_catalogue() {
     i_slint_backend_testing::init_no_event_loop();
-    let welcome = WelcomeWindow::new().unwrap();
-    welcome.show().unwrap();
-    assert_eq!(shown(&welcome, "About Xhape"), 1);
+    let editor = EditorWindow::new().unwrap();
+    editor.show().unwrap();
+    assert_eq!(shown(&editor, "About Xhape"), 1);
 
     language::select(Some(Locale::Es));
-    assert_eq!(shown(&welcome, "Acerca de Xhape"), 1);
+    assert_eq!(shown(&editor, "Acerca de Xhape"), 1);
 
     language::select(None);
-    assert_eq!(shown(&welcome, "About Xhape"), 1);
+    assert_eq!(shown(&editor, "About Xhape"), 1);
 }
 
 #[test]
@@ -64,9 +64,9 @@ fn a_short_window_should_take_the_compact_density() {
     assert_eq!(theme.get_statusbar_h(), 28.0);
 }
 
-// The About is part of the existing window and shares the same component in each host.
+// The About is part of the existing editor window and is available only in CUE and VJ.
 #[test]
-fn about_should_open_and_close_in_each_host() {
+fn about_should_open_and_close_in_each_editor() {
     use std::{cell::Cell, rc::Rc, time::Duration};
     use xhape_ui::{AboutState, VjWindow};
     i_slint_backend_testing::init_no_event_loop();
@@ -97,7 +97,21 @@ fn about_should_open_and_close_in_each_host() {
             window.hide().unwrap();
         }};
     }
-    exercise!(WelcomeWindow::new().unwrap());
     exercise!(EditorWindow::new().unwrap());
     exercise!(VjWindow::new().unwrap());
+}
+
+#[test]
+fn welcome_should_not_offer_about() {
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    welcome.show().unwrap();
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&welcome, "About Xhape").count(),
+        0
+    );
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&welcome, "Check for updates").count(),
+        0
+    );
 }

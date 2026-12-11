@@ -1,6 +1,5 @@
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { ConfirmDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
@@ -372,7 +371,6 @@ export component WelcomeWindow inherits BaseWindow {
     callback restore(string);
     callback open-original(string);
     callback discard(string);
-    callback about();
     callback minimize();
     callback maximize();
     callback close-window();
@@ -388,160 +386,135 @@ export component WelcomeWindow inherits BaseWindow {
 
     private property <bool> wide: root.width >= 700px;
 
-    FocusScope {
+    VerticalLayout {
+        x: 0;
+        y: 0;
         width: root.width;
         height: root.height;
-        enabled: false;
-        capture-key-pressed(event) => {
-            if AboutState.visible {
-                if event.text == Key.Escape { AboutState.visible = false; }
-                return accept;
+        // The bar that doubles as the title bar: the brand and window controls.
+        Rectangle {
+            height: Theme.menubar-h;
+            background: Theme.panel-lo;
+            Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
+            // Under the brand and the buttons: drags the window, and a double click maximises it.
+            TouchArea {
+                moved => { if (self.pressed) { root.drag-window(); } }
+                double-clicked => { root.maximize(); }
             }
-            reject
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-bottom: 2px;
+                alignment: start;
+                BrandMark { }
+            }
+            HorizontalLayout {
+                alignment: end;
+                padding-bottom: 2px;
+                WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
+                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
+            }
         }
-        capture-key-released(event) => {
-            if AboutState.visible { return accept; }
-            reject
-        }
-        VerticalLayout {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: root.height;
-            // The bar that doubles as the title bar: the brand, which opens About.
-            Rectangle {
-                height: Theme.menubar-h;
-                background: Theme.panel-lo;
-                Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
-                // Under the brand and the buttons: drags the window, and a double click maximises it.
-                TouchArea {
-                    moved => { if (self.pressed) { root.drag-window(); } }
-                    double-clicked => { root.maximize(); }
-                }
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-bottom: 2px;
+        Flickable {
+            content-height: body.preferred-height;
+            VerticalLayout {
+                body := VerticalLayout {
+                    padding: 24px;
+                    spacing: 22px;
                     alignment: start;
-                    brand := BrandMark { }
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    padding-bottom: 2px;
-                    WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-                    WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
-                    WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
-                }
-                TouchArea {
-                    x: 0;
-                    width: 14px + brand.preferred-width;
-                    height: parent.height;
-                    mouse-cursor: MouseCursor.pointer;
-                    accessible-role: button;
-                    accessible-label: @tr("about.open" => "About Xhape");
-                    clicked => { root.about(); }
-                }
-            }
-            Flickable {
-                content-height: body.preferred-height;
-                VerticalLayout {
-                    body := VerticalLayout {
-                        padding: 24px;
-                        spacing: 22px;
+                    if root.recoveries.length > 0: VerticalLayout {
+                        spacing: 10px;
+                        accessible-role: groupbox;
+                        accessible-label: @tr("recovery.title" => "Recover unsaved work");
+                        Legend { text: @tr("recovery.title" => "Recover unsaved work").to-uppercase(); }
+                        Text { text: @tr("recovery.intro" => "These recovery copies remain from an interrupted session. Restore your edits or open the last saved project. Opening the original discards its recovery copy."); color: Theme.ink-dim; font-size: Theme.text-status; wrap: word-wrap; }
+                        VerticalLayout {
+                            spacing: 6px;
+                            for row in root.recoveries: RecoveryItem {
+                                item: row;
+                                enabled: !root.busy;
+                                restore => { root.restore(row.id); }
+                                original => { root.open-original(row.id); }
+                                discard => {
+                                    root.asking-discard-id = row.id;
+                                    root.asking-discard-name = row.name != "" ? row.name : @tr("recovery.unreadable" => "Unreadable recovery copy");
+                                }
+                            }
+                        }
+                    }
+                    if root.pending-name != "": HorizontalLayout {
                         alignment: start;
-                        if root.recoveries.length > 0: VerticalLayout {
-                            spacing: 10px;
-                            accessible-role: groupbox;
-                            accessible-label: @tr("recovery.title" => "Recover unsaved work");
-                            Legend { text: @tr("recovery.title" => "Recover unsaved work").to-uppercase(); }
-                            Text { text: @tr("recovery.intro" => "These recovery copies remain from an interrupted session. Restore your edits or open the last saved project. Opening the original discards its recovery copy."); color: Theme.ink-dim; font-size: Theme.text-status; wrap: word-wrap; }
-                            VerticalLayout {
-                                spacing: 6px;
-                                for row in root.recoveries: RecoveryItem {
-                                    item: row;
+                        Button { text: @tr("recovery.pending" => "Continue opening {0}", root.pending-name); enabled: !root.busy; clicked => { root.open-pending(); } }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        Head {
+                            text: @tr("welcome.start" => "New show");
+                            Button { max-width: self.preferred-width; icon: "folder"; text: @tr("welcome.open" => "Open show…"); enabled: !root.busy; clicked => { root.open-picker(); } }
+                        }
+                        if root.wide: HorizontalLayout {
+                            spacing: 12px;
+                            StartMode { vj: false; enabled: !root.busy; title: @tr("welcome.timeline.title" => "Cue show"); body: @tr("welcome.timeline.body" => "Timecode out (LTC and MTC) from timelines of songs, cues and video, run live from a cue list."); go: @tr("welcome.new" => "New cue show"); clicked => { root.new-show(false); } }
+                            StartMode { vj: true; enabled: !root.busy; title: @tr("welcome.vj.title" => "VJ show"); body: @tr("welcome.vj.body" => "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."); go: @tr("welcome.newVj" => "New VJ show"); clicked => { root.new-show(true); } }
+                        }
+                        if !root.wide: VerticalLayout {
+                            spacing: 12px;
+                            StartMode { vj: false; enabled: !root.busy; title: @tr("welcome.timeline.title" => "Cue show"); body: @tr("welcome.timeline.body" => "Timecode out (LTC and MTC) from timelines of songs, cues and video, run live from a cue list."); go: @tr("welcome.new" => "New cue show"); clicked => { root.new-show(false); } }
+                            StartMode { vj: true; enabled: !root.busy; title: @tr("welcome.vj.title" => "VJ show"); body: @tr("welcome.vj.body" => "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."); go: @tr("welcome.newVj" => "New VJ show"); clicked => { root.new-show(true); } }
+                        }
+                        if root.templates.length > 0: VerticalLayout {
+                            spacing: 8px;
+                            padding-top: 12px;
+                            Legend { text: @tr("welcome.templates" => "Templates").to-uppercase(); }
+                            Text { text: @tr("welcome.templates.note" => "Start a VJ show with a structure you saved."); color: Theme.ink-dim; font-size: Theme.text-status; }
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                alignment: start;
+                                for template in root.templates: Button {
+                                    icon: "plus";
+                                    text: template.name;
                                     enabled: !root.busy;
-                                    restore => { root.restore(row.id); }
-                                    original => { root.open-original(row.id); }
-                                    discard => {
-                                        root.asking-discard-id = row.id;
-                                        root.asking-discard-name = row.name != "" ? row.name : @tr("recovery.unreadable" => "Unreadable recovery copy");
-                                    }
+                                    tooltip: @tr("vj.template.summary" => "{0} layers, {1} columns", template.layers, template.columns);
+                                    clicked => { root.new-from-template(template.id); }
                                 }
                             }
                         }
-                        if root.pending-name != "": HorizontalLayout {
-                            alignment: start;
-                            Button { text: @tr("recovery.pending" => "Continue opening {0}", root.pending-name); enabled: !root.busy; clicked => { root.open-pending(); } }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        Head {
+                            text: @tr("welcome.recent" => "Recent shows");
+                            if root.recents.length > 0: Segments {
+                                horizontal-stretch: 0;
+                                compact-width: true;
+                                options: [
+                                    { text: @tr("welcome.filter.all" => "All"), icon: "", enabled: true },
+                                    { text: @tr("welcome.mode.timeline" => "Cue"), icon: "", enabled: true },
+                                    { text: @tr("welcome.mode.vj" => "VJ"), icon: "", enabled: true },
+                                ];
+                                current: root.filter;
+                                picked(index) => { root.filter = index; }
+                            }
+                        }
+                        if root.recents.length == 0: VerticalLayout {
+                            padding: 24px;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            spacing: 6px;
+                            Text { text: @tr("welcome.empty.title" => "No recent shows"); color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
+                            Text { text: @tr("welcome.empty.body" => "Open a show or start a new one. The shows you use are listed here."); color: Theme.ink-dim; wrap: word-wrap; }
                         }
                         VerticalLayout {
-                            spacing: 10px;
-                            Head {
-                                text: @tr("welcome.start" => "New show");
-                                Button { max-width: self.preferred-width; icon: "folder"; text: @tr("welcome.open" => "Open show…"); enabled: !root.busy; clicked => { root.open-picker(); } }
-                            }
-                            if root.wide: HorizontalLayout {
-                                spacing: 12px;
-                                StartMode { vj: false; enabled: !root.busy; title: @tr("welcome.timeline.title" => "Cue show"); body: @tr("welcome.timeline.body" => "Timecode out (LTC and MTC) from timelines of songs, cues and video, run live from a cue list."); go: @tr("welcome.new" => "New cue show"); clicked => { root.new-show(false); } }
-                                StartMode { vj: true; enabled: !root.busy; title: @tr("welcome.vj.title" => "VJ show"); body: @tr("welcome.vj.body" => "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."); go: @tr("welcome.newVj" => "New VJ show"); clicked => { root.new-show(true); } }
-                            }
-                            if !root.wide: VerticalLayout {
-                                spacing: 12px;
-                                StartMode { vj: false; enabled: !root.busy; title: @tr("welcome.timeline.title" => "Cue show"); body: @tr("welcome.timeline.body" => "Timecode out (LTC and MTC) from timelines of songs, cues and video, run live from a cue list."); go: @tr("welcome.new" => "New cue show"); clicked => { root.new-show(false); } }
-                                StartMode { vj: true; enabled: !root.busy; title: @tr("welcome.vj.title" => "VJ show"); body: @tr("welcome.vj.body" => "A grid of video clips in layers and decks, mixed live with faders, blends and transitions."); go: @tr("welcome.newVj" => "New VJ show"); clicked => { root.new-show(true); } }
-                            }
-                            if root.templates.length > 0: VerticalLayout {
-                                spacing: 8px;
-                                padding-top: 12px;
-                                Legend { text: @tr("welcome.templates" => "Templates").to-uppercase(); }
-                                Text { text: @tr("welcome.templates.note" => "Start a VJ show with a structure you saved."); color: Theme.ink-dim; font-size: Theme.text-status; }
-                                HorizontalLayout {
-                                    spacing: Theme.space-sm;
-                                    alignment: start;
-                                    for template in root.templates: Button {
-                                        icon: "plus";
-                                        text: template.name;
-                                        enabled: !root.busy;
-                                        tooltip: @tr("vj.template.summary" => "{0} layers, {1} columns", template.layers, template.columns);
-                                        clicked => { root.new-from-template(template.id); }
-                                    }
-                                }
-                            }
-                        }
-                        VerticalLayout {
-                            spacing: 10px;
-                            Head {
-                                text: @tr("welcome.recent" => "Recent shows");
-                                if root.recents.length > 0: Segments {
-                                    horizontal-stretch: 0;
-                                    compact-width: true;
-                                    options: [
-                                        { text: @tr("welcome.filter.all" => "All"), icon: "", enabled: true },
-                                        { text: @tr("welcome.mode.timeline" => "Cue"), icon: "", enabled: true },
-                                        { text: @tr("welcome.mode.vj" => "VJ"), icon: "", enabled: true },
-                                    ];
-                                    current: root.filter;
-                                    picked(index) => { root.filter = index; }
-                                }
-                            }
-                            if root.recents.length == 0: VerticalLayout {
-                                padding: 24px;
-                                padding-left: 28px;
-                                padding-right: 28px;
-                                spacing: 6px;
-                                Text { text: @tr("welcome.empty.title" => "No recent shows"); color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
-                                Text { text: @tr("welcome.empty.body" => "Open a show or start a new one. The shows you use are listed here."); color: Theme.ink-dim; wrap: word-wrap; }
-                            }
-                            VerticalLayout {
-                                for row in root.recents: RecentItem {
-                                    visible: root.filter == 0 || (root.filter == 2) == row.vj;
-                                    height: self.visible ? self.preferred-height : 0px;
-                                    item: row;
-                                    enabled: !root.busy;
-                                    open => { root.open-show(row.path); }
-                                    forget => { root.forget(row.path); }
-                                    delete => {
-                                        root.asking-delete-path = row.path;
-                                        root.asking-delete-name = row.name;
-                                    }
+                            for row in root.recents: RecentItem {
+                                visible: root.filter == 0 || (root.filter == 2) == row.vj;
+                                height: self.visible ? self.preferred-height : 0px;
+                                item: row;
+                                enabled: !root.busy;
+                                open => { root.open-show(row.path); }
+                                forget => { root.forget(row.path); }
+                                delete => {
+                                    root.asking-delete-path = row.path;
+                                    root.asking-delete-name = row.name;
                                 }
                             }
                         }
@@ -549,8 +522,8 @@ export component WelcomeWindow inherits BaseWindow {
                 }
             }
         }
-
     }
+
     if root.asking-delete-path != "": ConfirmDialog {
         title: @tr("delete.title" => "Delete {0}?", root.asking-delete-name);
         detail: root.asking-delete-path;
@@ -572,12 +545,5 @@ export component WelcomeWindow inherits BaseWindow {
             root.asking-discard-id = "";
         }
         cancelled => { root.asking-discard-id = ""; }
-    }
-    AboutOverlay {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        z: 100;
     }
 }

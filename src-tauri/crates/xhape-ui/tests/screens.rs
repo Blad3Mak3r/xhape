@@ -195,7 +195,7 @@ fn the_windows_of_u5_should_draw() {
     let empty = WelcomeWindow::new().unwrap();
     shoot(&empty, 1100, 860, "u5-welcome-empty.png");
 
-    let about_host = WelcomeWindow::new().unwrap();
+    let about_host = EditorWindow::new().unwrap();
     let about = about_host.global::<AboutState>();
     about.set_animate_transitions(false);
     about.set_version("0.7.0".into());
@@ -207,24 +207,21 @@ fn the_windows_of_u5_should_draw() {
         progress,
     };
     about.set_update(update(UpdateStep::Current, "", "", -1.0));
-    shoot(&about_host, 760, 520, "u5-about.png");
+    shoot(&about_host, 1100, 860, "u5-about.png");
     about.set_update(update(UpdateStep::Available, "0.8.0", "", -1.0));
-    shoot(&about_host, 760, 520, "u5-update-available.png");
+    shoot(&about_host, 1100, 860, "u5-update-available.png");
     about.set_update(update(UpdateStep::Installing, "0.8.0", "", 0.45));
-    shoot(&about_host, 760, 520, "u5-update-installing.png");
+    shoot(&about_host, 1100, 860, "u5-update-installing.png");
     about.set_update(update(
         UpdateStep::Failed,
         "0.8.0",
         "connection reset",
         -1.0,
     ));
-    shoot(&about_host, 760, 520, "u5-update-failed.png");
-    shoot(&about_host, 640, 420, "u5-about-compact.png");
-    let cue_about = EditorWindow::new().unwrap();
-    cue_about.global::<AboutState>().set_animate_transitions(false);
-    cue_about.global::<AboutState>().set_version("0.7.0".into());
-    cue_about.global::<AboutState>().set_visible(true);
-    shoot(&cue_about, 1100, 860, "u5-about-cue.png");
+    shoot(&about_host, 1100, 860, "u5-update-failed.png");
+    shoot(&about_host, 960, 600, "u5-about-compact.png");
+    about.set_update(update(UpdateStep::Current, "", "", -1.0));
+    shoot(&about_host, 1100, 860, "u5-about-cue.png");
     let vj_about = xhape_ui::VjWindow::new().unwrap();
     vj_about.global::<AboutState>().set_animate_transitions(false);
     vj_about.global::<AboutState>().set_version("0.7.0".into());

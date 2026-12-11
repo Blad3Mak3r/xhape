@@ -349,7 +349,6 @@ impl Shell {
                 });
             }};
         }
-        forward!(on_about, |shell| shell.show_about());
         // The window has no API of its own to minimise, maximise or close from the .slint.
         {
             let window = welcome.as_weak();
@@ -609,7 +608,7 @@ impl Shell {
         );
     }
 
-    /// Open the shared About overlay in the window hosting the current screen.
+    /// Open the shared About overlay in the active CUE or VJ editor.
     pub(crate) fn show_about(self: &Rc<Self>) {
         let windows = self.windows.borrow();
         macro_rules! open_about {
@@ -649,9 +648,7 @@ impl Shell {
                 about.set_visible(true);
             }};
         }
-        if let Some(window) = &windows.welcome {
-            open_about!(window);
-        } else if let Some(editor) = &windows.editor {
+        if let Some(editor) = &windows.editor {
             open_about!(editor.window());
         } else if let Some(editor) = &windows.vj {
             open_about!(editor.window());
@@ -683,9 +680,6 @@ impl Shell {
         };
         *self.about_update.borrow_mut() = Some(update.clone());
         let windows = self.windows.borrow();
-        if let Some(window) = &windows.welcome {
-            window.global::<AboutState>().set_update(update.clone());
-        }
         if let Some(editor) = &windows.editor {
             editor.window().global::<AboutState>().set_update(update.clone());
         }
