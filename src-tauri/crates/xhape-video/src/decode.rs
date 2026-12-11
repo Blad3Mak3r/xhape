@@ -1288,6 +1288,44 @@ mod tests {
         assert!(file.take_decode_work().0 > 0, "a cold random access seeks");
     }
 
+    /// Measure the actual DXV clip reported in #333, without a window or compositor.
+    #[test]
+    #[ignore = "needs a representative 4K DXV clip in XHAPE_DXV_CLIP"]
+    fn dxv_playback_speed_probe() {
+        let path = std::env::var("XHAPE_DXV_CLIP").expect("XHAPE_DXV_CLIP");
+        let path = Path::new(&path);
+        for stride in [1, 2, 4] {
+            for reverse in [false, true] {
+                let mut file = VideoFile::open_accelerated(path).unwrap();
+                let info = file.info().clone();
+                assert_eq!(info.codec, "dxv");
+                let end = info.frames.min(240);
+                let mut requested: Vec<_> = (0..end).step_by(stride).collect();
+                if reverse {
+                    requested.reverse();
+                }
+                let mut samples = Vec::with_capacity(requested.len());
+                for index in requested {
+                    let started = Instant::now();
+                    let picture = file.frame(index).unwrap();
+                    samples.push(started.elapsed().as_secs_f64() * 1_000.0);
+                    assert_eq!(picture.index, index);
+                }
+                let (seeks, pictures) = file.take_decode_work();
+                let avg = samples.iter().sum::<f64>() / samples.len() as f64;
+                samples.sort_by(f64::total_cmp);
+                let p95 = samples[(samples.len() - 1) * 95 / 100];
+                println!(
+                    "DXV {}x{} {:?}, {stride}x reverse={reverse}: {} requests, {seeks} seeks, {pictures} source pictures, avg {avg:.2} ms p95 {p95:.2} ms",
+                    info.width,
+                    info.height,
+                    file.decoding(),
+                    samples.len()
+                );
+            }
+        }
+    }
+
     #[test]
     fn timestamps_and_indexes_should_round_trip_at_common_time_bases() {
         let cases = [
