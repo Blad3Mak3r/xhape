@@ -201,7 +201,7 @@ compositor controls window placement and stacking.
 | --- | --- | --- |
 | K1 | `cargo-packager` config: NSIS installer with the current banner/header images, deb, rpm, AppImage, file association for `.xhape`, icons; MSIX path of the Microsoft Store plan. | open |
 | K2 | `cargo-packager-updater` with the existing `latest.json` endpoint and minisign key; the release workflow produces the same asset names the website links to. | open |
-| K3 | CI (brought forward by owner decision, 2026-12-11): remove desktop npm/React and Tauri build jobs on `native-ui`; run Rust formatting once, then Clippy, workspace tests (including Slint headless and screenshot tests) and the native executable build in one job per supported OS. Exclude only the legacy `xhape-desktop` package from native Clippy and tests; keep the public site job, gated by its changed inputs. Retain the current release workflow until S9; update the native package/bin names and workspace path at X1. | done (this PR) |
+| K3 | CI (brought forward by owner decision, 2026-12-11): remove desktop npm/React and Tauri build jobs on `native-ui`; run Rust formatting once, then Clippy, workspace tests (including Slint headless and screenshot tests) and the native executable build in one job per supported OS. Exclude only the legacy `xhape-desktop` package from native Clippy and tests; keep the public site job, gated by its changed inputs. Native CI disables compiler debug symbols while retaining debug assertions and Slint testing metadata; pushes to `native-ui` warm the shared dependency cache, and manual dispatch can refresh it. Retain the current release workflow until S9; update the native package/bin names and workspace path at X1. | done (this PR) |
 
 ## Phase S9: switch-over and removal
 

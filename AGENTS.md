@@ -161,9 +161,11 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
   - `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings`,
     `cargo test --workspace --exclude xhape-desktop`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.
-- **CI** (`.github/workflows/ci.yml`) on the migration branch runs on pull requests: Rust Format on Linux first,
+- **CI** (`.github/workflows/ci.yml`) on the migration branch runs on pull requests and pushes to `native-ui`: Rust Format on Linux first,
   then one Native CI job per supported platform (Linux and Windows) running Clippy, Rust/Slint tests and the
-  native binary build with the commands above. Public site checks run when their inputs change. The legacy
+  native binary build with the commands above. Native CI disables Rust debug symbols (not assertions or Slint
+  testing metadata); pushes to `native-ui` populate the dependency cache used by its PRs. Public site checks run
+  when their inputs change. The legacy
   Tauri/React CI stays on `main` until the switch-over; it is no longer a gate on `native-ui` (K3).
   macOS support and CI are deferred. Run the same commands locally first. Tests must not need audio or MIDI
   hardware: a runner has none.
