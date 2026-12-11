@@ -139,6 +139,8 @@ component Link inherits Rectangle {
 
 // About: who made Xhape, which build this is, the way to the next one, and the licence attribution of Slint.
 export component AboutWindow inherits BaseWindow {
+    in property <bool> welcome-visible;
+    always-on-top: root.welcome-visible;
     in property <string> version;
     in property <UpdateView> update;
     // `docs`, `privacy`, `repo`, `issues` or `notes`: the glue knows the addresses.

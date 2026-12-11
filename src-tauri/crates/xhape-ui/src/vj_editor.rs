@@ -42,7 +42,7 @@ use xhape_project::{Project, ProjectMode, VideoAsset, VideoFit, VjOp};
 use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
 use crate::live::Say;
 use crate::monitors::Monitors;
-use crate::shell::{Shell, on_vj, show};
+use crate::shell::{Shell, on_vj};
 use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
 use crate::vj_inspector::InspectorView;
@@ -268,7 +268,9 @@ impl VjEditor {
         editor.wire();
         editor.opened();
         editor.refresh();
-        show(&editor.window).map_err(|err| err.to_string())?;
+        shell
+            .show_editor_window(&editor.window)
+            .map_err(|err| err.to_string())?;
         let weak = Rc::downgrade(&editor);
         editor.timer.start(TimerMode::Repeated, FRAME, move || {
             if let Some(editor) = weak.upgrade() {
