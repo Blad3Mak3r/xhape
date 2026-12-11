@@ -31,6 +31,19 @@ pub struct DecodeTiming {
     /// Of `total_nanos`, the GPU-to-memory copy of hardware-decoded frames.
     pub transfer_nanos: u64,
     pub transfer_max_nanos: u64,
+    /// Seek attempts and source pictures consumed (DXV: packets visited).
+    pub seeks: u64,
+    pub source_pictures: u64,
+    /// Requests queued, superseded before decoding, and failed during this interval.
+    pub requests: u64,
+    pub coalesced: u64,
+    pub errors: u64,
+    /// Observations at deck reads, not unique frames or presentation refreshes.
+    pub exact: u64,
+    pub stale: u64,
+    pub missing: u64,
+    /// Absolute source-index difference, including intentional seeks and loop boundaries.
+    pub max_distance: u64,
 }
 
 #[derive(Debug, Default)]
@@ -40,6 +53,15 @@ struct TimingCounters {
     max_nanos: AtomicU64,
     transfer_nanos: AtomicU64,
     transfer_max_nanos: AtomicU64,
+    seeks: AtomicU64,
+    source_pictures: AtomicU64,
+    requests: AtomicU64,
+    coalesced: AtomicU64,
+    errors: AtomicU64,
+    exact: AtomicU64,
+    stale: AtomicU64,
+    missing: AtomicU64,
+    max_distance: AtomicU64,
 }
 
 impl PlayerStats {
@@ -56,6 +78,23 @@ impl PlayerStats {
         self.timing.max_nanos.fetch_max(nanos, Ordering::Relaxed);
     }
 
+    fn record_delivery(&self, requested: u64, delivered: Option<u64>) {
+        match delivered {
+            None => {
+                self.timing.missing.fetch_add(1, Ordering::Relaxed);
+            }
+            Some(index) if index == requested => {
+                self.timing.exact.fetch_add(1, Ordering::Relaxed);
+            }
+            Some(index) => {
+                self.timing.stale.fetch_add(1, Ordering::Relaxed);
+                self.timing
+                    .max_distance
+                    .fetch_max(index.abs_diff(requested), Ordering::Relaxed);
+            }
+        }
+    }
+
     /// The decode timing since the last call, which starts counting again from zero.
     pub fn take_timing(&self) -> DecodeTiming {
         DecodeTiming {
@@ -64,6 +103,15 @@ impl PlayerStats {
             max_nanos: self.timing.max_nanos.swap(0, Ordering::Relaxed),
             transfer_nanos: self.timing.transfer_nanos.swap(0, Ordering::Relaxed),
             transfer_max_nanos: self.timing.transfer_max_nanos.swap(0, Ordering::Relaxed),
+            seeks: self.timing.seeks.swap(0, Ordering::Relaxed),
+            source_pictures: self.timing.source_pictures.swap(0, Ordering::Relaxed),
+            requests: self.timing.requests.swap(0, Ordering::Relaxed),
+            coalesced: self.timing.coalesced.swap(0, Ordering::Relaxed),
+            errors: self.timing.errors.swap(0, Ordering::Relaxed),
+            exact: self.timing.exact.swap(0, Ordering::Relaxed),
+            stale: self.timing.stale.swap(0, Ordering::Relaxed),
+            missing: self.timing.missing.swap(0, Ordering::Relaxed),
+            max_distance: self.timing.max_distance.swap(0, Ordering::Relaxed),
         }
     }
 }
@@ -176,7 +224,9 @@ impl VideoPlayer {
     pub fn request(&self, index: u64) {
         if let Some(requests) = &self.requests {
             // The thread only stops when this player is dropped.
-            let _ = requests.send(index);
+            if requests.send(index).is_ok() {
+                self.stats.timing.requests.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
 
@@ -186,6 +236,15 @@ impl VideoPlayer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Ask for the clock's frame and sample what is actually available to the deck.
+    pub(crate) fn request_latest(&self, index: u64) -> Option<Arc<Frame>> {
+        self.request(index);
+        let frame = self.latest();
+        self.stats
+            .record_delivery(index, frame.as_ref().map(|frame| frame.index));
+        frame
     }
 
     pub fn stats(&self) -> &PlayerStats {
@@ -223,6 +282,7 @@ fn run(
         for newer in inbox.try_iter() {
             index = newer;
             stats.skipped.fetch_add(1, Ordering::Relaxed);
+            stats.timing.coalesced.fetch_add(1, Ordering::Relaxed);
         }
         let shown = latest
             .lock()
@@ -234,6 +294,12 @@ fn run(
         }
         let started = Instant::now();
         let decoded = file.frame(index);
+        let (seeks, pictures) = file.take_decode_work();
+        stats.timing.seeks.fetch_add(seeks, Ordering::Relaxed);
+        stats
+            .timing
+            .source_pictures
+            .fetch_add(pictures, Ordering::Relaxed);
         let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         *stats
             .decoding
@@ -247,6 +313,7 @@ fn run(
             }
             Err(_) => {
                 stats.errors.fetch_add(1, Ordering::Relaxed);
+                stats.timing.errors.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -273,6 +340,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn delivery_observations_distinguish_exact_stale_and_missing() {
+        let stats = PlayerStats::default();
+        stats.record_delivery(20, None);
+        stats.record_delivery(20, Some(20));
+        stats.record_delivery(24, Some(20));
+        stats.record_delivery(12, Some(20));
+        assert_eq!(
+            stats.take_timing(),
+            DecodeTiming {
+                exact: 1,
+                stale: 2,
+                missing: 1,
+                max_distance: 8,
+                ..Default::default()
+            }
+        );
+        assert_eq!(stats.take_timing(), DecodeTiming::default());
+    }
+
+    #[test]
     fn timing_is_read_and_reset() {
         let stats = PlayerStats::default();
         stats.record_decode(4_000_000, 1_000_000);
@@ -284,7 +371,8 @@ mod tests {
                 total_nanos: 14_000_000,
                 max_nanos: 10_000_000,
                 transfer_nanos: 4_000_000,
-                transfer_max_nanos: 3_000_000
+                transfer_max_nanos: 3_000_000,
+                ..Default::default()
             }
         );
         assert_eq!(stats.take_timing(), DecodeTiming::default());
