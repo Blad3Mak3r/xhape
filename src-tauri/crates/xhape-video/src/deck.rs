@@ -669,8 +669,15 @@ impl VideoDeck {
         self.keep_players(&playing);
         let (players, svgs) = (&self.players, &self.svgs);
         let probe = |asset: &str| probe_of(players, svgs, asset);
-        let shown = play.layers(vj, now, &probe);
+        let shown = play.playback_layers(vj, now, &probe);
         let mut shown = self.pictures(shown, size, &vj.graphs, outlines);
+        // Keep decoder requests, live inputs and generator caches moving on the clock, but never
+        // publish their pictures under blackout. A held picture from before blackout must not
+        // reappear if a different clip was launched in the dark.
+        if play.blackout() {
+            self.held.clear();
+            return Vec::new();
+        }
         self.held.retain(|id, _| play.playing().contains_key(id));
         let waiting = self.waiting_layers(play);
         let order: Vec<&str> = vj.layers.iter().rev().map(|l| l.id.as_str()).collect();
@@ -1228,6 +1235,61 @@ mod tests {
             }],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn blackout_should_keep_decoding_at_the_live_clock_without_showing_pictures() {
+        let vj = vj();
+        let mut deck = fixture_deck();
+        let mut play = GridPlay::default();
+        let tick = |secs| Tick::from(Duration::from_secs_f64(secs));
+        assert!(play.launch(&vj, "c", tick(0.0)));
+        let wait_for = |deck: &mut VideoDeck, play: &GridPlay, at, expected| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                let shown = deck.show_grid(&vj, play, tick(at), (0, 0), &[]);
+                if play.blackout() {
+                    assert!(shown.is_empty(), "blackout never publishes a picture");
+                }
+                if deck
+                    .players
+                    .get("c")
+                    .and_then(VideoPlayer::latest)
+                    .is_some_and(|frame| frame.index == expected)
+                {
+                    return;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "frame {expected} did not arrive"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait_for(&mut deck, &play, 0.2, 5);
+        for (at, index) in [(0.8, 20), (1.2, 30)] {
+            play.set_blackout(Some(true));
+            wait_for(&mut deck, &play, at, index);
+            assert!(deck.held.is_empty());
+            play.set_blackout(Some(false));
+            let shown = deck.show_grid(&vj, &play, tick(at), (0, 0), &[]);
+            assert_eq!(shown[0].frame.as_ref().unwrap().index, index);
+            assert_eq!(shown[0].layer.frame, index);
+        }
+
+        // A clip launched during blackout must not resurrect the previous clip's held picture.
+        play.set_blackout(Some(true));
+        deck.players.insert("c2".into(), VideoPlayer::pending("v1"));
+        assert!(play.launch(&vj, "c2", tick(1.4)));
+        assert!(
+            deck.show_grid(&vj, &play, tick(1.5), (0, 0), &[])
+                .is_empty()
+        );
+        play.set_blackout(Some(false));
+        assert!(
+            deck.show_grid(&vj, &play, tick(1.5), (0, 0), &[])
+                .is_empty()
+        );
     }
 
     #[test]
