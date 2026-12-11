@@ -15,8 +15,13 @@ item ids (`S1`, `U4`…) in the branch description, the commits' body and the PR
 - **Supported platforms: Windows and Linux only.** macOS support, CI, packaging and manual validation are deferred until the owner explicitly revisits the decision. Keep existing portable code where practical; do not make macOS compatibility a migration or release gate.
 - Re-check the evidence first: file and line references are from 2026-12-07 and will move.
 - When an item lands, set its **Status** to `done (#PR)`; when the owner drops it, `dropped` with one line of why.
-- Until [S9](#phase-s9-switch-over-and-removal) the Tauri app stays the shipped app and keeps working after every PR.
-  The Slint app grows next to it as a second binary. Nothing is deleted before the switch-over.
+- Until [S9](#phase-s9-switch-over-and-removal) the Tauri app stays the shipped app on `main`.
+  The Slint app grows next to it as a second binary; the legacy application is not deleted before the switch-over.
+- Owner decision (2026-12-11): prioritize native validation now (K3), not at the end of migration. On `native-ui`,
+  the Tauri/React build and frontend CI are no longer required. The native CI checks every retained Rust crate
+  and the Slint binary on Windows and Linux; the format check runs first on Linux, and the public site checks
+  run only when its inputs change (or the comparison cannot be determined). The existing CI on `main` stays
+  unchanged until the switch-over.
 - **The backend owns the logic, more than ever.** Slint is only the view: everything the React code computes today
   (undo history, selection rules, snapping, layout maths, key handling, formatting of numbers that is not plain
   display) moves into Rust, into `xhape-app` or the logic crates, never into `.slint` code.
@@ -196,7 +201,7 @@ compositor controls window placement and stacking.
 | --- | --- | --- |
 | K1 | `cargo-packager` config: NSIS installer with the current banner/header images, deb, rpm, AppImage, file association for `.xhape`, icons; MSIX path of the Microsoft Store plan. | open |
 | K2 | `cargo-packager-updater` with the existing `latest.json` endpoint and minisign key; the release workflow produces the same asset names the website links to. | open |
-| K3 | CI: drop the npm frontend jobs of the app (the docs site keeps its own), add Slint UI tests (testing backend, no display) and the screenshot tests. | open |
+| K3 | CI (brought forward by owner decision, 2026-12-11): remove desktop npm/React and Tauri build jobs on `native-ui`; run Rust formatting once, then Clippy, workspace tests (including Slint headless and screenshot tests) and the native executable build in one job per supported OS. Exclude only the legacy `xhape-desktop` package from native Clippy and tests; keep the public site job, gated by its changed inputs. Native CI disables compiler debug symbols while retaining debug assertions and Slint testing metadata; pushes to `native-ui` warm the shared dependency cache, and manual dispatch can refresh it. Retain the current release workflow until S9; update the native package/bin names and workspace path at X1. | done (this PR) |
 
 ## Phase S9: switch-over and removal
 
