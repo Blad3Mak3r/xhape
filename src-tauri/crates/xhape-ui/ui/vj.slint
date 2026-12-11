@@ -1,5 +1,6 @@
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
+import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
@@ -2601,93 +2602,116 @@ export component VjWindow inherits BaseWindow {
     keys := FocusScope {
         changed has-focus => { if !self.has-focus { root.keys-lost(); } }
         key-pressed(event) => {
+            if AboutState.visible {
+                if event.text == Key.Escape { AboutState.visible = false; }
+                return accept;
+            }
             if root.asking-unsaved { return reject; }
             if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat) { return accept; }
             reject
         }
         key-released(event) => {
+            if AboutState.visible { return accept; }
             root.key-released(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
             reject
         }
     }
     init => { keys.focus(); Theme.compact = root.height <= 820px; }
     changed height => { Theme.compact = root.height <= 820px; }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() { if !AboutState.visible { keys.focus(); } }
+    private property <bool> about-open: AboutState.visible;
+    changed about-open => { if !root.about-open { keys.focus(); } }
 
-    VerticalLayout {
-        x: 0;
-        y: 0;
+    FocusScope {
         width: root.width;
         height: root.height;
-        // `.menubar`
-        Rectangle {
-            height: Theme.menubar-h;
-            background: Theme.panel-lo;
-            Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
-            TouchArea {
-                moved => { if (self.pressed) { root.drag-window(); } }
-                double-clicked => { root.maximize(); }
+        enabled: false;
+        capture-key-pressed(event) => {
+            if AboutState.visible {
+                if event.text == Key.Escape { AboutState.visible = false; }
+                return accept;
             }
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-bottom: 2px;
-                spacing: 18px;
-                alignment: start;
-                brand := BrandMark { }
-                MenuBar {
-                    menus: root.menus;
-                    area-w: root.width;
-                    area-h: root.height;
-                    activated(menu, row, sub) => { root.menu-activated(menu, row, sub); keys.focus(); }
+            reject
+        }
+        capture-key-released(event) => {
+            if AboutState.visible { return accept; }
+            reject
+        }
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            // `.menubar`
+            Rectangle {
+                height: Theme.menubar-h;
+                background: Theme.panel-lo;
+                Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
+                TouchArea {
+                    moved => { if (self.pressed) { root.drag-window(); } }
+                    double-clicked => { root.maximize(); }
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-bottom: 2px;
+                    spacing: 18px;
+                    alignment: start;
+                    brand := BrandMark { }
+                    MenuBar {
+                        menus: root.menus;
+                        area-w: root.width;
+                        area-h: root.height;
+                        activated(menu, row, sub) => { root.menu-activated(menu, row, sub); root.focus-keys(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    padding-bottom: 2px;
+                    WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
+                    WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                    WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
+                }
+                TouchArea {
+                    x: 0;
+                    width: 14px + brand.preferred-width;
+                    height: parent.height;
+                    mouse-cursor: MouseCursor.pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("about.open" => "About Xhape");
+                    clicked => { root.about(); }
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                padding-bottom: 2px;
-                WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
-                WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
+            // `.vj-app`: the dock, on the ground of the screen.
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.vj-ground;
+                changed width => { DockData.area(self.width, self.height); }
+                changed height => { DockData.area(self.width, self.height); }
+                init => { DockData.area(self.width, self.height); }
+                for leaf[i] in DockData.leaves: DockLeafView {
+                    x: leaf.x;
+                    y: leaf.y;
+                    width: leaf.width;
+                    height: leaf.height;
+                    at: i;
+                    leaf: leaf;
+                    wide: root.width > 1640px;
+                }
+                for sash[i] in DockData.sashes: DockSashView {
+                    x: sash.row ? sash.x - 3px : sash.x;
+                    y: sash.row ? sash.y : sash.y - 3px;
+                    width: sash.row ? sash.width + 6px : sash.width;
+                    height: sash.row ? sash.height : sash.height + 6px;
+                    z: 40;
+                    at: i;
+                    beside: sash.row;
+                }
             }
-            TouchArea {
-                x: 0;
-                width: 14px + brand.preferred-width;
-                height: parent.height;
-                mouse-cursor: MouseCursor.pointer;
-                accessible-role: button;
-                accessible-label: @tr("about.open" => "About Xhape");
-                clicked => { root.about(); }
+            Rectangle {
+                height: Theme.statusbar-h;
+                StatusBar { message: VjData.message; width: parent.width; height: parent.height; }
+                HardwareReadout { width: parent.width; height: parent.height; }
             }
-        }
-        // `.vj-app`: the dock, on the ground of the screen.
-        Rectangle {
-            vertical-stretch: 1;
-            background: Theme.vj-ground;
-            changed width => { DockData.area(self.width, self.height); }
-            changed height => { DockData.area(self.width, self.height); }
-            init => { DockData.area(self.width, self.height); }
-            for leaf[i] in DockData.leaves: DockLeafView {
-                x: leaf.x;
-                y: leaf.y;
-                width: leaf.width;
-                height: leaf.height;
-                at: i;
-                leaf: leaf;
-                wide: root.width > 1640px;
-            }
-            for sash[i] in DockData.sashes: DockSashView {
-                x: sash.row ? sash.x - 3px : sash.x;
-                y: sash.row ? sash.y : sash.y - 3px;
-                width: sash.row ? sash.width + 6px : sash.width;
-                height: sash.row ? sash.height : sash.height + 6px;
-                z: 40;
-                at: i;
-                beside: sash.row;
-            }
-        }
-        Rectangle {
-            height: Theme.statusbar-h;
-            StatusBar { message: VjData.message; width: parent.width; height: parent.height; }
-            HardwareReadout { width: parent.width; height: parent.height; }
         }
     }
     // The menu of a layer or a deck, drawn where the pointer was.
@@ -2705,15 +2729,22 @@ export component VjWindow inherits BaseWindow {
     // The presets: the list, the question for a name and the confirmation. Closing the last of them gives the keys back.
     PresetDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
     private property <bool> presets-open: PresetsData.managing || PresetsData.asking || PresetsData.removing;
-    changed presets-open => { if !root.presets-open { keys.focus(); } }
+    changed presets-open => { if !root.presets-open { root.focus-keys(); } }
     // The question an import of mappings asks.
     MapFileDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
-    changed map-file-open => { if !root.map-file-open { keys.focus(); } }
+    changed map-file-open => { if !root.map-file-open { root.focus-keys(); } }
     private property <bool> map-file-open: MapFileData.asking;
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }
         discard => { root.asking-unsaved = false; root.discard-and-close(); }
-        cancelled => { root.asking-unsaved = false; keys.focus(); }
+        cancelled => { root.asking-unsaved = false; root.focus-keys(); }
+    }
+    AboutOverlay {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        z: 100;
     }
 }

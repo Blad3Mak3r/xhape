@@ -2542,6 +2542,9 @@ impl CueEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        if self.window.global::<crate::AboutState>().get_visible() {
+            return true;
+        }
         // Enter is GO in a prepared show; a button or a row that has the focus takes it for itself first.
         if text == "\n"
             && !(ctrl || alt || meta)

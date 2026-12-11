@@ -1,7 +1,5 @@
-import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BaseWindow } from "base-window.slint";
-import { Button, ButtonVariant, IconButton, Lamp, LampState, Legend } from "widgets.slint";
+import { Button, ButtonVariant, IconButton, Lamp, LampState, Legend, ModalFrame } from "widgets.slint";
 
 // Where the update panel is. The backend decides every transition; the window only names the state.
 export enum UpdateStep { idle, checking, current, available, installing, failed }
@@ -13,6 +11,17 @@ export struct UpdateView {
     version: string,
     code: string,
     progress: float,
+}
+
+// Each host window has its own visibility; the shell owns update state and actions.
+export global AboutState {
+    in-out property <bool> visible;
+    in property <bool> animate-transitions: true;
+    in property <string> version;
+    in property <UpdateView> update;
+    callback check-update();
+    callback install-update();
+    callback open-link(string);
 }
 
 // The update panel: a recessed strip with a lamp and a status word, like an output row on the faceplate.
@@ -137,36 +146,38 @@ component Link inherits Rectangle {
     touch := TouchArea { clicked => { root.clicked(); } }
 }
 
-// About: who made Xhape, which build this is, the way to the next one, and the licence attribution of Slint.
-export component AboutWindow inherits BaseWindow {
-    in property <bool> welcome-visible;
-    always-on-top: root.welcome-visible;
-    in property <string> version;
-    in property <UpdateView> update;
-    // `docs`, `privacy`, `repo`, `issues` or `notes`: the glue knows the addresses.
-    callback open-link(string);
-    callback check-update();
-    callback install-update();
-    callback close-requested();
+// About: who made Xhape, which build this is, and the way to the next one.
+component AboutModal inherits ModalFrame {
+    active: AboutState.visible;
     title: @tr("about.open" => "About Xhape");
-    preferred-width: 380px;
-    min-width: 380px;
-    max-width: 380px;
+    dialog-width: 500px;
+    scroll-content: true;
+    dismissed => { AboutState.visible = false; }
 
-    FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Escape { root.close-requested(); return accept; }
-            reject
+    HorizontalLayout {
+        alignment: start;
+        Text {
+            text: root.title;
+            color: Theme.ink;
+            font-size: Theme.text-title;
+            font-weight: Theme.weight-bold;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: "close";
+            tooltip: @tr("window.close" => "Close");
+            clicked => { root.dismissed(); }
         }
     }
     VerticalLayout {
         alignment: start;
         VerticalLayout {
-            padding-top: 32px;
-            padding-bottom: 24px;
-            padding-left: 28px;
-            padding-right: 28px;
-            spacing: 6px;
+            padding-top: 8px;
+            padding-bottom: 12px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 4px;
             Image {
                 source: @image-url("../../../../src/assets/xhape-symbol.svg");
                 height: 40px;
@@ -191,13 +202,13 @@ export component AboutWindow inherits BaseWindow {
             HorizontalLayout {
                 alignment: center;
                 spacing: 10px;
-                if root.version != "": Rectangle {
+                if AboutState.version != "": Rectangle {
                     border-width: Theme.rule-width;
                     border-color: Theme.rule-strong;
                     border-radius: Theme.radius-control;
                     preferred-width: version.preferred-width + 16px;
                     version := Text {
-                        text: @tr("about.version" => "Version {0}", root.version);
+                        text: @tr("about.version" => "Version {0}", AboutState.version);
                         color: Theme.ink;
                         font-family: Theme.font-measure;
                         font-size: Theme.text-status;
@@ -221,29 +232,37 @@ export component AboutWindow inherits BaseWindow {
             }
         }
         UpdatePanel {
-            update: root.update;
-            check => { root.check-update(); }
-            install => { root.install-update(); }
-            notes => { root.open-link("notes"); }
+            update: AboutState.update;
+            check => { if AboutState.visible { AboutState.check-update(); } }
+            install => { if AboutState.visible { AboutState.install-update(); } }
+            notes => { if AboutState.visible { AboutState.open-link("notes"); } }
         }
         HorizontalLayout {
-            padding: 12px;
-            padding-left: 16px;
-            padding-right: 16px;
+            padding-top: 8px;
+            padding-bottom: 0px;
             spacing: Theme.space-xs;
             alignment: center;
             accessible-role: list;
             accessible-label: @tr("about.links" => "Links");
-            Link { text: @tr("menu.docs" => "Documentation"); clicked => { root.open-link("docs"); } }
-            Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { root.open-link("privacy"); } }
-            Link { text: "GitHub"; clicked => { root.open-link("repo"); } }
-            Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { root.open-link("issues"); } }
+            Link { text: @tr("menu.docs" => "Documentation"); clicked => { if AboutState.visible { AboutState.open-link("docs"); } } }
+            Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { if AboutState.visible { AboutState.open-link("privacy"); } } }
         }
-        Rectangle { height: Theme.rule-width; background: Theme.rule; }
-        // The licence attribution of Slint, which draws this window.
-        Rectangle {
-            height: 150px;
-            AboutSlint { }
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            alignment: center;
+            Link { text: "GitHub"; clicked => { if AboutState.visible { AboutState.open-link("repo"); } } }
+            Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { if AboutState.visible { AboutState.open-link("issues"); } } }
         }
+    }
+}
+
+// Keep the frame alive for the exit transition; when fully hidden it is removed
+// from the item tree, including its interactive and accessible descendants.
+export component AboutOverlay inherits Rectangle {
+    opacity: AboutState.visible ? 1.0 : 0.0;
+    animate opacity { duration: AboutState.animate-transitions ? 150ms : 0ms; }
+    if AboutState.visible || root.opacity > 0.0: AboutModal {
+        width: root.width;
+        height: root.height;
     }
 }

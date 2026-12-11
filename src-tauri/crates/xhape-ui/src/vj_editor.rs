@@ -1433,6 +1433,9 @@ impl VjEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, mods: [bool; 4], repeat: bool) -> bool {
+        if self.window.global::<crate::AboutState>().get_visible() {
+            return true;
+        }
         if self.map_key(text, mods, repeat) {
             return true;
         }

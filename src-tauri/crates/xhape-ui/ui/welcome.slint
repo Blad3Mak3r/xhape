@@ -371,7 +371,6 @@ export component WelcomeWindow inherits BaseWindow {
     callback restore(string);
     callback open-original(string);
     callback discard(string);
-    callback about();
     callback minimize();
     callback maximize();
     callback close-window();
@@ -392,7 +391,7 @@ export component WelcomeWindow inherits BaseWindow {
         y: 0;
         width: root.width;
         height: root.height;
-        // The bar that doubles as the title bar: the brand, which opens About.
+        // The bar that doubles as the title bar: the brand and window controls.
         Rectangle {
             height: Theme.menubar-h;
             background: Theme.panel-lo;
@@ -406,7 +405,7 @@ export component WelcomeWindow inherits BaseWindow {
                 padding-left: 14px;
                 padding-bottom: 2px;
                 alignment: start;
-                brand := BrandMark { }
+                BrandMark { }
             }
             HorizontalLayout {
                 alignment: end;
@@ -414,15 +413,6 @@ export component WelcomeWindow inherits BaseWindow {
                 WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
                 WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
                 WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
-            }
-            TouchArea {
-                x: 0;
-                width: 14px + brand.preferred-width;
-                height: parent.height;
-                mouse-cursor: MouseCursor.pointer;
-                accessible-role: button;
-                accessible-label: @tr("about.open" => "About Xhape");
-                clicked => { root.about(); }
             }
         }
         Flickable {
