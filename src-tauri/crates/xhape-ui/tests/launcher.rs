@@ -63,3 +63,41 @@ fn a_short_window_should_take_the_compact_density() {
     assert!(theme.get_compact());
     assert_eq!(theme.get_statusbar_h(), 28.0);
 }
+
+// The About is part of the existing window and shares the same component in each host.
+#[test]
+fn about_should_open_and_close_in_each_host() {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    use xhape_ui::{AboutState, VjWindow};
+    i_slint_backend_testing::init_no_event_loop();
+    macro_rules! exercise {
+        ($window:expr) => {{
+            let window = $window;
+            window.show().unwrap();
+            let about = window.global::<AboutState>();
+            about.set_animate_transitions(false);
+            assert!(!about.get_visible());
+            let checked = Rc::new(Cell::new(false));
+            let called = checked.clone();
+            about.on_check_update(move || called.set(true));
+            about.set_visible(true);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
+            ElementHandle::find_by_accessible_label(&window, "Check for updates")
+                .next()
+                .expect("About update action is inside its host")
+                .invoke_accessible_default_action();
+            assert!(checked.get());
+            about.set_visible(false);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
+            assert!(!about.get_visible());
+            assert_eq!(
+                ElementHandle::find_by_accessible_label(&window, "Check for updates").count(),
+                0
+            );
+            window.hide().unwrap();
+        }};
+    }
+    exercise!(WelcomeWindow::new().unwrap());
+    exercise!(EditorWindow::new().unwrap());
+    exercise!(VjWindow::new().unwrap());
+}

@@ -16,6 +16,7 @@ export struct UpdateView {
 // Each host window has its own visibility; the shell owns update state and actions.
 export global AboutState {
     in-out property <bool> visible;
+    in property <bool> animate-transitions: true;
     in property <string> version;
     in property <UpdateView> update;
     callback check-update();
@@ -146,7 +147,8 @@ component Link inherits Rectangle {
 }
 
 // About: who made Xhape, which build this is, and the way to the next one.
-export component AboutModal inherits ModalFrame {
+component AboutModal inherits ModalFrame {
+    active: AboutState.visible;
     title: @tr("about.open" => "About Xhape");
     dialog-width: 500px;
     scroll-content: true;
@@ -231,9 +233,9 @@ export component AboutModal inherits ModalFrame {
         }
         UpdatePanel {
             update: AboutState.update;
-            check => { AboutState.check-update(); }
-            install => { AboutState.install-update(); }
-            notes => { AboutState.open-link("notes"); }
+            check => { if AboutState.visible { AboutState.check-update(); } }
+            install => { if AboutState.visible { AboutState.install-update(); } }
+            notes => { if AboutState.visible { AboutState.open-link("notes"); } }
         }
         HorizontalLayout {
             padding-top: 8px;
@@ -242,10 +244,25 @@ export component AboutModal inherits ModalFrame {
             alignment: center;
             accessible-role: list;
             accessible-label: @tr("about.links" => "Links");
-            Link { text: @tr("menu.docs" => "Documentation"); clicked => { AboutState.open-link("docs"); } }
-            Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { AboutState.open-link("privacy"); } }
-            Link { text: "GitHub"; clicked => { AboutState.open-link("repo"); } }
-            Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { AboutState.open-link("issues"); } }
+            Link { text: @tr("menu.docs" => "Documentation"); clicked => { if AboutState.visible { AboutState.open-link("docs"); } } }
+            Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { if AboutState.visible { AboutState.open-link("privacy"); } } }
         }
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            alignment: center;
+            Link { text: "GitHub"; clicked => { if AboutState.visible { AboutState.open-link("repo"); } } }
+            Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { if AboutState.visible { AboutState.open-link("issues"); } } }
+        }
+    }
+}
+
+// Keep the frame alive for the exit transition; when fully hidden it is removed
+// from the item tree, including its interactive and accessible descendants.
+export component AboutOverlay inherits Rectangle {
+    opacity: AboutState.visible ? 1.0 : 0.0;
+    animate opacity { duration: AboutState.animate-transitions ? 150ms : 0ms; }
+    if AboutState.visible || root.opacity > 0.0: AboutModal {
+        width: root.width;
+        height: root.height;
     }
 }

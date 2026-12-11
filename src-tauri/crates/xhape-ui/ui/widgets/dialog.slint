@@ -7,6 +7,7 @@ export component ModalFrame inherits Rectangle {
     in property <string> title;
     in property <length> dialog-width: 420px;
     in property <bool> scroll-content: false;
+    in property <bool> active: true;
     callback dismissed();
 
     background: Theme.backdrop;
@@ -14,13 +15,15 @@ export component ModalFrame inherits Rectangle {
     accessible-label: root.title;
 
     // The parent scope also receives Escape from focused controls inside the frame.
-    init => { escape.focus(); }
+    init => { if root.active { escape.focus(); } }
+    changed active => { if root.active { escape.focus(); } }
     escape := FocusScope {
         width: parent.width;
         height: parent.height;
+        enabled: root.active;
         focus-on-click: false;
         capture-key-pressed(event) => {
-            if event.text == Key.Escape { root.dismissed(); return accept; }
+            if root.active && event.text == Key.Escape { root.dismissed(); return accept; }
             reject
         }
         // Swallows clicks on the backdrop, so nothing behind the dialog can be reached.
@@ -37,10 +40,12 @@ export component ModalFrame inherits Rectangle {
             Flickable {
                 width: parent.width;
                 height: parent.height;
+                content-width: self.width;
                 content-height: frame.preferred-height;
                 interactive: root.scroll-content && self.content-height > self.height;
                 frame := VerticalLayout {
                     width: parent.width;
+                    height: self.preferred-height;
                     padding-left: Theme.space-xl;
                     padding-right: Theme.space-xl;
                     padding-top: 22px;

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { AboutModal, AboutState } from "about.slint";
+import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
@@ -61,7 +61,10 @@ export component EditorWindow inherits BaseWindow {
 
     keys := FocusScope {
         key-pressed(event) => {
-            if AboutState.visible { return accept; }
+            if AboutState.visible {
+                if event.text == Key.Escape { AboutState.visible = false; }
+                return accept;
+            }
             if root.asking-unsaved { return reject; }
             if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) { return accept; }
             reject
@@ -189,16 +192,16 @@ export component EditorWindow inherits BaseWindow {
             }
             StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
         }
-    
-    }    if ShowData.managing: SetlistsDialog { }
+    }
+    if ShowData.managing: SetlistsDialog { }
     if ShowData.checking: CheckDialog { }
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }
         discard => { root.asking-unsaved = false; root.discard-and-close(); }
-        cancelled => { root.asking-unsaved = false; keys.focus(); }
+        cancelled => { root.asking-unsaved = false; root.focus-keys(); }
     }
-    if AboutState.visible: AboutModal {
+    AboutOverlay {
         x: 0px;
         y: 0px;
         width: root.width;

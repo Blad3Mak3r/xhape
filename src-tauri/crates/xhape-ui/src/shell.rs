@@ -666,9 +666,12 @@ impl Shell {
     }
 
     fn update_busy(&self) -> bool {
-        self.about_update.borrow().as_ref().is_some_and(|update| {
-            matches!(update.step, UpdateStep::Checking | UpdateStep::Installing)
-        })
+        self.about_update
+            .borrow()
+            .as_ref()
+            .is_some_and(|update| {
+                matches!(update.step, UpdateStep::Checking | UpdateStep::Installing)
+            })
     }
 
     fn set_update(&self, step: UpdateStep, version: &str, code: &str, progress: f32) {

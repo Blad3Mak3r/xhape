@@ -1,6 +1,6 @@
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { AboutModal, AboutState } from "about.slint";
+import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { ConfirmDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
@@ -549,7 +549,7 @@ export component WelcomeWindow inherits BaseWindow {
                 }
             }
         }
-    
+
     }
     if root.asking-delete-path != "": ConfirmDialog {
         title: @tr("delete.title" => "Delete {0}?", root.asking-delete-name);
@@ -573,7 +573,7 @@ export component WelcomeWindow inherits BaseWindow {
         }
         cancelled => { root.asking-discard-id = ""; }
     }
-    if AboutState.visible: AboutModal {
+    AboutOverlay {
         x: 0px;
         y: 0px;
         width: root.width;

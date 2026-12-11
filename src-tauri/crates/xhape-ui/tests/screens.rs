@@ -197,6 +197,7 @@ fn the_windows_of_u5_should_draw() {
 
     let about_host = WelcomeWindow::new().unwrap();
     let about = about_host.global::<AboutState>();
+    about.set_animate_transitions(false);
     about.set_version("0.7.0".into());
     about.set_visible(true);
     let update = |step, version: &str, code: &str, progress| UpdateView {
@@ -220,9 +221,13 @@ fn the_windows_of_u5_should_draw() {
     shoot(&about_host, 760, 520, "u5-update-failed.png");
     shoot(&about_host, 640, 420, "u5-about-compact.png");
     let cue_about = EditorWindow::new().unwrap();
+    cue_about.global::<AboutState>().set_animate_transitions(false);
+    cue_about.global::<AboutState>().set_version("0.7.0".into());
     cue_about.global::<AboutState>().set_visible(true);
     shoot(&cue_about, 1100, 860, "u5-about-cue.png");
     let vj_about = xhape_ui::VjWindow::new().unwrap();
+    vj_about.global::<AboutState>().set_animate_transitions(false);
+    vj_about.global::<AboutState>().set_version("0.7.0".into());
     vj_about.global::<AboutState>().set_visible(true);
     shoot(&vj_about, 1280, 800, "u5-about-vj.png");
 

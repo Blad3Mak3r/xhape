@@ -7,8 +7,8 @@ fn main() {
             .expect("embed the Xhape icon in xhape-slint.exe");
     }
 
-    // `std-widgets` is used for `AboutSlint` only (the licence attribution of Slint): the widget kit is
-    // ours (U4). The catalogue is generated from the message tables of `src/i18n` by `npm run i18n:po`.
+    // The widget kit is ours (U4). The catalogue is generated from the message tables of `src/i18n`
+    // by `npm run i18n:po`.
     // Debug builds keep the debug info the tests need to find elements.
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent-dark".into())
