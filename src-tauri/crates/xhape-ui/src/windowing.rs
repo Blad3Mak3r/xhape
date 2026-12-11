@@ -120,6 +120,27 @@ fn display_at(event_loop: &ActiveEventLoop, (x, y): (f64, f64)) -> Option<Monito
     })
 }
 
+/// Apply the icon embedded in the native executable to both Windows icon slots.
+#[cfg(target_os = "windows")]
+pub fn with_app_icon(attributes: WindowAttributes) -> WindowAttributes {
+    use slint::winit_030::winit::dpi::PhysicalSize;
+    use slint::winit_030::winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+    use slint::winit_030::winit::window::Icon;
+
+    // Keep this ordinal in sync with windows-icon.rc.
+    const APP_ICON: u16 = 1;
+    let load = |size| match Icon::from_resource(APP_ICON, size) {
+        Ok(icon) => Some(icon),
+        Err(error) => {
+            log::warn!("could not load the Xhape window icon: {error}");
+            None
+        }
+    };
+    attributes
+        .with_window_icon(load(Some(PhysicalSize::new(16, 16))))
+        .with_taskbar_icon(load(None))
+}
+
 fn create(
     event_loop: &ActiveEventLoop,
     spec: &WindowSpec,
@@ -130,6 +151,10 @@ fn create(
         .with_position(LogicalPosition::new(spec.position.0, spec.position.1))
         .with_inner_size(LogicalSize::new(spec.size.0, spec.size.1))
         .with_active(false);
+    #[cfg(target_os = "windows")]
+    {
+        attributes = with_app_icon(attributes);
+    }
     if spec.fullscreen {
         attributes =
             attributes
