@@ -16,14 +16,33 @@ if (-not $IsWindows) {
 
 $root = Split-Path -Parent $PSScriptRoot
 
-# Find an installation with the C++ workload, even from a regular or x86 shell.
+# Find the compiler files rather than relying solely on the latest component ID:
+# older, individually installed MSVC toolsets need not register that component.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-if (-not (Test-Path -LiteralPath $vswhere)) {
-    throw 'Visual Studio Installer not found. Install Visual Studio 2022 or newer with Desktop development with C++.'
-}
-$vsPath = & $vswhere -latest -products '*' -version '[17.0,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if ($LASTEXITCODE -ne 0 -or -not $vsPath) {
-    throw 'MSVC not found. Install Desktop development with C++ and the Windows SDK in Visual Studio Installer.'
+$vsCandidates = @(
+    if (Test-Path -LiteralPath $vswhere) {
+        & $vswhere -latest -products '*' -version '[17.0,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        & $vswhere -products '*' -prerelease -version '[17.0,)' -property installationPath
+    }
+    $env:VSINSTALLDIR
+    foreach ($directory in @(
+        (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022')
+        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\2022')
+    )) {
+        if (Test-Path -LiteralPath $directory) {
+            Get-ChildItem -LiteralPath $directory -Directory | Select-Object -ExpandProperty FullName
+        }
+    }
+)
+$vsPath = $vsCandidates | Where-Object {
+    $_ -and
+    (Test-Path (Join-Path $_ 'Common7\Tools\Launch-VsDevShell.ps1')) -and
+    (Test-Path (Join-Path $_ 'VC\Tools\MSVC\*\bin\Hostx64\x64\cl.exe')) -and
+    (Test-Path (Join-Path $_ 'VC\Tools\MSVC\*\include\excpt.h'))
+} | Select-Object -First 1
+if (-not $vsPath) {
+    $detected = ($vsCandidates | Where-Object { $_ } | Select-Object -Unique) -join '; '
+    throw "No Visual Studio installation with x64 cl.exe and excpt.h found. Detected installations: $detected. In Visual Studio Installer, install the MSVC x64/x86 build tools and Windows SDK under Desktop development with C++."
 }
 & (Join-Path $vsPath 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
 
