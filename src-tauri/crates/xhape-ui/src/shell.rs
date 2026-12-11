@@ -24,7 +24,7 @@ use crate::cue_editor::{CueEditor, load_document};
 use crate::vj_editor::VjEditor;
 use crate::windowing::WindowPresentation;
 use crate::{
-    AboutWindow, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
+    AboutState, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
     WelcomeWindow, Words, gpu, language, links, welcome, windowing,
 };
 
@@ -74,13 +74,13 @@ struct Windows {
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
     editor: Option<Rc<CueEditor>>,
-    about: Option<AboutWindow>,
     graph: Option<GraphWindow>,
 }
 
 pub struct Shell {
     app: Arc<App>,
     windows: RefCell<Windows>,
+    about_update: RefCell<Option<UpdateView>>,
 }
 
 /// Shows a window, watching for the wgpu device it renders with.
@@ -105,6 +105,7 @@ impl Shell {
         let shell = Rc::new(Self {
             app,
             windows: RefCell::default(),
+            about_update: RefCell::default(),
         });
         SHELL.with(|cell| {
             let _ = cell.set(Rc::clone(&shell));
@@ -245,9 +246,6 @@ impl Shell {
     fn hide_welcome(&self) {
         let mut windows = self.windows.borrow_mut();
         if let Some(welcome) = windows.welcome.take() {
-            if let Some(about) = &windows.about {
-                hide(about);
-            }
             hide(&welcome);
         }
     }
@@ -611,79 +609,92 @@ impl Shell {
         );
     }
 
-    /// The About window, which also looks for an update, as asking which build this is asks whether it is the latest.
+    /// Open the shared About overlay in the window hosting the current screen.
     pub(crate) fn show_about(self: &Rc<Self>) {
-        if self.windows.borrow().about.is_none() {
-            match AboutWindow::new() {
-                Ok(window) => {
-                    crate::apply_theme!(window);
-                    window.set_version(env!("CARGO_PKG_VERSION").into());
-                    self.install_about(&window);
-                    self.windows.borrow_mut().about = Some(window);
-                }
-                Err(err) => return log::error!("About did not open: {err}"),
-            }
-        }
         let windows = self.windows.borrow();
-        if let Some(window) = &windows.about {
-            window.set_welcome_visible(windows.welcome.is_some());
-            if let Err(err) = show(window) {
-                return log::error!("About did not open: {err}");
-            }
-            if windows.welcome.is_some() {
-                windowing::place(window, self.current_monitor(), WindowPresentation::Above);
-            }
-            drop(windows);
+        macro_rules! open_about {
+            ($window:expr) => {{
+                let about = $window.global::<AboutState>();
+                if about.get_visible() {
+                    return;
+                }
+                about.set_version(env!("CARGO_PKG_VERSION").into());
+                if let Some(update) = self.about_update.borrow().clone() {
+                    about.set_update(update);
+                }
+                let shell = Rc::downgrade(self);
+                about.on_check_update(move || {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.check_update();
+                    }
+                });
+                let shell = Rc::downgrade(self);
+                about.on_install_update(move || {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.install_update();
+                    }
+                });
+                let shell = Rc::downgrade(self);
+                about.on_open_link(move |name| {
+                    if let Some(shell) = shell.upgrade() {
+                        let version = shell
+                            .about_update
+                            .borrow()
+                            .as_ref()
+                            .map(|update| update.version.to_string())
+                            .unwrap_or_default();
+                        links::open(&name, &version);
+                    }
+                });
+                about.set_visible(true);
+            }};
+        }
+        if let Some(window) = &windows.welcome {
+            open_about!(window);
+        } else if let Some(editor) = &windows.editor {
+            open_about!(editor.window());
+        } else if let Some(editor) = &windows.vj {
+            open_about!(editor.window());
+        } else {
+            return;
+        }
+        drop(windows);
+        // Reopening the dialog must not restart an ongoing check or installation.
+        if !self.update_busy() {
             self.check_update();
         }
     }
 
-    fn install_about(self: &Rc<Self>, window: &AboutWindow) {
-        let shell = Rc::downgrade(self);
-        window.on_check_update({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.check_update();
-                }
-            }
-        });
-        window.on_install_update({
-            let shell = shell.clone();
-            move || {
-                if let Some(shell) = shell.upgrade() {
-                    shell.install_update();
-                }
-            }
-        });
-        let weak = window.as_weak();
-        window.on_open_link(move |name| {
-            let version = weak
-                .upgrade()
-                .map(|window| window.get_update().version.to_string())
-                .unwrap_or_default();
-            links::open(&name, &version);
-        });
-        let weak = window.as_weak();
-        window.on_close_requested(move || {
-            if let Some(window) = weak.upgrade() {
-                let _ = window.hide();
-            }
-        });
+    fn update_busy(&self) -> bool {
+        self.about_update.borrow().as_ref().is_some_and(|update| {
+            matches!(update.step, UpdateStep::Checking | UpdateStep::Installing)
+        })
     }
 
     fn set_update(&self, step: UpdateStep, version: &str, code: &str, progress: f32) {
-        if let Some(window) = &self.windows.borrow().about {
-            window.set_update(UpdateView {
-                step,
-                version: version.into(),
-                code: code.into(),
-                progress,
-            });
+        let update = UpdateView {
+            step,
+            version: version.into(),
+            code: code.into(),
+            progress,
+        };
+        *self.about_update.borrow_mut() = Some(update.clone());
+        let windows = self.windows.borrow();
+        if let Some(window) = &windows.welcome {
+            window.global::<AboutState>().set_update(update.clone());
+        }
+        if let Some(editor) = &windows.editor {
+            editor.window().global::<AboutState>().set_update(update.clone());
+        }
+        if let Some(editor) = &windows.vj {
+            editor.window().global::<AboutState>().set_update(update);
         }
     }
 
     fn check_update(self: &Rc<Self>) {
+        if self.update_busy() {
+            return;
+        }
         self.set_update(UpdateStep::Checking, "", "", -1.0);
         self.background(
             |app| app.update_check(),
@@ -698,13 +709,18 @@ impl Shell {
     }
 
     fn install_update(self: &Rc<Self>) {
+        if self.update_busy() {
+            return;
+        }
         let version = self
-            .windows
+            .about_update
             .borrow()
-            .about
             .as_ref()
-            .map(|window| window.get_update().version.to_string())
+            .map(|update| update.version.to_string())
             .unwrap_or_default();
+        if version.is_empty() {
+            return;
+        }
         self.set_update(UpdateStep::Installing, &version, "", -1.0);
         let shown = version.clone();
         self.background(
@@ -834,9 +850,6 @@ impl Shell {
                 Ok(()) => {
                     shell.close_tools();
                     let mut windows = shell.windows.borrow_mut();
-                    if let Some(about) = &windows.about {
-                        hide(about);
-                    }
                     if let Some(old) = windows.editor.take() {
                         hide(old.window());
                     }

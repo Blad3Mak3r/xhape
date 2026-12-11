@@ -15,7 +15,7 @@ use xhape_project::keymap::{self, Overrides};
 use xhape_project::{AudioOutput, LtcOutput, MtcOutput, OutputConfig};
 use xhape_ui::editor::{self, Keys, LampInput, MenuState, Presence, Presences};
 use xhape_ui::{
-    AboutWindow, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow, StartupState,
+    AboutState, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow, StartupState,
     TemplateRow, UpdateStep, UpdateView, WelcomeWindow, Words,
 };
 
@@ -195,8 +195,10 @@ fn the_windows_of_u5_should_draw() {
     let empty = WelcomeWindow::new().unwrap();
     shoot(&empty, 1100, 860, "u5-welcome-empty.png");
 
-    let about = AboutWindow::new().unwrap();
+    let about_host = WelcomeWindow::new().unwrap();
+    let about = about_host.global::<AboutState>();
     about.set_version("0.7.0".into());
+    about.set_visible(true);
     let update = |step, version: &str, code: &str, progress| UpdateView {
         step,
         version: version.into(),
@@ -204,18 +206,25 @@ fn the_windows_of_u5_should_draw() {
         progress,
     };
     about.set_update(update(UpdateStep::Current, "", "", -1.0));
-    shoot(&about, 380, 760, "u5-about.png");
+    shoot(&about_host, 760, 520, "u5-about.png");
     about.set_update(update(UpdateStep::Available, "0.8.0", "", -1.0));
-    shoot(&about, 380, 760, "u5-update-available.png");
+    shoot(&about_host, 760, 520, "u5-update-available.png");
     about.set_update(update(UpdateStep::Installing, "0.8.0", "", 0.45));
-    shoot(&about, 380, 760, "u5-update-installing.png");
+    shoot(&about_host, 760, 520, "u5-update-installing.png");
     about.set_update(update(
         UpdateStep::Failed,
         "0.8.0",
         "connection reset",
         -1.0,
     ));
-    shoot(&about, 380, 760, "u5-update-failed.png");
+    shoot(&about_host, 760, 520, "u5-update-failed.png");
+    shoot(&about_host, 640, 420, "u5-about-compact.png");
+    let cue_about = EditorWindow::new().unwrap();
+    cue_about.global::<AboutState>().set_visible(true);
+    shoot(&cue_about, 1100, 860, "u5-about-cue.png");
+    let vj_about = xhape_ui::VjWindow::new().unwrap();
+    vj_about.global::<AboutState>().set_visible(true);
+    shoot(&vj_about, 1280, 800, "u5-about-vj.png");
 
     let editor = EditorWindow::new().unwrap();
     editor.set_show_name("Opening night".into());
