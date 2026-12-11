@@ -22,6 +22,7 @@ use xhape_project::ProjectMode;
 
 use crate::cue_editor::{CueEditor, load_document};
 use crate::vj_editor::VjEditor;
+use crate::windowing::WindowPresentation;
 use crate::{
     AboutWindow, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
     WelcomeWindow, Words, gpu, language, links, welcome, windowing,
@@ -121,7 +122,7 @@ impl Shell {
             |_, locale| language::select(locale),
         );
         show(&launcher)?;
-        windowing::place(&launcher, None, false);
+        windowing::place(&launcher, None, WindowPresentation::Above);
         self.windows.borrow_mut().launcher = Some(launcher);
         let app = Arc::clone(&self.app);
         self.background(
@@ -288,7 +289,7 @@ impl Shell {
     ) -> Result<(), PlatformError> {
         let monitor = self.current_monitor();
         show(editor)?;
-        windowing::place(editor, monitor, true);
+        windowing::place(editor, monitor, WindowPresentation::Maximized);
         Ok(())
     }
 
@@ -430,7 +431,7 @@ impl Shell {
         forward!(on_open_original, |shell, id| shell
             .open_original(id.to_string()));
         show(&welcome).map_err(|err| err.to_string())?;
-        windowing::place(&welcome, monitor, false);
+        windowing::place(&welcome, monitor, WindowPresentation::Above);
         self.windows.borrow_mut().welcome = Some(welcome);
         self.reload_welcome();
         Ok(())
@@ -628,6 +629,9 @@ impl Shell {
             window.set_welcome_visible(windows.welcome.is_some());
             if let Err(err) = show(window) {
                 return log::error!("About did not open: {err}");
+            }
+            if windows.welcome.is_some() {
+                windowing::place(window, self.current_monitor(), WindowPresentation::Above);
             }
             drop(windows);
             self.check_update();

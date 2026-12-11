@@ -13,7 +13,9 @@ use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize, PhysicalPositio
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::winit::event_loop::ActiveEventLoop;
 use slint::winit_030::winit::monitor::MonitorHandle;
-use slint::winit_030::winit::window::{Fullscreen, Window, WindowAttributes, WindowId};
+use slint::winit_030::winit::window::{
+    Fullscreen, Window, WindowAttributes, WindowId, WindowLevel,
+};
 use slint::winit_030::{
     CustomApplicationHandler, EventResult, WinitWindowAccessor, invoke_from_active_event_loop,
 };
@@ -83,12 +85,31 @@ impl Default for SlintWindowing {
     }
 }
 
-/// Positions the normal-size window on the current display before asking the OS to maximize it.
+pub(crate) enum WindowPresentation {
+    Above,
+    Maximized,
+}
+
+/// Places the normal-size window before applying its native window state.
 pub(crate) fn place<W: slint::ComponentHandle + 'static>(
     window: &W,
     target: Option<MonitorHandle>,
-    maximize: bool,
+    presentation: WindowPresentation,
 ) {
+    #[cfg(target_os = "linux")]
+    if matches!(presentation, WindowPresentation::Above) {
+        // X11 may discard the initial request before the window manager maps the window.
+        let mut mapped = false;
+        window.window().on_winit_window_event(move |window, event| {
+            if !mapped && matches!(event, WindowEvent::Occluded(_) | WindowEvent::Focused(true)) {
+                mapped = true;
+                window
+                    .with_winit_window(|native| native.set_window_level(WindowLevel::AlwaysOnTop));
+            }
+            EventResult::Propagate
+        });
+    }
+
     let weak = window.as_weak();
     if let Err(err) = slint::spawn_local(async move {
         let Some(window) = weak.upgrade() else {
@@ -113,9 +134,9 @@ pub(crate) fn place<W: slint::ComponentHandle + 'static>(
                 .to_physical(monitor.scale_factor());
             native.set_outer_position(centered_position(work, size));
         }
-        drop(native);
-        if maximize {
-            window.window().set_maximized(true);
+        match presentation {
+            WindowPresentation::Above => native.set_window_level(WindowLevel::AlwaysOnTop),
+            WindowPresentation::Maximized => window.window().set_maximized(true),
         }
     }) {
         log::warn!("the window could not be positioned: {err}");
