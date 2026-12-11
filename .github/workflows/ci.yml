@@ -17,25 +17,44 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  frontend:
-    name: Frontend
+  format:
+    name: Rust Format
     runs-on: ubuntu-latest
+    outputs:
+      public-site: ${{ steps.changes.outputs.public-site }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Detect public site changes
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Run the site checks if the comparison is unavailable (e.g. a first push).
+          if [ -n "$BASE_SHA" ] && {
+            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null ||
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          } && git diff --quiet "$BASE_SHA" HEAD -- \
+            site/ docs/ branding/ src/assets/ src/styles/ \
+            package.json package-lock.json .npmrc README.md LICENSE CHANGELOG.md \
+            scripts/assemble-pages.mjs scripts/assemble-pages.test.mjs \
+            .github/workflows/ci.yml .github/workflows/pages.yml; then
+            echo "public-site=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "public-site=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run lint:css
-      - run: npm run test:ui
-      - run: npm run build
+          components: rustfmt
+      - name: Format
+        working-directory: src-tauri
+        run: cargo fmt --all --check
 
   # The public site: Astro landing and VitePress docs, assembled as one Pages artifact.
   docs:
     name: Public site
+    needs: format
+    if: ${{ !cancelled() && needs.format.outputs.public-site != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,8 +70,9 @@ jobs:
       - run: node --test scripts/assemble-pages.test.mjs
       - run: npm run pages:build
 
-  backend:
-    name: Backend (${{ matrix.os }})
+  native:
+    name: Native CI (${{ matrix.os }})
+    needs: format
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -64,44 +84,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-deps
+        with:
+          native-only: 'true'
       - uses: ./.github/actions/windows-deps
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           key: ${{ env.FFMPEG_CACHE_KEY }}
-      # Formatting does not depend on the platform, so it runs once.
-      - name: Format
-        if: runner.os == 'Linux'
-        run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      # No audio or MIDI hardware on a runner: the tests treat a missing device as a normal state.
+        run: cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings
+      # Includes the Slint testing backend and software-rendered screenshot tests.
+      # No audio or MIDI hardware on a runner: the tests treat a missing device as normal.
       - name: Test
-        run: cargo test --workspace
-
-  build:
-    name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/linux-deps
-      - uses: ./.github/actions/windows-deps
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: ${{ env.FFMPEG_CACHE_KEY }}
-      - run: npm ci
-      # A debug build without installers: enough to catch a compile error that only one platform has.
-      - run: npm run tauri build -- --debug --no-bundle
+        run: cargo test --workspace --exclude xhape-desktop
+      - name: Build native desktop
+        run: cargo build -p xhape-ui --bin xhape-slint
