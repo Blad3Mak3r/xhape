@@ -156,14 +156,17 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `npm run i18n:po` — regenerate the Slint gettext catalogue (`xhape-ui/translations/`) from `src/i18n`; commit the result.
   - `npm run lint:css` — Stylelint on every stylesheet (`.stylelintrc.json`).
   - `npm --prefix docs ci`, then `npm run docs:dev` / `npm run docs:build` — the docs site (VitePress, its own package in
-    `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Docs`
+    `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Public site`
     job fails on a dead link. See [docs/landing-page.md](docs/landing-page.md).
   - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
-  - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace` — from `src-tauri/`.
-- **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`: the frontend checks and build on Linux,
-  `cargo fmt` on Linux, `cargo clippy -- -D warnings` and `cargo test` on Linux and Windows, and a debug
-  `tauri build` on both. macOS support and CI are deferred. Run the same commands locally first, with `-D warnings` on clippy, since CI fails on any warning. Tests must
-  not need audio or MIDI hardware: a runner has none.
+  - `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings`,
+    `cargo test --workspace --exclude xhape-desktop`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.
+- **CI** (`.github/workflows/ci.yml`) on the migration branch runs on pull requests: Rust Format on Linux first,
+  then one Native CI job per supported platform (Linux and Windows) running Clippy, Rust/Slint tests and the
+  native binary build with the commands above. Public site checks run when their inputs change. The legacy
+  Tauri/React CI stays on `main` until the switch-over; it is no longer a gate on `native-ui` (K3).
+  macOS support and CI are deferred. Run the same commands locally first. Tests must not need audio or MIDI
+  hardware: a runner has none.
 - **Releases** (`.github/workflows/release.yml`) are run by hand with a version `X.Y.Z`. `scripts/set-version.mjs` writes it into
   every file that carries it (`package*.json`, `tauri.conf.json`, the Cargo manifests and `Cargo.lock`, the README), so never
   edit a version by hand: run `node scripts/set-version.mjs --check` to see whether they agree. The app updates itself from the
@@ -181,8 +184,9 @@ inside Tauri.
   verification of the app; it does not replace a run in `npm run tauri dev`.
 - Stop the dev process you started (the `tauri dev` process and its Vite server) when you finish, and do not leave
   stray dev servers running.
-- `npm run typecheck`, `npm test`, `npm run build` and the Rust checks above remain required, but they do not replace
-  running the app.
+- On `native-ui`, the native Rust/Slint checks above are required and do not replace running the real native app
+  (`cargo run -p xhape-ui --bin xhape-slint` from `src-tauri/`). The npm desktop checks are required only for
+  legacy Tauri work on `main`.
 
 ## Git workflow
 
