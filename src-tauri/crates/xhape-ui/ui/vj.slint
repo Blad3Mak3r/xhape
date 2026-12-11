@@ -2043,6 +2043,31 @@ component GridCell inherits Rectangle {
             Tooltip { TipBubble { text: root.filled ? @tr("vj.clip.select" => "Select the clip without launching it") : @tr("vj.cell.select" => "Select this empty slot"); } }
         }
     }
+    // A thumbnail can hide the background hover. Draw a neutral, two-tone outline above it:
+    // the dark edge reads against bright pictures, the light edge against dark ones.
+    // Keep selection/queue outlines outside it and leave playback, mapping and drops alone.
+    if root.filled && !root.cell.live && !root.over && !MapState.on
+        && VjData.renaming-cell != root.index && (pic-touch.has-hover || strip-touch.has-hover): Rectangle {
+        private property <length> inset: root.cell.selected ? 2px : root.cell.pending ? 1px : 0px;
+        x: self.inset;
+        y: self.inset;
+        width: root.width - 2 * self.inset;
+        height: root.height - 2 * self.inset;
+        background: transparent;
+        border-radius: 2px;
+        border-width: 1px;
+        border-color: Theme.vj-black;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            background: transparent;
+            border-radius: 1px;
+            border-width: 2px;
+            border-color: Theme.ink;
+        }
+    }
     // The outline: the selection, what is on air, and where a drag is over.
     Rectangle {
         border-radius: 2px;
