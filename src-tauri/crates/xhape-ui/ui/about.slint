@@ -1,4 +1,3 @@
-import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { Button, ButtonVariant, IconButton, Lamp, LampState, Legend } from "widgets.slint";
@@ -137,7 +136,7 @@ component Link inherits Rectangle {
     touch := TouchArea { clicked => { root.clicked(); } }
 }
 
-// About: who made Xhape, which build this is, the way to the next one, and the licence attribution of Slint.
+// About: who made Xhape, which build this is, and the way to the next one.
 export component AboutWindow inherits BaseWindow {
     in property <bool> welcome-visible;
     always-on-top: root.welcome-visible;
@@ -238,12 +237,6 @@ export component AboutWindow inherits BaseWindow {
             Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { root.open-link("privacy"); } }
             Link { text: "GitHub"; clicked => { root.open-link("repo"); } }
             Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { root.open-link("issues"); } }
-        }
-        Rectangle { height: Theme.rule-width; background: Theme.rule; }
-        // The licence attribution of Slint, which draws this window.
-        Rectangle {
-            height: 150px;
-            AboutSlint { }
         }
     }
 }
