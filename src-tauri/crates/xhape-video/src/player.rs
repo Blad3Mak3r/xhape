@@ -222,11 +222,11 @@ impl VideoPlayer {
 
     /// Asks for the frame at `index` (see [`crate::source_frame`]). Never blocks.
     pub fn request(&self, index: u64) {
-        if let Some(requests) = &self.requests {
-            // The thread only stops when this player is dropped.
-            if requests.send(index).is_ok() {
-                self.stats.timing.requests.fetch_add(1, Ordering::Relaxed);
-            }
+        // The thread only stops when this player is dropped.
+        if let Some(requests) = &self.requests
+            && requests.send(index).is_ok()
+        {
+            self.stats.timing.requests.fetch_add(1, Ordering::Relaxed);
         }
     }
 
