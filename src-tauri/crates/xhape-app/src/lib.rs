@@ -32,6 +32,7 @@ pub mod timeline_view;
 pub mod transport;
 pub mod update;
 pub mod video;
+mod viewport;
 pub mod vj;
 pub mod vj_media_tempos;
 pub mod vj_view;

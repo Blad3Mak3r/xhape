@@ -4,25 +4,26 @@
 //! backend's (`xhape_project::mapping`). This writes the answer into `ui/advanced-output.slint` and forwards what the
 //! user did as an edit of the show, which enters the undo history of the editor like any other.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use xhape_app::App;
 use xhape_app::video::{FrameSource, VideoOutputStatus};
 use xhape_app::vj_view::advanced::{
-    Advanced, After, Body, Canvas, Context, Handle, Mode, Number, Outcome, Request, Row, RowKind,
-    Stage, Switch, TreeRow, Word,
+    Advanced, After, Body, Canvas, Context, Handle, Mode, Navigation, Number, Outcome, Request,
+    Row, RowKind, Stage, Switch, TreeRow, Word,
 };
 use xhape_project::ProjectState;
 use xhape_project::mapping::{MappingOp, Point, ScreenOp, Size, VideoScreen};
 
 use super::VjEditor;
 use crate::monitors::{self, Stream};
-use crate::shell::show;
+use crate::windowing::{self, WindowPresentation};
 use crate::{
     AdvancedOutputWindow, AoBlock, AoData, AoGrip, AoMark, AoRow, AoShape, InspectorData,
     MenuEntry, MenuKind, VjButton, VjNumber, VjParam, Words,
@@ -53,6 +54,7 @@ impl View {
 
 struct Inner {
     ao: Advanced,
+    navigation: Navigation,
     status: Option<VideoOutputStatus>,
     /// The size of the composition as the backend says, for when the show does not set one.
     composition: Option<(u32, u32)>,
@@ -86,6 +88,7 @@ pub struct AdvancedOutput {
     models: Models,
     textured: Arc<AtomicBool>,
     timer: Timer,
+    positioned: Cell<bool>,
 }
 
 impl VjEditor {
@@ -233,6 +236,7 @@ impl AdvancedOutput {
     fn new(editor: &Rc<VjEditor>) -> Result<Rc<Self>, String> {
         let window = AdvancedOutputWindow::new().map_err(|err| err.to_string())?;
         crate::apply_widgets!(window);
+        crate::gpu::watch(&window).map_err(|err| err.to_string())?;
         let models = Models {
             tree: Rc::default(),
             blocks: Rc::default(),
@@ -254,6 +258,7 @@ impl AdvancedOutput {
             window,
             inner: RefCell::new(Inner {
                 ao: Advanced::default(),
+                navigation: Navigation::default(),
                 status: None,
                 composition: None,
                 asking: false,
@@ -270,15 +275,27 @@ impl AdvancedOutput {
                 monitors::path(xhape_app::video::gpu_shared(), false) == monitors::Path::Texture,
             )),
             timer: Timer::default(),
+            positioned: Cell::new(false),
         });
         ao.wire();
         Ok(ao)
     }
 
     fn open(self: &Rc<Self>) {
-        if let Err(err) = show(&self.window) {
+        if let Err(err) = self.window.show() {
             return log::error!("the advanced output did not open: {err}");
         }
+        if !self.positioned.replace(true) {
+            let monitor = self.editor.upgrade().and_then(|editor| {
+                editor
+                    .window()
+                    .window()
+                    .with_winit_window(|native| native.current_monitor())
+                    .flatten()
+            });
+            windowing::place(&self.window, monitor, WindowPresentation::Normal);
+        }
+        self.window.invoke_sync_viewport();
         self.window.invoke_focus_keys();
         let weak = Rc::downgrade(self);
         self.timer.start(TimerMode::Repeated, STATUS, move || {
@@ -292,7 +309,12 @@ impl AdvancedOutput {
 
     fn close(&self) {
         self.timer.stop();
-        self.inner.borrow_mut().stream = None;
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.stream = None;
+            inner.navigation.end_pan();
+            inner.ao.cancel();
+        }
         let _ = self.window.hide();
     }
 
@@ -491,6 +513,7 @@ impl AdvancedOutput {
             data.set_guides_path(guides_path(&canvas, aspect).into());
         }
         data.set_aspect(aspect);
+        self.write_navigation(&inner.navigation);
 
         // The tree.
         inner.tree = inner.ao.tree(&view.screens, inner.status.as_ref());
@@ -613,6 +636,20 @@ impl AdvancedOutput {
             })
             .map(|stream| (want, stream));
         }
+    }
+
+    fn write_navigation(&self, navigation: &Navigation) {
+        let data = self.window.global::<AoData>();
+        // Fitting uses only the aspect ratio, before the independent logical-pixel zoom.
+        let frame = navigation.frame(Size {
+            width: data.get_aspect(),
+            height: 1.0,
+        });
+        data.set_picture_x(frame.x);
+        data.set_picture_y(frame.y);
+        data.set_picture_width(frame.width);
+        data.set_picture_height(frame.height);
+        data.set_zoom_label(format!("{:.0}%", navigation.percent()).into());
     }
 
     // ---- What the user did ----
@@ -766,17 +803,38 @@ impl AdvancedOutput {
             },
         );
         self.on(
-            |d, f| d.on_canvas_down(move |x, y, w, h, shift| f((x, y, w, h, shift))),
-            |ao, (x, y, w, h, shift)| {
+            |d, f| d.on_viewport_resized(move |w, h| f((w, h))),
+            |ao, (w, h)| {
+                let mut inner = ao.inner.borrow_mut();
+                let cancelled = inner.ao.cancel();
+                inner.navigation.end_pan();
+                inner.navigation.resize(w, h);
+                ao.write_navigation(&inner.navigation);
+                drop(inner);
+                if cancelled {
+                    ao.draw();
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_canvas_down(move |x, y, shift, middle| f((x, y, shift, middle))),
+            |ao, (x, y, shift, middle)| {
                 ao.window.invoke_focus_keys();
                 let mut inner = ao.inner.borrow_mut();
+                if inner.ao.dragging() || inner.navigation.panning() {
+                    return;
+                }
+                let at = Point { x, y };
+                if middle {
+                    inner.navigation.begin_pan(at);
+                    return;
+                }
                 let Some(view) = ao.view(&inner) else {
                     return;
                 };
                 let size = view.stage(inner.ao.stage);
-                let changed = inner
-                    .ao
-                    .press(&view.screens, size, Point { x, y }, (w, h), shift);
+                let (at, pixels) = inner.navigation.picture_point(size, at);
+                let changed = inner.ao.press(&view.screens, size, at, pixels, shift);
                 drop(inner);
                 if changed {
                     ao.draw();
@@ -787,6 +845,12 @@ impl AdvancedOutput {
             |d, f| d.on_canvas_moved(move |x, y, alt| f((x, y, alt))),
             |ao, (x, y, alt)| {
                 let mut inner = ao.inner.borrow_mut();
+                let at = Point { x, y };
+                if inner.navigation.panning() {
+                    inner.navigation.pan_to(at);
+                    ao.write_navigation(&inner.navigation);
+                    return;
+                }
                 if !inner.ao.dragging() {
                     return;
                 }
@@ -794,7 +858,8 @@ impl AdvancedOutput {
                     return;
                 };
                 let size = view.stage(inner.ao.stage);
-                let changed = inner.ao.drag(&view.screens, size, Point { x, y }, alt);
+                let (at, _) = inner.navigation.picture_point(size, at);
+                let changed = inner.ao.drag(&view.screens, size, at, alt);
                 drop(inner);
                 if changed {
                     ao.draw();
@@ -802,15 +867,28 @@ impl AdvancedOutput {
             },
         );
         self.on(
-            |d, f| d.on_canvas_up(move |x, y, alt| f((x, y, alt))),
-            |ao, (x, y, alt)| {
+            |d, f| d.on_canvas_up(move |x, y, alt, middle| f((x, y, alt, middle))),
+            |ao, (x, y, alt, middle)| {
                 let commit = {
                     let mut inner = ao.inner.borrow_mut();
+                    if middle || inner.navigation.panning() {
+                        inner.navigation.end_pan();
+                        let cancelled = inner.ao.cancel();
+                        drop(inner);
+                        if cancelled {
+                            ao.draw();
+                        }
+                        return;
+                    }
+                    if !inner.ao.dragging() {
+                        return;
+                    }
                     let Some(view) = ao.view(&inner) else {
                         return;
                     };
                     let size = view.stage(inner.ao.stage);
-                    inner.ao.release(size, Point { x, y }, alt)
+                    let (at, _) = inner.navigation.picture_point(size, Point { x, y });
+                    inner.ao.release(size, at, alt)
                 };
                 match commit {
                     // One undo step for the whole drag.
@@ -827,8 +905,40 @@ impl AdvancedOutput {
         self.on(
             |d, f| d.on_canvas_cancelled(move || f(())),
             |ao, ()| {
-                ao.inner.borrow_mut().ao.cancel();
-                ao.draw();
+                let mut inner = ao.inner.borrow_mut();
+                inner.navigation.end_pan();
+                let redraw = inner.ao.cancel();
+                drop(inner);
+                if redraw {
+                    ao.draw();
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_wheel_zoom(move |x, y, delta| f((x, y, delta))),
+            |ao, (x, y, delta)| {
+                let mut inner = ao.inner.borrow_mut();
+                if !inner.ao.dragging() && !inner.navigation.panning() {
+                    inner
+                        .navigation
+                        .zoom(Point { x, y }, (delta * 0.002).clamp(-0.4, 0.4).exp());
+                    ao.write_navigation(&inner.navigation);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_zoom_step(f),
+            |ao, step| {
+                let mut inner = ao.inner.borrow_mut();
+                if !inner.ao.dragging() && !inner.navigation.panning() {
+                    if step == 0 {
+                        inner.navigation.fit();
+                    } else {
+                        inner.navigation.zoom_center(1.25_f32.powi(step));
+                    }
+                    ao.write_navigation(&inner.navigation);
+                    ao.window.invoke_focus_keys();
+                }
             },
         );
         let weak = Rc::downgrade(self);
@@ -837,13 +947,39 @@ impl AdvancedOutput {
                 .is_some_and(|ao| ao.key(&text, ctrl, alt, shift, meta))
         });
         self.wire_props();
+        let weak = self.window.as_weak();
+        self.window.on_minimize(move || {
+            if let Some(window) = weak.upgrade() {
+                window.window().set_minimized(true);
+            }
+        });
+        let weak = self.window.as_weak();
+        self.window.on_maximize(move || {
+            if let Some(window) = weak.upgrade() {
+                let window = window.window();
+                window.set_maximized(!window.is_maximized());
+            }
+        });
+        let weak = self.window.as_weak();
+        self.window.on_drag_window(move || {
+            if let Some(window) = weak.upgrade() {
+                window.window().with_winit_window(|native| {
+                    let _ = native.drag_window();
+                });
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.window.on_close_window(move || {
+            if let Some(ao) = weak.upgrade() {
+                ao.close();
+            }
+        });
         let weak = Rc::downgrade(self);
         self.window.window().on_close_requested(move || {
             if let Some(ao) = weak.upgrade() {
-                ao.timer.stop();
-                ao.inner.borrow_mut().stream = None;
+                ao.close();
             }
-            slint::CloseRequestResponse::HideWindow
+            slint::CloseRequestResponse::KeepWindowShown
         });
     }
 

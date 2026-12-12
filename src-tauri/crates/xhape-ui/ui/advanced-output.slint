@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
+import { TitleBar } from "title-bar.slint";
 import { Button, ButtonVariant, Icon, Segments, TextField, TipBubble } from "widgets.slint";
 import { InspectorBody, VjParam } from "vj-inspector.slint";
 
@@ -105,10 +106,18 @@ export global AoData {
     callback row-clicked(int, bool);
     callback row-hidden(int);
     callback row-switched(int);
-    callback canvas-down(float, float, length, length, bool);
+    in property <length> picture-x;
+    in property <length> picture-y;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    in property <string> zoom-label: "100%";
+    callback viewport-resized(float, float);
+    callback canvas-down(float, float, bool, bool);
     callback canvas-moved(float, float, bool);
-    callback canvas-up(float, float, bool);
+    callback canvas-up(float, float, bool, bool);
     callback canvas-cancelled();
+    callback wheel-zoom(float, float, float);
+    callback zoom-step(int);
     // A key of the window: the text, and whether Ctrl, Alt, Shift and Meta were down. True when it was taken.
     callback key(string, bool, bool, bool, bool) -> bool;
 }
@@ -296,10 +305,6 @@ component Tree inherits Rectangle {
 
 // The picture with the shapes over it: a press says where it fell and the backend's answer redraws what is picked.
 component Canvas inherits Rectangle {
-    in property <length> area-w;
-    in property <length> area-h;
-    width: min(root.area-w, root.area-h * AoData.aspect);
-    height: self.width / AoData.aspect;
     background: #000000;
     border-width: 1px;
     border-color: Theme.rule-strong;
@@ -431,23 +436,7 @@ component Canvas inherits Rectangle {
             border-color: Theme.ink;
         }
     }
-    // A little wider than the picture, so that the handles that sit half outside it can be taken.
-    touch := TouchArea {
-        x: -24px;
-        y: -24px;
-        width: root.width + 48px;
-        height: root.height + 48px;
-        pointer-event(event) => {
-            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                AoData.canvas-down((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, root.width, root.height, event.modifiers.shift);
-            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                AoData.canvas-up((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, event.modifiers.alt);
-            } else if event.kind == PointerEventKind.cancel {
-                AoData.canvas-cancelled();
-            }
-        }
-        moved => { AoData.canvas-moved((self.mouse-x - 24px) / root.width, (self.mouse-y - 24px) / root.height, false); }
-    }
+
 }
 
 // An icon switch of the tools: lit in phosphor while on, and its name in a tooltip.
@@ -504,6 +493,7 @@ component NumberBox inherits HorizontalLayout {
 
 // The middle: the tools over the picture, and the hints under it.
 component Middle inherits Rectangle {
+    public function sync-viewport() { viewport.resized(); }
     background: Theme.vj-well;
     border-radius: 2px;
     VerticalLayout {
@@ -578,13 +568,73 @@ component Middle inherits Rectangle {
                 }
             }
         }
-        fit := Rectangle {
+        viewport := Rectangle {
             vertical-stretch: 1;
+            clip: true;
+            function resized() { AoData.viewport-resized(self.width / 1px, self.height / 1px); }
+            init => { self.resized(); }
+            changed width => { self.resized(); }
+            changed height => { self.resized(); }
             Canvas {
-                area-w: fit.width - 48px;
-                area-h: fit.height - 48px;
-                x: (fit.width - self.width) / 2;
-                y: (fit.height - self.height) / 2;
+                x: AoData.picture-x;
+                y: AoData.picture-y;
+                width: AoData.picture-width;
+                height: AoData.picture-height;
+            }
+            TouchArea {
+                pointer-event(event) => {
+                    let x = self.mouse-x / 1px;
+                    let y = self.mouse-y / 1px;
+                    let middle = event.button == PointerEventButton.middle;
+                    if event.kind == PointerEventKind.down && (middle || event.button == PointerEventButton.left) {
+                        AoData.canvas-down(x, y, event.modifiers.shift, middle);
+                    } else if event.kind == PointerEventKind.up {
+                        // Any button release ends Slint's implicit pointer grab.
+                        if middle || event.button == PointerEventButton.left {
+                            AoData.canvas-up(x, y, event.modifiers.alt, middle);
+                        } else {
+                            AoData.canvas-cancelled();
+                        }
+                    } else if event.kind == PointerEventKind.move {
+                        AoData.canvas-moved(x, y, event.modifiers.alt);
+                    } else if event.kind == PointerEventKind.cancel {
+                        AoData.canvas-cancelled();
+                    }
+                }
+                scroll-event(event) => {
+                    AoData.wheel-zoom(self.mouse-x / 1px, self.mouse-y / 1px, event.delta-y / 1px);
+                    accept
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 6px;
+            alignment: start;
+            Button {
+                width: 30px;
+                text: "−";
+                tooltip: @tr("vj.ao.zoomOut" => "Zoom out");
+                clicked => { AoData.zoom-step(-1); }
+            }
+            Text {
+                width: 42px;
+                text: AoData.zoom-label;
+                color: Theme.ink;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+            Button {
+                width: 30px;
+                text: "+";
+                tooltip: @tr("vj.ao.zoomIn" => "Zoom in");
+                clicked => { AoData.zoom-step(1); }
+            }
+            Button {
+                text: @tr("vj.ao.fit" => "Fit");
+                tooltip: @tr("vj.ao.fitTip" => "Fit the picture to the viewport");
+                clicked => { AoData.zoom-step(0); }
             }
         }
         VerticalLayout {
@@ -605,6 +655,12 @@ component Middle inherits Rectangle {
                 font-size: 12px;
                 wrap: word-wrap;
             }
+            Text {
+                text: @tr("vj.ao.navigationHint" => "Scroll to zoom · Middle-drag to pan");
+                color: Theme.ink-faint;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
             if AoData.message != "": Text {
                 text: AoData.message;
                 color: Theme.signal;
@@ -617,12 +673,18 @@ component Middle inherits Rectangle {
 
 export component AdvancedOutputWindow inherits BaseWindow {
     title: @tr("vj.ao.title" => "Advanced Output");
+    no-frame: true;
+    callback minimize();
+    callback maximize();
+    callback drag-window();
+    callback close-window();
     background: Theme.vj-ground;
     preferred-width: 1200px;
     preferred-height: 760px;
     min-width: 760px;
     min-height: 480px;
     public function focus-keys() { keys.focus(); }
+    public function sync-viewport() { middle.sync-viewport(); }
     keys := FocusScope {
         key-pressed(event) => {
             if AoData.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) { return accept; }
@@ -636,6 +698,13 @@ export component AdvancedOutputWindow inherits BaseWindow {
         y: 0;
         width: root.width;
         height: root.height;
+        TitleBar {
+            title: root.title;
+            drag-window => { root.drag-window(); }
+            minimize => { root.minimize(); }
+            maximize => { root.maximize(); }
+            close-window => { root.close-window(); }
+        }
         Rectangle {
             vertical-stretch: 0;
             height: 44px;
@@ -708,7 +777,7 @@ export component AdvancedOutputWindow inherits BaseWindow {
             Tree {
                 width: clamp(root.width * 0.18, 148px, 252px);
             }
-            Middle {
+            middle := Middle {
                 horizontal-stretch: 1;
             }
             Rectangle {

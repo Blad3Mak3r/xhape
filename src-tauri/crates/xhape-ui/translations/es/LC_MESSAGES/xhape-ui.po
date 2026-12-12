@@ -10667,6 +10667,26 @@ msgctxt "vj.ao.actions"
 msgid "Actions"
 msgstr "Acciones"
 
+msgctxt "vj.ao.zoomOut"
+msgid "Zoom out"
+msgstr "Alejar"
+
+msgctxt "vj.ao.zoomIn"
+msgid "Zoom in"
+msgstr "Acercar"
+
+msgctxt "vj.ao.fit"
+msgid "Fit"
+msgstr "Ajustar"
+
+msgctxt "vj.ao.fitTip"
+msgid "Fit the picture to the viewport"
+msgstr "Ajustar la imagen al área visible"
+
+msgctxt "vj.ao.navigationHint"
+msgid "Scroll to zoom · Middle-drag to pan"
+msgstr "Rueda para acercar o alejar · Arrastra con el botón central para desplazar"
+
 msgctxt "vj.ao.rotateHandle"
 msgid "Selection rotation handle"
 msgstr "Tirador de rotación"
