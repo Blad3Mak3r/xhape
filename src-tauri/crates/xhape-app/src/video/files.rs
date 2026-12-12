@@ -435,7 +435,8 @@ impl App {
             .video_probes
             .file(&self.session, asset)
             .map_err(|err| err.to_string())?;
-        let Some(mut reader) = xhape_video::AudioReader::open(&path).map_err(|err| err.to_string())?
+        let Some(mut reader) =
+            xhape_video::AudioReader::open(&path).map_err(|err| err.to_string())?
         else {
             return Ok(None);
         };
