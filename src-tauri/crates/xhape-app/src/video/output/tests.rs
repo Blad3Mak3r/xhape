@@ -66,6 +66,7 @@ fn clip(id: &str) -> Clip {
         column: Some("c1".into()),
         slot: None,
         asset: "v1".into(),
+        audio_removed: false,
         generator: None,
         name: None,
         playback: Playback::Loop,
