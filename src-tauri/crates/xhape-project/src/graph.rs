@@ -11,7 +11,7 @@ mod groups;
 mod macros;
 mod presets;
 pub mod shader;
-pub use edit::{CanvasEdit, CanvasEditResult};
+pub use edit::{CanvasClipboard, CanvasEdit, CanvasEditResult};
 pub use groups::{Group, GroupBox, Inlet, MacroTag, Outlet, Port, ScopeView, ViewEdge, ViewEnd};
 pub use macros::{Macro, MacroInput};
 pub use presets::{effect_presets, generator_presets, mixer_presets};

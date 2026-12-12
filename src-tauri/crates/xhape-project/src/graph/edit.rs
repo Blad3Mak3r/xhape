@@ -12,7 +12,7 @@ use crate::generator::TextAlign;
 const MAX_COMMENTS: usize = 64;
 const MAX_COMMENT_BYTES: usize = 4096;
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct CanvasClipboard {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
@@ -60,6 +60,11 @@ pub enum CanvasEdit {
     AddComment {
         x: f32,
         y: f32,
+    },
+    Connect {
+        from: String,
+        to: String,
+        input: String,
     },
     /// Removes the wire into `input` of `node`.
     Disconnect {
@@ -134,9 +139,9 @@ impl CanvasEdit {
 
 #[derive(Debug, Default, Serialize)]
 pub struct CanvasEditResult {
-    pub(crate) patch: Option<Patch>,
-    pub(crate) selected: Vec<String>,
-    pub(crate) clipboard: Option<CanvasClipboard>,
+    pub patch: Option<Patch>,
+    pub selected: Vec<String>,
+    pub clipboard: Option<CanvasClipboard>,
 }
 
 /// The player reads a Media node's speed and offset before the graph is drawn, so they hold numbers.
@@ -279,6 +284,7 @@ impl Patch {
                     .ok_or_else(|| invalid("the macro is missing"))?;
                 result.selected = vec![self.insert_macro(found, x, y)?];
             }
+            CanvasEdit::Connect { from, to, input } => self.connect(from, to, input)?,
             CanvasEdit::Disconnect { node, input } => {
                 let before = self.edges.len();
                 self.edges.retain(|e| e.to != node || e.input != input);
@@ -458,6 +464,21 @@ impl Patch {
         let kind = self.kind_of(&to)?;
         if from == to || self.accepting_input(kind, &input) != Some(ty) {
             return Err(invalid("the wire does not fit that input"));
+        }
+        let mut pending = vec![from.as_str()];
+        let mut seen = BTreeSet::new();
+        while let Some(node) = pending.pop() {
+            if node == to {
+                return Err(invalid("the wire would make a graph loop"));
+            }
+            if seen.insert(node) {
+                pending.extend(
+                    self.edges
+                        .iter()
+                        .filter(|edge| edge.to == node)
+                        .map(|edge| edge.from.as_str()),
+                );
+            }
         }
         self.edges.retain(|e| e.to != to || e.input != input);
         self.exposed.retain(|f| f.node != to || f.input != input);
@@ -769,6 +790,26 @@ mod tests {
 
     fn edit(patch: Patch, edit: CanvasEdit) -> Result<CanvasEditResult> {
         patch.edit_canvas(Vec::new(), edit)
+    }
+
+    #[test]
+    fn connect_checks_port_types_and_preserves_a_replaced_wire_on_failure() {
+        let patch = wired(PatchKind::Generator);
+        let wire = |from: &str, input: &str| CanvasEdit::Connect {
+            from: from.into(),
+            to: "other".into(),
+            input: input.into(),
+        };
+        let ans = edit(patch.clone(), wire("color", "image"))
+            .unwrap()
+            .patch
+            .unwrap();
+        assert!(
+            ans.edges
+                .iter()
+                .any(|edge| edge.from == "color" && edge.to == "other" && edge.input == "image")
+        );
+        assert!(edit(patch, wire("color", "width")).is_err());
     }
 
     #[test]

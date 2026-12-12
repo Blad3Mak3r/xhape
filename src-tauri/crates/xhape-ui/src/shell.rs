@@ -23,11 +23,12 @@ use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
 use crate::cue_editor::{CueEditor, load_document};
+use crate::graph_editor::GraphEditor;
 use crate::vj_editor::VjEditor;
 use crate::windowing::WindowPresentation;
 use crate::{
-    AboutState, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
-    WelcomeWindow, Words, gpu, language, links, welcome, windowing,
+    AboutState, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView, WelcomeWindow,
+    Words, gpu, language, links, welcome, windowing,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -110,7 +111,7 @@ struct Windows {
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
     editor: Option<Rc<CueEditor>>,
-    graph: Option<GraphWindow>,
+    graph: Option<Rc<GraphEditor>>,
 }
 
 pub struct Shell {
@@ -819,31 +820,57 @@ impl Shell {
         self.changing_project.get()
     }
 
+    fn can_close_tools(&self) -> bool {
+        let graph = self.windows.borrow().graph.clone();
+        graph.is_none_or(|graph| graph.can_discard())
+    }
+
     /// The tools of the editor go with it.
-    pub(crate) fn close_tools(&self) {
-        if let Some(graph) = self.windows.borrow_mut().graph.take() {
-            hide(&graph);
+    fn close_tools(&self) {
+        let graph = self.windows.borrow_mut().graph.take();
+        if let Some(graph) = graph {
+            graph.close();
         }
     }
 
     /// The Graph Editor window, which only a VJ show has.
     pub(crate) fn open_graph(self: &Rc<Self>) {
+        if self.changing_project() {
+            return;
+        }
         if !self.app.project_is_vj() {
             log::warn!("the Graph Editor requires an open VJ project");
             return;
         }
-        let mut windows = self.windows.borrow_mut();
-        if windows.graph.is_none() {
-            match GraphWindow::new() {
-                Ok(window) => {
-                    crate::apply_theme!(window);
-                    windows.graph = Some(window);
+        let (graph, project_work) = {
+            let windows = self.windows.borrow();
+            (
+                windows.graph.clone(),
+                windows.vj.as_ref().map(|editor| editor.project_work()),
+            )
+        };
+        let Some(project_work) = project_work else {
+            return;
+        };
+        let graph = match graph {
+            Some(graph) => graph,
+            None => match GraphEditor::new(self, Arc::clone(&self.app), project_work) {
+                Ok(graph) => {
+                    self.windows.borrow_mut().graph = Some(graph.clone());
+                    graph
                 }
                 Err(err) => return log::error!("the Graph Editor did not open: {err}"),
-            }
-        }
-        if let Some(Err(err)) = windows.graph.as_ref().map(show) {
+            },
+        };
+        if let Err(err) = graph.show() {
             log::error!("the Graph Editor did not open: {err}");
+        }
+    }
+
+    pub(crate) fn graph_changed(&self) {
+        let graph = self.windows.borrow().graph.clone();
+        if let Some(graph) = graph {
+            graph.load_library();
         }
     }
 
@@ -865,6 +892,9 @@ impl Shell {
         project: Arc<ProjectWork>,
         make: impl FnOnce(&App, &ProjectRevision) -> Result<Option<Document>, String> + Send + 'static,
     ) {
+        if self.changing_project() || !self.can_close_tools() {
+            return;
+        }
         self.change_editor(project, make, |shell, document| {
             if let Err(err) = shell.show_editor(document) {
                 shell.show_welcome()?;
@@ -877,7 +907,7 @@ impl Shell {
 
     /// Replaces the editor with the welcome window once the show can be left.
     pub(crate) fn leave_editor(self: &Rc<Self>, project: Arc<ProjectWork>) {
-        if self.changing_project() {
+        if self.changing_project() || !self.can_close_tools() {
             return;
         }
         if let Err(err) = self.show_welcome() {
