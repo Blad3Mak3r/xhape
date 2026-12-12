@@ -314,6 +314,12 @@ mod tests {
         assert!(window.get_modal_open());
         window.set_asking_unsaved(false);
         assert!(!window.get_modal_open());
+
+        let about = window.global::<crate::AboutState>();
+        about.set_visible(true);
+        assert!(window.get_modal_open());
+        about.set_visible(false);
+        assert!(!window.get_modal_open());
     }
 
     fn grid() -> VjDropGrid {
