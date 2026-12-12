@@ -25,6 +25,7 @@ export component TextField inherits Rectangle {
     in property <string> value;
     in property <bool> invalid;
     in property <bool> monospace;
+    in property <bool> multiline;
     in property <bool> enabled: true;
     in property <string> placeholder;
     in property <TextHorizontalAlignment> align: left;
@@ -71,13 +72,18 @@ export component TextField inherits Rectangle {
             font-family: root.monospace ? Theme.font-measure : Theme.font-ui;
             font-size: Theme.text-body;
             horizontal-alignment: root.align;
-            vertical-alignment: center;
+            vertical-alignment: root.multiline ? top : center;
             selection-background-color: Theme.phosphor;
             selection-foreground-color: Theme.panel-lo;
-            single-line: true;
+            single-line: !root.multiline;
+            wrap: root.multiline ? word-wrap : no-wrap;
             edited => { root.typed(self.text); }
             accepted => { root.entered(self.text); root.commit(); }
             key-pressed(event) => {
+                if root.multiline && event.text == Key.Return && event.modifiers.control {
+                    root.commit();
+                    return accept;
+                }
                 if event.text == Key.Escape {
                     self.text = root.value;
                     self.clear-focus();

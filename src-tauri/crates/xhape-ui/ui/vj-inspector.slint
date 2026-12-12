@@ -1,7 +1,7 @@
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Icon, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -40,6 +40,7 @@ export struct VjButton {
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
 // fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
 // actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
+// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector.
 export struct VjParam {
     kind: int,
     label: string,
@@ -310,6 +311,8 @@ component ParamRow inherits Rectangle {
 
     height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
         : root.p.kind == 1 ? note.preferred-height + 8px
+        : root.p.kind == 12 ? 116px
+        : root.p.kind == 13 ? 52px
         : max(30px, name-measure.preferred-height + 8px);
     // The label wraps in its column as `.vj-f`'s does, so a long one takes more lines and the row grows with it.
     name-measure := Text {
@@ -447,7 +450,8 @@ component ParamRow inherits Rectangle {
             horizontal-stretch: 1;
             picked(index) => { InspectorData.picked(root.at, index); }
         }
-        if root.p.kind == 4: Select {
+        if root.p.kind == 4 || root.p.kind == 14: Select {
+            preview-fonts: root.p.kind == 14;
             y: (parent.height - self.height) / 2;
             height: 26px;
             options: root.p.entries;
@@ -487,15 +491,40 @@ component ParamRow inherits Rectangle {
                 flipped(on) => { InspectorData.flipped(root.at, on); }
             }
         }
-        if root.p.kind == 7: TextField {
+        if root.p.kind == 7 || root.p.kind == 12: TextField {
+            multiline: root.p.kind == 12;
             y: (parent.height - self.height) / 2;
-            height: 26px;
+            height: root.p.kind == 12 ? 108px : 26px;
             value: root.p.text;
             placeholder: root.p.placeholder;
             horizontal-stretch: 1;
             committed(text) => { InspectorData.written(root.at, text); }
         }
-        if root.p.kind >= 10: Select {
+        if root.p.kind == 13: Knob {
+            compact: true;
+            value: root.p.a.fraction;
+            name: root.p.label;
+            modulated: root.p.a.modulated;
+            width: 52px;
+            horizontal-stretch: 0;
+            drag-moved(dx, fine) => { InspectorData.scrubbed(root.at, 0, dx, fine, false); }
+            drag-ended(dx, fine) => { InspectorData.scrubbed(root.at, 0, dx, fine, true); }
+            drag-cancelled => { InspectorData.scrubbed(root.at, 0, 0px, false, true); }
+            stepped(direction, fine) => { InspectorData.stepped(root.at, 0, direction, fine); }
+            reset => { InspectorData.reset(root.at, 0); }
+        }
+        if root.p.kind == 13: ParamNumber {
+            horizontal-stretch: 1;
+            number: root.p.a;
+            slider: false;
+            name: root.p.label;
+            scrubbed(dx, fine, end) => { InspectorData.scrubbed(root.at, 0, dx, fine, end); }
+            typed(text) => { InspectorData.typed(root.at, 0, text); }
+            stepped(direction, fine) => { InspectorData.stepped(root.at, 0, direction, fine); }
+            reset => { InspectorData.reset(root.at, 0); }
+            modulate => { InspectorData.modulate(root.at, 0); }
+        }
+        if root.p.kind == 10 || root.p.kind == 11: Select {
             y: (parent.height - self.height) / 2;
             height: 26px;
             options: root.p.entries;
@@ -524,8 +553,8 @@ component ParamRow inherits Rectangle {
         y: 0px;
         width: root.width;
         height: root.height;
-        kind: root.p.map-kind;
-        target: root.p.map-id;
+        kind: root.p.kind == 13 ? root.p.a.map-kind : root.p.map-kind;
+        target: root.p.kind == 13 ? root.p.a.map-id : root.p.map-id;
     }
 }
 

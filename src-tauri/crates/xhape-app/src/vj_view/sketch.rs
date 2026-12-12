@@ -562,19 +562,15 @@ pub fn swatch(generator: &Generator) -> Swatch {
             ],
         )],
         Generator::Graph { patch, .. } => graph(patch),
-        // The letters of a text block, squared.
-        Generator::Text { colour, .. } => lit(
-            colour,
+        // A centred typography icon, independent of the block's text colour.
+        Generator::Text { .. } => lit(
+            "#dce2e5",
             vec![
-                [44.0, 24.0, 20.0, 6.0],
-                [40.0, 24.0, 6.0, 38.0],
-                [62.0, 24.0, 6.0, 38.0],
-                [44.0, 42.0, 20.0, 6.0],
-                [78.0, 38.0, 22.0, 6.0],
-                [100.0, 38.0, 6.0, 24.0],
-                [78.0, 48.0, 22.0, 6.0],
-                [76.0, 48.0, 6.0, 14.0],
-                [78.0, 56.0, 22.0, 6.0],
+                [56.0, 23.0, 48.0, 5.0],
+                [56.0, 28.0, 5.0, 8.0],
+                [99.0, 28.0, 5.0, 8.0],
+                [77.0, 28.0, 6.0, 35.0],
+                [68.0, 63.0, 24.0, 5.0],
             ],
         ),
         Generator::Outline { colour, .. } => lit(

@@ -40,6 +40,7 @@ component MenuRow inherits Rectangle {
     in property <bool> checked;
     in property <bool> disabled;
     in property <bool> focused;
+    in property <bool> preview-font;
     callback pointed();
     callback chosen();
 
@@ -79,6 +80,7 @@ component MenuRow inherits Rectangle {
         }
         Text {
             text: root.label;
+            font-family: root.preview-font ? root.label : Theme.font-ui;
             color: Theme.ink;
             vertical-alignment: center;
             overflow: elide;
@@ -161,6 +163,7 @@ export component SubPanel inherits MenuFrame {
 // `activated(row, sub)` is what was chosen: `sub` is -1 for a row of the menu itself.
 export component MenuPanel inherits MenuFrame {
     in property <[MenuEntry]> entries;
+    in property <bool> preview-fonts;
     in-out property <int> cursor: -1;
     // Which submenu is open, as a row of `entries`; -1 for none.
     in-out property <int> open-sub: -1;
@@ -232,6 +235,7 @@ export component MenuPanel inherits MenuFrame {
                     width: parent.width;
                     kind: entry.kind;
                     label: entry.label;
+                    preview-font: root.preview-fonts;
                     shortcut: entry.shortcut;
                     checked: entry.checked;
                     disabled: entry.disabled;

@@ -10,6 +10,7 @@ export component Knob inherits Rectangle {
     in property <bool> picked;
     in property <bool> linked;
     in property <bool> modulated;
+    in property <bool> compact;
     callback drag-moved(length, bool);
     callback drag-ended(length, bool);
     callback drag-cancelled();
@@ -26,7 +27,7 @@ export component Knob inherits Rectangle {
     background: Theme.vj-well;
     border-radius: Theme.radius-control;
     preferred-width: 52px;
-    height: 4px + 44px + 2px + 14px + 2px + 12px + 4px;
+    height: root.compact ? 52px : 4px + 44px + 2px + 14px + 2px + 12px + 4px;
     accessible-role: slider;
     accessible-label: root.name;
     accessible-value: "\{round(root.value * 100)}";
@@ -93,7 +94,7 @@ export component Knob inherits Rectangle {
                 stroke-line-cap: square;
             }
         }
-        Text {
+        if !root.compact: Text {
             text: "\{round(root.value * 100)}";
             color: Theme.ink;
             font-family: Theme.font-measure;
@@ -101,7 +102,7 @@ export component Knob inherits Rectangle {
             font-weight: Theme.weight-semibold;
             horizontal-alignment: center;
         }
-        Text {
+        if !root.compact: Text {
             text: (root.linked ? "→ " : "") + root.name;
             color: Theme.ink-faint;
             font-size: Theme.text-key;

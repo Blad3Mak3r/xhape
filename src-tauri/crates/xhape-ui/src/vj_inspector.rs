@@ -203,7 +203,11 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             sig.push_str(&value);
         }
         Control::Numbers(numbers) => {
-            param.kind = 2;
+            param.kind = if row.id.contains("/dashboard/knob/") || row.id.starts_with("dashboard/knob/") {
+                13
+            } else {
+                2
+            };
             if let Some(first) = numbers.first() {
                 param.a = number(first, say, &mut sig);
             }
@@ -234,7 +238,7 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         Control::Select {
             options, current, ..
         } => {
-            param.kind = 4;
+            param.kind = if row.id.ends_with("/generator/font") { 14 } else { 4 };
             param.entries = choices(options, say, &mut sig);
             param.current = current.map_or(-1, |at| at as i32);
             if current.is_none() {
@@ -257,7 +261,7 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         Control::Text {
             value, placeholder, ..
         } => {
-            param.kind = 7;
+            param.kind = if row.id.ends_with("/generator/text") { 12 } else { 7 };
             let placeholder = text(placeholder, say);
             param.text = value.as_str().into();
             param.placeholder = placeholder.as_str().into();

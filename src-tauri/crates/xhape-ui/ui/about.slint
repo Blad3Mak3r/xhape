@@ -155,7 +155,7 @@ component AboutModal inherits ModalFrame {
     dismissed => { AboutState.visible = false; }
 
     HorizontalLayout {
-        alignment: start;
+        alignment: stretch;
         Text {
             text: root.title;
             color: Theme.ink;
@@ -194,7 +194,7 @@ component AboutModal inherits ModalFrame {
                 horizontal-alignment: center;
             }
             Text {
-                text: @tr("about.tagline" => "Timecode for live shows: LTC, MTC and cues.");
+                text: @tr("about.tagline" => "Professional live visuals and show control for the stage.");
                 color: Theme.ink-dim;
                 wrap: word-wrap;
                 horizontal-alignment: center;
@@ -237,21 +237,19 @@ component AboutModal inherits ModalFrame {
             install => { if AboutState.visible { AboutState.install-update(); } }
             notes => { if AboutState.visible { AboutState.open-link("notes"); } }
         }
-        HorizontalLayout {
+        GridLayout {
             padding-top: 8px;
-            padding-bottom: 0px;
             spacing: Theme.space-xs;
-            alignment: center;
             accessible-role: list;
             accessible-label: @tr("about.links" => "Links");
-            Link { text: @tr("menu.docs" => "Documentation"); clicked => { if AboutState.visible { AboutState.open-link("docs"); } } }
-            Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { if AboutState.visible { AboutState.open-link("privacy"); } } }
-        }
-        HorizontalLayout {
-            spacing: Theme.space-xs;
-            alignment: center;
-            Link { text: "GitHub"; clicked => { if AboutState.visible { AboutState.open-link("repo"); } } }
-            Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { if AboutState.visible { AboutState.open-link("issues"); } } }
+            Row {
+                Link { text: @tr("menu.docs" => "Documentation"); clicked => { if AboutState.visible { AboutState.open-link("docs"); } } }
+                Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { if AboutState.visible { AboutState.open-link("privacy"); } } }
+            }
+            Row {
+                Link { text: "GitHub"; clicked => { if AboutState.visible { AboutState.open-link("repo"); } } }
+                Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { if AboutState.visible { AboutState.open-link("issues"); } } }
+            }
         }
     }
 }

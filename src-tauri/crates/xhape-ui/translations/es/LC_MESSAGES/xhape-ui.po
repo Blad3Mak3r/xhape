@@ -3472,8 +3472,8 @@ msgid "The update could not be completed."
 msgstr "No se pudo completar la actualización."
 
 msgctxt "about.tagline"
-msgid "Timecode for live shows: LTC, MTC and cues."
-msgstr "Timecode para shows en directo: LTC, MTC y cues."
+msgid "Professional live visuals and show control for the stage."
+msgstr "Visuales en directo y control de espectáculos profesionales para el escenario."
 
 msgctxt "about.links"
 msgid "Links"

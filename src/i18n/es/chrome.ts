@@ -170,7 +170,7 @@ export const chrome = {
   "about.update.installing": "Descargando e instalando…",
   "about.update.playing": "Detén el transporte antes de instalar una actualización.",
   "about.update.failed": "No se pudo completar la actualización.",
-  "about.tagline": "Timecode para shows en directo: LTC, MTC y cues.",
+  "about.tagline": "Visuales en directo y control de espectáculos profesionales para el escenario.",
   "about.links": "Enlaces",
   "about.privacy": "Política de privacidad",
   "about.update.legend": "Actualizaciones",
