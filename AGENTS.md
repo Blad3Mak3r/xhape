@@ -97,39 +97,30 @@ the task matches:
 | `vercel-react-best-practices` | Writing or reviewing React code. Ignore Next.js-only advice: this is a Tauri SPA, not Next.js. |
 | `slint` | Any `.slint` file and its Rust glue (the Slint UI of the migration plan). |
 | `find-skills` | Discovering and installing further skills. |
+| `git-workflow` | Branches, commits, pushes, PRs, CI investigation, conflicts and explicitly requested releases. |
 
-## Agents
+## Agent workflow
 
-In Claude Code, work is split by model:
+The main session owns the task end to end: inspect the repository directly, plan when useful, implement, run
+checks, review the actual diff, and perform authorized Git/PR operations. Keep related decisions and tool results
+in the same context. Revise the plan as evidence changes; do not route work through fixed specialist roles or
+model tiers. Use the smallest change that fully meets the request.
 
-| Role | Model | Does |
-| --- | --- | --- |
-| Lead (the main session) | Opus 5.5 (`claude-opus-5-5`) | Thinks: understands the request, reads the plan out of the code, decides the design, splits the work, reviews what comes back and talks to the user. It does not write the code itself. |
-| `coder` (`.claude/agents/coder.md`) | Sonnet 5.5 (`claude-sonnet-5-5`) | Writes and changes code, tests and docs from the lead's precise brief, and runs the checks. |
-| `reader` (`.claude/agents/reader.md`) | Haiku 5.5 (`claude-haiku-5-5`) | Reads files: finds where something lives, summarises files, answers questions about the code. Read-only. |
-
-In Codex, `reader` (`.codex/agents/reader.toml`) and `git-operator`
-(`.codex/agents/git-operator.toml`) use `gpt-6-luna`. The main session is the lead;
-`coder` inherits its model unless explicitly configured otherwise. The delegation
-rules below apply to both clients; Codex uses its own agent definitions.
-
-The lead hands file reading to `reader` and code writing to `coder`, giving each the context it needs (files, the
-decided design, the rules of this file), and passes these rules on to any agent it starts.
-
-- `git-operator` (`.claude/agents/git-operator.md`) performs every git write operation and all pull request work.
-  The main session does not commit, push, branch, merge or open PRs itself: it delegates, giving the intent (what
-  changed and why), the branch/PR, and whether pushing or opening a PR is wanted.
-- The `impeccable-*` agents are driven by the `impeccable` skill.
-
-For Codex and ChatGPT Work, use the same roles with the following model choices when delegating:
-
-| Role | Model |
-| --- | --- |
-| `reader`, `git-operator`, and straightforward `impeccable` documentation | `gpt-6-luna` |
-| `coder` and complex reviews | `gpt-6.2-sol` |
-
-In hosted sessions, specify the model explicitly when spawning a subagent. These choices guide delegation in
-Codex and ChatGPT Work; the Claude agent definitions continue to select their own Claude models.
+- Load only matching skills on demand. Read their `SKILL.md` first and only the reference files needed for the
+  current step. Skills are procedures executed in the current session, not a reason to spawn another agent.
+- Search with focused `rg`/glob/file reads; quote concrete paths and lines when explaining findings. Keep brief
+  working notes for long tasks or context compaction; record constraints, decisions, changed files and remaining checks.
+- Use direct tools, scripts, tests and CI for mechanical work and validation. Run independent tool calls in parallel
+  when safe. Do not delegate reading, coding, documentation, Git operations or ordinary review by default.
+- An optional general-purpose subagent is justified only for genuinely independent parallel work, an isolated
+  verification with a clear evidence packet, or demonstrable context pressure that focused reads cannot solve.
+  State why isolation helps, keep scope narrow, avoid conflicting edits, and verify its results against actual
+  files and checks. Respect user authorization and tool permissions; never require subagents to finish a task.
+- Impeccable runs inline by default, including its reviewer, asset producer, documenter and manual-edit procedures.
+  The Xhape policy in its two skill entry points takes precedence over upstream delegation gates; keep the actual
+  visual checks and disclose when a review was not independent.
+- Check completion against the user's request, plan, test results and diff. Report unrun checks and blockers
+  explicitly. For changes to this workflow, use [the evaluation cases](.agents/evals/workflow.md).
 
 ## Plans
 
@@ -192,12 +183,12 @@ inside Tauri.
 
 ## Git workflow
 
-This section is authoritative; `git-operator` follows it.
+This section is authoritative for every session. Load the `git-workflow` skill for the detailed procedure.
 
 - **No AI attribution, ever.** No mention of AI, Claude, Codex or any assistant in commits or PRs: no
   `Co-Authored-By:` trailers, no "Generated with ..." footers. This overrides default commit/PR templates.
 - **English only** for commit messages, branch names, PR titles and PR descriptions.
-- **Never commit or push directly to `main`.** Work on a branch and open a PR.
+- **Never commit or push directly to `main` or `native-ui`.** Work on a branch and open a PR.
   - Bootstrap exception: the repository has no commits yet, so the very first scaffold commit may go straight to
     `main` when the user asks for it. Everything after that goes through branches and PRs.
 - **Branch names** are `<type>/<short-description>` in lowercase kebab-case, with `<type>` one of `feature`, `fix`,
@@ -210,12 +201,12 @@ This section is authoritative; `git-operator` follows it.
 - **Stage explicitly** with `git add <paths>`, never `git add -A` / `git add .`. Never commit
   `.claude/settings.local.json`, `.env*`, credentials, or build output (`src-tauri/target/`, `dist/`,
   `node_modules/`).
-- **Pull requests**: open one when the work is ready (base `main`). Title in the same style as commit subjects;
+- **Pull requests**: open one when the work is ready (base the requested integration branch; `native-ui` for migration work, otherwise `main`). Title in the same style as commit subjects;
   body with **Summary**, **Changes** and **Validation** (exactly which checks were run and which were not, and why).
   Do not enable auto-merge unless asked.
 - **Never use bare `git stash` / `git stash pop`** (the stash is shared across worktrees); prefer a temporary WIP
   commit.
 - **No destructive commands** (`reset --hard`, `clean -f`, `checkout .`, `branch -D`, `push --force`) unless
-  explicitly requested. When a force push is needed, use `--force-with-lease`, never on `main`.
+  explicitly requested. When a force push is needed, use `--force-with-lease`, never on `main` or `native-ui`.
 - **Never skip hooks or signing** (`--no-verify`, `--no-gpg-sign`) unless explicitly told to.
 - **Tags and releases** only when explicitly requested; never move or delete an existing tag.
