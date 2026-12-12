@@ -1024,6 +1024,7 @@ mod tests {
             column: Some(column.into()),
             slot: None,
             asset: "v1".into(),
+            audio_removed: false,
             generator: None,
             name: None,
             playback,

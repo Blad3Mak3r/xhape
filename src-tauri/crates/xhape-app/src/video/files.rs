@@ -419,6 +419,56 @@ impl App {
         }))
     }
 
+    /// A compact VJ waveform, read in bounded blocks instead of decoding and caching the entire
+    /// soundtrack or running tempo analysis. Each pair spans 1/512 of the video's length.
+    pub fn vj_transport_peaks(
+        &self,
+        asset: &VideoAsset,
+    ) -> std::result::Result<Option<Vec<i8>>, String> {
+        const BINS: u64 = 512;
+        const BLOCK: u64 = 48_000;
+        let info = self.video_probe(asset).map_err(|err| err.to_string())?;
+        if info.still || info.seconds() <= 0.0 {
+            return Ok(None);
+        }
+        let path = self
+            .video_probes
+            .file(&self.session, asset)
+            .map_err(|err| err.to_string())?;
+        let Some(mut reader) =
+            xhape_video::AudioReader::open(&path).map_err(|err| err.to_string())?
+        else {
+            return Ok(None);
+        };
+        let total = (info.seconds() * 48_000.0).ceil() as u64;
+        let audio_end = if reader.frames() == 0 {
+            total
+        } else {
+            total.min(reader.frames())
+        };
+        let mut peaks = Vec::with_capacity(BINS as usize * 2);
+        for bin in 0..BINS {
+            let mut from = total * bin / BINS;
+            let end = (total * (bin + 1) / BINS).min(audio_end);
+            let mut low = 0i16;
+            let mut high = 0i16;
+            while from < end {
+                let count = (end - from).min(BLOCK);
+                let samples = reader
+                    .read(from, count as usize)
+                    .map_err(|err| err.to_string())?;
+                for sample in samples {
+                    low = low.min(sample);
+                    high = high.max(sample);
+                }
+                from += count;
+            }
+            peaks.push((low >> 8) as i8);
+            peaks.push((high >> 8) as i8);
+        }
+        Ok(Some(peaks))
+    }
+
     /// Adds, moves or removes a slice of the video output (see [`xhape_project::mapping`]); the
     /// answer is the project with the edit made.
     pub fn video_mapping_edit(

@@ -163,8 +163,8 @@ struct State {
     /// What is known of the videos, and the ones a worker is reading.
     library: Library,
     loading: HashSet<String>,
-    // Cached waveform pictures, with an empty image for an in-flight request or silent clip.
-    transport_waves: HashMap<String, slint::Image>,
+    // None marks pending or silent media; Some marks a confirmed audio stream (even if drawing failed).
+    transport_waves: HashMap<String, Option<slint::Image>>,
     then: Option<Then>,
 }
 
@@ -997,7 +997,7 @@ impl VjEditor {
 
     /// As in the web inspector, read a video's waveform only when its transport is first shown.
     fn load_transport_wave(&self) {
-        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_wave};
+        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_transport_wave};
 
         if !self.inspector.borrow().transport_visible() {
             return;
@@ -1027,46 +1027,45 @@ impl VjEditor {
             {
                 return;
             }
-            state
-                .transport_waves
-                .insert(asset.id.clone(), slint::Image::default());
+            state.transport_waves.insert(asset.id.clone(), None);
             asset
         };
         let id = asset.id.clone();
         self.background(
-            move |app| {
-                let info = app.video_probe(&asset).ok()?;
-                if info.still || info.seconds() <= 0.0 {
-                    return None;
+            move |app| match app.vj_transport_peaks(&asset) {
+                Ok(Some(values)) => {
+                    let req = TileReq::Wave {
+                        asset: asset.id,
+                        x0: 0,
+                        x1: 512,
+                        height: 44,
+                        scale: 1,
+                        px_per_second: 512.0f64.to_bits(),
+                        start_seconds: 0.0f64.to_bits(),
+                        color: [198, 243, 165],
+                    };
+                    let tile = draw_transport_wave(
+                        &Peaks {
+                            per_second: 512,
+                            values,
+                        },
+                        &req,
+                    );
+                    (true, Some(tile))
                 }
-                let sound = app.video_sound(&asset).ok().flatten()?;
-                let req = TileReq::Wave {
-                    asset: asset.id,
-                    x0: 0,
-                    x1: 512,
-                    height: 44,
-                    scale: 1,
-                    px_per_second: (512.0 / info.seconds()).to_bits(),
-                    start_seconds: 0.0f64.to_bits(),
-                    color: [146, 211, 108],
-                };
-                Some(draw_wave(
-                    &Peaks {
-                        per_second: sound.peaks_per_second,
-                        values: sound.peaks,
-                    },
-                    &req,
-                ))
+                Ok(None) => (false, None),
+                Err(err) => {
+                    log::warn!("could not draw VJ waveform for {}: {err}", asset.name);
+                    (app.vj_has_audio(&asset.id), None)
+                }
             },
-            move |editor, tile| {
-                if let Some(tile) = tile {
-                    editor
-                        .state
-                        .borrow_mut()
-                        .transport_waves
-                        .insert(id, crate::vj::picture(tile.width, tile.height, &tile.rgba));
-                    editor.refresh();
-                }
+            move |editor, (has_audio, tile)| {
+                let wave = has_audio.then(|| {
+                    tile.map(|tile| crate::vj::picture(tile.width, tile.height, &tile.rgba))
+                        .unwrap_or_default()
+                });
+                editor.state.borrow_mut().transport_waves.insert(id, wave);
+                editor.refresh();
             },
         );
     }

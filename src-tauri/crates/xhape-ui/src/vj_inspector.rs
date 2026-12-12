@@ -371,7 +371,7 @@ impl InspectorView {
         selected: Option<&str>,
         library: &Library,
         play: &GridState,
-        waves: &HashMap<String, slint::Image>,
+        waves: &HashMap<String, Option<slint::Image>>,
     ) {
         if !self.transport_visible() {
             return;
@@ -407,10 +407,22 @@ impl InspectorView {
         let asset = clip
             .map(|clip| &clip.asset)
             .filter(|asset| !library.offline.contains(*asset));
-        let wave = asset
+        let audio = asset
             .and_then(|asset| waves.get(asset))
-            .cloned()
-            .unwrap_or_default();
+            .and_then(Option::as_ref);
+        let removed = clip.is_some_and(|clip| clip.audio_removed);
+        let available = audio.is_some() || removed;
+        if data.get_transport_has_audio() != available {
+            data.set_transport_has_audio(available);
+        }
+        if data.get_transport_audio_removed() != removed {
+            data.set_transport_audio_removed(removed);
+        }
+        let wave = if removed {
+            slint::Image::default()
+        } else {
+            audio.cloned().unwrap_or_default()
+        };
         if data.get_transport_wave() != wave {
             data.set_transport_wave(wave);
         }

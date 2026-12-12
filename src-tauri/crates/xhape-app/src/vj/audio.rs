@@ -59,6 +59,11 @@ impl App {
     pub fn vj_prepare_sound(&self, asset: &VideoAsset) {
         self.vj_sound().prepare_now(asset);
     }
+
+    /// Whether a prepared video has a playable audio stream.
+    pub fn vj_has_audio(&self, asset: &str) -> bool {
+        matches!(stream::get(asset), Found::Sound(_))
+    }
 }
 
 impl Sound {
@@ -179,7 +184,7 @@ impl Sound {
     /// start and end of its sound are read.
     fn voice(&self, vj: &Vj, clip: &str, moving: Moving<'_>, gain: f32) -> Option<GridVoice> {
         let (_, clip) = vj.find_clip(clip)?;
-        if clip.generator.is_some() {
+        if clip.generator.is_some() || clip.audio_removed {
             return None;
         }
         let asset = self
