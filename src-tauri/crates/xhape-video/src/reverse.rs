@@ -47,8 +47,10 @@ impl Read {
 
 impl ReverseBuffer {
     pub(crate) fn clear(&mut self) {
-        self.frames.clear();
-        RESERVED.fetch_sub(std::mem::take(&mut self.bytes), Ordering::Relaxed);
+        if self.bytes != 0 {
+            self.frames.clear();
+            RESERVED.fetch_sub(std::mem::take(&mut self.bytes), Ordering::Relaxed);
+        }
     }
 
     fn store(&mut self, frame: Frame) -> bool {
@@ -187,6 +189,27 @@ mod tests {
             assert_eq!(cache.bytes, 0);
             assert!(cache.frames.is_empty());
         }
+    }
+
+    #[test]
+    fn reverse_buffer_caps_the_number_of_retained_frames() {
+        let mut cache = ReverseBuffer::default();
+        for index in 0..MAX_FRAMES as u64 {
+            assert!(cache.store(Frame {
+                index,
+                width: 4,
+                height: 4,
+                rgba: vec![0; 64].into(),
+                texture: None,
+                shared: None,
+                alpha: false,
+            }));
+        }
+        assert!(!cache.store(cache.frames[0].clone()));
+        assert_eq!(cache.bytes, MAX_FRAMES * 64);
+        cache.clear();
+        assert_eq!(cache.bytes, 0);
+        assert!(cache.frames.is_empty());
     }
 
     #[test]
