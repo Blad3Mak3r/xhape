@@ -273,9 +273,13 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
     );
     let rows = of(&project, &state, &focus);
     let first = project.vj.layers[0].effects[0].id.clone();
+    // Section headers also fold; count only the heads of the actual effects.
     let heads = rows
         .iter()
-        .filter(|row| matches!(&row.control, Control::Head(head) if head.fold.is_some()))
+        .filter(|row| {
+            matches!(&row.control, Control::Head(head)
+                if head.fold.as_ref().is_some_and(|(id, _)| id == &row.id))
+        })
         .count();
     assert_eq!(heads, 2);
     let head = find(&rows, &first);
