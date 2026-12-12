@@ -65,6 +65,8 @@ export component TextField inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.space-sm - Theme.rule-width;
         padding-right: Theme.space-sm - Theme.rule-width;
+        padding-top: root.multiline ? Theme.space-s : 0px;
+        padding-bottom: root.multiline ? Theme.space-s : 0px;
         input := TextInput {
             accessible-role: none;
             enabled: root.enabled;
@@ -72,11 +74,11 @@ export component TextField inherits Rectangle {
             font-family: root.monospace ? Theme.font-measure : Theme.font-ui;
             font-size: Theme.text-body;
             horizontal-alignment: root.align;
-            vertical-alignment: root.multiline ? top : center;
+            vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
             selection-background-color: Theme.phosphor;
             selection-foreground-color: Theme.panel-lo;
             single-line: !root.multiline;
-            wrap: root.multiline ? word-wrap : no-wrap;
+            wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
             edited => { root.typed(self.text); }
             accepted => { root.entered(self.text); root.commit(); }
             key-pressed(event) => {

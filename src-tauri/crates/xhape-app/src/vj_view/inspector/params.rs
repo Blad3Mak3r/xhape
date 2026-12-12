@@ -630,7 +630,10 @@ fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String
                     catalog
                         .iter()
                         .find(|font| font.name.eq_ignore_ascii_case(&family))
-                        .map_or_else(|| vec!["Regular".into(), "Bold".into()], |font| font.styles.clone())
+                        .map_or_else(
+                            || vec!["Regular".into(), "Bold".into()],
+                            |font| font.styles.clone(),
+                        )
                 };
                 // Keep an unavailable saved face visible without modifying the project.
                 let current = options
@@ -661,9 +664,12 @@ fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String
                             if name == "font"
                                 && let Some(font) = catalog.iter().find(|font| font.name == *selected)
                             {
-                                let style = next.get("style").and_then(Value::as_str).unwrap_or("");
+                                let style =
+                                    next.get("style").and_then(Value::as_str).unwrap_or("");
                                 if !font.styles.iter().any(|candidate| candidate == style)
-                                    && let Some(fallback) = font.styles.iter()
+                                    && let Some(fallback) = font
+                                        .styles
+                                        .iter()
                                         .find(|candidate| candidate.as_str() == "Regular")
                                         .or_else(|| font.styles.first())
                                 {

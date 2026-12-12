@@ -901,3 +901,56 @@ fn the_controls_that_can_be_mapped_should_name_their_target() {
         Some(Target::Dashboard { knob: 2 })
     );
 }
+
+#[test]
+fn text_block_should_keep_lines_and_offer_fonts_and_styles() {
+    let (mut project, _, clip) = strobe();
+    let generator = serde_json::from_value(serde_json::json!({
+        "kind": "text",
+        "text": "first\nsecond",
+        "font": "Unavailable Xhape test family",
+        "style": "Regular"
+    }))
+    .unwrap();
+    put(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip: clip.clone(),
+            generator,
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let Some(VjOp::ClipGenerator { generator, .. }) =
+        find(&rows, "/generator/text").text("one\ntwo".into())
+    else {
+        panic!("text editing should retain line breaks");
+    };
+    assert!(matches!(generator, Generator::Text { text, .. } if text == "one\ntwo"));
+    let font = find(&rows, "/generator/font");
+    let Control::Select {
+        options, current, ..
+    } = &font.control
+    else {
+        panic!("font should be a select");
+    };
+    assert_eq!(
+        options[current.unwrap()].word,
+        Word::raw("Unavailable Xhape test family")
+    );
+    let inter = options
+        .iter()
+        .position(|option| option.word == Word::raw("Inter"))
+        .unwrap();
+    let Some(VjOp::ClipGenerator { generator, .. }) = font.pick(inter) else {
+        panic!("selecting a family should edit the generator");
+    };
+    assert!(matches!(generator, Generator::Text { font, .. } if font == "Inter"));
+    assert!(matches!(
+        find(&rows, "/generator/style").control,
+        Control::Select { .. }
+    ));
+}
