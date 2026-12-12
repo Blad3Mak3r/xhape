@@ -155,7 +155,8 @@ impl VjEditor {
         self.on_inspector(
             |d, f| d.on_transport_region(move |clip, end, at, done| f((clip, end, at, done))),
             |e, (clip, end, at, done)| {
-                let Some(found) = e.selected_clip().filter(|found| found.id == clip.as_str()) else {
+                let Some(found) = e.selected_clip().filter(|found| found.id == clip.as_str())
+                else {
                     return;
                 };
                 let (start, stop) = (found.region.start, found.region.end);

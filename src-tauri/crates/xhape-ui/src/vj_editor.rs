@@ -1060,10 +1060,11 @@ impl VjEditor {
             },
             move |editor, tile| {
                 if let Some(tile) = tile {
-                    editor.state.borrow_mut().transport_waves.insert(
-                        id,
-                        crate::vj::picture(tile.width, tile.height, &tile.rgba),
-                    );
+                    editor
+                        .state
+                        .borrow_mut()
+                        .transport_waves
+                        .insert(id, crate::vj::picture(tile.width, tile.height, &tile.rgba));
                     editor.refresh();
                 }
             },

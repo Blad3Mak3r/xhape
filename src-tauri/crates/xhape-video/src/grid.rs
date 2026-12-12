@@ -482,7 +482,13 @@ impl GridPlay {
     }
 
     /// Like a cue jump, but to an arbitrary position in the named clip.
-    pub fn seek_clip(&mut self, vj: &Vj, clip: &str, place: f64, now: impl Into<Tick>) -> Option<()> {
+    pub fn seek_clip(
+        &mut self,
+        vj: &Vj,
+        clip: &str,
+        place: f64,
+        now: impl Into<Tick>,
+    ) -> Option<()> {
         let tick = now.into();
         let (layer, _) = vj.find_clip(clip)?;
         let playing = self
