@@ -294,7 +294,7 @@ mod tests {
         let req = wave_req(4);
         let transport = draw_transport_wave(&peaks, &req);
         let cue = draw_wave(&peaks, &req);
-        let max_alpha = |tile: &Tile| tile.rgba.chunks_exact(4).map(|p| p[3]).max();
+        let max_alpha = |tile: &Tile| tile.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).max();
         assert_eq!(max_alpha(&transport), Some(77));
         assert_eq!(max_alpha(&cue), Some(204));
         assert_eq!(transport.rgba[3], 0);
