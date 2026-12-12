@@ -13,7 +13,7 @@ use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::Target;
 
 use super::modulation::{self, Range, beat_label};
-use super::{Control, Number, Row, Word};
+use super::{Choice, Control, Number, Row, Word};
 
 /// A number a setting takes.
 pub(super) struct NumSpec {
@@ -45,6 +45,7 @@ pub(super) enum Spec {
     Colour(String),
     Flag(String),
     Text(String),
+    Font(String),
 }
 
 impl Spec {
@@ -52,7 +53,7 @@ impl Spec {
         match self {
             Self::Number(number) => &number.key,
             Self::Snap { key, .. } | Self::Choice { key, .. } => key,
-            Self::Colour(key) | Self::Flag(key) | Self::Text(key) => key,
+            Self::Colour(key) | Self::Flag(key) | Self::Text(key) | Self::Font(key) => key,
         }
     }
 }
@@ -158,8 +159,8 @@ fn generator_specs(generator: &Generator) -> Vec<Spec> {
         "noise" => vec![Some(colour("colour")), number("rate")],
         "text" => vec![
             Some(Spec::Text("text".into())),
-            Some(Spec::Text("font".into())),
-            Some(Spec::Text("style".into())),
+            Some(Spec::Font("font".into())),
+            Some(Spec::Font("style".into())),
             number("size"),
             Some(colour("colour")),
             number("opacity"),
@@ -614,6 +615,67 @@ fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String
                         set: Rc::new(move |on| {
                             let mut next = (*settings).clone();
                             next.insert(name.clone(), Value::from(on));
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+            Spec::Font(key) => {
+                let catalog = xhape_text::catalog();
+                let family = text("font");
+                let current_value = text(key);
+                let mut options: Vec<String> = if key == "font" {
+                    catalog.iter().map(|font| font.name.clone()).collect()
+                } else {
+                    catalog
+                        .iter()
+                        .find(|font| font.name.eq_ignore_ascii_case(&family))
+                        .map_or_else(
+                            || vec!["Regular".into(), "Bold".into()],
+                            |font| font.styles.clone(),
+                        )
+                };
+                // Keep an unavailable saved face visible without modifying the project.
+                let current = options
+                    .iter()
+                    .position(|option| option.eq_ignore_ascii_case(&current_value))
+                    .unwrap_or_else(|| {
+                        options.insert(0, current_value.clone());
+                        0
+                    });
+                let choices = options
+                    .iter()
+                    .map(|option| Choice {
+                        word: Word::raw(option),
+                        heading: false,
+                    })
+                    .collect();
+                let (settings, make, name) = (settings.clone(), make.clone(), key.clone());
+                out.push(Row::new(
+                    row_id,
+                    owner.label(key),
+                    Control::Select {
+                        options: choices,
+                        current: Some(current),
+                        pick: Rc::new(move |at| {
+                            let selected = options.get(at)?;
+                            let mut next = (*settings).clone();
+                            next.insert(name.clone(), Value::from(selected.as_str()));
+                            if name == "font"
+                                && let Some(font) =
+                                    catalog.iter().find(|font| font.name == *selected)
+                            {
+                                let style = next.get("style").and_then(Value::as_str).unwrap_or("");
+                                if !font.styles.iter().any(|candidate| candidate == style)
+                                    && let Some(fallback) = font
+                                        .styles
+                                        .iter()
+                                        .find(|candidate| candidate.as_str() == "Regular")
+                                        .or_else(|| font.styles.first())
+                                {
+                                    next.insert("style".into(), Value::from(fallback.as_str()));
+                                }
+                            }
                             make(next)
                         }),
                     },

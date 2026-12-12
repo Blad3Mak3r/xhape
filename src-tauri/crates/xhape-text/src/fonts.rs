@@ -125,7 +125,7 @@ pub(super) fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Reads the system's fonts now, on a thread of its own, so the first text does not wait for them.
 pub fn warm() {
     std::thread::spawn(|| {
-        fonts();
+        catalog();
     });
 }
 
@@ -218,6 +218,16 @@ pub fn font(family: &str, style: &str) -> Arc<Face> {
 /// The families the machine has, by name, each with its faces from the lightest; the bundled one
 /// is in the list too, so there is always something to pick.
 pub fn families() -> Vec<FontFamily> {
+    catalog().to_vec()
+}
+
+/// The startup-warmed catalogue shared by font pickers and callers of `families`.
+pub fn catalog() -> &'static [FontFamily] {
+    static CATALOG: OnceLock<Vec<FontFamily>> = OnceLock::new();
+    CATALOG.get_or_init(build_catalog)
+}
+
+fn build_catalog() -> Vec<FontFamily> {
     let mut found: HashMap<String, Vec<(u16, Style)>> = HashMap::new();
     for face in fonts().db.faces() {
         let Some((name, _)) = face.families.first() else {

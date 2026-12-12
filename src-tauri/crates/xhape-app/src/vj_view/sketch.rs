@@ -562,19 +562,15 @@ pub fn swatch(generator: &Generator) -> Swatch {
             ],
         )],
         Generator::Graph { patch, .. } => graph(patch),
-        // The letters of a text block, squared.
-        Generator::Text { colour, .. } => lit(
-            colour,
+        // A centred typography icon, independent of the block's text colour.
+        Generator::Text { .. } => lit(
+            "#dce2e5",
             vec![
-                [44.0, 24.0, 20.0, 6.0],
-                [40.0, 24.0, 6.0, 38.0],
-                [62.0, 24.0, 6.0, 38.0],
-                [44.0, 42.0, 20.0, 6.0],
-                [78.0, 38.0, 22.0, 6.0],
-                [100.0, 38.0, 6.0, 24.0],
-                [78.0, 48.0, 22.0, 6.0],
-                [76.0, 48.0, 6.0, 14.0],
-                [78.0, 56.0, 22.0, 6.0],
+                [56.0, 23.0, 48.0, 5.0],
+                [56.0, 28.0, 5.0, 8.0],
+                [99.0, 28.0, 5.0, 8.0],
+                [77.0, 28.0, 6.0, 35.0],
+                [68.0, 63.0, 24.0, 5.0],
             ],
         ),
         Generator::Outline { colour, .. } => lit(
@@ -723,10 +719,19 @@ mod tests {
     }
 
     #[test]
-    fn a_text_block_should_show_its_letters_in_its_colour_on_the_dark() {
+    fn a_text_block_should_show_a_centred_typography_icon() {
         let pixels = from_json(r##"{"kind": "text", "colour": "#ff8000"}"##).pixels(160, 90);
+        let black = from_json(r##"{"kind": "text", "colour": "#000000"}"##).pixels(160, 90);
+        let ink = [0xdc, 0xe2, 0xe5];
+        assert_eq!(
+            pixels, black,
+            "the placeholder stays visible for any text colour"
+        );
         assert_eq!(at(&pixels, 160, 1, 1), GROUND);
-        assert_eq!(at(&pixels, 160, 42, 40), [255, 128, 0]);
+        assert_eq!(at(&pixels, 160, 65, 25), ink);
+        assert_eq!(at(&pixels, 160, 80, 45), ink);
+        assert_eq!(at(&pixels, 160, 80, 65), ink);
+        assert_eq!(at(&pixels, 160, 65, 45), GROUND);
     }
 
     #[test]

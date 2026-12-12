@@ -40,6 +40,7 @@ component MenuRow inherits Rectangle {
     in property <bool> checked;
     in property <bool> disabled;
     in property <bool> focused;
+    in property <bool> preview-font;
     callback pointed();
     callback chosen();
 
@@ -79,6 +80,7 @@ component MenuRow inherits Rectangle {
         }
         Text {
             text: root.label;
+            font-family: root.preview-font ? root.label : Theme.font-ui;
             color: Theme.ink;
             vertical-alignment: center;
             overflow: elide;
@@ -123,8 +125,12 @@ export component SubPanel inherits MenuFrame {
     in-out property <int> cursor: -1;
     callback chosen(int);
     callback left();
+    // The host can reuse this panel when switching between two submenus.
+    in property <int> grabs: -1;
+    in property <int> initial-cursor: -1;
+    changed grabs => { root.cursor = root.initial-cursor; keys.focus(); }
     preferred-height: col.preferred-height + 2 * Theme.rule-width;
-    init => { keys.focus(); }
+    init => { if root.grabs >= 0 { root.cursor = root.initial-cursor; } keys.focus(); }
 
     function step(direction: int) {
         let at = MenuNav.next-leaf(root.rows, root.cursor, direction);
@@ -161,13 +167,25 @@ export component SubPanel inherits MenuFrame {
 // `activated(row, sub)` is what was chosen: `sub` is -1 for a row of the menu itself.
 export component MenuPanel inherits MenuFrame {
     in property <[MenuEntry]> entries;
+    in property <bool> preview-fonts;
     in-out property <int> cursor: -1;
     // Which submenu is open, as a row of `entries`; -1 for none.
     in-out property <int> open-sub: -1;
     private property <bool> sub-by-key;
+    // A window-wide host draws its submenu beside this panel, not in another PopupWindow.
+    in property <bool> hosted-submenus;
+    out property <length> submenu-offset-y;
+    out property <[MenuLeaf]> submenu-rows: root.open-sub >= 0 && root.open-sub < root.entries.length ? root.entries[root.open-sub].sub : [];
+    out property <int> submenu-initial: root.sub-by-key ? MenuNav.next-leaf(root.submenu-rows, -1, 1) : -1;
+    public function leave-submenu() { root.open-sub = -1; keys.focus(); }
+    public function choose-submenu(leaf: int) {
+        let row = root.open-sub;
+        root.open-sub = -1;
+        if row >= 0 && leaf >= 0 && leaf < root.entries[row].sub.length { root.activated(row, leaf); }
+    }
     // Changes each time the menu opens again, for it to take the keyboard back.
     in property <int> grabs;
-    changed grabs => { keys.focus(); }
+    changed grabs => { root.open-sub = -1; root.cursor = -1; keys.focus(); }
     callback activated(int, int);
     callback dismissed();
     // Left or Right at the top level of a menu of a menu bar: the neighbour title opens.
@@ -184,8 +202,9 @@ export component MenuPanel inherits MenuFrame {
         if at >= 0 { root.cursor = at; }
     }
     function choose(index: int) {
+        if index < 0 || index >= root.entries.length || root.entries[index].disabled { return; }
         if root.entries[index].kind == MenuKind.submenu { root.sub-by-key = true; root.open-sub = index; }
-        else { root.activated(index, -1); }
+        else if root.entries[index].kind == MenuKind.item { root.activated(index, -1); }
     }
     keys := KeyFocus {
         capture-key-pressed(event) => {
@@ -232,6 +251,7 @@ export component MenuPanel inherits MenuFrame {
                     width: parent.width;
                     kind: entry.kind;
                     label: entry.label;
+                    preview-font: root.preview-fonts;
                     shortcut: entry.shortcut;
                     checked: entry.checked;
                     disabled: entry.disabled;
@@ -239,14 +259,20 @@ export component MenuPanel inherits MenuFrame {
                     pointed => {
                         root.cursor = i;
                         if root.open-sub != i {
-                            root.open-sub = entry.kind == MenuKind.submenu ? i : -1;
                             root.sub-by-key = false;
-                            keys.focus();
+                            // Focus the parent only when no submenu is taking the keyboard.
+                            if entry.kind == MenuKind.submenu {
+                                root.open-sub = i;
+                            } else {
+                                root.open-sub = -1;
+                                keys.focus();
+                            }
                         }
                     }
                     chosen => { root.choose(i); }
                 }
-                // A submenu hangs off its row, in a popup of its own so the list's scrolling does not clip it.
+                // A standalone menu still uses a popup to escape the Flickable. The menubar host
+                // instead renders the panel beside the list, on its existing window-wide surface.
                 subpop := PopupWindow {
                     x: parent.width - 2px;
                     y: -Theme.space-s + 1px;
@@ -257,15 +283,19 @@ export component MenuPanel inherits MenuFrame {
                         width: 232px;
                         height: self.preferred-height;
                         rows: entry.sub;
-                        cursor: root.sub-by-key ? 0 : -1;
-                        chosen(leaf) => { subpop.close(); root.activated(i, leaf); }
-                        left => { root.open-sub = -1; keys.focus(); }
+                        grabs: i;
+                        initial-cursor: root.submenu-initial;
+                        chosen(leaf) => { root.choose-submenu(leaf); }
+                        left => { root.leave-submenu(); }
                     }
                 }
                 private property <int> shown-sub: root.open-sub;
                 changed shown-sub => {
                     if entry.kind == MenuKind.submenu {
-                        if self.shown-sub == i { subpop.show(); } else { subpop.close(); }
+                        if self.shown-sub == i {
+                            root.submenu-offset-y = Theme.rule-width + col.y + self.y + flick.content-y - Theme.space-s + 1px;
+                            if !root.hosted-submenus { subpop.show(); }
+                        } else if !root.hosted-submenus { subpop.close(); }
                     }
                 }
             }

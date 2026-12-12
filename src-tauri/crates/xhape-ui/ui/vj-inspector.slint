@@ -1,7 +1,7 @@
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Icon, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -40,6 +40,7 @@ export struct VjButton {
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
 // fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
 // actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
+// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector.
 export struct VjParam {
     kind: int,
     label: string,
@@ -302,14 +303,93 @@ component ParamSwitch inherits Rectangle {
 }
 
 // One row of the inspector.
+// The eight consecutive dashboard rows keep their original indices for editing and mapping.
+// Draw them as a bank, with a second row only when the dock is too narrow for usable controls.
+component DashboardBank inherits Rectangle {
+    in property <[VjParam]> rows;
+    in property <int> start;
+    in property <int> first;
+    private property <int> columns: root.width >= 368px ? 8 : 4;
+    private property <length> tile-w: (root.width - 24px - (root.columns - 1) * 4px) / root.columns;
+    private property <length> tile-h: 100px;
+    height: (root.columns == 8 ? 1 : 2) * root.tile-h + 4px;
+
+    for j in 8: tile := Rectangle {
+        private property <VjParam> p: root.rows[root.start + j];
+        private property <int> at: root.first + root.start + j;
+        x: 12px + (j < root.columns ? j : j - root.columns) * (root.tile-w + 4px);
+        y: (j < root.columns ? 0px : root.tile-h) + 2px;
+        width: root.tile-w;
+        height: root.tile-h - 4px;
+        background: Theme.vj-well;
+        border-radius: Theme.radius-control;
+
+        Knob {
+            x: 0px;
+            y: 1px;
+            width: parent.width;
+            dial-size: min(44px, max(16px, parent.width - 4px));
+            compact: true;
+            value: tile.p.a.fraction;
+            name: tile.p.label;
+            modulated: tile.p.a.modulated;
+            drag-moved(dx, fine) => { InspectorData.scrubbed(tile.at, 0, dx, fine, false); }
+            drag-ended(dx, fine) => { InspectorData.scrubbed(tile.at, 0, dx, fine, true); }
+            drag-cancelled => { InspectorData.scrubbed(tile.at, 0, 0px, false, true); }
+            stepped(direction, fine) => { InspectorData.stepped(tile.at, 0, direction, fine); }
+            reset => { InspectorData.reset(tile.at, 0); }
+        }
+        Rectangle {
+            x: 2px;
+            y: 54px;
+            width: parent.width - 4px;
+            height: 28px;
+            NumberField {
+                compact: true;
+                label: tile.p.label;
+                text: tile.p.a.text;
+                unit: tile.p.a.unit;
+                typed(text) => { InspectorData.typed(tile.at, 0, text); }
+                stepped(direction, fine) => { InspectorData.stepped(tile.at, 0, direction, fine); }
+                reset => { InspectorData.reset(tile.at, 0); }
+            }
+        }
+        Text {
+            x: 2px;
+            y: 82px;
+            width: parent.width - 4px;
+            height: 12px;
+            text: tile.p.label;
+            font-size: Theme.text-key;
+            color: Theme.ink-dim;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        MapMark {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            kind: tile.p.a.map-kind;
+            target: tile.p.a.map-id;
+        }
+    }
+}
+
 component ParamRow inherits Rectangle {
     in property <VjParam> p;
     in property <int> at;
+    in property <[VjParam]> rows;
+    in property <int> local-index;
+    private property <bool> bank-start: root.p.kind == 13 && root.p.a.tag == "1";
     private property <bool> sub: root.p.depth > 0;
     in property <length> label-w: 118px;
 
     height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
         : root.p.kind == 1 ? note.preferred-height + 8px
+        : root.p.kind == 12 ? 116px
+        : root.p.kind == 13 ? (root.bank-start ? (root.width >= 368px ? 104px : 204px) : 0px)
         : max(30px, name-measure.preferred-height + 8px);
     // The label wraps in its column as `.vj-f`'s does, so a long one takes more lines and the row grows with it.
     name-measure := Text {
@@ -394,8 +474,16 @@ component ParamRow inherits Rectangle {
             }
         }
     }
+    if root.bank-start: DashboardBank {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        rows: root.rows;
+        start: root.local-index;
+        first: root.at - root.local-index;
+    }
     // A label and its control.
-    if root.p.kind >= 2: HorizontalLayout {
+    if root.p.kind >= 2 && root.p.kind != 13: HorizontalLayout {
         padding-left: root.sub ? 26px : 12px;
         padding-right: 12px;
         spacing: 10px;
@@ -447,7 +535,8 @@ component ParamRow inherits Rectangle {
             horizontal-stretch: 1;
             picked(index) => { InspectorData.picked(root.at, index); }
         }
-        if root.p.kind == 4: Select {
+        if root.p.kind == 4 || root.p.kind == 14: Select {
+            preview-fonts: root.p.kind == 14;
             y: (parent.height - self.height) / 2;
             height: 26px;
             options: root.p.entries;
@@ -487,15 +576,16 @@ component ParamRow inherits Rectangle {
                 flipped(on) => { InspectorData.flipped(root.at, on); }
             }
         }
-        if root.p.kind == 7: TextField {
+        if root.p.kind == 7 || root.p.kind == 12: TextField {
+            multiline: root.p.kind == 12;
             y: (parent.height - self.height) / 2;
-            height: 26px;
+            height: root.p.kind == 12 ? 108px : 26px;
             value: root.p.text;
             placeholder: root.p.placeholder;
             horizontal-stretch: 1;
             committed(text) => { InspectorData.written(root.at, text); }
         }
-        if root.p.kind >= 10: Select {
+        if root.p.kind == 10 || root.p.kind == 11: Select {
             y: (parent.height - self.height) / 2;
             height: 26px;
             options: root.p.entries;
@@ -519,7 +609,7 @@ component ParamRow inherits Rectangle {
             }
         }
     }
-    MapMark {
+    if root.p.kind != 13: MapMark {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -558,6 +648,8 @@ export component InspectorBody inherits Rectangle {
             for p[i] in root.rows: ParamRow {
                 p: p;
                 at: root.first + i;
+                rows: root.rows;
+                local-index: i;
                 label-w: root.label-w;
             }
         }

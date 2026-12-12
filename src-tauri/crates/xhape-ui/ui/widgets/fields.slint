@@ -25,6 +25,7 @@ export component TextField inherits Rectangle {
     in property <string> value;
     in property <bool> invalid;
     in property <bool> monospace;
+    in property <bool> multiline;
     in property <bool> enabled: true;
     in property <string> placeholder;
     in property <TextHorizontalAlignment> align: left;
@@ -64,6 +65,8 @@ export component TextField inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.space-sm - Theme.rule-width;
         padding-right: Theme.space-sm - Theme.rule-width;
+        padding-top: root.multiline ? Theme.space-s : 0px;
+        padding-bottom: root.multiline ? Theme.space-s : 0px;
         input := TextInput {
             accessible-role: none;
             enabled: root.enabled;
@@ -71,13 +74,18 @@ export component TextField inherits Rectangle {
             font-family: root.monospace ? Theme.font-measure : Theme.font-ui;
             font-size: Theme.text-body;
             horizontal-alignment: root.align;
-            vertical-alignment: center;
+            vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
             selection-background-color: Theme.phosphor;
             selection-foreground-color: Theme.panel-lo;
-            single-line: true;
+            single-line: !root.multiline;
+            wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
             edited => { root.typed(self.text); }
             accepted => { root.entered(self.text); root.commit(); }
             key-pressed(event) => {
+                if root.multiline && event.text == Key.Return && event.modifiers.control {
+                    root.commit();
+                    return accept;
+                }
                 if event.text == Key.Escape {
                     self.text = root.value;
                     self.clear-focus();
@@ -110,6 +118,7 @@ export component TimecodeField inherits TextField {
 // `.vj-scrub`: a number set by dragging its label, typing, or the arrow keys (one unit, ten with Shift).
 // What the number is, and how far a pixel moves it, is the backend's: this only says what the user did.
 export component NumberField inherits Rectangle {
+    in property <bool> compact;
     in property <string> label;
     in property <string> unit;
     // The number as it is shown, already formatted.
@@ -126,7 +135,7 @@ export component NumberField inherits Rectangle {
     private property <bool> dragging;
 
     height: 28px;
-    min-width: 96px;
+    min-width: root.compact ? 0px : 96px;
     background: Theme.vj-well;
     border-radius: Theme.radius-control;
     opacity: root.enabled ? 1 : 0.45;
@@ -138,7 +147,7 @@ export component NumberField inherits Rectangle {
     changed text => { if !input.has-focus { input.text = root.text; } }
 
     HorizontalLayout {
-        Rectangle {
+        if !root.compact: Rectangle {
             width: grip.preferred-width + 2 * Theme.space-s;
             grip := Text {
                 text: root.label;
@@ -179,7 +188,8 @@ export component NumberField inherits Rectangle {
                     color: Theme.ink;
                     font-family: Theme.font-measure;
                     font-size: 12.5px;
-                    horizontal-alignment: right;
+                    horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.right;
+                    min-width: 0px;
                     vertical-alignment: center;
                     input-type: InputType.text;
                     selection-background-color: Theme.phosphor;
@@ -205,9 +215,9 @@ export component NumberField inherits Rectangle {
             }
         }
         Rectangle {
-            width: tail.preferred-width + Theme.space-sm + 3px;
+            width: tail.preferred-width + (root.compact ? 2px : Theme.space-sm + 3px);
             tail := Text {
-                x: 3px;
+                x: root.compact ? 0px : 3px;
                 text: root.unit;
                 color: Theme.ink-faint;
                 font-size: Theme.text-legend;

@@ -177,6 +177,103 @@ fn shoot(width: u32, height: u32, name: &str) {
         .unwrap();
 }
 
+// Exercise the real menubar popup with pointer events, not just its menu-navigation helper.
+#[test]
+fn cascading_menus_should_keep_the_menubar_reachable() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{LogicalPosition, ModelRc, VecModel};
+    use std::cell::Cell;
+    use xhape_ui::{MenuEntry, MenuKind, MenuLeaf, MenuTitle};
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+    let window = VjWindow::new().unwrap();
+    xhape_ui::apply_menu_nav!(window);
+    window.set_menus(ModelRc::new(VecModel::from(vec![
+        MenuTitle {
+            title: "Test first".into(),
+            entries: ModelRc::new(VecModel::from(vec![MenuEntry {
+                label: "Cascade".into(),
+                kind: MenuKind::Submenu,
+                sub: ModelRc::new(VecModel::from(vec![MenuLeaf {
+                    label: "Child action".into(),
+                    kind: MenuKind::Item,
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            }])),
+        },
+        MenuTitle {
+            title: "Test second".into(),
+            entries: ModelRc::new(VecModel::from(vec![MenuEntry {
+                label: "Other action".into(),
+                kind: MenuKind::Item,
+                ..Default::default()
+            }])),
+        },
+    ])));
+    window.show().unwrap();
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    surface.set_size(PhysicalSize::new(1280, 800));
+    let activated = Rc::new(Cell::new(None));
+    let seen = activated.clone();
+    window.on_menu_activated(move |menu, row, sub| seen.set(Some((menu, row, sub))));
+    let title = |label| {
+        let handle = ElementHandle::find_by_accessible_label(&window, label)
+            .next()
+            .expect("the title is visible");
+        (handle.absolute_position(), handle.size())
+    };
+    let (a, a_size) = title("Test first");
+    let (b, b_size) = title("Test second");
+    let move_to = |position| {
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+    };
+    let click = |position| {
+        move_to(position);
+        surface.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        surface.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    let first = LogicalPosition::new(a.x + a_size.width / 2.0, a.y + a_size.height / 2.0);
+    let second = LogicalPosition::new(b.x + b_size.width / 2.0, b.y + b_size.height / 2.0);
+    let cascade = LogicalPosition::new(a.x + 50.0, a.y + a_size.height + 16.0);
+    let child = LogicalPosition::new(a.x + 340.0, cascade.y);
+    let other = LogicalPosition::new(b.x + 50.0, b.y + b_size.height + 16.0);
+
+    click(first);
+    move_to(cascade);
+    click(child);
+    assert_eq!(activated.take(), Some((0, 0, 0)), "submenu action");
+
+    click(first);
+    move_to(cascade);
+    move_to(child);
+    move_to(second);
+    click(other);
+    assert_eq!(
+        activated.take(),
+        Some((1, 0, -1)),
+        "hover can switch titles even while a submenu was open"
+    );
+
+    click(first);
+    move_to(cascade);
+    click(LogicalPosition::new(1000.0, 600.0));
+    click(second);
+    click(other);
+    assert_eq!(
+        activated.take(),
+        Some((1, 0, -1)),
+        "outside click dismisses the entire cascade"
+    );
+}
+
 // Exercise the actual grid without a project, video decoder or GPU: the hover is a local visual state.
 #[test]
 fn occupied_inactive_clips_should_show_an_outline_on_hover() {
