@@ -35,7 +35,10 @@ pub(crate) fn play(
     let blackout_changed = grid.play.blackout() != before.blackout();
     drop(grid);
     if blackout_changed {
-        log::info!("VJ blackout: {}", if answer.blackout { "on" } else { "off" });
+        log::info!(
+            "VJ blackout: {}",
+            if answer.blackout { "on" } else { "off" }
+        );
     }
     // The window asks for the state all the time; the sound changes only when what plays does.
     if changed {
