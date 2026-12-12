@@ -187,6 +187,7 @@ pub struct VideoOutputs {
 struct MonitorFrames {
     gpu: monitor_gpu::MonitorGpu,
     scoped_gpu: monitor_gpu::MonitorGpu,
+    blackout: bool,
     history: xhape_render::History,
     last: Option<Instant>,
     /// The grid copied from the session, the revision it was copied at, and its modulated copy.
@@ -196,6 +197,18 @@ struct MonitorFrames {
     pictures: HashMap<String, (Instant, u64, Vec<u8>)>,
     /// The size of the display each screen is set to, by screen id, and when it was looked up.
     display_sizes: HashMap<String, (Instant, Option<(u32, u32)>)>,
+}
+
+impl MonitorFrames {
+    /// A frame read back on the other side of a blackout transition is no longer valid.
+    fn sync_blackout(&mut self, blackout: bool) {
+        if self.blackout != blackout {
+            self.blackout = blackout;
+            self.pictures.clear();
+            self.gpu.invalidate();
+            self.scoped_gpu.invalidate();
+        }
+    }
 }
 
 /// How long a screen's chosen display size is kept before it is looked up again.

@@ -309,6 +309,12 @@ Slint's winit backend does not read `DroppedFile`: it does not reach a `DropArea
 `HoveredFile` before Slint and can return `PreventDefault`. The sketch in `spike_dnd.rs` compiles; it was not run (no
 file manager in the container). Item R5.
 
+### Q3 — Blackout recovery (#341)
+
+Source inspection identified a concrete discontinuity: `GridPlay::layers` hid every layer before the deck could request its next frame. The playheads continued but decoder requests and generator/live-input evaluation stopped. Releasing blackout could therefore cause simultaneous catch-up seeks and resource reactivation. Keep the deck evaluating the playing layers on the live clock (including graph media and capture), but publish no pictures while blackout is active. Preserve audio, the public visibility/level queries, modulation and transport; discard held pre-blackout pictures and invalidate monitor readbacks on both transitions. This retains the normal decode/generation workload while black, rather than adding a second decoder, queue or GPU. It does not keep the full compositor/effect history rendering under blackout; any independent GPU resource reactivation remains to be measured.
+
+Regression tests: `cargo test -p xhape-video blackout` and `cargo test -p xhape-app monitor_cache_is_invalidated_on_both_blackout_transitions` (from `src-tauri/`). Test clock-based decoder progress behind a black deck, repeated release, and launching another clip while black. Compare before/after on the same real Windows hardware and media, with the composition monitor and physical output enabled; prioritize the owner's 4K DXV workload. Record at least 30 s of normal playback, 1 s and 30 s blackout, then 30 s recovery; repeat with multiple layers/monitors and mapped controls. Match the new `VJ blackout: on/off` log markers with the existing `VJ output` and `VJ monitor` frame, upload, lock and render timing lines. Compare with the published build and repeat on Linux. No real hardware numbers yet; #341 remains open until verified.
+
 ### Q3 — High-speed and reverse playback (#333)
 
 The shared decoder currently seeks to a keyframe and flushes on backward random access; forward steps within the decode-ahead window decode intermediate source pictures. This is a source-level bottleneck candidate, not a measured explanation for all stutter. Do not select a reverse-buffer size or change the renderer until the Windows baseline is recorded.
