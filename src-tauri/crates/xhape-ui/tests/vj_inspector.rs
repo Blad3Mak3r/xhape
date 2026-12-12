@@ -340,9 +340,8 @@ fn inspector_headers_should_toggle_real_rows_in_the_native_view() {
             let window = window.unwrap();
             let words = window.global::<Words>();
             let plain = |key: &str| words.invoke_label(key.into()).to_string();
-            let with = |key: &str, value: &str| {
-                words.invoke_label1(key.into(), value.into()).to_string()
-            };
+            let with =
+                |key: &str, value: &str| words.invoke_label1(key.into(), value.into()).to_string();
             let mut view = view.borrow_mut();
             view.changed();
             view.draw(

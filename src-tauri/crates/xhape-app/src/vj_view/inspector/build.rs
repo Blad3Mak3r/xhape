@@ -335,7 +335,10 @@ fn transform(holder: &Holder<'_>, state: &State) -> Vec<Row> {
         };
         (number, name.and_then(|name| holder.modulated(name)))
     };
-    let mut out = vec![section(&format!("{id}/transform"), "vj.inspector.transform")];
+    let mut out = vec![section(
+        &format!("{id}/transform"),
+        "vj.inspector.transform",
+    )];
     let scale = (0.0, MAX_SCALE);
     let offset = (-MAX_OFFSET, MAX_OFFSET);
     out.extend(number_row(
