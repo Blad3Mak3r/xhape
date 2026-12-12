@@ -425,7 +425,8 @@ component ParamRow inherits Rectangle {
         border-width: root.p.fold >= 0 ? Theme.rule-width : 0px;
         border-color: Theme.vj-line;
         border-radius: 0px;
-        accessible-role: root.p.fold >= 0 ? AccessibleRole.button : AccessibleRole.text;
+        accessible-role: button;
+        accessible-enabled: root.p.fold >= 0;
         accessible-label: root.p.label;
         accessible-expandable: root.p.fold >= 0;
         accessible-expanded: root.p.fold == 0;
