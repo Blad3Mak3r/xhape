@@ -359,8 +359,13 @@ impl Render {
                 .as_ref()
                 .map(xhape_video::VideoDeck::take_decode_timings)
                 .unwrap_or_default();
-            for clip in timings.iter().filter(|clip| clip.timing.frames > 0) {
-                log::info!("video: {}", timing_line(clip, seconds));
+            for clip in &timings {
+                if clip.timing.frames > 0 {
+                    log::info!("video: {}", timing_line(clip, seconds));
+                }
+                if clip.timing.requests > 0 || clip.timing.seeks > 0 || clip.timing.errors > 0 {
+                    log::info!("video: {}", pacing_line(clip, seconds));
+                }
             }
         }
     }
@@ -523,6 +528,26 @@ pub(super) fn timing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> Str
     )
 }
 
+/// Decode work and deck reads (shared by monitor and output), not a presentation FPS counter.
+fn pacing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> String {
+    let timing = clip.timing;
+    format!(
+        "pacing {} [{}] over {} s: {} requests, {} coalesced, {} errors, {} seeks, {} source pictures; deck reads: {} exact, {} stale, {} missing, max index distance {}",
+        clip.player.file,
+        clip.player.clip,
+        seconds,
+        timing.requests,
+        timing.coalesced,
+        timing.errors,
+        timing.seeks,
+        timing.source_pictures,
+        timing.exact,
+        timing.stale,
+        timing.missing,
+        timing.max_distance
+    )
+}
+
 /// `cpu`, the GPU device's name, or `gpu texture` and the format uploaded as it is.
 pub(super) fn decoding_name(decoding: xhape_video::Decoding) -> String {
     match decoding {
@@ -661,6 +686,7 @@ mod decoding_line_tests {
                 max_nanos: 65_400_000,
                 transfer_nanos: 900 * 9_000_000,
                 transfer_max_nanos: 31_000_000,
+                ..Default::default()
             },
         };
         assert_eq!(
