@@ -1906,6 +1906,18 @@ mod tests {
     }
 
     #[test]
+    fn seeking_a_named_clip_should_launch_it_instead_of_scrubbing_another() {
+        let vj = grid();
+        let mut play = GridPlay::default();
+        assert!(play.launch(&vj, "b", secs(0.0)));
+        assert_eq!(play.seek_clip(&vj, "a", 0.4, secs(1.0)), Some(()));
+        assert_eq!(frames(&play, &vj, secs(1.0).into()), [("a".into(), 40)]);
+        assert_eq!(play.seek_clip(&vj, "a", 0.2, secs(2.0)), Some(()));
+        assert_eq!(frames(&play, &vj, secs(2.0).into()), [("a".into(), 20)]);
+        assert_eq!(play.seek_clip(&vj, "missing", 0.5, secs(2.0)), None);
+    }
+
+    #[test]
     fn a_generator_should_run_on_the_speed_and_direction_of_its_playhead() {
         let mut vj = grid();
         vj.layers[0].clips[1].generator = Some(xhape_project::generator::Generator::Bars);

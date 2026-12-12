@@ -6,7 +6,7 @@
 //! is left in a [`Feed`]; a timer of the UI thread, at 60 Hz, draws it once when something changed.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -163,6 +163,8 @@ struct State {
     /// What is known of the videos, and the ones a worker is reading.
     library: Library,
     loading: HashSet<String>,
+    // Cached waveform pictures, with an empty image for an in-flight request or silent clip.
+    transport_waves: HashMap<String, slint::Image>,
     then: Option<Then>,
 }
 
@@ -247,6 +249,7 @@ impl VjEditor {
                 clipboard: None,
                 library: Library::default(),
                 loading: HashSet::new(),
+                transport_waves: HashMap::new(),
                 then: None,
             }),
             feed: Arc::default(),
@@ -974,6 +977,7 @@ impl VjEditor {
                 state.selection.clip.as_deref(),
                 &state.library,
                 &state.play,
+                &state.transport_waves,
             );
             self.draw_library(&state, &words);
             let on_air = state.play.playing.iter().any(|p| p.level > 0.0);
@@ -988,6 +992,82 @@ impl VjEditor {
             }
         }
         self.refresh_menus();
+        self.load_transport_wave();
+    }
+
+    /// As in the web inspector, read a video's waveform only when its transport is first shown.
+    fn load_transport_wave(&self) {
+        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_wave};
+
+        if !self.inspector.borrow().transport_visible() {
+            return;
+        }
+        let asset = {
+            let mut state = self.state.borrow_mut();
+            let project = state.document.project();
+            let Some((_, clip)) = state
+                .selection
+                .clip
+                .as_deref()
+                .and_then(|id| project.vj.find_clip(id))
+            else {
+                return;
+            };
+            let Some(asset) = project
+                .videos
+                .iter()
+                .find(|asset| asset.id == clip.asset)
+                .cloned()
+            else {
+                return;
+            };
+            if !state.library.ready.contains(&asset.id)
+                || state.library.offline.contains(&asset.id)
+                || state.transport_waves.contains_key(&asset.id)
+            {
+                return;
+            }
+            state
+                .transport_waves
+                .insert(asset.id.clone(), slint::Image::default());
+            asset
+        };
+        let id = asset.id.clone();
+        self.background(
+            move |app| {
+                let info = app.video_probe(&asset).ok()?;
+                if info.still || info.seconds() <= 0.0 {
+                    return None;
+                }
+                let sound = app.video_sound(&asset).ok().flatten()?;
+                let req = TileReq::Wave {
+                    asset: asset.id,
+                    x0: 0,
+                    x1: 512,
+                    height: 44,
+                    scale: 1,
+                    px_per_second: (512.0 / info.seconds()).to_bits(),
+                    start_seconds: 0.0f64.to_bits(),
+                    color: [146, 211, 108],
+                };
+                Some(draw_wave(
+                    &Peaks {
+                        per_second: sound.peaks_per_second,
+                        values: sound.peaks,
+                    },
+                    &req,
+                ))
+            },
+            move |editor, tile| {
+                if let Some(tile) = tile {
+                    editor.state.borrow_mut().transport_waves.insert(
+                        id,
+                        crate::vj::picture(tile.width, tile.height, &tile.rgba),
+                    );
+                    editor.refresh();
+                }
+            },
+        );
     }
 
     /// Writes the library panel: the show's media as they are read and as clips play them, or the generators or the

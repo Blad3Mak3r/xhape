@@ -3,6 +3,7 @@
 //! screen, writing only the rows that differ so that a control being dragged stays where it is, and keeps the
 //! state the rows are drawn from (the tab, what is folded or open).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -356,6 +357,12 @@ impl InspectorView {
             .map_or((0, 0), |(_, first, last)| (*first as i32, *last as i32))
     }
 
+    pub fn transport_visible(&self) -> bool {
+        self.rows
+            .iter()
+            .any(|row| matches!(row.control, Control::Transport))
+    }
+
     /// Only the playhead changes during playback; sampled thumbnails are reused until the asset changes.
     pub fn draw_transport(
         &mut self,
@@ -364,7 +371,11 @@ impl InspectorView {
         selected: Option<&str>,
         library: &Library,
         play: &GridState,
+        waves: &HashMap<String, slint::Image>,
     ) {
+        if !self.transport_visible() {
+            return;
+        }
         let data = window.global::<InspectorData>();
         let clip = selected.and_then(|id| project.vj.find_clip(id).map(|(_, clip)| clip));
         let id = clip.map_or("", |clip| clip.id.as_str());
@@ -393,10 +404,17 @@ impl InspectorView {
         if data.get_transport_position() != position {
             data.set_transport_position(position);
         }
-        let strip = clip
-            .and_then(|clip| clip.asset.as_ref())
-            .filter(|asset| !library.offline.contains(*asset))
-            .and_then(|asset| library.strips.get(asset));
+        let asset = clip
+            .map(|clip| &clip.asset)
+            .filter(|asset| !library.offline.contains(*asset));
+        let wave = asset
+            .and_then(|asset| waves.get(asset))
+            .cloned()
+            .unwrap_or_default();
+        if data.get_transport_wave() != wave {
+            data.set_transport_wave(wave);
+        }
+        let strip = asset.and_then(|asset| library.strips.get(asset));
         let same = match (&self.transport_strip, strip) {
             (Some(old), Some(new)) => Arc::ptr_eq(old, new),
             (None, None) => true,

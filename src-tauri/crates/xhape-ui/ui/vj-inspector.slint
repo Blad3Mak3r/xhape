@@ -91,6 +91,7 @@ export global InspectorData {
     in-out property <float> transport-position: -1;
     in-out property <[float]> transport-cues;
     in-out property <[image]> transport-frames;
+    in-out property <image> transport-wave;
     in-out property <float> transport-aspect: 1.7778;
     callback transport-seek(string, float);
     callback transport-region(string, bool, float, bool);
@@ -391,7 +392,7 @@ component DashboardBank inherits Rectangle {
 component TransportStrip inherits Rectangle {
     in property <string> label;
     private property <length> tile-width: max(1px, root.height * InspectorData.transport-aspect);
-    private property <int> tiles: max(1, ceil(root.width / root.tile-width));
+    private property <int> tiles: InspectorData.transport-frames.length > 0 ? max(1, ceil(root.width / root.tile-width)) : 0;
     private property <length> handle-width: 9px;
     private property <string> held-clip;
     height: 44px;
@@ -404,16 +405,22 @@ component TransportStrip inherits Rectangle {
     accessible-value: round(max(0, InspectorData.transport-position) * 100) + "%";
 
     for i in root.tiles: Image {
-        visible: InspectorData.transport-frames.length > 0;
         x: i * root.tile-width;
         y: 0px;
         width: root.tile-width;
         height: root.height;
         image-fit: fill;
-        source: InspectorData.transport-frames.length > 0
-            ? InspectorData.transport-frames[min(InspectorData.transport-frames.length - 1,
-                floor((i + 0.5) * root.tile-width / max(1px, root.width) * InspectorData.transport-frames.length))]
-            : @image-url("");
+        source: InspectorData.transport-frames[min(InspectorData.transport-frames.length - 1,
+            floor((i + 0.5) * root.tile-width / max(1px, root.width) * InspectorData.transport-frames.length))];
+    }
+    Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        image-fit: fill;
+        source: InspectorData.transport-wave;
+        opacity: 0.55;
     }
     Rectangle {
         x: 0px;
