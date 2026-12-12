@@ -476,9 +476,21 @@ impl GridPlay {
     /// playing, and it is launched there if it is not. `None` when the grid has no such clip, or
     /// the cue is empty.
     pub fn cue(&mut self, vj: &Vj, clip: &str, index: usize, now: impl Into<Tick>) -> Option<()> {
-        let tick = now.into();
-        let (layer, found) = vj.find_clip(clip)?;
+        let (_, found) = vj.find_clip(clip)?;
         let place = found.cues.get(index).copied().flatten()?;
+        self.seek_clip(vj, clip, f64::from(place), now)
+    }
+
+    /// Like a cue jump, but to an arbitrary position in the named clip.
+    pub fn seek_clip(
+        &mut self,
+        vj: &Vj,
+        clip: &str,
+        place: f64,
+        now: impl Into<Tick>,
+    ) -> Option<()> {
+        let tick = now.into();
+        let (layer, _) = vj.find_clip(clip)?;
         let playing = self
             .playing
             .get(&layer.id)
@@ -486,7 +498,7 @@ impl GridPlay {
         if !playing {
             self.launch(vj, clip, tick);
         }
-        self.scrub(&layer.id, f64::from(place), tick);
+        self.scrub(&layer.id, place, tick);
         Some(())
     }
 
@@ -1897,6 +1909,18 @@ mod tests {
         assert_eq!(frames(&play, &vj, secs(12.0).into()), [("a".into(), 35)]);
         assert_eq!(play.cue(&vj, "a", 1, secs(12.0)), Some(()));
         assert_eq!(frames(&play, &vj, secs(12.0).into()), [("a".into(), 80)]);
+    }
+
+    #[test]
+    fn seeking_a_named_clip_should_launch_it_instead_of_scrubbing_another() {
+        let vj = grid();
+        let mut play = GridPlay::default();
+        assert!(play.launch(&vj, "b", secs(0.0)));
+        assert_eq!(play.seek_clip(&vj, "a", 0.4, secs(1.0)), Some(()));
+        assert_eq!(frames(&play, &vj, secs(1.0).into()), [("a".into(), 40)]);
+        assert_eq!(play.seek_clip(&vj, "a", 0.2, secs(2.0)), Some(()));
+        assert_eq!(frames(&play, &vj, secs(2.0).into()), [("a".into(), 20)]);
+        assert_eq!(play.seek_clip(&vj, "missing", 0.5, secs(2.0)), None);
     }
 
     #[test]

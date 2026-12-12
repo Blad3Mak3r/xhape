@@ -505,7 +505,14 @@ const FITS: [(VideoFit, &str); 4] = [
 
 fn transport(clip: &Clip, timed: bool) -> Vec<Row> {
     let id = clip.id.clone();
-    let mut out = vec![section(&format!("{id}/transport"), "vj.transport.title")];
+    let mut out = vec![
+        section(&format!("{id}/transport"), "vj.transport.title"),
+        Row::new(
+            format!("{id}/strip"),
+            Word::key("vj.transport.bar"),
+            Control::Transport,
+        ),
+    ];
     if timed {
         let clip_id = id.clone();
         out.push(

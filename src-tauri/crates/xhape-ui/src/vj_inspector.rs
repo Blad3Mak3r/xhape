@@ -3,9 +3,14 @@
 //! screen, writing only the rows that differ so that a control being dragged stays where it is, and keeps the
 //! state the rows are drawn from (the tab, what is folded or open).
 
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use slint::{Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use xhape_app::timeline_view::tiles::Strip;
+use xhape_app::vj::GridState;
+use xhape_app::vj_view::cells::{self, Library};
 use xhape_app::vj_view::inspector::{
     self, Button, Choice, Control, Do, Focus, Number, Row, State, Tab, Word,
 };
@@ -14,7 +19,7 @@ use xhape_project::Project;
 use xhape_project::vj_mapping::Target;
 
 use crate::live::Say;
-use crate::{MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam};
+use crate::{InspectorData, MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam, VjWindow};
 
 /// A number being scrubbed by its handle: which, and what it was when the hand took hold of it.
 #[derive(Debug, Clone)]
@@ -38,6 +43,7 @@ pub struct InspectorView {
     pub moved: bool,
     /// The project or what the rows are drawn from changed since they were made.
     dirty: bool,
+    transport_strip: Option<Arc<Strip>>,
     /// The tabs the dock shows now, and where the rows of each are among those of the window.
     visible: Vec<Tab>,
     ranges: Vec<(Tab, usize, usize)>,
@@ -193,6 +199,9 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             param.buttons = buttons(&head.buttons, say, &mut sig);
             sig.push_str(&format!("h{}{:?}{}", param.fold, head.count, head.dim));
         }
+        Control::Transport => {
+            param.kind = 15;
+        }
         Control::Note => {
             param.kind = 1;
         }
@@ -346,6 +355,86 @@ impl InspectorView {
             .iter()
             .find(|(of, ..)| *of == tab)
             .map_or((0, 0), |(_, first, last)| (*first as i32, *last as i32))
+    }
+
+    pub fn transport_visible(&self) -> bool {
+        self.rows
+            .iter()
+            .any(|row| matches!(row.control, Control::Transport))
+    }
+
+    /// Only the playhead changes during playback; sampled thumbnails are reused until the asset changes.
+    pub fn draw_transport(
+        &mut self,
+        window: &VjWindow,
+        project: &Project,
+        selected: Option<&str>,
+        library: &Library,
+        play: &GridState,
+        waves: &HashMap<String, slint::Image>,
+    ) {
+        if !self.transport_visible() {
+            return;
+        }
+        let data = window.global::<InspectorData>();
+        let clip = selected.and_then(|id| project.vj.find_clip(id).map(|(_, clip)| clip));
+        let id = clip.map_or("", |clip| clip.id.as_str());
+        if data.get_transport_clip().as_str() != id {
+            data.set_transport_clip(id.into());
+        }
+        let (start, end) = clip.map_or((0.0, 1.0), |clip| (clip.region.start, clip.region.end));
+        if data.get_transport_start() != start {
+            data.set_transport_start(start);
+        }
+        if data.get_transport_end() != end {
+            data.set_transport_end(end);
+        }
+        let cues: Vec<f32> = clip
+            .map(|clip| clip.cues.iter().map(|cue| cue.unwrap_or(-1.0)).collect())
+            .unwrap_or_default();
+        if !data.get_transport_cues().iter().eq(cues.iter().copied()) {
+            data.set_transport_cues(ModelRc::new(VecModel::from(cues)));
+        }
+        let position = play
+            .playing
+            .iter()
+            .find(|playing| playing.clip == id && !playing.stopping)
+            .and_then(|playing| playing.position)
+            .map_or(-1.0, |position| position as f32);
+        if data.get_transport_position() != position {
+            data.set_transport_position(position);
+        }
+        let asset = clip
+            .map(|clip| &clip.asset)
+            .filter(|asset| !library.offline.contains(*asset));
+        let wave = asset
+            .and_then(|asset| waves.get(asset))
+            .cloned()
+            .unwrap_or_default();
+        if data.get_transport_wave() != wave {
+            data.set_transport_wave(wave);
+        }
+        let strip = asset.and_then(|asset| library.strips.get(asset));
+        let same = match (&self.transport_strip, strip) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            let (aspect, frames) = strip.map_or((16.0 / 9.0, Vec::new()), |strip| {
+                let count = strip.count.min(24);
+                let frames = (0..count)
+                    .filter_map(|index| {
+                        cells::frame(strip, (f64::from(index) + 0.5) / f64::from(count))
+                            .map(|(w, h, rgba)| crate::vj::picture(w, h, &rgba))
+                    })
+                    .collect();
+                (strip.tile_w as f32 / strip.tile_h.max(1) as f32, frames)
+            });
+            data.set_transport_aspect(aspect);
+            data.set_transport_frames(ModelRc::new(VecModel::from(frames)));
+            self.transport_strip = strip.cloned();
+        }
     }
 
     /// Makes the rows of the tabs shown, if anything they are drawn from changed, and writes those that differ.
