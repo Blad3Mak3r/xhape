@@ -16,6 +16,7 @@ mod layers;
 mod mapping;
 mod player;
 mod record;
+mod reverse;
 mod still;
 mod thumbs;
 

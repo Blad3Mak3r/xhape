@@ -853,6 +853,7 @@ impl VideoDeck {
             let (_, old) = self.idle.remove(old).expect("the position was just found");
             self.close(old);
         }
+        player.clear_reverse();
         self.idle.push_back((clip, player));
         while self.idle.len() > WARM_PLAYERS {
             if let Some((_, oldest)) = self.idle.pop_front() {

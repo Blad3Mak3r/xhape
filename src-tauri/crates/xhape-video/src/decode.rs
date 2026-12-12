@@ -467,6 +467,7 @@ impl VideoFile {
     /// The frame at `index`, counted from 0 at the video's own rate. When the stream skips that
     /// index (a gap in variable frame rate material), the frame before it is the one shown.
     pub fn frame(&mut self, index: u64) -> Result<Frame, VideoError> {
+        self.transfer_nanos = 0;
         if index >= self.info.frames {
             return Err(VideoError::PastEnd {
                 index,
@@ -488,7 +489,6 @@ impl VideoFile {
                 });
             }
         }
-        self.transfer_nanos = 0;
         let frame = match self.decode(index) {
             Err(VideoError::Ffmpeg(_)) if self.gpu => {
                 let d3d12 = self.decoding == Decoding::Hardware(D3D12);

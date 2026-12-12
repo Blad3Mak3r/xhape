@@ -532,7 +532,7 @@ pub(super) fn timing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> Str
 fn pacing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> String {
     let timing = clip.timing;
     format!(
-        "pacing {} [{}] over {} s: {} requests, {} coalesced, {} errors, {} seeks, {} source pictures; deck reads: {} exact, {} stale, {} missing, max index distance {}",
+        "pacing {} [{}] over {} s: {} requests, {} coalesced, {} errors, {} seeks, {} source pictures; reverse cache: {} hits, {} refills; deck reads: {} exact, {} stale, {} missing, max index distance {}",
         clip.player.file,
         clip.player.clip,
         seconds,
@@ -541,6 +541,8 @@ fn pacing_line(clip: &xhape_video::PlayerTiming, seconds: u64) -> String {
         timing.errors,
         timing.seeks,
         timing.source_pictures,
+        timing.reverse_hits,
+        timing.reverse_refills,
         timing.exact,
         timing.stale,
         timing.missing,
