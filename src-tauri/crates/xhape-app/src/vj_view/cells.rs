@@ -281,6 +281,8 @@ pub fn frame(strip: &Strip, position: f64) -> Option<(u32, u32, Vec<u8>)> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
     pub clip: Option<String>,
+    // The inspector and clipboard still follow the primary clip.
+    additional: Vec<String>,
     /// An empty slot, by layer and column.
     pub slot: Option<(String, String)>,
 }
@@ -289,15 +291,64 @@ impl Selection {
     pub fn clip(clip: &str) -> Self {
         Self {
             clip: Some(clip.to_owned()),
-            slot: None,
+            ..Self::default()
         }
     }
 
     pub fn slot(layer: &str, column: &str) -> Self {
         Self {
-            clip: None,
             slot: Some((layer.to_owned(), column.to_owned())),
+            ..Self::default()
         }
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.clip.as_deref() == Some(id) || self.additional.iter().any(|clip| clip == id)
+    }
+
+    pub fn toggle(&mut self, id: &str) {
+        self.slot = None;
+        if self.clip.as_deref() == Some(id) {
+            self.clip = self.additional.pop();
+        } else if let Some(at) = self.additional.iter().position(|clip| clip == id) {
+            self.additional.remove(at);
+        } else if let Some(previous) = self.clip.replace(id.to_owned()) {
+            self.additional.push(previous);
+        }
+    }
+
+    /// Move only visible clips, in grid order, as one undoable edit.
+    pub fn drop_clips(
+        &self,
+        grid: &Cells,
+        clip: &str,
+        layer: &str,
+        at: DropAt,
+        over: Option<&str>,
+    ) -> Option<VjOp> {
+        let mut op = drop_op(clip, layer, at, over)?;
+        if !self.additional.is_empty()
+            && self.contains(clip)
+            && let VjOp::DropClips { sources, .. } = &mut op
+        {
+            *sources = grid
+                .rows
+                .iter()
+                .flatten()
+                .flatten()
+                .filter(|cell| self.contains(&cell.id))
+                .map(|cell| DropSource::Clip {
+                    clip: cell.id.clone(),
+                })
+                .collect();
+            if !sources
+                .iter()
+                .any(|source| matches!(source, DropSource::Clip { clip: id } if id == clip))
+            {
+                return None;
+            }
+        }
+        Some(op)
     }
 
     /// The layer and the column a paste goes to: the selected clip's cell, or the selected slot.
@@ -498,6 +549,56 @@ mod tests {
             clip.meta(&|key| key.rsplit('.').next().unwrap().to_owned()),
             "normal"
         );
+    }
+
+    #[test]
+    fn dragging_a_selection_moves_visible_clips_in_grid_order() {
+        let mut project = show();
+        let layer = project.vj.layers[0].id.clone();
+        let column = project.vj.decks[0].columns[0].id.clone();
+        put(
+            &mut project,
+            VjOp::DropClips {
+                sources: vec![
+                    DropSource::Generator {
+                        generator: Generator::Solid {
+                            colour: "#ff0000".into()
+                        }
+                    };
+                    2
+                ],
+                layer: layer.clone(),
+                at: DropAt::Cell { column },
+            },
+        );
+        let rows = super::super::grid::rows(&project.vj, &project.videos, &GridState::default());
+        let grid = cells(&project.vj, &project.videos, &rows);
+        let row = grid.rows.last().unwrap();
+        let first = &row[0].as_ref().unwrap().id;
+        let second = &row[1].as_ref().unwrap().id;
+        let mut selection = Selection::clip(second);
+        selection.toggle("hidden");
+        selection.toggle(first);
+        let target = project.vj.layers[1].id.clone();
+        let op = selection
+            .drop_clips(
+                &grid,
+                second,
+                &target,
+                DropAt::Cell {
+                    column: grid.columns[0].clone(),
+                },
+                None,
+            )
+            .unwrap();
+        put(&mut project, op);
+        let moved = cells(&project.vj, &project.videos, &rows);
+        let moved = &moved.rows[moved.rows.len() - 2];
+        assert_eq!(&moved[0].as_ref().unwrap().id, first);
+        assert_eq!(&moved[1].as_ref().unwrap().id, second);
+        selection.toggle(first);
+        selection.toggle("hidden");
+        assert_eq!(selection, Selection::clip(second));
     }
 
     #[test]

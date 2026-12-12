@@ -674,11 +674,17 @@ impl VjEditor {
                     });
                 match cells::press(target.clip.as_ref(), media) {
                     Press::Launch(clip) => {
-                        e.select(row, column);
+                        if !e.state.borrow().selection.contains(&clip) {
+                            e.select(row, column);
+                        }
                         e.play_answer(|app| app.vj_launch(&clip));
                     }
                     Press::Stop => e.play_answer(|app| app.vj_stop(Some(&target.layer))),
-                    Press::Select(_) => e.select(row, column),
+                    Press::Select(clip) => {
+                        if !e.state.borrow().selection.contains(&clip) {
+                            e.select(row, column);
+                        }
+                    }
                 }
             },
         );
@@ -699,6 +705,19 @@ impl VjEditor {
         self.on(
             |d, f| d.on_cell_selected(move |row, column| f((row, column))),
             |e, (row, column)| e.select(row, column),
+        );
+        self.on(
+            |d, f| d.on_cell_toggled(move |row, column| f((row, column))),
+            |e, (row, column)| {
+                let Some(target) = e.view.borrow().target(row, column) else {
+                    return;
+                };
+                if let Some(clip) = target.clip {
+                    e.state.borrow_mut().selection.toggle(&clip.id);
+                    e.show_inspector(Tab::Clip, false);
+                    e.refresh();
+                }
+            },
         );
         self.on(
             |d, f| d.on_cell_menu(move |row, column| f((row, column))),
@@ -730,9 +749,7 @@ impl VjEditor {
                 };
                 let at = cells::drop_at(Edge::of(edge), &target.column, target.next.as_deref());
                 let over = target.clip.as_ref().map(|clip| clip.id.as_str());
-                if let Some(op) = library::drop_op(&dragged, &target.layer, at, over) {
-                    e.edit(op);
-                }
+                e.drop_on_grid(&dragged, &target.layer, at, over);
             },
         );
         self.on(
@@ -740,9 +757,8 @@ impl VjEditor {
             |e, (row, text)| {
                 if let Some(layer) = e.layer_id(row)
                     && let Some(dragged) = library::dragged(&text)
-                    && let Some(op) = library::drop_op(&dragged, &layer, DropAt::End, None)
                 {
-                    e.edit(op);
+                    e.drop_on_grid(&dragged, &layer, DropAt::End, None);
                 }
             },
         );
@@ -1842,6 +1858,28 @@ impl VjEditor {
         let id = state.selection.clip.as_ref()?;
         let (_, clip) = state.document.project().vj.find_clip(id)?;
         Some(clip.clone())
+    }
+
+    fn drop_on_grid(
+        self: &Rc<Self>,
+        dragged: &library::Dragged,
+        layer: &str,
+        at: DropAt,
+        over: Option<&str>,
+    ) {
+        let op = match dragged {
+            library::Dragged::Clip(id) => self.state.borrow().selection.drop_clips(
+                &self.view.borrow().grid,
+                id,
+                layer,
+                at,
+                over,
+            ),
+            _ => library::drop_op(dragged, layer, at, over),
+        };
+        if let Some(op) = op {
+            self.edit(op);
+        }
     }
 
     /// Makes the cell at `row` and `column` the one the keys act on, and its layer the one the Layer menu acts on.

@@ -212,6 +212,7 @@ export global VjData {
     callback cell-launched(int, int);
     callback cell-released(int, int);
     callback cell-selected(int, int);
+    callback cell-toggled(int, int);
     callback cell-menu(int, int);
     callback cell-renamed(int, int, string);
     // What was dropped (the text its drag carried: a clip, a file, a generator or an effect) on a row's cell, and where
@@ -2035,9 +2036,14 @@ component GridCell inherits Rectangle {
             width: root.width;
             height: root.height - root.strip-h;
             pic-touch := TouchArea {
+                private property <bool> toggling;
                 pointer-event(event) => {
-                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { VjData.cell-launched(root.at-row, root.at-col); }
-                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up { VjData.cell-released(root.at-row, root.at-col); }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        self.toggling = event.modifiers.control || event.modifiers.meta;
+                        if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
+                        else { VjData.cell-launched(root.at-row, root.at-col); }
+                    }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && !self.toggling { VjData.cell-released(root.at-row, root.at-col); }
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         VjData.cell-selected(root.at-row, root.at-col);
                         VjData.cell-menu(root.at-row, root.at-col);
@@ -2053,9 +2059,14 @@ component GridCell inherits Rectangle {
             width: root.width;
             height: max(root.strip-h, 0px);
             strip-touch := TouchArea {
+                private property <bool> toggling;
+                clicked => { if !self.toggling { VjData.cell-selected(root.at-row, root.at-col); } }
                 enabled: root.strip-h > 0px;
                 pointer-event(event) => {
-                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { VjData.cell-selected(root.at-row, root.at-col); }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        self.toggling = event.modifiers.control || event.modifiers.meta;
+                        if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
+                    }
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         VjData.cell-selected(root.at-row, root.at-col);
                         VjData.cell-menu(root.at-row, root.at-col);

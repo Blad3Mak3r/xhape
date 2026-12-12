@@ -107,7 +107,7 @@ pub struct VjView {
     transition_rows: Vec<BlendRow>,
     taps: Taps,
     /// The cells as the project made them, and the look of each as it is drawn.
-    grid: Cells,
+    pub(crate) grid: Cells,
     looks: Vec<Look>,
     /// The project changed since the decks, columns and blend rows were made.
     dirty: bool,
@@ -377,8 +377,7 @@ impl VjView {
                         Look {
                             live: air.live,
                             pending: air.pending,
-                            selected: selection
-                                .is_some_and(|s| s.clip.as_deref() == Some(clip.id.as_str())),
+                            selected: selection.is_some_and(|s| s.contains(&clip.id)),
                             left: air.left,
                             progress: clip
                                 .asset
