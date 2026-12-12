@@ -2,6 +2,20 @@ use super::menu::display_at;
 use super::*;
 
 #[test]
+fn monitor_cache_is_invalidated_on_both_blackout_transitions() {
+    let mut frames = MonitorFrames::default();
+    for blackout in [true, false] {
+        frames
+            .pictures
+            .insert(String::new(), (Instant::now(), 1, vec![1]));
+        frames.sync_blackout(!blackout);
+        assert_eq!(frames.pictures.len(), 1, "unchanged state keeps the cache");
+        frames.sync_blackout(blackout);
+        assert!(frames.pictures.is_empty());
+    }
+}
+
+#[test]
 fn a_picture_is_shared_only_while_young_and_of_the_same_revision() {
     assert!(picture_is_fresh(FRESH / 2, 3, 3));
     assert!(!picture_is_fresh(FRESH * 2, 3, 3));

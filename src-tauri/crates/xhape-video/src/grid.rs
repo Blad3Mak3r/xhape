@@ -703,6 +703,19 @@ impl GridPlay {
     /// the one leaving it: with the `Alpha` effect the new one fades in over the old, with `Add`
     /// one fades out as the other fades in. A layer stopped or started from nothing fades.
     pub fn layers(&self, vj: &Vj, now: impl Into<Tick>, probe: Probe<'_>) -> Vec<Layer> {
+        if self.blackout {
+            return Vec::new();
+        }
+        self.playback_layers(vj, now, probe)
+    }
+
+    /// The deck must keep evaluating the playing layers even while their output is black.
+    pub(crate) fn playback_layers(
+        &self,
+        vj: &Vj,
+        now: impl Into<Tick>,
+        probe: Probe<'_>,
+    ) -> Vec<Layer> {
         let tick = now.into();
         let now = tick.time;
         let mut shown = Vec::new();
@@ -710,7 +723,7 @@ impl GridPlay {
             let Some(launched) = self.playing.get(&layer.id) else {
                 continue;
             };
-            let opacity = self.level(vj, layer);
+            let opacity = self.playback_level(vj, layer);
             if opacity <= 0.0 {
                 continue;
             }
@@ -896,7 +909,14 @@ impl GridPlay {
     /// own master and opacity are applied to the mix of its layers, not to each (see
     /// [`Self::group_looks`]).
     pub fn level(&self, vj: &Vj, layer: &xhape_project::vj::Layer) -> f32 {
-        if self.blackout || Self::muted(vj, layer) {
+        if self.blackout {
+            return 0.0;
+        }
+        self.playback_level(vj, layer)
+    }
+
+    fn playback_level(&self, vj: &Vj, layer: &xhape_project::vj::Layer) -> f32 {
+        if Self::muted(vj, layer) {
             return 0.0;
         }
         self.master * layer.master * layer.opacity * self.side_level(layer.crossfade)
@@ -1664,6 +1684,10 @@ mod tests {
 
         play.set_blackout(None);
         assert!(play.layers(&vj, secs(1.0), &probe).is_empty());
+        let warming = play.playback_layers(&vj, secs(1.0), &probe);
+        assert_eq!(warming.len(), 2);
+        assert_eq!(warming[0].frame, 25);
+        assert_eq!(warming[0].opacity, 0.375);
         assert_eq!(play.sound_level(&vj, &vj.layers[0]), 0.25);
         play.set_blackout(None);
         assert_eq!(play.master(), 0.5);
