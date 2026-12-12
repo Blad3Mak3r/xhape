@@ -501,19 +501,19 @@ component TransportStrip inherits Rectangle {
         grip := TouchArea {
             mouse-cursor: MouseCursor.ew-resize;
             private property <length> offset;
-            private property <string> clip;
+            private property <string> clip-id;
             private property <bool> moved-handle;
             pointer-event(event) => {
                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                    self.clip = InspectorData.transport-clip;
+                    self.clip-id = InspectorData.transport-clip;
                     self.offset = self.mouse-x - (end ? root.handle-width : 0px);
                     self.moved-handle = false;
                 } else if event.kind == PointerEventKind.move && self.pressed {
                     self.moved-handle = true;
-                    InspectorData.transport-region(self.clip, end, clamp((parent.x + self.mouse-x - self.offset) / max(1px, root.width), 0, 1), false);
+                    InspectorData.transport-region(self.clip-id, end, clamp((parent.x + self.mouse-x - self.offset) / max(1px, root.width), 0, 1), false);
                 } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && self.moved-handle {
                     self.moved-handle = false;
-                    InspectorData.transport-region(self.clip, end, end ? InspectorData.transport-end : InspectorData.transport-start, true);
+                    InspectorData.transport-region(self.clip-id, end, end ? InspectorData.transport-end : InspectorData.transport-start, true);
                 }
             }
         }
