@@ -123,7 +123,7 @@ export component SubPanel inherits MenuFrame {
     in-out property <int> cursor: -1;
     callback chosen(int);
     callback left();
-    preferred-height: col.preferred-height + 2 * Theme.space-s + 2 * Theme.rule-width;
+    preferred-height: col.preferred-height + 2 * Theme.rule-width;
     init => { keys.focus(); }
 
     function step(direction: int) {
@@ -250,9 +250,12 @@ export component MenuPanel inherits MenuFrame {
                 subpop := PopupWindow {
                     x: parent.width - 2px;
                     y: -Theme.space-s + 1px;
+                    width: 232px;
+                    height: panel.preferred-height;
                     close-policy: no-auto-close;
-                    SubPanel {
+                    panel := SubPanel {
                         width: 232px;
+                        height: self.preferred-height;
                         rows: entry.sub;
                         cursor: root.sub-by-key ? 0 : -1;
                         chosen(leaf) => { subpop.close(); root.activated(i, leaf); }
