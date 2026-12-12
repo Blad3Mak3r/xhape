@@ -203,6 +203,8 @@ export global VjData {
     callback layer-stopped(int);
     callback layer-menu(int);
     callback layer-selected(int);
+    pure callback layer-of(data-transfer) -> string;
+    callback layer-dropped(string, string, bool);
     callback layer-renamed(int, string);
     callback layer-blend-picked(int, int);
     callback layer-transition-picked(int, int);
@@ -1318,15 +1320,27 @@ component LayerName inherits Rectangle {
             horizontal-stretch: 0;
             max-width: 110px;
             // The name takes the clicks of the header's own area, so it passes them on: select and the menu.
-            TouchArea {
-                pointer-event(event) => {
-                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
-                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
-                        VjData.layer-menu(root.at);
-                        VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            DragArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                enabled: !MapState.on;
+                allow-move: true;
+                data: LibraryData.transfer("layer:" + root.layer.id);
+                drag-image: @image-url("icons/move.svg");
+                changed dragging => { LibraryData.dragging = self.dragging; }
+                TouchArea {
+                    mouse-cursor: MouseCursor.grab;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                            VjData.layer-menu(root.at);
+                            VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
                     }
+                    double-clicked => { VjData.renaming-layer = root.at; }
                 }
-                double-clicked => { VjData.renaming-layer = root.at; }
             }
         }
         if root.renaming: InlineName {
@@ -1609,6 +1623,29 @@ component LayerHeader inherits Rectangle {
                 VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
+    }
+    private property <bool> above;
+    layer-drop := DropArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-drop(event) => {
+            root.above = event.position.y < root.height / 2;
+            if VjData.layer-of(event.data) == "" || VjData.layer-of(event.data) == root.layer.id { return DragAction.none; }
+            DragAction.move
+        }
+        dropped(event) => {
+            VjData.layer-dropped(VjData.layer-of(event.data), root.layer.id, event.position.y < root.height / 2);
+            return DragAction.move;
+        }
+    }
+    if layer-drop.has-drag: Rectangle {
+        x: 0px;
+        y: root.above ? 0px : root.height - 3px;
+        width: root.width;
+        height: 3px;
+        background: Theme.phosphor;
     }
 }
 

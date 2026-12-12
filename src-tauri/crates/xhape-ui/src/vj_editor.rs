@@ -400,6 +400,26 @@ impl VjEditor {
     }
 
     fn wire_grid(self: &Rc<Self>) {
+        self.data().on_layer_of(|data| {
+            data.plain_text()
+                .ok()
+                .and_then(|text| text.strip_prefix("layer:").map(slint::SharedString::from))
+                .unwrap_or_default()
+        });
+        self.on(
+            |d, f| d.on_layer_dropped(move |source, target, above| f((source, target, above))),
+            |e, (source, target, above)| {
+                let op = grid::layer_drop(
+                    &e.state.borrow().document.project().vj,
+                    &source,
+                    &target,
+                    above,
+                );
+                if let Some(op) = op {
+                    e.edit(op);
+                }
+            },
+        );
         self.on(
             |d, f| d.on_layer_toggled(move |at, key| f((at, key))),
             |e, (at, key)| {
