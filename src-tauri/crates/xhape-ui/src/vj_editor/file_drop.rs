@@ -30,9 +30,7 @@ fn hit(
 ) -> Option<Hit> {
     let x = x - grid.x;
     let y = y - grid.y;
-    if !(0.0..grid.width).contains(&x)
-        || !(0.0..grid.height).contains(&y)
-        || grid.cell_width <= 0.0
+    if !(0.0..grid.width).contains(&x) || !(0.0..grid.height).contains(&y) || grid.cell_width <= 0.0
     {
         return None;
     }
