@@ -103,6 +103,7 @@ export type VjOp =
   /** Seconds a still image or a generator lasts, from 0.1 to 3600. */
   | { op: "clipDuration"; clip: string; value: number }
   | { op: "clipDirection"; clip: string; direction: VjDirection }
+  | { op: "clipAudioRemoved"; clip: string; removed: boolean }
   | { op: "clipTempo"; clip: string; tempo: VjTempo }
   | { op: "clipRegion"; clip: string; start: number; end: number }
   /** Sets cue `index` (0 to 7) at `position`, a fraction of the clip's length, or empties it with `null`. */

@@ -42,5 +42,6 @@ export const vjOutput = {
   "vj.ao.scale": "Scale",
   "vj.ao.rotate": "Rotate",
   "vj.ao.scaleHandle": "Selection scale handle {n}",
+  "vj.ao.actions": "Actions",
   "vj.ao.rotateHandle": "Selection rotation handle",
 } as const;

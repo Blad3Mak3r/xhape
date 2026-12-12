@@ -10,6 +10,7 @@ export const vjTransport = {
   "vj.autopilot.short.random": "ALE",
   "vj.transport.title": "Transporte",
   "vj.transport.bar": "Línea de tiempo del clip: haz clic o arrastra para mover el cabezal; arrastra los tiradores para fijar la región",
+  "vj.transport.region": "Región",
   "vj.transport.in": "Inicio de la región",
   "vj.transport.out": "Fin de la región",
   "vj.transport.direction": "Dirección",

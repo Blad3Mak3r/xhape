@@ -1,0 +1,303 @@
+use super::*;
+
+impl VideoOutput {
+    pub(super) fn close(&self) {
+        let live = self
+            .live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(mut live) = live {
+            live.stop.store(true, Ordering::Relaxed);
+            if let Some(thread) = live.thread.take() {
+                let _ = thread.join();
+            }
+            self.windows.forget(live.window.label());
+            live.window.close();
+        }
+    }
+
+    /// Reopens only when the connected display or fullscreen mode changes.
+    pub(super) fn apply(
+        self: &Arc<Self>,
+        app: &App,
+        route: &super::outputs::Route,
+        target: Option<&(Display, Monitor)>,
+    ) {
+        let Some((display, monitor)) = target else {
+            self.close();
+            *self.error.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            return;
+        };
+        let fullscreen = route.fullscreen.unwrap_or(!display.main);
+        {
+            let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(live) = live.as_mut()
+                && display.id == live.display
+                && fullscreen == live.fullscreen
+            {
+                if live.name != route.name {
+                    live.window.set_title(&title(&route.name));
+                    live.name.clone_from(&route.name);
+                }
+                return;
+            }
+        }
+        self.close();
+        let name = &route.name;
+        let result = self.open(app, display, monitor, route, fullscreen);
+        if let Err(err) = &result {
+            log::warn!(
+                "video output {name} could not open on {}: {err}",
+                display.id
+            );
+        } else {
+            log::info!("video output {name} open on {}", display.id);
+        }
+        *self.error.lock().unwrap_or_else(PoisonError::into_inner) = result.err();
+    }
+
+    fn open(
+        self: &Arc<Self>,
+        app: &App,
+        display: &Display,
+        monitor: &Monitor,
+        route: &super::outputs::Route,
+        fullscreen: bool,
+    ) -> Result<(), String> {
+        let name = &route.name;
+        let scale = monitor.scale;
+        let (x, y) = (f64::from(monitor.x) / scale, f64::from(monitor.y) / scale);
+        // On the editor's own display it is a window that can be moved aside, so a single screen
+        // is not covered; on any other it fills the display.
+        let label = format!("{LABEL_PREFIX}{}", uuid::Uuid::new_v4());
+        let spec = if !fullscreen {
+            // Each screen a little further in, so windows on one display do not hide each other.
+            let step = 80.0 + 40.0 * route.index as f64;
+            WindowSpec {
+                label,
+                title: title(name),
+                position: (x + step, y + step),
+                size: (960.0, 540.0),
+                fullscreen: false,
+            }
+        } else {
+            WindowSpec {
+                label,
+                title: title(name),
+                position: (x, y),
+                size: (
+                    f64::from(display.width) / scale,
+                    f64::from(display.height) / scale,
+                ),
+                fullscreen: true,
+            }
+        };
+        let window = app.windowing().open(&spec)?;
+
+        let result = self.start_render(app, Arc::clone(&window), display, name, fullscreen);
+        if result.is_err() {
+            self.windows.forget(window.label());
+            window.close();
+        }
+        result
+    }
+
+    fn start_render(
+        self: &Arc<Self>,
+        app: &App,
+        window: Arc<dyn OutputWindow>,
+        display: &Display,
+        name: &str,
+        fullscreen: bool,
+    ) -> Result<(), String> {
+        let size = Arc::new(AtomicU64::new(pack(window.size())));
+        let stop = Arc::new(AtomicBool::new(false));
+        // From now on the platform's word of this window (resized, closed) reaches it.
+        self.windows
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                window.label().to_owned(),
+                OpenWindow {
+                    size: Arc::clone(&size),
+                    stop: Arc::clone(&stop),
+                    output: Arc::downgrade(self),
+                },
+            );
+
+        // The GPU surface is made on the main thread, as macOS requires; the device is started on
+        // the render thread, which answers once it can draw.
+        let (target_tx, target_rx) = std::sync::mpsc::channel();
+        let target = Arc::clone(&window);
+        let windowing = app.windowing();
+        windowing.run_on_main(Box::new(move || {
+            let _ = target_tx.send(Screen::target(target));
+        }))?;
+        let target = match target_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(target)) => target,
+            Ok(Err(err)) => return Err(err.to_string()),
+            Err(_) => return Err("the window did not answer".into()),
+        };
+
+        let session = Arc::clone(app.session());
+        let probes = Arc::clone(app.video_probes());
+        ensure_deck(&self.deck, app)?;
+        let deck = Arc::clone(&self.deck);
+        let shared_frame = Arc::clone(&self.frame);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (width, height) = unpack(size.load(Ordering::Relaxed));
+        let transport = Arc::clone(app.output());
+        let grid = Arc::clone(app.grid());
+        let graph_feed = Arc::clone(&app.video_output().graph_feed);
+        let modulation = Arc::clone(app.modulation());
+        let render_stop = Arc::clone(&stop);
+        let render_size = Arc::clone(&size);
+        let frames = Arc::new(AtomicU64::new(0));
+        let render_frames = Arc::clone(&frames);
+        let pattern = Arc::clone(&self.pattern);
+        let controls = Arc::clone(&self.controls);
+        let screen_id = self.screen.clone();
+        let document = self.document.clone();
+        let assigned_display = display.id.clone();
+        let render_windowing = Arc::clone(&windowing);
+        let render = move |screen| Render {
+            windowing: render_windowing,
+            screen,
+            screen_id,
+            document,
+            assigned_display,
+            deck,
+            shared_frame,
+            session,
+            probes,
+            transport,
+            size: render_size,
+            stop: render_stop,
+            pattern,
+            controls,
+            screen_name: String::new(),
+            enabled: true,
+            timeline: None,
+            quads: Vec::new(),
+            outlines: Vec::new(),
+            masks: Vec::new(),
+            seen: (u64::MAX, String::new()),
+            reader: None,
+            cards: None,
+            card_size: CARD_SIZE,
+            card_slices: Vec::new(),
+            card_caption: String::new(),
+            card_frames: Vec::new(),
+            card_ids: Vec::new(),
+            card_seq: 0,
+            decoding: None,
+            players: Default::default(),
+            timing_logged: Instant::now(),
+            d3d12_fallbacks: 0,
+            grid,
+            graph_feed,
+            modulation,
+            vj: None,
+            drawn: None,
+            last_frame: None,
+            frames: render_frames,
+            metrics: frame_stats::WindowMetrics::new(),
+        };
+        let frame_latency = crate::graphics::output_frame_latency();
+        if frame_latency != 1 {
+            log::info!("video output: surface configured with frame latency {frame_latency}");
+        }
+        let screen_name = self.screen.clone();
+        let thread = thread::Builder::new()
+            .name("xhape-video-output".into())
+            .spawn(move || {
+                let creating = Instant::now();
+                match Screen::new(target, width, height, frame_latency) {
+                    Ok(screen) => {
+                        if let Some(note) = xhape_render::backend_note() {
+                            log::info!("{note}");
+                        }
+                        let adapter = screen.adapter();
+                        log::info!(
+                            "video output {screen_name}: GPU ready in {} ms on {} ({}){}",
+                            creating.elapsed().as_millis(),
+                            adapter.backend,
+                            adapter.name,
+                            compiler_note(&adapter.backend)
+                        );
+                        let gpu = xhape_hardware::Gpu {
+                            name: adapter.name.clone(),
+                            vendor: adapter.vendor,
+                            device: adapter.device,
+                        };
+                        let _ = ready_tx.send(Ok((screen.errors(), gpu)));
+                        render(screen).run();
+                    }
+                    Err(err) => {
+                        let _ = ready_tx.send(Err(err.to_string()));
+                    }
+                }
+            })
+            .map_err(|err| err.to_string())?;
+        let started = ready_rx
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap_or_else(|_| Err("the graphics device did not answer".into()));
+        let (gpu_errors, gpu) = match started {
+            Ok(started) => started,
+            Err(err) => {
+                stop.store(true, Ordering::Relaxed);
+                self.windows.forget(window.label());
+                return Err(err);
+            }
+        };
+        *self.live.lock().unwrap_or_else(PoisonError::into_inner) = Some(Live {
+            window,
+            display: display.id.clone(),
+            name: name.to_owned(),
+            stop,
+            thread: Some(thread),
+            gpu_errors,
+            fullscreen,
+            frames,
+            gpu,
+        });
+        Ok(())
+    }
+
+    /// Whether the window is open, and the last error it met.
+    pub(super) fn state(&self) -> (bool, Option<String>) {
+        let (open, gpu_error) = self
+            .live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|live| !live.stop.load(Ordering::Relaxed))
+            .map_or((false, None), |live| {
+                let error = live
+                    .gpu_errors
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                (true, error)
+            });
+        let error = self
+            .error
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .or(gpu_error);
+        (open, error)
+    }
+}
+
+/// What to add to the line that says a GPU is ready: on DX12, which shader compiler it has (DXC is
+/// fast, the FXC it falls back to without `dxcompiler.dll` next to the executable takes seconds).
+pub(super) fn compiler_note(backend: &str) -> &'static str {
+    match (backend, xhape_render::dxc_beside_exe()) {
+        ("Dx12", true) => ", shader compiler DXC",
+        ("Dx12", false) => ", shader compiler FXC (no dxcompiler.dll beside the executable)",
+        _ => "",
+    }
+}

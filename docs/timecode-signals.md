@@ -108,7 +108,7 @@ counts those ends, see `PositionReader::shows_ended`), a lane of the output make
 shows it and opens the output again for the new timeline, which is stopped at its start: it is never started for the
 user. After the last timeline nothing changes and the show stays where it ended.
 
-## Cues and the Live view (`engine/cues.rs`, `live_commands.rs`)
+## Cues and the Live view (`engine/cues.rs`, `xhape-app/src/live.rs`)
 
 The Live view runs the timeline on stage, and the backend does all of its thinking; the UI only draws what it is
 sent. A **cue** is not stored in the project: every clip of an audio track and every note of a notes track is one,
@@ -152,7 +152,7 @@ is a number (`12` or `#12`) puts the cue with that number first; after it, and f
 (in show order) whose name, whole text, track name or notation (`Cue.detail`) contain the query in any letter case.
 Picking a result seeks to `Cue.frame`, the same as a double click on its row.
 
-### Show lock (`session.rs`, `live_commands.rs`)
+### Show lock (`session.rs`, `xhape-app/src/live.rs`)
 
 The operator can lock the show from the Live bar. The lock is one flag of the backend `Session`
 (`Session::show_lock`): session state, off at start, never written to the project. While it is set,
@@ -179,7 +179,7 @@ not opened a second time: it counts in `sent` and in `via_output`, and only a po
 (`ControlAction::Panic`, `/xhape/panic`), the OSC API (`/xhape/v1/panic`) and Ctrl+Shift+P, each stopping the transport first.
 A setlist run keeps its own cue thread, which is not marked: its ports are opened for the burst like any other. The messages are pure (`midi_panic::messages`, `midi_panic::ports`) and tested with a recording port.
 
-### LTC to WAV (`ltc_wav.rs`, `export_commands.rs`)
+### LTC to WAV (`ltc_wav.rs`, `xhape-app/src/export.rs`)
 
 File > Export > LTC to WAV… renders the LTC of the active timeline offline. `ltc_export(project, path, options, on_progress)` uses
 the same `LtcStream` as the output, started at the timeline origin, so the file is the signal Xhape would send frame for
@@ -195,7 +195,7 @@ lasted over a second. A timeline with no cues has no length (`show.error.ltcEmpt
 a WAV file (`show.error.ltcTooLong`), and a render that fails leaves no half-written file. The tests decode the frames back from the
 bits of the file and compare them with the timecode of each frame at every frame rate.
 
-### Cue sheet (`cue_sheet.rs`, `export_commands.rs`)
+### Cue sheet (`cue_sheet.rs`, `xhape-app/src/export.rs`)
 
 `cue_sheet_export(project, scope, labels, path)` writes the same cues as a file for people who do not look at Xhape.
 `scope` is `active` (the timeline the backend has active) or `all`. The extension of `path` picks the format: `.html` / `.htm`
@@ -303,7 +303,7 @@ drum patterns, not on a library of real recordings.
 With no offset set, frame N starts exactly where the transport reaches frame N. Each LTC and MTC output can run ahead
 of or behind the transport by an offset of its own (below).
 
-## Output and transport commands (`output.rs`, `transport_commands/`)
+## Output and transport commands (`output.rs`, `xhape-app/src/transport/`)
 
 `output_start(project, onPosition, onLevels, onLive)` opens the devices `project.output` names and starts a stopped transport at
 `project.timecode.start`; it replaces a running output. TS wrappers are in `src/transport/api.ts`.

@@ -1,0 +1,98 @@
+import { Theme } from "../theme.slint";
+
+// `.meter`: a segmented peak meter after a fader. Green to -12 dBFS, yellow to -3, red above (`yellow-from` and
+// `red-from` are the first segment of each, 19 and 22 for the 24 segments of 2.5 dB the backend counts). `lit`
+// segments are on, `hold` is a lone lit segment (-1 for none), and clipping latches in the CLIP lamp until
+// pressed (`clip-reset`). The level is also in the printed scale, never colour alone.
+export component LevelMeter inherits Rectangle {
+    in property <int> lit;
+    in property <int> hold: -1;
+    in property <bool> clipped;
+    in property <int> segments: 24;
+    in property <int> yellow-from: 19;
+    in property <int> red-from: 22;
+    in property <string> name;
+    callback clip-reset();
+
+    height: 10px + 2 * Theme.rule-width + 12px;
+    accessible-role: progress-indicator;
+    accessible-label: root.name;
+    accessible-value: "\{root.lit}";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.segments;
+
+    function tone(index: int) -> color {
+        return index >= root.red-from ? Theme.signal : index >= root.yellow-from ? Theme.amber : Theme.phosphor;
+    }
+    pure function x-of(db: float, width: length) -> length {
+        return width * ((db + 60) / 60);
+    }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Rectangle {
+                height: 10px + 2 * Theme.rule-width;
+                background: Theme.screen;
+                border-width: Theme.rule-width;
+                border-color: Theme.rule-strong;
+                HorizontalLayout {
+                    padding: 1px;
+                    spacing: 1px;
+                    for index in root.segments: Rectangle {
+                        background: index < root.lit || index == root.hold ? root.tone(index) : Theme.lamp-off;
+                    }
+                }
+            }
+            Rectangle {
+                height: 12px;
+                // The scale is inset 2px at both ends. Three ticks carry no number; the others print theirs after the
+                // line, and 0 ends the scale on its right edge with its number before the line.
+                ticks := Rectangle {
+                    x: 2px;
+                    width: parent.width - 4px;
+                    for db in [-36, -6, -3, -48, -24, -12, 0]: Rectangle {
+                        private property <bool> numbered: db == -48 || db == -24 || db == -12 || db == 0;
+                        x: root.x-of(db, ticks.width) - (db == 0 ? Theme.rule-width : 0px);
+                        y: 0;
+                        width: Theme.rule-width;
+                        height: self.numbered ? 14px : 5px;
+                        background: Theme.ink-faint;
+                        if self.numbered: Text {
+                            x: db == 0 ? -self.width - 2px : 3px;
+                            y: 5px;
+                            text: "\{db}";
+                            color: Theme.ink-dim;
+                            font-family: Theme.font-measure;
+                            font-size: 9px;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            y: 0;
+            width: label.preferred-width + 8px + 2 * Theme.rule-width;
+            height: 12px;
+            background: root.clipped ? Theme.signal : transparent;
+            border-width: Theme.rule-width;
+            border-color: root.clipped ? Theme.signal : Theme.rule-strong;
+            border-radius: Theme.radius-chip;
+            accessible-role: button;
+            accessible-label: @tr("track.meter.clip" => "Clip");
+            accessible-checkable: true;
+            accessible-checked: root.clipped;
+            accessible-action-default => { root.clip-reset(); }
+            label := Text {
+                text: @tr("track.meter.clip" => "Clip").to-uppercase();
+                color: root.clipped ? Theme.panel-lo : Theme.ink-faint;
+                font-size: 9px;
+                font-weight: Theme.weight-bold;
+                letter-spacing: 0.08 * 9px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea { clicked => { root.clip-reset(); } }
+        }
+    }
+}

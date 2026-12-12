@@ -5,7 +5,7 @@
 //! Everything here is pure, so it is tested without a controller or a network: [`react`] turns what
 //! was heard into the [`Command`]s of the mappings it matches, [`plan`] turns a command into the
 //! edit of the project ([`VjOp`]) or the playing action the app runs, and [`osc_command`] reads the
-//! fixed Resolume-style addresses. The app (`src-tauri/src/vj_control.rs`) only carries them out.
+//! fixed Resolume-style addresses. The app (`src-tauri/crates/xhape-app/src/vj/control.rs`) only carries them out.
 //!
 //! A target is one of three classes. A **continuous** one (a fader, a setting) is scaled from the
 //! 0 to 1 of the source into the mapping's own range, inverted or not. A **switch** (a bypass)
@@ -32,12 +32,11 @@ mod osc;
 mod react;
 
 pub use self::catalog::{TargetKind, target_kinds};
-pub use self::edit::prune;
 pub(crate) use self::edit::{
-    add_mapping, check_knob, drive, drive_knob, finite, link_knob, linkable, rebind,
-    remove_mapping, rename_knob, set_mapping, set_mapping_fine, set_mapping_follow,
-    set_mapping_lights, validate,
+    add_mapping, check_knob, drive, drive_knob, finite, link_knob, rebind, remove_mapping,
+    rename_knob, set_mapping, set_mapping_fine, set_mapping_follow, set_mapping_lights, validate,
 };
+pub use self::edit::{linkable, prune};
 pub use self::model::{
     ButtonMode, Class, DMX_CHANNELS, Follow, Knob, Link, MAX_UNIVERSE, Mapping, MidiKind, Source,
     Target,

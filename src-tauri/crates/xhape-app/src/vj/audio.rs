@@ -1,0 +1,282 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use super::SharedGrid;
+use super::stream::{self, Found};
+use crate::progress::Stage;
+use crate::transport::SharedOutput;
+use crate::video::SharedProbes;
+use crate::{App, Events, SharedSession};
+use xhape_engine::grid_audio::{GridMix, GridVoice, Ramp};
+use xhape_project::VideoAsset;
+use xhape_project::playhead::{Playhead, Tick};
+use xhape_project::vj::Vj;
+use xhape_project::vj_modulation::Clock;
+
+use crate::modulation::SharedModulation;
+
+/// The videos whose sound is being prepared now.
+static LOADING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Held while a video's sound is prepared, so only one is at a time.
+static DECODING: Mutex<()> = Mutex::new(());
+
+/// What building the grid's sound needs of the app, which a thread that prepares a video's sound
+/// keeps to refresh it afterwards.
+#[derive(Clone)]
+pub(crate) struct Sound {
+    events: Events,
+    session: SharedSession,
+    output: SharedOutput,
+    grid: SharedGrid,
+    modulation: SharedModulation,
+    probes: SharedProbes,
+}
+
+impl App {
+    pub(crate) fn vj_sound(&self) -> Sound {
+        Sound {
+            events: self.events().clone(),
+            session: Arc::clone(self.session()),
+            output: Arc::clone(self.output()),
+            grid: Arc::clone(self.grid()),
+            modulation: Arc::clone(self.modulation()),
+            probes: Arc::clone(self.video_probes()),
+        }
+    }
+
+    /// Rebuilds the grid's sound and gives it to the running output, if there is one (see
+    /// [`Sound::refresh`]). Called when what plays, a level or a tempo changes.
+    pub fn vj_refresh_sound(&self) {
+        self.vj_sound().refresh();
+    }
+
+    /// Opens the sound of a video when it is added to the grid and reads its start and end, so its
+    /// clips play with it the first time they launch. Never fails: a video that cannot be read is
+    /// reported by its probe.
+    pub fn vj_prepare_sound(&self, asset: &VideoAsset) {
+        self.vj_sound().prepare_now(asset);
+    }
+
+    /// Whether a prepared video has a playable audio stream.
+    pub fn vj_has_audio(&self, asset: &str) -> bool {
+        matches!(stream::get(asset), Found::Sound(_))
+    }
+}
+
+impl Sound {
+    /// Rebuilds the grid's sound and gives it to the running output, if there is one. Never waits
+    /// for a video: one not decoded yet is decoded on a thread of its own, which calls this again.
+    pub(crate) fn refresh(&self) {
+        if self
+            .output
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none()
+        {
+            return;
+        }
+        let mix = self.build();
+        if let Some(running) = self
+            .output
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            running.set_grid_audio(mix);
+        }
+    }
+
+    fn build(&self) -> GridMix {
+        let session = &self.session;
+        // A video that left the project takes its streamed sound with it.
+        stream::retain(|id| {
+            let asset = session
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .video_copy(id)?;
+            // A linked video may have been relinked; an embedded one stays where it was copied.
+            Some(asset.link.map(|link| PathBuf::from(link.path)))
+        });
+        let vj = session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .grid_shared();
+        // The grid as it sounds now: a layer's volume or master may be modulated.
+        let bpm = session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tempo_bpm();
+        let mut grid = self.grid.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mix = GridMix {
+            origin: grid.origin(),
+            voices: Vec::new(),
+        };
+        let Some(vj) = vj else {
+            return mix;
+        };
+        let tick = grid.tick(&vj, bpm, &|id| self.probes.probed(id));
+        let now = tick.time;
+        let clock = Clock {
+            seconds: now.as_secs_f64(),
+            beats: tick.beats,
+        };
+        let stored = vj;
+        let vj = self.modulation.apply(&stored, clock);
+        for (layer_id, launched) in grid.play.playing() {
+            let Some(layer) = vj.layers.iter().find(|l| &l.id == layer_id) else {
+                continue;
+            };
+            let gain = grid.play.sound_level(&vj, layer);
+            let fade = launched.fading(now);
+            let ramp = |rising, level| {
+                fade.map(|fade| Ramp {
+                    since: fade.since,
+                    done: fade.done,
+                    over: fade.over,
+                    rising,
+                    level,
+                })
+            };
+            let leaving = fade.and_then(|fade| fade.from.as_ref());
+            let entering = launched
+                .clip
+                .as_deref()
+                .zip(launched.head.as_ref())
+                .map(|(clip, head)| (clip, launched.at, head, true, 1.0));
+            let leaving =
+                leaving.map(|left| (left.clip.as_str(), left.at, &left.head, false, left.level));
+            for (clip, at, head, rising, level) in entering.into_iter().chain(leaving) {
+                let moving = Moving { head, tick, bpm };
+                if let Some(voice) = self.voice(&vj, clip, moving, gain).map(|voice| GridVoice {
+                    key: key(layer_id, clip, at),
+                    ramp: ramp(rising, level),
+                    ..voice
+                }) {
+                    mix.voices.push(voice);
+                }
+            }
+        }
+        mix
+    }
+}
+
+/// What tells a clip launched on a layer apart from another, whatever its level.
+fn key(layer: &str, clip: &str, at: Duration) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (layer, clip, at.as_nanos()).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Where a clip is on the grid's clock, and the tempo, which a voice follows.
+#[derive(Clone, Copy)]
+struct Moving<'a> {
+    head: &'a Playhead,
+    tick: Tick,
+    bpm: f64,
+}
+
+impl Sound {
+    /// The sound of `clip`; `None` for a clip without sound, or until its video is opened and the
+    /// start and end of its sound are read.
+    fn voice(&self, vj: &Vj, clip: &str, moving: Moving<'_>, gain: f32) -> Option<GridVoice> {
+        let (_, clip) = vj.find_clip(clip)?;
+        if clip.generator.is_some() || clip.audio_removed {
+            return None;
+        }
+        let asset = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .video_copy(&clip.asset)?;
+        let Some(probe) = self.probes.probed(&asset.id) else {
+            self.prepare(&asset);
+            return None;
+        };
+        if probe.still || probe.rate_num == 0 {
+            return None;
+        }
+        let audio = match stream::get(&asset.id) {
+            Found::Sound(sound) => sound,
+            Found::Silent => return None,
+            Found::Unknown => {
+                self.prepare(&asset);
+                return None;
+            }
+        };
+        let length = probe.frames as f64 * f64::from(probe.rate_den) / f64::from(probe.rate_num);
+        Some(GridVoice {
+            key: 0,
+            audio: audio.into(),
+            course: moving.head.course(moving.tick, length, moving.bpm),
+            length: Duration::from_secs_f64(length),
+            gain,
+            ramp: None,
+            watch: 0,
+        })
+    }
+
+    /// Opens a video's sound on a thread of its own, once, and then refreshes.
+    fn prepare(&self, asset: &VideoAsset) {
+        let (sound, asset) = (self.clone(), asset.clone());
+        std::thread::spawn(move || sound.prepare_now(&asset));
+    }
+
+    /// Opens a video's sound for streaming (see [`stream`]) and reads the parts of it that are always
+    /// kept, waiting for its turn, unless that is being done already, and then refreshes. A still image
+    /// has no sound, and a video without sound is remembered as such.
+    fn prepare_now(&self, asset: &VideoAsset) {
+        let session = &self.session;
+        let first = LOADING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_default()
+            .insert(asset.id.clone());
+        if !first {
+            return;
+        }
+        let ready = {
+            // One at a time, so a project full of clips does not start dozens at once.
+            let _turn = DECODING.lock().unwrap_or_else(PoisonError::into_inner);
+            match self.probes.read(session, asset) {
+                None => {
+                    log::warn!("could not read video {} for its sound", asset.name);
+                    false
+                }
+                Some(probe) if probe.still => false,
+                Some(_) if !matches!(stream::get(&asset.id), Found::Unknown) => false,
+                Some(_) => {
+                    let _stage = Stage::on(&self.events, &asset.id, "sound");
+                    let opened = self
+                        .probes
+                        .file(session, asset)
+                        .map_err(|err| err.to_string())
+                        .and_then(|path| {
+                            stream::prepare(&asset.id, &path).map_err(|err| err.to_string())
+                        });
+                    match opened {
+                        Ok(()) => true,
+                        Err(err) => {
+                            log::warn!("could not read the sound of video {}: {err}", asset.name);
+                            false
+                        }
+                    }
+                }
+            }
+        };
+        // A failure is tried again the next time a clip of the video plays.
+        if let Some(set) = LOADING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            set.remove(&asset.id);
+        }
+        if ready {
+            self.refresh();
+        }
+    }
+}

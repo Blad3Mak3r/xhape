@@ -58,7 +58,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 
 ## Backend workspace (`src-tauri/`)
 
-`src-tauri/Cargo.toml` is the app crate (Tauri glue: commands, windows, diagnostics, recents) and the workspace root.
+`src-tauri/Cargo.toml` is the app crate, the Tauri adapter (command wrappers, windows, plugins) until the Slint app replaces it, and the workspace root.
 The logic lives in `src-tauri/crates/`, none of which depends on Tauri:
 
 | Crate | Holds |
@@ -74,9 +74,11 @@ The logic lives in `src-tauri/crates/`, none of which depends on Tauri:
 | `xhape-capture` | Live video inputs (cameras, capture cards) through FFmpeg's libavdevice: listing devices and a thread that keeps the newest picture, for the Live input generator. |
 | `xhape-hardware` | Sampling of the computer load (CPU, memory, GPU) shown beside the VJ output; a counter a platform cannot report stays absent. |
 | `xhape-svg` | SVG files as pictures: parsed once and rasterised as vectors at whatever size they are drawn (`resvg`). |
+| `xhape-app` | The application API the UI calls: runtime state, one method per operation, the event bus, platform paths: the whole backend API the UIs call, plain and toolkit-free (plans/slint-migration.md, S1). |
+| `xhape-ui` | The Slint UI: `.slint` components in `ui/` and their Rust glue; the `xhape-slint` binary. Grows next to the Tauri app until the switch-over. |
 | `xhape-voice` | The blocking client of the speech provider that generates voices, called on a worker thread. |
 
-New heavy or native dependencies (e.g. video) go in a crate of their own. The app crate only wires commands to them.
+New heavy or native dependencies (e.g. video) go in a crate of their own. The app crate (`src-tauri/src`) is the Tauri adapter (command wrappers, windows, plugins) until the Slint app replaces it.
 
 This is the standard Tauri v2 layout, scaffolded from `create-tauri-app` (`react-ts` template, npm). The UI follows
 the "Bench Instrument" design recorded in `PRODUCT.md` and `DESIGN.md`; read them before UI work. Every user-facing
@@ -93,6 +95,7 @@ the task matches:
 | `impeccable` | Any UI work (design, critique, polish, layout, motion). Create `PRODUCT.md` with `init` and `DESIGN.md` with `document` when it asks for them. |
 | `rust-best-practices` | Writing or reviewing Rust code. |
 | `vercel-react-best-practices` | Writing or reviewing React code. Ignore Next.js-only advice: this is a Tauri SPA, not Next.js. |
+| `slint` | Any `.slint` file and its Rust glue (the Slint UI of the migration plan). |
 | `find-skills` | Discovering and installing further skills. |
 
 ## Agents
@@ -134,6 +137,7 @@ Agreed work plans live in `plans/`, one file per area. Before working on an area
 its rules, ids and order; when an item lands or is dropped, update its status in the same pull request.
 
 - VJ mode: [plans/vj-improvements.md](plans/vj-improvements.md).
+- Slint UI migration: [plans/slint-migration.md](plans/slint-migration.md).
 - Analytics and telemetry: [plans/analytics.md](plans/analytics.md).
 
 A plan describes features by what Xhape does or lacks, never by comparison with another product.
@@ -149,15 +153,22 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `npm run tauri build` — production bundle.
   - `npm run typecheck` — TypeScript check (`tsc --noEmit`).
   - `npm test` — frontend unit tests (`node --test`, no dependencies).
+  - `npm run i18n:po` — regenerate the Slint gettext catalogue (`xhape-ui/translations/`) from `src/i18n`; commit the result.
   - `npm run lint:css` — Stylelint on every stylesheet (`.stylelintrc.json`).
   - `npm --prefix docs ci`, then `npm run docs:dev` / `npm run docs:build` — the docs site (VitePress, its own package in
-    `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Docs`
+    `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Public site`
     job fails on a dead link. See [docs/landing-page.md](docs/landing-page.md).
-  - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace` — from `src-tauri/`.
-- **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`: the frontend checks and build on Linux,
-  `cargo fmt` on Linux, `cargo clippy -- -D warnings` and `cargo test` on Linux, Windows and macOS, and a debug
-  `tauri build` on the same three. Run the same commands locally first, with `-D warnings` on clippy, since CI fails on any warning. Tests must
-  not need audio or MIDI hardware: a runner has none.
+  - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
+  - `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings`,
+    `cargo test --workspace --exclude xhape-desktop`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.
+- **CI** (`.github/workflows/ci.yml`) on the migration branch runs on pull requests and pushes to `native-ui`: Rust Format on Linux first,
+  then one Native CI job per supported platform (Linux and Windows) running Clippy, Rust/Slint tests and the
+  native binary build with the commands above. Native CI disables Rust debug symbols (not assertions or Slint
+  testing metadata); pushes to `native-ui` populate the dependency cache used by its PRs. Public site checks run
+  when their inputs change. The legacy
+  Tauri/React CI stays on `main` until the switch-over; it is no longer a gate on `native-ui` (K3).
+  macOS support and CI are deferred. Run the same commands locally first. Tests must not need audio or MIDI
+  hardware: a runner has none.
 - **Releases** (`.github/workflows/release.yml`) are run by hand with a version `X.Y.Z`. `scripts/set-version.mjs` writes it into
   every file that carries it (`package*.json`, `tauri.conf.json`, the Cargo manifests and `Cargo.lock`, the README), so never
   edit a version by hand: run `node scripts/set-version.mjs --check` to see whether they agree. The app updates itself from the
@@ -175,8 +186,9 @@ inside Tauri.
   verification of the app; it does not replace a run in `npm run tauri dev`.
 - Stop the dev process you started (the `tauri dev` process and its Vite server) when you finish, and do not leave
   stray dev servers running.
-- `npm run typecheck`, `npm test`, `npm run build` and the Rust checks above remain required, but they do not replace
-  running the app.
+- On `native-ui`, the native Rust/Slint checks above are required and do not replace running the real native app
+  (`cargo run -p xhape-ui --bin xhape-slint` from `src-tauri/`). The npm desktop checks are required only for
+  legacy Tauri work on `main`.
 
 ## Git workflow
 

@@ -1,0 +1,813 @@
+//! The videos of the project: what FFmpeg reads from them, their thumbnails and sound, the
+//! mapping and screens of the video output, and the conversion to HAP.
+
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use serde::{Deserialize, Serialize};
+
+use crate::progress::Stage;
+use crate::{App, Event, SharedSession};
+use xhape_audio::{AudioError, Decoded, SharedAudio};
+use xhape_project::{
+    Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup,
+};
+
+/// What the timeline needs of a video: its length and rate, and what to say about it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoProbe {
+    pub frames: u64,
+    /// Frames per second as `num / den`, e.g. 30000/1001.
+    pub rate_num: u32,
+    pub rate_den: u32,
+    pub width: u32,
+    pub height: u32,
+    pub codec: String,
+    /// A still image (PNG, JPEG...): one frame, shown until it is stopped.
+    pub still: bool,
+    /// A still that is an SVG: an image drawn as vectors.
+    pub vector: bool,
+}
+
+impl VideoProbe {
+    /// How long the video lasts, in seconds.
+    pub fn seconds(&self) -> f64 {
+        xhape_video::video_seconds(
+            xhape_video::Rate::new(self.rate_num, self.rate_den),
+            self.frames,
+        )
+    }
+}
+
+/// What FFmpeg read from each video, by asset id: a video's bytes never change under its id. It
+/// also knows the video cache folder, where videos kept inside a project archive are copied for
+/// FFmpeg to read.
+pub struct VideoProbes {
+    cache: PathBuf,
+    known: Mutex<HashMap<String, VideoProbe>>,
+    /// The videos [`Self::known`] has started reading, so each is read once however often it is
+    /// asked for, and one FFmpeg cannot read is not tried again on every call.
+    asked: Mutex<HashSet<String>>,
+}
+
+pub type SharedProbes = Arc<VideoProbes>;
+
+impl VideoProbes {
+    pub(crate) fn new(cache: PathBuf) -> Self {
+        Self {
+            cache,
+            known: Mutex::default(),
+            asked: Mutex::default(),
+        }
+    }
+
+    /// The video cache folder.
+    pub fn cache(&self) -> &Path {
+        &self.cache
+    }
+
+    /// How many frames of a timeline at `rate` a video of the session lasts; `None` when it cannot
+    /// be read.
+    pub fn timeline_frames(
+        &self,
+        session: &SharedSession,
+        asset: &VideoAsset,
+        rate: xhape_project::FrameRate,
+    ) -> Option<u64> {
+        let info = self.probe(session, asset, false).ok()?;
+        Some(xhape_video::timeline_frames(
+            info.frames,
+            xhape_video::Rate::new(info.rate_num, info.rate_den),
+            rate,
+        ))
+    }
+
+    /// The size of the composition the clips are sized into and the mapping measures its picture
+    /// in: the one set in the project, else the size of its first video; `None` when neither is
+    /// known.
+    pub fn picture_size(&self, session: &SharedSession) -> Option<(u32, u32)> {
+        let (composition, first) = {
+            let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+            (session.composition(), session.first_video())
+        };
+        if let Some(composition) = composition {
+            return Some((composition.width, composition.height));
+        }
+        let info = self.probe(session, &first?, false).ok()?;
+        Some((info.width, info.height))
+    }
+
+    /// The file of `asset`, ready to open. An embedded video not copied out of its archive yet is
+    /// copied here when `wait` allows it (never under the session lock), otherwise it is an error
+    /// the caller shows as offline and asks again later.
+    fn resolve(&self, session: &SharedSession, asset: &VideoAsset, wait: bool) -> Result<PathBuf> {
+        let lookup = session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .video_lookup(asset, &self.cache)?;
+        match lookup {
+            VideoLookup::Ready(path) => Ok(path),
+            VideoLookup::Extract(job) if wait => job.run(),
+            VideoLookup::Extract(job) => Err(ProjectError::Extracting(job.entry().to_owned())),
+        }
+    }
+
+    /// Reads a video of the session with FFmpeg, or answers from what was read before. With
+    /// `wait`, an embedded video still in its archive is copied out first.
+    pub fn probe(
+        &self,
+        session: &SharedSession,
+        asset: &VideoAsset,
+        wait: bool,
+    ) -> Result<VideoProbe> {
+        if let Some(known) = self.probed(&asset.id) {
+            return Ok(known);
+        }
+        let path = self.resolve(session, asset, wait)?;
+        let info = xhape_video::info(&path)
+            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
+        let probe = VideoProbe {
+            frames: info.frames,
+            rate_num: info.rate.num,
+            rate_den: info.rate.den,
+            width: info.width,
+            height: info.height,
+            codec: info.codec.clone(),
+            still: info.frames == 1,
+            vector: info.codec == "svg",
+        };
+        self.known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(asset.id.clone(), probe.clone());
+        Ok(probe)
+    }
+
+    /// What FFmpeg read of `asset` if it was read already; otherwise `None`, and it is read once,
+    /// on a thread of its own, so a later call has it. Never blocks on FFmpeg.
+    pub fn known(
+        self: &Arc<Self>,
+        session: &SharedSession,
+        asset: &VideoAsset,
+    ) -> Option<VideoProbe> {
+        if let Some(known) = self.probed(&asset.id) {
+            return Some(known);
+        }
+        let first = self
+            .asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(asset.id.clone());
+        if !first {
+            return None;
+        }
+        let (probes, session, asset) = (Arc::clone(self), Arc::clone(session), asset.clone());
+        std::thread::spawn(move || {
+            if let Err(err) = probes.probe(&session, &asset, true) {
+                log::warn!("could not read video {}: {err}", asset.name);
+            }
+        });
+        None
+    }
+
+    /// What FFmpeg reads of `asset`, reading it now if it was not read yet: only for a thread that
+    /// may wait. `None` when it cannot be read.
+    pub fn read(&self, session: &SharedSession, asset: &VideoAsset) -> Option<VideoProbe> {
+        self.probe(session, asset, true).ok()
+    }
+
+    /// What FFmpeg read of the video `id`, if it did; never reads.
+    pub fn probed(&self, id: &str) -> Option<VideoProbe> {
+        self.known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// Forgets what was learned of the videos while they were offline or elsewhere: what FFmpeg
+    /// read, and which it gave up on, so each is read again.
+    pub fn media_changed(&self) {
+        self.known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    /// Where the file of `asset` is on disk: in place when it is linked, otherwise copied once into
+    /// the video cache. Only for a thread that may wait.
+    pub fn file(&self, session: &SharedSession, asset: &VideoAsset) -> Result<PathBuf> {
+        self.resolve(session, asset, true)
+    }
+
+    /// The sound of a video for the mixer, decoding it the first time; `None` for a video without
+    /// sound. Kept in the audio cache beside the project's audio, under a key no audio asset has.
+    pub fn load_audio(
+        &self,
+        session: &SharedSession,
+        cache: &SharedAudio,
+        asset: &VideoAsset,
+    ) -> std::result::Result<Option<Arc<Decoded>>, AudioError> {
+        let key = audio_key(&asset.id);
+        let decoded = match cache.get(&key) {
+            Some(decoded) => decoded,
+            None => {
+                let path = self.resolve(session, asset, true)?;
+                let decoded = Arc::new(
+                    match xhape_video::audio_wav(&path)
+                        .map_err(|err| AudioError::Decode(err.to_string()))?
+                    {
+                        Some(wav) => xhape_audio::decode(wav, Some("wav"))?,
+                        // Kept empty, so a silent video is read once.
+                        None => Decoded {
+                            samples: Vec::new(),
+                            source_rate: xhape_audio::ENGINE_RATE,
+                        },
+                    },
+                );
+                cache.insert(&key, Arc::clone(&decoded));
+                decoded
+            }
+        };
+        Ok((decoded.frames() > 0).then_some(decoded))
+    }
+}
+
+/// The key under which the sound of the video `id` is kept in the audio cache.
+pub fn audio_key(id: &str) -> String {
+    format!("video:{id}")
+}
+
+impl App {
+    /// The store of what FFmpeg read of the videos.
+    pub fn video_probes(&self) -> &SharedProbes {
+        &self.video_probes
+    }
+
+    /// Copies the videos embedded in the open project (formats before 16) out of its archive into
+    /// the video cache on one background thread, so no player or render thread has to wait for a
+    /// copy. Until a video is copied it reads as offline, and asks again.
+    pub fn video_extract_embedded(&self) {
+        let jobs = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pending_video_extracts(self.video_probes.cache());
+        if jobs.is_empty() {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("xhape-media-extract".into())
+            .spawn(move || {
+                log::info!("unpacking {} embedded videos", jobs.len());
+                for job in jobs {
+                    if let Err(err) = job.run() {
+                        log::warn!("could not unpack {}: {err}", job.entry());
+                    }
+                }
+                log::info!("embedded videos unpacked");
+            });
+        if let Err(err) = spawned {
+            log::warn!("could not start the media extraction: {err}");
+        }
+    }
+
+    /// Drops the cached thumbnails of the videos whose link differs between two states of the
+    /// project, so a different file under the same id does not show the old pictures.
+    pub fn video_forget_thumbnails(&self, before: &Project, after: &Project) {
+        let dir = self.video_probes.cache().join("thumbs");
+        for video in &after.videos {
+            if before
+                .videos
+                .iter()
+                .any(|old| old.id == video.id && old.link == video.link)
+            {
+                continue;
+            }
+            for name in ["jpg", "json", "first.jpg", "first.json"] {
+                let _ = std::fs::remove_file(dir.join(format!("{}.{name}", video.id)));
+            }
+        }
+    }
+
+    /// What was learned of media while it was offline is wrong now: decode, read and draw it again.
+    pub fn video_media_changed(&self) {
+        self.audio.clear();
+        self.video_probes.media_changed();
+        self.video_output.retry_media();
+    }
+
+    /// Opens a video of the project with FFmpeg and answers with its length, rate and size.
+    pub fn video_probe(&self, asset: &VideoAsset) -> Result<VideoProbe> {
+        let _stage = Stage::start(self, &asset.id, "probe");
+        self.video_probes.probe(&self.session, asset, true)
+    }
+
+    /// Moves, trims, splits or removes a video clip of the active timeline at `frame` of it (see
+    /// [`VideoClipOp`]); the answer is the project with the edit made. The length of the video
+    /// comes from FFmpeg.
+    pub fn video_clip_edit(
+        &self,
+        project: Project,
+        id: &str,
+        op: VideoClipOp,
+        frame: u64,
+    ) -> Result<ProjectState> {
+        let (asset, rate) = {
+            let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+            s.update(project)?;
+            s.video_clip_asset(id)?
+        };
+        let info = self.video_probes.probe(&self.session, &asset, true)?;
+        let frames = xhape_video::timeline_frames(
+            info.frames,
+            xhape_video::Rate::new(info.rate_num, info.rate_den),
+            rate,
+        );
+        self.session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .edit_video_clip(id, op, frame, frames)
+    }
+
+    /// The thumbnails of a video of the project (see [`VideoThumbs`]).
+    pub fn video_thumbnails(&self, asset: &VideoAsset) -> Result<VideoThumbs> {
+        let mut stage = Stage::start(self, &asset.id, "thumbs");
+        thumbs(&self.session, &self.video_probes, asset, &mut |f| {
+            stage.report(f);
+        })
+    }
+
+    /// The thumbnails of a video as the JPEG strip (see [`VideoThumbs`], whose `data` is empty), for a UI
+    /// that decodes the picture itself.
+    pub fn video_thumbnails_jpeg(&self, asset: &VideoAsset) -> Result<(VideoThumbs, Vec<u8>)> {
+        let mut stage = Stage::start(self, &asset.id, "thumbs");
+        thumbs_jpeg(&self.session, &self.video_probes, asset, &mut |f| {
+            stage.report(f);
+        })
+    }
+
+    /// Finds imported media by display name, with the same order as in the project.
+    pub fn vj_find_media(
+        &self,
+        videos: Vec<VideoAsset>,
+        query: &str,
+        kind: MediaKind,
+        favorites: bool,
+    ) -> Vec<String> {
+        let query = query.trim().to_lowercase();
+        videos
+            .into_iter()
+            .filter(|video| {
+                (!favorites || (video.link.is_none() && video.favorite))
+                    && (query.is_empty() || video.name.to_lowercase().contains(&query))
+                    && match kind {
+                        MediaKind::All => true,
+                        MediaKind::Video | MediaKind::Image => self
+                            .video_probes
+                            .probed(&video.id)
+                            .is_some_and(|probe| probe.still == matches!(kind, MediaKind::Image)),
+                    }
+            })
+            .map(|video| video.id)
+            .collect()
+    }
+
+    /// A separate lightweight preview from the start of the source; does not touch the grid.
+    pub fn vj_media_hover(&self, asset: &str) -> Result<VideoThumbs> {
+        let lookup = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .video_lookup_id(asset, self.video_probes.cache())?;
+        let path = match lookup {
+            VideoLookup::Ready(path) => path,
+            VideoLookup::Extract(job) => job.run()?,
+        };
+        hover_thumbs(&path, true)
+    }
+
+    /// Decodes the sound of a video (or takes it from the audio cache, where playback finds it
+    /// too) and answers with its waveform and tempo; `None` for a video without sound.
+    pub fn video_sound(
+        &self,
+        asset: &VideoAsset,
+    ) -> std::result::Result<Option<VideoSound>, AudioError> {
+        let sound = Stage::start(self, &asset.id, "sound");
+        let Some(decoded) = self
+            .video_probes
+            .load_audio(&self.session, &self.audio, asset)?
+        else {
+            return Ok(None);
+        };
+        drop(sound);
+        let _tempo = Stage::start(self, &asset.id, "tempo");
+        Ok(Some(VideoSound {
+            duration_seconds: decoded.duration_seconds(),
+            peaks_per_second: xhape_audio::PEAKS_PER_SECOND,
+            peaks: xhape_audio::peaks(&decoded),
+            bpm: xhape_audio::detect_bpm(&decoded),
+        }))
+    }
+
+    /// A compact VJ waveform, read in bounded blocks instead of decoding and caching the entire
+    /// soundtrack or running tempo analysis. Each pair spans 1/512 of the video's length.
+    pub fn vj_transport_peaks(
+        &self,
+        asset: &VideoAsset,
+    ) -> std::result::Result<Option<Vec<i8>>, String> {
+        const BINS: u64 = 512;
+        const BLOCK: u64 = 48_000;
+        let info = self.video_probe(asset).map_err(|err| err.to_string())?;
+        if info.still || info.seconds() <= 0.0 {
+            return Ok(None);
+        }
+        let path = self
+            .video_probes
+            .file(&self.session, asset)
+            .map_err(|err| err.to_string())?;
+        let Some(mut reader) =
+            xhape_video::AudioReader::open(&path).map_err(|err| err.to_string())?
+        else {
+            return Ok(None);
+        };
+        let total = (info.seconds() * 48_000.0).ceil() as u64;
+        let audio_end = if reader.frames() == 0 {
+            total
+        } else {
+            total.min(reader.frames())
+        };
+        let mut peaks = Vec::with_capacity(BINS as usize * 2);
+        for bin in 0..BINS {
+            let mut from = total * bin / BINS;
+            let end = (total * (bin + 1) / BINS).min(audio_end);
+            let mut low = 0i16;
+            let mut high = 0i16;
+            while from < end {
+                let count = (end - from).min(BLOCK);
+                let samples = reader
+                    .read(from, count as usize)
+                    .map_err(|err| err.to_string())?;
+                for sample in samples {
+                    low = low.min(sample);
+                    high = high.max(sample);
+                }
+                from += count;
+            }
+            peaks.push((low >> 8) as i8);
+            peaks.push((high >> 8) as i8);
+        }
+        Ok(Some(peaks))
+    }
+
+    /// Adds, moves or removes a slice of the video output (see [`xhape_project::mapping`]); the
+    /// answer is the project with the edit made.
+    pub fn video_mapping_edit(
+        &self,
+        project: Project,
+        screen: &str,
+        op: xhape_project::mapping::MappingOp,
+    ) -> Result<ProjectState> {
+        let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        s.sync(project)?;
+        s.edit_mapping(screen, op)
+    }
+
+    /// Adds, moves or removes a mask of a screen of the video output.
+    pub fn video_mask_edit(
+        &self,
+        project: Project,
+        screen: &str,
+        op: xhape_project::mapping::MaskOp,
+    ) -> Result<ProjectState> {
+        let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        s.sync(project)?;
+        s.edit_masks(screen, op)
+    }
+
+    /// Commits the mapping gesture as one project edit.
+    pub fn video_mapping_transform(
+        &self,
+        project: Project,
+        screen: &str,
+        transform: &xhape_project::mapping::MappingTransform,
+    ) -> Result<ProjectState> {
+        let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        s.sync(project)?;
+        s.transform_mapping(screen, transform)
+    }
+
+    /// Sets the size of the composition the clips are sized into; both sides empty go back to the
+    /// first video's size.
+    pub fn video_composition_set(
+        &self,
+        project: Project,
+        width: &str,
+        height: &str,
+    ) -> Result<ProjectState> {
+        let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        s.sync(project)?;
+        s.set_composition(width, height)
+    }
+
+    /// Edits a screen of the video output; its window follows the project.
+    pub fn video_screen_edit(
+        &self,
+        project: Project,
+        op: xhape_project::mapping::ScreenOp,
+    ) -> Result<ProjectState> {
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        session.sync(project)?;
+        session.edit_screens(op)
+    }
+
+    /// Replaces the open project's video output with the preset as one project edit.
+    pub fn video_output_preset_import(
+        &self,
+        project: Project,
+        path: &Path,
+    ) -> Result<ProjectState> {
+        let preset = xhape_project::mapping::OutputPreset::read(path)?;
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        session.sync(project)?;
+        session.change(|project, _| preset.apply(project))
+    }
+
+    /// Writes a HAP copy of a video of the project and answers with where it is: beside the linked
+    /// file (`<name> (HAP).mov`; an error when that folder cannot be written), or in the video
+    /// cache for a video kept inside the project. The project does not change:
+    /// [`Self::project_replace_video`] puts the copy in, against the project as it is when the
+    /// conversion ends. The progress goes out as [`Event::VideoConvertProgress`].
+    pub fn video_convert_hap(&self, asset: &VideoAsset) -> Result<PathBuf> {
+        if CONVERTING.swap(true, Ordering::SeqCst) {
+            return Err(ProjectError::Invalid("a video is being converted".into()));
+        }
+        CANCEL.store(false, Ordering::SeqCst);
+        let name = asset.name.clone();
+        log::info!("converting video {name} to HAP");
+        let result = self.convert_hap(asset);
+        CONVERTING.store(false, Ordering::SeqCst);
+        match &result {
+            Ok(path) => log::info!("converted video {name} to {}", path.display()),
+            Err(err) => log::warn!("video {name} was not converted: {err}"),
+        }
+        result
+    }
+
+    fn convert_hap(&self, asset: &VideoAsset) -> Result<PathBuf> {
+        let cache = self.video_probes.cache();
+        let src = self.video_probes.file(&self.session, asset)?;
+        let mut last = u64::MAX;
+        let mut progress = |done: u64, total: u64| {
+            let percent = done * 100 / total.max(1);
+            if percent != last {
+                last = percent;
+                self.events
+                    .emit(Event::VideoConvertProgress(ConvertProgress {
+                        asset: asset.id.clone(),
+                        done,
+                        total,
+                    }));
+            }
+        };
+        // A video that is linked gets its copy beside it, which is where it stays linked; one kept
+        // inside the project (from an older version) has none, so its copy goes to the cache.
+        let dst = if src.starts_with(cache) {
+            let dir = cache.join("converted");
+            std::fs::create_dir_all(&dir)?;
+            free_name(&dir, &asset.name)
+        } else {
+            src.parent()
+                .map(|dir| free_name(dir, &asset.name))
+                .filter(|dst| writable(dst))
+                .ok_or_else(|| ProjectError::Invalid("media.error.hapFolder".into()))?
+        };
+        xhape_video::convert_to_hap(&src, &dst, &mut progress, &CANCEL)
+            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
+        Ok(dst)
+    }
+
+    /// Puts the video file at `path` (the HAP copy [`Self::video_convert_hap`] wrote) in place of
+    /// the video `asset` in every clip that shows it. FFmpeg reads it first.
+    pub fn project_replace_video(
+        &self,
+        project: Project,
+        asset: &str,
+        path: &Path,
+    ) -> Result<ProjectState> {
+        let document = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recovery_revision()
+            .0
+            .to_owned();
+        xhape_video::VideoFile::open(path)
+            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
+        let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        if s.recovery_revision().0 != document {
+            return Err(ProjectError::Invalid(
+                "the document is no longer open".into(),
+            ));
+        }
+        s.sync(project)?;
+        // A copy in the video cache is kept in the project; any other is linked.
+        let link = !path.starts_with(self.video_probes.cache());
+        s.replace_video(asset, path, link)
+    }
+}
+
+/// The thumbnails of a video for its clips on the timeline: `count` pictures of `width` x `height`
+/// side by side in one JPEG, the `i`th of them showing the video at `i * seconds` seconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoThumbs {
+    pub width: u32,
+    pub height: u32,
+    pub count: u32,
+    pub seconds: f64,
+    /// The strip as a `data:` URL, for an `<img>` or a CSS background.
+    #[serde(skip_deserializing)]
+    pub data: String,
+}
+
+/// Decodes the thumbnails of a video once and keeps them in the cache by the asset's id, which
+/// never names other bytes; later calls read them back.
+fn thumbs(
+    session: &SharedSession,
+    probes: &VideoProbes,
+    asset: &VideoAsset,
+    progress: &mut dyn FnMut(f32),
+) -> Result<VideoThumbs> {
+    let (mut meta, jpeg) = thumbs_jpeg(session, probes, asset, progress)?;
+    meta.data = format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg));
+    Ok(meta)
+}
+
+/// The thumbnails as the JPEG strip itself, with `data` left empty.
+fn thumbs_jpeg(
+    session: &SharedSession,
+    probes: &VideoProbes,
+    asset: &VideoAsset,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(VideoThumbs, Vec<u8>)> {
+    // A VJ clip shows only the first frame, which is much quicker to decode than a strip.
+    let vj = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_vj();
+    let name = if vj {
+        format!("{}.first", asset.id)
+    } else {
+        asset.id.clone()
+    };
+    let dir = probes.cache().join("thumbs");
+    let (jpeg_path, meta_path) = (
+        dir.join(format!("{name}.jpg")),
+        dir.join(format!("{name}.json")),
+    );
+    let cached = std::fs::read(&jpeg_path).ok().zip(
+        std::fs::read(&meta_path)
+            .ok()
+            .and_then(|meta| serde_json::from_slice::<VideoThumbs>(&meta).ok()),
+    );
+    let (jpeg, mut meta) = match cached {
+        Some(found) => found,
+        None => {
+            let path = probes.resolve(session, asset, true)?;
+            let made = if vj {
+                xhape_video::poster(&path)
+            } else {
+                xhape_video::thumbnails_with(&path, progress)
+            }
+            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
+            let meta = VideoThumbs {
+                width: made.width,
+                height: made.height,
+                count: made.count,
+                seconds: made.seconds,
+                data: String::new(),
+            };
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(&jpeg_path, &made.jpeg)?;
+            std::fs::write(
+                &meta_path,
+                serde_json::to_vec(&meta).map_err(|err| ProjectError::Io(io::Error::other(err)))?,
+            )?;
+            (made.jpeg, meta)
+        }
+    };
+    meta.data = String::new();
+    Ok((meta, jpeg))
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaKind {
+    All,
+    Video,
+    Image,
+}
+
+pub fn hover_thumbs(path: &Path, moving: bool) -> Result<VideoThumbs> {
+    let made = if moving {
+        xhape_video::hover_preview(path)
+    } else {
+        xhape_video::poster(path)
+    }
+    .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
+    Ok(VideoThumbs {
+        width: made.width,
+        height: made.height,
+        count: made.count,
+        seconds: made.seconds,
+        data: format!("data:image/jpeg;base64,{}", BASE64.encode(made.jpeg)),
+    })
+}
+
+/// What the timeline draws of a video's sound: its waveform, as for an audio file, and its tempo.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoSound {
+    pub duration_seconds: f64,
+    pub peaks_per_second: u32,
+    /// `[min0, max0, min1, max1, ...]` as signed bytes, full scale at -128 and 127.
+    pub peaks: Vec<i8>,
+    /// Beats per minute, or `None` when the sound shows no steady pulse.
+    pub bpm: Option<f64>,
+}
+
+/// Previews a mapping gesture without changing the project.
+pub fn video_mapping_preview(
+    screen: &xhape_project::mapping::VideoScreen,
+    transform: &xhape_project::mapping::MappingTransform,
+) -> Result<xhape_project::mapping::MappingPreview> {
+    xhape_project::mapping::preview_mapping_transform(screen, transform)
+}
+
+/// Saves just the video output as a reusable preset.
+pub fn video_output_preset_export(project: &Project, path: &Path) -> Result<()> {
+    xhape_project::mapping::OutputPreset::from_output(&project.output).write(path)
+}
+
+/// Whether this build of FFmpeg can write HAP, for the inspector to offer the conversion.
+pub fn video_hap_available() -> bool {
+    xhape_video::hap_available()
+}
+
+/// How far a conversion has got, announced about once a percent.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertProgress {
+    pub asset: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// Set while a conversion runs: one at a time, as it already uses the whole CPU.
+static CONVERTING: AtomicBool = AtomicBool::new(false);
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// `<name> (HAP).mov` in `dir`, or `<name> (HAP 2).mov` and on when that file exists.
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    (1..)
+        .map(|n| match n {
+            1 => dir.join(format!("{name} (HAP).mov")),
+            n => dir.join(format!("{name} (HAP {n}).mov")),
+        })
+        .find(|path| !path.exists())
+        .unwrap_or_else(|| dir.join("video (HAP).mov"))
+}
+
+/// Whether a file can be made at `path`: the folder of an imported video may be read-only.
+fn writable(path: &Path) -> bool {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .is_ok_and(|_| std::fs::remove_file(path).is_ok())
+}
+
+/// Stops the conversion running, if any; its call answers with the error.
+pub fn video_convert_cancel() {
+    CANCEL.store(true, Ordering::SeqCst);
+}

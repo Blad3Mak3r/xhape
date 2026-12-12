@@ -388,6 +388,8 @@ export interface VjClip extends VjTransform {
   slot?: number;
   /** Id of an entry in `Project.videos`; absent for a generator. */
   asset?: string;
+  /** True when this clip's embedded audio is removed; the source stays unchanged. */
+  audioRemoved?: boolean;
   /** What makes the picture when the clip is not a video. */
   generator?: VjGenerator;
   name?: string;

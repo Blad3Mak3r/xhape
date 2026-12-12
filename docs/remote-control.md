@@ -176,7 +176,7 @@ step. The format is in [project-format.md](project-format.md#mappings-file-xhape
 
 - `xhape-engine/src/control.rs` decodes MIDI and OSC, maps them to a `ControlAction` and finds the frame of a cue action. It
   is pure and tested without hardware. `control_in.rs` holds the MIDI input port and the UDP socket.
-- `src-tauri/src/control/` keeps the preferences, opens the inputs when the app starts or the preferences change, and runs
+- `src-tauri/crates/xhape-app/src/control/` keeps the preferences, opens the inputs when the app starts or the preferences change, and runs
   the `xhape-control` thread that executes the actions. The inputs live as long as the app, not as long as an output: the
   output is closed and reopened on every timeline change.
 - What only the window can do (open the output to play, switch the view) is sent to it as the `control-action` event; a
@@ -231,7 +231,7 @@ yet**: verify them on yours and correct them per binding. Add the values you con
 table.
 
 **How it is derived.** The pads are decided in `xhape-engine/src/control_light.rs` from the same facts the Live view draws
-(the transport position, the cues and the setlist's tick, read by `transport_commands::light_snapshot`), so a controller
+(the transport position, the cues and the setlist's tick, read by `xhape_app::transport::light_snapshot`), so a controller
 cannot disagree with the screen. The `xhape-control-lights` thread looks at that state every 50 ms and writes only what
 changed, nothing is sent periodically. It only reads the output's published state: it never blocks or delays the clock,
 and it is not in the audio path. A write that fails is counted, logged from that thread (at most once every two seconds) and the port is reopened.

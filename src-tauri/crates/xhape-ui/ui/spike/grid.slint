@@ -1,0 +1,28 @@
+// Spike 2: the VJ clip grid, 8 layers x N columns of cells with a thumbnail and a state colour.
+export struct Cell { thumb: image, state: int, name: string }
+
+export component Grid inherits Window {
+    preferred-width: 1600px;
+    preferred-height: 600px;
+    in property <[Cell]> cells;
+    in property <int> cols;
+    in property <length> scroll-x;
+    Flickable {
+        content-width: root.cols * 124px;
+        content-height: 8 * 72px;
+        content-x: -root.scroll-x;
+        for cell[i] in cells: Rectangle {
+            x: Math.mod(i, root.cols) * 124px;
+            y: Math.floor(i / root.cols) * 72px;
+            width: 120px;
+            height: 68px;
+            clip: true;
+            border-radius: 4px;
+            border-width: cell.state == 2 ? 2px : 0px;
+            border-color: #3ddc84;
+            background: cell.state == 0 ? #1c1c20 : cell.state == 1 ? #2b3a4a : cell.state == 2 ? #1f5d3a : #6b4e12;
+            if cell.state != 0: Image { source: cell.thumb; width: 100%; height: 100%; image-fit: cover; }
+            Text { text: cell.name; font-size: 11px; x: 4px; y: parent.height - 16px; color: white; }
+        }
+    }
+}

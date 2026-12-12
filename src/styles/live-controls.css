@@ -32,6 +32,8 @@
 
 .show-lock .icon {
   flex: none;
+  width: 14px;
+  height: 14px;
 }
 
 .show-lock.hold-button {

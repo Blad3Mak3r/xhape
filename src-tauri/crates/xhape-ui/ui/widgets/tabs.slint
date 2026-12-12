@@ -1,0 +1,142 @@
+import { Theme, Motion } from "../theme.slint";
+import { FocusRing, KeyFocus, TipBubble } from "base.slint";
+import { Icon } from "icon.slint";
+import { Lamp, LampState } from "toggle.slint";
+
+export struct TabItem {
+    text: string,
+    // On air: the lamp of the tab is vermilion.
+    playing: bool,
+    // Cannot be chosen now; `tooltip` says why.
+    disabled: bool,
+    tooltip: string,
+}
+
+// `.timeline-tab`: the strip of timelines of the bar of Edit and Live. The chosen one reads like a selected tab:
+// recessed, a phosphor line under it and a phosphor lamp; the one on air has a vermilion lamp.
+export component Tabs inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in property <int> current;
+    callback picked(int);
+    height: Theme.tab-h;
+    preferred-width: row.preferred-width;
+    accessible-role: tab-list;
+
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.RightArrow && root.current + 1 < root.tabs.length { root.picked(root.current + 1); return accept; }
+            if event.text == Key.LeftArrow && root.current > 0 { root.picked(root.current - 1); return accept; }
+            reject
+        }
+    }
+    row := HorizontalLayout {
+        alignment: start;
+        for item[index] in root.tabs: Rectangle {
+            private property <bool> on: index == root.current;
+            max-width: 220px;
+            preferred-width: 12px + 6px + Theme.space-sm + label.preferred-width + 14px;
+            background: on ? Theme.panel-lo : touch.has-hover && !item.disabled ? Theme.panel-hi : transparent;
+            opacity: item.disabled ? 0.45 : 1;
+            animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+            accessible-role: tab;
+            accessible-label: item.text;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-enabled: !item.disabled;
+            accessible-action-default => { if !item.disabled { root.picked(index); } }
+            // The 2px bottom border, transparent unless chosen.
+            Rectangle {
+                y: parent.height - 2px;
+                height: 2px;
+                background: on ? Theme.phosphor : transparent;
+            }
+            HorizontalLayout {
+                padding-left: Theme.space-md;
+                padding-right: Theme.space-l;
+                spacing: Theme.space-sm;
+                Lamp {
+                    size: Theme.lamp-key-size;
+                    state: item.playing ? LampState.fault : on ? LampState.on : LampState.off;
+                    y: (parent.height - self.height) / 2;
+                    border-width: 0;
+                }
+                label := Text {
+                    text: item.text;
+                    color: on || (touch.has-hover && !item.disabled) ? Theme.ink : Theme.ink-dim;
+                    font-weight: on ? Theme.weight-bold : Theme.weight-semibold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            touch := TouchArea {
+                mouse-cursor: item.disabled ? MouseCursor.not-allowed : MouseCursor.default;
+                clicked => { if !item.disabled { root.picked(index); } }
+            }
+            if item.tooltip != "": Tooltip { TipBubble { text: item.tooltip; } }
+        }
+    }
+    FocusRing { shown: keys.ring; }
+}
+
+// `.vj-dtab`: the tabs of a dock group, on the VJ head ground. The chosen tab is raised to the panel colour with a
+// phosphor line; its close button shows when pointed at or chosen.
+export component DockTabs inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in property <int> current;
+    callback picked(int);
+    callback closed(int);
+    height: Theme.vj-dock-tab-h;
+    background: Theme.vj-head;
+    accessible-role: tab-list;
+
+    // The rule under the strip.
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
+    HorizontalLayout {
+        alignment: start;
+        for item[index] in root.tabs: Rectangle {
+            private property <bool> on: index == root.current;
+            max-width: 220px;
+            preferred-width: 12px + label.preferred-width + 4px + 20px + 4px;
+            background: on ? Theme.vj-panel : touch.has-hover || close.has-hover ? Theme.vj-ctl : transparent;
+            accessible-role: tab;
+            accessible-label: item.text;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-action-default => { root.picked(index); }
+            if on: Rectangle {
+                y: parent.height - 2px + 1px;
+                height: 2px;
+                background: Theme.phosphor;
+            }
+            touch := TouchArea { clicked => { root.picked(index); } }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 4px;
+                spacing: 4px;
+                label := Text {
+                    text: item.text;
+                    color: on ? Theme.ink : touch.has-hover ? Theme.ink-dim : Theme.ink-faint;
+                    font-size: 12px;
+                    font-weight: on ? Theme.weight-semibold : Theme.weight-regular;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    background: close.has-hover ? Theme.vj-ctl-hi : transparent;
+                    border-radius: Theme.radius-control;
+                    opacity: on || touch.has-hover || close.has-hover ? 1 : 0;
+                    Icon {
+                        name: "close";
+                        tint: close.has-hover ? Theme.ink : Theme.ink-faint;
+                        width: 10px;
+                        height: 10px;
+                    }
+                    close := TouchArea { clicked => { root.closed(index); } }
+                }
+            }
+        }
+    }
+}

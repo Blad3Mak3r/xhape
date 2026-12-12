@@ -1,0 +1,687 @@
+//! The clips of the grid (plan item V2): what each cell shows, what is on air or queued, which cell a key acts on,
+//! and the edit a drop, a paste or a delete comes to. Nothing here knows Slint.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use xhape_project::VideoAsset;
+use xhape_project::keymap::ActionView;
+use xhape_project::vj::{Clip, Direction, DropAt, DropSource, Playback, Tempo, Trigger, Vj, VjOp};
+
+use super::grid::{ClipLabel, Row, clip_label};
+pub use super::sketch::{Swatch, swatch};
+use crate::timeline_view::tiles::Strip;
+use crate::vj::GridState;
+
+/// What a cell with a clip shows, which only the project changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipCell {
+    pub id: String,
+    pub label: ClipLabel,
+    /// The video it plays, when it is one.
+    pub asset: Option<String>,
+    pub swatch: Option<Swatch>,
+    pub trigger: Trigger,
+    pub playback: Playback,
+    /// `◀`, `❚❚`, `4♩` or `×2`, as the badge of a clip that does not play forwards at its own speed.
+    pub motion: String,
+    pub effects: usize,
+}
+
+impl ClipCell {
+    /// The small line under the name: the trigger (`N` or `P`), what happens at the end, the motion.
+    pub fn meta(&self, say: &dyn Fn(&str) -> String) -> String {
+        let trigger = match self.trigger {
+            Trigger::Normal => "normal",
+            Trigger::Piano => "piano",
+        };
+        let mut parts = vec![say(&format!("vj.trigger.short.{trigger}"))];
+        match self.playback {
+            Playback::Loop => {}
+            Playback::Once => parts.push(say("vj.playback.short.once")),
+            Playback::PingPong => parts.push(say("vj.playback.short.pingPong")),
+        }
+        if !self.motion.is_empty() {
+            parts.push(self.motion.clone());
+        }
+        parts.join(" · ")
+    }
+}
+
+/// The cells of the shown deck: the column ids, and for each row of the headers (top first) the clip of each
+/// column. A group's row has no clips, so its list is empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Cells {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<ClipCell>>>,
+}
+
+impl Cells {
+    pub fn clip(&self, row: usize, column: usize) -> Option<&ClipCell> {
+        self.rows.get(row)?.get(column)?.as_ref()
+    }
+
+    /// The column after `column`, which a drop on the right edge of `column` goes before.
+    pub fn next(&self, column: usize) -> Option<&str> {
+        self.columns.get(column + 1).map(String::as_str)
+    }
+}
+
+/// The cells of the deck shown, laid out by the rows the headers have.
+pub fn cells(vj: &Vj, videos: &[VideoAsset], rows: &[Row]) -> Cells {
+    let deck = vj
+        .decks
+        .iter()
+        .find(|deck| deck.id == vj.deck)
+        .or(vj.decks.first());
+    let columns: Vec<String> = deck
+        .map(|deck| deck.columns.iter().map(|c| c.id.clone()).collect())
+        .unwrap_or_default();
+    let rows = rows
+        .iter()
+        .map(|row| {
+            let Row::Layer(row) = row else {
+                return Vec::new();
+            };
+            let Some(layer) = vj.layers.iter().find(|layer| layer.id == row.id) else {
+                return Vec::new();
+            };
+            columns
+                .iter()
+                .enumerate()
+                .map(|(at, column)| {
+                    let clip = layer.clips.iter().find(|clip| {
+                        if layer.global {
+                            clip.slot == Some(at)
+                        } else {
+                            clip.column.as_deref() == Some(column.as_str())
+                        }
+                    })?;
+                    Some(ClipCell {
+                        id: clip.id.clone(),
+                        label: clip_label(clip, videos, &vj.graphs),
+                        asset: (!clip.asset.is_empty()).then(|| clip.asset.clone()),
+                        swatch: clip.generator.as_ref().map(swatch),
+                        trigger: clip.trigger,
+                        playback: clip.playback,
+                        motion: motion(clip),
+                        effects: clip.effects.len(),
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    Cells { columns, rows }
+}
+
+/// What shows on a cell of a clip that does not play forwards at its own speed.
+fn motion(clip: &Clip) -> String {
+    let mut parts = Vec::new();
+    match clip.direction {
+        Direction::Forward => {}
+        Direction::Reverse => parts.push("◀".to_owned()),
+        Direction::Pause => parts.push("❚❚".to_owned()),
+    }
+    if let Tempo::Beats { beats } = clip.tempo {
+        parts.push(format!("{beats}♩"));
+    } else if (clip.speed - 1.0).abs() > f32::EPSILON {
+        parts.push(format!("×{}", (clip.speed * 100.0).round() / 100.0));
+    }
+    parts.join(" ")
+}
+
+/// How the cell of a clip is on air: playing, queued for the quantize boundary, and the time it has left.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Air {
+    pub live: bool,
+    pub pending: bool,
+    pub left: String,
+}
+
+pub fn air(play: &GridState, layer: &str, clip: &str) -> Air {
+    let playing = play
+        .playing
+        .iter()
+        .find(|p| p.layer == layer && p.clip == clip);
+    Air {
+        live: playing.is_some(),
+        pending: play.pending.iter().any(|id| id == clip),
+        left: playing
+            .and_then(|p| p.remaining)
+            .map(|s| format!("-{}", super::grid::clock(s)))
+            .unwrap_or_default(),
+    }
+}
+
+/// How a video is on its way to the cell, from what the worker that reads it said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Media {
+    #[default]
+    Ready,
+    Processing,
+    Failed,
+    Offline,
+}
+
+/// What the grid knows of the videos: their thumbnails, whether they are read, missing or unreadable, and how far
+/// the work on each is. Written as the workers answer.
+#[derive(Debug, Default)]
+pub struct Library {
+    pub strips: HashMap<String, Arc<Strip>>,
+    /// Probed, thumbnailed and with their sound prepared, or given up on.
+    pub ready: HashSet<String>,
+    pub failed: HashSet<String>,
+    pub offline: HashSet<String>,
+    pub progress: Progress,
+}
+
+impl Library {
+    /// The state of `asset`: its file missing first, then a failure, then whether it was read yet.
+    pub fn media(&self, asset: &str) -> Media {
+        if self.offline.contains(asset) {
+            Media::Offline
+        } else if self.failed.contains(asset) {
+            Media::Failed
+        } else if self.ready.contains(asset) {
+            Media::Ready
+        } else {
+            Media::Processing
+        }
+    }
+}
+
+/// The steps the backend runs on each imported file (probing, thumbnails, decoding), as the loading bar of its clips.
+#[derive(Debug, Default)]
+pub struct Progress {
+    steps: HashMap<String, HashMap<String, Option<f32>>>,
+}
+
+impl Progress {
+    /// A step of `asset` started, moved or ended (`done`).
+    pub fn update(&mut self, asset: &str, stage: &str, fraction: Option<f32>, done: bool) {
+        let steps = self.steps.entry(asset.to_owned()).or_default();
+        if done {
+            steps.remove(stage);
+        } else {
+            steps.insert(stage.to_owned(), fraction);
+        }
+        if steps.is_empty() {
+            self.steps.remove(asset);
+        }
+    }
+
+    /// How far the work on `asset` is: `None` when there is none, `Some(None)` while no step can tell, else the
+    /// mean of the steps that can.
+    pub fn shown(&self, asset: &str) -> Option<Option<f32>> {
+        let steps = self.steps.get(asset)?;
+        let known: Vec<f32> = steps.values().flatten().copied().collect();
+        Some((!known.is_empty()).then(|| known.iter().sum::<f32>() / known.len() as f32))
+    }
+}
+
+/// What pressing the picture of a cell does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Press {
+    Launch(String),
+    /// An empty cell stops the layer.
+    Stop,
+    /// A clip of a file that is gone has nothing to play: it is only selected.
+    Select(String),
+}
+
+pub fn press(clip: Option<&ClipCell>, media: Media) -> Press {
+    match clip {
+        None => Press::Stop,
+        Some(clip) if media == Media::Offline => Press::Select(clip.id.clone()),
+        Some(clip) => Press::Launch(clip.id.clone()),
+    }
+}
+
+// ---- Pictures ----
+
+/// The colour of `#rgb` or `#rrggbb`; white when it is not one.
+pub fn hex(text: &str) -> [u8; 3] {
+    let digits = text.trim().trim_start_matches('#');
+    let value = |s: &str| u8::from_str_radix(s, 16).ok();
+    match digits.len() {
+        3 => {
+            let at = |i: usize| value(&digits[i..=i]).map(|d| d * 17);
+            (|| Some([at(0)?, at(1)?, at(2)?]))()
+        }
+        6 => (|| {
+            Some([
+                value(&digits[0..2])?,
+                value(&digits[2..4])?,
+                value(&digits[4..6])?,
+            ])
+        })(),
+        _ => None,
+    }
+    .unwrap_or([255; 3])
+}
+
+/// The picture of a strip at `position` (0 to 1) of the video: its size and RGBA pixels.
+pub fn frame(strip: &Strip, position: f64) -> Option<(u32, u32, Vec<u8>)> {
+    if strip.count == 0 || strip.tile_w == 0 || strip.tile_h == 0 {
+        return None;
+    }
+    let at = ((position.clamp(0.0, 1.0) * f64::from(strip.count)) as u32).min(strip.count - 1);
+    let row = (strip.tile_w * strip.count) as usize * 4;
+    let (x, w) = ((at * strip.tile_w) as usize * 4, strip.tile_w as usize * 4);
+    let mut pixels = Vec::with_capacity(w * strip.tile_h as usize);
+    for y in 0..strip.tile_h as usize {
+        pixels.extend_from_slice(strip.rgba.get(y * row + x..y * row + x + w)?);
+    }
+    Some((strip.tile_w, strip.tile_h, pixels))
+}
+
+// ---- Selection and clipboard ----
+
+/// The cell the keys act on: a clip, or an empty slot.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub clip: Option<String>,
+    /// An empty slot, by layer and column.
+    pub slot: Option<(String, String)>,
+}
+
+impl Selection {
+    pub fn clip(clip: &str) -> Self {
+        Self {
+            clip: Some(clip.to_owned()),
+            slot: None,
+        }
+    }
+
+    pub fn slot(layer: &str, column: &str) -> Self {
+        Self {
+            clip: None,
+            slot: Some((layer.to_owned(), column.to_owned())),
+        }
+    }
+
+    /// The layer and the column a paste goes to: the selected clip's cell, or the selected slot.
+    pub fn target(&self, vj: &Vj) -> Option<(String, String)> {
+        if let Some(clip) = &self.clip {
+            let (layer, found) = vj.find_clip(clip)?;
+            let column = if layer.global {
+                vj.decks
+                    .iter()
+                    .find(|deck| deck.id == vj.deck)?
+                    .columns
+                    .get(found.slot?)?
+                    .id
+                    .clone()
+            } else {
+                found.column.clone()?
+            };
+            return Some((layer.id.clone(), column));
+        }
+        self.slot.clone()
+    }
+
+    /// Whether what it names is still on the grid.
+    pub fn is_live(&self, vj: &Vj) -> bool {
+        self.clip
+            .as_ref()
+            .is_none_or(|clip| vj.find_clip(clip).is_some())
+    }
+}
+
+/// Puts a copy of the clipboard's clip in the cell of `layer` under `column`, in place of what is there.
+pub fn paste(clip: &Clip, layer: &str, column: &str) -> VjOp {
+    VjOp::DropClips {
+        sources: vec![DropSource::Copy {
+            clip: Box::new(clip.clone()),
+        }],
+        layer: layer.to_owned(),
+        at: DropAt::Cell {
+            column: column.to_owned(),
+        },
+    }
+}
+
+pub fn remove(clip: &str) -> VjOp {
+    VjOp::RemoveClip {
+        clip: clip.to_owned(),
+    }
+}
+
+/// The keys of the clip clipboard of the grid, which the keymap of a cue show does not have (the defaults of
+/// `vj_shortcuts.json`): copy, cut, paste and remove the selected clip.
+pub fn clip_keys() -> Vec<ActionView> {
+    [
+        ("copyClip", "Mod+C"),
+        ("cutClip", "Mod+X"),
+        ("pasteClip", "Mod+V"),
+        ("clearClip", "Delete"),
+    ]
+    .into_iter()
+    .map(|(id, key)| ActionView {
+        id,
+        group: "vj",
+        keys: vec![key.to_owned()],
+        defaults: vec![key.to_owned()],
+        locked: false,
+        edit_only: false,
+    })
+    .collect()
+}
+
+// ---- Drag and drop ----
+
+const DRAG: &str = "clip:";
+
+/// What a drag from a cell carries as plain text.
+pub fn payload(clip: &str) -> String {
+    format!("{DRAG}{clip}")
+}
+
+/// The clip a payload names.
+pub fn dragged(text: &str) -> Option<&str> {
+    text.strip_prefix(DRAG).filter(|id| !id.is_empty())
+}
+
+/// Where on a cell the pointer is: its left edge or right edge mean the gap between two clips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Middle,
+    Right,
+}
+
+impl Edge {
+    pub fn of(index: i32) -> Self {
+        match index {
+            i32::MIN..=-1 => Self::Left,
+            0 => Self::Middle,
+            _ => Self::Right,
+        }
+    }
+}
+
+/// Where a drop on the cell of `column` lands: on it, or in a new column before it or before the next one.
+pub fn drop_at(edge: Edge, column: &str, next: Option<&str>) -> DropAt {
+    let before = |column: &str| DropAt::Before {
+        column: column.to_owned(),
+    };
+    match edge {
+        Edge::Middle => DropAt::Cell {
+            column: column.to_owned(),
+        },
+        Edge::Left => before(column),
+        Edge::Right => next.map_or(DropAt::End, before),
+    }
+}
+
+/// The edit of dropping the clip `clip` on `layer` at `at`. A clip dropped on its own cell changes nothing.
+pub fn drop_op(clip: &str, layer: &str, at: DropAt, over: Option<&str>) -> Option<VjOp> {
+    if clip.is_empty() {
+        return None;
+    }
+    if matches!(at, DropAt::Cell { .. }) && over == Some(clip) {
+        return None;
+    }
+    Some(VjOp::DropClips {
+        sources: vec![DropSource::Clip {
+            clip: clip.to_owned(),
+        }],
+        layer: layer.to_owned(),
+        at,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xhape_project::ProjectMode;
+    use xhape_project::vj::Generator;
+
+    fn show() -> xhape_project::Project {
+        let mut project = xhape_project::Project::new("Show", xhape_core::FrameRate::Fps25);
+        project.mode = ProjectMode::Vj;
+        let mut n = 0;
+        project.vj = Vj::starting(&mut || {
+            n += 1;
+            format!("g{n}")
+        });
+        project
+    }
+
+    /// Applies `op` with ids `n1`, `n2`, ...
+    fn put(project: &mut xhape_project::Project, op: VjOp) {
+        let mut n = 0;
+        xhape_project::vj::apply(project, op, || {
+            n += 1;
+            format!("n{n}")
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    #[test]
+    fn a_new_show_should_have_a_row_of_empty_cells_for_each_layer() {
+        let project = show();
+        let rows = super::super::grid::rows(&project.vj, &project.videos, &GridState::default());
+        let grid = cells(&project.vj, &project.videos, &rows);
+        assert_eq!(grid.rows.len(), rows.len());
+        assert!(!grid.columns.is_empty());
+        assert!(grid.rows.iter().all(|row| row.len() == grid.columns.len()));
+        assert!(grid.rows.iter().flatten().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_dropped_generator_should_show_in_its_cell() {
+        let mut project = show();
+        let layer = project.vj.layers[0].id.clone();
+        let column = project.vj.decks[0].columns[1].id.clone();
+        let op = VjOp::DropClips {
+            sources: vec![DropSource::Generator {
+                generator: Generator::Solid {
+                    colour: "#ff0000".into(),
+                },
+            }],
+            layer: layer.clone(),
+            at: DropAt::Cell { column },
+        };
+        put(&mut project, op);
+        let rows = super::super::grid::rows(&project.vj, &project.videos, &GridState::default());
+        let grid = cells(&project.vj, &project.videos, &rows);
+        // The first layer is the bottom one: the last row.
+        let clip = grid.rows.last().unwrap()[1].as_ref().expect("a clip");
+        assert_eq!(
+            &clip.swatch.as_ref().unwrap().pixels(2, 2)[..3],
+            &[255, 0, 0],
+            "the colour of the generator"
+        );
+        assert!(clip.asset.is_none());
+        assert_eq!(
+            clip.meta(&|key| key.rsplit('.').next().unwrap().to_owned()),
+            "normal"
+        );
+    }
+
+    #[test]
+    fn the_air_should_name_what_plays_and_what_waits() {
+        let mut play = GridState::default();
+        play.pending.push("c2".into());
+        let idle = air(&play, "l", "c1");
+        assert_eq!(idle, Air::default());
+        assert!(air(&play, "l", "c2").pending);
+    }
+
+    #[test]
+    fn a_payload_should_name_the_clip_and_nothing_else() {
+        assert_eq!(dragged(&payload("c7")), Some("c7"));
+        assert_eq!(dragged("clip:"), None);
+        assert_eq!(dragged("c7"), None);
+    }
+
+    #[test]
+    fn the_edges_of_a_cell_should_open_a_column_and_the_last_one_ends_the_deck() {
+        assert_eq!(
+            drop_at(Edge::Middle, "a", Some("b")),
+            DropAt::Cell { column: "a".into() }
+        );
+        assert_eq!(
+            drop_at(Edge::Left, "a", Some("b")),
+            DropAt::Before { column: "a".into() }
+        );
+        assert_eq!(
+            drop_at(Edge::Right, "a", Some("b")),
+            DropAt::Before { column: "b".into() }
+        );
+        assert_eq!(drop_at(Edge::Right, "z", None), DropAt::End);
+        assert_eq!(Edge::of(-1), Edge::Left);
+        assert_eq!(Edge::of(1), Edge::Right);
+    }
+
+    #[test]
+    fn a_clip_dropped_on_its_own_cell_should_change_nothing() {
+        let here = DropAt::Cell { column: "a".into() };
+        assert_eq!(drop_op("c1", "l", here.clone(), Some("c1")), None);
+        assert!(drop_op("c1", "l", here.clone(), Some("c2")).is_some());
+        // The gap before its own cell is still a move.
+        let gap = DropAt::Before { column: "a".into() };
+        assert!(drop_op("c1", "l", gap, Some("c1")).is_some());
+        assert_eq!(drop_op("", "l", here, None), None);
+    }
+
+    #[test]
+    fn a_paste_should_go_to_the_cell_of_the_selected_clip_or_slot() {
+        let mut project = show();
+        let layer = project.vj.layers[0].id.clone();
+        let column = project.vj.decks[0].columns[0].id.clone();
+        assert_eq!(
+            Selection::slot(&layer, &column).target(&project.vj),
+            Some((layer.clone(), column.clone()))
+        );
+        put(
+            &mut project,
+            VjOp::DropClips {
+                sources: vec![DropSource::Generator {
+                    generator: Generator::Bars,
+                }],
+                layer: layer.clone(),
+                at: DropAt::Cell {
+                    column: column.clone(),
+                },
+            },
+        );
+        let clip = project.vj.layers[0].clips[0].id.clone();
+        let selection = Selection::clip(&clip);
+        assert_eq!(selection.target(&project.vj), Some((layer, column)));
+        assert!(selection.is_live(&project.vj));
+        assert!(!Selection::clip("gone").is_live(&project.vj));
+        assert_eq!(Selection::default().target(&project.vj), None);
+    }
+
+    #[test]
+    fn a_colour_should_read_in_three_or_six_digits() {
+        assert_eq!(hex("#ff8000"), [255, 128, 0]);
+        assert_eq!(hex("#f80"), [255, 136, 0]);
+        assert_eq!(hex("nope"), [255; 3]);
+    }
+
+    #[test]
+    fn a_frame_should_be_cut_out_of_the_strip() {
+        // Two tiles of 2x1: the first red, the second blue.
+        let strip = Strip {
+            tile_w: 2,
+            tile_h: 1,
+            count: 2,
+            seconds: 1.0,
+            rgba: vec![
+                255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+            ],
+        };
+        assert_eq!(frame(&strip, 0.0).unwrap().2[0], 255);
+        let (w, h, last) = frame(&strip, 1.0).unwrap();
+        assert_eq!((w, h, last[2]), (2, 1, 255));
+    }
+
+    #[test]
+    fn a_clip_that_does_not_play_plainly_should_say_so() {
+        let mut project = show();
+        let layer = project.vj.layers[0].id.clone();
+        let column = project.vj.decks[0].columns[0].id.clone();
+        put(
+            &mut project,
+            VjOp::DropClips {
+                sources: vec![DropSource::Generator {
+                    generator: Generator::Bars,
+                }],
+                layer,
+                at: DropAt::Cell { column },
+            },
+        );
+        let mut clip = project.vj.layers[0].clips[0].clone();
+        assert_eq!(motion(&clip), "");
+        clip.direction = Direction::Reverse;
+        clip.speed = 2.0;
+        assert_eq!(motion(&clip), "◀ ×2");
+    }
+
+    #[test]
+    fn the_clip_keys_should_be_the_copy_cut_paste_and_delete_of_the_grid() {
+        let keys = clip_keys();
+        let key = |id: &str| keys.iter().find(|a| a.id == id).unwrap().keys[0].clone();
+        assert_eq!(key("copyClip"), "Mod+C");
+        assert_eq!(key("cutClip"), "Mod+X");
+        assert_eq!(key("pasteClip"), "Mod+V");
+        assert_eq!(key("clearClip"), "Delete");
+    }
+
+    #[test]
+    fn a_video_should_be_offline_then_failed_then_processing_until_it_is_read() {
+        let mut library = Library::default();
+        assert_eq!(library.media("v"), Media::Processing);
+        library.ready.insert("v".into());
+        assert_eq!(library.media("v"), Media::Ready);
+        library.failed.insert("v".into());
+        assert_eq!(library.media("v"), Media::Failed);
+        library.offline.insert("v".into());
+        assert_eq!(library.media("v"), Media::Offline);
+    }
+
+    #[test]
+    fn the_progress_of_a_file_should_average_its_steps_and_end_with_the_last_one() {
+        let mut progress = Progress::default();
+        assert_eq!(progress.shown("a"), None);
+        progress.update("a", "probe", None, false);
+        assert_eq!(progress.shown("a"), Some(None));
+        progress.update("a", "thumbs", Some(0.5), false);
+        progress.update("a", "sound", Some(1.0), false);
+        assert_eq!(progress.shown("a"), Some(Some(0.75)));
+        progress.update("a", "probe", None, true);
+        progress.update("a", "thumbs", None, true);
+        progress.update("a", "sound", None, true);
+        assert_eq!(progress.shown("a"), None);
+    }
+
+    #[test]
+    fn a_press_should_launch_a_clip_stop_on_an_empty_cell_and_only_select_an_offline_one() {
+        let mut project = show();
+        let layer = project.vj.layers[0].id.clone();
+        let column = project.vj.decks[0].columns[0].id.clone();
+        put(
+            &mut project,
+            VjOp::DropClips {
+                sources: vec![DropSource::Generator {
+                    generator: Generator::Bars,
+                }],
+                layer,
+                at: DropAt::Cell { column },
+            },
+        );
+        let rows = super::super::grid::rows(&project.vj, &project.videos, &GridState::default());
+        let grid = cells(&project.vj, &project.videos, &rows);
+        let clip = grid.rows.last().unwrap()[0].clone();
+        let id = clip.as_ref().unwrap().id.clone();
+        assert_eq!(
+            press(clip.as_ref(), Media::Ready),
+            Press::Launch(id.clone())
+        );
+        assert_eq!(press(clip.as_ref(), Media::Offline), Press::Select(id));
+        assert_eq!(press(None, Media::Ready), Press::Stop);
+    }
+}

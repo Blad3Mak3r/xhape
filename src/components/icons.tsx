@@ -225,6 +225,10 @@ export const GripIcon = () => (
   </Icon>
 );
 export const LoopIcon = () => <Icon><path d="M12.5 5H5a3 3 0 0 0 0 6h6a3 3 0 0 0 0-6M10 2.5 12.5 5 10 7.5" /></Icon>;
+export const LockIcon = () => <Icon><rect x="3" y="7" width="10" height="7" rx="1" /><path d="M5 7V5a3 3 0 0 1 6 0v2" /></Icon>;
+
+export const UnlockIcon = () => <Icon><rect x="3" y="7" width="10" height="7" rx="1" /><path d="M5 7V5a3 3 0 0 1 5.6-1.5" /></Icon>;
+
 export const ListIcon = () => <Icon><path d="M6 3.5h7M6 8h7M6 12.5h7M2.5 3.5h.5M2.5 8h.5M2.5 12.5h.5" /></Icon>;
 
 export const GlobeIcon = () => (
@@ -289,5 +293,47 @@ export const GearIcon = () => (
   <Icon>
     <circle cx="8" cy="8" r="2.25" />
     <path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8M3.4 12.6l1.8-1.8M10.8 5.2l1.8-1.8" />
+  </Icon>
+);
+
+/** Move: arrows to the four sides. */
+export const MoveIcon = () => (
+  <Icon>
+    <path d="M8 1.5 V14.5 M1.5 8 H14.5 M6 3.5 L8 1.5 L10 3.5 M6 12.5 L8 14.5 L10 12.5 M3.5 6 L1.5 8 L3.5 10 M12.5 6 L14.5 8 L12.5 10" />
+  </Icon>
+);
+
+/** Scale: a small box that grows towards a corner. */
+export const ScaleIcon = () => (
+  <Icon>
+    <path d="M2.5 8 H8 V13.5 H2.5 Z M8 8 L13.5 2.5 M9.5 2.5 H13.5 V6.5" />
+  </Icon>
+);
+
+/** Rotate: an arc with an arrowhead. */
+export const RotateIcon = () => (
+  <Icon>
+    <path d="M13 9 A5 5 0 1 1 8 4 H11.5 M9.5 2 L12 4 L9.5 6" />
+  </Icon>
+);
+
+/** Grid: a square cut into cells. */
+export const GridIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5 H13.5 V13.5 H2.5 Z M2.5 6.2 H13.5 M2.5 9.8 H13.5 M6.2 2.5 V13.5 M9.8 2.5 V13.5" />
+  </Icon>
+);
+
+/** Snap: a magnet. */
+export const SnapIcon = () => (
+  <Icon>
+    <path d="M3 2.5 V8 A5 5 0 0 0 13 8 V2.5 H10 V8 A2 2 0 0 1 6 8 V2.5 Z M3 5.5 H6 M10 5.5 H13" />
+  </Icon>
+);
+
+/** Guides: dashed lines that cross. */
+export const GuidesIcon = () => (
+  <Icon>
+    <path d="M5.5 1.5 V14.5 M1.5 10.5 H14.5" strokeDasharray="2 1.5" />
   </Icon>
 );

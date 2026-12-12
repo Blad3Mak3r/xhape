@@ -333,6 +333,11 @@ pub enum VjOp {
         clip: String,
         value: f32,
     },
+    /// Remove or restore this clip's audio without altering the source.
+    ClipAudioRemoved {
+        clip: String,
+        removed: bool,
+    },
     ClipDirection {
         clip: String,
         direction: Direction,
@@ -580,6 +585,7 @@ impl VjOp {
                 | Self::EffectWet { .. }
                 | Self::SetModulation { .. }
                 | Self::DashboardValue { .. }
+                | Self::SetMapping { .. }
         )
     }
 

@@ -1,45 +1,42 @@
 use std::sync::Arc;
 
+use tauri::Manager;
+
+/// The application API, created in `setup` before anything runs.
+pub(crate) fn core(app: &tauri::AppHandle) -> Arc<xhape_app::App> {
+    Arc::clone(&app.state::<Arc<xhape_app::App>>())
+}
+
+/// The application API as a command receives it.
+pub(crate) type Core<'a> = tauri::State<'a, Arc<xhape_app::App>>;
+
 mod analysis;
 mod audio_commands;
 mod commands;
-mod control;
+mod control_commands;
 mod device_commands;
 mod diagnostics;
 mod drop_commands;
+mod events;
 mod export_commands;
 mod graph_commands;
 mod graphics;
 mod live_commands;
 mod media_commands;
-mod media_progress;
-mod modulation;
-mod osc_api;
 mod preferences;
 mod recents;
-mod recovery;
 mod show_commands;
-mod snapshot;
 mod startup;
 mod timecode_in;
 mod transport_commands;
 mod update_commands;
 mod video_commands;
-mod video_output;
-mod vj_audio;
+mod video_windows;
 mod vj_commands;
-mod vj_control;
-mod vj_hardware;
 mod vj_layout_commands;
 mod vj_library_commands;
-mod vj_link;
-mod vj_media_tempos;
-mod vj_osc_feedback;
 mod vj_presets_commands;
-mod vj_record;
-mod vj_stream;
 mod voice_commands;
-mod voice_jobs;
 mod watch;
 mod windows;
 
@@ -62,52 +59,37 @@ pub fn run() {
     // Before the first window: the webview reads these once, when it starts.
     graphics::apply_early();
 
-    let analysis = analysis::SharedAnalysis::default();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(update_commands::PendingUpdate::default())
-        .manage(graph_commands::Preview::default())
-        .manage(graph_commands::Thumbnails::default())
-        .manage(commands::SharedSession::default())
-        .manage(watch::Watches::default())
-        .manage(vj_commands::frames::FrameStreams::default())
-        .manage(preferences::Store::default())
-        .manage(std::sync::Arc::new(voice_commands::VoiceState::default()))
-        .manage(xhape_audio::SharedAudio::default())
-        .manage(transport_commands::SharedOutput::default())
-        .manage(video_output::SharedVideoOutput::default())
-        .manage(vj_record::SharedRecording::default())
-        .manage(vj_commands::SharedGrid::default())
-        .manage(Arc::clone(&analysis))
-        .manage(Arc::new(modulation::Modulation::new(analysis)))
-        .manage(video_commands::shared_probes())
-        .manage(control::SharedControl::default())
-        .manage(timecode_in::SharedTimecodeIn::default())
-        .manage(windows::PendingOpen::from_args(std::env::args_os().skip(1)))
         .manage(windows::GraphWindow::default())
         .manage(windows::AdvancedOutputWindow::default())
         .setup(move |app| {
-            recovery::start(app.handle())?;
-            diagnostics::start(app.handle());
-            log::info!("{}", graphics::describe());
-            if let Err(err) = video_commands::video_cache(app.handle()) {
-                log::warn!("no video cache folder: {err}");
-            }
+            let paths = xhape_app::Paths {
+                data: app.path().app_data_dir()?,
+                logs: app.path().app_log_dir()?,
+                cache: app.path().app_cache_dir()?,
+            };
+            let core = Arc::new(xhape_app::App::new(paths));
+            core.set_windowing(Arc::new(video_windows::TauriWindowing {
+                app: app.handle().clone(),
+            }));
+            core.set_updater(Arc::new(update_commands::TauriUpdater::new(
+                app.handle().clone(),
+            )));
+            core.pending_open()
+                .set_from_args(std::env::args_os().skip(1));
+            events::forward(&core, app.handle());
+            core.start_recovery()?;
+            core.start_background();
+            app.manage(Arc::clone(&core));
+            xhape_app::diagnostics::start(&core.paths().logs);
+            log::info!("{}", xhape_app::graphics::describe());
             // The fonts a text block can use, read before the first one is drawn.
             xhape_text::warm();
-            analysis::start(app.handle());
-            modulation::start(app.handle());
-            vj_link::start(app.handle());
-            vj_osc_feedback::start(app.handle());
-            let app = app.handle().clone();
-            let video = app.clone();
-            tauri::async_runtime::spawn_blocking(move || control::start(&app));
-            // Follows the project's screens for as long as the app runs.
-            let _ = std::thread::Builder::new()
-                .name("xhape-video-screens".into())
-                .spawn(move || video_output::restore(&video));
+            let control = Arc::clone(&core);
+            tauri::async_runtime::spawn_blocking(move || control.control_start());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -136,32 +118,32 @@ pub fn run() {
             graph_commands::graph_deactivate,
             update_commands::update_check,
             update_commands::update_install,
-            voice_commands::provider::voice_key_status,
-            voice_commands::provider::voice_key_set,
-            voice_commands::provider::voice_key_delete,
-            voice_commands::provider::voice_list,
-            voice_commands::operator::operator_views,
-            voice_commands::operator::operator_preflight,
-            voice_commands::operator::operator_edit,
-            voice_commands::jobs::voice_generate,
-            voice_commands::jobs::voice_commit,
-            voice_commands::jobs::voice_jobs,
-            voice_commands::jobs::voice_import,
-            voice_commands::recording::voice_inputs,
-            voice_commands::recording::voice_record_start,
-            voice_commands::recording::voice_record_watch,
-            voice_commands::recording::voice_record_stop,
-            voice_commands::recording::voice_record_cancel,
-            voice_commands::recording::voice_job_discard,
-            voice_commands::activity::voice_activity,
-            voice_commands::activity::voice_cache,
-            voice_commands::activity::operator_freeze,
-            voice_commands::preview::voice_test_output,
-            voice_commands::preview::voice_job_preview,
-            voice_commands::jobs::voice_pending,
-            voice_commands::jobs::voice_retry_save,
-            voice_commands::preview::voice_preview,
-            voice_commands::preview::voice_preview_stop,
+            voice_commands::voice_key_status,
+            voice_commands::voice_key_set,
+            voice_commands::voice_key_delete,
+            voice_commands::voice_list,
+            voice_commands::operator_views,
+            voice_commands::operator_preflight,
+            voice_commands::operator_edit,
+            voice_commands::voice_generate,
+            voice_commands::voice_commit,
+            voice_commands::voice_jobs,
+            voice_commands::voice_import,
+            voice_commands::voice_inputs,
+            voice_commands::voice_record_start,
+            voice_commands::voice_record_watch,
+            voice_commands::voice_record_stop,
+            voice_commands::voice_record_cancel,
+            voice_commands::voice_job_discard,
+            voice_commands::voice_activity,
+            voice_commands::voice_cache,
+            voice_commands::operator_freeze,
+            voice_commands::voice_test_output,
+            voice_commands::voice_job_preview,
+            voice_commands::voice_pending,
+            voice_commands::voice_retry_save,
+            voice_commands::voice_preview,
+            voice_commands::voice_preview_stop,
             show_commands::show_state,
             show_commands::show_watch,
             show_commands::show_overview,
@@ -182,9 +164,9 @@ pub fn run() {
             commands::items_extent,
             commands::output_signal_edit,
             commands::audio_routing_edit,
-            preferences::commands::preferences_get,
-            preferences::commands::preferences_change,
-            preferences::commands::preferences_resolve,
+            preferences::preferences_get,
+            preferences::preferences_change,
+            preferences::preferences_resolve,
             commands::timeline_add,
             commands::timeline_rename,
             commands::timeline_remove,
@@ -208,7 +190,7 @@ pub fn run() {
             commands::vj_effect_catalog,
             commands::vj_fonts,
             commands::vj_capture_devices,
-            commands::vj_capture_watch,
+            vj_commands::vj_capture_watch,
             vj_layout_commands::vj_layout_get,
             vj_layout_commands::vj_layout_move,
             vj_layout_commands::vj_layout_reorder,
@@ -234,30 +216,30 @@ pub fn run() {
             vj_presets_commands::vj_template_rename,
             vj_presets_commands::vj_template_delete,
             vj_presets_commands::vj_template_new,
-            vj_commands::launch::vj_launch,
-            vj_commands::beat::vj_lights_preset,
-            vj_commands::launch::vj_launch_column,
-            vj_commands::launch::vj_launch_group_column,
-            vj_commands::launch::vj_scrub,
-            vj_commands::launch::vj_cue,
-            vj_commands::launch::vj_release,
-            vj_commands::launch::vj_stop,
-            vj_commands::launch::vj_crossfader,
-            vj_commands::launch::vj_crossfader_reset,
-            vj_commands::launch::vj_master,
-            vj_commands::launch::vj_toggle_blackout,
-            vj_commands::beat::vj_play_watch,
-            vj_hardware::vj_hardware_watch,
+            vj_commands::vj_launch,
+            vj_commands::vj_lights_preset,
+            vj_commands::vj_launch_column,
+            vj_commands::vj_launch_group_column,
+            vj_commands::vj_scrub,
+            vj_commands::vj_cue,
+            vj_commands::vj_release,
+            vj_commands::vj_stop,
+            vj_commands::vj_crossfader,
+            vj_commands::vj_crossfader_reset,
+            vj_commands::vj_master,
+            vj_commands::vj_toggle_blackout,
+            vj_commands::vj_play_watch,
+            vj_commands::vj_hardware_watch,
             watch::watch_stop,
-            vj_record::vj_record_start,
-            vj_record::vj_record_stop,
-            vj_record::vj_record_watch,
-            vj_commands::beat::vj_beat,
-            vj_control::vj_learn,
-            vj_commands::frames::vj_frames_watch,
-            vj_commands::frames::vj_frames_ready,
-            vj_commands::frames::vj_frames_stop,
-            modulation::vj_modulation_watch,
+            video_commands::vj_record_start,
+            video_commands::vj_record_stop,
+            video_commands::vj_record_watch,
+            vj_commands::vj_beat,
+            vj_commands::vj_learn,
+            video_commands::vj_frames_watch,
+            video_commands::vj_frames_ready,
+            video_commands::vj_frames_stop,
+            vj_commands::vj_modulation_watch,
             analysis::vj_analysis_watch,
             video_commands::video_probe,
             video_commands::video_clip_edit,
@@ -267,7 +249,7 @@ pub fn run() {
             vj_library_commands::vj_media_library,
             vj_library_commands::vj_library_hover,
             video_commands::video_sound,
-            vj_audio::vj_prepare_sound,
+            vj_commands::vj_prepare_sound,
             video_commands::video_mapping_edit,
             video_commands::video_mapping_preview,
             video_commands::video_mapping_transform,
@@ -282,21 +264,21 @@ pub fn run() {
             media_commands::media_search_folder,
             media_commands::media_collect,
             video_commands::video_mask_edit,
-            video_output::card::video_output_pattern,
-            video_output::card::video_card_preview,
-            video_output::card::video_card_base,
-            video_output::menu::video_output_watch,
-            video_output::menu::video_output_toggle,
-            video_output::menu::video_output_fullscreen,
-            video_output::menu::video_output_snapshot,
-            video_output::outputs::video_output_status_watch,
+            video_commands::video_output_pattern,
+            video_commands::video_card_preview,
+            video_commands::video_card_base,
+            video_commands::video_output_watch,
+            video_commands::video_output_toggle,
+            video_commands::video_output_fullscreen,
+            video_commands::video_output_snapshot,
+            video_commands::video_output_status_watch,
             video_commands::video_output_preset_export,
             video_commands::video_output_preset_import,
             commands::project_save,
             commands::project_set_autosave,
-            recovery::recovery_list,
-            recovery::recovery_discard,
-            recovery::project_close,
+            commands::recovery_list,
+            commands::recovery_discard,
+            commands::project_close,
             windows::window_restore_recovery,
             windows::window_open_original,
             commands::project_delete,
@@ -318,13 +300,13 @@ pub fn run() {
             device_commands::devices_list_midi,
             device_commands::devices_find_audio,
             device_commands::devices_find_midi,
-            control::commands::control_get,
-            control::commands::control_watch,
+            control_commands::control_get,
+            control_commands::control_watch,
             timecode_in::timecode_in_watch,
             timecode_in::timecode_midi_inputs,
-            control::commands::control_set,
-            control::commands::control_learn,
-            control::commands::control_key,
+            control_commands::control_set,
+            control_commands::control_learn,
+            control_commands::control_key,
             graphics::graphics_get,
             graphics::graphics_set,
             graphics::graphics_restart,
@@ -338,18 +320,18 @@ pub fn run() {
             live_commands::show_lock_set,
             live_commands::midi_panic,
             export_commands::ltc_export,
-            transport_commands::setup::output_start,
-            transport_commands::setup::output_attach,
-            transport_commands::setup::output_set_clips,
-            transport_commands::setup::output_reconfigure,
-            transport_commands::setup::output_set_track_gain,
-            transport_commands::setup::output_set_tempo,
-            transport_commands::playback::output_stop,
-            transport_commands::playback::transport_play,
-            transport_commands::playback::transport_pause,
-            transport_commands::playback::transport_stop,
-            transport_commands::playback::transport_seek,
-            transport_commands::playback::transport_position,
+            transport_commands::output_start,
+            transport_commands::output_attach,
+            transport_commands::output_set_clips,
+            transport_commands::output_reconfigure,
+            transport_commands::output_set_track_gain,
+            transport_commands::output_set_tempo,
+            transport_commands::output_stop,
+            transport_commands::transport_play,
+            transport_commands::transport_pause,
+            transport_commands::transport_stop,
+            transport_commands::transport_seek,
+            transport_commands::transport_position,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -359,26 +341,26 @@ pub fn run() {
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
-                vj_record::shutdown(app);
+                crate::core(app).video_record_shutdown();
             }
             if let tauri::RunEvent::WindowEvent {
                 label,
-                event: tauri::WindowEvent::Destroyed,
+                event: window_event,
                 ..
             } = &event
             {
-                video_output::window_gone(app, label);
-                windows::window_gone(app, label);
+                video_windows::window_event(app, label, window_event);
+                if matches!(window_event, tauri::WindowEvent::Destroyed) {
+                    windows::window_gone(app, label);
+                }
             }
             // macOS passes the opened file in an event, not on the command line. Once the launcher
             // is past, the editor is already up and replacing it could lose unsaved work.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = event {
-                use tauri::Manager;
-
-                if let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok()) {
-                    app.state::<windows::PendingOpen>().set(path);
-                }
+            if let tauri::RunEvent::Opened { urls } = event
+                && let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok())
+            {
+                crate::core(app).pending_open().set(path);
             }
             #[cfg(not(target_os = "macos"))]
             let _ = event;

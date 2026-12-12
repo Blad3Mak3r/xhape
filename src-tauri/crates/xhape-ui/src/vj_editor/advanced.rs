@@ -1,0 +1,1235 @@
+//! The Advanced Output window (plan item V6b): the screens, slices and masks of the show's video output, the picture
+//! they are cut from or the screen they are placed on, and the properties of what is picked. What a press lands on,
+//! what a drag comes to and what each property asks is `xhape_app::vj_view::advanced`; the maths of a drag is the
+//! backend's (`xhape_project::mapping`). This writes the answer into `ui/advanced-output.slint` and forwards what the
+//! user did as an edit of the show, which enters the undo history of the editor like any other.
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
+use xhape_app::App;
+use xhape_app::video::{FrameSource, VideoOutputStatus};
+use xhape_app::vj_view::advanced::{
+    Advanced, After, Body, Canvas, Context, Handle, Mode, Number, Outcome, Request, Row, RowKind,
+    Stage, Switch, TreeRow, Word,
+};
+use xhape_project::ProjectState;
+use xhape_project::mapping::{MappingOp, Point, ScreenOp, Size, VideoScreen};
+
+use super::VjEditor;
+use crate::monitors::{self, Stream};
+use crate::shell::show;
+use crate::{
+    AdvancedOutputWindow, AoBlock, AoData, AoGrip, AoMark, AoRow, AoShape, InspectorData,
+    MenuEntry, MenuKind, VjButton, VjNumber, VjParam, Words,
+};
+
+/// How often the displays and the state of each screen are asked again while the window is open.
+const STATUS: Duration = Duration::from_secs(2);
+/// The size a screen has when no display is chosen for it, and the composition when nothing says.
+const DEFAULT: (u32, u32) = (1920, 1080);
+
+/// What the window reads of the show and of the backend to draw one frame.
+struct View {
+    screens: Vec<VideoScreen>,
+    picture: Size,
+    display: Size,
+    images: Vec<(String, String)>,
+}
+
+impl View {
+    /// What the middle shows is this large.
+    fn stage(&self, stage: Stage) -> Size {
+        match stage {
+            Stage::Input => self.picture,
+            Stage::Output => self.display,
+        }
+    }
+}
+
+struct Inner {
+    ao: Advanced,
+    status: Option<VideoOutputStatus>,
+    /// The size of the composition as the backend says, for when the show does not set one.
+    composition: Option<(u32, u32)>,
+    asking: bool,
+    tree: Vec<TreeRow>,
+    rows: Vec<Row>,
+    /// What each row shows, so that a row is written only when it changed.
+    sigs: Vec<String>,
+    serial: i32,
+    /// Which screen and surfaces the properties were last made for.
+    shown: (String, usize),
+    /// The picture's source, and the stream of it.
+    stream: Option<((Stage, String), Stream)>,
+    message: String,
+}
+
+struct Models {
+    tree: Rc<VecModel<AoRow>>,
+    blocks: Rc<VecModel<AoBlock>>,
+    shapes: Rc<VecModel<AoShape>>,
+    grips: Rc<VecModel<AoGrip>>,
+    marks: Rc<VecModel<AoMark>>,
+    props: Rc<VecModel<VjParam>>,
+}
+
+pub struct AdvancedOutput {
+    editor: Weak<VjEditor>,
+    app: Arc<App>,
+    window: AdvancedOutputWindow,
+    inner: RefCell<Inner>,
+    models: Models,
+    textured: Arc<AtomicBool>,
+    timer: Timer,
+}
+
+impl VjEditor {
+    /// Opens the Advanced Output window, or brings the one that is open forward.
+    pub(crate) fn open_advanced(self: &Rc<Self>) {
+        let open = self.advanced.borrow().clone();
+        let ao = match open {
+            Some(ao) => ao,
+            None => match AdvancedOutput::new(self) {
+                Ok(ao) => {
+                    *self.advanced.borrow_mut() = Some(Rc::clone(&ao));
+                    ao
+                }
+                Err(err) => return log::error!("the advanced output did not open: {err}"),
+            },
+        };
+        ao.open();
+    }
+
+    /// Closes the window, which the show's own window going away takes with it.
+    pub(super) fn close_advanced(&self) {
+        let ao = self.advanced.borrow().clone();
+        if let Some(ao) = ao {
+            ao.close();
+        }
+    }
+
+    /// The project changed: the window shows it.
+    pub(super) fn advanced_changed(&self) {
+        let ao = self.advanced.borrow().clone();
+        if let Some(ao) = ao {
+            ao.draw();
+        }
+    }
+
+    /// Takes the project an edit of the output answered with, as one step of undo. Whether it was taken.
+    fn apply_output(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<ProjectState>,
+    ) -> Result<(), String> {
+        let state = answer.map_err(|err| err.to_string())?;
+        if self.state.borrow().document.project().meta.id != state.project.meta.id {
+            return Ok(());
+        }
+        self.state
+            .borrow_mut()
+            .document
+            .apply(state.project, state.active);
+        self.after_edit();
+        Ok(())
+    }
+}
+
+fn colour(hex: &str) -> slint::Color {
+    let byte = |at: usize| {
+        hex.get(at..at + 2)
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            .unwrap_or(0)
+    };
+    slint::Color::from_rgb_u8(byte(1), byte(3), byte(5))
+}
+
+fn entry(label: String) -> MenuEntry {
+    ticked(label, false, false)
+}
+
+fn ticked(label: String, checked: bool, disabled: bool) -> MenuEntry {
+    MenuEntry {
+        kind: MenuKind::Item,
+        label: label.into(),
+        shortcut: Default::default(),
+        checked,
+        disabled,
+        sub: ModelRc::default(),
+    }
+}
+
+fn rule() -> MenuEntry {
+    MenuEntry {
+        kind: MenuKind::Rule,
+        ..entry(String::new())
+    }
+}
+
+/// The commands of a path through `points`, in a box 1000 high and 1000 times the `aspect` wide, which the window
+/// scales to the picture (a path keeps its proportions, so the box has the picture's).
+fn path(points: &[Point], close: bool, aspect: f32) -> String {
+    let mut commands = String::new();
+    for (at, p) in points.iter().enumerate() {
+        commands.push_str(&format!(
+            "{} {:.1} {:.1} ",
+            if at == 0 { "M" } else { "L" },
+            p.x * 1000.0 * aspect,
+            p.y * 1000.0
+        ));
+    }
+    if close && !points.is_empty() {
+        commands.push('Z');
+    }
+    commands
+}
+
+/// A vertical line at `at` of the width, or a horizontal one at `at` of the height, in the box of [`path`].
+fn line(vertical: bool, at: f32, aspect: f32) -> String {
+    let wide = 1000.0 * aspect;
+    if vertical {
+        let v = at * wide;
+        format!("M {v:.1} 0 L {v:.1} 1000 ")
+    } else {
+        let v = at * 1000.0;
+        format!("M 0 {v:.1} L {wide:.1} {v:.1} ")
+    }
+}
+
+/// The lines of a grid of cells of `step` (fractions of the picture); no more than a couple of hundred each way.
+fn grid_path((x, y): (f32, f32), aspect: f32) -> String {
+    let mut commands = String::new();
+    for (step, vertical) in [(x, true), (y, false)] {
+        if !step.is_finite() || step <= 0.0 {
+            continue;
+        }
+        let every = (1.0 / step / 200.0).ceil().max(1.0);
+        let mut at = step * every;
+        while at < 1.0 {
+            commands.push_str(&line(vertical, at, aspect));
+            at += step * every;
+        }
+    }
+    commands
+}
+
+/// The lines of the guides of a snap.
+fn guides_path(canvas: &Canvas, aspect: f32) -> String {
+    let mut commands = String::new();
+    for guide in &canvas.guides {
+        commands.push_str(&line(guide.axis == 'x', guide.value, aspect));
+    }
+    for s in &canvas.segments {
+        commands.push_str(&path(&[s.from, s.to], false, aspect));
+    }
+    commands
+}
+
+impl AdvancedOutput {
+    fn new(editor: &Rc<VjEditor>) -> Result<Rc<Self>, String> {
+        let window = AdvancedOutputWindow::new().map_err(|err| err.to_string())?;
+        crate::apply_widgets!(window);
+        let models = Models {
+            tree: Rc::default(),
+            blocks: Rc::default(),
+            shapes: Rc::default(),
+            grips: Rc::default(),
+            marks: Rc::default(),
+            props: Rc::default(),
+        };
+        let data = window.global::<AoData>();
+        data.set_tree(ModelRc::from(models.tree.clone()));
+        data.set_blocks(ModelRc::from(models.blocks.clone()));
+        data.set_shapes(ModelRc::from(models.shapes.clone()));
+        data.set_grips(ModelRc::from(models.grips.clone()));
+        data.set_marks(ModelRc::from(models.marks.clone()));
+        data.set_props(ModelRc::from(models.props.clone()));
+        let ao = Rc::new(Self {
+            editor: Rc::downgrade(editor),
+            app: Arc::clone(&editor.app),
+            window,
+            inner: RefCell::new(Inner {
+                ao: Advanced::default(),
+                status: None,
+                composition: None,
+                asking: false,
+                tree: Vec::new(),
+                rows: Vec::new(),
+                sigs: Vec::new(),
+                serial: 0,
+                shown: (String::new(), 0),
+                stream: None,
+                message: String::new(),
+            }),
+            models,
+            textured: Arc::new(AtomicBool::new(
+                monitors::path(xhape_app::video::gpu_shared(), false) == monitors::Path::Texture,
+            )),
+            timer: Timer::default(),
+        });
+        ao.wire();
+        Ok(ao)
+    }
+
+    fn open(self: &Rc<Self>) {
+        if let Err(err) = show(&self.window) {
+            return log::error!("the advanced output did not open: {err}");
+        }
+        self.window.invoke_focus_keys();
+        let weak = Rc::downgrade(self);
+        self.timer.start(TimerMode::Repeated, STATUS, move || {
+            if let Some(ao) = weak.upgrade() {
+                ao.ask();
+            }
+        });
+        self.ask();
+        self.draw();
+    }
+
+    fn close(&self) {
+        self.timer.stop();
+        self.inner.borrow_mut().stream = None;
+        let _ = self.window.hide();
+    }
+
+    /// Asks, off the UI thread, for the displays and the state of each screen (the platform answers them).
+    fn ask(self: &Rc<Self>) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        if std::mem::replace(&mut self.inner.borrow_mut().asking, true) {
+            return;
+        }
+        editor.background(
+            |app| (app.video_output_status(), app.video_composition_size()),
+            |editor, (status, composition)| {
+                let ao = editor.advanced.borrow().clone();
+                if let Some(ao) = ao {
+                    {
+                        let mut inner = ao.inner.borrow_mut();
+                        inner.asking = false;
+                        inner.status = Some(status);
+                        inner.composition = Some(composition);
+                    }
+                    ao.draw();
+                }
+            },
+        );
+    }
+
+    // ---- What is shown ----
+
+    fn words(
+        &self,
+    ) -> (
+        impl Fn(&str) -> String + '_,
+        impl Fn(&str, &[String]) -> String + '_,
+    ) {
+        let words = self.window.global::<Words>();
+        let say = {
+            let words = self.window.global::<Words>();
+            move |key: &str| words.invoke_label(key.into()).to_string()
+        };
+        let many = move |key: &str, values: &[String]| match values {
+            [] => words.invoke_label(key.into()).to_string(),
+            [a] => words
+                .invoke_label1(key.into(), a.as_str().into())
+                .to_string(),
+            [a, b] => words
+                .invoke_label2(key.into(), a.as_str().into(), b.as_str().into())
+                .to_string(),
+            [a, b, c, ..] => words
+                .invoke_label3(
+                    key.into(),
+                    a.as_str().into(),
+                    b.as_str().into(),
+                    c.as_str().into(),
+                )
+                .to_string(),
+        };
+        (say, many)
+    }
+
+    /// What the show and the backend say, as the window draws it.
+    fn view(&self, inner: &Inner) -> Option<View> {
+        let editor = self.editor.upgrade()?;
+        let state = editor.state.borrow();
+        let project = state.document.project();
+        let screens = xhape_project::mapping::screens(&project.output.screens);
+        let (w, h) = project
+            .output
+            .composition
+            .map(|c| (c.width, c.height))
+            .or(inner.composition)
+            .unwrap_or(DEFAULT);
+        let current = inner.ao.current(&screens)?;
+        let (dw, dh) = inner
+            .status
+            .as_ref()
+            .and_then(|status| {
+                let chosen = status
+                    .screens
+                    .iter()
+                    .find(|s| s.id == current.id)?
+                    .chosen
+                    .as_ref()?;
+                status.displays.iter().find(|d| d.id == *chosen)
+            })
+            .map_or(DEFAULT, |d| (d.width, d.height));
+        Some(View {
+            picture: Size {
+                width: w as f32,
+                height: h as f32,
+            },
+            display: Size {
+                width: dw as f32,
+                height: dh as f32,
+            },
+            images: xhape_app::vj_view::advanced::images(&project.videos),
+            screens,
+        })
+    }
+
+    /// Writes what the window shows: the tree, the picture's shapes and handles, the tools and the properties.
+    fn draw(self: &Rc<Self>) {
+        if !self.window.window().is_visible() {
+            return;
+        }
+        let mut guard = self.inner.borrow_mut();
+        let inner = &mut *guard;
+        let Some(view) = self.view(inner) else {
+            return;
+        };
+        inner.ao.normalize(&view.screens);
+        let (say, many) = self.words();
+        let text = |word: &Word| word.text(&say, &many);
+        let data = self.window.global::<AoData>();
+        let stage = inner.ao.stage;
+        let size = view.stage(stage);
+        let current = inner.ao.current(&view.screens).cloned();
+        let Some(current) = current else {
+            return;
+        };
+
+        // The picture and what is over it.
+        let aspect = size.width / size.height.max(1.0);
+        if let Some(canvas) = inner.ao.canvas(&view.screens, size) {
+            self.models.blocks.set_vec(
+                canvas
+                    .blocks
+                    .iter()
+                    .map(|b| AoBlock {
+                        x: b.rect.x,
+                        y: b.rect.y,
+                        w: b.rect.width,
+                        h: b.rect.height,
+                        name: b.name.as_str().into(),
+                        selected: b.selected,
+                        hidden: b.hidden,
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            self.models.shapes.set_vec(
+                canvas
+                    .shapes
+                    .iter()
+                    .map(|s| AoShape {
+                        commands: path(&s.points, true, aspect).into(),
+                        selected: s.selected,
+                        hidden: s.hidden,
+                        mask: s.surface.kind == xhape_app::vj_view::advanced::Kind::Mask,
+                        invert: s.invert,
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            self.models.grips.set_vec(
+                canvas
+                    .grips
+                    .iter()
+                    .map(|g| AoGrip {
+                        x: g.at.x,
+                        y: g.at.y,
+                        side: g.side,
+                        kind: match g.handle {
+                            Handle::Scale(_) => 0,
+                            Handle::Rotate(_) => 1,
+                            Handle::Point(_) if g.mask => 3,
+                            Handle::Point(_) => 2,
+                        },
+                        selected: g.selected,
+                        first: g.first,
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            let bounds = canvas.bounds;
+            self.models.marks.set_vec(
+                canvas
+                    .marks
+                    .iter()
+                    .map(|m| AoMark {
+                        x: m.at.x,
+                        y: m.at.y,
+                        name: m.name.as_str().into(),
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            data.set_box_x(bounds.map_or(0.0, |b| b.x));
+            data.set_box_y(bounds.map_or(0.0, |b| b.y));
+            data.set_box_w(bounds.map_or(0.0, |b| b.width));
+            data.set_box_h(bounds.map_or(0.0, |b| b.height));
+            data.set_grid_path(
+                canvas
+                    .grid
+                    .map(|grid| grid_path(grid, aspect))
+                    .unwrap_or_default()
+                    .into(),
+            );
+            data.set_guides_path(guides_path(&canvas, aspect).into());
+        }
+        data.set_aspect(aspect);
+
+        // The tree.
+        inner.tree = inner.ao.tree(&view.screens, inner.status.as_ref());
+        self.models.tree.set_vec(
+            inner
+                .tree
+                .iter()
+                .map(|row| AoRow {
+                    kind: match row.kind {
+                        RowKind::Screen => 0,
+                        RowKind::Slice => 1,
+                        RowKind::Mask => 2,
+                        RowKind::Adds => 3,
+                    },
+                    name: row.name.as_str().into(),
+                    hidden: row.hidden,
+                    selected: row.selected,
+                    on: row.on,
+                    open: row.open,
+                })
+                .collect::<Vec<_>>(),
+        );
+
+        // The tools, the composition and the hints.
+        data.set_stage(match stage {
+            Stage::Input => 0,
+            Stage::Output => 1,
+        });
+        data.set_mode(inner.ao.mode.index());
+        let tools = inner.ao.tools;
+        data.set_grid_on(tools.grid);
+        data.set_snap_on(tools.snap);
+        data.set_guides_on(tools.guides);
+        data.set_grid_w(tools.grid_width.to_string().into());
+        data.set_grid_h(tools.grid_height.to_string().into());
+        data.set_snap_d(tools.snap_distance.to_string().into());
+        data.set_pattern(inner.ao.pattern);
+        data.set_comp_w((view.picture.width as u32).to_string().into());
+        data.set_comp_h((view.picture.height as u32).to_string().into());
+        let hint = match stage {
+            Stage::Input if current.slices.is_empty() => say("vj.ao.noSlices"),
+            Stage::Input => say("vj.ao.inputHint"),
+            Stage::Output => many(
+                "vj.ao.outputHint",
+                &[
+                    (view.display.width as u32).to_string(),
+                    (view.display.height as u32).to_string(),
+                ],
+            ),
+        };
+        data.set_hint(hint.into());
+        data.set_hint_more(
+            if stage == Stage::Output || !current.slices.is_empty() {
+                say("vj.ao.selectHint")
+            } else {
+                String::new()
+            }
+            .into(),
+        );
+        data.set_message(inner.message.as_str().into());
+
+        // What is picked.
+        if !inner.ao.dragging() {
+            let rows = inner.ao.rows(&Context {
+                screen: &current,
+                status: inner.status.as_ref(),
+                picture: view.picture,
+                display: view.display,
+                images: view.images.clone(),
+            });
+            let params: Vec<(VjParam, String)> = rows.iter().map(|row| param(row, &text)).collect();
+            let sigs: Vec<String> = rows
+                .iter()
+                .zip(&params)
+                .map(|(row, (_, label))| format!("{label}|{:?}|{:?}", row.hint, row.body))
+                .collect();
+            let shown = (current.id.clone(), inner.ao.selection.surfaces.len());
+            let fresh = shown != inner.shown;
+            if fresh {
+                inner.serial += 1;
+                inner.shown = shown;
+                data.set_props_serial(inner.serial);
+            }
+            if fresh {
+                self.models
+                    .props
+                    .set_vec(params.into_iter().map(|(p, _)| p).collect::<Vec<_>>());
+            } else if sigs != inner.sigs {
+                // A row is written where it is, so a dropdown that is open while its ticks are flipped stays open.
+                let model = &self.models.props;
+                for (at, (p, _)) in params.into_iter().enumerate() {
+                    if at >= model.row_count() {
+                        model.push(p);
+                    } else if inner.sigs.get(at) != Some(&sigs[at]) {
+                        model.set_row_data(at, p);
+                    }
+                }
+                while model.row_count() > sigs.len() {
+                    model.remove(model.row_count() - 1);
+                }
+            }
+            inner.sigs = sigs;
+            inner.rows = rows;
+        }
+
+        // The picture follows the stage and the screen.
+        let want = (stage, current.id.clone());
+        if inner.stream.as_ref().map(|(of, _)| of) != Some(&want) {
+            inner.stream = None;
+            data.set_picture(slint::Image::default());
+            let source = match stage {
+                Stage::Input => FrameSource::Composition,
+                Stage::Output => FrameSource::Screen(current.id),
+            };
+            let weak = self.window.as_weak();
+            inner.stream = monitors::follow(&self.app, source, &self.textured, move |image| {
+                if let Some(window) = weak.upgrade() {
+                    window.global::<AoData>().set_picture(image);
+                }
+            })
+            .map(|stream| (want, stream));
+        }
+    }
+
+    // ---- What the user did ----
+
+    fn wire(self: &Rc<Self>) {
+        let data = self.window.global::<AoData>();
+        self.on(
+            |d, f| d.on_stage_picked(f),
+            |ao, i| {
+                ao.inner.borrow_mut().ao.set_stage(if i == 1 {
+                    Stage::Output
+                } else {
+                    Stage::Input
+                });
+                ao.draw();
+            },
+        );
+        self.on(
+            |d, f| d.on_mode_picked(f),
+            |ao, i| {
+                if let Some(mode) = Mode::from_index(i) {
+                    ao.inner.borrow_mut().ao.set_mode(mode);
+                }
+                ao.draw();
+            },
+        );
+        self.on(
+            |d, f| d.on_tool_flipped(f),
+            |ao, i| {
+                if let Some(switch) = Switch::from_index(i) {
+                    ao.inner.borrow_mut().ao.tools.flip(switch);
+                }
+                ao.draw();
+            },
+        );
+        self.on(
+            |d, f| d.on_tool_typed(move |i, text| f((i, text))),
+            |ao, (i, text)| {
+                if let Some(number) = Number::from_index(i) {
+                    ao.inner.borrow_mut().ao.tools.set(number, &text);
+                }
+                ao.draw();
+            },
+        );
+        self.on(
+            |d, f| d.on_pattern_flipped(move || f(())),
+            |ao, ()| {
+                let on = {
+                    let mut inner = ao.inner.borrow_mut();
+                    inner.ao.pattern = !inner.ao.pattern;
+                    inner.ao.pattern
+                };
+                ao.app.video_output_pattern(on);
+                ao.draw();
+            },
+        );
+        self.on(
+            |d, f| d.on_composition_typed(move |i, text| f((i, text))),
+            |ao, (i, text)| {
+                let Some(view) = ao.view(&ao.inner.borrow()) else {
+                    return;
+                };
+                let (w, h) = (view.picture.width as u32, view.picture.height as u32);
+                let (w, h) = if i == 0 {
+                    (text.to_string(), h.to_string())
+                } else {
+                    (w.to_string(), text.to_string())
+                };
+                ao.apply(
+                    |app, project| app.video_composition_set(project, &w, &h),
+                    After::Nothing,
+                );
+            },
+        );
+        self.on(
+            |d, f| d.on_screen_added(move || f(())),
+            |ao, ()| {
+                ao.edit(
+                    Request::Screen(ScreenOp::Add),
+                    After::Last(xhape_app::vj_view::advanced::Added::Screen),
+                );
+            },
+        );
+        self.on(
+            |d, f| d.on_slice_added(move || f(())),
+            |ao, ()| {
+                if let Some(screen) = ao.current_screen() {
+                    ao.edit(
+                        Request::Mapping {
+                            screen,
+                            op: MappingOp::Add,
+                        },
+                        After::Last(xhape_app::vj_view::advanced::Added::Slice),
+                    );
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_mask_added(move || f(())),
+            |ao, ()| {
+                if let Some(screen) = ao.current_screen() {
+                    ao.edit(
+                        Request::Mask {
+                            screen,
+                            op: xhape_project::mapping::MaskOp::Add,
+                        },
+                        After::Last(xhape_app::vj_view::advanced::Added::Mask),
+                    );
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_row_clicked(move |at, shift| f((at, shift))),
+            |ao, (at, shift)| {
+                let row = ao.row(at);
+                if let Some(row) = row {
+                    let surface = match row.kind {
+                        RowKind::Slice => {
+                            Some(xhape_app::vj_view::advanced::Surface::slice(&row.id))
+                        }
+                        RowKind::Mask => Some(xhape_app::vj_view::advanced::Surface::mask(&row.id)),
+                        _ => None,
+                    };
+                    if row.kind != RowKind::Adds {
+                        ao.inner.borrow_mut().ao.select(&row.screen, surface, shift);
+                        ao.draw();
+                    }
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_row_hidden(f),
+            |ao, at| {
+                if let Some(request) = ao.row(at).and_then(|row| Advanced::hide(&row)) {
+                    ao.edit(request, After::Nothing);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_row_switched(f),
+            |ao, at| {
+                if let Some(row) = ao.row(at) {
+                    ao.edit(
+                        Request::Screen(ScreenOp::Enable {
+                            id: row.id.clone(),
+                            enabled: !row.on,
+                        }),
+                        After::Nothing,
+                    );
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_canvas_down(move |x, y, w, h, shift| f((x, y, w, h, shift))),
+            |ao, (x, y, w, h, shift)| {
+                ao.window.invoke_focus_keys();
+                let mut inner = ao.inner.borrow_mut();
+                let Some(view) = ao.view(&inner) else {
+                    return;
+                };
+                let size = view.stage(inner.ao.stage);
+                let changed = inner
+                    .ao
+                    .press(&view.screens, size, Point { x, y }, (w, h), shift);
+                drop(inner);
+                if changed {
+                    ao.draw();
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_canvas_moved(move |x, y, alt| f((x, y, alt))),
+            |ao, (x, y, alt)| {
+                let mut inner = ao.inner.borrow_mut();
+                if !inner.ao.dragging() {
+                    return;
+                }
+                let Some(view) = ao.view(&inner) else {
+                    return;
+                };
+                let size = view.stage(inner.ao.stage);
+                let changed = inner.ao.drag(&view.screens, size, Point { x, y }, alt);
+                drop(inner);
+                if changed {
+                    ao.draw();
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_canvas_up(move |x, y, alt| f((x, y, alt))),
+            |ao, (x, y, alt)| {
+                let commit = {
+                    let mut inner = ao.inner.borrow_mut();
+                    let Some(view) = ao.view(&inner) else {
+                        return;
+                    };
+                    let size = view.stage(inner.ao.stage);
+                    inner.ao.release(size, Point { x, y }, alt)
+                };
+                match commit {
+                    // One undo step for the whole drag.
+                    Some(commit) => ao.apply(
+                        |app, project| {
+                            app.video_mapping_transform(project, &commit.screen, &commit.transform)
+                        },
+                        After::Nothing,
+                    ),
+                    None => ao.draw(),
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_canvas_cancelled(move || f(())),
+            |ao, ()| {
+                ao.inner.borrow_mut().ao.cancel();
+                ao.draw();
+            },
+        );
+        let weak = Rc::downgrade(self);
+        data.on_key(move |text, ctrl, alt, shift, meta| {
+            weak.upgrade()
+                .is_some_and(|ao| ao.key(&text, ctrl, alt, shift, meta))
+        });
+        self.wire_props();
+        let weak = Rc::downgrade(self);
+        self.window.window().on_close_requested(move || {
+            if let Some(ao) = weak.upgrade() {
+                ao.timer.stop();
+                ao.inner.borrow_mut().stream = None;
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+
+    /// Runs `call` with the window for a callback of its global.
+    fn on<A: 'static>(
+        self: &Rc<Self>,
+        install: impl FnOnce(&AoData<'_>, Box<dyn Fn(A)>),
+        call: impl Fn(&Rc<Self>, A) + 'static,
+    ) {
+        let weak = Rc::downgrade(self);
+        install(
+            &self.window.global::<AoData>(),
+            Box::new(move |args| {
+                if let Some(ao) = weak.upgrade() {
+                    call(&ao, args);
+                }
+            }),
+        );
+    }
+
+    /// The controls of the properties, which say the row they are of.
+    fn wire_props(self: &Rc<Self>) {
+        let data = self.window.global::<InspectorData>();
+        let weak = Rc::downgrade(self);
+        data.on_picked(move |row, index| {
+            if let Some(ao) = weak.upgrade() {
+                ao.run_row(row, &|r| r.picked(usize::try_from(index).unwrap_or(0)));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_written(move |row, text| {
+            if let Some(ao) = weak.upgrade() {
+                ao.run_row(row, &|r| r.written(&text));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_typed(move |row, _, text| {
+            if let Some(ao) = weak.upgrade() {
+                ao.run_row(row, &|r| r.written(&text));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_flipped(move |row, on| {
+            if let Some(ao) = weak.upgrade() {
+                ao.run_row(row, &|r| r.flipped(on));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_pressed(move |row, key, _| {
+            if let Some(ao) = weak.upgrade() {
+                ao.run_row(row, &|r| r.pressed(usize::try_from(key).unwrap_or(0)));
+            }
+        });
+        // A slider asks once it is let go, so a drag is one step of undo.
+        let weak = Rc::downgrade(self);
+        data.on_slid_end(move |row, _, fraction| {
+            if let Some(ao) = weak.upgrade() {
+                ao.run_row(row, &|r| r.slid(fraction));
+            }
+        });
+    }
+
+    /// What the control of a row asks, as the row says.
+    fn run_row(self: &Rc<Self>, row: i32, ask: &dyn Fn(&Row) -> Outcome) {
+        let outcome = {
+            let inner = self.inner.borrow();
+            usize::try_from(row)
+                .ok()
+                .and_then(|i| inner.rows.get(i))
+                .map_or(Outcome::Nothing, ask)
+        };
+        if let Outcome::Edit(request, after) = outcome {
+            self.edit(request, after);
+        }
+    }
+
+    fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        if text.chars().eq([char::from(slint::platform::Key::Escape)]) {
+            let changed = self.inner.borrow_mut().ao.escape();
+            self.draw();
+            return changed;
+        }
+        let Some(editor) = self.editor.upgrade() else {
+            return false;
+        };
+        let Some(combo) = crate::editor::combo_of(text, ctrl, alt, shift, meta) else {
+            return false;
+        };
+        let action = editor
+            .state
+            .borrow()
+            .keys
+            .find(&combo)
+            .map(|binding| binding.action.clone());
+        let undo = match action.as_deref() {
+            Some("undo") => true,
+            Some("redo") => false,
+            _ => return false,
+        };
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.ao.cancel();
+            inner.ao.selection.points.clear();
+        }
+        editor.step_history(undo);
+        true
+    }
+
+    fn row(&self, at: i32) -> Option<TreeRow> {
+        self.inner
+            .borrow()
+            .tree
+            .get(usize::try_from(at).ok()?)
+            .cloned()
+    }
+
+    fn current_screen(&self) -> Option<String> {
+        let inner = self.inner.borrow();
+        let view = self.view(&inner)?;
+        inner.ao.current(&view.screens).map(|s| s.id.clone())
+    }
+
+    /// Asks the backend for `request` against the show as it is, and takes the answer.
+    fn edit(self: &Rc<Self>, request: Request, after: After) {
+        match request {
+            Request::Mapping { screen, op } => self.apply(
+                |app, project| app.video_mapping_edit(project, &screen, op),
+                after,
+            ),
+            Request::Mask { screen, op } => self.apply(
+                |app, project| app.video_mask_edit(project, &screen, op),
+                after,
+            ),
+            Request::Screen(op) => {
+                self.apply(|app, project| app.video_screen_edit(project, op), after)
+            }
+            Request::ImportLogo {
+                screen,
+                slice,
+                card,
+            } => self.import_logo(screen, slice, *card),
+        }
+    }
+
+    /// Makes an edit of the output: one step of undo, then the selection the edit calls for.
+    fn apply(
+        self: &Rc<Self>,
+        ask: impl FnOnce(&App, xhape_project::Project) -> xhape_project::Result<ProjectState>,
+        after: After,
+    ) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        if !editor.accepts_project_input() {
+            return;
+        }
+        let project = editor.state.borrow().document.project().clone();
+        let answered = editor.apply_output(ask(&self.app, project));
+        let mut inner = self.inner.borrow_mut();
+        match answered {
+            Ok(()) => {
+                inner.message.clear();
+                let screens = xhape_project::mapping::screens(
+                    &editor.state.borrow().document.project().output.screens,
+                );
+                inner.ao.after(&after, &screens);
+            }
+            Err(err) => {
+                log::warn!("the output was not changed: {err}");
+                inner.message = err;
+            }
+        }
+        drop(inner);
+        self.draw();
+    }
+
+    /// Picks an image file, adds it to the media and makes it the logo of the slice's card.
+    fn import_logo(
+        self: &Rc<Self>,
+        screen: String,
+        slice: String,
+        card: xhape_project::mapping::TestCard,
+    ) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        let project = editor.state.borrow().document.project().clone();
+        let before: Vec<String> = project.videos.iter().map(|v| v.id.clone()).collect();
+        let name = editor.say("vj.card.logoImage");
+        editor.background(
+            move |app| {
+                let path = rfd::FileDialog::new()
+                    .set_title(name)
+                    .add_filter(
+                        "Image",
+                        &[
+                            "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "svg",
+                        ],
+                    )
+                    .pick_file()?;
+                Some(app.project_import_image(project, &path))
+            },
+            move |editor, answer| {
+                let Some(answer) = answer else {
+                    return;
+                };
+                let ao = editor.advanced.borrow().clone();
+                let Some(ao) = ao else {
+                    return;
+                };
+                if let Err(err) = editor.apply_output(answer) {
+                    ao.inner.borrow_mut().message = err;
+                    return ao.draw();
+                }
+                let added = editor
+                    .state
+                    .borrow()
+                    .document
+                    .project()
+                    .videos
+                    .iter()
+                    .find(|v| !before.contains(&v.id))
+                    .map(|v| v.id.clone());
+                if let Some(id) = added {
+                    let mut card = card;
+                    card.logo = id;
+                    card.show_logo = true;
+                    ao.edit(
+                        Request::Mapping {
+                            screen,
+                            op: MappingOp::SetTestCard { id: slice, card },
+                        },
+                        After::Nothing,
+                    );
+                }
+            },
+        );
+    }
+}
+
+/// What a row of the properties shows, and the text of its words (to tell whether it changed).
+fn param(row: &Row, text: &dyn Fn(&Word) -> String) -> (VjParam, String) {
+    let label = text(&row.label);
+    let hint = row.hint.as_ref().map(text).unwrap_or_default();
+    let mut param = VjParam {
+        kind: 1,
+        label: label.as_str().into(),
+        hint: hint.into(),
+        depth: 0,
+        a: VjNumber::default(),
+        b: VjNumber::default(),
+        segments: ModelRc::default(),
+        entries: ModelRc::default(),
+        buttons: ModelRc::default(),
+        current: -1,
+        text: Default::default(),
+        placeholder: Default::default(),
+        swatch: slint::Color::default(),
+        on: false,
+        fold: -1,
+        count: Default::default(),
+        dim: false,
+        ..Default::default()
+    };
+    let mut signature = label;
+    match &row.body {
+        Body::Head => param.kind = 0,
+        Body::Note => param.kind = 1,
+        Body::Fact(word) => {
+            param.kind = 9;
+            let value = text(word);
+            signature.push_str(&value);
+            param.text = value.into();
+        }
+        Body::Text { value, placeholder } => {
+            param.kind = 7;
+            param.text = value.as_str().into();
+            param.placeholder = placeholder.as_ref().map(text).unwrap_or_default().into();
+        }
+        Body::Colour(value) => {
+            param.kind = 5;
+            param.text = value.as_str().into();
+            param.swatch = colour(value);
+        }
+        Body::Flag(on) => {
+            param.kind = 6;
+            param.on = *on;
+        }
+        Body::Select { options, current } => {
+            param.kind = 4;
+            let list: Vec<MenuEntry> = options.iter().map(|word| entry(text(word))).collect();
+            param.entries = ModelRc::from(Rc::new(VecModel::from(list)));
+            param.current = current.map_or(-1, |at| at as i32);
+        }
+        Body::Slider {
+            text: shown,
+            fraction,
+        } => {
+            param.kind = 2;
+            param.a = VjNumber {
+                present: true,
+                tag: Default::default(),
+                text: shown.as_str().into(),
+                unit: Default::default(),
+                fraction: *fraction,
+                can_modulate: false,
+                modulated: false,
+                open: false,
+                ..Default::default()
+            };
+        }
+        Body::Multi { keys, summary } => {
+            param.kind = 10;
+            let list: Vec<MenuEntry> = keys
+                .iter()
+                .map(|key| ticked(text(&key.text), key.on, key.disabled))
+                .collect();
+            param.entries = ModelRc::from(Rc::new(VecModel::from(list)));
+            param.text = text(summary).into();
+        }
+        Body::Menu { title, items } => {
+            param.kind = 11;
+            let list: Vec<MenuEntry> = items
+                .iter()
+                .map(|item| match item {
+                    Some(key) => ticked(text(&key.text), key.on, key.disabled),
+                    None => rule(),
+                })
+                .collect();
+            param.entries = ModelRc::from(Rc::new(VecModel::from(list)));
+            param.text = text(title).into();
+        }
+        Body::Keys(keys) => {
+            param.kind = 8;
+            let list: Vec<VjButton> = keys
+                .iter()
+                .map(|key| {
+                    let words = text(&key.text);
+                    VjButton {
+                        icon: Default::default(),
+                        text: words.as_str().into(),
+                        tip: words.into(),
+                        on: key.on,
+                        disabled: key.disabled,
+                        menu: false,
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            param.buttons = ModelRc::from(Rc::new(VecModel::from(list)));
+        }
+    }
+    (param, signature)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pt(x: f32, y: f32) -> Point {
+        Point { x, y }
+    }
+
+    #[test]
+    fn a_path_is_in_a_box_as_wide_as_the_picture_and_closes_when_asked() {
+        let square = [pt(0.0, 0.0), pt(1.0, 0.0), pt(0.5, 0.5)];
+        assert_eq!(
+            path(&square, true, 2.0),
+            "M 0.0 0.0 L 2000.0 0.0 L 1000.0 500.0 Z"
+        );
+        assert_eq!(path(&square[..2], false, 1.0), "M 0.0 0.0 L 1000.0 0.0 ");
+        assert_eq!(path(&[], true, 1.0), "");
+    }
+
+    #[test]
+    fn a_grid_has_a_line_between_the_cells_and_never_a_crowd() {
+        // Cells of a quarter: three lines across and three down.
+        let grid = grid_path((0.25, 0.25), 1.0);
+        assert_eq!(grid.matches('M').count(), 6);
+        // A cell of a pixel on a 1920 picture is thinned out.
+        let fine = grid_path((1.0 / 1920.0, 1.0 / 1080.0), 1.0);
+        assert!(
+            fine.matches('M').count() <= 420,
+            "{}",
+            fine.matches('M').count()
+        );
+        assert_eq!(grid_path((0.0, f32::NAN), 1.0), "");
+    }
+}

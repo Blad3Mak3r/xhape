@@ -1,0 +1,223 @@
+import { Theme } from "../theme.slint";
+import { MapMark } from "../vj-map.slint";
+import { FocusRing, KeyFocus, TipBubble } from "base.slint";
+
+// `.fader`: a track's volume. A rail with a square thumb; the notch is the unity gain. `position` and what it
+// says (`value-text`, "-6.0") come from the backend, which owns the taper between a position (0 to 1) and dB.
+// `previewed` follows every move of a drag, `committed` ends it (so undo steps back a whole drag).
+// `nudged(direction, size)` is an arrow key: size 0 is a step, 1 a fine one (Shift), 2 a coarse one (Page keys),
+// 3 jumps to an end (Home is -1, End is +1). Double click puts it back at unity.
+export component Fader inherits Rectangle {
+    in property <float> position;
+    in property <float> unity-position;
+    in property <string> value-text;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback previewed(float);
+    callback committed(float);
+    callback cancelled();
+    callback nudged(int, int);
+    callback reset();
+    private property <bool> dragging;
+
+    height: 16px;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value-text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: 0.01;
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.nudged(1, event.modifiers.shift ? 1 : 0); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.nudged(-1, event.modifiers.shift ? 1 : 0); return accept; }
+            if event.text == Key.PageUp { root.nudged(1, 2); return accept; }
+            if event.text == Key.PageDown { root.nudged(-1, 2); return accept; }
+            if event.text == Key.Home { root.nudged(-1, 3); return accept; }
+            if event.text == Key.End { root.nudged(1, 3); return accept; }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        track := Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: 7px;
+                height: parent.height - 14px;
+                background: Theme.screen;
+                border-width: Theme.rule-width;
+                border-color: Theme.rule-strong;
+            }
+            // 0 dB.
+            Rectangle {
+                x: root.unity-position * track.width;
+                y: 3px;
+                width: Theme.rule-width;
+                height: parent.height - 6px;
+                background: Theme.ink-faint;
+            }
+            thumb := Rectangle {
+                x: root.position * track.width - 4px;
+                y: 1px;
+                width: 8px;
+                height: 14px;
+                background: touch.has-hover || root.dragging ? Theme.phosphor : Theme.ink;
+                border-width: Theme.rule-width;
+                border-color: Theme.panel-lo;
+                border-radius: Theme.radius-chip;
+            }
+            FocusRing { shown: keys.ring; }
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: MouseCursor.ew-resize;
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        root.dragging = true;
+                        keys.focus();
+                        root.previewed(clamp(self.mouse-x / self.width, 0, 1));
+                    } else if event.kind == PointerEventKind.move && root.dragging {
+                        root.previewed(clamp(self.mouse-x / self.width, 0, 1));
+                    } else if event.kind == PointerEventKind.up && root.dragging {
+                        root.dragging = false;
+                        root.committed(clamp(self.mouse-x / self.width, 0, 1));
+                    } else if event.kind == PointerEventKind.cancel && root.dragging {
+                        root.dragging = false;
+                        root.cancelled();
+                    }
+                }
+                double-clicked => { root.reset(); }
+            }
+        }
+        Text {
+            width: 38px;
+            text: root.value-text;
+            color: Theme.ink-dim;
+            font-family: Theme.font-measure;
+            font-size: Theme.text-legend;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    if root.label != "": Tooltip { TipBubble { text: root.label; } }
+}
+
+// `.vj-fader`: a layer's fader, a filled well with a coloured handle that carries its letter. `tint` says what it
+// moves (master amber, audio green, video cyan, transition violet). `modulated` and `progress` are 0 to 1 marks
+// (a line where a modulation has the value now, and how far a transition is); -1 draws none.
+// Keys: arrows are `nudged(+1 / -1)`, Home and End `jumped(-1 / +1)`; right click is `reset`.
+export component LayerFader inherits Rectangle {
+    in property <float> value;
+    in property <string> letter;
+    in property <brush> tint: Theme.vj-master;
+    in property <bool> horizontal;
+    in property <bool> off;
+    in property <float> modulated: -1;
+    in property <float> progress: -1;
+    in property <string> label;
+    in property <bool> enabled: true;
+    // What map mode maps the fader to, and the id of what it acts on: empty for a fader that cannot be mapped.
+    in property <string> map-kind;
+    in property <string> map-target;
+    callback moved(float);
+    callback committed(float);
+    callback cancelled();
+    callback nudged(int);
+    callback jumped(int);
+    callback reset();
+    private property <bool> dragging;
+    private property <length> run: (root.horizontal ? root.width : root.height) - 14px;
+    private property <length> fill: root.run * clamp(root.value, 0, 1) + 7px;
+
+    min-height: root.horizontal ? 24px : 48px;
+    min-width: root.horizontal ? 48px : 24px;
+    background: Theme.vj-well;
+    border-radius: Theme.radius-control;
+    clip: true;
+    opacity: root.enabled ? (root.off ? 0.6 : 1) : 0.45;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: "\{round(root.value * 100)}";
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.RightArrow { root.nudged(1); return accept; }
+            if event.text == Key.DownArrow || event.text == Key.LeftArrow { root.nudged(-1); return accept; }
+            if event.text == Key.Home { root.jumped(-1); return accept; }
+            if event.text == Key.End { root.jumped(1); return accept; }
+            reject
+        }
+    }
+    // The inset hairline of the well.
+    Rectangle { border-width: Theme.rule-width; border-color: Colors.black.with-alpha(0.25); }
+    // The filled part: the tint at 32%.
+    Rectangle {
+        x: 0;
+        y: root.horizontal ? 0 : root.height - root.fill;
+        width: root.horizontal ? root.fill : root.width;
+        height: root.horizontal ? root.height : root.fill;
+        background: root.tint.with-alpha(0.32);
+    }
+    if root.progress >= 0: Rectangle {
+        x: 0;
+        y: root.horizontal ? 0 : root.height - root.fill * root.progress;
+        width: root.horizontal ? root.fill * root.progress : root.width;
+        height: root.horizontal ? root.height : 2px;
+        background: Theme.ink;
+    }
+    if root.modulated >= 0: Rectangle {
+        x: root.horizontal ? root.run * root.modulated + 7px : 0;
+        y: root.horizontal ? 0 : root.height - (root.run * root.modulated + 7px);
+        width: root.horizontal ? 2px : root.width;
+        height: root.horizontal ? root.height : 2px;
+        background: Theme.phosphor;
+    }
+    Rectangle {
+        x: root.horizontal ? root.run * clamp(root.value, 0, 1) : 0;
+        y: root.horizontal ? 0 : root.height - root.run * clamp(root.value, 0, 1) - 14px;
+        width: root.horizontal ? 14px : root.width;
+        height: root.horizontal ? root.height : 14px;
+        background: root.tint;
+        border-radius: Theme.radius-chip;
+        Text {
+            text: root.letter;
+            color: Theme.panel-lo;
+            font-size: Theme.text-key;
+            font-weight: Theme.weight-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if keys.ring: Rectangle { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; border-width: 1px; border-color: Theme.phosphor; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.horizontal ? MouseCursor.ew-resize : MouseCursor.ns-resize;
+        function at() -> float {
+            return clamp(root.horizontal ? self.mouse-x / self.width : 1 - self.mouse-y / self.height, 0, 1);
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.dragging = true;
+                keys.focus();
+                root.moved(self.at());
+            } else if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.dragging = false;
+                root.reset();
+            } else if event.kind == PointerEventKind.move && root.dragging {
+                root.moved(self.at());
+            } else if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                root.committed(self.at());
+            } else if event.kind == PointerEventKind.cancel && root.dragging {
+                root.dragging = false;
+                root.cancelled();
+            }
+        }
+    }
+    if root.label != "": Tooltip { TipBubble { text: root.label; } }
+    MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.map-kind; target: root.map-target; }
+}

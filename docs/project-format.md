@@ -319,7 +319,7 @@ Opening a file while Xhape already runs starts a second instance; the macOS even
 
 ## Tauri commands
 
-Defined in `src-tauri/src/commands.rs`, typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
+The operations are `App` methods in `src-tauri/crates/xhape-app/src/session.rs`; the Tauri commands in `src-tauri/src/commands.rs` are thin wrappers. Typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
 `src/project/types.ts`. They run blocking I/O off the main thread and report errors as message strings.
 
 | Command | Arguments | Result |
@@ -483,6 +483,8 @@ to the running show.
 | `vj.dashboard[]` | `{ value, name?, links? }` | The eight knobs of the composition dashboard, in order, at most 8; absent is every knob at 0 with no links. `value` is 0 to 1, `name` 1 to 64 characters, `links[]` (at most 16) is `{ target, min, max }`, a level target as above (not a `dashboard` one) with the numbers the knob gives it at 0 and at 1. The links are applied when a knob turns; the stored values of the targets are the ones the knob last set. Added without a version bump. |
 | `compositionEffects[]` | `{ id, bypass?, modulation?, effect, ... }` | The top-level `compositionEffects` of a VJ file: the effects of the composition, applied to the final mix of the layers before the output mapping, at most 16, the first applied first. Same entries as `effects[]`, plus the kinds that only exist here (`feedback`, `trails`, `bloom`). Absent when empty. `compositionBypass` (true skips the whole stack, absent is false) sits beside it. Both are optional additions, so the format version is unchanged (an older build reads the file without them and draws no composition effects; one that does not know a kind refuses the project). Effect ids are unique across them and the clips' and layers'. |
 | `effects[]` | `{ id, bypass?, modulation?, effect, ... }` | On a clip or a layer, at most 16 each, the first applied first. A clip's stack applies to its picture first and then its layer's, so a layer's effects reach both clips of a transition. `id` is unique among every effect of the project and seeds the effect's randomness; `bypass` skips the effect (absent is false). `effect` names the kind and the rest are its settings, each brought into range by the ops and checked on load (a NaN, a value out of range, a choice that is not one of its options or a bad colour is refused). The kinds, their categories and settings are listed under [VJ effects](#vj-effects). New kinds are new values of `effect`: the field was already optional, so the format version is unchanged (a build that does not know a kind refuses the project, as with any unknown value). `modulation` drives numeric settings by themselves (see [VJ modulation](#vj-modulation)), absent when empty. |
+
+VJ clips may store `audioRemoved: true` to omit their embedded audio from the mixer without changing the source asset or the layer's volume. Absent is false (audio plays as before). The `clipAudioRemoved` edit takes `clip` and `removed` and is undoable. No format migration is required.
 
 An effect may store `solo` (absent is false). When any effect in a stack is soloed and
 enabled, only the soloed and enabled effects run. Clips, layers and groups may store
@@ -700,7 +702,7 @@ to leave as they are). It answers with the project (one undo step) and `imported
 ## VJ presets and templates
 
 Effect presets and show templates are the user's, not a show's, so they are not in a `.xhape`: they live in the app data
-folder, as versioned JSON (code: `xhape-project/src/vj_presets.rs`, commands in `src-tauri/src/vj_presets_commands.rs`).
+folder, as versioned JSON (code: `xhape-project/src/vj_presets.rs`, commands in `src-tauri/crates/xhape-app/src/vj/presets.rs`).
 A show copies a preset or a template when it uses one and never refers back to it.
 
 | File | Holds |

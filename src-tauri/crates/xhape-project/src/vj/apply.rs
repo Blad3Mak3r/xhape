@@ -334,6 +334,9 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
         VjOp::ClipDuration { clip, value } => {
             vj.clip_mut(&clip)?.duration = within(value, MIN_DURATION, MAX_DURATION)?;
         }
+        VjOp::ClipAudioRemoved { clip, removed } => {
+            vj.clip_mut(&clip)?.audio_removed = removed;
+        }
         VjOp::ClipDirection { clip, direction } => vj.clip_mut(&clip)?.direction = direction,
         VjOp::ClipTempo { clip, tempo } => {
             vj.clip_mut(&clip)?.tempo = match tempo {

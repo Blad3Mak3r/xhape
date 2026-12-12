@@ -1,90 +1,74 @@
-//! Tauri commands for the automatic update: look for a newer release and install it.
+//! Tauri commands for the automatic update, and the [`Updater`] that runs on `tauri_plugin_updater`.
 //!
 //! The release is read from the `latest.json` the release workflow uploads to GitHub Releases
-//! (the endpoint and the signing key are in `tauri.conf.json`). The window only shows what these
-//! commands answer: a check finds a release or not, an install downloads it, verifies its
-//! signature and restarts the app. Xhape drives timecode on stage, so an install is refused while
-//! the transport plays.
+//! (the endpoint and the signing key are in `tauri.conf.json`). What is found, refused and
+//! installed is `xhape_app::update`.
 
 use std::sync::{Mutex, PoisonError};
 
-use serde::{Serialize, Serializer};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, async_runtime};
 use tauri_plugin_updater::{Update, UpdaterExt};
+use xhape_app::update::{UpdateError, UpdateInfo, Updater};
 
-use crate::transport_commands::{SharedOutput, is_playing};
-
-/// The release found by [`update_check`], waiting for [`update_install`].
-#[derive(Default)]
-pub struct PendingUpdate(Mutex<Option<Update>>);
-
-#[derive(Debug, thiserror::Error)]
-pub enum UpdateError {
-    #[error("stop the transport before installing an update")]
-    Playing,
-    #[error("check for updates first")]
-    NothingPending,
-    #[error("{0}")]
-    Updater(#[from] tauri_plugin_updater::Error),
+/// Finds and installs releases with Tauri's updater plugin. The release found waits here for the
+/// install.
+pub struct TauriUpdater {
+    app: AppHandle,
+    found: Mutex<Option<Update>>,
 }
 
-impl Serialize for UpdateError {
-    /// The window translates the two codes; any other error is shown as the updater worded it.
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Playing => serializer.serialize_str("updatePlaying"),
-            Self::NothingPending => serializer.serialize_str("updateNothingPending"),
-            Self::Updater(err) => serializer.collect_str(err),
+impl TauriUpdater {
+    pub fn new(app: AppHandle) -> Self {
+        Self {
+            app,
+            found: Mutex::default(),
         }
+    }
+}
+
+impl Updater for TauriUpdater {
+    fn check(&self) -> Result<Option<UpdateInfo>, String> {
+        let updater = self.app.updater().map_err(|err| err.to_string())?;
+        let found = async_runtime::block_on(updater.check()).map_err(|err| err.to_string())?;
+        let info = found.as_ref().map(|update| UpdateInfo {
+            version: update.version.clone(),
+            notes: update.body.clone(),
+            date: update.date.map(|date| date.to_string()),
+        });
+        *self.found.lock().unwrap_or_else(PoisonError::into_inner) = found;
+        Ok(info)
+    }
+
+    fn install(&self, progress: &mut dyn FnMut(usize, Option<u64>)) -> Result<(), String> {
+        // Taken out so the lock is not held while downloading.
+        let update = self
+            .found
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .ok_or("check for updates first")?;
+        async_runtime::block_on(update.download_and_install(progress, || {}))
+            .map_err(|err| err.to_string())?;
+        self.app.restart()
     }
 }
 
 /// Looks for a release newer than the running app and answers with its version. `None` means the
 /// app is up to date.
 #[tauri::command]
-pub async fn update_check(
-    app: AppHandle,
-    pending: State<'_, PendingUpdate>,
-) -> Result<Option<String>, UpdateError> {
-    let found = app.updater()?.check().await;
-    let found = match found {
-        Ok(found) => found,
-        Err(err) => {
-            log::warn!("update check failed: {err}");
-            return Err(err.into());
-        }
-    };
-    let version = found.as_ref().map(|update| update.version.clone());
-    match &version {
-        Some(version) => log::info!("update {version} is available"),
-        None => log::info!("the app is up to date"),
-    }
-    *pending.0.lock().unwrap_or_else(PoisonError::into_inner) = found;
-    Ok(version)
+pub async fn update_check(core: crate::Core<'_>) -> Result<Option<String>, UpdateError> {
+    let core = std::sync::Arc::clone(&core);
+    let found = async_runtime::spawn_blocking(move || core.update_check())
+        .await
+        .map_err(|err| UpdateError::Updater(err.to_string()))??;
+    Ok(found.map(|update| update.version))
 }
 
 /// Downloads the release [`update_check`] found, installs it and restarts the app.
 #[tauri::command]
-pub async fn update_install(
-    app: AppHandle,
-    pending: State<'_, PendingUpdate>,
-    output: State<'_, SharedOutput>,
-) -> Result<(), UpdateError> {
-    if is_playing(&output) {
-        return Err(UpdateError::Playing);
-    }
-    // Taken out so the lock is not held while downloading.
-    let update = pending
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-        .ok_or(UpdateError::NothingPending)?;
-    log::info!("installing update {}", update.version);
-    if let Err(err) = update.download_and_install(|_, _| {}, || {}).await {
-        log::warn!("update could not be installed: {err}");
-        return Err(err.into());
-    }
-    log::info!("update installed, restarting");
-    app.restart()
+pub async fn update_install(core: crate::Core<'_>) -> Result<(), UpdateError> {
+    let core = std::sync::Arc::clone(&core);
+    async_runtime::spawn_blocking(move || core.update_install(|_, _| {}))
+        .await
+        .map_err(|err| UpdateError::Updater(err.to_string()))?
 }

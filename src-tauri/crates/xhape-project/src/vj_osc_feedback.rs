@@ -4,7 +4,7 @@
 //!
 //! Everything here is pure. [`messages`] reads the grid and what plays and says what every address
 //! should now hold; [`Throttle`] keeps what was sent and lets through only what changed, at most
-//! [`MIN_INTERVAL`] apart per address. The app (`src-tauri/src/vj_osc_feedback.rs`) owns the
+//! [`MIN_INTERVAL`] apart per address. The app (`src-tauri/crates/xhape-app/src/vj/osc_feedback.rs`) owns the
 //! sockets and the thread that sends: nothing is sent from an audio callback.
 
 use std::collections::HashMap;

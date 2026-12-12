@@ -16,12 +16,13 @@ pub mod palette;
 pub mod pattern;
 pub mod post;
 
-pub use capture::Captured;
+pub use capture::{Captured, monitor_texture};
 pub use composite::{composite, composite_items, composite_post};
 pub use effects::{Effects, Time};
 pub use graph::{time_generator, validate_graph, validate_graph_library};
 pub use mapped::map_screen;
 pub use post::{History, Post};
+pub use wgpu;
 mod graph;
 mod graph_effects;
 mod graph_passes;
@@ -46,6 +47,7 @@ pub use types::*;
 mod tests;
 
 use thiserror::Error;
+pub use wgpu::rwh;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 #[derive(Debug, Error)]
@@ -373,6 +375,104 @@ pub fn dxc_beside_exe() -> bool {
             .is_some_and(|dll| dll.exists())
 }
 
+const TIMESTAMPS: wgpu::Features =
+    wgpu::Features::TIMESTAMP_QUERY.union(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+
+/// Opens the device of `adapter` with what the screens use of it, watching it for a loss and for
+/// errors (which go to `errors`).
+fn request_device(
+    adapter: &wgpu::Adapter,
+    errors: &Errors,
+) -> Result<
+    (
+        wgpu::Device,
+        wgpu::Queue,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
+    RenderError,
+> {
+    let available = adapter.features();
+    let mut required_features = wgpu::Features::empty();
+    // Asked for only where the adapter has them: the frame's GPU time is then measured.
+    if available.contains(TIMESTAMPS) {
+        required_features |= TIMESTAMPS;
+    }
+    required_features |= available & wgpu::Features::TEXTURE_COMPRESSION_BC;
+    required_features |= available & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+    required_features |= shared::features(adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("xhape-render"),
+        required_features,
+        ..Default::default()
+    }))?;
+    let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = std::sync::Arc::clone(&lost);
+    // Dropping a device reports it as destroyed, which is not a loss.
+    device.set_device_lost_callback(move |reason, _| {
+        if reason == wgpu::DeviceLostReason::Unknown {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    let flag = std::sync::Arc::clone(&lost);
+    let sink = std::sync::Arc::clone(errors);
+    device.on_uncaptured_error(std::sync::Arc::new(move |error: wgpu::Error| {
+        if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        *sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error.to_string());
+    }));
+    Ok((device, queue, lost))
+}
+
+/// A GPU device made to be shared: a UI renders on it and the screens made with
+/// [`Screen::on_gpu`] draw into textures the UI shows as they are. Clones are the same device.
+#[derive(Clone)]
+pub struct SharedGpu {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    errors: Errors,
+}
+
+impl SharedGpu {
+    /// Opens the best adapter and a device on it, as a screen of its own would.
+    pub fn request() -> Result<Self, RenderError> {
+        let instance = new_instance();
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))?;
+        let errors = Errors::default();
+        let (device, queue, lost) = request_device(&adapter, &errors)?;
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+            lost,
+            errors,
+        })
+    }
+
+    /// Whether this device can hold a picture the UI imports (see [`monitor_texture`]). It is drawn
+    /// through an sRGB view of an `Rgba8Unorm` texture, which the GL backend does not support (the
+    /// draw silently writes nothing), so there the monitors fall back to reading the picture back.
+    pub fn can_share_pictures(&self) -> bool {
+        let downlevel = self.adapter.get_downlevel_capabilities();
+        if !downlevel.flags.contains(wgpu::DownlevelFlags::VIEW_FORMATS) {
+            return false;
+        }
+        let format = self.adapter.get_texture_format_features(capture::FORMAT);
+        format
+            .allowed_usages
+            .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+    }
+}
+
 impl Screen {
     /// Makes the GPU surface of `window`. Call it on the thread the platform wants windows touched
     /// from (the main thread on macOS); [`Screen::new`] can then run on any thread.
@@ -487,59 +587,57 @@ impl Screen {
         instance: &wgpu::Instance,
         adapter: &wgpu::Adapter,
         surface: Option<wgpu::Surface<'static>>,
+        size: (u32, u32),
+        frame_latency: u32,
+        errors: Errors,
+    ) -> Result<Self, RenderError> {
+        let (device, queue, lost) = request_device(adapter, &errors)?;
+        Self::build(
+            instance,
+            adapter,
+            (device, queue, lost),
+            surface,
+            size,
+            frame_latency,
+            errors,
+        )
+    }
+
+    /// Starts the GPU on the device of `gpu`, with no window: the same device a UI renders on, so
+    /// that a texture drawn by [`Screen::render_to`] is shown with no copy through the CPU.
+    pub fn on_gpu(gpu: &SharedGpu) -> Result<Self, RenderError> {
+        Self::build(
+            &gpu.instance,
+            &gpu.adapter,
+            (gpu.device.clone(), gpu.queue.clone(), gpu.lost.clone()),
+            None,
+            (1, 1),
+            1,
+            gpu.errors.clone(),
+        )
+    }
+
+    fn build(
+        instance: &wgpu::Instance,
+        adapter: &wgpu::Adapter,
+        (device, queue, lost): (
+            wgpu::Device,
+            wgpu::Queue,
+            std::sync::Arc<std::sync::atomic::AtomicBool>,
+        ),
+        surface: Option<wgpu::Surface<'static>>,
         (width, height): (u32, u32),
         frame_latency: u32,
         errors: Errors,
     ) -> Result<Self, RenderError> {
         let info = adapter.get_info();
-        let bc_textures = adapter
-            .features()
-            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-        let wide_textures = adapter
-            .features()
-            .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
-        let mut required_features = wgpu::Features::empty();
-        // Asked for only where the adapter has them: the frame's GPU time is then measured.
-        let timestamps =
-            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
-        let timed = adapter.features().contains(timestamps);
-        if timed {
-            required_features |= timestamps;
-        }
-        if bc_textures {
-            required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
-        }
-        if wide_textures {
-            required_features |= wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
-        }
-        required_features |= shared::features(adapter);
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("xhape-render"),
-                required_features,
-                ..Default::default()
-            }))?;
+        let features = device.features();
+        let bc_textures = features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let wide_textures = features.contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
+        let timed = features.contains(TIMESTAMPS);
         let features = adapter.get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
         let composition_format =
             compose::composition_format(features.allowed_usages, features.flags);
-        let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = std::sync::Arc::clone(&lost);
-        // Dropping a device reports it as destroyed, which is not a loss.
-        device.set_device_lost_callback(move |reason, _| {
-            if reason == wgpu::DeviceLostReason::Unknown {
-                flag.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-        });
-        let flag = std::sync::Arc::clone(&lost);
-        let sink = std::sync::Arc::clone(&errors);
-        device.on_uncaptured_error(std::sync::Arc::new(move |error: wgpu::Error| {
-            if matches!(error, wgpu::Error::OutOfMemory { .. }) {
-                flag.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-            *sink
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error.to_string());
-        }));
 
         let config = match &surface {
             Some(surface) => {

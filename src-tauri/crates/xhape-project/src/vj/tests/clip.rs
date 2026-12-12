@@ -512,3 +512,46 @@ fn move_clip_should_turn_a_column_into_a_slot_on_a_global_layer() {
     let (layer, clip) = project.vj.find_clip("g14").unwrap();
     assert_eq!((layer.id.as_str(), clip.slot), ("g13", Some(4)));
 }
+
+#[test]
+fn removing_audio_is_per_clip_reversible_and_saved() {
+    let (mut project, mut new_id) = vj_project();
+    place(&mut project, "g1", "g5", &mut new_id);
+    place(&mut project, "g1", "g6", &mut new_id);
+    let first = project.vj.layers[0].clips[0].id.clone();
+    let second = project.vj.layers[0].clips[1].id.clone();
+    let asset = project.vj.layers[0].clips[0].asset.clone();
+    assert_eq!(project.vj.layers[0].clips[1].asset, asset);
+    assert!(!project.vj.layers[0].clips[0].audio_removed);
+    run(
+        &mut project,
+        VjOp::ClipAudioRemoved {
+            clip: first.clone(),
+            removed: true,
+        },
+        &mut new_id,
+    );
+    let (_, clip) = project.vj.find_clip(&first).unwrap();
+    assert!(clip.audio_removed);
+    assert_eq!(clip.asset, asset);
+    assert!(!project.vj.find_clip(&second).unwrap().1.audio_removed);
+    let json = serde_json::to_value(clip).unwrap();
+    assert_eq!(json["audioRemoved"], true);
+    assert!(serde_json::from_value::<Clip>(json).unwrap().audio_removed);
+    run(
+        &mut project,
+        VjOp::ClipAudioRemoved {
+            clip: first.clone(),
+            removed: false,
+        },
+        &mut new_id,
+    );
+    let (_, clip) = project.vj.find_clip(&first).unwrap();
+    assert!(!clip.audio_removed);
+    assert!(
+        serde_json::to_value(clip)
+            .unwrap()
+            .get("audioRemoved")
+            .is_none()
+    );
+}

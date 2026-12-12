@@ -1,0 +1,858 @@
+import { Theme, Motion } from "theme.slint";
+import { VjMenu } from "vj-menu.slint";
+import { MapMark } from "vj-map.slint";
+import { Button, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+
+// The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
+// selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
+// depends on its `kind`. Nothing here knows what a setting is: the glue (`src/vj_inspector.rs`) says what each
+// control did, and the backend says what it means.
+
+// A number: a slider along its range, the box that types it and the handle that scrubs it.
+export struct VjNumber {
+    present: bool,
+    tag: string,
+    text: string,
+    unit: string,
+    // Where along its range the value is, 0 to 1.
+    fraction: float,
+    // It can be modulated, is, and its rows are open.
+    can-modulate: bool,
+    modulated: bool,
+    open: bool,
+    // What a mapping of it drives in map mode (`xhape_app::vj_view::map`): a kind and an id, empty for none.
+    map-kind: string,
+    map-id: string,
+}
+
+export struct VjButton {
+    icon: string,
+    text: string,
+    tip: string,
+    on: bool,
+    disabled: bool,
+    // Pressing it opens a menu, which the glue fills, under the key.
+    menu: bool,
+    map-kind: string,
+    map-id: string,
+}
+
+// What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
+// fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
+// actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
+// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector, 15 the transport strip.
+export struct VjParam {
+    kind: int,
+    label: string,
+    hint: string,
+    // 1 for the rows of a modulation.
+    depth: int,
+    a: VjNumber,
+    b: VjNumber,
+    segments: [Segment],
+    entries: [MenuEntry],
+    buttons: [VjButton],
+    current: int,
+    // The colour or the text, and what a text shows while empty.
+    text: string,
+    placeholder: string,
+    swatch: color,
+    on: bool,
+    // The head of an effect: -1 for none, 0 open, 1 folded.
+    fold: int,
+    // The small text at the end of a head.
+    count: string,
+    dim: bool,
+    // What a mapping of the whole row drives.
+    map-kind: string,
+    map-id: string,
+}
+
+export global InspectorData {
+    // What the key of a modulation says.
+    in-out property <string> mod-tip;
+    // A slider was moved or let go, by its place along it.
+    callback slid(int, int, float);
+    callback slid-end(int, int, float);
+    // A number was scrubbed by its handle: the distance moved, whether Shift is held, and whether it ended.
+    callback scrubbed(int, int, length, bool, bool);
+    callback typed(int, int, string);
+    callback stepped(int, int, int, bool);
+    callback reset(int, int);
+    callback modulate(int, int);
+    callback picked(int, int);
+    callback flipped(int, bool);
+    callback written(int, string);
+    callback pressed(int, int, bool);
+    callback folded(int);
+    in-out property <string> transport-clip;
+    in-out property <float> transport-start;
+    in-out property <float> transport-end: 1;
+    in-out property <float> transport-position: -1;
+    in-out property <[float]> transport-cues;
+    in-out property <[image]> transport-frames;
+    in-out property <image> transport-wave;
+    in-out property <bool> transport-has-audio;
+    in-out property <bool> transport-audio-removed;
+    callback transport-audio(string, bool);
+    in-out property <float> transport-aspect: 1.7778;
+    callback transport-seek(string, float);
+    callback transport-region(string, bool, float, bool);
+}
+
+// A thin track with the value filled in, which a drag along it moves.
+component ParamSlider inherits Rectangle {
+    in property <float> fraction;
+    in property <string> name;
+    callback moved(float);
+    callback ended(float);
+    private property <bool> held;
+    height: 28px;
+    min-width: 60px;
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: Math.round(root.fraction * 100) + "%";
+
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: 4px;
+        background: Theme.vj-well;
+        border-radius: 2px;
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width * clamp(root.fraction, 0, 1);
+            height: parent.height;
+            background: root.held || touch.has-hover ? Theme.phosphor : Theme.phosphor-dim;
+            border-radius: 2px;
+        }
+    }
+    Rectangle {
+        x: clamp(root.fraction, 0, 1) * (parent.width - self.width);
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 14px;
+        background: root.held ? Theme.ink : Theme.vj-ctl-hi;
+        border-radius: 2px;
+        border-width: 1px;
+        border-color: root.held || touch.has-hover ? Theme.phosphor : Theme.rule-strong;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.held = true;
+                root.moved(clamp(self.mouse-x / self.width, 0, 1));
+            } else if event.kind == PointerEventKind.up && root.held {
+                root.held = false;
+                root.ended(clamp(self.mouse-x / self.width, 0, 1));
+            } else if event.kind == PointerEventKind.cancel && root.held {
+                root.held = false;
+                root.ended(root.fraction);
+            }
+        }
+        moved => { if root.held { root.moved(clamp(self.mouse-x / self.width, 0, 1)); } }
+    }
+}
+
+// The button of the modulation of a number, lit while it is modulated.
+component ModKey inherits Rectangle {
+    in property <bool> on;
+    in property <bool> open;
+    in property <string> tip;
+    callback clicked();
+    width: 24px;
+    height: 28px;
+    background: root.open ? Theme.vj-ctl-hi : touch.has-hover ? Theme.vj-ctl : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        name: "modulation";
+        tint: root.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-faint;
+        width: 14px;
+        height: 14px;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
+// A number of a row: the slider (when it has the row to itself), the box and the modulation key.
+component ParamNumber inherits Rectangle {
+    in property <VjNumber> number;
+    in property <bool> slider;
+    in property <string> name;
+    callback slid(float);
+    callback slid-end(float);
+    callback scrubbed(length, bool, bool);
+    callback typed(string);
+    callback stepped(int, bool);
+    callback reset();
+    callback modulate();
+    HorizontalLayout {
+        spacing: 6px;
+        if root.slider: ParamSlider {
+            name: root.name;
+            fraction: root.number.fraction;
+            horizontal-stretch: 1;
+            moved(f) => { root.slid(f); }
+            ended(f) => { root.slid-end(f); }
+        }
+        NumberField {
+            label: root.number.tag;
+            unit: root.number.unit;
+            text: root.number.text;
+            min-width: 96px;
+            horizontal-stretch: root.slider ? 0 : 1;
+            preferred-width: root.slider ? 112px : 100px;
+            scrub-moved(dx, fine) => { root.scrubbed(dx, fine, false); }
+            scrub-ended(dx, fine) => { root.scrubbed(dx, fine, true); }
+            scrub-cancelled => { root.scrubbed(0px, false, true); }
+            stepped(direction, fine) => { root.stepped(direction, fine); }
+            typed(text) => { root.typed(text); }
+            reset => { root.reset(); }
+        }
+        if root.number.can-modulate: ModKey {
+            on: root.number.modulated;
+            open: root.number.open;
+            tip: InspectorData.mod-tip;
+            clicked => { root.modulate(); }
+        }
+    }
+    MapMark {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        kind: root.number.map-kind;
+        target: root.number.map-id;
+    }
+}
+
+// A key of a head or of a row of buttons: an icon or a few letters.
+component ParamKey inherits Rectangle {
+    in property <VjButton> key;
+    out property <bool> hovered: touch.has-hover;
+    // Rests in a well, as the keys of a row of them do.
+    in property <bool> well;
+    callback clicked(bool);
+    // Keys sized to their words, which give up a little padding when the row is tight.
+    min-width: root.key.icon == "" ? word.preferred-width + 4px : 24px;
+    preferred-width: root.key.icon == "" ? word.preferred-width + 12px : 24px;
+    height: 24px;
+    background: root.key.on ? Theme.vj-ctl-hi : touch.has-hover && !root.key.disabled ? Theme.vj-ctl : root.well ? Theme.vj-well : transparent;
+    border-radius: Theme.radius-control;
+    opacity: root.key.disabled ? 0.35 : 1;
+    accessible-role: button;
+    accessible-label: root.key.tip;
+    accessible-enabled: !root.key.disabled;
+    accessible-checkable: true;
+    accessible-checked: root.key.on;
+    accessible-action-default => { if !root.key.disabled { root.clicked(false); } }
+    if root.key.icon != "": Icon {
+        name: root.key.icon;
+        tint: root.key.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
+        width: 14px;
+        height: 14px;
+    }
+    word := Text {
+        visible: root.key.icon == "";
+        text: root.key.icon == "" ? root.key.text : "";
+        color: root.key.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim;
+        font-size: 11px;
+        font-weight: Theme.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: !root.key.disabled;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && self.has-hover {
+                root.clicked(event.modifiers.alt);
+            }
+        }
+    }
+    if root.key.tip != "": Tooltip { TipBubble { text: root.key.tip; } }
+    MapMark {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        kind: root.key.map-kind;
+        target: root.key.map-id;
+    }
+}
+
+// A switch (`.vj-sw`).
+component ParamSwitch inherits Rectangle {
+    in property <bool> on;
+    in property <string> name;
+    callback flipped(bool);
+    width: 34px;
+    height: 18px;
+    background: root.on ? Theme.phosphor-dim : Theme.vj-well;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: root.on ? Theme.phosphor : Theme.rule-strong;
+    accessible-role: checkbox;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flipped(!root.on); }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.on ? Theme.ink : Theme.ink-dim;
+        animate x { duration: Theme.duration-fast; easing: Motion.ease; }
+    }
+    TouchArea { clicked => { root.flipped(!root.on); } }
+}
+
+// One row of the inspector.
+// The eight consecutive dashboard rows keep their original indices for editing and mapping.
+// Draw them as a bank, with a second row only when the dock is too narrow for usable controls.
+component DashboardBank inherits Rectangle {
+    in property <[VjParam]> rows;
+    in property <int> start;
+    in property <int> first;
+    private property <int> columns: root.width >= 368px ? 8 : 4;
+    private property <length> tile-w: (root.width - 2 * Theme.space-md - (root.columns - 1) * 4px) / root.columns;
+    private property <length> tile-h: 100px;
+    height: (root.columns == 8 ? 1 : 2) * root.tile-h + 4px;
+
+    for j in 8: tile := Rectangle {
+        private property <VjParam> p: root.rows[root.start + j];
+        private property <int> at: root.first + root.start + j;
+        x: Theme.space-md + (j < root.columns ? j : j - root.columns) * (root.tile-w + 4px);
+        y: (j < root.columns ? 0px : root.tile-h) + 2px;
+        width: root.tile-w;
+        height: root.tile-h - 4px;
+        background: Theme.vj-well;
+        border-radius: Theme.radius-control;
+
+        Knob {
+            x: 0px;
+            y: 1px;
+            width: parent.width;
+            dial-size: min(44px, max(16px, parent.width - 4px));
+            compact: true;
+            value: tile.p.a.fraction;
+            name: tile.p.label;
+            modulated: tile.p.a.modulated;
+            drag-moved(dx, fine) => { InspectorData.scrubbed(tile.at, 0, dx, fine, false); }
+            drag-ended(dx, fine) => { InspectorData.scrubbed(tile.at, 0, dx, fine, true); }
+            drag-cancelled => { InspectorData.scrubbed(tile.at, 0, 0px, false, true); }
+            stepped(direction, fine) => { InspectorData.stepped(tile.at, 0, direction, fine); }
+            reset => { InspectorData.reset(tile.at, 0); }
+        }
+        Rectangle {
+            x: 2px;
+            y: 54px;
+            width: parent.width - 4px;
+            height: 28px;
+            NumberField {
+                compact: true;
+                label: tile.p.label;
+                text: tile.p.a.text;
+                unit: tile.p.a.unit;
+                typed(text) => { InspectorData.typed(tile.at, 0, text); }
+                stepped(direction, fine) => { InspectorData.stepped(tile.at, 0, direction, fine); }
+                reset => { InspectorData.reset(tile.at, 0); }
+            }
+        }
+        Text {
+            x: 2px;
+            y: 82px;
+            width: parent.width - 4px;
+            height: 12px;
+            text: tile.p.label;
+            font-size: Theme.text-key;
+            color: Theme.ink-dim;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        MapMark {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            kind: tile.p.a.map-kind;
+            target: tile.p.a.map-id;
+        }
+    }
+}
+
+// The same strip as the former web inspector: frames, region, cues and a separate live playhead.
+component TransportStrip inherits Rectangle {
+    in property <string> label;
+    private property <length> tile-width: max(1px, root.height * InspectorData.transport-aspect);
+    private property <int> tiles: InspectorData.transport-frames.length > 0 ? max(1, ceil(root.width / root.tile-width)) : 0;
+    private property <length> handle-width: 9px;
+    private property <string> held-clip;
+    height: 44px;
+    background: Theme.vj-well;
+    border-width: Theme.rule-width;
+    border-color: Theme.vj-line;
+    clip: true;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(max(0, InspectorData.transport-position) * 100) + "%";
+
+    for i in root.tiles: Image {
+        x: i * root.tile-width;
+        y: 0px;
+        width: root.tile-width;
+        height: root.height;
+        image-fit: fill;
+        source: InspectorData.transport-frames[min(InspectorData.transport-frames.length - 1,
+            floor((i + 0.5) * root.tile-width / max(1px, root.width) * InspectorData.transport-frames.length))];
+    }
+    if InspectorData.transport-has-audio && !InspectorData.transport-audio-removed: Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        image-fit: fill;
+        source: InspectorData.transport-wave;
+    }
+    Rectangle {
+        x: 0px;
+        width: root.width * InspectorData.transport-start;
+        background: #101419cc;
+    }
+    Rectangle {
+        x: root.width * InspectorData.transport-end;
+        width: root.width - self.x;
+        background: #101419cc;
+    }
+    for cue[i] in InspectorData.transport-cues: Rectangle {
+        visible: cue >= 0;
+        x: clamp(cue * root.width, 0px, max(0px, root.width - 12px));
+        y: 0px;
+        width: 12px;
+        height: 13px;
+        background: Theme.amber;
+        Text {
+            text: "\{i + 1}";
+            font-family: Theme.font-measure;
+            font-size: 10px;
+            color: Theme.panel-lo;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 0px;
+            y: 13px;
+            width: 1px;
+            height: root.height - 13px;
+            background: Theme.amber;
+        }
+    }
+    if InspectorData.transport-position >= 0: Rectangle {
+        x: clamp(InspectorData.transport-position * root.width - 1px, 0px, max(0px, root.width - 2px));
+        width: 2px;
+        background: Theme.signal;
+    }
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                let from = InspectorData.transport-position >= 0 ? InspectorData.transport-position : InspectorData.transport-start;
+                InspectorData.transport-seek(InspectorData.transport-clip, clamp(from + (event.text == Key.LeftArrow ? -0.01 : 0.01), 0, 1));
+                return accept;
+            }
+            reject
+        }
+    }
+    seek := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.held-clip = InspectorData.transport-clip;
+                keys.focus();
+                InspectorData.transport-seek(root.held-clip, clamp(self.mouse-x / max(1px, self.width), 0, 1));
+            } else if event.kind == PointerEventKind.move && self.pressed {
+                InspectorData.transport-seek(root.held-clip, clamp(self.mouse-x / max(1px, self.width), 0, 1));
+            }
+        }
+    }
+    for end in [false, true]: Rectangle {
+        x: clamp((end ? InspectorData.transport-end : InspectorData.transport-start) * root.width - (end ? root.handle-width : 0px), 0px, max(0px, root.width - root.handle-width));
+        y: 0px;
+        width: root.handle-width;
+        height: root.height;
+        background: grip.has-hover || grip.pressed ? Theme.ink : Theme.phosphor;
+        accessible-role: slider;
+        accessible-label: end ? @tr("vj.transport.out" => "Region end") : @tr("vj.transport.in" => "Region start");
+        accessible-value: round((end ? InspectorData.transport-end : InspectorData.transport-start) * 100) + "%";
+        for line in 2: Rectangle {
+            x: 3px + line * 2px;
+            y: 14px;
+            width: 1px;
+            height: root.height - 28px;
+            background: Theme.panel-lo;
+        }
+        grip := TouchArea {
+            mouse-cursor: MouseCursor.ew-resize;
+            private property <length> offset;
+            private property <string> clip-id;
+            private property <bool> moved-handle;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    self.clip-id = InspectorData.transport-clip;
+                    self.offset = self.mouse-x - (end ? root.handle-width : 0px);
+                    self.moved-handle = false;
+                } else if event.kind == PointerEventKind.move && self.pressed {
+                    self.moved-handle = true;
+                    InspectorData.transport-region(self.clip-id, end, clamp((parent.x + self.mouse-x - self.offset) / max(1px, root.width), 0, 1), false);
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && self.moved-handle {
+                    self.moved-handle = false;
+                    InspectorData.transport-region(self.clip-id, end, end ? InspectorData.transport-end : InspectorData.transport-start, true);
+                }
+            }
+        }
+    }
+    FocusRing { shown: keys.ring; }
+}
+
+component ParamRow inherits Rectangle {
+    in property <VjParam> p;
+    in property <int> at;
+    in property <[VjParam]> rows;
+    in property <int> local-index;
+    private property <bool> bank-start: root.p.kind == 13 && root.p.a.tag == "1";
+    private property <bool> sub: root.p.depth > 0;
+    private property <int> hovered-key: -1;
+    in property <length> label-w: 118px;
+
+    height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
+        : root.p.kind == 1 ? note.preferred-height + 8px
+        : root.p.kind == 15 ? (InspectorData.transport-has-audio ? 76px : 44px)
+        : root.p.kind == 12 ? 116px
+        : root.p.kind == 13 ? (root.bank-start ? (root.width >= 368px ? 104px : 204px) : 0px)
+        : max(30px, name-measure.preferred-height + 8px);
+    // The label wraps in its column as `.vj-f`'s does, so a long one takes more lines and the row grows with it.
+    name-measure := Text {
+        x: 0;
+        y: 0;
+        width: root.label-w - (root.sub ? 14px : 0px);
+        visible: false;
+        text: root.p.kind >= 2 ? root.p.label : "";
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+    // A note, worded over the width of the row.
+    note := Text {
+        x: Theme.space-md;
+        y: 4px;
+        width: root.width - 2 * Theme.space-md;
+        visible: root.p.kind == 1;
+        text: root.p.kind == 1 ? root.p.label : "";
+        color: Theme.ink-faint;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+    background: root.sub ? Theme.vj-row : transparent;
+    opacity: root.p.dim ? 0.55 : 1;
+
+    // The full header is a flat, interactive surface; action keys are layered above its hit area.
+    if root.p.kind == 0: Rectangle {
+        background: root.p.fold >= 0
+            ? (header-touch.has-hover || root.hovered-key >= 0 ? Theme.vj-ctl-hi : Theme.vj-row)
+            : transparent;
+        border-width: root.p.fold >= 0 ? Theme.rule-width : 0px;
+        border-color: Theme.vj-line;
+        border-radius: 0px;
+        accessible-role: button;
+        accessible-enabled: root.p.fold >= 0;
+        accessible-label: root.p.label;
+        accessible-expandable: root.p.fold >= 0;
+        accessible-expanded: root.p.fold == 0;
+        accessible-action-default => { if root.p.fold >= 0 { InspectorData.folded(root.at); } }
+        header-keys := KeyFocus {
+            enabled: root.p.fold >= 0;
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == " " {
+                    InspectorData.folded(root.at);
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow && root.p.fold == 0) || (event.text == Key.RightArrow && root.p.fold == 1) {
+                    InspectorData.folded(root.at);
+                    return accept;
+                }
+                reject
+            }
+        }
+        header-touch := TouchArea {
+            enabled: root.p.fold >= 0;
+            clicked => { header-keys.focus(); InspectorData.folded(root.at); }
+        }
+        HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            spacing: 6px;
+            if root.p.fold >= 0: Icon {
+                name: root.p.fold == 1 ? "chevron-right" : "chevron-down";
+                tint: Theme.ink-dim;
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.p.fold >= 0 ? root.p.label : root.p.label.to-uppercase();
+                color: root.p.fold >= 0 ? Theme.ink : Theme.ink-faint;
+                font-size: root.p.fold >= 0 ? 12.5px : Theme.text-legend;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                horizontal-stretch: 1;
+            }
+            if root.p.count != "": Text {
+                text: root.p.count;
+                color: Theme.ink-faint;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            for k[b] in root.p.buttons: ParamKey {
+                y: (parent.height - self.height) / 2;
+                horizontal-stretch: 0;
+                key: k;
+                changed hovered => {
+                    if self.hovered { root.hovered-key = b; }
+                    else if root.hovered-key == b { root.hovered-key = -1; }
+                }
+                clicked(alt) => {
+                    InspectorData.pressed(root.at, b, alt);
+                    if k.menu { VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height); }
+                }
+            }
+        }
+        FocusRing { shown: header-keys.ring && root.p.fold >= 0; }
+    }
+    if root.bank-start: DashboardBank {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        rows: root.rows;
+        start: root.local-index;
+        first: root.at - root.local-index;
+    }
+    if root.p.kind == 15: TransportStrip {
+        x: Theme.space-md;
+        y: 0px;
+        width: root.width - 2 * Theme.space-md;
+        label: root.p.label;
+    }
+    if root.p.kind == 15 && InspectorData.transport-has-audio: Button {
+        x: Theme.space-md;
+        y: 50px;
+        width: root.width - 2 * Theme.space-md;
+        height: 26px;
+        text: InspectorData.transport-audio-removed
+            ? @tr("vj.transport.restoreAudio" => "Restore audio")
+            : @tr("vj.transport.removeAudio" => "Remove audio");
+        clicked => {
+            InspectorData.transport-audio(InspectorData.transport-clip, !InspectorData.transport-audio-removed);
+        }
+    }
+    // A label and its control.
+    if root.p.kind >= 2 && root.p.kind != 13 && root.p.kind != 15: HorizontalLayout {
+        padding-left: Theme.space-md + (root.sub ? 14px : 0px);
+        padding-right: Theme.space-md;
+        spacing: 10px;
+        if root.p.label != "": Text {
+            text: root.p.label;
+            color: Theme.ink-dim;
+            font-size: 12px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            width: root.label-w - (root.sub ? 14px : 0px);
+            horizontal-stretch: 0;
+        }
+        if root.p.kind == 9: Text {
+            text: root.p.text;
+            color: Theme.ink;
+            font-size: 12px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+        if root.p.kind == 2: ParamNumber {
+            horizontal-stretch: 1;
+            number: root.p.a;
+            slider: !root.p.b.present;
+            name: root.p.label;
+            slid(f) => { InspectorData.slid(root.at, 0, f); }
+            slid-end(f) => { InspectorData.slid-end(root.at, 0, f); }
+            scrubbed(dx, fine, end) => { InspectorData.scrubbed(root.at, 0, dx, fine, end); }
+            typed(text) => { InspectorData.typed(root.at, 0, text); }
+            stepped(direction, fine) => { InspectorData.stepped(root.at, 0, direction, fine); }
+            reset => { InspectorData.reset(root.at, 0); }
+            modulate => { InspectorData.modulate(root.at, 0); }
+        }
+        if root.p.kind == 2 && root.p.b.present: ParamNumber {
+            horizontal-stretch: 1;
+            number: root.p.b;
+            slider: false;
+            name: root.p.label;
+            scrubbed(dx, fine, end) => { InspectorData.scrubbed(root.at, 1, dx, fine, end); }
+            typed(text) => { InspectorData.typed(root.at, 1, text); }
+            stepped(direction, fine) => { InspectorData.stepped(root.at, 1, direction, fine); }
+            reset => { InspectorData.reset(root.at, 1); }
+            modulate => { InspectorData.modulate(root.at, 1); }
+        }
+        if root.p.kind == 3: Segments {
+            y: (parent.height - self.height) / 2;
+            options: root.p.segments;
+            current: root.p.current;
+            horizontal-stretch: 1;
+            picked(index) => { InspectorData.picked(root.at, index); }
+        }
+        if root.p.kind == 4 || root.p.kind == 14: Select {
+            preview-fonts: root.p.kind == 14;
+            y: (parent.height - self.height) / 2;
+            height: 26px;
+            options: root.p.entries;
+            current: root.p.current;
+            placeholder: root.p.placeholder;
+            horizontal-stretch: 1;
+            picked(index) => { InspectorData.picked(root.at, index); }
+        }
+        if root.p.kind == 5: HorizontalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 28px;
+                height: 22px;
+                background: root.p.swatch;
+                border-radius: Theme.radius-control;
+                border-width: 1px;
+                border-color: Theme.rule-strong;
+            }
+            TextField {
+                y: (parent.height - self.height) / 2;
+                height: 26px;
+                monospace: true;
+                value: root.p.text;
+                horizontal-stretch: 1;
+                committed(text) => { InspectorData.written(root.at, text); }
+            }
+        }
+        if root.p.kind == 6: HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            ParamSwitch {
+                y: (parent.height - self.height) / 2;
+                on: root.p.on;
+                name: root.p.label;
+                flipped(on) => { InspectorData.flipped(root.at, on); }
+            }
+        }
+        if root.p.kind == 7 || root.p.kind == 12: TextField {
+            multiline: root.p.kind == 12;
+            y: (parent.height - self.height) / 2;
+            height: root.p.kind == 12 ? 108px : 26px;
+            value: root.p.text;
+            placeholder: root.p.placeholder;
+            horizontal-stretch: 1;
+            committed(text) => { InspectorData.written(root.at, text); }
+        }
+        if root.p.kind == 10 || root.p.kind == 11: Select {
+            y: (parent.height - self.height) / 2;
+            height: 26px;
+            options: root.p.entries;
+            text: root.p.text;
+            keep-open: root.p.kind == 10;
+            horizontal-stretch: 1;
+            picked(index) => { InspectorData.pressed(root.at, index, false); }
+        }
+        if root.p.kind == 8: HorizontalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            for k[b] in root.p.buttons: ParamKey {
+                horizontal-stretch: 1;
+                well: true;
+                y: (parent.height - self.height) / 2;
+                key: k;
+                clicked(alt) => {
+                    InspectorData.pressed(root.at, b, alt);
+                    if k.menu { VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height); }
+                }
+            }
+        }
+    }
+    if root.p.kind != 13: MapMark {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        kind: root.p.map-kind;
+        target: root.p.map-id;
+    }
+}
+
+// The rows of the inspector in a column that scrolls.
+export component InspectorBody inherits Rectangle {
+    // The tab it shows, its rows, and the place of the first of them among the rows of every tab shown (what a
+    // control says of its row).
+    in property <int> tab;
+    in property <[VjParam]> rows;
+    in property <int> first;
+    // The width of the label column; a narrow panel takes a narrower one, as `.tc .vj-f` does.
+    in property <length> label-w: 118px;
+    clip: true;
+    // A tab starts at its top, not where the one before was scrolled to.
+    changed tab => { flick.content-y = 0; }
+    flick := Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: max(column.preferred-height + 8px, root.height);
+        column := VerticalLayout {
+            x: 0;
+            y: 4px;
+            width: root.width - 8px;
+            spacing: 1px;
+            alignment: start;
+            for p[i] in root.rows: Rectangle {
+                // Inset the body at its boundaries, not between every parameter.
+                private property <length> top-inset: p.kind != 0 && (i == 0 || root.rows[i - 1].kind == 0) ? Theme.space-md : 0px;
+                private property <length> bottom-inset: p.kind != 0 && (i + 1 == root.rows.length || root.rows[i + 1].kind == 0) ? Theme.space-md : 0px;
+                height: row.height + self.top-inset + self.bottom-inset;
+                row := ParamRow {
+                    x: 0px;
+                    y: parent.top-inset;
+                    width: parent.width;
+                    p: p;
+                    at: root.first + i;
+                    rows: root.rows;
+                    local-index: i;
+                    label-w: root.label-w;
+                }
+            }
+        }
+    }
+    // The scroll bar, a thin line at the edge.
+    if flick.content-height > root.height + 1px: Rectangle {
+        x: root.width - 4px;
+        y: -flick.content-y / flick.content-height * root.height;
+        width: 3px;
+        height: root.height / flick.content-height * root.height;
+        background: Theme.rule-strong;
+        border-radius: 2px;
+    }
+}

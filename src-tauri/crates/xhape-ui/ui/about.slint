@@ -1,0 +1,266 @@
+import { Theme } from "theme.slint";
+import { Button, ButtonVariant, IconButton, Lamp, LampState, Legend, ModalFrame } from "widgets.slint";
+
+// Where the update panel is. The backend decides every transition; the window only names the state.
+export enum UpdateStep { idle, checking, current, available, installing, failed }
+
+// What the About window shows of the update: `version` is the release found, `code` what went wrong
+// (`updatePlaying` is the one code the window words itself), and `progress` the part downloaded, -1 when unknown.
+export struct UpdateView {
+    step: UpdateStep,
+    version: string,
+    code: string,
+    progress: float,
+}
+
+// Each host window has its own visibility; the shell owns update state and actions.
+export global AboutState {
+    in-out property <bool> visible;
+    in property <bool> animate-transitions: true;
+    in property <string> version;
+    in property <UpdateView> update;
+    callback check-update();
+    callback install-update();
+    callback open-link(string);
+}
+
+// The update panel: a recessed strip with a lamp and a status word, like an output row on the faceplate.
+export component UpdatePanel inherits Rectangle {
+    in property <UpdateView> update;
+    callback check();
+    callback install();
+    callback notes();
+    private property <UpdateStep> step: root.update.step;
+    private property <bool> busy: root.step == UpdateStep.checking || root.step == UpdateStep.installing;
+    // The release is known, so an install can be tried (again).
+    private property <bool> offer: root.step == UpdateStep.available || (root.step == UpdateStep.failed && root.update.version != "");
+
+    background: Theme.panel-lo;
+    min-height: col.min-height;
+    preferred-height: col.preferred-height;
+    Rectangle { y: 0; height: Theme.rule-width; background: Theme.rule; }
+    Rectangle { y: parent.height - Theme.rule-width; height: Theme.rule-width; background: Theme.rule; }
+
+    pure function message() -> string {
+        root.step == UpdateStep.checking ? @tr("about.update.checking" => "Checking for updates…")
+            : root.step == UpdateStep.current ? @tr("about.update.current" => "Xhape is up to date.")
+            : root.step == UpdateStep.available ? @tr("about.update.available" => "Version {0} is available.", root.update.version)
+            : root.step == UpdateStep.installing ? @tr("about.update.installingVersion" => "Downloading and installing {0}. Xhape restarts when it is done.", root.update.version)
+            : root.step == UpdateStep.failed ? (root.update.code == "updatePlaying" ? @tr("about.update.playing" => "Stop the transport before installing an update.") : @tr("about.update.failed" => "The update could not be completed."))
+            : @tr("about.update.idle" => "Check whether a newer version is out.")
+    }
+    pure function check-label() -> string {
+        root.step == UpdateStep.checking ? @tr("about.update.checkingShort" => "Checking…")
+            : root.step == UpdateStep.installing ? @tr("about.update.installingShort" => "Installing…")
+            : root.step == UpdateStep.idle ? @tr("about.update.check" => "Check for updates")
+            : root.step == UpdateStep.failed ? @tr("about.update.retry" => "Try again")
+            : @tr("about.update.checkAgain" => "Check again")
+    }
+
+    col := VerticalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 18px;
+        padding-bottom: 22px;
+        spacing: Theme.space-md;
+        accessible-role: groupbox;
+        accessible-label: @tr("about.update.legend" => "Updates");
+        Legend { text: @tr("about.update.legend" => "Updates").to-uppercase(); }
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            min-height: 2.8 * Theme.text-body;
+            Lamp {
+                state: root.step == UpdateStep.current ? LampState.on
+                    : root.step == UpdateStep.available || root.step == UpdateStep.installing ? LampState.cue
+                    : root.step == UpdateStep.failed ? LampState.fault : LampState.off;
+                y: 4px;
+            }
+            Text {
+                text: root.message();
+                accessible-role: text;
+                color: Theme.ink;
+                wrap: word-wrap;
+                vertical-alignment: top;
+            }
+        }
+        if root.step == UpdateStep.failed && root.update.code != "updatePlaying": Text {
+            text: root.update.code;
+            color: Theme.ink-faint;
+            font-family: Theme.font-measure;
+            font-size: Theme.text-key + 1px;
+            overflow: elide;
+        }
+        if root.step == UpdateStep.installing: Rectangle {
+            height: 4px;
+            background: Theme.panel;
+            Rectangle {
+                x: 0;
+                width: root.update.progress < 0 ? parent.width * 0.3 : parent.width * root.update.progress;
+                background: Theme.amber;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            if root.offer: Button {
+                horizontal-stretch: 1;
+                variant: ButtonVariant.primary;
+                text: root.step == UpdateStep.failed
+                    ? @tr("about.update.retryInstall" => "Try installing {0} again", root.update.version)
+                    : @tr("about.update.install" => "Install {0} and restart", root.update.version);
+                clicked => { root.install(); }
+            }
+            if root.offer: Button {
+                text: @tr("about.update.notes" => "What's new");
+                clicked => { root.notes(); }
+            }
+            if !root.offer: Button {
+                horizontal-stretch: 1;
+                icon: "refresh";
+                text: root.check-label();
+                enabled: !root.busy;
+                clicked => { root.check(); }
+            }
+        }
+    }
+}
+
+component Link inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 28px;
+    preferred-width: label.preferred-width + 20px;
+    background: touch.has-hover ? Theme.panel-hi : transparent;
+    border-width: Theme.rule-width;
+    border-color: touch.has-hover ? Theme.rule : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: touch.has-hover ? Theme.ink : Theme.ink-dim;
+        font-size: Theme.text-status;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// About: who made Xhape, which build this is, and the way to the next one.
+component AboutModal inherits ModalFrame {
+    active: AboutState.visible;
+    title: @tr("about.open" => "About Xhape");
+    dialog-width: 500px;
+    scroll-content: true;
+    dismissed => { AboutState.visible = false; }
+
+    HorizontalLayout {
+        alignment: stretch;
+        Text {
+            text: root.title;
+            color: Theme.ink;
+            font-size: Theme.text-title;
+            font-weight: Theme.weight-bold;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: "close";
+            tooltip: @tr("window.close" => "Close");
+            clicked => { root.dismissed(); }
+        }
+    }
+    VerticalLayout {
+        alignment: start;
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 12px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 4px;
+            Image {
+                source: @image-url("../../../../src/assets/xhape-symbol.svg");
+                height: 40px;
+                image-fit: contain;
+            }
+            Rectangle { height: Theme.space-sm - 6px; }
+            Text {
+                text: @tr("app.title" => "Xhape");
+                accessible-role: text;
+                color: Theme.ink;
+                font-size: 20px;
+                font-weight: Theme.weight-bold;
+                letter-spacing: 0.18 * 20px;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: @tr("about.tagline" => "Professional live visuals and show control for the stage.");
+                color: Theme.ink-dim;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                if AboutState.version != "": Rectangle {
+                    border-width: Theme.rule-width;
+                    border-color: Theme.rule-strong;
+                    border-radius: Theme.radius-control;
+                    preferred-width: version.preferred-width + 16px;
+                    version := Text {
+                        text: @tr("about.version" => "Version {0}", AboutState.version);
+                        color: Theme.ink;
+                        font-family: Theme.font-measure;
+                        font-size: Theme.text-status;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: @tr("about.developer" => "Developed by {0}", "BladeMaker");
+                    color: Theme.ink-faint;
+                    font-size: Theme.text-status;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: @tr("about.trademark" => "Xhape™ and the Xhape logo are trademarks of {0}.", "Juan Luis Caro Benito");
+                color: Theme.ink-faint;
+                font-size: Theme.text-legend;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+        }
+        UpdatePanel {
+            update: AboutState.update;
+            check => { if AboutState.visible { AboutState.check-update(); } }
+            install => { if AboutState.visible { AboutState.install-update(); } }
+            notes => { if AboutState.visible { AboutState.open-link("notes"); } }
+        }
+        GridLayout {
+            padding-top: 8px;
+            spacing: Theme.space-xs;
+            accessible-role: list;
+            accessible-label: @tr("about.links" => "Links");
+            Row {
+                Link { text: @tr("menu.docs" => "Documentation"); clicked => { if AboutState.visible { AboutState.open-link("docs"); } } }
+                Link { text: @tr("about.privacy" => "Privacy policy"); clicked => { if AboutState.visible { AboutState.open-link("privacy"); } } }
+            }
+            Row {
+                Link { text: "GitHub"; clicked => { if AboutState.visible { AboutState.open-link("repo"); } } }
+                Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { if AboutState.visible { AboutState.open-link("issues"); } } }
+            }
+        }
+    }
+}
+
+// Keep the frame alive for the exit transition; when fully hidden it is removed
+// from the item tree, including its interactive and accessible descendants.
+export component AboutOverlay inherits Rectangle {
+    opacity: AboutState.visible ? 1.0 : 0.0;
+    animate opacity { duration: AboutState.animate-transitions ? 150ms : 0ms; }
+    if AboutState.visible || root.opacity > 0.0: AboutModal {
+        width: root.width;
+        height: root.height;
+    }
+}

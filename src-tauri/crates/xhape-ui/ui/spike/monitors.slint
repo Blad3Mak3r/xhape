@@ -1,0 +1,13 @@
+// Spike 3: four monitors, each a 640x360 picture replaced every frame.
+export component Monitors inherits Window {
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    in property <image> m0;
+    in property <image> m1;
+    in property <image> m2;
+    in property <image> m3;
+    Image { x: 0px; y: 0px; width: 640px; height: 360px; source: root.m0; }
+    Image { x: 640px; y: 0px; width: 640px; height: 360px; source: root.m1; }
+    Image { x: 0px; y: 360px; width: 640px; height: 360px; source: root.m2; }
+    Image { x: 640px; y: 360px; width: 640px; height: 360px; source: root.m3; }
+}

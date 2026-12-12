@@ -1,0 +1,140 @@
+import { Theme } from "../theme.slint";
+import { FocusRing, KeyFocus } from "base.slint";
+
+// `.vj-knob`: a rotary knob of the VJ dashboard. Its arc runs 270 degrees from the lower left, and its pointer is at
+// the end of it. Dragging up or down moves it (Shift for fine): the glue says by how much, the knob only reports
+// the distance. Arrows step it, double click puts it back.
+export component Knob inherits Rectangle {
+    in property <float> value;
+    in property <string> name;
+    in property <bool> picked;
+    in property <bool> linked;
+    in property <bool> modulated;
+    in property <bool> compact;
+    in property <length> dial-size: 44px;
+    callback drag-moved(length, bool);
+    callback drag-ended(length, bool);
+    callback drag-cancelled();
+    callback stepped(int, bool);
+    callback reset();
+    private property <length> origin;
+    private property <bool> dragging;
+    // The dial is drawn on a 48 unit square scaled to 44px; the arc has radius 19 and starts at -225 degrees.
+    private property <float> v: clamp(root.value, 0, 1);
+    private property <angle> tip: (-225 + root.v * 270) * 1deg;
+    private property <string> arc: "M \{24 + 19 * cos(-225deg)} \{24 + 19 * sin(-225deg)} A 19 19 0 \{root.v * 270 > 180 ? 1 : 0} 1 \{24 + 19 * cos(root.tip)} \{24 + 19 * sin(root.tip)}";
+    private property <string> pointer: "M \{24 + 5 * cos(root.tip)} \{24 + 5 * sin(root.tip)} L \{24 + 13 * cos(root.tip)} \{24 + 13 * sin(root.tip)}";
+
+    background: Theme.vj-well;
+    border-radius: Theme.radius-control;
+    preferred-width: 52px;
+    height: root.compact ? root.dial-size + 8px : root.dial-size + 38px;
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: "\{round(root.value * 100)}";
+
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.RightArrow { root.stepped(1, event.modifiers.shift); return accept; }
+            if event.text == Key.DownArrow || event.text == Key.LeftArrow { root.stepped(-1, event.modifiers.shift); return accept; }
+            reject
+        }
+    }
+    if root.picked: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: Theme.phosphor;
+    }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 4px;
+        height: root.dial-size;
+        width: root.dial-size;
+        // Scaled from the 48 unit drawing.
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 48;
+            viewbox-height: 48;
+            commands: "M \{24 + 19 * cos(-225deg)} \{24 + 19 * sin(-225deg)} A 19 19 0 1 1 \{24 + 19 * cos(45deg)} \{24 + 19 * sin(45deg)}";
+            stroke: Theme.vj-line;
+            stroke-width: 2.75px;
+            fill: transparent;
+        }
+        if root.v > 0.002: Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 48;
+            viewbox-height: 48;
+            commands: root.arc;
+            stroke: root.modulated ? Theme.amber : Theme.phosphor;
+            stroke-width: 2.75px;
+            fill: transparent;
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.width * 24 / 44;
+            height: self.width;
+            background: Theme.vj-ctl-hi;
+            border-width: Theme.rule-width;
+            border-color: Theme.vj-line;
+            border-radius: self.width / 2;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 48;
+            viewbox-height: 48;
+            commands: root.pointer;
+            stroke: Theme.ink;
+            stroke-width: 1.85px;
+            stroke-line-cap: square;
+        }
+    }
+    if !root.compact: Text {
+        x: 2px;
+        y: root.dial-size + 6px;
+        width: root.width - 4px;
+        height: 14px;
+        text: "\{round(root.value * 100)}";
+        color: Theme.ink;
+        font-family: Theme.font-measure;
+        font-size: Theme.text-legend;
+        font-weight: Theme.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if !root.compact: Text {
+        x: 2px;
+        y: root.dial-size + 22px;
+        width: root.width - 4px;
+        height: 12px;
+        text: (root.linked ? "→ " : "") + root.name;
+        color: Theme.ink-faint;
+        font-size: Theme.text-key;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    FocusRing { shown: keys.ring; }
+    TouchArea {
+        mouse-cursor: MouseCursor.ns-resize;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.origin = self.absolute-position.y + self.mouse-y;
+                root.dragging = true;
+                keys.focus();
+            } else if event.kind == PointerEventKind.move && root.dragging {
+                root.drag-moved(root.origin - (self.absolute-position.y + self.mouse-y), event.modifiers.shift);
+            } else if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                root.drag-ended(root.origin - (self.absolute-position.y + self.mouse-y), event.modifiers.shift);
+            } else if event.kind == PointerEventKind.cancel && root.dragging {
+                root.dragging = false;
+                root.drag-cancelled();
+            }
+        }
+        double-clicked => { root.reset(); }
+    }
+}
