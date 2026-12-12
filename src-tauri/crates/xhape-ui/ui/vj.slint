@@ -2662,6 +2662,7 @@ export component VjWindow inherits BaseWindow {
     in property <string> show-name;
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
+    out property <bool> modal-open: root.asking-unsaved || root.presets-open || root.map-file-open;
     in property <[MenuTitle]> menus;
     title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
     no-frame: true;

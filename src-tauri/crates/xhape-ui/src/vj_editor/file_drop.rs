@@ -127,9 +127,12 @@ impl VjEditor {
         }
     }
 
+    fn accepts_file_drop(&self) -> bool {
+        self.accepts_project_input() && !self.window.get_modal_open()
+    }
+
     fn file_hit(&self, window: &slint::Window) -> Option<Hit> {
-        if !self.accepts_project_input()
-            || self.window.get_asking_unsaved()
+        if !self.accepts_file_drop()
             || !self
                 .window
                 .global::<DockData>()
@@ -161,7 +164,7 @@ impl VjEditor {
     }
 
     fn queue_file(self: &Rc<Self>, window: &slint::Window, path: PathBuf) {
-        if !self.accepts_project_input() {
+        if !self.accepts_file_drop() {
             return;
         }
         let mut drag = self.file_drag.borrow_mut();
@@ -202,7 +205,7 @@ impl VjEditor {
         let Some(pending) = self.file_drag.borrow_mut().pending.take() else {
             return;
         };
-        if !self.accepts_project_input() || !pending.paths.iter().any(|path| supported(path)) {
+        if !self.accepts_file_drop() || !pending.paths.iter().any(|path| supported(path)) {
             return;
         }
         let project = self.state.borrow().document.project().clone();
@@ -286,6 +289,32 @@ fn screen_cursor() -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vj_modals_block_file_drops_until_closed() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::VjWindow::new().unwrap();
+        let presets = window.global::<crate::PresetsData>();
+        let mappings = window.global::<crate::MapFileData>();
+
+        assert!(!window.get_modal_open());
+        presets.set_managing(true);
+        assert!(window.get_modal_open());
+        presets.set_managing(false);
+        presets.set_asking(true);
+        assert!(window.get_modal_open());
+        presets.set_asking(false);
+        presets.set_removing(true);
+        assert!(window.get_modal_open());
+        presets.set_removing(false);
+        mappings.set_asking(true);
+        assert!(window.get_modal_open());
+        mappings.set_asking(false);
+        window.set_asking_unsaved(true);
+        assert!(window.get_modal_open());
+        window.set_asking_unsaved(false);
+        assert!(!window.get_modal_open());
+    }
 
     fn grid() -> VjDropGrid {
         VjDropGrid {
