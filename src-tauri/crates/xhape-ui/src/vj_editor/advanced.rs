@@ -997,6 +997,9 @@ impl AdvancedOutput {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
+        if !editor.accepts_project_input() {
+            return;
+        }
         let project = editor.state.borrow().document.project().clone();
         let answered = editor.apply_output(ask(&self.app, project));
         let mut inner = self.inner.borrow_mut();

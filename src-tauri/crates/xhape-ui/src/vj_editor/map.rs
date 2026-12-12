@@ -300,10 +300,14 @@ impl VjEditor {
     /// A controller changed the show: what it did is the project from now on, as one step of undo once it is over.
     pub fn controlled(self: &Rc<Self>, controlled: Controlled) {
         let Controlled {
+            document,
             mut project,
             active,
             commit,
         } = controlled;
+        if document != self.document_id || !self.project_work.active() {
+            return;
+        }
         {
             let mut state = self.state.borrow_mut();
             let shown: &Project = state.document.project();
