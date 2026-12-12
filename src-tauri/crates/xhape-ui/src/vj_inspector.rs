@@ -203,13 +203,12 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             sig.push_str(&value);
         }
         Control::Numbers(numbers) => {
-            param.kind = if row.id.contains("/dashboard/knob/")
-                || row.id.starts_with("dashboard/knob/")
-            {
-                13
-            } else {
-                2
-            };
+            param.kind =
+                if row.id.contains("/dashboard/knob/") || row.id.starts_with("dashboard/knob/") {
+                    13
+                } else {
+                    2
+                };
             if let Some(first) = numbers.first() {
                 param.a = number(first, say, &mut sig);
             }
