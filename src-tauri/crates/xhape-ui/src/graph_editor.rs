@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ use xhape_project::graph::{
     CanvasClipboard, CanvasEdit, Macro, NodeKind, NodeMedia, Patch, PatchKind, ValueType,
 };
 
+use crate::shell::{ProjectWork, Shell};
 use crate::{
     GraphItem, GraphParameter, GraphPatchRow, GraphPort, GraphWindow, GraphWire, MenuEntry, Words,
 };
@@ -85,6 +86,8 @@ struct CanvasState {
 
 pub struct GraphEditor {
     pub window: GraphWindow,
+    shell: Weak<Shell>,
+    project_work: Arc<ProjectWork>,
     app: Arc<App>,
     project: Option<String>,
     draft: RefCell<Draft>,
@@ -144,6 +147,7 @@ impl FrameWorker {
     fn request<T: Send + 'static>(
         &self,
         pending: &FrameRequest<T>,
+        project: Arc<ProjectWork>,
         generation: u64,
         render: impl FnOnce() -> T + Send + 'static,
     ) -> bool {
@@ -163,7 +167,9 @@ impl FrameWorker {
         let (send, receive) = mpsc::channel();
         if worker
             .try_send(Box::new(move || {
-                let _ = send.send((generation, render()));
+                if let Some(frame) = project.run(render) {
+                    let _ = send.send((generation, frame));
+                }
             }))
             .is_err()
         {
@@ -190,7 +196,11 @@ fn entry(label: impl Into<slint::SharedString>) -> MenuEntry {
 }
 
 impl GraphEditor {
-    pub fn new(app: Arc<App>) -> Result<Rc<Self>, String> {
+    pub fn new(
+        shell: &Rc<Shell>,
+        app: Arc<App>,
+        project_work: Arc<ProjectWork>,
+    ) -> Result<Rc<Self>, String> {
         let window = GraphWindow::new().map_err(|error| error.to_string())?;
         crate::apply_widgets!(window);
         crate::gpu::watch(&window).map_err(|error| error.to_string())?;
@@ -202,6 +212,8 @@ impl GraphEditor {
             .collect();
         let editor = Rc::new(Self {
             window,
+            shell: Rc::downgrade(shell),
+            project_work,
             app,
             project,
             presets,
@@ -247,7 +259,9 @@ impl GraphEditor {
             ($callback:ident, |$($arg:ident),*| $body:expr) => {{
                 let weak = Rc::downgrade(self);
                 self.window.$callback(move |$($arg),*| {
-                    if let Some(editor) = weak.upgrade() {
+                    if let Some(editor) = weak.upgrade()
+                        && !editor.changing_project()
+                    {
                         ($body)(&editor $(, $arg)*);
                     }
                 });
@@ -261,15 +275,17 @@ impl GraphEditor {
         bind!(on_typed, |key, value| {
             |e: &Self, key: slint::SharedString, value: slint::SharedString| e.typed(&key, &value)
         });
-        bind!(on_canvas_size, |w, h| |e: &Self, w, h| {
-            let mut canvas = e.canvas.borrow_mut();
+        let weak = Rc::downgrade(self);
+        self.window.on_canvas_size(move |w, h| {
+            let Some(editor) = weak.upgrade() else { return };
+            let mut canvas = editor.canvas.borrow_mut();
             canvas.size = Point(w, h);
             let fit = w > 0.0 && h > 0.0 && std::mem::take(&mut canvas.fit_pending);
             drop(canvas);
             if fit {
-                e.action("fit");
+                editor.action("fit");
             } else {
-                e.draw();
+                editor.draw();
             }
         });
         bind!(on_canvas_press, |x, y, shift, alt, pan| {
@@ -301,12 +317,21 @@ impl GraphEditor {
         });
         let weak = Rc::downgrade(self);
         self.window.window().on_close_requested(move || {
-            if weak.upgrade().is_some_and(|editor| !editor.prepare_close()) {
+            if weak
+                .upgrade()
+                .is_some_and(|editor| editor.changing_project() || !editor.prepare_close())
+            {
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
                 slint::CloseRequestResponse::HideWindow
             }
         });
+    }
+
+    fn changing_project(&self) -> bool {
+        self.shell
+            .upgrade()
+            .is_some_and(|shell| shell.changing_project())
     }
 
     fn prepare_close(&self) -> bool {
@@ -1537,6 +1562,9 @@ impl GraphEditor {
     }
 
     fn preview(&self) {
+        if self.changing_project() {
+            return;
+        }
         let generation = self.generation.get();
         if let Some((at, answer)) = frame_ready(&self.preview_request)
             && at == generation
@@ -1585,9 +1613,12 @@ impl GraphEditor {
 
         if self.preview_request.borrow().is_none() {
             let (app, patch) = (self.app.clone(), patch.clone());
-            PREVIEW_WORKER.request(&self.preview_request, generation, move || {
-                app.graph_preview_frame(patch, show, textured)
-            });
+            PREVIEW_WORKER.request(
+                &self.preview_request,
+                Arc::clone(&self.project_work),
+                generation,
+                move || app.graph_preview_frame(patch, show, textured),
+            );
         }
         if self.viewer_request.borrow().is_none() {
             let visible = self.visible_viewers.borrow();
@@ -1595,10 +1626,15 @@ impl GraphEditor {
                 let at = self.viewer_cursor.get() % visible.len();
                 let id = visible[at].0.clone();
                 let (app, patch) = (self.app.clone(), patch.clone());
-                if VIEWER_WORKER.request(&self.viewer_request, generation, move || {
-                    let answer = app.graph_thumbnail_frame(patch, id.clone(), show, textured);
-                    (id, answer)
-                }) {
+                if VIEWER_WORKER.request(
+                    &self.viewer_request,
+                    Arc::clone(&self.project_work),
+                    generation,
+                    move || {
+                        let answer = app.graph_thumbnail_frame(patch, id.clone(), show, textured);
+                        (id, answer)
+                    },
+                ) {
                     self.viewer_cursor.set(at + 1);
                 }
             }

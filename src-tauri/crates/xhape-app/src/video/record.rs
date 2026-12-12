@@ -30,6 +30,7 @@ struct Finished {
 }
 
 pub struct Active {
+    document: String,
     stop: Arc<AtomicBool>,
     thread: JoinHandle<Result<Finished, String>>,
     started: Instant,
@@ -407,7 +408,7 @@ impl App {
             stop: Arc::clone(&stop),
             rate,
             slot: Arc::clone(&self.recording),
-            document,
+            document: document.clone(),
         };
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let thread = thread::Builder::new()
@@ -434,6 +435,7 @@ impl App {
             if audio { "with sound" } else { "no sound" }
         );
         let active = Active {
+            document,
             stop,
             thread,
             started: Instant::now(),
@@ -449,12 +451,22 @@ impl App {
     /// Finishes the recording and adds the file to the project's media, linked, as the project
     /// `project` has it.
     pub fn vj_record_stop(&self, project: Project) -> Result<RecordStop, String> {
-        let active = self
-            .recording
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .ok_or("no recording is running")?;
+        let active = {
+            let mut slot = self
+                .recording
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+            let recording = slot.as_ref().ok_or("no recording is running")?;
+            if session.recovery_revision().0 != recording.document
+                || session
+                    .vj_project()
+                    .is_none_or(|current| current.meta.id != project.meta.id)
+            {
+                return Err("the document is no longer open".into());
+            }
+            slot.take().ok_or("no recording is running")?
+        };
         let counters = Arc::clone(&active.counters);
         active.stop.store(true, Ordering::Relaxed);
         let finished = active
@@ -472,8 +484,11 @@ impl App {
         );
         let state = {
             let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-            s.update(project)
-                .and_then(|()| s.import_media(&finished.path))
+            if s.recovery_revision().0 != active.document {
+                return Err("the document is no longer open".into());
+            }
+            s.sync(project)
+                .and_then(|_| s.import_media(&finished.path))
                 .inspect_err(|err| log::warn!("project command failed: {err}"))
                 .map_err(|err| err.to_string())?
         };

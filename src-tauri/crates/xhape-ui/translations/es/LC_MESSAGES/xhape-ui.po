@@ -3115,6 +3115,14 @@ msgctxt "project.untitled"
 msgid "Untitled show"
 msgstr "Show sin título"
 
+msgctxt "project.recordingActive"
+msgid "Stop the recording before closing or opening another show."
+msgstr "Detén la grabación antes de cerrar o abrir otro show."
+
+msgctxt "project.transitionChanged"
+msgid "The show changed while preparing to close it. Review the changes and try again."
+msgstr "El show cambió mientras se preparaba el cierre. Revisa los cambios e inténtalo de nuevo."
+
 msgctxt "project.unsaved"
 msgid "Unsaved changes"
 msgstr "Cambios sin guardar"

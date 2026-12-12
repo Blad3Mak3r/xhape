@@ -81,6 +81,8 @@ export const chrome = {
   "window.restore": "Restaurar",
   "window.close": "Cerrar",
   "project.untitled": "Show sin título",
+  "project.recordingActive": "Detén la grabación antes de cerrar o abrir otro show.",
+  "project.transitionChanged": "El show cambió mientras se preparaba el cierre. Revisa los cambios e inténtalo de nuevo.",
   "project.unsaved": "Cambios sin guardar",
   "view.label": "Vista",
   "view.edit": "Edición",

@@ -70,6 +70,14 @@ impl Default for Grid {
 }
 
 impl Grid {
+    pub(crate) fn reset_project(&mut self) {
+        *self = Self {
+            link: self.link.take(),
+            ..Self::default()
+        };
+        stream::retain(|_| None);
+    }
+
     /// The instant the grid's clock started.
     pub fn origin(&self) -> Instant {
         self.started

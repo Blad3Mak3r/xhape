@@ -8,7 +8,8 @@ use std::sync::{Mutex, PoisonError};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{App, transport};
+use crate::App;
+use crate::session::ProjectRevision;
 use xhape_project::vj::{EffectTarget, VjOp};
 use xhape_project::vj_presets::{self, EffectPreset, Library, Template, TemplateInfo};
 use xhape_project::{Project, ProjectState, Result};
@@ -140,13 +141,21 @@ impl App {
 
     /// Starts a new VJ show with the structure of a template, as `project_new` starts a blank one.
     pub fn vj_template_new(&self, id: &str, name: &str) -> Result<ProjectState> {
+        self.vj_template_new_at(id, name, None)
+    }
+
+    pub fn vj_template_new_at(
+        &self,
+        id: &str,
+        name: &str,
+        expected: Option<&ProjectRevision>,
+    ) -> Result<ProjectState> {
         self.project_ensure_editable()?;
         let _voice = self.voice_transition()?;
         let template = vj_presets::load_template(&self.vj_templates_dir(), id)?;
-        transport::release(self.output());
-        self.audio().clear();
         log::info!("new show {name:?} from template {:?}", template.name);
-        self.recovery_transition(move |s| {
+        self.replace_project(expected, move |s| {
+            s.ensure_editable()?;
             let project = s.new_project_from_template(&template, name)?;
             Ok(ProjectState {
                 project,

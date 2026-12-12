@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use xhape_project::ProjectMode;
 
 use crate::App;
+use crate::session::ProjectRevision;
 use crate::voice::VoiceTransition;
 
 /// The project file the OS asked Xhape to open, kept until the launcher is done.
@@ -157,12 +158,7 @@ impl App {
         template: Option<&str>,
     ) -> Result<String, String> {
         // Only a reload of the same editor may restore its document. A new window must honor `path`.
-        self.recovery_transition(|s| {
-            s.clear();
-            Ok(())
-        })
-        .map_err(|err| err.to_string())?;
-        crate::transport::release(self.output());
+        self.project_close().map_err(|err| err.to_string())?;
         let path = if use_pending {
             self.pending_open().path()
         } else {
@@ -192,11 +188,15 @@ impl App {
 
     /// Closes the project once the window that replaces the editor is up.
     pub fn window_editor_closed(&self) -> Result<(), String> {
-        self.recovery_transition(|s| {
-            s.clear();
-            Ok(())
-        })
-        .map_err(|err| err.to_string())
+        self.window_editor_closed_at(None)
+    }
+
+    pub fn window_editor_closed_at(
+        &self,
+        expected: Option<&ProjectRevision>,
+    ) -> Result<(), String> {
+        self.close_project_session(expected)
+            .map_err(|err| err.to_string())
     }
 
     /// Restores a recovery record into the session. Answers the route of the editor; when the

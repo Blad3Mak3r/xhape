@@ -604,10 +604,22 @@ impl App {
         asset: &str,
         path: &Path,
     ) -> Result<ProjectState> {
+        let document = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recovery_revision()
+            .0
+            .to_owned();
         xhape_video::VideoFile::open(path)
             .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
         let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        s.update(project)?;
+        if s.recovery_revision().0 != document {
+            return Err(ProjectError::Invalid(
+                "the document is no longer open".into(),
+            ));
+        }
+        s.sync(project)?;
         // A copy in the video cache is kept in the project; any other is linked.
         let link = !path.starts_with(self.video_probes.cache());
         s.replace_video(asset, path, link)

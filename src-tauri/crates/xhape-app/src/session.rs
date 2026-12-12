@@ -18,6 +18,9 @@ use crate::{App, Event, transport, vj_media_tempos};
 
 pub type SharedSession = Arc<Mutex<Session>>;
 
+/// Identifies an open document and the revision the operator agreed to leave.
+pub type ProjectRevision = (String, u64);
+
 /// What importing a mappings file answers: the project with them and how many were taken.
 #[derive(Serialize)]
 pub struct MappingsImported {
@@ -58,6 +61,48 @@ impl App {
             .ensure_editable()
     }
 
+    pub(crate) fn replace_project<T>(
+        &self,
+        expected: Option<&ProjectRevision>,
+        replace: impl FnOnce(&mut Session) -> Result<T>,
+    ) -> Result<T> {
+        // Recording starts by locking this slot before inspecting the session.
+        let recording = self
+            .recording
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if recording.is_some() {
+            return Err(ProjectError::Invalid("project.recordingActive".into()));
+        }
+        let result = self.recovery_transition(|session| {
+            if let Some((id, revision)) = expected
+                && session.recovery_revision() != (id.as_str(), *revision)
+            {
+                return Err(ProjectError::Invalid("project.transitionChanged".into()));
+            }
+            replace(session)
+        })?;
+        transport::release(&self.output);
+        self.audio.clear();
+        self.grid
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .reset_project();
+        self.vj_learn_set(None);
+        self.modulation.reset_project();
+        self.video_output.reset_project();
+        Ok(result)
+    }
+
+    /// Closes the session and releases its runtime. The caller holds the voice transition.
+    pub(crate) fn close_project_session(&self, expected: Option<&ProjectRevision>) -> Result<()> {
+        self.replace_project(expected, |session| {
+            session.ensure_editable()?;
+            session.clear();
+            Ok(())
+        })
+    }
+
     /// Stops the output and replaces the project with a new one. Fails while voice work is unsaved.
     pub fn project_new(
         &self,
@@ -65,13 +110,22 @@ impl App {
         frame_rate: FrameRate,
         mode: Option<ProjectMode>,
     ) -> Result<ProjectState> {
+        self.project_new_at(name, frame_rate, mode, None)
+    }
+
+    pub fn project_new_at(
+        &self,
+        name: String,
+        frame_rate: FrameRate,
+        mode: Option<ProjectMode>,
+        expected: Option<&ProjectRevision>,
+    ) -> Result<ProjectState> {
         self.project_ensure_editable()?;
         let _voice = self.voice_transition()?;
-        transport::release(&self.output);
-        self.audio.clear();
         let mode = mode.unwrap_or_default();
         log::info!("new {mode:?} project {name:?}");
-        self.recovery_transition(move |s| {
+        self.replace_project(expected, move |s| {
+            s.ensure_editable()?;
             let project = s.new_project_of(&name, frame_rate, mode);
             Ok(ProjectState {
                 project,
@@ -83,29 +137,37 @@ impl App {
     /// Stops the output and replaces the project with the one in `path`. Fails while voice work is
     /// unsaved. The videos embedded in the project are unpacked in the background.
     pub fn project_open(&self, path: PathBuf) -> Result<ProjectState> {
+        self.project_open_at(path, None)
+    }
+
+    pub fn project_open_at(
+        &self,
+        path: PathBuf,
+        expected: Option<&ProjectRevision>,
+    ) -> Result<ProjectState> {
         self.project_ensure_editable()?;
         let _voice = self.voice_transition()?;
-        transport::release(&self.output);
-        self.audio.clear();
         let opened = path.clone();
         let voice_directory = self.paths.data.join("generated-voice");
-        let state = self.recovery_transition(move |s| {
-            let project = s.open(&path)?;
-            for generation in project
-                .timelines
-                .iter()
-                .flat_map(|t| &t.tracks)
-                .filter_map(|t| match &t.kind {
-                    xhape_project::TrackKind::Operator { orders, .. } => Some(orders),
-                    _ => None,
-                })
-                .flatten()
-                .filter_map(|o| o.generated.as_ref())
-            {
-                if let Some(asset) = project.assets.iter().find(|a| a.id == generation.asset) {
-                    s.retain_voice_asset(asset, &voice_directory)?;
+        let state = self.replace_project(expected, move |s| {
+            let project = s.open_prepared(&path, |next, project| {
+                for generation in project
+                    .timelines
+                    .iter()
+                    .flat_map(|t| &t.tracks)
+                    .filter_map(|t| match &t.kind {
+                        xhape_project::TrackKind::Operator { orders, .. } => Some(orders),
+                        _ => None,
+                    })
+                    .flatten()
+                    .filter_map(|o| o.generated.as_ref())
+                {
+                    if let Some(asset) = project.assets.iter().find(|a| a.id == generation.asset) {
+                        next.retain_voice_asset(asset, &voice_directory)?;
+                    }
                 }
-            }
+                Ok(())
+            })?;
             Ok(ProjectState {
                 project,
                 active: s.active(),
@@ -545,7 +607,7 @@ impl App {
     ) -> Result<xhape_project::vj_mapfile::ImportPlan> {
         self.run(|s| {
             let file = xhape_project::vj_mapfile::parse(&fs::read_to_string(path)?)?;
-            s.update(project)?;
+            s.sync(project)?;
             s.plan_vj_mappings(&file)
         })
     }
@@ -561,7 +623,7 @@ impl App {
     ) -> Result<MappingsImported> {
         self.run(|s| {
             let file = xhape_project::vj_mapfile::parse(&fs::read_to_string(path)?)?;
-            s.update(project)?;
+            s.sync(project)?;
             let (state, report) = s.import_vj_mappings(&file, choice)?;
             log::info!(
                 "mappings imported from {path}: {} taken, {} skipped",
@@ -674,6 +736,60 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn failed_open_preserves_the_document_and_running_grid() {
+        let dir = TempDir::new().unwrap();
+        let app = App::new(crate::Paths {
+            data: dir.path().to_path_buf(),
+            logs: dir.path().to_path_buf(),
+            cache: dir.path().to_path_buf(),
+        });
+        let old = app
+            .project_new("old".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+            .unwrap();
+        app.grid().lock().unwrap().set_paused(true, 120.0);
+        let path = dir.path().join("broken.xhape");
+        fs::write(&path, "invalid archive").unwrap();
+
+        assert!(app.project_open(path).is_err());
+        assert_eq!(
+            app.project_document().unwrap().unwrap().project,
+            old.project
+        );
+        assert!(app.grid().lock().unwrap().paused());
+
+        app.project_close().unwrap();
+        assert!(app.project_document().unwrap().is_none());
+        assert!(!app.grid().lock().unwrap().paused());
+    }
+
+    #[test]
+    fn replacing_a_project_should_refuse_changes_made_after_confirmation() {
+        let dir = TempDir::new().unwrap();
+        let app = App::new(crate::Paths {
+            data: dir.path().to_path_buf(),
+            logs: dir.path().to_path_buf(),
+            cache: dir.path().to_path_buf(),
+        });
+        let old = app
+            .project_new("old".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+            .unwrap();
+        let accepted = {
+            let session = app.session().lock().unwrap();
+            let (id, revision) = session.recovery_revision();
+            (id.to_owned(), revision)
+        };
+        let mut edited = old.project;
+        edited.name = "changed after confirmation".into();
+        app.project_sync(edited.clone()).unwrap();
+
+        let error = app.project_new_at("another".into(), FrameRate::Fps25, None, Some(&accepted));
+        assert!(
+            matches!(error, Err(ProjectError::Invalid(key)) if key == "project.transitionChanged")
+        );
+        assert_eq!(app.project_document().unwrap().unwrap().project, edited);
+    }
 
     #[test]
     fn delete_show_should_remove_the_file() {

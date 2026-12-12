@@ -220,23 +220,45 @@ impl Session {
 
     /// Opens and migrates a project in memory. Only an explicit save upgrades the archive on disk.
     pub fn open(&mut self, path: &Path) -> Result<Project> {
+        self.open_prepared(path, |_, _| Ok(()))
+    }
+
+    /// Opens a project and prepares any extra sources before replacing the current document.
+    pub fn open_prepared(
+        &mut self,
+        path: &Path,
+        prepare: impl FnOnce(&mut Self, &Project) -> Result<()>,
+    ) -> Result<Project> {
         self.ensure_editable()?;
         let path = std::path::absolute(path)?;
         let (mut project, _archive) = archive::open(&path)?;
-        // A file that moved with the project is found again; the rest stays offline, and opening
-        // never fails for it.
+        // A file that moved with the project is found again; the rest stays offline.
         media::resolve(&mut project, &path);
-        self.recovery_id = Uuid::new_v4().to_string();
-        self.recovery_revision += 1;
-        self.sources = archive_sources(&project, &path);
-        self.voice_sources.clear();
-        self.previews = Arc::default();
-        self.document = Some(Document::new(project.clone(), Some(path.to_path_buf())));
+        let mut next = Self {
+            execution_lock: self.execution_lock.clone(),
+            show_lock: self.show_lock.clone(),
+            recovery_id: Uuid::new_v4().to_string(),
+            recovery_revision: self.recovery_revision + 1,
+            sources: archive_sources(&project, &path),
+            document: Some(Document::new(project.clone(), Some(path))),
+            ..Self::default()
+        };
+        prepare(&mut next, &project)?;
+        *self = next;
         Ok(project)
     }
 
     /// Validates and remembers the latest state of the project being edited.
     pub fn update(&mut self, mut project: Project) -> Result<()> {
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|doc| doc.project.meta.id != project.meta.id)
+        {
+            return Err(ProjectError::Invalid(
+                "the document is no longer open".into(),
+            ));
+        }
         self.keep_graphs(&mut project);
         if self
             .document
