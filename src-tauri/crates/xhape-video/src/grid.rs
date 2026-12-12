@@ -476,9 +476,15 @@ impl GridPlay {
     /// playing, and it is launched there if it is not. `None` when the grid has no such clip, or
     /// the cue is empty.
     pub fn cue(&mut self, vj: &Vj, clip: &str, index: usize, now: impl Into<Tick>) -> Option<()> {
-        let tick = now.into();
-        let (layer, found) = vj.find_clip(clip)?;
+        let (_, found) = vj.find_clip(clip)?;
         let place = found.cues.get(index).copied().flatten()?;
+        self.seek_clip(vj, clip, f64::from(place), now)
+    }
+
+    /// Like a cue jump, but to an arbitrary position in the named clip.
+    pub fn seek_clip(&mut self, vj: &Vj, clip: &str, place: f64, now: impl Into<Tick>) -> Option<()> {
+        let tick = now.into();
+        let (layer, _) = vj.find_clip(clip)?;
         let playing = self
             .playing
             .get(&layer.id)
@@ -486,7 +492,7 @@ impl GridPlay {
         if !playing {
             self.launch(vj, clip, tick);
         }
-        self.scrub(&layer.id, f64::from(place), tick);
+        self.scrub(&layer.id, place, tick);
         Some(())
     }
 

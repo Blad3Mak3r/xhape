@@ -468,6 +468,8 @@ pub struct Head {
 #[derive(Clone)]
 pub enum Control {
     Head(Head),
+    /// The clip transport strip, with live data supplied separately by the native view.
+    Transport,
     /// Words, as the label.
     Note,
     /// A fact the row states beside its label, which cannot be changed here.

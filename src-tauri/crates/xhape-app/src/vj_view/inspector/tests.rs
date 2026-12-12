@@ -136,6 +136,7 @@ fn the_clip_panel_should_list_its_transport_and_transform() {
     };
     let rows = of(&project, &State::default(), &focus);
     for id in [
+        "/strip",
         "/duration",
         "/direction",
         "/speed",

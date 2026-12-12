@@ -40,7 +40,7 @@ export struct VjButton {
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
 // fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
 // actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
-// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector.
+// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector, 15 the transport strip.
 export struct VjParam {
     kind: int,
     label: string,
@@ -85,6 +85,15 @@ export global InspectorData {
     callback written(int, string);
     callback pressed(int, int, bool);
     callback folded(int);
+    in-out property <string> transport-clip;
+    in-out property <float> transport-start;
+    in-out property <float> transport-end: 1;
+    in-out property <float> transport-position: -1;
+    in-out property <[float]> transport-cues;
+    in-out property <[image]> transport-frames;
+    in-out property <float> transport-aspect: 1.7778;
+    callback transport-seek(string, float);
+    callback transport-region(string, bool, float, bool);
 }
 
 // A thin track with the value filled in, which a drag along it moves.
@@ -378,6 +387,133 @@ component DashboardBank inherits Rectangle {
     }
 }
 
+// The same strip as the former web inspector: frames, region, cues and a separate live playhead.
+component TransportStrip inherits Rectangle {
+    in property <string> label;
+    private property <length> tile-width: max(1px, root.height * InspectorData.transport-aspect);
+    private property <int> tiles: max(1, ceil(root.width / root.tile-width));
+    private property <length> handle-width: 9px;
+    private property <string> held-clip;
+    height: 44px;
+    background: Theme.vj-well;
+    border-width: Theme.rule-width;
+    border-color: Theme.vj-line;
+    clip: true;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(max(0, InspectorData.transport-position) * 100) + "%";
+
+    for i in root.tiles: Image {
+        visible: InspectorData.transport-frames.length > 0;
+        x: i * root.tile-width;
+        y: 0px;
+        width: root.tile-width;
+        height: root.height;
+        image-fit: fill;
+        source: InspectorData.transport-frames.length > 0
+            ? InspectorData.transport-frames[min(InspectorData.transport-frames.length - 1,
+                floor((i + 0.5) * root.tile-width / max(1px, root.width) * InspectorData.transport-frames.length))]
+            : @image-url("");
+    }
+    Rectangle {
+        x: 0px;
+        width: root.width * InspectorData.transport-start;
+        background: #101419cc;
+    }
+    Rectangle {
+        x: root.width * InspectorData.transport-end;
+        width: root.width - self.x;
+        background: #101419cc;
+    }
+    for cue[i] in InspectorData.transport-cues: Rectangle {
+        visible: cue >= 0;
+        x: clamp(cue * root.width, 0px, max(0px, root.width - 12px));
+        y: 0px;
+        width: 12px;
+        height: 13px;
+        background: Theme.amber;
+        Text {
+            text: "\{i + 1}";
+            font-family: Theme.font-measure;
+            font-size: 10px;
+            color: Theme.panel-lo;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 0px;
+            y: 13px;
+            width: 1px;
+            height: root.height - 13px;
+            background: Theme.amber;
+        }
+    }
+    if InspectorData.transport-position >= 0: Rectangle {
+        x: clamp(InspectorData.transport-position * root.width - 1px, 0px, max(0px, root.width - 2px));
+        width: 2px;
+        background: Theme.signal;
+    }
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                let from = InspectorData.transport-position >= 0 ? InspectorData.transport-position : InspectorData.transport-start;
+                InspectorData.transport-seek(InspectorData.transport-clip, clamp(from + (event.text == Key.LeftArrow ? -0.01 : 0.01), 0, 1));
+                return accept;
+            }
+            reject
+        }
+    }
+    seek := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.held-clip = InspectorData.transport-clip;
+                keys.focus();
+                InspectorData.transport-seek(root.held-clip, clamp(self.mouse-x / max(1px, self.width), 0, 1));
+            } else if event.kind == PointerEventKind.move && self.pressed {
+                InspectorData.transport-seek(root.held-clip, clamp(self.mouse-x / max(1px, self.width), 0, 1));
+            }
+        }
+    }
+    for end in [false, true]: Rectangle {
+        x: clamp((end ? InspectorData.transport-end : InspectorData.transport-start) * root.width - (end ? root.handle-width : 0px), 0px, max(0px, root.width - root.handle-width));
+        y: 0px;
+        width: root.handle-width;
+        height: root.height;
+        background: grip.has-hover || grip.pressed ? Theme.ink : Theme.phosphor;
+        accessible-role: slider;
+        accessible-label: end ? @tr("vj.transport.out" => "Region end") : @tr("vj.transport.in" => "Region start");
+        accessible-value: round((end ? InspectorData.transport-end : InspectorData.transport-start) * 100) + "%";
+        for line in 2: Rectangle {
+            x: 3px + line * 2px;
+            y: 14px;
+            width: 1px;
+            height: root.height - 28px;
+            background: Theme.panel-lo;
+        }
+        grip := TouchArea {
+            mouse-cursor: MouseCursor.ew-resize;
+            private property <length> offset;
+            private property <string> clip;
+            private property <bool> moved-handle;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    self.clip = InspectorData.transport-clip;
+                    self.offset = self.mouse-x - (end ? root.handle-width : 0px);
+                    self.moved-handle = false;
+                } else if event.kind == PointerEventKind.move && self.pressed {
+                    self.moved-handle = true;
+                    InspectorData.transport-region(self.clip, end, clamp((parent.x + self.mouse-x - self.offset) / max(1px, root.width), 0, 1), false);
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && self.moved-handle {
+                    self.moved-handle = false;
+                    InspectorData.transport-region(self.clip, end, end ? InspectorData.transport-end : InspectorData.transport-start, true);
+                }
+            }
+        }
+    }
+    FocusRing { shown: keys.ring; }
+}
+
 component ParamRow inherits Rectangle {
     in property <VjParam> p;
     in property <int> at;
@@ -390,6 +526,7 @@ component ParamRow inherits Rectangle {
 
     height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
         : root.p.kind == 1 ? note.preferred-height + 8px
+        : root.p.kind == 15 ? 44px
         : root.p.kind == 12 ? 116px
         : root.p.kind == 13 ? (root.bank-start ? (root.width >= 368px ? 104px : 204px) : 0px)
         : max(30px, name-measure.preferred-height + 8px);
@@ -501,8 +638,13 @@ component ParamRow inherits Rectangle {
         start: root.local-index;
         first: root.at - root.local-index;
     }
+    if root.p.kind == 15: TransportStrip {
+        x: Theme.space-md;
+        width: root.width - 2 * Theme.space-md;
+        label: root.p.label;
+    }
     // A label and its control.
-    if root.p.kind >= 2 && root.p.kind != 13: HorizontalLayout {
+    if root.p.kind >= 2 && root.p.kind != 13 && root.p.kind != 15: HorizontalLayout {
         padding-left: Theme.space-md + (root.sub ? 14px : 0px);
         padding-right: Theme.space-md;
         spacing: 10px;

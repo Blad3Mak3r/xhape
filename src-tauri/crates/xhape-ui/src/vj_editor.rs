@@ -968,6 +968,13 @@ impl VjEditor {
                 },
                 &words,
             );
+            self.inspector.borrow_mut().draw_transport(
+                &self.window,
+                project,
+                state.selection.clip.as_deref(),
+                &state.library,
+                &state.play,
+            );
             self.draw_library(&state, &words);
             let on_air = state.play.playing.iter().any(|p| p.level > 0.0);
             self.dock_draw(&shown, &words, on_air);

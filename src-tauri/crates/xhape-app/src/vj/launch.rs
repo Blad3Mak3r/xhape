@@ -28,6 +28,17 @@ impl App {
         })
     }
 
+    /// Seeks the named clip, launching it if necessary, never scrubbing a different clip on its layer.
+    pub fn vj_seek_clip(&self, clip: &str, position: f64) -> Result<GridState> {
+        if !position.is_finite() {
+            return Err(ProjectError::Invalid("a position is a number".into()));
+        }
+        play(self, |play, vj, now| {
+            play.seek_clip(vj, clip, position.clamp(0.0, 1.0), now)
+                .ok_or_else(|| ProjectError::Invalid(format!("no clip {clip}")))
+        })
+    }
+
     /// Jumps to cue number `index` (0 to 7) of a clip: the clip's playhead moves there if it plays,
     /// and the clip is launched there if it does not.
     pub fn vj_cue(&self, clip: &str, index: usize) -> Result<GridState> {
