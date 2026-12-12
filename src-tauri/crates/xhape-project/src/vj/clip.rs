@@ -14,6 +14,9 @@ pub struct Clip {
     /// Id of an entry in `Project::videos`; empty (absent) for a generator.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub asset: String,
+    /// The clip has no audio voice, without changing its source video or the layer's volume.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub audio_removed: bool,
     /// What makes the clip's picture when it is not a video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generator: Option<Generator>,
@@ -261,6 +264,7 @@ pub(crate) fn new_clip(id: String, asset: String, generator: Option<Generator>) 
         column: None,
         slot: None,
         asset,
+        audio_removed: false,
         generator,
         name: None,
         playback: Playback::Loop,
