@@ -954,3 +954,36 @@ fn text_block_should_keep_lines_and_offer_fonts_and_styles() {
         Control::Select { .. }
     ));
 }
+
+#[test]
+fn inspector_sections_should_fold_independently_without_editing_the_show() {
+    let (project, layer, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    for tab in [Tab::Clip, Tab::Layer] {
+        let mut state = State {
+            tab,
+            ..State::default()
+        };
+        let open = of(&project, &state, &focus);
+        let properties = find(&open, "/properties").fold();
+        let transform = find(&open, "/transform").fold();
+        assert!(state.apply(&properties));
+        let folded = of(&project, &state, &focus);
+        assert!(folded.len() < open.len());
+        assert!(!folded.iter().any(|row| row.id.ends_with("/name")));
+        find(&folded, "/scale");
+        assert!(state.apply(&transform));
+        let folded = of(&project, &state, &focus);
+        assert!(!folded.iter().any(|row| row.id.ends_with("/scale")));
+        find(&folded, "/fx");
+        assert!(state.apply(&properties));
+        let folded = of(&project, &state, &focus);
+        find(&folded, "/name");
+        assert!(!folded.iter().any(|row| row.id.ends_with("/scale")));
+        assert!(state.apply(&transform));
+        assert_eq!(keys(&of(&project, &state, &focus)), keys(&open));
+    }
+}

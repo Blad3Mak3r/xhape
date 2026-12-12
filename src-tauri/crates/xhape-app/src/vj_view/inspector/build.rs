@@ -20,14 +20,28 @@ use crate::vj_view::grid::{self, BlendRow, ClipLabel, Pick};
 
 /// The rows of the panel `state.tab` shows.
 pub fn rows(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec<Row> {
-    match state.tab {
+    let mut rows = match state.tab {
         Tab::Clip => clip(vj, videos, focus, state),
         Tab::Layer => layer(vj, videos, focus, state),
         Tab::Group => group(vj, state),
         Tab::Composition => composition(vj, state),
         Tab::Dashboard => dashboard::rows(vj, videos, &Scope::Composition, &vj.dashboard, state),
         Tab::Mappings => super::mappings::rows(vj, videos, state),
-    }
+    };
+    // Keep each section's header and omit its body, including nested effect/modulation rows.
+    let mut hidden = false;
+    rows.retain_mut(|row| {
+        if let Control::Head(head) = &mut row.control
+            && let Some((id, folded)) = &mut head.fold
+            && id.starts_with("section:")
+        {
+            *folded = state.folded.contains(id);
+            hidden = *folded;
+            return true;
+        }
+        !hidden
+    });
+    rows
 }
 
 fn empty(key: &str) -> Vec<Row> {
@@ -35,7 +49,7 @@ fn empty(key: &str) -> Vec<Row> {
 }
 
 fn section(id: &str, key: &str) -> Row {
-    Row::head(id, Word::key(key), Head::default())
+    Row::section(id, Word::key(key), Head::default())
 }
 
 fn text_row(
@@ -321,7 +335,7 @@ fn transform(holder: &Holder<'_>, state: &State) -> Vec<Row> {
         };
         (number, name.and_then(|name| holder.modulated(name)))
     };
-    let mut out = Vec::new();
+    let mut out = vec![section(&format!("{id}/transform"), "vj.inspector.transform")];
     let scale = (0.0, MAX_SCALE);
     let offset = (-MAX_OFFSET, MAX_OFFSET);
     out.extend(number_row(
@@ -701,9 +715,6 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             trigger,
         },
     ));
-    if let Some(generator) = &clip.generator {
-        out.extend(generator_rows(clip, generator, &state.open));
-    }
     if !endless {
         let clip_id = id.clone();
         out.push(segments(
@@ -729,6 +740,16 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
                 fit,
             },
         ));
+    }
+    if let Some(generator) = &clip.generator {
+        let settings = generator_rows(clip, generator, &state.open);
+        if !settings.is_empty() {
+            out.push(section(
+                &format!("{id}/generator-section"),
+                "vj.inspector.generator",
+            ));
+            out.extend(settings);
+        }
     }
     out.extend(transform(&Holder::Clip(clip), state));
     out.extend(stack(

@@ -632,7 +632,7 @@ fn mapping_rows(vj: &Vj, videos: &[VideoAsset], m: &Mapping, state: &State) -> V
 pub(super) fn rows(vj: &Vj, videos: &[VideoAsset], state: &State) -> Vec<Row> {
     let all = &vj.mappings;
     let mut rows = vec![
-        Row::head(
+        Row::section(
             "count",
             Word::with("vj.mappings.count", all.len()),
             Head::default(),

@@ -1,7 +1,7 @@
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -417,7 +417,9 @@ component ParamRow inherits Rectangle {
 
     // A head: a section legend, or an effect's name with its keys.
     if root.p.kind == 0: Rectangle {
-        background: root.p.fold >= 0 ? Theme.vj-head : transparent;
+        background: root.p.fold >= 0 ? Theme.vj-row : transparent;
+        border-width: root.p.fold >= 0 ? Theme.rule-width : 0px;
+        border-color: Theme.vj-line;
         border-radius: Theme.radius-control;
         HorizontalLayout {
             padding-left: 12px;
@@ -425,11 +427,31 @@ component ParamRow inherits Rectangle {
             spacing: 2px;
             alignment: stretch;
             if root.p.fold >= 0: Rectangle {
-                width: head-name.preferred-width + 30px;
-                horizontal-stretch: 0;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                background: header-touch.has-hover ? Theme.vj-ctl-hi : transparent;
+                border-radius: Theme.radius-control;
+                accessible-role: button;
+                accessible-label: root.p.label;
+                accessible-expandable: true;
+                accessible-expanded: root.p.fold == 0;
+                accessible-action-default => { InspectorData.folded(root.at); }
+                header-keys := KeyFocus {
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == " " {
+                            InspectorData.folded(root.at);
+                            return accept;
+                        }
+                        if (event.text == Key.LeftArrow && root.p.fold == 0) || (event.text == Key.RightArrow && root.p.fold == 1) {
+                            InspectorData.folded(root.at);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
                 HorizontalLayout {
-                    spacing: 4px;
-                    alignment: start;
+                    padding-right: 4px;
+                    spacing: 6px;
                     Icon {
                         name: root.p.fold == 1 ? "chevron-right" : "chevron-down";
                         tint: Theme.ink-dim;
@@ -437,16 +459,28 @@ component ParamRow inherits Rectangle {
                         height: 12px;
                         y: (parent.height - self.height) / 2;
                     }
-                    head-name := Text {
+                    Text {
                         text: root.p.label;
                         color: Theme.ink;
                         font-size: 12.5px;
                         font-weight: Theme.weight-semibold;
                         vertical-alignment: center;
                         overflow: elide;
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                    }
+                    if root.p.count != "": Text {
+                        text: root.p.count;
+                        color: Theme.ink-faint;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
-                TouchArea { clicked => { InspectorData.folded(root.at); } }
+                FocusRing { shown: header-keys.ring; }
+                header-touch := TouchArea {
+                    clicked => { header-keys.focus(); InspectorData.folded(root.at); }
+                }
             }
             if root.p.fold < 0: Text {
                 text: root.p.label.to-uppercase();
@@ -456,7 +490,7 @@ component ParamRow inherits Rectangle {
                 letter-spacing: 0.1 * Theme.text-legend;
                 vertical-alignment: center;
             }
-            Text {
+            if root.p.fold < 0: Text {
                 text: root.p.count;
                 color: Theme.ink-faint;
                 font-size: 11px;

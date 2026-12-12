@@ -135,7 +135,7 @@ pub struct State {
     pub tab: Tab,
     /// The group the Group tab shows.
     pub group: Option<String>,
-    /// The effects folded shut, by id.
+    /// The sections, effects and mappings folded shut, by their stable ids.
     pub folded: HashSet<String>,
     /// The settings whose modulation is open, by [`modulation::key`].
     pub open: HashSet<String>,
@@ -195,7 +195,7 @@ pub enum Do {
     Nothing,
     /// An edit of the project.
     Edit(VjOp),
-    /// Folds an effect shut, or opens it (by id).
+    /// Folds an inspector section or an effect shut, or opens it (by id).
     Fold(String),
     /// Opens the modulation of a setting, or closes it (by [`modulation::key`]).
     Open(String),
@@ -550,6 +550,13 @@ impl Row {
 
     pub(crate) fn head(id: impl Into<String>, label: Word, head: Head) -> Self {
         Self::new(id, label, Control::Head(head))
+    }
+
+    /// A top-level section, ending at the next section (nested effect heads do not end it).
+    pub(crate) fn section(id: impl Into<String>, label: Word, mut head: Head) -> Self {
+        let id = id.into();
+        head.fold = Some((format!("section:{id}"), false));
+        Self::head(id, label, head)
     }
 
     pub(crate) fn numbers(id: impl Into<String>, label: Word, numbers: Vec<Number>) -> Self {

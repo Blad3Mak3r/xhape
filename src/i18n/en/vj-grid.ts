@@ -129,6 +129,8 @@ export const vjGrid = {
   "vj.previewEmpty": "Select a clip to preview it",
   "vj.launchOn": "Launch on {layer}",
   "vj.inspector.clip": "Clip",
+  "vj.inspector.transform": "Transform",
+  "vj.inspector.generator": "Generator",
   "vj.inspector.layer": "Layer",
   "vj.inspector.composition": "Composition",
   "vj.inspector.noClip": "Select a clip of the grid",
