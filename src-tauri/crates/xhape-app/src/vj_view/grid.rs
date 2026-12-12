@@ -10,6 +10,19 @@ use xhape_project::vj::{Autopilot, Blend, Generator, Group, Layer, Level, Side, 
 use super::Name;
 use crate::vj::GridState;
 
+/// The screen lists layers top first, the project stores them bottom first.
+/// MoveLayer removes the source before inserting it at the requested index.
+pub fn layer_drop(vj: &Vj, source: &str, target: &str, above: bool) -> Option<VjOp> {
+    let index = |id: &str| vj.layers.iter().position(|layer| layer.id == id);
+    let from = index(source)?;
+    let gap = index(target)? + usize::from(above);
+    let to = gap - usize::from(from < gap);
+    (from != to).then(|| VjOp::MoveLayer {
+        layer: source.to_owned(),
+        to,
+    })
+}
+
 /// A number of seconds as `MM:SS`, rounded up.
 pub fn clock(seconds: f64) -> String {
     let whole = seconds.max(0.0).ceil() as u64;
@@ -708,6 +721,32 @@ mod tests {
 
     fn idle() -> GridState {
         GridState::default()
+    }
+
+    #[test]
+    fn layer_drops_use_the_visible_edge_after_removing_the_source() {
+        let (project, count) = show();
+        let vj = &project.vj;
+        let bottom = &vj.layers[0].id;
+        let top = &vj.layers[count - 1].id;
+        let middle = &vj.layers[1].id;
+        assert_eq!(
+            layer_drop(vj, bottom, top, true),
+            Some(VjOp::MoveLayer {
+                layer: bottom.clone(),
+                to: count - 1
+            })
+        );
+        assert_eq!(
+            layer_drop(vj, top, bottom, false),
+            Some(VjOp::MoveLayer {
+                layer: top.clone(),
+                to: 0
+            })
+        );
+        assert_eq!(layer_drop(vj, bottom, middle, false), None);
+        assert_eq!(layer_drop(vj, top, top, true), None);
+        assert_eq!(layer_drop(vj, "gone", bottom, true), None);
     }
 
     #[test]

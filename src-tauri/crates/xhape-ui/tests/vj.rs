@@ -274,14 +274,10 @@ fn cascading_menus_should_keep_the_menubar_reachable() {
     );
 }
 
-// Exercise the actual grid without a project, video decoder or GPU: the hover is a local visual state.
-#[test]
-fn occupied_inactive_clips_should_show_an_outline_on_hover() {
-    use i_slint_backend_testing::ElementHandle;
-    use slint::platform::WindowEvent;
-    use slint::{Image, LogicalPosition, ModelRc, SharedPixelBuffer, VecModel};
-    use std::cell::Cell;
-    use xhape_ui::{DockData, DockLeaf, Theme, VjCell, VjColumn, VjLayer};
+// Exercise the actual grid without a project, video decoder or GPU.
+fn interaction_grid() -> (VjWindow, Rc<MinimalSoftwareWindow>) {
+    use slint::{Image, ModelRc, SharedPixelBuffer, VecModel};
+    use xhape_ui::{DockData, DockLeaf, VjCell, VjColumn, VjLayer};
 
     slint::platform::set_platform(Box::new(Headless)).unwrap();
     let window = VjWindow::new().unwrap();
@@ -337,6 +333,77 @@ fn occupied_inactive_clips_should_show_an_outline_on_hover() {
         },
     ])));
 
+    (window, surface)
+}
+
+#[test]
+fn exit_cancels_a_clip_drag_and_the_next_drag_can_drop() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{DataTransfer, LogicalPosition};
+    use std::cell::Cell;
+    use xhape_ui::LibraryData;
+
+    let (window, surface) = interaction_grid();
+    let data = window.global::<VjData>();
+    data.on_clip_transfer(|id| {
+        let mut transfer = DataTransfer::default();
+        transfer.set_plain_text(id);
+        transfer
+    });
+    let library = window.global::<LibraryData>();
+    library.on_payload_of(|data| data.plain_text().unwrap());
+    let dropped = Rc::new(Cell::new(None));
+    let seen = dropped.clone();
+    data.on_cell_dropped(move |row, col, edge, _| seen.set(Some((row, col, edge))));
+    slint::platform::update_timers_and_animations();
+    let strip = |label| {
+        let item = ElementHandle::find_by_accessible_label(&window, label)
+            .next()
+            .unwrap();
+        let p = item.absolute_position();
+        let size = item.size();
+        LogicalPosition::new(p.x + size.width / 2.0, p.y + size.height - 8.0)
+    };
+    let from = strip("Dark clip");
+    let to = strip("Light clip");
+    let button = PointerEventButton::Left;
+    for cancel in [true, false] {
+        surface.dispatch_event(WindowEvent::PointerMoved { position: from });
+        surface.dispatch_event(WindowEvent::PointerPressed {
+            position: from,
+            button,
+        });
+        surface.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new((from.x + to.x) / 2.0, from.y),
+        });
+        surface.dispatch_event(WindowEvent::PointerMoved { position: to });
+        slint::platform::update_timers_and_animations();
+        assert!(library.get_dragging());
+        if cancel {
+            surface.dispatch_event(WindowEvent::PointerExited);
+        }
+        surface.dispatch_event(WindowEvent::PointerReleased {
+            position: to,
+            button,
+        });
+        slint::platform::update_timers_and_animations();
+        assert!(!library.get_dragging());
+        assert_eq!(dropped.take(), (!cancel).then_some((0, 1, 0)));
+    }
+}
+
+#[test]
+fn occupied_inactive_clips_should_show_an_outline_on_hover() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::LogicalPosition;
+    use slint::platform::WindowEvent;
+    use std::cell::Cell;
+    use xhape_ui::Theme;
+
+    let (window, surface) = interaction_grid();
+    let data = window.global::<VjData>();
+    let (width, height) = (1280u32, 800u32);
     let actions = Rc::new(Cell::new(0));
     let launched = actions.clone();
     data.on_cell_launched(move |_, _| launched.set(launched.get() + 1));

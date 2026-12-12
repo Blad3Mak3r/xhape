@@ -117,8 +117,31 @@ export struct VjCell {
     progress: float,
 }
 
+// The visible clip area in logical window pixels, including its scroll offsets.
+export struct VjDropGrid {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    cell-width: float,
+    row-height: float,
+    gap: float,
+    scroll-x: float,
+    scroll-y: float,
+    min-x: float,
+    min-y: float,
+    header-width: float,
+}
+
 export global VjData {
     // ---- The grid ----
+    in-out property <VjDropGrid> external-geometry;
+    in-out property <length> grid-x;
+    in-out property <length> grid-y;
+    // A native file drag lights the same cell/edge as an internal drag. The column count names the end zone.
+    in-out property <int> external-row: -1;
+    in-out property <int> external-column: -1;
+    in-out property <int> external-edge: 0;
     in-out property <[VjLayer]> layers;
     in-out property <[VjDeck]> decks;
     in-out property <[VjColumn]> columns;
@@ -185,6 +208,8 @@ export global VjData {
     callback layer-stopped(int);
     callback layer-menu(int);
     callback layer-selected(int);
+    pure callback layer-of(data-transfer) -> string;
+    callback layer-dropped(string, string, bool);
     callback layer-renamed(int, string);
     callback layer-blend-picked(int, int);
     callback layer-transition-picked(int, int);
@@ -194,6 +219,7 @@ export global VjData {
     callback cell-launched(int, int);
     callback cell-released(int, int);
     callback cell-selected(int, int);
+    callback cell-toggled(int, int);
     callback cell-menu(int, int);
     callback cell-renamed(int, int, string);
     // What was dropped (the text its drag carried: a clip, a file, a generator or an effect) on a row's cell, and where
@@ -1299,15 +1325,27 @@ component LayerName inherits Rectangle {
             horizontal-stretch: 0;
             max-width: 110px;
             // The name takes the clicks of the header's own area, so it passes them on: select and the menu.
-            TouchArea {
-                pointer-event(event) => {
-                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
-                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
-                        VjData.layer-menu(root.at);
-                        VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            DragArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                enabled: !MapState.on;
+                allow-move: true;
+                data: LibraryData.transfer("layer:" + root.layer.id);
+                drag-image: @image-url("icons/move.svg");
+                changed dragging => { LibraryData.dragging = self.dragging; }
+                TouchArea {
+                    mouse-cursor: MouseCursor.grab;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                            VjData.layer-menu(root.at);
+                            VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
                     }
+                    double-clicked => { VjData.renaming-layer = root.at; }
                 }
-                double-clicked => { VjData.renaming-layer = root.at; }
             }
         }
         if root.renaming: InlineName {
@@ -1591,6 +1629,29 @@ component LayerHeader inherits Rectangle {
             }
         }
     }
+    private property <bool> above;
+    layer-drop := DropArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-drop(event) => {
+            root.above = event.position.y < root.height / 2;
+            if VjData.layer-of(event.data) == "" || VjData.layer-of(event.data) == root.layer.id { return DragAction.none; }
+            DragAction.move
+        }
+        dropped(event) => {
+            VjData.layer-dropped(VjData.layer-of(event.data), root.layer.id, event.position.y < root.height / 2);
+            return DragAction.move;
+        }
+    }
+    if layer-drop.has-drag: Rectangle {
+        x: 0px;
+        y: root.above ? 0px : root.height - 3px;
+        width: root.width;
+        height: 3px;
+        background: Theme.phosphor;
+    }
 }
 
 // `.vj-lname` of a group: the fold chevron, its number (`G1`) and its name, which a double click renames in place.
@@ -1849,7 +1910,9 @@ component GridCell inherits Rectangle {
     private property <length> edge-w: min(12px, root.width / 4);
     // Where the pointer is on the cell while a drag is over it: -1 left, 0 middle, 1 right.
     private property <int> edge: 0;
-    private property <bool> over: drop.has-drag;
+    private property <bool> external-over: VjData.external-row == root.at-row && VjData.external-column == root.at-col;
+    private property <bool> over: drop.has-drag || root.external-over;
+    private property <int> shown-edge: root.external-over ? VjData.external-edge : root.edge;
     background: root.filled ? Theme.vj-black : Theme.vj-well;
     border-radius: 2px;
     clip: true;
@@ -1997,7 +2060,8 @@ component GridCell inherits Rectangle {
     }
     // The areas that take the pointer. The drag area holds the touch areas: they get the click, and the drag starts once
     // the pointer has moved.
-    DragArea {
+    clip-drag := DragArea {
+        changed dragging => { LibraryData.dragging = self.dragging; }
         x: 0px;
         y: 0px;
         width: root.width;
@@ -2005,15 +2069,23 @@ component GridCell inherits Rectangle {
         enabled: root.filled && VjData.renaming-cell != root.index;
         allow-move: true;
         data: VjData.clip-transfer(root.cell.clip);
+        drag-image: root.cell.image.width > 0 ? root.cell.image : @image-url("icons/video.svg");
+        drag-image-offset-x: -8;
+        drag-image-offset-y: -8;
         Rectangle {
             x: 0px;
             y: 0px;
             width: root.width;
             height: root.height - root.strip-h;
             pic-touch := TouchArea {
+                private property <bool> toggling;
                 pointer-event(event) => {
-                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { VjData.cell-launched(root.at-row, root.at-col); }
-                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up { VjData.cell-released(root.at-row, root.at-col); }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        self.toggling = event.modifiers.control || event.modifiers.meta;
+                        if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
+                        else { VjData.cell-launched(root.at-row, root.at-col); }
+                    }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && !self.toggling { VjData.cell-released(root.at-row, root.at-col); }
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         VjData.cell-selected(root.at-row, root.at-col);
                         VjData.cell-menu(root.at-row, root.at-col);
@@ -2029,9 +2101,14 @@ component GridCell inherits Rectangle {
             width: root.width;
             height: max(root.strip-h, 0px);
             strip-touch := TouchArea {
+                private property <bool> toggling;
+                clicked => { if !self.toggling { VjData.cell-selected(root.at-row, root.at-col); } }
                 enabled: root.strip-h > 0px;
                 pointer-event(event) => {
-                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { VjData.cell-selected(root.at-row, root.at-col); }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        self.toggling = event.modifiers.control || event.modifiers.meta;
+                        if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
+                    }
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         VjData.cell-selected(root.at-row, root.at-col);
                         VjData.cell-menu(root.at-row, root.at-col);
@@ -2068,15 +2145,24 @@ component GridCell inherits Rectangle {
             border-color: Theme.ink;
         }
     }
+    // Dim the source only once the drag has actually started, not on a normal click.
+    if clip-drag.dragging: Rectangle {
+        background: #00000066;
+        border-radius: 2px;
+    }
+    if root.over && root.shown-edge == 0: Rectangle {
+        background: #b4e9661a;
+        border-radius: 2px;
+    }
     // The outline: the selection, what is on air, and where a drag is over.
     Rectangle {
         border-radius: 2px;
-        border-width: root.over && root.edge == 0 ? 2px : root.cell.selected ? 2px : root.cell.live ? 1px : root.cell.pending ? 1px : 0px;
-        border-color: root.over && root.edge == 0 ? Theme.ink-dim : root.cell.selected ? Theme.phosphor : root.cell.live ? Theme.signal : Theme.ink-dim;
+        border-width: root.over && root.shown-edge == 0 ? 2px : root.cell.selected ? 2px : root.cell.live ? 1px : root.cell.pending ? 1px : 0px;
+        border-color: root.over && root.shown-edge == 0 ? Theme.phosphor : root.cell.selected ? Theme.phosphor : root.cell.live ? Theme.signal : Theme.ink-dim;
     }
     // The gap between two clips a drop would open a column in.
-    if root.over && root.edge != 0: Rectangle {
-        x: root.edge < 0 ? 0px : root.width - 3px;
+    if root.over && root.shown-edge != 0: Rectangle {
+        x: root.shown-edge < 0 ? 0px : root.width - 3px;
         y: 0px;
         width: 3px;
         height: root.height;
@@ -2108,9 +2194,10 @@ component GridCell inherits Rectangle {
 // `.vj-end`: the zone after the last column of a row, where a drop adds columns at the end of the deck.
 component EndZone inherits Rectangle {
     in property <int> at-row;
-    background: drop.has-drag ? #b4e9661a : transparent;
+    private property <bool> over: drop.has-drag || (VjData.external-row == root.at-row && VjData.external-column == VjData.columns.length);
+    background: root.over ? #b4e9661a : transparent;
     border-radius: 2px;
-    border-width: drop.has-drag ? 2px : 0px;
+    border-width: root.over ? 2px : 0px;
     border-color: Theme.phosphor;
     drop := DropArea {
         x: 0px;
@@ -2148,7 +2235,25 @@ component Grid inherits Rectangle {
     private property <length> gap: Theme.compact ? 3px : 4px;
     private property <length> head-h: Theme.compact ? 20px : 24px;
     // How far the columns are scrolled to the left, 0 or less.
-    private property <length> scroll-x: 0px;
+    private property <length> scroll-x <=> VjData.grid-x;
+    private property <length> min-x: min(0px, root.width - Theme.vj-header-w - 4px - (VjData.columns.length + 1) * (root.cell-w + 4px));
+    private property <length> min-y: min(0px, flick.height - flick.content-height);
+    private property <VjDropGrid> file-grid: {
+        x: (root.absolute-position.x + Theme.vj-header-w + 4px) / 1px,
+        y: (root.absolute-position.y + root.head-h) / 1px,
+        width: (root.width - Theme.vj-header-w - 4px) / 1px,
+        height: (root.height - root.head-h) / 1px,
+        cell-width: root.cell-w / 1px,
+        row-height: root.row-h / 1px,
+        gap: root.gap / 1px,
+        scroll-x: root.scroll-x / 1px,
+        scroll-y: flick.content-y / 1px,
+        min-x: root.min-x / 1px,
+        min-y: root.min-y / 1px,
+        header-width: Theme.vj-header-w / 1px,
+    };
+    init => { VjData.external-geometry = root.file-grid; }
+    changed file-grid => { VjData.external-geometry = root.file-grid; }
     background: Theme.vj-panel;
     clip: true;
 
@@ -2256,6 +2361,7 @@ component Grid inherits Rectangle {
         height: parent.height - root.head-h;
         interactive: false;
         content-height: rows.preferred-height;
+        content-y <=> VjData.grid-y;
         rows := VerticalLayout {
             x: 0px;
             width: flick.width;
@@ -2330,9 +2436,9 @@ component Grid inherits Rectangle {
         z: -1;
         scroll-event(event) => {
             if event.delta-x != 0px || event.modifiers.shift {
-                root.scroll-x = clamp(root.scroll-x + (event.delta-x != 0px ? event.delta-x : event.delta-y), min(0px, root.width - Theme.vj-header-w - 4px - (VjData.columns.length + 1) * (root.cell-w + 4px)), 0px);
+                root.scroll-x = clamp(root.scroll-x + (event.delta-x != 0px ? event.delta-x : event.delta-y), root.min-x, 0px);
             } else {
-                flick.content-y = clamp(flick.content-y + event.delta-y, min(0px, flick.height - flick.content-height), 0px);
+                flick.content-y = clamp(flick.content-y + event.delta-y, root.min-y, 0px);
             }
             accept
         }
@@ -2616,6 +2722,8 @@ export component VjWindow inherits BaseWindow {
     in property <string> show-name;
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
+    out property <bool> modal-open: root.asking-unsaved || root.presets-open
+        || root.map-file-open || root.about-open;
     in property <[MenuTitle]> menus;
     title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
     no-frame: true;
