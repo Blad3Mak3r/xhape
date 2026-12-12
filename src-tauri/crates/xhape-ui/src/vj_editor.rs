@@ -997,7 +997,7 @@ impl VjEditor {
 
     /// As in the web inspector, read a video's waveform only when its transport is first shown.
     fn load_transport_wave(&self) {
-        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_wave};
+        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_transport_wave};
 
         if !self.inspector.borrow().transport_visible() {
             return;
@@ -1044,7 +1044,7 @@ impl VjEditor {
                         start_seconds: 0.0f64.to_bits(),
                         color: [198, 243, 165],
                     };
-                    let tile = draw_wave(
+                    let tile = draw_transport_wave(
                         &Peaks {
                             per_second: 512,
                             values,
