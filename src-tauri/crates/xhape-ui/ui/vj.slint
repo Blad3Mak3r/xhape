@@ -117,8 +117,26 @@ export struct VjCell {
     progress: float,
 }
 
+// The visible clip area in logical window pixels, including its scroll offsets.
+export struct VjDropGrid {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    cell-width: float,
+    row-height: float,
+    gap: float,
+    scroll-x: float,
+    scroll-y: float,
+}
+
 export global VjData {
     // ---- The grid ----
+    in-out property <VjDropGrid> external-geometry;
+    // A native file drag lights the same cell/edge as an internal drag. The column count names the end zone.
+    in-out property <int> external-row: -1;
+    in-out property <int> external-column: -1;
+    in-out property <int> external-edge: 0;
     in-out property <[VjLayer]> layers;
     in-out property <[VjDeck]> decks;
     in-out property <[VjColumn]> columns;
@@ -1849,7 +1867,9 @@ component GridCell inherits Rectangle {
     private property <length> edge-w: min(12px, root.width / 4);
     // Where the pointer is on the cell while a drag is over it: -1 left, 0 middle, 1 right.
     private property <int> edge: 0;
-    private property <bool> over: drop.has-drag;
+    private property <bool> external-over: VjData.external-row == root.at-row && VjData.external-column == root.at-col;
+    private property <bool> over: drop.has-drag || root.external-over;
+    private property <int> shown-edge: root.external-over ? VjData.external-edge : root.edge;
     background: root.filled ? Theme.vj-black : Theme.vj-well;
     border-radius: 2px;
     clip: true;
@@ -1997,7 +2017,7 @@ component GridCell inherits Rectangle {
     }
     // The areas that take the pointer. The drag area holds the touch areas: they get the click, and the drag starts once
     // the pointer has moved.
-    DragArea {
+    clip-drag := DragArea {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -2005,6 +2025,9 @@ component GridCell inherits Rectangle {
         enabled: root.filled && VjData.renaming-cell != root.index;
         allow-move: true;
         data: VjData.clip-transfer(root.cell.clip);
+        drag-image: root.cell.image.width > 0 ? root.cell.image : @image-url("icons/video.svg");
+        drag-image-offset-x: -8;
+        drag-image-offset-y: -8;
         Rectangle {
             x: 0px;
             y: 0px;
@@ -2068,15 +2091,24 @@ component GridCell inherits Rectangle {
             border-color: Theme.ink;
         }
     }
+    // Dim the source only once the drag has actually started, not on a normal click.
+    if clip-drag.dragging: Rectangle {
+        background: #00000066;
+        border-radius: 2px;
+    }
+    if root.over && root.shown-edge == 0: Rectangle {
+        background: #b4e9661a;
+        border-radius: 2px;
+    }
     // The outline: the selection, what is on air, and where a drag is over.
     Rectangle {
         border-radius: 2px;
-        border-width: root.over && root.edge == 0 ? 2px : root.cell.selected ? 2px : root.cell.live ? 1px : root.cell.pending ? 1px : 0px;
-        border-color: root.over && root.edge == 0 ? Theme.ink-dim : root.cell.selected ? Theme.phosphor : root.cell.live ? Theme.signal : Theme.ink-dim;
+        border-width: root.over && root.shown-edge == 0 ? 2px : root.cell.selected ? 2px : root.cell.live ? 1px : root.cell.pending ? 1px : 0px;
+        border-color: root.over && root.shown-edge == 0 ? Theme.phosphor : root.cell.selected ? Theme.phosphor : root.cell.live ? Theme.signal : Theme.ink-dim;
     }
     // The gap between two clips a drop would open a column in.
-    if root.over && root.edge != 0: Rectangle {
-        x: root.edge < 0 ? 0px : root.width - 3px;
+    if root.over && root.shown-edge != 0: Rectangle {
+        x: root.shown-edge < 0 ? 0px : root.width - 3px;
         y: 0px;
         width: 3px;
         height: root.height;
@@ -2108,9 +2140,10 @@ component GridCell inherits Rectangle {
 // `.vj-end`: the zone after the last column of a row, where a drop adds columns at the end of the deck.
 component EndZone inherits Rectangle {
     in property <int> at-row;
-    background: drop.has-drag ? #b4e9661a : transparent;
+    private property <bool> over: drop.has-drag || (VjData.external-row == root.at-row && VjData.external-column == VjData.columns.length);
+    background: root.over ? #b4e9661a : transparent;
     border-radius: 2px;
-    border-width: drop.has-drag ? 2px : 0px;
+    border-width: root.over ? 2px : 0px;
     border-color: Theme.phosphor;
     drop := DropArea {
         x: 0px;
@@ -2149,6 +2182,19 @@ component Grid inherits Rectangle {
     private property <length> head-h: Theme.compact ? 20px : 24px;
     // How far the columns are scrolled to the left, 0 or less.
     private property <length> scroll-x: 0px;
+    private property <VjDropGrid> file-grid: {
+        x: (root.absolute-position.x + Theme.vj-header-w + 4px) / 1px,
+        y: (root.absolute-position.y + root.head-h) / 1px,
+        width: (root.width - Theme.vj-header-w - 4px) / 1px,
+        height: (root.height - root.head-h) / 1px,
+        cell-width: root.cell-w / 1px,
+        row-height: root.row-h / 1px,
+        gap: root.gap / 1px,
+        scroll-x: root.scroll-x / 1px,
+        scroll-y: flick.content-y / 1px,
+    };
+    init => { VjData.external-geometry = root.file-grid; }
+    changed file-grid => { VjData.external-geometry = root.file-grid; }
     background: Theme.vj-panel;
     clip: true;
 

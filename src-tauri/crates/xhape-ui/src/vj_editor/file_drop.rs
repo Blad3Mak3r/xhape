@@ -1,0 +1,347 @@
+//! Native file drops on the VJ grid. Winit 0.30 reports paths without a pointer position;
+//! sample the native cursor during a hover and on the drop, in the same logical coordinates as Slint.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::{ComponentHandle, Model, Timer, TimerMode};
+use xhape_app::vj_view::cells::{self, Edge};
+use xhape_project::vj::DropAt;
+use xhape_project::{MediaKind, media_kind};
+
+use super::VjEditor;
+use crate::{DockData, VjDropGrid, VjLayer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Hit {
+    row: i32,
+    column: i32,
+    edge: i32,
+}
+
+fn hit(
+    grid: &VjDropGrid,
+    rows: impl Iterator<Item = VjLayer>,
+    columns: usize,
+    (x, y): (f32, f32),
+) -> Option<Hit> {
+    let x = x - grid.x;
+    let y = y - grid.y;
+    if !(0.0..grid.width).contains(&x) || !(0.0..grid.height).contains(&y) || grid.cell_width <= 0.0
+    {
+        return None;
+    }
+    let x = x - grid.scroll_x;
+    let y = y - grid.scroll_y;
+    let stride = grid.cell_width + 4.0;
+    let column = (x / stride).floor() as usize;
+    let within = x - column as f32 * stride;
+    let edge_width = (grid.cell_width / 4.0).min(12.0);
+    let edge = if column == columns && within < grid.cell_width / 2.0 {
+        0
+    } else if column >= columns || within >= grid.cell_width {
+        return None;
+    } else if within < edge_width {
+        -1
+    } else if within > grid.cell_width - edge_width {
+        1
+    } else {
+        0
+    };
+
+    let mut top = 0.0;
+    for (row, layer) in rows.enumerate() {
+        let start = top + if layer.split { 8.0 } else { grid.gap };
+        let height = if layer.collapsed {
+            28.0
+        } else if layer.group_row {
+            66.0
+        } else {
+            grid.row_height
+        };
+        top = start + height;
+        if (start..top).contains(&y) {
+            return (!layer.group_row).then_some(Hit {
+                row: i32::try_from(row).ok()?,
+                column: i32::try_from(column).ok()?,
+                edge,
+            });
+        }
+    }
+    None
+}
+
+struct Pending {
+    layer: String,
+    at: DropAt,
+    paths: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+pub(super) struct FileDrag {
+    hovering: bool,
+    pending: Option<Pending>,
+    // Winit delivers a multi-file drop as consecutive DroppedFile events.
+    batch: Timer,
+}
+
+fn supported(path: &Path) -> bool {
+    matches!(media_kind(path), Some(MediaKind::Video | MediaKind::Image))
+}
+
+impl VjEditor {
+    pub(super) fn wire_file_drop(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.window
+            .window()
+            .on_winit_window_event(move |window, event| {
+                let Some(editor) = weak.upgrade() else {
+                    return EventResult::Propagate;
+                };
+                match event {
+                    WindowEvent::HoveredFile(path) => {
+                        if supported(path) {
+                            editor.file_drag.borrow_mut().hovering = true;
+                            editor.show_file_hit(editor.file_hit(window));
+                        }
+                    }
+                    WindowEvent::HoveredFileCancelled => {
+                        editor.clear_file_hover();
+                    }
+                    WindowEvent::DroppedFile(path) => {
+                        editor.clear_file_hover();
+                        editor.queue_file(window, path.clone());
+                    }
+                    _ => return EventResult::Propagate,
+                }
+                EventResult::PreventDefault
+            });
+    }
+
+    pub(super) fn tick_file_drag(&self) {
+        if self.file_drag.borrow().hovering {
+            self.show_file_hit(self.file_hit(self.window.window()));
+        }
+    }
+
+    fn file_hit(&self, window: &slint::Window) -> Option<Hit> {
+        if !self.accepts_project_input()
+            || self.window.get_asking_unsaved()
+            || !self
+                .window
+                .global::<DockData>()
+                .get_leaves()
+                .iter()
+                .any(|leaf| leaf.kind == 0)
+        {
+            return None;
+        }
+        let data = self.data();
+        hit(
+            &data.get_external_geometry(),
+            data.get_layers().iter(),
+            data.get_columns().row_count(),
+            cursor(window)?,
+        )
+    }
+
+    fn show_file_hit(&self, target: Option<Hit>) {
+        let data = self.data();
+        data.set_external_row(target.map_or(-1, |hit| hit.row));
+        data.set_external_column(target.map_or(-1, |hit| hit.column));
+        data.set_external_edge(target.map_or(0, |hit| hit.edge));
+    }
+
+    fn clear_file_hover(&self) {
+        self.file_drag.borrow_mut().hovering = false;
+        self.show_file_hit(None);
+    }
+
+    fn queue_file(self: &Rc<Self>, window: &slint::Window, path: PathBuf) {
+        if !self.accepts_project_input() {
+            return;
+        }
+        let mut drag = self.file_drag.borrow_mut();
+        if drag.pending.is_none() {
+            let Some(target) = self.file_hit(window) else {
+                return;
+            };
+            let Some(layer) = self.layer_id(target.row) else {
+                return;
+            };
+            let at = if let Some(cell) = self.view.borrow().target(target.row, target.column) {
+                cells::drop_at(Edge::of(target.edge), &cell.column, cell.next.as_deref())
+            } else {
+                DropAt::End
+            };
+            drag.pending = Some(Pending {
+                layer,
+                at,
+                paths: Vec::new(),
+            });
+        }
+        if let Some(pending) = drag.pending.as_mut() {
+            pending.paths.push(path);
+        }
+        let weak = Rc::downgrade(self);
+        drag.batch.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(30),
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.place_files();
+                }
+            },
+        );
+    }
+
+    fn place_files(self: &Rc<Self>) {
+        let Some(pending) = self.file_drag.borrow_mut().pending.take() else {
+            return;
+        };
+        if !self.accepts_project_input() || !pending.paths.iter().any(|path| supported(path)) {
+            return;
+        }
+        let project = self.state.borrow().document.project().clone();
+        match self
+            .app
+            .project_drop_vj(project, &pending.paths, &pending.layer, pending.at)
+        {
+            Ok(placed) => {
+                self.state
+                    .borrow_mut()
+                    .document
+                    .apply(placed.state.project, placed.state.active);
+                self.after_edit();
+                let message = if placed.skipped > 0 {
+                    self.say1("status.dropSkipped", &placed.skipped.to_string())
+                } else {
+                    self.say1("status.importedMany", &pending.paths.len().to_string())
+                };
+                self.data().set_message(message.into());
+            }
+            Err(err) => {
+                log::warn!("the files were not placed on the grid: {err}");
+                self.data().set_message(err.to_string().into());
+            }
+        }
+    }
+}
+
+fn cursor(window: &slint::Window) -> Option<(f32, f32)> {
+    window
+        .with_winit_window(|native| {
+            let origin = native.inner_position().ok()?;
+            let (x, y) = screen_cursor()?;
+            let scale = window.scale_factor();
+            Some(((x - origin.x) as f32 / scale, (y - origin.y) as f32 / scale))
+        })
+        .flatten()
+}
+
+#[cfg(target_os = "windows")]
+fn screen_cursor() -> Option<(i32, i32)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: GetCursorPos writes a POINT to the valid pointer for the duration of this call.
+    (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
+}
+
+#[cfg(target_os = "linux")]
+fn screen_cursor() -> Option<(i32, i32)> {
+    use std::cell::OnceCell;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt;
+    use x11rb::rust_connection::RustConnection;
+
+    // Winit 0.30 only delivers these file events on X11, not native Wayland.
+    thread_local! {
+        static X11: OnceCell<Option<(RustConnection, u32)>> = const { OnceCell::new() };
+    }
+    X11.with(|slot| {
+        let (connection, root) = slot
+            .get_or_init(|| {
+                let (connection, screen) = x11rb::connect(None).ok()?;
+                let root = connection.setup().roots.get(screen)?.root;
+                Some((connection, root))
+            })
+            .as_ref()?;
+        let pointer = connection.query_pointer(*root).ok()?.reply().ok()?;
+        pointer
+            .same_screen
+            .then_some((i32::from(pointer.root_x), i32::from(pointer.root_y)))
+    })
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn screen_cursor() -> Option<(i32, i32)> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grid() -> VjDropGrid {
+        VjDropGrid {
+            x: 100.0,
+            y: 30.0,
+            width: 300.0,
+            height: 120.0,
+            cell_width: 100.0,
+            row_height: 80.0,
+            gap: 4.0,
+            scroll_x: 0.0,
+            scroll_y: 0.0,
+        }
+    }
+
+    fn at(grid: &VjDropGrid, x: f32, y: f32) -> Option<Hit> {
+        hit(grid, std::iter::once(VjLayer::default()), 2, (x, y))
+    }
+
+    #[test]
+    fn distinguishes_cell_edges_and_end_zone() {
+        let grid = grid();
+        assert_eq!(at(&grid, 105.0, 40.0).map(|h| h.edge), Some(-1));
+        assert_eq!(at(&grid, 150.0, 40.0).map(|h| h.edge), Some(0));
+        assert_eq!(at(&grid, 195.0, 40.0).map(|h| h.edge), Some(1));
+        assert_eq!(at(&grid, 325.0, 40.0).map(|h| h.column), Some(2));
+        assert_eq!(at(&grid, 202.0, 40.0), None);
+    }
+
+    #[test]
+    fn rejects_headers_groups_and_clipped_positions() {
+        let grid = grid();
+        assert_eq!(at(&grid, 99.0, 40.0), None);
+        assert_eq!(at(&grid, 150.0, 32.0), None);
+        let group = VjLayer {
+            group_row: true,
+            ..Default::default()
+        };
+        assert_eq!(hit(&grid, std::iter::once(group), 2, (150.0, 40.0)), None);
+    }
+
+    #[test]
+    fn scroll_offsets_follow_the_visible_cells() {
+        let grid = VjDropGrid {
+            scroll_x: -104.0,
+            scroll_y: -84.0,
+            ..grid()
+        };
+        let rows = [VjLayer::default(), VjLayer::default()];
+        assert_eq!(
+            hit(&grid, rows.into_iter(), 2, (150.0, 40.0)),
+            Some(Hit {
+                row: 1,
+                column: 1,
+                edge: 0,
+            })
+        );
+    }
+}
