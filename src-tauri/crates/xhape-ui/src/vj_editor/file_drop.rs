@@ -75,6 +75,32 @@ fn hit(
     None
 }
 
+/// One frame at the grid's 60 Hz refresh rate. The layer headers only scroll vertically.
+fn scroll_target(grid: &VjDropGrid, (x, y): (f32, f32)) -> Option<(f32, f32)> {
+    let x = x - grid.x;
+    let y = y - grid.y;
+    if !(-grid.header_width - 4.0..grid.width).contains(&x) || !(0.0..grid.height).contains(&y) {
+        return None;
+    }
+    let step = |at: f32, size: f32| {
+        let band = 28.0_f32.min(size / 3.0);
+        if at < band {
+            8.0
+        } else if at > size - band {
+            -8.0
+        } else {
+            0.0
+        }
+    };
+    let dx = if x < 0.0 { 0.0 } else { step(x, grid.width) };
+    let dy = step(y, grid.height);
+    let next = (
+        (grid.scroll_x + dx).clamp(grid.min_x, 0.0),
+        (grid.scroll_y + dy).clamp(grid.min_y, 0.0),
+    );
+    (next != (grid.scroll_x, grid.scroll_y)).then_some(next)
+}
+
 struct Pending {
     layer: String,
     at: DropAt,
@@ -84,6 +110,7 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct FileDrag {
     hovering: bool,
+    pointer: Option<(f32, f32)>,
     pending: Option<Pending>,
     // Winit delivers a multi-file drop as consecutive DroppedFile events.
     batch: Timer,
@@ -103,6 +130,15 @@ impl VjEditor {
                     return EventResult::Propagate;
                 };
                 match event {
+                    WindowEvent::CursorMoved { position, .. } => {
+                        let p = position.to_logical::<f32>(f64::from(window.scale_factor()));
+                        editor.file_drag.borrow_mut().pointer = Some((p.x, p.y));
+                        return EventResult::Propagate;
+                    }
+                    WindowEvent::CursorLeft { .. } => {
+                        editor.file_drag.borrow_mut().pointer = None;
+                        return EventResult::Propagate;
+                    }
                     WindowEvent::KeyboardInput { event, .. }
                         if event.state == ElementState::Pressed
                             && event.logical_key == Key::Named(NamedKey::Escape)
@@ -131,8 +167,38 @@ impl VjEditor {
     }
 
     pub(super) fn tick_file_drag(&self) {
-        if self.file_drag.borrow().hovering {
-            self.show_file_hit(self.file_hit(self.window.window()));
+        let native = self.file_drag.borrow().hovering;
+        if !native && !self.window.global::<crate::LibraryData>().get_dragging() {
+            return;
+        }
+        let window = self.window.window();
+        let pointer = if native {
+            cursor(window)
+        } else {
+            self.file_drag.borrow().pointer
+        };
+        let Some(position) = pointer.filter(|_| self.grid_available()) else {
+            if native {
+                self.show_file_hit(None);
+            }
+            return;
+        };
+        let data = self.data();
+        let mut grid = self.geometry();
+        if let Some((x, y)) = scroll_target(&grid, position) {
+            data.set_grid_x(x);
+            data.set_grid_y(y);
+            grid.scroll_x = x;
+            grid.scroll_y = y;
+            if !native {
+                // Slint negotiates the target on motion, even when only the content moved.
+                window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                    position: slint::LogicalPosition::new(position.0, position.1),
+                });
+            }
+        }
+        if native {
+            self.show_file_hit(self.hit_at(&grid, position));
         }
     }
 
@@ -140,23 +206,40 @@ impl VjEditor {
         self.accepts_project_input() && !self.window.get_modal_open()
     }
 
-    fn file_hit(&self, window: &slint::Window) -> Option<Hit> {
-        if !self.accepts_file_drop()
-            || !self
+    fn grid_available(&self) -> bool {
+        self.accepts_file_drop()
+            && self
                 .window
                 .global::<DockData>()
                 .get_leaves()
                 .iter()
                 .any(|leaf| leaf.kind == 0)
-        {
+    }
+
+    fn geometry(&self) -> VjDropGrid {
+        let data = self.data();
+        // The geometry change notification can lag a wheel or timer event by one frame.
+        VjDropGrid {
+            scroll_x: data.get_grid_x(),
+            scroll_y: data.get_grid_y(),
+            ..data.get_external_geometry()
+        }
+    }
+
+    fn file_hit(&self, window: &slint::Window) -> Option<Hit> {
+        if !self.grid_available() {
             return None;
         }
+        self.hit_at(&self.geometry(), cursor(window)?)
+    }
+
+    fn hit_at(&self, grid: &VjDropGrid, position: (f32, f32)) -> Option<Hit> {
         let data = self.data();
         hit(
-            &data.get_external_geometry(),
+            grid,
             data.get_layers().iter(),
             data.get_columns().row_count(),
-            cursor(window)?,
+            position,
         )
     }
 
@@ -342,6 +425,9 @@ mod tests {
             gap: 4.0,
             scroll_x: 0.0,
             scroll_y: 0.0,
+            min_x: -120.0,
+            min_y: -100.0,
+            header_width: 80.0,
         }
     }
 
@@ -369,6 +455,20 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(hit(&grid, std::iter::once(group), 2, (150.0, 40.0)), None);
+    }
+
+    #[test]
+    fn auto_scroll_respects_headers_edges_and_limits() {
+        let mut grid = grid();
+        assert_eq!(scroll_target(&grid, (250.0, 90.0)), None);
+        assert_eq!(scroll_target(&grid, (101.0, 31.0)), None);
+        assert_eq!(scroll_target(&grid, (399.0, 149.0)), Some((-8.0, -8.0)));
+        assert_eq!(scroll_target(&grid, (400.0, 149.0)), None);
+        grid.scroll_x = -118.0;
+        grid.scroll_y = -99.0;
+        assert_eq!(scroll_target(&grid, (399.0, 149.0)), Some((-120.0, -100.0)));
+        assert_eq!(scroll_target(&grid, (101.0, 31.0)), Some((-110.0, -91.0)));
+        assert_eq!(scroll_target(&grid, (50.0, 31.0)), Some((-118.0, -91.0)));
     }
 
     #[test]

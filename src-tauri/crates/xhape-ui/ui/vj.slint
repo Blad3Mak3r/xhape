@@ -128,11 +128,16 @@ export struct VjDropGrid {
     gap: float,
     scroll-x: float,
     scroll-y: float,
+    min-x: float,
+    min-y: float,
+    header-width: float,
 }
 
 export global VjData {
     // ---- The grid ----
     in-out property <VjDropGrid> external-geometry;
+    in-out property <length> grid-x;
+    in-out property <length> grid-y;
     // A native file drag lights the same cell/edge as an internal drag. The column count names the end zone.
     in-out property <int> external-row: -1;
     in-out property <int> external-column: -1;
@@ -2230,7 +2235,9 @@ component Grid inherits Rectangle {
     private property <length> gap: Theme.compact ? 3px : 4px;
     private property <length> head-h: Theme.compact ? 20px : 24px;
     // How far the columns are scrolled to the left, 0 or less.
-    private property <length> scroll-x: 0px;
+    private property <length> scroll-x <=> VjData.grid-x;
+    private property <length> min-x: min(0px, root.width - Theme.vj-header-w - 4px - (VjData.columns.length + 1) * (root.cell-w + 4px));
+    private property <length> min-y: min(0px, flick.height - flick.content-height);
     private property <VjDropGrid> file-grid: {
         x: (root.absolute-position.x + Theme.vj-header-w + 4px) / 1px,
         y: (root.absolute-position.y + root.head-h) / 1px,
@@ -2241,6 +2248,9 @@ component Grid inherits Rectangle {
         gap: root.gap / 1px,
         scroll-x: root.scroll-x / 1px,
         scroll-y: flick.content-y / 1px,
+        min-x: root.min-x / 1px,
+        min-y: root.min-y / 1px,
+        header-width: Theme.vj-header-w / 1px,
     };
     init => { VjData.external-geometry = root.file-grid; }
     changed file-grid => { VjData.external-geometry = root.file-grid; }
@@ -2351,6 +2361,7 @@ component Grid inherits Rectangle {
         height: parent.height - root.head-h;
         interactive: false;
         content-height: rows.preferred-height;
+        content-y <=> VjData.grid-y;
         rows := VerticalLayout {
             x: 0px;
             width: flick.width;
@@ -2425,9 +2436,9 @@ component Grid inherits Rectangle {
         z: -1;
         scroll-event(event) => {
             if event.delta-x != 0px || event.modifiers.shift {
-                root.scroll-x = clamp(root.scroll-x + (event.delta-x != 0px ? event.delta-x : event.delta-y), min(0px, root.width - Theme.vj-header-w - 4px - (VjData.columns.length + 1) * (root.cell-w + 4px)), 0px);
+                root.scroll-x = clamp(root.scroll-x + (event.delta-x != 0px ? event.delta-x : event.delta-y), root.min-x, 0px);
             } else {
-                flick.content-y = clamp(flick.content-y + event.delta-y, min(0px, flick.height - flick.content-height), 0px);
+                flick.content-y = clamp(flick.content-y + event.delta-y, root.min-y, 0px);
             }
             accept
         }
