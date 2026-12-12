@@ -7159,6 +7159,14 @@ msgctxt "vj.inspector.clip"
 msgid "Clip"
 msgstr "Clip"
 
+msgctxt "vj.inspector.transform"
+msgid "Transform"
+msgstr "Transformación"
+
+msgctxt "vj.inspector.generator"
+msgid "Generator"
+msgstr "Generador"
+
 msgctxt "vj.inspector.layer"
 msgid "Layer"
 msgstr "Capa"

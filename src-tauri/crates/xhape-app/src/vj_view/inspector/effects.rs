@@ -37,7 +37,7 @@ pub(super) fn stack(
         EffectTarget::Composition => "composition".into(),
     };
     let full = effects.len() >= MAX_EFFECTS;
-    let mut out = vec![Row::head(
+    let mut out = vec![Row::section(
         format!("{id}/fx"),
         Word::key(if composition {
             "vj.composition.effects"

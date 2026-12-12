@@ -1,7 +1,7 @@
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -224,6 +224,7 @@ component ParamNumber inherits Rectangle {
 // A key of a head or of a row of buttons: an icon or a few letters.
 component ParamKey inherits Rectangle {
     in property <VjButton> key;
+    out property <bool> hovered: touch.has-hover;
     // Rests in a well, as the keys of a row of them do.
     in property <bool> well;
     callback clicked(bool);
@@ -310,14 +311,14 @@ component DashboardBank inherits Rectangle {
     in property <int> start;
     in property <int> first;
     private property <int> columns: root.width >= 368px ? 8 : 4;
-    private property <length> tile-w: (root.width - 24px - (root.columns - 1) * 4px) / root.columns;
+    private property <length> tile-w: (root.width - 2 * Theme.space-md - (root.columns - 1) * 4px) / root.columns;
     private property <length> tile-h: 100px;
     height: (root.columns == 8 ? 1 : 2) * root.tile-h + 4px;
 
     for j in 8: tile := Rectangle {
         private property <VjParam> p: root.rows[root.start + j];
         private property <int> at: root.first + root.start + j;
-        x: 12px + (j < root.columns ? j : j - root.columns) * (root.tile-w + 4px);
+        x: Theme.space-md + (j < root.columns ? j : j - root.columns) * (root.tile-w + 4px);
         y: (j < root.columns ? 0px : root.tile-h) + 2px;
         width: root.tile-w;
         height: root.tile-h - 4px;
@@ -384,6 +385,7 @@ component ParamRow inherits Rectangle {
     in property <int> local-index;
     private property <bool> bank-start: root.p.kind == 13 && root.p.a.tag == "1";
     private property <bool> sub: root.p.depth > 0;
+    private property <int> hovered-key: -1;
     in property <length> label-w: 118px;
 
     height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
@@ -403,9 +405,9 @@ component ParamRow inherits Rectangle {
     }
     // A note, worded over the width of the row.
     note := Text {
-        x: 12px;
+        x: Theme.space-md;
         y: 4px;
-        width: root.width - 24px;
+        width: root.width - 2 * Theme.space-md;
         visible: root.p.kind == 1;
         text: root.p.kind == 1 ? root.p.label : "";
         color: Theme.ink-faint;
@@ -415,64 +417,81 @@ component ParamRow inherits Rectangle {
     background: root.sub ? Theme.vj-row : transparent;
     opacity: root.p.dim ? 0.55 : 1;
 
-    // A head: a section legend, or an effect's name with its keys.
+    // The full header is a flat, interactive surface; action keys are layered above its hit area.
     if root.p.kind == 0: Rectangle {
-        background: root.p.fold >= 0 ? Theme.vj-head : transparent;
-        border-radius: Theme.radius-control;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 6px;
-            spacing: 2px;
-            alignment: stretch;
-            if root.p.fold >= 0: Rectangle {
-                width: head-name.preferred-width + 30px;
-                horizontal-stretch: 0;
-                HorizontalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    Icon {
-                        name: root.p.fold == 1 ? "chevron-right" : "chevron-down";
-                        tint: Theme.ink-dim;
-                        width: 12px;
-                        height: 12px;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    head-name := Text {
-                        text: root.p.label;
-                        color: Theme.ink;
-                        font-size: 12.5px;
-                        font-weight: Theme.weight-semibold;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
+        background: root.p.fold >= 0
+            ? (header-touch.has-hover || root.hovered-key >= 0 ? Theme.vj-ctl-hi : Theme.vj-row)
+            : transparent;
+        border-width: root.p.fold >= 0 ? Theme.rule-width : 0px;
+        border-color: Theme.vj-line;
+        border-radius: 0px;
+        accessible-role: button;
+        accessible-enabled: root.p.fold >= 0;
+        accessible-label: root.p.label;
+        accessible-expandable: root.p.fold >= 0;
+        accessible-expanded: root.p.fold == 0;
+        accessible-action-default => { if root.p.fold >= 0 { InspectorData.folded(root.at); } }
+        header-keys := KeyFocus {
+            enabled: root.p.fold >= 0;
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == " " {
+                    InspectorData.folded(root.at);
+                    return accept;
                 }
-                TouchArea { clicked => { InspectorData.folded(root.at); } }
+                if (event.text == Key.LeftArrow && root.p.fold == 0) || (event.text == Key.RightArrow && root.p.fold == 1) {
+                    InspectorData.folded(root.at);
+                    return accept;
+                }
+                reject
             }
-            if root.p.fold < 0: Text {
-                text: root.p.label.to-uppercase();
-                color: Theme.ink-faint;
-                font-size: Theme.text-legend;
-                font-weight: Theme.weight-semibold;
-                letter-spacing: 0.1 * Theme.text-legend;
-                vertical-alignment: center;
+        }
+        header-touch := TouchArea {
+            enabled: root.p.fold >= 0;
+            clicked => { header-keys.focus(); InspectorData.folded(root.at); }
+        }
+        HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            spacing: 6px;
+            if root.p.fold >= 0: Icon {
+                name: root.p.fold == 1 ? "chevron-right" : "chevron-down";
+                tint: Theme.ink-dim;
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
             }
             Text {
+                text: root.p.fold >= 0 ? root.p.label : root.p.label.to-uppercase();
+                color: root.p.fold >= 0 ? Theme.ink : Theme.ink-faint;
+                font-size: root.p.fold >= 0 ? 12.5px : Theme.text-legend;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                horizontal-stretch: 1;
+            }
+            if root.p.count != "": Text {
                 text: root.p.count;
                 color: Theme.ink-faint;
                 font-size: 11px;
                 vertical-alignment: center;
-                horizontal-stretch: 1;
+                overflow: elide;
             }
             for k[b] in root.p.buttons: ParamKey {
                 y: (parent.height - self.height) / 2;
                 horizontal-stretch: 0;
                 key: k;
+                changed hovered => {
+                    if self.hovered { root.hovered-key = b; }
+                    else if root.hovered-key == b { root.hovered-key = -1; }
+                }
                 clicked(alt) => {
                     InspectorData.pressed(root.at, b, alt);
                     if k.menu { VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height); }
                 }
             }
         }
+        FocusRing { shown: header-keys.ring && root.p.fold >= 0; }
     }
     if root.bank-start: DashboardBank {
         x: 0px;
@@ -484,8 +503,8 @@ component ParamRow inherits Rectangle {
     }
     // A label and its control.
     if root.p.kind >= 2 && root.p.kind != 13: HorizontalLayout {
-        padding-left: root.sub ? 26px : 12px;
-        padding-right: 12px;
+        padding-left: Theme.space-md + (root.sub ? 14px : 0px);
+        padding-right: Theme.space-md;
         spacing: 10px;
         if root.p.label != "": Text {
             text: root.p.label;
@@ -645,12 +664,21 @@ export component InspectorBody inherits Rectangle {
             width: root.width - 8px;
             spacing: 1px;
             alignment: start;
-            for p[i] in root.rows: ParamRow {
-                p: p;
-                at: root.first + i;
-                rows: root.rows;
-                local-index: i;
-                label-w: root.label-w;
+            for p[i] in root.rows: Rectangle {
+                // Inset the body at its boundaries, not between every parameter.
+                private property <length> top-inset: p.kind != 0 && (i == 0 || root.rows[i - 1].kind == 0) ? Theme.space-md : 0px;
+                private property <length> bottom-inset: p.kind != 0 && (i + 1 == root.rows.length || root.rows[i + 1].kind == 0) ? Theme.space-md : 0px;
+                height: row.height + self.top-inset + self.bottom-inset;
+                row := ParamRow {
+                    x: 0px;
+                    y: parent.top-inset;
+                    width: parent.width;
+                    p: p;
+                    at: root.first + i;
+                    rows: root.rows;
+                    local-index: i;
+                    label-w: root.label-w;
+                }
             }
         }
     }

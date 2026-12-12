@@ -313,3 +313,97 @@ fn the_words_of_linking_a_knob_should_have_their_text() {
     let bar = words.invoke_label1("vj.map.linkingKnob".into(), "3".into());
     assert!(bar.contains('3') && !bar.contains("vj.map"), "{bar}");
 }
+
+#[test]
+fn inspector_headers_should_toggle_real_rows_in_the_native_view() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::{Model, ModelRc, PhysicalSize, VecModel};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use xhape_ui::live::Say;
+    use xhape_ui::vj_inspector::InspectorView;
+    use xhape_ui::{DockData, DockLeaf, DockTabItem, InspectorData};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let window = VjWindow::new().unwrap();
+    let (project, clips, layer, _) = everything();
+    let view = Rc::new(RefCell::new(InspectorView::default()));
+    view.borrow_mut().set_visible(&[Tab::Clip]);
+    let project = Rc::new(project);
+    let redraw = {
+        let view = view.clone();
+        let project = project.clone();
+        let clip = clips[0].clone();
+        let layer = layer.clone();
+        let window = window.as_weak();
+        move || {
+            let window = window.unwrap();
+            let words = window.global::<Words>();
+            let plain = |key: &str| words.invoke_label(key.into()).to_string();
+            let with =
+                |key: &str, value: &str| words.invoke_label1(key.into(), value.into()).to_string();
+            let mut view = view.borrow_mut();
+            view.changed();
+            view.draw(
+                &project,
+                &Focus {
+                    clip: Some(&clip),
+                    layer: Some(&layer),
+                },
+                &Say {
+                    plain: &plain,
+                    with: &with,
+                },
+            );
+        }
+    };
+    redraw();
+    let model = view.borrow().model(Tab::Clip);
+    let count = model.row_count();
+    let open = |label: &str| model.iter().find(|row| row.label == label).unwrap().fold == 0;
+    let click = |label: &str| {
+        ElementHandle::find_by_accessible_label(&window, label)
+            .next()
+            .expect("section header is visible")
+            .invoke_accessible_default_action();
+    };
+    {
+        let view = view.clone();
+        window.global::<InspectorData>().on_folded(move |row| {
+            let mut view = view.borrow_mut();
+            let action = view.row(row).unwrap().fold();
+            assert!(view.state.apply(&action));
+            drop(view);
+            redraw();
+        });
+    }
+    window.show().unwrap();
+    window.window().set_size(PhysicalSize::new(1280, 800));
+    let dock = window.global::<DockData>();
+    for width in [460.0, 300.0] {
+        dock.set_leaves(ModelRc::new(VecModel::from(vec![DockLeaf {
+            width,
+            height: 650.0,
+            kind: 1,
+            tab: Tab::Clip.index(),
+            rows: model.clone(),
+            tabs: ModelRc::new(VecModel::from(vec![DockTabItem {
+                panel: "clip".into(),
+                title: "Test inspector".into(),
+                on: true,
+            }])),
+            ..Default::default()
+        }])));
+        assert!(open("Clip") && open("Transform"));
+        click("Clip");
+        assert!(!open("Clip") && open("Transform"));
+        assert!(model.row_count() < count);
+        click("Transform");
+        assert!(!open("Clip") && !open("Transform"));
+        click("Clip");
+        assert!(open("Clip") && !open("Transform"));
+        click("Transform");
+        assert!(open("Clip") && open("Transform"));
+        assert_eq!(model.row_count(), count);
+    }
+}

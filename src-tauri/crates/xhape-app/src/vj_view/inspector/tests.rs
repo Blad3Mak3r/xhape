@@ -273,9 +273,13 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
     );
     let rows = of(&project, &state, &focus);
     let first = project.vj.layers[0].effects[0].id.clone();
+    // Section headers also fold; count only the heads of the actual effects.
     let heads = rows
         .iter()
-        .filter(|row| matches!(&row.control, Control::Head(head) if head.fold.is_some()))
+        .filter(|row| {
+            matches!(&row.control, Control::Head(head)
+                if head.fold.as_ref().is_some_and(|(id, _)| id == &row.id))
+        })
         .count();
     assert_eq!(heads, 2);
     let head = find(&rows, &first);
@@ -953,4 +957,37 @@ fn text_block_should_keep_lines_and_offer_fonts_and_styles() {
         find(&rows, "/generator/style").control,
         Control::Select { .. }
     ));
+}
+
+#[test]
+fn inspector_sections_should_fold_independently_without_editing_the_show() {
+    let (project, layer, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    for tab in [Tab::Clip, Tab::Layer] {
+        let mut state = State {
+            tab,
+            ..State::default()
+        };
+        let open = of(&project, &state, &focus);
+        let properties = find(&open, "/properties").fold();
+        let transform = find(&open, "/transform").fold();
+        assert!(state.apply(&properties));
+        let folded = of(&project, &state, &focus);
+        assert!(folded.len() < open.len());
+        assert!(!folded.iter().any(|row| row.id.ends_with("/name")));
+        find(&folded, "/scale");
+        assert!(state.apply(&transform));
+        let folded = of(&project, &state, &focus);
+        assert!(!folded.iter().any(|row| row.id.ends_with("/scale")));
+        find(&folded, "/fx");
+        assert!(state.apply(&properties));
+        let folded = of(&project, &state, &focus);
+        find(&folded, "/name");
+        assert!(!folded.iter().any(|row| row.id.ends_with("/scale")));
+        assert!(state.apply(&transform));
+        assert_eq!(keys(&of(&project, &state, &focus)), keys(&open));
+    }
 }

@@ -131,6 +131,8 @@ export const vjGrid = {
   "vj.previewEmpty": "Selecciona un clip para verlo",
   "vj.launchOn": "Lanzar en {layer}",
   "vj.inspector.clip": "Clip",
+  "vj.inspector.transform": "Transformación",
+  "vj.inspector.generator": "Generador",
   "vj.inspector.layer": "Capa",
   "vj.inspector.composition": "Composición",
   "vj.inspector.noClip": "Selecciona un clip de la rejilla",
