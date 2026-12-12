@@ -1,5 +1,4 @@
 import { Theme } from "theme.slint";
-import { BaseWindow } from "base-window.slint";
 export { Theme }
 export { EditorWindow, LampRow, TimelineData, TransportMode } from "editor.slint";
 export { ClipSlot, HeaderRow, LaneRow, MarkRow, TickMark } from "timeline.slint";
@@ -22,37 +21,4 @@ export { AboutState, UpdateStep, UpdateView } from "about.slint";
 export { ButtonVariant, LampState, MenuEntry, MenuKind, MenuLeaf, MenuNav, MenuTitle, Segment, TabItem } from "widgets.slint";
 export { WidgetBench, WidgetGallery } from "gallery.slint";
 
-// A window of the app that only says what it is, until the item that fills it lands.
-component Placeholder inherits BaseWindow {
-    in property <string> heading;
-    in property <string> detail;
-    // Framed, with the size of the Tauri window, until its screen is ported and draws its own title bar.
-    preferred-width: 1100px;
-    preferred-height: 720px;
-
-    VerticalLayout {
-        alignment: center;
-        spacing: Theme.space-sm;
-        Text {
-            text: root.heading;
-            accessible-role: text;
-            accessible-label: self.text;
-            color: Theme.ink;
-            font-size: Theme.text-title * 2;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: root.detail;
-            color: Theme.ink-dim;
-            font-size: Theme.text-body;
-            horizontal-alignment: center;
-        }
-        @children
-    }
-}
-
-export component GraphWindow inherits Placeholder {
-    title: @tr("graph.windowTitle" => "Xhape Graphs Editor");
-    heading: @tr("graph.title" => "Graph editor");
-    detail: @tr("ui.pending" => "This window arrives in a later version.");
-}
+export { GraphWindow, GraphPatchRow, GraphItem, GraphPort, GraphWire, GraphParameter } from "graph-editor.slint";

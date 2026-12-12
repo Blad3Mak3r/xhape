@@ -2,6 +2,7 @@
 //! the library of graphs and macros in the open VJ project, import and export, and the pictures of
 //! the preview and the node thumbnails ([`preview`]).
 
+pub mod canvas;
 mod preview;
 
 use std::collections::BTreeMap;
@@ -96,15 +97,19 @@ pub fn graph_connectable(patch: &Patch, from: &str) -> Result<Vec<NodeKind>> {
 /// A video or image of the project's media, which a media node can show.
 #[derive(Serialize)]
 pub struct MediaAsset {
-    id: String,
-    name: String,
+    pub id: String,
+    pub name: String,
 }
 
 /// A draft and the project's macros, as a macro command answers.
 #[derive(Serialize)]
 pub struct MacroSaved {
-    patch: Patch,
-    macros: Vec<Macro>,
+    pub patch: Patch,
+    pub macros: Vec<Macro>,
+    #[serde(skip)]
+    pub previous: Option<Patch>,
+    #[serde(skip)]
+    pub persisted: Option<Patch>,
 }
 
 impl App {
@@ -192,12 +197,29 @@ impl App {
     ) -> Result<MacroSaved> {
         self.run(|session| {
             let mut macros = Vec::new();
+            let mut previous = None;
+            let mut persisted = None;
             self.change(session, project_id, |library| {
+                previous = library
+                    .patches
+                    .iter()
+                    .find(|saved| saved.id == patch.id)
+                    .cloned();
                 library.save_macro(&mut patch, group, name)?;
                 macros.clone_from(&library.macros);
+                persisted = library
+                    .patches
+                    .iter()
+                    .find(|saved| saved.id == patch.id)
+                    .cloned();
                 Ok(())
             })?;
-            Ok(MacroSaved { patch, macros })
+            Ok(MacroSaved {
+                patch,
+                macros,
+                previous,
+                persisted,
+            })
         })
     }
 
@@ -353,13 +375,35 @@ impl App {
     /// u16, then its RGBA pixels; one byte when the show has nothing to feed it yet, and no bytes
     /// while the GPU has not answered.
     pub fn graph_preview(&self, patch: Patch, show_input: bool) -> Result<Vec<u8>> {
-        preview::preview(self, patch, show_input)
+        preview::preview(self, patch, show_input, false).map(crate::video::MonitorFrame::pixels)
     }
 
     /// A small picture of one node of the draft, as the preview would show it with that node as the
     /// output: the thumbnails on the canvas. The picture is as `graph_preview` gives it.
     pub fn graph_thumbnail(&self, patch: Patch, node: String, show_input: bool) -> Result<Vec<u8>> {
-        preview::thumbnail(self, patch, node, show_input)
+        preview::thumbnail(self, patch, node, show_input, false)
+            .map(crate::video::MonitorFrame::pixels)
+    }
+
+    /// Native graph editor preview, drawn on the shared GPU when available.
+    pub fn graph_preview_frame(
+        &self,
+        patch: Patch,
+        show_input: bool,
+        textured: bool,
+    ) -> Result<crate::video::MonitorFrame> {
+        preview::preview(self, patch, show_input, textured)
+    }
+
+    /// Native graph editor thumbnail for one image-producing node.
+    pub fn graph_thumbnail_frame(
+        &self,
+        patch: Patch,
+        node: String,
+        show_input: bool,
+        textured: bool,
+    ) -> Result<crate::video::MonitorFrame> {
+        preview::thumbnail(self, patch, node, show_input, textured)
     }
 }
 

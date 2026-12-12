@@ -623,6 +623,184 @@ export global Words {
         if key == "vj.column.rename" { return @tr("vj.column.rename" => "Rename column"); }
         if key == "vj.column.remove" { return @tr("vj.column.remove" => "Remove column"); }
         if key == "graph.title" { return @tr("graph.title" => "Graph editor"); }
+        if key == "graph.commentEmpty" { return @tr("graph.commentEmpty" => "Select to write a comment"); }
+        if key == "graph.generator" { return @tr("graph.generator" => "Generator"); }
+        if key == "graph.effect" { return @tr("graph.effect" => "Effect"); }
+        if key == "graph.mixer" { return @tr("graph.mixer" => "Mixer"); }
+        if key == "graph.discardBody" { return @tr("graph.discardBody" => "Discard the changes to this graph draft?"); }
+        if key == "graph.unsaved" { return @tr("graph.unsaved" => "Draft changes"); }
+        if key == "graph.previewNoInput" { return @tr("graph.previewNoInput" => "Waiting for a playing clip in a VJ monitor or output…"); }
+        if key == "graph.delete" { return @tr("graph.delete" => "Delete graph"); }
+        if key == "graph.deleteBody" { return @tr("graph.deleteBody" => "Delete this graph from the project?"); }
+        if key == "graph.exportFilter" { return @tr("graph.exportFilter" => "Xhape graph"); }
+        if key == "graph.importFilter" { return @tr("graph.importFilter" => "Xhape graph or ISF shader"); }
+        if key == "graph.mediaNone" { return @tr("graph.mediaNone" => "Choose a file"); }
+        if key == "graph.node.scalar" { return @tr("graph.node.scalar" => "Number"); }
+        if key == "graph.node.time" { return @tr("graph.node.time" => "Time"); }
+        if key == "graph.node.tempo" { return @tr("graph.node.tempo" => "Tempo"); }
+        if key == "graph.node.beat" { return @tr("graph.node.beat" => "Beat"); }
+        if key == "graph.node.bass" { return @tr("graph.node.bass" => "Bass"); }
+        if key == "graph.node.mid" { return @tr("graph.node.mid" => "Mid"); }
+        if key == "graph.node.treble" { return @tr("graph.node.treble" => "Treble"); }
+        if key == "graph.node.level" { return @tr("graph.node.level" => "Audio level"); }
+        if key == "graph.node.transition" { return @tr("graph.node.transition" => "Transition"); }
+        if key == "graph.node.instances" { return @tr("graph.node.instances" => "Instances"); }
+        if key == "graph.node.add" { return @tr("graph.node.add" => "Add"); }
+        if key == "graph.node.multiply" { return @tr("graph.node.multiply" => "Multiply"); }
+        if key == "graph.node.sine" { return @tr("graph.node.sine" => "Sine"); }
+        if key == "graph.node.gradient" { return @tr("graph.node.gradient" => "Gradient"); }
+        if key == "graph.node.rings" { return @tr("graph.node.rings" => "Rings"); }
+        if key == "graph.node.checkerboard" { return @tr("graph.node.checkerboard" => "Checkerboard"); }
+        if key == "graph.node.waves" { return @tr("graph.node.waves" => "Waves"); }
+        if key == "graph.node.spiral" { return @tr("graph.node.spiral" => "Spiral"); }
+        if key == "graph.node.tunnel" { return @tr("graph.node.tunnel" => "Tunnel"); }
+        if key == "graph.node.color" { return @tr("graph.node.color" => "Solid color"); }
+        if key == "graph.node.circle" { return @tr("graph.node.circle" => "Circle"); }
+        if key == "graph.node.rectangle" { return @tr("graph.node.rectangle" => "Rectangle"); }
+        if key == "graph.node.transform" { return @tr("graph.node.transform" => "Transform"); }
+        if key == "graph.node.tint" { return @tr("graph.node.tint" => "Tint"); }
+        if key == "graph.node.over" { return @tr("graph.node.over" => "Composite"); }
+        if key == "graph.node.mix" { return @tr("graph.node.mix" => "Mix"); }
+        if key == "graph.node.inputA" { return @tr("graph.node.inputA" => "Input A"); }
+        if key == "graph.node.inputB" { return @tr("graph.node.inputB" => "Input B"); }
+        if key == "graph.node.subtract" { return @tr("graph.node.subtract" => "Subtract"); }
+        if key == "graph.node.divide" { return @tr("graph.node.divide" => "Divide"); }
+        if key == "graph.node.min" { return @tr("graph.node.min" => "Minimum"); }
+        if key == "graph.node.max" { return @tr("graph.node.max" => "Maximum"); }
+        if key == "graph.node.clamp" { return @tr("graph.node.clamp" => "Clamp"); }
+        if key == "graph.node.remap" { return @tr("graph.node.remap" => "Remap"); }
+        if key == "graph.node.abs" { return @tr("graph.node.abs" => "Absolute value"); }
+        if key == "graph.node.fract" { return @tr("graph.node.fract" => "Fraction"); }
+        if key == "graph.node.floor" { return @tr("graph.node.floor" => "Floor"); }
+        if key == "graph.node.step" { return @tr("graph.node.step" => "Step"); }
+        if key == "graph.node.smoothstep" { return @tr("graph.node.smoothstep" => "Smoothstep"); }
+        if key == "graph.node.power" { return @tr("graph.node.power" => "Power"); }
+        if key == "graph.node.lfo" { return @tr("graph.node.lfo" => "LFO"); }
+        if key == "graph.node.random" { return @tr("graph.node.random" => "Random"); }
+        if key == "graph.node.noise" { return @tr("graph.node.noise" => "Noise"); }
+        if key == "graph.node.simplex" { return @tr("graph.node.simplex" => "Simplex noise"); }
+        if key == "graph.node.fbm" { return @tr("graph.node.fbm" => "Fractal noise"); }
+        if key == "graph.node.voronoi" { return @tr("graph.node.voronoi" => "Voronoi"); }
+        if key == "graph.node.hsv" { return @tr("graph.node.hsv" => "Hue, saturation, value"); }
+        if key == "graph.node.levels" { return @tr("graph.node.levels" => "Levels"); }
+        if key == "graph.node.brightnessContrast" { return @tr("graph.node.brightnessContrast" => "Brightness and contrast"); }
+        if key == "graph.node.invert" { return @tr("graph.node.invert" => "Invert"); }
+        if key == "graph.node.threshold" { return @tr("graph.node.threshold" => "Threshold"); }
+        if key == "graph.node.lumaKey" { return @tr("graph.node.lumaKey" => "Luma key"); }
+        if key == "graph.node.chromaKey" { return @tr("graph.node.chromaKey" => "Chroma key"); }
+        if key == "graph.node.gradientMap" { return @tr("graph.node.gradientMap" => "Gradient map"); }
+        if key == "graph.node.blend" { return @tr("graph.node.blend" => "Blend"); }
+        if key == "graph.node.polar" { return @tr("graph.node.polar" => "Polar"); }
+        if key == "graph.node.mirror" { return @tr("graph.node.mirror" => "Mirror"); }
+        if key == "graph.node.kaleidoscope" { return @tr("graph.node.kaleidoscope" => "Kaleidoscope"); }
+        if key == "graph.node.tile" { return @tr("graph.node.tile" => "Tile"); }
+        if key == "graph.node.displace" { return @tr("graph.node.displace" => "Displace"); }
+        if key == "graph.node.polygon" { return @tr("graph.node.polygon" => "Polygon"); }
+        if key == "graph.node.star" { return @tr("graph.node.star" => "Star"); }
+        if key == "graph.node.ring" { return @tr("graph.node.ring" => "Ring"); }
+        if key == "graph.node.roundedRect" { return @tr("graph.node.roundedRect" => "Rounded rectangle"); }
+        if key == "graph.node.line" { return @tr("graph.node.line" => "Line"); }
+        if key == "graph.node.blur" { return @tr("graph.node.blur" => "Blur"); }
+        if key == "graph.node.bloom" { return @tr("graph.node.bloom" => "Bloom"); }
+        if key == "graph.node.edges" { return @tr("graph.node.edges" => "Edge detect"); }
+        if key == "graph.node.sharpen" { return @tr("graph.node.sharpen" => "Sharpen"); }
+        if key == "graph.node.feedback" { return @tr("graph.node.feedback" => "Feedback"); }
+        if key == "graph.node.trails" { return @tr("graph.node.trails" => "Trails"); }
+        if key == "graph.node.shader" { return @tr("graph.node.shader" => "Shader"); }
+        if key == "graph.node.media" { return @tr("graph.node.media" => "Media"); }
+        if key == "graph.node.liveInput" { return @tr("graph.node.liveInput" => "Live input"); }
+        if key == "graph.node.text" { return @tr("graph.node.text" => "Text"); }
+        if key == "graph.input.value" { return @tr("graph.input.value" => "Value"); }
+        if key == "graph.input.a" { return @tr("graph.input.a" => "A"); }
+        if key == "graph.input.b" { return @tr("graph.input.b" => "B"); }
+        if key == "graph.input.c" { return @tr("graph.input.c" => "C"); }
+        if key == "graph.input.d" { return @tr("graph.input.d" => "D"); }
+        if key == "graph.input.e" { return @tr("graph.input.e" => "E"); }
+        if key == "graph.input.f" { return @tr("graph.input.f" => "F"); }
+        if key == "graph.input.g" { return @tr("graph.input.g" => "G"); }
+        if key == "graph.input.h" { return @tr("graph.input.h" => "H"); }
+        if key == "graph.input.source" { return @tr("graph.input.source" => "Source"); }
+        if key == "graph.input.speed" { return @tr("graph.input.speed" => "Speed"); }
+        if key == "graph.input.opacity" { return @tr("graph.input.opacity" => "Opacity"); }
+        if key == "graph.input.red" { return @tr("graph.input.red" => "Red"); }
+        if key == "graph.input.green" { return @tr("graph.input.green" => "Green"); }
+        if key == "graph.input.blue" { return @tr("graph.input.blue" => "Blue"); }
+        if key == "graph.input.alpha" { return @tr("graph.input.alpha" => "Alpha"); }
+        if key == "graph.input.image" { return @tr("graph.input.image" => "Image"); }
+        if key == "graph.input.radius" { return @tr("graph.input.radius" => "Radius"); }
+        if key == "graph.input.width" { return @tr("graph.input.width" => "Width"); }
+        if key == "graph.input.height" { return @tr("graph.input.height" => "Height"); }
+        if key == "graph.input.x" { return @tr("graph.input.x" => "X"); }
+        if key == "graph.input.y" { return @tr("graph.input.y" => "Y"); }
+        if key == "graph.input.scale" { return @tr("graph.input.scale" => "Scale"); }
+        if key == "graph.input.angle" { return @tr("graph.input.angle" => "Angle"); }
+        if key == "graph.input.offset" { return @tr("graph.input.offset" => "Offset"); }
+        if key == "graph.input.rotation" { return @tr("graph.input.rotation" => "Rotation"); }
+        if key == "graph.input.amount" { return @tr("graph.input.amount" => "Amount"); }
+        if key == "graph.input.columns" { return @tr("graph.input.columns" => "Columns"); }
+        if key == "graph.input.rows" { return @tr("graph.input.rows" => "Rows"); }
+        if key == "graph.input.density" { return @tr("graph.input.density" => "Density"); }
+        if key == "graph.input.phase" { return @tr("graph.input.phase" => "Phase"); }
+        if key == "graph.input.amplitude" { return @tr("graph.input.amplitude" => "Amplitude"); }
+        if key == "graph.input.min" { return @tr("graph.input.min" => "Minimum"); }
+        if key == "graph.input.max" { return @tr("graph.input.max" => "Maximum"); }
+        if key == "graph.input.inMin" { return @tr("graph.input.inMin" => "Input minimum"); }
+        if key == "graph.input.inMax" { return @tr("graph.input.inMax" => "Input maximum"); }
+        if key == "graph.input.outMin" { return @tr("graph.input.outMin" => "Output minimum"); }
+        if key == "graph.input.outMax" { return @tr("graph.input.outMax" => "Output maximum"); }
+        if key == "graph.input.edge" { return @tr("graph.input.edge" => "Edge"); }
+        if key == "graph.input.edge0" { return @tr("graph.input.edge0" => "Edge 0"); }
+        if key == "graph.input.edge1" { return @tr("graph.input.edge1" => "Edge 1"); }
+        if key == "graph.input.base" { return @tr("graph.input.base" => "Base"); }
+        if key == "graph.input.exponent" { return @tr("graph.input.exponent" => "Exponent"); }
+        if key == "graph.input.shape" { return @tr("graph.input.shape" => "Shape"); }
+        if key == "graph.input.beats" { return @tr("graph.input.beats" => "Beats"); }
+        if key == "graph.input.seed" { return @tr("graph.input.seed" => "Seed"); }
+        if key == "graph.input.octaves" { return @tr("graph.input.octaves" => "Octaves"); }
+        if key == "graph.input.edges" { return @tr("graph.input.edges" => "Edges"); }
+        if key == "graph.input.hue" { return @tr("graph.input.hue" => "Hue shift (°)"); }
+        if key == "graph.input.saturation" { return @tr("graph.input.saturation" => "Saturation"); }
+        if key == "graph.input.black" { return @tr("graph.input.black" => "Black"); }
+        if key == "graph.input.white" { return @tr("graph.input.white" => "White"); }
+        if key == "graph.input.gamma" { return @tr("graph.input.gamma" => "Gamma"); }
+        if key == "graph.input.brightness" { return @tr("graph.input.brightness" => "Brightness"); }
+        if key == "graph.input.contrast" { return @tr("graph.input.contrast" => "Contrast"); }
+        if key == "graph.input.level" { return @tr("graph.input.level" => "Level"); }
+        if key == "graph.input.softness" { return @tr("graph.input.softness" => "Softness"); }
+        if key == "graph.input.invert" { return @tr("graph.input.invert" => "Invert"); }
+        if key == "graph.input.tolerance" { return @tr("graph.input.tolerance" => "Tolerance"); }
+        if key == "graph.input.top" { return @tr("graph.input.top" => "Top"); }
+        if key == "graph.input.mode" { return @tr("graph.input.mode" => "Mode"); }
+        if key == "graph.input.map" { return @tr("graph.input.map" => "Map"); }
+        if key == "graph.input.axis" { return @tr("graph.input.axis" => "Axis"); }
+        if key == "graph.input.segments" { return @tr("graph.input.segments" => "Segments"); }
+        if key == "graph.input.offsetX" { return @tr("graph.input.offsetX" => "Offset X"); }
+        if key == "graph.input.offsetY" { return @tr("graph.input.offsetY" => "Offset Y"); }
+        if key == "graph.input.mirror" { return @tr("graph.input.mirror" => "Mirror"); }
+        if key == "graph.input.sides" { return @tr("graph.input.sides" => "Sides"); }
+        if key == "graph.input.points" { return @tr("graph.input.points" => "Points"); }
+        if key == "graph.input.outer" { return @tr("graph.input.outer" => "Outer radius"); }
+        if key == "graph.input.inner" { return @tr("graph.input.inner" => "Inner radius"); }
+        if key == "graph.input.thickness" { return @tr("graph.input.thickness" => "Thickness"); }
+        if key == "graph.input.length" { return @tr("graph.input.length" => "Length"); }
+        if key == "graph.input.threshold" { return @tr("graph.input.threshold" => "Threshold"); }
+        if key == "graph.input.intensity" { return @tr("graph.input.intensity" => "Intensity"); }
+        if key == "graph.input.strength" { return @tr("graph.input.strength" => "Strength"); }
+        if key == "graph.input.zoom" { return @tr("graph.input.zoom" => "Zoom"); }
+        if key == "graph.input.decay" { return @tr("graph.input.decay" => "Decay"); }
+        if key == "graph.option.sine" { return @tr("graph.option.sine" => "Sine"); }
+        if key == "graph.option.triangle" { return @tr("graph.option.triangle" => "Triangle"); }
+        if key == "graph.option.sawUp" { return @tr("graph.option.sawUp" => "Saw up"); }
+        if key == "graph.option.sawDown" { return @tr("graph.option.sawDown" => "Saw down"); }
+        if key == "graph.option.square" { return @tr("graph.option.square" => "Square"); }
+        if key == "graph.option.horizontal" { return @tr("graph.option.horizontal" => "Horizontal"); }
+        if key == "graph.option.vertical" { return @tr("graph.option.vertical" => "Vertical"); }
+        if key == "graph.option.both" { return @tr("graph.option.both" => "Both"); }
+        if key == "graph.subgraph" { return @tr("graph.subgraph" => "Subgraph"); }
+        if key == "graph.outlet" { return @tr("graph.outlet" => "Leaves the subgraph"); }
+        if key == "graph.macros" { return @tr("graph.macros" => "Macros"); }
+        if key == "graph.deleteMacro" { return @tr("graph.deleteMacro" => "Delete macro"); }
+        if key == "graph.deleteMacroBody" { return @tr("graph.deleteMacroBody" => "Delete this macro from the project? Its copies in graphs stay as plain subgraphs."); }
         if key == "vj.stats.show" { return @tr("vj.stats.show" => "Show FPS and hardware statistics"); }
         if key == "vj.map.mode" { return @tr("vj.map.mode" => "Map MIDI / OSC / DMX / keys"); }
         if key == "vj.mapfile.import" { return @tr("vj.mapfile.import" => "Import mappings…"); }
@@ -1376,11 +1554,32 @@ export global Words {
         if key == "vj.mapfile.apply" { return @tr("vj.mapfile.apply" => "Import"); }
         if key == "vj.mapfile.keepExisting" { return @tr("vj.mapfile.keepExisting" => "Keep existing"); }
         if key == "vj.mapfile.replaceAll" { return @tr("vj.mapfile.replaceAll" => "Replace all mappings"); }
+        if key == "graph.previewSample" { return @tr("graph.previewSample" => "Sample inputs"); }
+        if key == "graph.previewShow" { return @tr("graph.previewShow" => "Current show"); }
+        if key == "graph.output" { return @tr("graph.output" => "Output"); }
+        if key == "graph.scalarPort" { return @tr("graph.scalarPort" => "Number"); }
+        if key == "graph.imagePort" { return @tr("graph.imagePort" => "Image"); }
+        if key == "graph.patchOutput" { return @tr("graph.patchOutput" => "Graph output"); }
+        if key == "graph.active" { return @tr("graph.active" => "Active"); }
+        if key == "graph.category.signals" { return @tr("graph.category.signals" => "Signals"); }
+        if key == "graph.category.math" { return @tr("graph.category.math" => "Math"); }
+        if key == "graph.category.shapes" { return @tr("graph.category.shapes" => "Shapes"); }
+        if key == "graph.category.patterns" { return @tr("graph.category.patterns" => "Patterns and noise"); }
+        if key == "graph.category.colour" { return @tr("graph.category.colour" => "Colour"); }
+        if key == "graph.category.uv" { return @tr("graph.category.uv" => "Distort and repeat"); }
+        if key == "graph.category.compose" { return @tr("graph.category.compose" => "Compose"); }
+        if key == "graph.category.filters" { return @tr("graph.category.filters" => "Filters"); }
+        if key == "graph.category.history" { return @tr("graph.category.history" => "Feedback and trails"); }
+        if key == "graph.category.inputs" { return @tr("graph.category.inputs" => "Inputs"); }
         return key;
     }
 
     // The messages that take one value.
     public pure function label1(key: string, value: string) -> string {
+        if key == "graph.connected" { return @tr("graph.connected" => "Connected from {0}", value); }
+        if key == "graph.copyName" { return @tr("graph.copyName" => "{0} (copy)", value); }
+        if key == "graph.inlet" { return @tr("graph.inlet" => "From {0}", value); }
+        if key == "graph.selectionCount" { return @tr("graph.selectionCount" => "Selected items: {0}", value); }
         if key == "readout.start" { return @tr("readout.start" => "Start {0}", value); }
         if key == "output.channel" { return @tr("output.channel" => "Ch {0}", value); }
         if key == "inspector.manySelected" { return @tr("inspector.manySelected" => "{0} items selected", value); }

@@ -21,11 +21,12 @@ use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
 use crate::cue_editor::{CueEditor, load_document};
+use crate::graph_editor::GraphEditor;
 use crate::vj_editor::VjEditor;
 use crate::windowing::WindowPresentation;
 use crate::{
-    AboutState, GraphWindow, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView,
-    WelcomeWindow, Words, gpu, language, links, welcome, windowing,
+    AboutState, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView, WelcomeWindow,
+    Words, gpu, language, links, welcome, windowing,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -74,7 +75,7 @@ struct Windows {
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
     editor: Option<Rc<CueEditor>>,
-    graph: Option<GraphWindow>,
+    graph: Option<Rc<GraphEditor>>,
 }
 
 pub struct Shell {
@@ -762,10 +763,16 @@ impl Shell {
         Ok(())
     }
 
+    pub(crate) fn can_close_tools(&self) -> bool {
+        let graph = self.windows.borrow().graph.clone();
+        graph.is_none_or(|graph| graph.can_discard())
+    }
+
     /// The tools of the editor go with it.
     pub(crate) fn close_tools(&self) {
-        if let Some(graph) = self.windows.borrow_mut().graph.take() {
-            hide(&graph);
+        let graph = self.windows.borrow_mut().graph.take();
+        if let Some(graph) = graph {
+            graph.close();
         }
     }
 
@@ -775,18 +782,26 @@ impl Shell {
             log::warn!("the Graph Editor requires an open VJ project");
             return;
         }
-        let mut windows = self.windows.borrow_mut();
-        if windows.graph.is_none() {
-            match GraphWindow::new() {
-                Ok(window) => {
-                    crate::apply_theme!(window);
-                    windows.graph = Some(window);
+        let graph = self.windows.borrow().graph.clone();
+        let graph = match graph {
+            Some(graph) => graph,
+            None => match GraphEditor::new(Arc::clone(&self.app)) {
+                Ok(graph) => {
+                    self.windows.borrow_mut().graph = Some(graph.clone());
+                    graph
                 }
                 Err(err) => return log::error!("the Graph Editor did not open: {err}"),
-            }
-        }
-        if let Some(Err(err)) = windows.graph.as_ref().map(show) {
+            },
+        };
+        if let Err(err) = graph.show() {
             log::error!("the Graph Editor did not open: {err}");
+        }
+    }
+
+    pub(crate) fn graph_changed(&self) {
+        let graph = self.windows.borrow().graph.clone();
+        if let Some(graph) = graph {
+            graph.load_library();
         }
     }
 
@@ -804,6 +819,17 @@ impl Shell {
 
     /// Replaces the open editor with the one of the other kind of show: the file at `path`, or a new show of `mode`.
     pub(crate) fn switch_editor(self: &Rc<Self>, path: Option<PathBuf>, mode: Option<ProjectMode>) {
+        if !self.can_close_tools() {
+            return;
+        }
+        self.switch_editor_after_confirmation(path, mode);
+    }
+
+    pub(crate) fn switch_editor_after_confirmation(
+        self: &Rc<Self>,
+        path: Option<PathBuf>,
+        mode: Option<ProjectMode>,
+    ) {
         let untitled = self.say("project.untitled");
         self.edit_with(
             move |app| {
@@ -837,6 +863,9 @@ impl Shell {
 
     /// Replaces the editor with the welcome window once the show can be left.
     pub(crate) fn leave_editor(self: &Rc<Self>) {
+        if !self.can_close_tools() {
+            return;
+        }
         self.background(
             |app| {
                 let _closing = app.window_editor_closing()?;

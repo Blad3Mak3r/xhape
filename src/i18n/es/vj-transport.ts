@@ -13,6 +13,8 @@ export const vjTransport = {
   "vj.transport.region": "Región",
   "vj.transport.in": "Inicio de la región",
   "vj.transport.out": "Fin de la región",
+  "vj.transport.removeAudio": "Quitar audio",
+  "vj.transport.restoreAudio": "Restaurar audio",
   "vj.transport.direction": "Dirección",
   "vj.transport.direction.reverse": "Reproducir hacia atrás",
   "vj.transport.direction.pause": "Pausa",

@@ -12,6 +12,7 @@ export component Button inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> tooltip;
     // For the gallery and tests: draw the hovered and the keyboard-focused states without a pointer or keys.
+    in property <bool> align-start;
     in property <bool> preview-hover;
     in property <bool> preview-focus;
     callback clicked();
@@ -48,7 +49,7 @@ export component Button inherits Rectangle {
         x: Theme.space-md;
         width: parent.width - 2 * Theme.space-md;
         spacing: Theme.space-sm;
-        alignment: center;
+        alignment: root.align-start ? start : center;
         if root.icon != "": Icon {
             name: root.icon;
             tint: root.primary ? Theme.panel-lo : Theme.ink;
