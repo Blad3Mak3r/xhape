@@ -1,8 +1,7 @@
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
-import { BrandMark } from "brand.slint";
 import { ConfirmDialog } from "dialogs.slint";
-import { WindowButton } from "window-buttons.slint";
+import { TitleBar } from "title-bar.slint";
 import { Button, ButtonVariant, FocusRing, Icon, IconButton, KeyFocus, Legend, Segment, Segments } from "widgets.slint";
 
 // A recent show as the list shows it. `state` is 0 for a readable show, 1 for a file that is not one and 2 for a
@@ -391,29 +390,11 @@ export component WelcomeWindow inherits BaseWindow {
         y: 0;
         width: root.width;
         height: root.height;
-        // The bar that doubles as the title bar: the brand and window controls.
-        Rectangle {
-            height: Theme.menubar-h;
-            background: Theme.panel-lo;
-            Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
-            // Under the brand and the buttons: drags the window, and a double click maximises it.
-            TouchArea {
-                moved => { if (self.pressed) { root.drag-window(); } }
-                double-clicked => { root.maximize(); }
-            }
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-bottom: 2px;
-                alignment: start;
-                BrandMark { }
-            }
-            HorizontalLayout {
-                alignment: end;
-                padding-bottom: 2px;
-                WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
-                WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
-            }
+        TitleBar {
+            drag-window => { root.drag-window(); }
+            minimize => { root.minimize(); }
+            maximize => { root.maximize(); }
+            close-window => { root.close-window(); }
         }
         Flickable {
             content-height: body.preferred-height;

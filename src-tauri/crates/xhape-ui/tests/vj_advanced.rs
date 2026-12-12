@@ -154,3 +154,99 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
         "no words in ui/words.slint for: {missing:#?}"
     );
 }
+
+#[test]
+fn an_outlying_canvas_does_not_paint_or_take_presses_in_the_sidebars() {
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+    use slint::{ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, VecModel};
+    use std::{cell::RefCell, rc::Rc};
+    use xhape_ui::{AoBlock, AoData, AoShape};
+
+    type Adapter = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
+    struct Headless(Adapter);
+
+    impl Platform for Headless {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            *self.0.borrow_mut() = Some(surface.clone());
+            Ok(surface)
+        }
+    }
+
+    let adapter = Adapter::default();
+    slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
+    let window = AdvancedOutputWindow::new().unwrap();
+    let surface = adapter.borrow().clone().unwrap();
+    surface.set_size(PhysicalSize::new(1200, 760));
+    window.show().unwrap();
+    let data = window.global::<AoData>();
+    // A zoomed and panned picture extends under both sidebars and the toolbar.
+    data.set_picture_x(-400.0);
+    data.set_picture_y(-180.0);
+    data.set_picture_width(1500.0);
+    data.set_picture_height(1100.0);
+
+    let picture = || {
+        slint::platform::update_timers_and_animations();
+        let mut pixels = vec![Rgb8Pixel::default(); 1200 * 760];
+        assert!(surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1200);
+        }));
+        pixels
+    };
+    let measure = |baseline: &[Rgb8Pixel], after: &[Rgb8Pixel]| {
+        for (x, y) in [(100, 300), (1110, 300), (600, 14)] {
+            let pixel = y * 1200 + x;
+            assert_eq!(baseline[pixel], after[pixel], "overlay at {x},{y}");
+        }
+        let center = 300 * 1200 + 600;
+        assert_ne!(baseline[center], after[center], "overlay inside the canvas");
+    };
+
+    let baseline = picture();
+    data.set_blocks(ModelRc::new(VecModel::from(vec![AoBlock {
+        x: 0.02,
+        y: 0.04,
+        w: 0.84,
+        h: 0.8,
+        selected: true,
+        ..AoBlock::default()
+    }])));
+    measure(&baseline, &picture());
+
+    data.set_blocks(ModelRc::default());
+    data.set_shapes(ModelRc::new(VecModel::from(vec![AoShape {
+        commands: "M -150 0 L 1700 80 L 1950 900 L -180 920 Z".into(),
+        selected: true,
+        ..AoShape::default()
+    }])));
+    measure(&baseline, &picture());
+
+    let presses = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&presses);
+    data.on_canvas_down(move |_, _, _, middle| recorded.borrow_mut().push(middle));
+    let releases = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&releases);
+    data.on_canvas_up(move |x, _, _, middle| recorded.borrow_mut().push((x, middle)));
+    let pointer = |x, y, down, button| {
+        let position = slint::LogicalPosition::new(x, y);
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+        surface.dispatch_event(if down {
+            WindowEvent::PointerPressed { position, button }
+        } else {
+            WindowEvent::PointerReleased { position, button }
+        });
+    };
+    for (x, y) in [(100.0, 300.0), (1110.0, 300.0), (600.0, 14.0)] {
+        pointer(x, y, true, PointerEventButton::Left);
+        pointer(x, y, false, PointerEventButton::Left);
+    }
+    assert!(presses.borrow().is_empty());
+    assert!(releases.borrow().is_empty());
+
+    pointer(600.0, 300.0, true, PointerEventButton::Middle);
+    pointer(100.0, 300.0, false, PointerEventButton::Middle);
+    assert_eq!(&*presses.borrow(), &[true]);
+    assert!(matches!(releases.borrow().as_slice(), [(x, true)] if *x < 0.0));
+}

@@ -16,6 +16,10 @@ pub fn gpu_shared() -> bool {
     SHARED.get().is_some_and(SharedGpu::can_share_pictures)
 }
 
+pub(crate) fn shared_picture_gpu() -> Option<&'static SharedGpu> {
+    SHARED.get().filter(|gpu| gpu.can_share_pictures())
+}
+
 /// A monitor's picture drawn into a texture of the shared device: the front end imports it as an
 /// image, and it is not written to again until the front end has had its turn (see [`Ring`]).
 #[derive(Clone)]
@@ -33,7 +37,7 @@ pub enum MonitorFrame {
 
 impl MonitorFrame {
     /// The packed pixels of a frame that is not a texture.
-    pub(super) fn pixels(self) -> Vec<u8> {
+    pub(crate) fn pixels(self) -> Vec<u8> {
         match self {
             Self::Pixels(pixels) => pixels,
             Self::Texture(_) => Vec::new(),

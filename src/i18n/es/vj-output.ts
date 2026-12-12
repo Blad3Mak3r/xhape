@@ -45,5 +45,10 @@ export const vjOutput = {
   "vj.ao.rotate": "Girar",
   "vj.ao.scaleHandle": "Tirador de escala {n}",
   "vj.ao.actions": "Acciones",
+  "vj.ao.zoomOut": "Alejar",
+  "vj.ao.zoomIn": "Acercar",
+  "vj.ao.fit": "Ajustar",
+  "vj.ao.fitTip": "Ajustar la imagen al área visible",
+  "vj.ao.navigationHint": "Rueda para acercar o alejar · Arrastra con el botón central para desplazar",
   "vj.ao.rotateHandle": "Tirador de rotación",
 } satisfies Partial<Record<MessageKey, string>>;

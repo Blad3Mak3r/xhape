@@ -43,5 +43,10 @@ export const vjOutput = {
   "vj.ao.rotate": "Rotate",
   "vj.ao.scaleHandle": "Selection scale handle {n}",
   "vj.ao.actions": "Actions",
+  "vj.ao.zoomOut": "Zoom out",
+  "vj.ao.zoomIn": "Zoom in",
+  "vj.ao.fit": "Fit",
+  "vj.ao.fitTip": "Fit the picture to the viewport",
+  "vj.ao.navigationHint": "Scroll to zoom · Middle-drag to pan",
   "vj.ao.rotateHandle": "Selection rotation handle",
 } as const;

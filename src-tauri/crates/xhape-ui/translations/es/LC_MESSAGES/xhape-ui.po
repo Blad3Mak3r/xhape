@@ -3847,6 +3847,10 @@ msgctxt "graph.saved"
 msgid "Applied to project"
 msgstr "Aplicado al proyecto"
 
+msgctxt "graph.discardBody"
+msgid "Discard the changes to this graph draft?"
+msgstr "¿Descartar los cambios de este borrador de grafo?"
+
 msgctxt "graph.unsaved"
 msgid "Draft changes"
 msgstr "Cambios en borrador"
@@ -3938,6 +3942,10 @@ msgstr "Desconectar"
 msgctxt "graph.connectHint"
 msgid "Drag an output to an input, or select both in order. Drop a wire on empty canvas to add a node."
 msgstr "Arrastra una salida a una entrada o selecciona ambas en ese orden. Suelta un cable en un lugar vacío para añadir un nodo."
+
+msgctxt "graph.nodeViewers"
+msgid "Node viewers"
+msgstr "Visores de nodo"
 
 msgctxt "graph.thumbnails"
 msgid "Thumbnails"
@@ -4902,6 +4910,10 @@ msgstr "Desvincular"
 msgctxt "graph.linkedMacro"
 msgid "Copy of the macro {0}"
 msgstr "Copia de la macro {0}"
+
+msgctxt "graph.insertMacro"
+msgid "Insert macro"
+msgstr "Insertar macro"
 
 msgctxt "graph.macros"
 msgid "Macros"
@@ -10662,6 +10674,26 @@ msgstr "Tirador de escala {0}"
 msgctxt "vj.ao.actions"
 msgid "Actions"
 msgstr "Acciones"
+
+msgctxt "vj.ao.zoomOut"
+msgid "Zoom out"
+msgstr "Alejar"
+
+msgctxt "vj.ao.zoomIn"
+msgid "Zoom in"
+msgstr "Acercar"
+
+msgctxt "vj.ao.fit"
+msgid "Fit"
+msgstr "Ajustar"
+
+msgctxt "vj.ao.fitTip"
+msgid "Fit the picture to the viewport"
+msgstr "Ajustar la imagen al área visible"
+
+msgctxt "vj.ao.navigationHint"
+msgid "Scroll to zoom · Middle-drag to pan"
+msgstr "Rueda para acercar o alejar · Arrastra con el botón central para desplazar"
 
 msgctxt "vj.ao.rotateHandle"
 msgid "Selection rotation handle"

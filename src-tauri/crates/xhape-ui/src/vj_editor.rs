@@ -1314,6 +1314,22 @@ impl VjEditor {
         }
     }
 
+    pub(crate) fn project_work(&self) -> Arc<ProjectWork> {
+        Arc::clone(&self.project_work)
+    }
+
+    pub(crate) fn graph_changed(
+        self: &Rc<Self>,
+        project_id: &str,
+        graphs: xhape_project::graph::Library,
+    ) {
+        self.state
+            .borrow_mut()
+            .document
+            .set_graphs(project_id, graphs);
+        self.after_edit();
+    }
+
     /// The project changed: what is drawn of it is made again.
     fn changed(&self) {
         self.view.borrow_mut().changed();

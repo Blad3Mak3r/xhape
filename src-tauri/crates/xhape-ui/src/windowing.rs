@@ -86,6 +86,7 @@ impl Default for SlintWindowing {
 }
 
 pub(crate) enum WindowPresentation {
+    Normal,
     Above,
     Maximized,
 }
@@ -135,6 +136,7 @@ pub(crate) fn place<W: slint::ComponentHandle + 'static>(
             native.set_outer_position(centered_position(work, size));
         }
         match presentation {
+            WindowPresentation::Normal => {}
             WindowPresentation::Above => native.set_window_level(WindowLevel::AlwaysOnTop),
             WindowPresentation::Maximized => window.window().set_maximized(true),
         }

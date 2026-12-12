@@ -150,9 +150,9 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| G1 | Node canvas: pan/zoom, nodes, ports, wires (`Path`), selection, drag, connect; layout maths in Rust. | open |
-| G2 | Node thumbnails and preview as GPU textures; parameter controls; ISF import. | open |
-| G3 | Subgraphs and macros (group, enter, back, macro library, search, insert). | open |
+| G1 | Node canvas: pan/zoom, nodes, ports, wires (`Path`), selection, drag, connect; layout maths in Rust. | implemented in `xhape_app::graph::canvas` and `graph-editor.slint`, including box selection, connect and disconnect, comments and draft history. Desktop interaction verification pending. |
+| G2 | Node thumbnails and preview as GPU textures; parameter controls; ISF import. | implemented using the monitor GPU device when available and the existing pixel capture fallback. The optional 16:9 node viewers request frames only while they are visible and keep their last valid picture. The inspector edits scalar and choice inputs, media files and WGSL, and import takes Xhape graphs and ISF. Desktop GPU and import verification pending. |
+| G3 | Subgraphs and macros (group, enter, back, macro library, search, insert). | implemented using the project’s scoped views and macro library, with grouping, navigation, search, insertion, saving, renaming and deletion. Desktop interaction verification pending. |
 
 ## Phase S6: Preferences, setup and the rest
 

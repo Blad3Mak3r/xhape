@@ -10,10 +10,7 @@ use crate::shell::on_ui;
 
 /// Subscribes once; each event that a window shows is handed to the event loop.
 ///
-/// Only the startup steps are shown so far. The other events are left out until their windows
-/// exist: the project and the transport streams arrive with the editor (C1), the media and
-/// conversion progress with the media dialog (R2), the Graph Editor ones with its window (G1), the
-/// VJ ones with the VJ views (V1) and the control ones with the setup pages (R1).
+/// Each window receives the events it displays.
 pub fn bridge(app: &Arc<App>) {
     app.events().subscribe(|event| match event {
         Event::PreferencesChanged(prefs) => {
@@ -34,6 +31,12 @@ pub fn bridge(app: &Arc<App>) {
         Event::MediaProgress(progress) => {
             let progress = progress.clone();
             crate::shell::on_vj(move |editor| editor.media_progress(&progress));
+        }
+        Event::GraphProjectChanged(state) => {
+            let project_id = state.project.meta.id.clone();
+            let graphs = state.project.vj.graphs.clone();
+            crate::shell::on_vj(move |editor| editor.graph_changed(&project_id, graphs));
+            on_ui(|shell| shell.graph_changed());
         }
         Event::VjControl(controlled) => {
             let controlled = controlled.clone();

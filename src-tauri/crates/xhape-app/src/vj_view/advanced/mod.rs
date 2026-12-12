@@ -15,6 +15,7 @@ pub mod gesture;
 pub mod props;
 pub mod select;
 pub mod tools;
+mod viewport;
 pub mod words;
 
 pub use canvas::{Canvas, Handle, Hit};
@@ -22,6 +23,7 @@ use gesture::{Draft, Gesture};
 pub use props::{Added, After, Body, Context, Key, Outcome, Request, Row, images, rows};
 pub use select::{Kind, Selection, Surface};
 pub use tools::{Mode, Number, Stage, Switch, Tools};
+pub use viewport::Navigation;
 pub use words::{Arg, Word};
 
 /// What a row of the tree of screens is.
