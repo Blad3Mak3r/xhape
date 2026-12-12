@@ -136,6 +136,7 @@ fn the_clip_panel_should_list_its_transport_and_transform() {
     };
     let rows = of(&project, &State::default(), &focus);
     for id in [
+        "/strip",
         "/duration",
         "/direction",
         "/speed",
@@ -273,9 +274,13 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
     );
     let rows = of(&project, &state, &focus);
     let first = project.vj.layers[0].effects[0].id.clone();
+    // Section headers also fold; count only the heads of the actual effects.
     let heads = rows
         .iter()
-        .filter(|row| matches!(&row.control, Control::Head(head) if head.fold.is_some()))
+        .filter(|row| {
+            matches!(&row.control, Control::Head(head)
+                if head.fold.as_ref().is_some_and(|(id, _)| id == &row.id))
+        })
         .count();
     assert_eq!(heads, 2);
     let head = find(&rows, &first);
@@ -900,4 +905,90 @@ fn the_controls_that_can_be_mapped_should_name_their_target() {
         find(&rows, "/knob/2").number(0).unwrap().map,
         Some(Target::Dashboard { knob: 2 })
     );
+}
+
+#[test]
+fn text_block_should_keep_lines_and_offer_fonts_and_styles() {
+    let (mut project, _, clip) = strobe();
+    let generator = serde_json::from_value(serde_json::json!({
+        "kind": "text",
+        "text": "first\nsecond",
+        "font": "Unavailable Xhape test family",
+        "style": "Regular"
+    }))
+    .unwrap();
+    put(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip: clip.clone(),
+            generator,
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let Some(VjOp::ClipGenerator { generator, .. }) =
+        find(&rows, "/generator/text").text("one\ntwo".into())
+    else {
+        panic!("text editing should retain line breaks");
+    };
+    assert!(matches!(generator, Generator::Text { text, .. } if text == "one\ntwo"));
+    let font = find(&rows, "/generator/font");
+    let Control::Select {
+        options, current, ..
+    } = &font.control
+    else {
+        panic!("font should be a select");
+    };
+    assert_eq!(
+        options[current.unwrap()].word,
+        Word::raw("Unavailable Xhape test family")
+    );
+    let inter = options
+        .iter()
+        .position(|option| option.word == Word::raw("Inter"))
+        .unwrap();
+    let Some(VjOp::ClipGenerator { generator, .. }) = font.pick(inter) else {
+        panic!("selecting a family should edit the generator");
+    };
+    assert!(matches!(generator, Generator::Text { font, .. } if font == "Inter"));
+    assert!(matches!(
+        find(&rows, "/generator/style").control,
+        Control::Select { .. }
+    ));
+}
+
+#[test]
+fn inspector_sections_should_fold_independently_without_editing_the_show() {
+    let (project, layer, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    for tab in [Tab::Clip, Tab::Layer] {
+        let mut state = State {
+            tab,
+            ..State::default()
+        };
+        let open = of(&project, &state, &focus);
+        let properties = find(&open, "/properties").fold();
+        let transform = find(&open, "/transform").fold();
+        assert!(state.apply(&properties));
+        let folded = of(&project, &state, &focus);
+        assert!(folded.len() < open.len());
+        assert!(!folded.iter().any(|row| row.id.ends_with("/name")));
+        find(&folded, "/scale");
+        assert!(state.apply(&transform));
+        let folded = of(&project, &state, &focus);
+        assert!(!folded.iter().any(|row| row.id.ends_with("/scale")));
+        find(&folded, "/fx");
+        assert!(state.apply(&properties));
+        let folded = of(&project, &state, &focus);
+        find(&folded, "/name");
+        assert!(!folded.iter().any(|row| row.id.ends_with("/scale")));
+        assert!(state.apply(&transform));
+        assert_eq!(keys(&of(&project, &state, &focus)), keys(&open));
+    }
 }

@@ -95,6 +95,16 @@ pub struct Tile {
 /// The waveform of `req` (a `Wave`), as `src/timeline/waveform.ts` draws it: one column per peak
 /// window, from the lowest low to the highest high, at 80% opacity.
 pub fn draw_wave(peaks: &Peaks, req: &TileReq) -> Tile {
+    draw_wave_alpha(peaks, req, 0.8)
+}
+
+/// A translucent waveform over the VJ filmstrip. Bake the alpha into the pixels so the
+/// thumbnails remain visible underneath, independently of the UI renderer's item opacity.
+pub fn draw_transport_wave(peaks: &Peaks, req: &TileReq) -> Tile {
+    draw_wave_alpha(peaks, req, 0.3)
+}
+
+fn draw_wave_alpha(peaks: &Peaks, req: &TileReq, opacity: f64) -> Tile {
     let TileReq::Wave {
         x0,
         x1,
@@ -146,7 +156,7 @@ pub fn draw_wave(peaks: &Peaks, req: &TileReq) -> Tile {
             top,
             bottom.max(top + f64::from(scale)),
             *color,
-            0.8,
+            opacity,
         );
     }
     Tile {
@@ -273,6 +283,21 @@ mod tests {
                 .count()
         };
         assert!(lit(15) > lit(5) * 3, "{} vs {}", lit(15), lit(5));
+    }
+
+    #[test]
+    fn transport_wave_should_be_translucent_without_changing_cue_wave_opacity() {
+        let peaks = Peaks {
+            per_second: 10,
+            values: [-128, 127].repeat(4),
+        };
+        let req = wave_req(4);
+        let transport = draw_transport_wave(&peaks, &req);
+        let cue = draw_wave(&peaks, &req);
+        let max_alpha = |tile: &Tile| tile.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).max();
+        assert_eq!(max_alpha(&transport), Some(77));
+        assert_eq!(max_alpha(&cue), Some(204));
+        assert_eq!(transport.rgba[3], 0);
     }
 
     #[test]

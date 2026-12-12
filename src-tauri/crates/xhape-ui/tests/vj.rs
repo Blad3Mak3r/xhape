@@ -177,6 +177,230 @@ fn shoot(width: u32, height: u32, name: &str) {
         .unwrap();
 }
 
+// Exercise the real menubar popup with pointer events, not just its menu-navigation helper.
+#[test]
+fn cascading_menus_should_keep_the_menubar_reachable() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{LogicalPosition, ModelRc, VecModel};
+    use std::cell::Cell;
+    use xhape_ui::{MenuEntry, MenuKind, MenuLeaf, MenuTitle};
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+    let window = VjWindow::new().unwrap();
+    xhape_ui::apply_menu_nav!(window);
+    window.set_menus(ModelRc::new(VecModel::from(vec![
+        MenuTitle {
+            title: "Test first".into(),
+            entries: ModelRc::new(VecModel::from(vec![MenuEntry {
+                label: "Cascade".into(),
+                kind: MenuKind::Submenu,
+                sub: ModelRc::new(VecModel::from(vec![MenuLeaf {
+                    label: "Child action".into(),
+                    kind: MenuKind::Item,
+                    ..Default::default()
+                }])),
+                ..Default::default()
+            }])),
+        },
+        MenuTitle {
+            title: "Test second".into(),
+            entries: ModelRc::new(VecModel::from(vec![MenuEntry {
+                label: "Other action".into(),
+                kind: MenuKind::Item,
+                ..Default::default()
+            }])),
+        },
+    ])));
+    window.show().unwrap();
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    surface.set_size(PhysicalSize::new(1280, 800));
+    let activated = Rc::new(Cell::new(None));
+    let seen = activated.clone();
+    window.on_menu_activated(move |menu, row, sub| seen.set(Some((menu, row, sub))));
+    let title = |label| {
+        let handle = ElementHandle::find_by_accessible_label(&window, label)
+            .next()
+            .expect("the title is visible");
+        (handle.absolute_position(), handle.size())
+    };
+    let (a, a_size) = title("Test first");
+    let (b, b_size) = title("Test second");
+    let move_to = |position| {
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+    };
+    let click = |position| {
+        move_to(position);
+        surface.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        surface.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    let first = LogicalPosition::new(a.x + a_size.width / 2.0, a.y + a_size.height / 2.0);
+    let second = LogicalPosition::new(b.x + b_size.width / 2.0, b.y + b_size.height / 2.0);
+    let cascade = LogicalPosition::new(a.x + 50.0, a.y + a_size.height + 16.0);
+    let child = LogicalPosition::new(a.x + 340.0, cascade.y);
+    let other = LogicalPosition::new(b.x + 50.0, b.y + b_size.height + 16.0);
+
+    click(first);
+    move_to(cascade);
+    click(child);
+    assert_eq!(activated.take(), Some((0, 0, 0)), "submenu action");
+
+    click(first);
+    move_to(cascade);
+    move_to(child);
+    move_to(second);
+    click(other);
+    assert_eq!(
+        activated.take(),
+        Some((1, 0, -1)),
+        "hover can switch titles even while a submenu was open"
+    );
+
+    click(first);
+    move_to(cascade);
+    click(LogicalPosition::new(1000.0, 600.0));
+    click(second);
+    click(other);
+    assert_eq!(
+        activated.take(),
+        Some((1, 0, -1)),
+        "outside click dismisses the entire cascade"
+    );
+}
+
+// Exercise the actual grid without a project, video decoder or GPU: the hover is a local visual state.
+#[test]
+fn occupied_inactive_clips_should_show_an_outline_on_hover() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::WindowEvent;
+    use slint::{Image, LogicalPosition, ModelRc, SharedPixelBuffer, VecModel};
+    use std::cell::Cell;
+    use xhape_ui::{DockData, DockLeaf, Theme, VjCell, VjColumn, VjLayer};
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+    let window = VjWindow::new().unwrap();
+    window.show().unwrap();
+    let surface = LAST.with(|last| last.borrow().clone()).unwrap();
+    let (width, height) = (1280u32, 800u32);
+    surface.set_size(PhysicalSize::new(width, height));
+    window
+        .global::<DockData>()
+        .set_leaves(ModelRc::new(VecModel::from(vec![DockLeaf {
+            width: 1100.0,
+            height: 650.0,
+            ..Default::default()
+        }])));
+    let data = window.global::<VjData>();
+    data.set_layers(ModelRc::new(VecModel::from(vec![VjLayer {
+        id: "layer".into(),
+        name: "Hover test layer".into(),
+        ..Default::default()
+    }])));
+    data.set_columns(ModelRc::new(VecModel::from(
+        (0..3)
+            .map(|number| VjColumn {
+                id: number.to_string().into(),
+                number: number + 1,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    )));
+    let picture = |value| {
+        let mut pixels = SharedPixelBuffer::<Rgb8Pixel>::new(16, 9);
+        pixels.make_mut_slice().fill(Rgb8Pixel {
+            r: value,
+            g: value,
+            b: value,
+        });
+        Image::from_rgb8(pixels)
+    };
+    let clip = |name: &str, value| VjCell {
+        clip: name.into(),
+        name: name.into(),
+        image: picture(value),
+        progress: -1.0,
+        ..Default::default()
+    };
+    data.set_cells(ModelRc::new(VecModel::from(vec![
+        clip("Dark clip", 0),
+        clip("Light clip", 255),
+        VjCell {
+            name: "Empty slot".into(),
+            progress: -1.0,
+            ..Default::default()
+        },
+    ])));
+
+    let actions = Rc::new(Cell::new(0));
+    let launched = actions.clone();
+    data.on_cell_launched(move |_, _| launched.set(launched.get() + 1));
+    let selected = actions.clone();
+    data.on_cell_selected(move |_, _| selected.set(selected.get() + 1));
+
+    let ink = window.global::<Theme>().get_ink();
+    let ink = (ink.red(), ink.green(), ink.blue());
+    let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
+    let mut sample = |x: u32, y: u32| {
+        slint::platform::update_timers_and_animations();
+        surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, width as usize);
+        });
+        let p = pixels[(y * width + x) as usize];
+        (p.r, p.g, p.b)
+    };
+    let move_to = |x, y| {
+        surface.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(x, y),
+        });
+    };
+    let cell_at = |name| {
+        let element = ElementHandle::find_by_accessible_label(&window, name)
+            .next()
+            .expect("the grid cell is visible");
+        let p = element.absolute_position();
+        let size = element.size();
+        (p.x + size.width / 2.0, p.y, size.height)
+    };
+    let cells = data.get_cells();
+    for size in 0..3 {
+        data.set_clip_size(size);
+        move_to(1.0, 1.0);
+        slint::platform::update_timers_and_animations();
+        for (row, name) in [(0, "Dark clip"), (1, "Light clip")] {
+            let (x, y, h) = cell_at(name);
+            let edge = (x as u32, y as u32 + 1);
+            let before = sample(edge.0, edge.1);
+            assert_ne!(before, ink);
+            move_to(x, y + 8.0);
+            assert_eq!(sample(edge.0, edge.1), ink, "{name}, size {size}");
+            move_to(x, y + h - 8.0);
+            assert_eq!(sample(edge.0, edge.1), ink, "name strip hover");
+
+            let mut active = cells.row_data(row).unwrap();
+            active.live = true;
+            cells.set_row_data(row, active);
+            assert_ne!(sample(edge.0, edge.1), ink, "active clip while hovered");
+            let mut inactive = cells.row_data(row).unwrap();
+            inactive.live = false;
+            cells.set_row_data(row, inactive);
+            assert_eq!(sample(edge.0, edge.1), ink, "inactive again");
+
+            move_to(1.0, 1.0);
+            assert_eq!(sample(edge.0, edge.1), before, "pointer left");
+        }
+        let (x, y, _) = cell_at("Empty slot");
+        move_to(x, y + 8.0);
+        assert_ne!(sample(x as u32, y as u32 + 1), ink, "empty slot");
+    }
+    assert_eq!(actions.get(), 0, "hover must not select or launch a clip");
+}
+
 #[test]
 fn the_vj_screen_of_a_show_should_draw() {
     let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {

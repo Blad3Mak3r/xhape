@@ -27,7 +27,7 @@ use xhape_project::{OutputConfig, Project, ProjectMode};
 
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::live::{LiveView, Say};
-use crate::shell::{Shell, on_editor, show};
+use crate::shell::{Shell, on_editor};
 use crate::show_screen::ShowView;
 use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
@@ -310,7 +310,9 @@ impl CueEditor {
         editor.wire();
         editor.reload_timeline();
         editor.refresh();
-        show(&editor.window).map_err(|err| err.to_string())?;
+        shell
+            .show_editor_window(&editor.window)
+            .map_err(|err| err.to_string())?;
         let weak = Rc::downgrade(&editor);
         editor.timer.start(TimerMode::Repeated, FRAME, move || {
             if let Some(editor) = weak.upgrade() {
@@ -2540,6 +2542,9 @@ impl CueEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        if self.window.global::<crate::AboutState>().get_visible() {
+            return true;
+        }
         // Enter is GO in a prepared show; a button or a row that has the focus takes it for itself first.
         if text == "\n"
             && !(ctrl || alt || meta)

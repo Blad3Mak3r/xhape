@@ -10,6 +10,8 @@ export component Knob inherits Rectangle {
     in property <bool> picked;
     in property <bool> linked;
     in property <bool> modulated;
+    in property <bool> compact;
+    in property <length> dial-size: 44px;
     callback drag-moved(length, bool);
     callback drag-ended(length, bool);
     callback drag-cancelled();
@@ -26,7 +28,7 @@ export component Knob inherits Rectangle {
     background: Theme.vj-well;
     border-radius: Theme.radius-control;
     preferred-width: 52px;
-    height: 4px + 44px + 2px + 14px + 2px + 12px + 4px;
+    height: root.compact ? root.dial-size + 8px : root.dial-size + 38px;
     accessible-role: slider;
     accessible-label: root.name;
     accessible-value: "\{round(root.value * 100)}";
@@ -43,71 +45,77 @@ export component Knob inherits Rectangle {
         height: 2px;
         background: Theme.phosphor;
     }
-    VerticalLayout {
-        padding-top: 4px;
-        padding-bottom: 4px;
-        spacing: 2px;
-        alignment: start;
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 4px;
+        height: root.dial-size;
+        width: root.dial-size;
+        // Scaled from the 48 unit drawing.
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 48;
+            viewbox-height: 48;
+            commands: "M \{24 + 19 * cos(-225deg)} \{24 + 19 * sin(-225deg)} A 19 19 0 1 1 \{24 + 19 * cos(45deg)} \{24 + 19 * sin(45deg)}";
+            stroke: Theme.vj-line;
+            stroke-width: 2.75px;
+            fill: transparent;
+        }
+        if root.v > 0.002: Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 48;
+            viewbox-height: 48;
+            commands: root.arc;
+            stroke: root.modulated ? Theme.amber : Theme.phosphor;
+            stroke-width: 2.75px;
+            fill: transparent;
+        }
         Rectangle {
-            height: 44px;
-            width: 44px;
-            // Scaled from the 48 unit drawing.
-            Path {
-                width: 100%;
-                height: 100%;
-                viewbox-width: 48;
-                viewbox-height: 48;
-                commands: "M \{24 + 19 * cos(-225deg)} \{24 + 19 * sin(-225deg)} A 19 19 0 1 1 \{24 + 19 * cos(45deg)} \{24 + 19 * sin(45deg)}";
-                stroke: Theme.vj-line;
-                stroke-width: 2.75px;
-                fill: transparent;
-            }
-            if root.v > 0.002: Path {
-                width: 100%;
-                height: 100%;
-                viewbox-width: 48;
-                viewbox-height: 48;
-                commands: root.arc;
-                stroke: root.modulated ? Theme.amber : Theme.phosphor;
-                stroke-width: 2.75px;
-                fill: transparent;
-            }
-            Rectangle {
-                x: 10px;
-                y: 10px;
-                width: 24px;
-                height: 24px;
-                background: Theme.vj-ctl-hi;
-                border-width: Theme.rule-width;
-                border-color: Theme.vj-line;
-                border-radius: 12px;
-            }
-            Path {
-                width: 100%;
-                height: 100%;
-                viewbox-width: 48;
-                viewbox-height: 48;
-                commands: root.pointer;
-                stroke: Theme.ink;
-                stroke-width: 1.85px;
-                stroke-line-cap: square;
-            }
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.width * 24 / 44;
+            height: self.width;
+            background: Theme.vj-ctl-hi;
+            border-width: Theme.rule-width;
+            border-color: Theme.vj-line;
+            border-radius: self.width / 2;
         }
-        Text {
-            text: "\{round(root.value * 100)}";
-            color: Theme.ink;
-            font-family: Theme.font-measure;
-            font-size: Theme.text-legend;
-            font-weight: Theme.weight-semibold;
-            horizontal-alignment: center;
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 48;
+            viewbox-height: 48;
+            commands: root.pointer;
+            stroke: Theme.ink;
+            stroke-width: 1.85px;
+            stroke-line-cap: square;
         }
-        Text {
-            text: (root.linked ? "→ " : "") + root.name;
-            color: Theme.ink-faint;
-            font-size: Theme.text-key;
-            horizontal-alignment: center;
-            overflow: elide;
-        }
+    }
+    if !root.compact: Text {
+        x: 2px;
+        y: root.dial-size + 6px;
+        width: root.width - 4px;
+        height: 14px;
+        text: "\{round(root.value * 100)}";
+        color: Theme.ink;
+        font-family: Theme.font-measure;
+        font-size: Theme.text-legend;
+        font-weight: Theme.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if !root.compact: Text {
+        x: 2px;
+        y: root.dial-size + 22px;
+        width: root.width - 4px;
+        height: 12px;
+        text: (root.linked ? "→ " : "") + root.name;
+        color: Theme.ink-faint;
+        font-size: Theme.text-key;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
     }
     FocusRing { shown: keys.ring; }
     TouchArea {

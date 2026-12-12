@@ -42,11 +42,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// and the monitors are pictures from the CPU.
 fn select_backend(events: OutputEvents) -> Result<(), Box<dyn std::error::Error>> {
     let select = |config| {
-        slint::BackendSelector::new()
+        let selector = slint::BackendSelector::new()
             .backend_name("winit".into())
             .with_winit_custom_application_handler(events.clone())
-            .require_wgpu_30(config)
-            .select()
+            .require_wgpu_30(config);
+        #[cfg(target_os = "windows")]
+        let selector = selector.with_winit_window_attributes_hook(|attributes| {
+            use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+
+            // Slint sets decorations from no-frame. Winit draws the shadow only on undecorated windows.
+            xhape_ui::windowing::with_app_icon(attributes).with_undecorated_shadow(true)
+        });
+        selector.select()
     };
     match SharedGpu::request() {
         Ok(gpu) => {

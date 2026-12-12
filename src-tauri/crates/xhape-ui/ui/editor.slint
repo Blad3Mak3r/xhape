@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
+import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
@@ -60,6 +61,10 @@ export component EditorWindow inherits BaseWindow {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if AboutState.visible {
+                if event.text == Key.Escape { AboutState.visible = false; }
+                return accept;
+            }
             if root.asking-unsaved { return reject; }
             if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) { return accept; }
             reject
@@ -68,107 +73,125 @@ export component EditorWindow inherits BaseWindow {
     // The step of `(height <= 820px)` in the React styles: every size of the editor reads `Theme.compact`.
     init => { keys.focus(); Theme.compact = root.height <= 820px; }
     changed height => { Theme.compact = root.height <= 820px; }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() { if !AboutState.visible { keys.focus(); } }
+    private property <bool> about-open: AboutState.visible;
+    changed about-open => { if !root.about-open { keys.focus(); } }
 
-    VerticalLayout {
-        x: 0;
-        y: 0;
+    FocusScope {
         width: root.width;
         height: root.height;
-        // `.menubar`: the brand, the menus, the view switch in the middle and the window buttons.
-        Rectangle {
-            height: Theme.menubar-h;
-            background: root.live ? Theme.live-bar : Theme.panel-lo;
-            animate background { duration: 160ms; }
+        enabled: false;
+        capture-key-pressed(event) => {
+            if AboutState.visible {
+                if event.text == Key.Escape { AboutState.visible = false; }
+                return accept;
+            }
+            reject
+        }
+        capture-key-released(event) => {
+            if AboutState.visible { return accept; }
+            reject
+        }
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            // `.menubar`: the brand, the menus, the view switch in the middle and the window buttons.
             Rectangle {
-                y: parent.height - 2px;
-                height: 2px;
-                background: root.live ? Theme.signal : Theme.rule;
-            }
-            TouchArea {
-                moved => { if (self.pressed) { root.drag-window(); } }
-                double-clicked => { root.maximize(); }
-            }
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-bottom: 2px;
-                spacing: 18px;
-                alignment: start;
-                brand := BrandMark { }
-                MenuBar {
-                    menus: root.menus;
-                    live: root.live;
-                    area-w: root.width;
-                    area-h: root.height;
-                    activated(menu, row, sub) => { root.menu-activated(menu, row, sub); keys.focus(); }
-                }
-            }
-            ViewSwitch {
-                width: self.preferred-width;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - 2px - self.height) / 2;
-                live: root.live;
-                locked: root.view-locked;
-                locked-reason: root.view-locked-reason;
-                picked(live) => { root.view-picked(live); }
-            }
-            HorizontalLayout {
-                alignment: end;
-                padding-bottom: 2px;
-                WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
-                WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
-            }
-            TouchArea {
-                x: 0;
-                width: 14px + brand.preferred-width;
-                height: parent.height;
-                mouse-cursor: MouseCursor.pointer;
-                accessible-role: button;
-                accessible-label: @tr("about.open" => "About Xhape");
-                clicked => { root.about(); }
-            }
-        }
-        Faceplate {
-            glyphs: root.glyphs;
-            timecode: root.timecode;
-            mode: root.mode;
-            state-word: root.state-word;
-            rate: root.rate;
-            start-text: root.start-text;
-            show-name: root.show-name;
-            dirty: root.dirty;
-            lamps: root.lamps;
-            roomy: root.width >= 1180px && root.height > 820px;
-            play => { root.play(); }
-            pause => { root.pause(); }
-            stop => { root.stop(); }
-            lamp-clicked(index) => { root.lamp-clicked(index); }
-        }
-        // `.work`: the timeline, and the inspector (C4) beside it; Live shows the cues instead.
-        Rectangle {
-            vertical-stretch: 1;
-            HorizontalLayout {
-                visible: !root.live;
-                width: parent.width;
-                height: parent.height;
+                height: Theme.menubar-h;
+                background: root.live ? Theme.live-bar : Theme.panel-lo;
+                animate background { duration: 160ms; }
                 Rectangle {
-                    horizontal-stretch: 1;
-                    background: Theme.screen;
-                    TimelineScreen { }
-                    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
+                    y: parent.height - 2px;
+                    height: 2px;
+                    background: root.live ? Theme.signal : Theme.rule;
                 }
-                InspectorShell { open-w: root.width <= 1440px ? 264px : Theme.inspector-w; }
+                TouchArea {
+                    moved => { if (self.pressed) { root.drag-window(); } }
+                    double-clicked => { root.maximize(); }
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-bottom: 2px;
+                    spacing: 18px;
+                    alignment: start;
+                    brand := BrandMark { }
+                    MenuBar {
+                        menus: root.menus;
+                        live: root.live;
+                        area-w: root.width;
+                        area-h: root.height;
+                        activated(menu, row, sub) => { root.menu-activated(menu, row, sub); root.focus-keys(); }
+                    }
+                }
+                ViewSwitch {
+                    width: self.preferred-width;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - 2px - self.height) / 2;
+                    live: root.live;
+                    locked: root.view-locked;
+                    locked-reason: root.view-locked-reason;
+                    picked(live) => { root.view-picked(live); }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    padding-bottom: 2px;
+                    WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
+                    WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                    WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
+                }
+                TouchArea {
+                    x: 0;
+                    width: 14px + brand.preferred-width;
+                    height: parent.height;
+                    mouse-cursor: MouseCursor.pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("about.open" => "About Xhape");
+                    clicked => { root.about(); }
+                }
             }
-            LiveScreen {
-                visible: root.live;
-                width: parent.width;
-                height: parent.height;
-                tabs: TimelineData.tabs;
-                current: TimelineData.current;
+            Faceplate {
+                glyphs: root.glyphs;
+                timecode: root.timecode;
+                mode: root.mode;
+                state-word: root.state-word;
+                rate: root.rate;
+                start-text: root.start-text;
+                show-name: root.show-name;
+                dirty: root.dirty;
+                lamps: root.lamps;
+                roomy: root.width >= 1180px && root.height > 820px;
+                play => { root.play(); }
+                pause => { root.pause(); }
+                stop => { root.stop(); }
+                lamp-clicked(index) => { root.lamp-clicked(index); }
             }
+            // `.work`: the timeline, and the inspector (C4) beside it; Live shows the cues instead.
+            Rectangle {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    visible: !root.live;
+                    width: parent.width;
+                    height: parent.height;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: Theme.screen;
+                        TimelineScreen { }
+                        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
+                    }
+                    InspectorShell { open-w: root.width <= 1440px ? 264px : Theme.inspector-w; }
+                }
+                LiveScreen {
+                    visible: root.live;
+                    width: parent.width;
+                    height: parent.height;
+                    tabs: TimelineData.tabs;
+                    current: TimelineData.current;
+                }
+            }
+            StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
         }
-        StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
     }
     if ShowData.managing: SetlistsDialog { }
     if ShowData.checking: CheckDialog { }
@@ -176,6 +199,13 @@ export component EditorWindow inherits BaseWindow {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }
         discard => { root.asking-unsaved = false; root.discard-and-close(); }
-        cancelled => { root.asking-unsaved = false; keys.focus(); }
+        cancelled => { root.asking-unsaved = false; root.focus-keys(); }
+    }
+    AboutOverlay {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        z: 100;
     }
 }

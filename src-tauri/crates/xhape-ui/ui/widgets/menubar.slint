@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { MenuEntry, MenuPanel } from "menu.slint";
+import { MenuEntry, MenuPanel, SubPanel } from "menu.slint";
 
 export struct MenuTitle {
     title: string,
@@ -97,7 +97,8 @@ export component MenuBar inherits Rectangle {
                         }
                     }
                 }
-                MenuPanel {
+                panel := MenuPanel {
+                    hosted-submenus: true;
                     x: title.absolute-position.x;
                     y: title.absolute-position.y + title.height;
                     width: max(self.min-width, min(self.preferred-width, self.max-width));
@@ -111,6 +112,20 @@ export component MenuBar inherits Rectangle {
                         root.serial += 1;
                     }
                     init => { self.grab(); }
+                }
+                // The submenu is a sibling, not another popup. All pointer events outside the
+                // two painted panels continue to reach the original window-wide catcher.
+                if panel.open-sub >= 0: SubPanel {
+                    width: 232px;
+                    height: self.preferred-height;
+                    x: panel.x + panel.width - 2px + self.width <= root.area-w
+                        ? panel.x + panel.width - 2px : max(0px, panel.x - self.width + 2px);
+                    y: clamp(panel.y + panel.submenu-offset-y, 0px, max(0px, root.area-h - self.height));
+                    rows: panel.submenu-rows;
+                    grabs: panel.open-sub;
+                    initial-cursor: panel.submenu-initial;
+                    chosen(leaf) => { panel.choose-submenu(leaf); }
+                    left => { panel.leave-submenu(); }
                 }
             }
         }

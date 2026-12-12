@@ -317,15 +317,22 @@ impl VideoOutputs {
         }
         let revision = frames.grid.as_ref().map_or(0, |(r, _, _)| *r);
         let key = scope_key(scope);
-        if width == Some(MONITOR_WIDTH)
-            && !textured
-            && let Some((at, rev, picture)) = frames.pictures.get(&key)
-            && picture_is_fresh(at.elapsed(), *rev, revision)
-        {
-            trace::cached();
-            return Ok(Some(MonitorFrame::Pixels(picture.clone())));
+        if width == Some(MONITOR_WIDTH) && !textured {
+            let blackout = app
+                .grid()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .play
+                .blackout();
+            frames.sync_blackout(blackout);
+            if let Some((at, rev, picture)) = frames.pictures.get(&key)
+                && picture_is_fresh(at.elapsed(), *rev, revision)
+            {
+                trace::cached();
+                return Ok(Some(MonitorFrame::Pixels(picture.clone())));
+            }
         }
-        let Some(vj) = frames.grid.as_ref().and_then(|(_, _, vj)| vj.as_ref()) else {
+        let Some(vj) = frames.grid.as_ref().and_then(|(_, _, vj)| vj.clone()) else {
             return Ok(None);
         };
         let known = match scope {
@@ -341,9 +348,10 @@ impl VideoOutputs {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .tempo_bpm();
-        let (play, now, clock) = tick_grid(app.grid(), app.video_probes(), vj, bpm);
+        let (play, now, clock) = tick_grid(app.grid(), app.video_probes(), &vj, bpm);
+        frames.sync_blackout(play.blackout());
         let modulation = Arc::clone(app.modulation());
-        let drawn = modulation.draw(vj, &mut frames.drawn, clock);
+        let drawn = modulation.draw(&vj, &mut frames.drawn, clock);
         let size = composition_size(&session, app.video_probes());
         let mut shown = self
             .deck
@@ -359,7 +367,7 @@ impl VideoOutputs {
                 shown: shown.clone(),
                 looks: looks.clone(),
                 routes: routes.clone(),
-                vj: Arc::clone(vj),
+                vj: Arc::clone(&vj),
                 time: xhape_render::Time {
                     seconds: clock.seconds,
                     beats: clock.beats,

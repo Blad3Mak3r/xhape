@@ -41,8 +41,13 @@ slint = { version = "~1.19", default-features = false, features = [
 # when the Tauri app is gone.
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
+x11rb = "0.13"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
 
 [build-dependencies]
+embed-resource = "3"
 slint-build = "~1.19"
 
 [dev-dependencies]

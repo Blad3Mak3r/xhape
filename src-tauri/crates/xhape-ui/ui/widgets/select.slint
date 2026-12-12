@@ -16,6 +16,7 @@ export component Select inherits Rectangle {
     // are flipped, each press a `picked`) or of actions (which closes on one).
     in property <string> text;
     in property <bool> keep-open;
+    in property <bool> preview-fonts;
     callback picked(int);
     out property <bool> open: popup.is-open;
 
@@ -72,8 +73,10 @@ export component Select inherits Rectangle {
         x: 0;
         y: root.height;
         width: root.width;
+        height: panel.preferred-height;
         close-policy: close-on-click-outside;
-        MenuPanel {
+        panel := MenuPanel {
+            preview-fonts: root.preview-fonts;
             min-inner-width: root.width;
             max-height: 360px;
             entries: root.options;

@@ -67,7 +67,7 @@ pub(super) fn rows(
     };
     let picked = state.knob.min(KNOBS - 1);
     let mut out = vec![
-        Row::head(id.clone(), Word::key(title), Head::default()),
+        Row::section(id.clone(), Word::key(title), Head::default()),
         Row::note(format!("{id}/note"), Word::key(note)),
     ];
     let empty = Knob::default();
@@ -209,6 +209,8 @@ fn picked_rows(
     }
     for (index, link) in knob.links.iter().enumerate() {
         let row = format!("{id}/link/{at}/{index}");
+        let fold = format!("dashboard-link:{id}:{at}:{:?}", link.target);
+        let folded = state.folded.contains(&fold);
         out.push(Row::head(
             row.clone(),
             target_word(vj, videos, &link.target),
@@ -222,9 +224,13 @@ fn picked_rows(
                         target: link.target.clone(),
                     }),
                 )],
+                fold: Some((fold, folded)),
                 ..Head::default()
             },
         ));
+        if folded {
+            continue;
+        }
         let Some((lo, hi)) = link.target.range(vj) else {
             continue;
         };

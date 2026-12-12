@@ -6,7 +6,7 @@
 //! is left in a [`Feed`]; a timer of the UI thread, at 60 Hz, draws it once when something changed.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,7 +42,7 @@ use xhape_project::{Project, ProjectMode, VideoAsset, VideoFit, VjOp};
 use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
 use crate::live::Say;
 use crate::monitors::Monitors;
-use crate::shell::{Shell, on_vj, show};
+use crate::shell::{Shell, on_vj};
 use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
 use crate::vj_inspector::InspectorView;
@@ -163,6 +163,8 @@ struct State {
     /// What is known of the videos, and the ones a worker is reading.
     library: Library,
     loading: HashSet<String>,
+    // None marks pending or silent media; Some marks a confirmed audio stream (even if drawing failed).
+    transport_waves: HashMap<String, Option<slint::Image>>,
     then: Option<Then>,
 }
 
@@ -247,6 +249,7 @@ impl VjEditor {
                 clipboard: None,
                 library: Library::default(),
                 loading: HashSet::new(),
+                transport_waves: HashMap::new(),
                 then: None,
             }),
             feed: Arc::default(),
@@ -268,7 +271,9 @@ impl VjEditor {
         editor.wire();
         editor.opened();
         editor.refresh();
-        show(&editor.window).map_err(|err| err.to_string())?;
+        shell
+            .show_editor_window(&editor.window)
+            .map_err(|err| err.to_string())?;
         let weak = Rc::downgrade(&editor);
         editor.timer.start(TimerMode::Repeated, FRAME, move || {
             if let Some(editor) = weak.upgrade() {
@@ -972,6 +977,14 @@ impl VjEditor {
                 },
                 &words,
             );
+            self.inspector.borrow_mut().draw_transport(
+                &self.window,
+                project,
+                state.selection.clip.as_deref(),
+                &state.library,
+                &state.play,
+                &state.transport_waves,
+            );
             self.draw_library(&state, &words);
             let on_air = state.play.playing.iter().any(|p| p.level > 0.0);
             self.dock_draw(&shown, &words, on_air);
@@ -985,6 +998,82 @@ impl VjEditor {
             }
         }
         self.refresh_menus();
+        self.load_transport_wave();
+    }
+
+    /// As in the web inspector, read a video's waveform only when its transport is first shown.
+    fn load_transport_wave(&self) {
+        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_transport_wave};
+
+        if !self.inspector.borrow().transport_visible() {
+            return;
+        }
+        let asset = {
+            let mut state = self.state.borrow_mut();
+            let project = state.document.project();
+            let Some((_, clip)) = state
+                .selection
+                .clip
+                .as_deref()
+                .and_then(|id| project.vj.find_clip(id))
+            else {
+                return;
+            };
+            let Some(asset) = project
+                .videos
+                .iter()
+                .find(|asset| asset.id == clip.asset)
+                .cloned()
+            else {
+                return;
+            };
+            if !state.library.ready.contains(&asset.id)
+                || state.library.offline.contains(&asset.id)
+                || state.transport_waves.contains_key(&asset.id)
+            {
+                return;
+            }
+            state.transport_waves.insert(asset.id.clone(), None);
+            asset
+        };
+        let id = asset.id.clone();
+        self.background(
+            move |app| match app.vj_transport_peaks(&asset) {
+                Ok(Some(values)) => {
+                    let req = TileReq::Wave {
+                        asset: asset.id,
+                        x0: 0,
+                        x1: 512,
+                        height: 44,
+                        scale: 1,
+                        px_per_second: 512.0f64.to_bits(),
+                        start_seconds: 0.0f64.to_bits(),
+                        color: [198, 243, 165],
+                    };
+                    let tile = draw_transport_wave(
+                        &Peaks {
+                            per_second: 512,
+                            values,
+                        },
+                        &req,
+                    );
+                    (true, Some(tile))
+                }
+                Ok(None) => (false, None),
+                Err(err) => {
+                    log::warn!("could not draw VJ waveform for {}: {err}", asset.name);
+                    (app.vj_has_audio(&asset.id), None)
+                }
+            },
+            move |editor, (has_audio, tile)| {
+                let wave = has_audio.then(|| {
+                    tile.map(|tile| crate::vj::picture(tile.width, tile.height, &tile.rgba))
+                        .unwrap_or_default()
+                });
+                editor.state.borrow_mut().transport_waves.insert(id, wave);
+                editor.refresh();
+            },
+        );
     }
 
     /// Writes the library panel: the show's media as they are read and as clips play them, or the generators or the
@@ -1449,6 +1538,9 @@ impl VjEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, mods: [bool; 4], repeat: bool) -> bool {
+        if self.window.global::<crate::AboutState>().get_visible() {
+            return true;
+        }
         if self.map_key(text, mods, repeat) {
             return true;
         }

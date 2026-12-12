@@ -3472,8 +3472,8 @@ msgid "The update could not be completed."
 msgstr "No se pudo completar la actualización."
 
 msgctxt "about.tagline"
-msgid "Timecode for live shows: LTC, MTC and cues."
-msgstr "Timecode para shows en directo: LTC, MTC y cues."
+msgid "Professional live visuals and show control for the stage."
+msgstr "Visuales en directo y control de espectáculos profesionales para el escenario."
 
 msgctxt "about.links"
 msgid "Links"
@@ -7171,6 +7171,14 @@ msgctxt "vj.inspector.clip"
 msgid "Clip"
 msgstr "Clip"
 
+msgctxt "vj.inspector.transform"
+msgid "Transform"
+msgstr "Transformación"
+
+msgctxt "vj.inspector.generator"
+msgid "Generator"
+msgstr "Generador"
+
 msgctxt "vj.inspector.layer"
 msgid "Layer"
 msgstr "Capa"
@@ -7802,6 +7810,14 @@ msgstr "Inicio de la región"
 msgctxt "vj.transport.out"
 msgid "Region end"
 msgstr "Fin de la región"
+
+msgctxt "vj.transport.removeAudio"
+msgid "Remove audio"
+msgstr "Quitar audio"
+
+msgctxt "vj.transport.restoreAudio"
+msgid "Restore audio"
+msgstr "Restaurar audio"
 
 msgctxt "vj.transport.direction"
 msgid "Direction"
