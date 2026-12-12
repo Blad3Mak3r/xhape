@@ -199,6 +199,22 @@ struct MonitorFrames {
     display_sizes: HashMap<String, (Instant, Option<(u32, u32)>)>,
 }
 
+impl VideoOutputs {
+    pub(crate) fn reset_project(&self) {
+        self.pattern.store(false, Ordering::Relaxed);
+        self.controls.disabled.store(false, Ordering::Relaxed);
+        self.controls.card.store(false, Ordering::Relaxed);
+        *self.preview.lock().unwrap_or_else(PoisonError::into_inner) = Preview::default();
+        for monitor in [&self.monitor, &self.mapping_monitor] {
+            *monitor.lock().unwrap_or_else(PoisonError::into_inner) = MonitorFrames::default();
+        }
+        *self
+            .card_preview
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = CardPreview::default();
+    }
+}
+
 impl MonitorFrames {
     /// A frame read back on the other side of a blackout transition is no longer valid.
     fn sync_blackout(&mut self, blackout: bool) {

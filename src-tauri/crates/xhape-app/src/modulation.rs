@@ -34,6 +34,13 @@ pub struct Modulation {
 pub type SharedModulation = Arc<Modulation>;
 
 impl Modulation {
+    pub(crate) fn reset_project(&self) {
+        *self
+            .modulator
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Modulator::default();
+    }
+
     pub fn new(analysis: SharedAnalysis) -> Self {
         Self {
             modulator: Mutex::default(),

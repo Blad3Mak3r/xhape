@@ -5,16 +5,18 @@
 //! windows and never quits in between. Every `xhape_app` call blocks, so it runs on a thread of its
 //! own and its answer comes back to the event loop.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use slint::winit_030::{WinitWindowAccessor, winit::monitor::MonitorHandle};
 use slint::{ComponentHandle, Model, ModelRc, PlatformError, VecModel};
 use xhape_app::App;
 use xhape_app::history::Document;
+use xhape_app::session::ProjectRevision;
 use xhape_app::startup::{Step, StepId, StepState};
 use xhape_app::update::UpdateError;
 use xhape_app::windows::{AfterLauncher, OriginalOpening};
@@ -68,6 +70,40 @@ pub fn on_vj(job: impl FnOnce(&Rc<VjEditor>) + Send + 'static) {
     });
 }
 
+/// A project's workers share this lifetime. A transition waits for in-flight work and
+/// prevents queued work from touching the next project.
+#[derive(Default)]
+pub(crate) struct ProjectWork {
+    gate: RwLock<()>,
+    retired: AtomicBool,
+}
+
+impl ProjectWork {
+    pub(crate) fn active(&self) -> bool {
+        !self.retired.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn run<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
+        let _running = self.gate.read().unwrap_or_else(PoisonError::into_inner);
+        self.active().then(work)
+    }
+
+    fn transition<T>(
+        &self,
+        work: impl FnOnce() -> Result<Option<T>, String>,
+    ) -> Result<Option<T>, String> {
+        let _transition = self.gate.write().unwrap_or_else(PoisonError::into_inner);
+        if !self.active() {
+            return Ok(None);
+        }
+        let result = work()?;
+        if result.is_some() {
+            self.retired.store(true, Ordering::Release);
+        }
+        Ok(result)
+    }
+}
+
 #[derive(Default)]
 struct Windows {
     vj: Option<Rc<VjEditor>>,
@@ -81,6 +117,7 @@ pub struct Shell {
     app: Arc<App>,
     windows: RefCell<Windows>,
     about_update: RefCell<Option<UpdateView>>,
+    changing_project: Cell<bool>,
 }
 
 /// Shows a window, watching for the wgpu device it renders with.
@@ -106,6 +143,7 @@ impl Shell {
             app,
             windows: RefCell::default(),
             about_update: RefCell::default(),
+            changing_project: Cell::default(),
         });
         SHELL.with(|cell| {
             let _ = cell.set(Rc::clone(&shell));
@@ -191,7 +229,7 @@ impl Shell {
         &self,
         work: impl FnOnce(&App) -> T + Send + 'static,
         done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
-    ) {
+    ) -> bool {
         let app = Arc::clone(&self.app);
         let spawned = std::thread::Builder::new()
             .name("xhape-ui-work".into())
@@ -201,7 +239,9 @@ impl Shell {
             });
         if let Err(err) = spawned {
             log::error!("no thread for the work of a window: {err}");
+            return false;
         }
+        true
     }
 
     fn after_launcher(self: &Rc<Self>, next: Result<AfterLauncher, String>) {
@@ -748,18 +788,35 @@ impl Shell {
         log::info!("opening the editor on {:?}", document.project().name);
         if document.project().mode == ProjectMode::Vj {
             let editor = VjEditor::open(self, Arc::clone(&self.app), document)?;
-            self.app.pending_open().take();
-            if let Some(old) = self.windows.borrow_mut().vj.replace(editor) {
-                hide(old.window());
-            }
-            return Ok(());
+            self.close_editors();
+            self.windows.borrow_mut().vj = Some(editor.clone());
+            editor.start();
+        } else {
+            let editor = CueEditor::open(self, Arc::clone(&self.app), document)?;
+            self.close_editors();
+            self.windows.borrow_mut().editor = Some(editor.clone());
+            editor.start();
         }
-        let editor = CueEditor::open(self, Arc::clone(&self.app), document)?;
         self.app.pending_open().take();
-        if let Some(old) = self.windows.borrow_mut().editor.replace(editor) {
-            hide(old.window());
-        }
         Ok(())
+    }
+
+    fn close_editors(&self) {
+        self.close_tools();
+        let (cue, vj) = {
+            let mut windows = self.windows.borrow_mut();
+            (windows.editor.take(), windows.vj.take())
+        };
+        if let Some(editor) = cue {
+            hide(editor.window());
+        }
+        if let Some(editor) = vj {
+            hide(editor.window());
+        }
+    }
+
+    pub(crate) fn changing_project(&self) -> bool {
+        self.changing_project.get()
     }
 
     /// The tools of the editor go with it.
@@ -802,61 +859,121 @@ impl Shell {
         }
     }
 
-    /// Replaces the open editor with the one of the other kind of show: the file at `path`, or a new show of `mode`.
-    pub(crate) fn switch_editor(self: &Rc<Self>, path: Option<PathBuf>, mode: Option<ProjectMode>) {
-        let untitled = self.say("project.untitled");
-        self.edit_with(
-            move |app| {
-                // A locked show stays where it is.
-                drop(app.window_editor_closing()?);
-                app.window_editor_open(path.clone(), false, mode, None)?;
-                let mode = match &path {
-                    Some(path) => xhape_project::read_meta(path)
-                        .map_or(ProjectMode::default(), |meta| meta.mode),
-                    None => mode.unwrap_or_default(),
-                };
-                let document = load_document(app, path, mode, None, &untitled)?;
-                let mode = document.project().mode;
-                Ok((document, mode))
-            },
-            |shell, mode| {
-                // The new editor is in its place: the one of the other kind goes, with its tools.
-                shell.close_tools();
-                let mut windows = shell.windows.borrow_mut();
-                if mode == ProjectMode::Vj {
-                    if let Some(old) = windows.editor.take() {
-                        hide(old.window());
-                    }
-                } else if let Some(old) = windows.vj.take() {
-                    hide(old.window());
-                }
-            },
-            |_| {},
-        );
+    /// Replaces the current editor only after the next document has been opened.
+    pub(crate) fn replace_editor(
+        self: &Rc<Self>,
+        project: Arc<ProjectWork>,
+        make: impl FnOnce(&App, &ProjectRevision) -> Result<Option<Document>, String> + Send + 'static,
+    ) {
+        self.change_editor(project, make, |shell, document| {
+            if let Err(err) = shell.show_editor(document) {
+                shell.show_welcome()?;
+                shell.close_editors();
+                return Err(err);
+            }
+            Ok(())
+        });
     }
 
     /// Replaces the editor with the welcome window once the show can be left.
-    pub(crate) fn leave_editor(self: &Rc<Self>) {
-        self.background(
-            |app| {
+    pub(crate) fn leave_editor(self: &Rc<Self>, project: Arc<ProjectWork>) {
+        if self.changing_project() {
+            return;
+        }
+        if let Err(err) = self.show_welcome() {
+            self.project_change_failed(&err);
+            return;
+        }
+        self.set_welcome_busy(true);
+        self.change_editor(
+            project,
+            |app, expected| {
                 let _closing = app.window_editor_closing()?;
-                xhape_app::transport::release(app.output());
-                app.window_editor_closed()
+                app.window_editor_closed_at(Some(expected))?;
+                Ok(Some(()))
             },
-            |shell, closed| match closed.and_then(|()| shell.show_welcome()) {
-                Ok(()) => {
-                    shell.close_tools();
-                    let mut windows = shell.windows.borrow_mut();
-                    if let Some(old) = windows.editor.take() {
-                        hide(old.window());
-                    }
-                    if let Some(old) = windows.vj.take() {
-                        hide(old.window());
-                    }
-                }
-                Err(err) => log::warn!("the editor stays open: {err}"),
+            |shell, ()| {
+                shell.close_editors();
+                shell.set_welcome_busy(false);
+                Ok(())
             },
         );
+    }
+
+    fn project_change_failed(&self, err: &str) {
+        log::warn!("the editor could not change projects: {err}");
+        let key = err.strip_prefix("invalid project: ").unwrap_or(err);
+        let message = if matches!(
+            key,
+            "project.recordingActive"
+                | "project.transitionChanged"
+                | "show.error.showLocked"
+                | "show.error.locked"
+        ) {
+            self.say(key)
+        } else {
+            err.to_owned()
+        };
+        let windows = self.windows.borrow();
+        if let Some(editor) = &windows.vj {
+            editor
+                .window()
+                .global::<crate::VjData>()
+                .set_message(message.into());
+        } else if let Some(editor) = &windows.editor {
+            editor
+                .window()
+                .global::<crate::TimelineData>()
+                .set_message(message.into());
+        }
+    }
+
+    fn change_editor<T: Send + 'static>(
+        self: &Rc<Self>,
+        project: Arc<ProjectWork>,
+        work: impl FnOnce(&App, &ProjectRevision) -> Result<Option<T>, String> + Send + 'static,
+        finish: impl FnOnce(&Rc<Self>, T) -> Result<(), String> + Send + 'static,
+    ) {
+        if self.changing_project.replace(true) {
+            return;
+        }
+        let closing = self.windows.borrow().welcome.is_some();
+        let expected = {
+            let session = self
+                .app
+                .session()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let (id, revision) = session.recovery_revision();
+            (id.to_owned(), revision)
+        };
+        let spawned = self.background(
+            move |app| project.transition(|| work(app, &expected)),
+            move |shell, result| {
+                shell.changing_project.set(false);
+                match result {
+                    Ok(Some(value)) => {
+                        if let Err(err) = finish(shell, value) {
+                            shell.project_change_failed(&err);
+                        }
+                    }
+                    Ok(None) | Err(_) if closing => {
+                        shell.hide_welcome();
+                        if let Err(err) = result {
+                            shell.project_change_failed(&err);
+                        }
+                    }
+                    Err(err) => shell.project_change_failed(&err),
+                    Ok(None) => {}
+                }
+            },
+        );
+        if !spawned {
+            self.changing_project.set(false);
+            if closing {
+                self.hide_welcome();
+            }
+        }
     }
 }
 
@@ -872,6 +989,44 @@ fn update_code(err: &UpdateError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_or_failed_project_change_keeps_its_workers_active() {
+        let project = ProjectWork::default();
+        assert_eq!(project.transition(|| Ok(None::<()>)), Ok(None));
+        assert!(
+            project
+                .transition::<()>(|| Err("open failed".into()))
+                .is_err()
+        );
+        assert_eq!(project.run(|| 42), Some(42));
+    }
+
+    #[test]
+    fn project_change_waits_for_work_and_rejects_work_from_the_old_editor() {
+        let project = ProjectWork::default();
+        let (entered, running) = mpsc::channel();
+        let (finish, release) = mpsc::channel();
+        let (changed, transition) = mpsc::channel();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                project.run(move || {
+                    entered.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            running.recv().unwrap();
+            threads.spawn(|| {
+                let retired = project.transition(|| Ok(Some(())));
+                changed.send(retired).unwrap();
+            });
+            assert!(transition.try_recv().is_err());
+            finish.send(()).unwrap();
+            assert_eq!(transition.recv().unwrap(), Ok(Some(())));
+        });
+        assert!(!project.active());
+        assert_eq!(project.run(|| 42), None);
+    }
 
     #[test]
     fn closing_the_welcome_leaves_no_window_to_reuse() {

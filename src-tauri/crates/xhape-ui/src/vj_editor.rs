@@ -42,7 +42,7 @@ use xhape_project::{Project, ProjectMode, VideoAsset, VideoFit, VjOp};
 use crate::editor::{self, Keys, Menu, Run, VjLayerMenu, VjMenuState};
 use crate::live::Say;
 use crate::monitors::Monitors;
-use crate::shell::{Shell, on_vj};
+use crate::shell::{ProjectWork, Shell, on_vj};
 use crate::timeline::strip_of;
 use crate::vj::{Inputs, VjView};
 use crate::vj_inspector::InspectorView;
@@ -79,14 +79,6 @@ enum Then {
     /// A new show from the template of this place in the list.
     Template(usize),
     Open,
-}
-
-/// Where a document went to when the user asked for another one.
-enum Next {
-    /// This window shows it.
-    Here(Box<Document>),
-    /// It is of another kind of show: the editor of that kind opens the file.
-    Switch(PathBuf),
 }
 
 /// The newest of what the lanes report, left for the UI thread.
@@ -171,6 +163,8 @@ struct State {
 pub struct VjEditor {
     app: Arc<App>,
     shell: Weak<Shell>,
+    project_work: Arc<ProjectWork>,
+    document_id: String,
     window: VjWindow,
     state: RefCell<State>,
     feed: Arc<Feed>,
@@ -215,9 +209,18 @@ impl VjEditor {
         let window = VjWindow::new().map_err(|err| err.to_string())?;
         crate::apply_widgets!(window);
         let monitors = Monitors::new(Arc::clone(&app), &window);
+        let document_id = app
+            .session()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recovery_revision()
+            .0
+            .to_owned();
         let editor = Rc::new(Self {
             app,
             shell: Rc::downgrade(shell),
+            project_work: Arc::default(),
+            document_id,
             window,
             state: RefCell::new(State {
                 document,
@@ -269,7 +272,6 @@ impl VjEditor {
         editor.dock.borrow().attach(&editor.window);
         editor.changed();
         editor.wire();
-        editor.opened();
         editor.refresh();
         shell
             .show_editor_window(&editor.window)
@@ -280,7 +282,6 @@ impl VjEditor {
                 editor.tick();
             }
         });
-        editor.start();
         Ok(editor)
     }
 
@@ -291,7 +292,9 @@ impl VjEditor {
     fn forward(self: &Rc<Self>, call: impl Fn(&Rc<Self>) + 'static) -> impl Fn() + 'static {
         let weak = Rc::downgrade(self);
         move || {
-            if let Some(editor) = weak.upgrade() {
+            if let Some(editor) = weak.upgrade()
+                && editor.accepts_project_input()
+            {
                 call(&editor);
             }
         }
@@ -358,12 +361,10 @@ impl VjEditor {
         });
         let weak = Rc::downgrade(self);
         w.window().on_close_requested(move || {
-            if let Some(e) = weak.upgrade() {
-                e.monitors.borrow_mut().stop();
-                e.close_advanced();
-                e.with_shell(|shell| shell.close_tools());
+            if let Some(editor) = weak.upgrade() {
+                editor.guard(Then::Leave);
             }
-            CloseRequestResponse::HideWindow
+            CloseRequestResponse::KeepWindowShown
         });
         self.wire_grid();
         self.wire_bar();
@@ -385,7 +386,9 @@ impl VjEditor {
         install(
             &self.data(),
             Box::new(move |args| {
-                if let Some(editor) = weak.upgrade() {
+                if let Some(editor) = weak.upgrade()
+                    && editor.accepts_project_input()
+                {
                     call(&editor, args);
                 }
             }),
@@ -1285,6 +1288,9 @@ impl VjEditor {
 
     /// Makes an edit of the grid: one step of undo. The backend answers with the project, or says why not.
     fn edit(self: &Rc<Self>, op: VjOp) {
+        if !self.accepts_project_input() {
+            return;
+        }
         let project = self.state.borrow().document.project().clone();
         match self.app.vj_edit(Some(project), op) {
             Ok(state) => {
@@ -1327,6 +1333,9 @@ impl VjEditor {
 
     /// What the grid plays after an operator's action: the answer replaces what was shown.
     fn play_answer(&self, act: impl FnOnce(&App) -> xhape_project::Result<GridState>) {
+        if !self.accepts_project_input() {
+            return;
+        }
         match act(&self.app) {
             Ok(play) => {
                 self.state.borrow_mut().play = play;
@@ -1520,6 +1529,9 @@ impl VjEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, mods: [bool; 4], repeat: bool) -> bool {
+        if !self.accepts_project_input() {
+            return true;
+        }
         if self.window.global::<crate::AboutState>().get_visible() {
             return true;
         }
@@ -2114,7 +2126,8 @@ impl VjEditor {
     }
 
     /// Reads the keys and the size of the clips, then opens the output.
-    fn start(self: &Rc<Self>) {
+    pub(crate) fn start(self: &Rc<Self>) {
+        self.opened();
         let project = self.state.borrow().document.project().clone();
         let feed = Arc::clone(&self.feed);
         self.background(
@@ -2165,6 +2178,14 @@ impl VjEditor {
         );
     }
 
+    fn accepts_project_input(&self) -> bool {
+        self.project_work.active()
+            && self
+                .shell
+                .upgrade()
+                .is_some_and(|shell| !shell.changing_project())
+    }
+
     fn with_shell(&self, job: impl FnOnce(&Rc<Shell>)) {
         if let Some(shell) = self.shell.upgrade() {
             job(&shell);
@@ -2178,11 +2199,17 @@ impl VjEditor {
         done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
     ) {
         let app = Arc::clone(&self.app);
+        let project = Arc::clone(&self.project_work);
         let spawned = std::thread::Builder::new()
             .name("xhape-vj-work".into())
             .spawn(move || {
-                let answer = work(&app);
-                on_vj(move |editor| done(editor, answer));
+                if let Some(answer) = project.run(|| work(&app)) {
+                    on_vj(move |editor| {
+                        if Arc::ptr_eq(&project, &editor.project_work) && project.active() {
+                            done(editor, answer);
+                        }
+                    });
+                }
             });
         if let Err(err) = spawned {
             log::error!("no thread for the work of the VJ screen: {err}");
@@ -2214,6 +2241,13 @@ impl VjEditor {
 
     /// Settles the unsaved changes before `then`: asks when there are some.
     fn guard(self: &Rc<Self>, then: Then) {
+        if self
+            .shell
+            .upgrade()
+            .is_some_and(|shell| shell.changing_project())
+        {
+            return;
+        }
         if self.state.borrow().document.is_dirty() {
             self.state.borrow_mut().then = Some(then);
             self.window.set_asking_unsaved(true);
@@ -2228,108 +2262,71 @@ impl VjEditor {
     }
 
     fn discard_and_then(self: &Rc<Self>) {
-        if let Some(then) = self.state.borrow_mut().then.take() {
+        let then = self.state.borrow_mut().then.take();
+        if let Some(then) = then {
             self.perform(then);
         }
     }
 
     fn perform(self: &Rc<Self>, then: Then) {
-        match then {
-            Then::Leave => self.with_shell(|shell| shell.leave_editor()),
-            Then::New => {
-                let untitled = self.say("project.untitled");
-                self.replace_document(move |app| {
-                    app.project_new(untitled, FrameRate::Fps25, Some(ProjectMode::Vj))
-                        .map(|state| {
-                            Some(Next::Here(Box::new(Document::load(
-                                state.project,
-                                None,
-                                state.active,
-                            ))))
-                        })
-                        .map_err(|err| err.to_string())
-                });
-            }
-            Then::NewCue => {
-                self.with_shell(|shell| shell.switch_editor(None, Some(ProjectMode::Timeline)))
-            }
+        let project = Arc::clone(&self.project_work);
+        let untitled = self.say("project.untitled");
+        self.with_shell(|shell| match then {
+            Then::Leave => shell.leave_editor(project),
+            Then::New => shell.replace_editor(project, move |app, expected| {
+                let state = app
+                    .project_new_at(
+                        untitled,
+                        FrameRate::Fps25,
+                        Some(ProjectMode::Vj),
+                        Some(expected),
+                    )
+                    .map_err(|err| err.to_string())?;
+                Ok(Some(Document::load(state.project, None, state.active)))
+            }),
+            Then::NewCue => shell.replace_editor(project, move |app, expected| {
+                let state = app
+                    .project_new_at(
+                        untitled,
+                        FrameRate::Fps25,
+                        Some(ProjectMode::Timeline),
+                        Some(expected),
+                    )
+                    .map_err(|err| err.to_string())?;
+                Ok(Some(Document::load(state.project, None, state.active)))
+            }),
             Then::Template(at) => {
-                let id = self.state.borrow().templates.get(at).map(|t| t.id.clone());
-                let untitled = self.say("project.untitled");
+                let id = self
+                    .state
+                    .borrow()
+                    .templates
+                    .get(at)
+                    .map(|template| template.id.clone());
                 if let Some(id) = id {
-                    self.replace_document(move |app| {
-                        app.vj_template_new(&id, &untitled)
-                            .map(|state| {
-                                Some(Next::Here(Box::new(Document::load(
-                                    state.project,
-                                    None,
-                                    state.active,
-                                ))))
-                            })
-                            .map_err(|err| err.to_string())
+                    shell.replace_editor(project, move |app, expected| {
+                        let state = app
+                            .vj_template_new_at(&id, &untitled, Some(expected))
+                            .map_err(|err| err.to_string())?;
+                        Ok(Some(Document::load(state.project, None, state.active)))
                     });
                 }
             }
-            Then::Open => self.replace_document(|app| {
+            Then::Open => shell.replace_editor(project, |app, expected| {
                 let Some(path) = rfd::FileDialog::new()
                     .add_filter("Xhape", &["xhape"])
                     .pick_file()
                 else {
                     return Ok(None);
                 };
-                // A cue show opens in the cue editor, which is another window: this one hands the file over.
-                let mode =
-                    xhape_project::read_meta(&path).map_or(ProjectMode::Vj, |meta| meta.mode);
-                if mode != ProjectMode::Vj {
-                    return Ok(Some(Next::Switch(path)));
-                }
-                app.project_open(path.clone())
-                    .map(|state| {
-                        Some(Next::Here(Box::new(Document::load(
-                            state.project,
-                            Some(path),
-                            state.active,
-                        ))))
-                    })
-                    .map_err(|err| err.to_string())
+                let state = app
+                    .project_open_at(path.clone(), Some(expected))
+                    .map_err(|err| err.to_string())?;
+                Ok(Some(Document::load(
+                    state.project,
+                    Some(path),
+                    state.active,
+                )))
             }),
-        }
-    }
-
-    /// Switches to the document `make` answers (none when the user cancelled), or to the editor of its kind.
-    fn replace_document(
-        self: &Rc<Self>,
-        make: impl FnOnce(&App) -> Result<Option<Next>, String> + Send + 'static,
-    ) {
-        self.background(make, |editor, made| match made {
-            Ok(Some(Next::Here(document))) => {
-                {
-                    let mut state = editor.state.borrow_mut();
-                    state.document = *document;
-                    state.menu_state = None;
-                    state.selected = None;
-                    state.selection = Selection::default();
-                    state.library = Library::default();
-                    state.loading.clear();
-                    state.info = None;
-                    state.position = None;
-                    state.parked = None;
-                    state.watching = None;
-                }
-                editor.changed();
-                editor.load_media();
-                editor.sync_clock_input();
-                editor.refresh();
-                editor.start();
-            }
-            Ok(Some(Next::Switch(path))) => {
-                editor.with_shell(|shell| shell.switch_editor(Some(path), None));
-            }
-            Ok(None) => {}
-            Err(err) => {
-                log::warn!("the show was not replaced: {err}");
-                editor.data().set_message(err.into());
-            }
         });
     }
 
@@ -2428,7 +2425,7 @@ impl VjEditor {
                     );
                     editor.refresh();
                     if let Some(then) = then {
-                        editor.perform(then);
+                        editor.guard(then);
                     }
                 }
                 Err(err) => log::warn!("the show stays open: {err}"),
@@ -2448,6 +2445,9 @@ fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
 
 impl Drop for VjEditor {
     fn drop(&mut self) {
+        if !self.timer.running() {
+            return;
+        }
         self.close_advanced();
         self.feed.gone.store(true, Ordering::Release);
         self.app.watches().stop(PLAY_WATCH);

@@ -46,6 +46,8 @@ const TAPS: usize = 16;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Controlled {
+    #[serde(skip)]
+    pub document: String,
     pub project: Project,
     pub active: String,
     /// The gesture is over: this state is the one for the undo history.
@@ -55,13 +57,16 @@ pub struct Controlled {
 /// Tells the window the project as it is, as a change of the backend's own (a controller, the
 /// Link session's tempo): `commit` closes the gesture, making the state a step of the undo history.
 pub(crate) fn tell(app: &App, commit: bool) {
-    let state = app
-        .session()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .project_state();
+    let (document, state) = {
+        let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            session.recovery_revision().0.to_owned(),
+            session.project_state(),
+        )
+    };
     if let Some(state) = state {
         let controlled = Controlled {
+            document,
             project: state.project,
             active: state.active,
             commit,

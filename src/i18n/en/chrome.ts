@@ -79,6 +79,8 @@ export const chrome = {
   "window.restore": "Restore",
   "window.close": "Close",
   "project.untitled": "Untitled show",
+  "project.recordingActive": "Stop the recording before closing or opening another show.",
+  "project.transitionChanged": "The show changed while preparing to close it. Review the changes and try again.",
   "project.unsaved": "Unsaved changes",
   "view.label": "View",
   "view.edit": "Edit",

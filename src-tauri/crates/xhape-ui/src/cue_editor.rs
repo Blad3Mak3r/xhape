@@ -27,7 +27,7 @@ use xhape_project::{OutputConfig, Project, ProjectMode};
 
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::live::{LiveView, Say};
-use crate::shell::{Shell, on_editor};
+use crate::shell::{ProjectWork, Shell, on_editor};
 use crate::show_screen::ShowView;
 use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
@@ -94,6 +94,7 @@ struct State {
 pub struct CueEditor {
     app: Arc<App>,
     shell: Weak<Shell>,
+    project_work: Arc<ProjectWork>,
     window: EditorWindow,
     state: RefCell<State>,
     feed: Arc<Feed>,
@@ -268,6 +269,7 @@ impl CueEditor {
         let editor = Rc::new(Self {
             app,
             shell: Rc::downgrade(shell),
+            project_work: Arc::default(),
             window,
             state: RefCell::new(State {
                 document,
@@ -319,7 +321,6 @@ impl CueEditor {
                 editor.tick();
             }
         });
-        editor.start();
         Ok(editor)
     }
 
@@ -332,7 +333,9 @@ impl CueEditor {
     fn forward(self: &Rc<Self>, call: impl Fn(&Rc<Self>) + 'static) -> impl Fn() + 'static {
         let weak = Rc::downgrade(self);
         move || {
-            if let Some(editor) = weak.upgrade() {
+            if let Some(editor) = weak.upgrade()
+                && editor.accepts_project_input()
+            {
                 call(&editor);
             }
         }
@@ -398,10 +401,10 @@ impl CueEditor {
         // Its tools belong to the editor: they go with it.
         let weak = Rc::downgrade(self);
         w.window().on_close_requested(move || {
-            if let Some(e) = weak.upgrade() {
-                e.with_shell(|shell| shell.close_tools());
+            if let Some(editor) = weak.upgrade() {
+                editor.guard(Then::Leave);
             }
-            CloseRequestResponse::HideWindow
+            CloseRequestResponse::KeepWindowShown
         });
     }
 
@@ -1947,7 +1950,7 @@ impl CueEditor {
 
     /// Makes `request` on the timeline: one step of undo. What reads audio runs off the UI thread.
     pub fn edit(self: &Rc<Self>, request: Request) {
-        if self.state.borrow().show_locked || self.editing.get() {
+        if !self.accepts_project_input() || self.state.borrow().show_locked || self.editing.get() {
             return;
         }
         let project = self.state.borrow().document.project().clone();
@@ -2167,6 +2170,14 @@ impl CueEditor {
         );
     }
 
+    fn accepts_project_input(&self) -> bool {
+        self.project_work.active()
+            && self
+                .shell
+                .upgrade()
+                .is_some_and(|shell| !shell.changing_project())
+    }
+
     fn with_shell(&self, job: impl FnOnce(&Rc<Shell>)) {
         if let Some(shell) = self.shell.upgrade() {
             job(&shell);
@@ -2180,11 +2191,17 @@ impl CueEditor {
         done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
     ) {
         let app = Arc::clone(&self.app);
+        let project = Arc::clone(&self.project_work);
         let spawned = std::thread::Builder::new()
             .name("xhape-editor-work".into())
             .spawn(move || {
-                let answer = work(&app);
-                on_editor(move |editor| done(editor, answer));
+                if let Some(answer) = project.run(|| work(&app)) {
+                    on_editor(move |editor| {
+                        if Arc::ptr_eq(&project, &editor.project_work) && project.active() {
+                            done(editor, answer);
+                        }
+                    });
+                }
             });
         if let Err(err) = spawned {
             log::error!("no thread for the work of the editor: {err}");
@@ -2221,7 +2238,7 @@ impl CueEditor {
     // ---- Start ----
 
     /// Reads the keys and the devices, then opens the output.
-    fn start(self: &Rc<Self>) {
+    pub(crate) fn start(self: &Rc<Self>) {
         let (project, active) = {
             let state = self.state.borrow();
             (
@@ -2542,6 +2559,9 @@ impl CueEditor {
     // ---- Keys and menus ----
 
     fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        if !self.accepts_project_input() {
+            return true;
+        }
         if self.window.global::<crate::AboutState>().get_visible() {
             return true;
         }
@@ -2921,6 +2941,13 @@ impl CueEditor {
 
     /// Settles the unsaved changes before `then`: asks when there are some.
     fn guard(self: &Rc<Self>, then: Then) {
+        if self
+            .shell
+            .upgrade()
+            .is_some_and(|shell| shell.changing_project())
+        {
+            return;
+        }
         if self.state.borrow().show_locked {
             return;
         }
@@ -2939,55 +2966,44 @@ impl CueEditor {
     }
 
     fn discard_and_then(self: &Rc<Self>) {
-        if let Some(then) = self.state.borrow_mut().then.take() {
+        let then = self.state.borrow_mut().then.take();
+        if let Some(then) = then {
             self.perform(then);
         }
     }
 
     fn perform(self: &Rc<Self>, then: Then) {
-        match then {
-            Then::Leave => self.with_shell(|shell| shell.leave_editor()),
-            Then::New => {
-                let untitled = self.say("project.untitled");
-                self.replace_document(move |app| {
-                    app.project_new(untitled, FrameRate::Fps25, Some(ProjectMode::Timeline))
-                        .map(|state| Some(Document::load(state.project, None, state.active)))
-                        .map_err(|err| err.to_string())
-                });
-            }
-            Then::Open => self.replace_document(|app| {
+        let project = Arc::clone(&self.project_work);
+        let untitled = self.say("project.untitled");
+        self.with_shell(|shell| match then {
+            Then::Leave => shell.leave_editor(project),
+            Then::New => shell.replace_editor(project, move |app, expected| {
+                let state = app
+                    .project_new_at(
+                        untitled,
+                        FrameRate::Fps25,
+                        Some(ProjectMode::Timeline),
+                        Some(expected),
+                    )
+                    .map_err(|err| err.to_string())?;
+                Ok(Some(Document::load(state.project, None, state.active)))
+            }),
+            Then::Open => shell.replace_editor(project, |app, expected| {
                 let Some(path) = rfd::FileDialog::new()
                     .add_filter("Xhape", &["xhape"])
                     .pick_file()
                 else {
                     return Ok(None);
                 };
-                app.project_open(path.clone())
-                    .map(|state| Some(Document::load(state.project, Some(path), state.active)))
-                    .map_err(|err| err.to_string())
+                let state = app
+                    .project_open_at(path.clone(), Some(expected))
+                    .map_err(|err| err.to_string())?;
+                Ok(Some(Document::load(
+                    state.project,
+                    Some(path),
+                    state.active,
+                )))
             }),
-        }
-    }
-
-    /// Switches to the document `make` answers (none when the user cancelled).
-    fn replace_document(
-        self: &Rc<Self>,
-        make: impl FnOnce(&App) -> Result<Option<Document>, String> + Send + 'static,
-    ) {
-        self.background(make, |editor, made| match made {
-            Ok(Some(document)) => {
-                {
-                    let mut state = editor.state.borrow_mut();
-                    state.document = document;
-                    state.menu_state = None;
-                }
-                editor.reopen_output();
-                editor.reload_timeline();
-                editor.load_media();
-                editor.refresh();
-            }
-            Ok(None) => {}
-            Err(err) => log::warn!("the show was not replaced: {err}"),
         });
     }
 
@@ -3037,7 +3053,7 @@ impl CueEditor {
                     );
                     editor.refresh();
                     if let Some(then) = then {
-                        editor.perform(then);
+                        editor.guard(then);
                     }
                 }
                 Err(err) => log::warn!("the show stays open: {err}"),
@@ -3048,6 +3064,9 @@ impl CueEditor {
 
 impl Drop for CueEditor {
     fn drop(&mut self) {
+        if !self.timer.running() {
+            return;
+        }
         self.feed.gone.store(true, Ordering::Release);
         self.app.show_unwatch(SHOW_WATCH);
     }
