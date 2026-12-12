@@ -155,9 +155,8 @@ impl VjEditor {
         self.on_inspector(
             |d, f| d.on_transport_audio(move |clip, removed| f((clip, removed))),
             |e, (clip, removed)| {
-                if e.selected_clip()
-                    .is_some_and(|found| found.id == clip.as_str())
-                {
+                let selected = e.selected_clip();
+                if selected.is_some_and(|found| found.id == clip.as_str()) {
                     e.edit(VjOp::ClipAudioRemoved {
                         clip: clip.to_string(),
                         removed,
