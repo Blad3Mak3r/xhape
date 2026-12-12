@@ -61,7 +61,7 @@ impl ReverseBuffer {
             return false;
         }
         if RESERVED
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 used.checked_add(bytes)
                     .filter(|total| *total <= TOTAL_BYTES)
             })
