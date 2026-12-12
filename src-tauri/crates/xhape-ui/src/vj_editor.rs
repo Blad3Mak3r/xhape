@@ -52,6 +52,7 @@ use crate::{VjData, VjWindow, Words, links};
 mod advanced;
 mod browse;
 mod dock;
+mod file_drop;
 mod insp;
 mod map;
 mod mapfile;
@@ -169,6 +170,7 @@ pub struct VjEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    file_drag: RefCell<file_drop::FileDrag>,
     view: RefCell<VjView>,
     /// What the inspector shows, and the state of its tabs, folds and scrubs.
     inspector: RefCell<InspectorView>,
@@ -257,6 +259,7 @@ impl VjEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            file_drag: RefCell::default(),
             view: RefCell::default(),
             inspector: RefCell::default(),
             library: RefCell::default(),
@@ -367,6 +370,7 @@ impl VjEditor {
             CloseRequestResponse::KeepWindowShown
         });
         self.wire_grid();
+        self.wire_file_drop();
         self.wire_bar();
         self.wire_inspector();
         self.wire_library();
@@ -904,6 +908,7 @@ impl VjEditor {
 
     /// Looks for what the lanes left, and draws it once.
     fn tick(self: &Rc<Self>) {
+        self.tick_file_drag();
         if !self.feed.changed.swap(false, Ordering::AcqRel) {
             return;
         }
