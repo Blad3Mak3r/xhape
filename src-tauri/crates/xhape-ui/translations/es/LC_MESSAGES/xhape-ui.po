@@ -7799,6 +7799,14 @@ msgctxt "vj.transport.out"
 msgid "Region end"
 msgstr "Fin de la región"
 
+msgctxt "vj.transport.removeAudio"
+msgid "Remove audio"
+msgstr "Quitar audio"
+
+msgctxt "vj.transport.restoreAudio"
+msgid "Restore audio"
+msgstr "Restaurar audio"
+
 msgctxt "vj.transport.direction"
 msgid "Direction"
 msgstr "Dirección"
