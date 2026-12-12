@@ -1,5 +1,8 @@
-//! Native file drops on the VJ grid. Winit 0.30 reports paths without a pointer position;
-//! sample the native cursor during a hover and on the drop, in the same logical coordinates as Slint.
+//! Native VJ grid drops. Windows and X11 need a cursor sample alongside winit's paths.
+//! Wayland sends the surface coordinates and transfers the URI list after the drop.
+
+#[cfg(target_os = "linux")]
+mod wayland;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -109,6 +112,8 @@ struct Pending {
 
 #[derive(Default)]
 pub(super) struct FileDrag {
+    #[cfg(target_os = "linux")]
+    wayland: Option<wayland::Receiver>,
     hovering: bool,
     pointer: Option<(f32, f32)>,
     pending: Option<Pending>,
@@ -122,6 +127,23 @@ fn supported(path: &Path) -> bool {
 
 impl VjEditor {
     pub(super) fn wire_file_drop(self: &Rc<Self>) {
+        #[cfg(target_os = "linux")]
+        {
+            let weak = Rc::downgrade(self);
+            let window = self.window.as_weak();
+            if let Err(err) = slint::spawn_local(async move {
+                let Some(window) = window.upgrade() else {
+                    return;
+                };
+                if let Ok(native) = window.window().winit_window().await
+                    && let Some(editor) = weak.upgrade()
+                {
+                    editor.file_drag.borrow_mut().wayland = wayland::Receiver::new(native, weak);
+                }
+            }) {
+                log::warn!("could not attach Wayland file drops: {err}");
+            }
+        }
         let weak = Rc::downgrade(self);
         self.window
             .window()
@@ -166,7 +188,29 @@ impl VjEditor {
             });
     }
 
-    pub(super) fn tick_file_drag(&self) {
+    pub(super) fn tick_file_drag(self: &Rc<Self>) {
+        #[cfg(target_os = "linux")]
+        {
+            let update = self
+                .file_drag
+                .borrow_mut()
+                .wayland
+                .as_mut()
+                .map(wayland::Receiver::poll);
+            if let Some((pointer, batches)) = update {
+                for batch in batches {
+                    self.apply_files(batch);
+                }
+                if let Some(position) = pointer {
+                    self.file_drag.borrow_mut().hovering = true;
+                    self.scroll_drag(Some(position), true);
+                    return;
+                }
+                if self.file_drag.borrow().hovering {
+                    self.clear_file_hover();
+                }
+            }
+        }
         let native = self.file_drag.borrow().hovering;
         if !native && !self.window.global::<crate::LibraryData>().get_dragging() {
             return;
@@ -177,6 +221,10 @@ impl VjEditor {
         } else {
             self.file_drag.borrow().pointer
         };
+        self.scroll_drag(pointer, native);
+    }
+
+    fn scroll_drag(&self, pointer: Option<(f32, f32)>, native: bool) {
         let Some(position) = pointer.filter(|_| self.grid_available()) else {
             if native {
                 self.show_file_hit(None);
@@ -192,9 +240,11 @@ impl VjEditor {
             grid.scroll_y = y;
             if !native {
                 // Slint negotiates the target on motion, even when only the content moved.
-                window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
-                    position: slint::LogicalPosition::new(position.0, position.1),
-                });
+                self.window
+                    .window()
+                    .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                        position: slint::LogicalPosition::new(position.0, position.1),
+                    });
             }
         }
         if native {
@@ -255,6 +305,20 @@ impl VjEditor {
         self.show_file_hit(None);
     }
 
+    fn pending_at(&self, target: Hit) -> Option<Pending> {
+        let layer = self.layer_id(target.row)?;
+        let at = if let Some(cell) = self.view.borrow().target(target.row, target.column) {
+            cells::drop_at(Edge::of(target.edge), &cell.column, cell.next.as_deref())
+        } else {
+            DropAt::End
+        };
+        Some(Pending {
+            layer,
+            at,
+            paths: Vec::new(),
+        })
+    }
+
     fn queue_file(self: &Rc<Self>, window: &slint::Window, path: PathBuf) {
         if !self.accepts_file_drop() {
             return;
@@ -264,23 +328,12 @@ impl VjEditor {
             let Some(target) = self.file_hit(window) else {
                 return;
             };
-            let Some(layer) = self.layer_id(target.row) else {
-                return;
-            };
-            let at = if let Some(cell) = self.view.borrow().target(target.row, target.column) {
-                cells::drop_at(Edge::of(target.edge), &cell.column, cell.next.as_deref())
-            } else {
-                DropAt::End
-            };
-            drag.pending = Some(Pending {
-                layer,
-                at,
-                paths: Vec::new(),
-            });
+            drag.pending = self.pending_at(target);
         }
-        if let Some(pending) = drag.pending.as_mut() {
-            pending.paths.push(path);
-        }
+        let Some(pending) = drag.pending.as_mut() else {
+            return;
+        };
+        pending.paths.push(path);
         let weak = Rc::downgrade(self);
         drag.batch.start(
             TimerMode::SingleShot,
@@ -297,6 +350,10 @@ impl VjEditor {
         let Some(pending) = self.file_drag.borrow_mut().pending.take() else {
             return;
         };
+        self.apply_files(pending);
+    }
+
+    fn apply_files(self: &Rc<Self>, pending: Pending) {
         if !self.accepts_file_drop() || !pending.paths.iter().any(|path| supported(path)) {
             return;
         }

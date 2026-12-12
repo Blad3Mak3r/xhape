@@ -42,6 +42,8 @@ slint = { version = "~1.19", default-features = false, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
 x11rb = "0.13"
+wayland-client = { version = "0.31.15", features = ["system", "dlopen"] }
+url = "2.5"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
