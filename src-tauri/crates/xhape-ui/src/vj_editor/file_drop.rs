@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::winit::event::{ElementState, WindowEvent};
+use slint::winit_030::winit::keyboard::{Key, NamedKey};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use xhape_app::vj_view::cells::{self, Edge};
@@ -102,6 +103,14 @@ impl VjEditor {
                     return EventResult::Propagate;
                 };
                 match event {
+                    WindowEvent::KeyboardInput { event, .. }
+                        if event.state == ElementState::Pressed
+                            && event.logical_key == Key::Named(NamedKey::Escape)
+                            && editor.window.global::<crate::LibraryData>().get_dragging() =>
+                    {
+                        // Slint ends an in-window drag on Exit without sending Drop to the target.
+                        window.dispatch_event(slint::platform::WindowEvent::PointerExited);
+                    }
                     WindowEvent::HoveredFile(path) => {
                         if supported(path) {
                             editor.file_drag.borrow_mut().hovering = true;

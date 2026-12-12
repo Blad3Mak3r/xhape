@@ -47,6 +47,8 @@ export struct LibItem {
 }
 
 export global LibraryData {
+    // Shared by the grid and library sources. Escape must leave unrelated key handling alone.
+    in-out property <bool> dragging;
     in-out property <[LibItem]> items;
     // The tab shown (0 media, 1 generators, 2 effects) and the height of the whole list.
     in-out property <int> tab;
@@ -266,6 +268,7 @@ component Tile inherits Rectangle {
         vertical-alignment: center;
     }
     DragArea {
+        changed dragging => { LibraryData.dragging = self.dragging; }
         x: 0px;
         y: 0px;
         width: root.width;
@@ -345,6 +348,7 @@ component Card inherits Rectangle {
         vertical-alignment: top;
     }
     DragArea {
+        changed dragging => { LibraryData.dragging = self.dragging; }
         x: 0px;
         y: 0px;
         width: root.width;

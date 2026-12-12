@@ -2018,6 +2018,7 @@ component GridCell inherits Rectangle {
     // The areas that take the pointer. The drag area holds the touch areas: they get the click, and the drag starts once
     // the pointer has moved.
     clip-drag := DragArea {
+        changed dragging => { LibraryData.dragging = self.dragging; }
         x: 0px;
         y: 0px;
         width: root.width;
