@@ -301,6 +301,11 @@ pub enum Run {
     DuplicateClip,
     ClearClip,
     About,
+    Preferences,
+    Media,
+    ImportFiles(bool),
+    Sheet(bool),
+    LtcWav,
     OpenDocs,
     ReportIssue,
     OpenLogs,
@@ -312,6 +317,8 @@ impl Run {
     pub fn of_action(id: &str) -> Option<Self> {
         Some(match id {
             "new" => Self::New,
+            "setup" => Self::Preferences,
+            "importAudio" => Self::ImportFiles(false),
             "open" => Self::Open,
             "save" => Self::Save,
             "saveAs" => Self::SaveAs,
@@ -563,24 +570,27 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::submenu(
                     "menu.import",
                     vec![
-                        Row::later("menu.audio", Some("importAudio")),
-                        Row::later("menu.video", None),
+                        Row::item(
+                            "menu.audio",
+                            Some("importAudio"),
+                            Some(Run::ImportFiles(false)),
+                        )
+                        .off(locked || s.live || s.playing),
+                        Row::item("menu.video", None, Some(Run::ImportFiles(true)))
+                            .off(locked || s.live || s.playing),
                     ],
                 ),
-                // R2: the media dialog.
-                Row::later("menu.media", None),
-                // R2: cue sheet and LTC export.
+                Row::item("menu.media", None, Some(Run::Media)),
                 Row::submenu(
                     "menu.export",
                     vec![
-                        Row::later("menu.cueSheetActive", None),
-                        Row::later("menu.cueSheetAll", None),
-                        Row::later("menu.ltcWav", None),
+                        Row::item("menu.cueSheetActive", None, Some(Run::Sheet(false))),
+                        Row::item("menu.cueSheetAll", None, Some(Run::Sheet(true))),
+                        Row::item("menu.ltcWav", None, Some(Run::LtcWav)),
                     ],
                 ),
                 Row::rule(),
-                // R1: preferences.
-                Row::later("menu.setup", Some("setup")),
+                Row::item("menu.setup", Some("setup"), Some(Run::Preferences)),
                 Row::rule(),
                 Row::item("menu.exit", None, Some(Run::Close)).off(locked),
             ],
@@ -793,14 +803,12 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("menu.saveAs", Some("saveAs"), Some(Run::SaveAs)),
                 Row::item("menu.close", None, Some(Run::Close)),
                 Row::rule(),
-                // V5: the media dialog.
                 Row::item("vj.menu.importMedia", None, Some(Run::ImportMedia)),
-                Row::later("menu.media", None),
+                Row::item("menu.media", None, Some(Run::Media)),
                 Row::item("vj.menu.saveTemplate", None, Some(Run::SaveTemplate)),
                 Row::item("vj.template.manage", None, Some(Run::ManageTemplates)),
                 Row::rule(),
-                // R1: preferences.
-                Row::later("menu.setup", Some("setup")),
+                Row::item("menu.setup", Some("setup"), Some(Run::Preferences)),
                 Row::rule(),
                 Row::item("menu.exit", None, Some(Run::Close)),
             ],
@@ -1706,8 +1714,10 @@ mod tests {
         let file = &m[0].rows;
         assert_eq!(run_of(&m, 0, 0, -1), Some(Run::New));
         assert_eq!(file[3].run, Some(Run::Save));
-        // Import is a later screen, so neither the submenu nor its rows run.
-        assert_eq!(run_of(&m, 0, 7, 0), None);
+        assert_eq!(run_of(&m, 0, 7, 0), Some(Run::ImportFiles(false)));
+        assert_eq!(run_of(&m, 0, 8, -1), Some(Run::Media));
+        assert_eq!(run_of(&m, 0, 9, 2), Some(Run::LtcWav));
+        assert_eq!(run_of(&m, 0, 11, -1), Some(Run::Preferences));
         // Nothing to undo yet.
         assert_eq!(run_of(&m, 1, 0, -1), None);
         let m = menus(&MenuState {

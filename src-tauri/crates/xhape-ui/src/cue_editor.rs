@@ -5,6 +5,8 @@
 //! The position of the transport arrives from a lane thread about 30 times a second. The sink only stores the
 //! latest one; a timer of the UI thread, at 60 Hz, draws it when it changed.
 
+mod outputs;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -262,6 +264,15 @@ fn look_at_devices(app: &App, project: &Project, active: &str) -> (OutputConfig,
 }
 
 impl CueEditor {
+    fn media_changed(self: &Rc<Self>, state: xhape_project::ProjectState) {
+        self.edited(Ok(state));
+        self.load_media();
+    }
+    pub(crate) fn update_keys(&self, keys: Keys) {
+        self.state.borrow_mut().menu_state = None;
+        self.state.borrow_mut().keys = keys;
+        self.refresh();
+    }
     /// Opens the window on `document`; the devices and the keys are read where they block nothing.
     pub fn open(shell: &Rc<Shell>, app: Arc<App>, document: Document) -> Result<Rc<Self>, String> {
         let window = EditorWindow::new().map_err(|err| err.to_string())?;
@@ -341,7 +352,100 @@ impl CueEditor {
         }
     }
 
+    fn can_import(&self) -> bool {
+        self.accepts_project_input()
+            && !self.window.get_asking_unsaved()
+            && !self.window.global::<crate::AboutState>().get_visible()
+            && !self.playing()
+            && !self.state.borrow().live
+            && !self.state.borrow().show_locked
+    }
+
+    fn wire_drop(self: &Rc<Self>) {
+        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+        let weak = Rc::downgrade(self);
+        let batch = Timer::default();
+        let pending = Rc::new(RefCell::new(Vec::new()));
+        self.window
+            .window()
+            .on_winit_window_event(move |window, event| {
+                let Some(editor) = weak.upgrade() else {
+                    return EventResult::Propagate;
+                };
+                let w = &editor.window;
+                match event {
+                    WindowEvent::HoveredFile(path) if editor.can_import() => {
+                        w.set_drop_active(matches!(
+                            xhape_project::media_kind(path),
+                            Some(xhape_project::MediaKind::Audio | xhape_project::MediaKind::Video)
+                        ));
+                    }
+                    WindowEvent::HoveredFileCancelled => w.set_drop_active(false),
+                    WindowEvent::DroppedFile(path) => {
+                        w.set_drop_active(false);
+                        if !editor.can_import() {
+                            return EventResult::Propagate;
+                        }
+                        let Some((x, y)) = crate::windowing::cursor(window) else {
+                            return EventResult::Propagate;
+                        };
+                        let (x, y) = (x - w.get_drop_x(), y - w.get_drop_y());
+                        if !(0.0..w.get_drop_w()).contains(&x)
+                            || !(0.0..w.get_drop_h()).contains(&y)
+                        {
+                            return EventResult::Propagate;
+                        }
+                        let (track, at) = editor.timeline.borrow().drop_spot(x.into(), y.into());
+                        pending.borrow_mut().push(path.clone());
+                        let paths = pending.clone();
+                        let weak = weak.clone();
+                        batch.start(
+                            TimerMode::SingleShot,
+                            Duration::from_millis(65),
+                            move || {
+                                let files = paths.take();
+                                if let Some(editor) = weak.upgrade() {
+                                    editor.import_files(files, track.clone(), at);
+                                }
+                            },
+                        );
+                    }
+                    _ => {}
+                }
+                EventResult::Propagate
+            });
+    }
+
+    fn import_files(self: &Rc<Self>, files: Vec<PathBuf>, track: Option<String>, at: u64) {
+        if !self.can_import() || files.is_empty() {
+            return;
+        }
+        let project = self.state.borrow().document.project().clone();
+        let before = project.clone();
+        self.background(
+            move |app| app.project_drop_timeline(project, &files, track.as_deref(), at),
+            move |editor, result| {
+                if editor.state.borrow().document.project() != &before {
+                    return;
+                }
+                match result {
+                    Ok(done) if done.state.project != before => editor.media_changed(done.state),
+                    Ok(_) => editor.tell("dialog.error.title"),
+                    Err(err) => editor.tell_error(&err.to_string()),
+                }
+            },
+        );
+    }
+
     fn wire(self: &Rc<Self>) {
+        self.wire_drop();
+        let weak = Rc::downgrade(self);
+        self.window.on_lamp_clicked(move |i| {
+            if let Some(e) = weak.upgrade() {
+                e.with_shell(|s| s.preferences(if i == 0 { 0 } else { 1 }));
+            }
+        });
+        crate::media::wire!(self);
         let w = &self.window;
         w.on_about(self.forward(|e| e.run(Run::About)));
         w.on_close_editor(self.forward(|e| e.guard(Then::Leave)));
@@ -1109,8 +1213,13 @@ impl CueEditor {
         if self.playing() {
             return;
         }
-        let Some(Visit::Timeline { id, frame }) = self.show.borrow().visit(index) else {
-            return;
+        let (id, frame) = match self.show.borrow().visit(index) {
+            Some(Visit::Timeline { id, frame }) => (id, frame),
+            Some(target @ (Visit::Audio | Visit::Timecode)) => {
+                self.with_shell(|s| s.preferences(if target == Visit::Audio { 0 } else { 1 }));
+                return;
+            }
+            _ => return,
         };
         let data = self.window.global::<crate::ShowData>();
         data.set_checking(false);
@@ -2171,6 +2280,9 @@ impl CueEditor {
     }
 
     fn accepts_project_input(&self) -> bool {
+        if self.window.global::<crate::MediaData>().get_visible() {
+            return false;
+        }
         self.project_work.active()
             && self
                 .shell
@@ -2285,7 +2397,7 @@ impl CueEditor {
     }
 
     /// Opens the output again for the document, after the view or the document changed.
-    fn reopen_output(self: &Rc<Self>) {
+    pub(crate) fn reopen_output(self: &Rc<Self>) {
         let (project, active, live) = {
             let mut state = self.state.borrow_mut();
             state.info = None;
@@ -2620,6 +2732,93 @@ impl CueEditor {
         }
     }
 
+    fn export_timeline(self: &Rc<Self>, run: Run) {
+        use xhape_app::export::SheetScope;
+        use xhape_engine::cue_sheet::SheetLabels;
+        let project = self.state.borrow().document.project().clone();
+        let labels = |prefix: &str, keys: &[&str]| {
+            keys.iter()
+                .map(|key| (key.to_string(), self.say(&format!("{prefix}.{key}"))))
+                .collect()
+        };
+        let sheet = match run {
+            Run::Sheet(all) => Some((
+                if all {
+                    SheetScope::All
+                } else {
+                    SheetScope::Active
+                },
+                SheetLabels {
+                    lang: self.say("cueSheet.lang"),
+                    title: self.say("cueSheet.title"),
+                    timeline: self.say("cueSheet.timeline"),
+                    frame_rate: self.say("project.frameRate"),
+                    empty: self.say("cueSheet.empty"),
+                    number: self.say("cueSheet.number"),
+                    timecode: self.say("cueSheet.timecode"),
+                    name: self.say("cueSheet.name"),
+                    kind: self.say("cueSheet.kind"),
+                    action: self.say("cueSheet.action"),
+                    detail: self.say("cueSheet.detail"),
+                    track: self.say("cueSheet.track"),
+                    duration: self.say("cueSheet.duration"),
+                    kinds: labels(
+                        "live.kind",
+                        &["operator", "audio", "note", "midi", "osc", "dmx", "video"],
+                    ),
+                    actions: labels(
+                        "live.action",
+                        &[
+                            "noteOn",
+                            "noteOff",
+                            "controlChange",
+                            "programChange",
+                            "msc",
+                            "sysEx",
+                            "osc",
+                        ],
+                    ),
+                    rates: labels("frameRate", &["fps24", "fps25", "fps2997Drop", "fps30"]),
+                },
+            )),
+            _ => None,
+        };
+        self.background(
+            move |app| {
+                let picker = rfd::FileDialog::new();
+                let picker = if sheet.is_some() {
+                    picker
+                        .add_filter("CSV", &["csv"])
+                        .add_filter("HTML", &["html"])
+                        .set_file_name(format!("{}.csv", project.name))
+                } else {
+                    picker
+                        .add_filter("WAV", &["wav"])
+                        .set_file_name(format!("{}.wav", project.name))
+                };
+                let Some(path) = picker.save_file() else {
+                    return Ok(None);
+                };
+                if let Some((scope, labels)) = sheet {
+                    app.cue_sheet_export(&project, scope, &labels, &path)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    app.ltc_export(&project, &path, None, |_| {})
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(Some(path))
+            },
+            |editor, result: Result<_, String>| match result {
+                Err(e) => editor.tell_error(&e),
+                Ok(Some(path)) => editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_message(path.display().to_string().into()),
+                Ok(None) => {}
+            },
+        );
+    }
+
     fn run(self: &Rc<Self>, run: Run) {
         match run {
             Run::New => self.guard(Then::New),
@@ -2710,7 +2909,34 @@ impl CueEditor {
                 drop(view);
                 self.refresh();
             }
+            Run::LtcWav | Run::Sheet(_) => self.export_timeline(run),
+            Run::Media => self
+                .window
+                .global::<crate::MediaData>()
+                .invoke_request("list".into(), Default::default()),
             Run::About => self.with_shell(|shell| shell.show_about()),
+            Run::ImportFiles(video) => {
+                if !self.can_import() {
+                    return;
+                }
+                let dialog = rfd::FileDialog::new();
+                let dialog = if video {
+                    dialog.add_filter(
+                        self.say("menu.video"),
+                        &["mp4", "mov", "mkv", "webm", "avi"],
+                    )
+                } else {
+                    dialog.add_filter(
+                        self.say("menu.audio"),
+                        &["wav", "mp3", "ogg", "aiff", "flac", "m4a"],
+                    )
+                };
+                if let Some(paths) = dialog.pick_files() {
+                    let track = self.timeline.borrow().selected_track().map(str::to_owned);
+                    self.import_files(paths, track, self.playhead_offset());
+                }
+            }
+            Run::Preferences => self.with_shell(|shell| shell.preferences(0)),
             Run::OpenDocs => links::open("docs", ""),
             Run::ReportIssue => links::open("issues", ""),
             Run::OpenLogs => self.background(

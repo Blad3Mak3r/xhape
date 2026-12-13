@@ -206,6 +206,34 @@ fn open_output(app: &App, project: &Project, feed: &Arc<Feed>) -> Result<OutputI
 }
 
 impl VjEditor {
+    fn media_changed(self: &Rc<Self>, state: xhape_project::ProjectState) {
+        self.state
+            .borrow_mut()
+            .document
+            .apply(state.project, state.active);
+        self.after_edit();
+    }
+    pub(crate) fn routes_changed(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        let feed = self.feed.clone();
+        self.background(
+            move |app| open_output(app, &project, &feed),
+            |editor, opened| {
+                editor.state.borrow_mut().info =
+                    opened.map_err(|err| log::warn!("audio output: {err}")).ok();
+                editor.refresh();
+            },
+        );
+    }
+
+    pub(crate) fn update_keys(&self, mut actions: Vec<xhape_project::keymap::ActionView>) {
+        actions.extend(cells::clip_keys());
+        actions.extend(xhape_app::vj_view::map::map_keys());
+        let keys = Keys::new(&actions);
+        self.state.borrow_mut().menu_state = None;
+        self.state.borrow_mut().keys = keys;
+        self.refresh();
+    }
     /// Opens the window on `document`; the keys and the output are read where they block nothing.
     pub fn open(shell: &Rc<Shell>, app: Arc<App>, document: Document) -> Result<Rc<Self>, String> {
         let window = VjWindow::new().map_err(|err| err.to_string())?;
@@ -309,6 +337,7 @@ impl VjEditor {
 
     /// Hooks the window's callbacks to the methods below.
     fn wire(self: &Rc<Self>) {
+        crate::media::wire!(self);
         let w = &self.window;
         w.on_about(self.forward(|e| e.run(Run::About)));
         w.on_close_editor(self.forward(|e| e.guard(Then::Leave)));
@@ -905,17 +934,11 @@ impl VjEditor {
         );
         self.on(
             |d, f| d.on_input_clicked(move || f(())),
-            |_, ()| {
-                // R1: Preferences opens on the input of the clock.
-                log::info!("the input of the timecode is chosen in Preferences");
-            },
+            |e, ()| e.with_shell(|shell| shell.preferences(1)),
         );
         self.on(
             |d, f| d.on_meter_clicked(move || f(())),
-            |_, ()| {
-                // R1: Preferences opens on the analysis page.
-                log::info!("the input of the analysis is chosen in Preferences");
-            },
+            |e, ()| e.with_shell(|shell| shell.preferences(2)),
         );
         self.on(
             |d, f| d.on_fx_bypass_toggled(move || f(())),
@@ -1607,7 +1630,7 @@ impl VjEditor {
                 .find(&combo)
                 .and_then(|binding| match binding.action.as_str() {
                     "new" => Some(Run::NewVj),
-                    action @ ("open" | "save" | "saveAs" | "undo" | "redo") => {
+                    action @ ("open" | "save" | "saveAs" | "undo" | "redo" | "setup") => {
                         Run::of_action(action)
                     }
                     "mapKeys" | "mapMidi" | "mapOsc" | "mapDmx" => Some(Run::MapMode),
@@ -1792,7 +1815,12 @@ impl VjEditor {
                 self.refresh();
             }
             Run::OpenGraph => self.with_shell(|shell| shell.open_graph()),
+            Run::Media => self
+                .window
+                .global::<crate::MediaData>()
+                .invoke_request("list".into(), Default::default()),
             Run::About => self.with_shell(|shell| shell.show_about()),
+            Run::Preferences => self.with_shell(|shell| shell.preferences(0)),
             Run::OpenDocs => links::open("docs", ""),
             Run::ReportIssue => links::open("issues", ""),
             Run::OpenLogs => self.background(
@@ -1846,6 +1874,9 @@ impl VjEditor {
             }
             // The rows of the cue editor's timeline mean nothing on this screen.
             Run::New
+            | Run::ImportFiles(_)
+            | Run::Sheet(_)
+            | Run::LtcWav
             | Run::PlayPause
             | Run::Stop
             | Run::FrameBack
@@ -2258,6 +2289,9 @@ impl VjEditor {
     }
 
     fn accepts_project_input(&self) -> bool {
+        if self.window.global::<crate::MediaData>().get_visible() {
+            return false;
+        }
         self.project_work.active()
             && self
                 .shell

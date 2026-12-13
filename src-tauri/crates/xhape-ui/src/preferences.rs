@@ -1,0 +1,1004 @@
+//! One machine settings window shared by both editors. Hardware queries run on a worker.
+use crate::{MenuEntry, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor};
+use slint::{ComponentHandle, ModelRc, SharedString};
+use std::sync::{Arc, Mutex};
+use xhape_app::{
+    App,
+    control::{ControlPrefs, ControlView, LinkState},
+    graphics,
+    preferences::{AnalysisSource, Change, Locale, Microphone, Preferences, UNASSIGNED},
+};
+
+const PAGES: [&str; 8] = [
+    "audio", "sync", "inputs", "control", "video", "keys", "voices", "general",
+];
+
+#[derive(Default, Clone)]
+struct Data {
+    prefs: Preferences,
+    control: ControlPrefs,
+    links: [LinkState; 3],
+    buses: Vec<(String, String)>,
+    project_slots: Vec<u32>,
+    default_channels: u16,
+    drivers: Vec<String>,
+    audio: Vec<(String, u16)>,
+    midi: Vec<String>,
+    inputs: Vec<Microphone>,
+    ports: Vec<String>,
+    latency: u32,
+    filter: String,
+    voices: Vec<(String, String)>,
+}
+
+fn word(w: &Window, key: &str) -> SharedString {
+    w.global::<Words>().invoke_label(key.into())
+}
+fn label(w: &Window, key: &str) -> SharedString {
+    word(w, &format!("prefs.{key}"))
+}
+
+fn select(
+    id: &str,
+    title: SharedString,
+    items: Vec<SharedString>,
+    index: Option<usize>,
+    fallback: SharedString,
+) -> PreferenceRow {
+    let entries = items
+        .into_iter()
+        .map(|label| MenuEntry {
+            label,
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    PreferenceRow {
+        id: id.into(),
+        label: title,
+        options: ModelRc::from(entries.as_slice()),
+        current: index.map_or(-1, |i| i as i32),
+        value: fallback,
+        ..Default::default()
+    }
+}
+
+fn midi_ports(names: &[String]) -> Vec<(usize, &str)> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            (
+                names[..i].iter().filter(|n| *n == name).count(),
+                name.as_str(),
+            )
+        })
+        .collect()
+}
+
+fn channels(count: u16, mono: bool) -> Vec<String> {
+    let mut values: Vec<_> = (1..=count).map(|n| n.to_string()).collect();
+    if !mono {
+        values.extend((1..count).map(|n| format!("{n}-{}", n + 1)));
+    }
+    values
+}
+
+impl Data {
+    fn set_control(&mut self, view: ControlView) {
+        self.links = [view.midi, view.osc, view.artnet];
+        self.ports = view.inputs.into_iter().map(|p| p.name).collect();
+        self.control = view.prefs;
+    }
+
+    fn channel_count(&self, name: &str) -> u16 {
+        if name.is_empty() {
+            return self.default_channels;
+        }
+        self.audio
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(0, |(_, n)| *n)
+    }
+    fn draw(&self, w: &Window) {
+        let page = PAGES
+            .get(w.get_page() as usize)
+            .copied()
+            .unwrap_or("project");
+        w.global::<crate::ProjectOutputs>()
+            .set_active(page == "project");
+        let p = &self.prefs;
+        let t = |key: &str| label(w, key);
+        let pages = PAGES.map(t);
+        w.set_pages(ModelRc::from(pages.as_slice()));
+        w.set_hint(t(&format!("{page}Hint")));
+        w.set_shortcuts(page == "keys");
+        w.set_voices(page == "voices");
+        let mut rows = vec![];
+        let toggle = |id: &str, title: SharedString, on: bool| {
+            select(
+                id,
+                title,
+                vec![t("off"), t("on")],
+                Some(usize::from(on)),
+                Default::default(),
+            )
+        };
+        let field = |id: &str, title: SharedString, value: String| PreferenceRow {
+            id: id.into(),
+            label: title,
+            value: value.into(),
+            ..Default::default()
+        };
+        let devices = |id: &str, title: SharedString, name: Option<&str>| {
+            let mut items = vec![t("off"), t("default")];
+            items.extend(self.audio.iter().map(|(n, _)| n.as_str().into()));
+            let current = match name {
+                None => Some(0),
+                Some("") => Some(1),
+                Some(n) => self.audio.iter().position(|(a, _)| a == n).map(|i| i + 2),
+            };
+            select(
+                id,
+                title,
+                items,
+                current,
+                format!("{} · {}", name.unwrap_or_default(), t("missing")).into(),
+            )
+        };
+        let channel = |id: &str, name: &str, current: String, mono: bool| {
+            let count = self.channel_count(name);
+            let options = channels(count, mono);
+            let chosen = options.iter().position(|s| s == &current);
+            select(
+                id,
+                t("channels"),
+                options.into_iter().map(Into::into).collect(),
+                chosen,
+                current.into(),
+            )
+        };
+        let ports =
+            |id: &str, title: SharedString, names: &[String], selected: Option<(&str, usize)>| {
+                let list = midi_ports(names);
+                let mut items = vec![t("off")];
+                items.extend(list.iter().map(|(i, n)| {
+                    if *i == 0 {
+                        SharedString::from(*n)
+                    } else {
+                        format!("{n} · {}", i + 1).into()
+                    }
+                }));
+                let index = match selected {
+                    None => Some(0),
+                    Some((name, i)) => list.iter().position(|v| *v == (i, name)).map(|i| i + 1),
+                };
+                select(
+                    id,
+                    title,
+                    items,
+                    index,
+                    format!("{} · {}", selected.map_or("", |s| s.0), t("missing")).into(),
+                )
+            };
+        match page {
+            "project" => {}
+            "audio" => {
+                let mut drivers = vec![t("default")];
+                drivers.extend(
+                    self.drivers
+                        .iter()
+                        .map(|name| SharedString::from(name.as_str())),
+                );
+                let current = match &p.driver {
+                    None => Some(0),
+                    Some(name) => self.drivers.iter().position(|n| n == name).map(|i| i + 1),
+                };
+                rows.push(select(
+                    "driver",
+                    word(w, "out.driver"),
+                    drivers,
+                    current,
+                    t("missing"),
+                ));
+                let fixed = [
+                    ("audio", "main", &p.audio),
+                    ("preview", "preview", &p.preview),
+                    ("operator", "operator", &p.operator),
+                    ("metronome", "click", &p.metronome),
+                ];
+                let buses = self.buses.iter().map(|(id, name)| {
+                    (
+                        format!("bus:{id}"),
+                        SharedString::from(name.as_str()),
+                        p.audio_routes.get(id),
+                    )
+                });
+                for (id, title, route) in fixed
+                    .into_iter()
+                    .map(|(id, key, r)| (id.to_string(), t(key), r.as_ref()))
+                    .chain(buses)
+                {
+                    rows.push(devices(&id, title, route.map(|a| a.device_name.as_str())));
+                    if let Some(a) = route
+                        && self.channel_count(&a.device_name) > 0
+                    {
+                        rows.push(channel(
+                            &format!("{id}.channels"),
+                            &a.device_name,
+                            a.channels
+                                .iter()
+                                .map(u16::to_string)
+                                .collect::<Vec<_>>()
+                                .join("-"),
+                            false,
+                        ));
+                    }
+                }
+            }
+            "sync" => {
+                rows.push(ports(
+                    "mtcin",
+                    t("mtcin"),
+                    &self.ports,
+                    p.mtc_in.as_deref().map(|n| (n, 0)),
+                ));
+                rows.push(ports(
+                    "clock",
+                    t("clock"),
+                    &self.midi,
+                    p.midi_clock
+                        .as_ref()
+                        .map(|r| (r.port_name.as_str(), r.port_index)),
+                ));
+                for slot in slots(p, &self.project_slots) {
+                    let l = p.ltc.get(&slot);
+                    let m = p.mtc.get(&slot);
+                    rows.push(devices(
+                        &format!("ltc.{slot}"),
+                        format!("LTC {slot}").into(),
+                        l.map(|r| r.device_name.as_str()),
+                    ));
+                    if let Some(r) = l
+                        && self.channel_count(&r.device_name) > 0
+                    {
+                        rows.push(channel(
+                            &format!("ltc.{slot}.channels"),
+                            &r.device_name,
+                            r.channel.to_string(),
+                            true,
+                        ));
+                        rows.push(field(
+                            &format!("ltc.{slot}.offset"),
+                            t("latency"),
+                            r.offset_ms.unwrap_or_default().to_string(),
+                        ));
+                    }
+                    rows.push(ports(
+                        &format!("mtc.{slot}"),
+                        format!("MTC {slot}").into(),
+                        &self.midi,
+                        m.map(|r| (r.port_name.as_str(), r.port_index)),
+                    ));
+                    if let Some(r) = m {
+                        rows.push(field(
+                            &format!("mtc.{slot}.offset"),
+                            t("latency"),
+                            r.offset_ms.unwrap_or_default().to_string(),
+                        ));
+                    }
+                }
+            }
+            "inputs" => {
+                let source = p.analysis.clone().unwrap_or_default();
+                let analysis = match &source {
+                    AnalysisSource::Input {
+                        driver,
+                        device,
+                        channel,
+                    } => Some(Microphone {
+                        driver: driver.clone(),
+                        device: device.clone(),
+                        channel: *channel,
+                    }),
+                    _ => None,
+                };
+                for (id, mic) in [
+                    ("mic", p.microphone.as_ref()),
+                    ("ltcin", p.ltc_in.as_ref()),
+                    ("analysis", analysis.as_ref()),
+                ] {
+                    let mut items = vec![if id == "mic" { t("default") } else { t("off") }];
+                    if id == "analysis" {
+                        items.push(t("grid"));
+                    }
+                    let current = match mic {
+                        Some(m) => self
+                            .inputs
+                            .iter()
+                            .position(|x| x == m)
+                            .map(|i| i + items.len()),
+                        None => Some(usize::from(
+                            id == "analysis" && source == AnalysisSource::Grid,
+                        )),
+                    };
+                    items.extend(
+                        self.inputs
+                            .iter()
+                            .map(|i| format!("{} · {}", i.device, i.channel).into()),
+                    );
+                    rows.push(select(id, t(id), items, current, t("missing")));
+                }
+            }
+            "control" => {
+                let c = &self.control;
+                rows.push(ports(
+                    "midi",
+                    t("midi"),
+                    &self.ports,
+                    c.midi
+                        .port_name
+                        .as_deref()
+                        .filter(|_| c.midi.enabled)
+                        .map(|n| (n, c.midi.port_index)),
+                ));
+                if c.midi.enabled {
+                    rows.push(toggle("feedback", t("feedback"), c.midi.feedback));
+                }
+                rows.push(toggle("osc", "OSC".into(), c.osc.enabled));
+                rows.push(field("port", t("port"), c.osc.port.to_string()));
+                rows.push(toggle("tcp", "OSC · TCP".into(), c.osc.tcp_enabled));
+                rows.push(toggle("artnet", "DMX · Art-Net".into(), c.artnet.enabled));
+                rows.push(field(
+                    "universe",
+                    t("universe"),
+                    c.artnet.universe.map(|v| v.to_string()).unwrap_or_default(),
+                ));
+            }
+            "video" => {
+                for (id, dir) in [("snap", &p.snapshot_dir), ("rec", &p.recordings_dir)] {
+                    rows.push(PreferenceRow {
+                        id: id.into(),
+                        label: t(id),
+                        folder: true,
+                        modified: dir.is_some(),
+                        value: dir.as_deref().map_or_else(|| t("default"), Into::into),
+                        ..Default::default()
+                    });
+                }
+                rows.push(toggle("add", t("add"), p.snapshot_media));
+                rows.push(select(
+                    "frames",
+                    t("frames"),
+                    vec!["1".into(), "2".into()],
+                    Some(self.latency.saturating_sub(1) as usize),
+                    Default::default(),
+                ));
+            }
+            "voices" => {
+                let mut options = vec![word(w, "voice.none")];
+                options.extend(
+                    self.voices
+                        .iter()
+                        .map(|(_, name)| SharedString::from(name.as_str())),
+                );
+                let chosen = match &p.voice {
+                    None => Some(0),
+                    Some(id) => self
+                        .voices
+                        .iter()
+                        .position(|(key, _)| key == id)
+                        .map(|i| i + 1),
+                };
+                rows.push(select(
+                    "voice",
+                    word(w, "voice.scope.xhape"),
+                    options,
+                    chosen,
+                    p.voice.clone().unwrap_or_default().into(),
+                ));
+            }
+            "keys" => {
+                let mut group = "";
+                for a in &p.keymap {
+                    let title = word(w, &format!("shortcuts.action.{}", a.id));
+                    let value = if a.keys.is_empty() {
+                        word(w, "shortcuts.none")
+                    } else {
+                        a.keys
+                            .iter()
+                            .map(|key| editor::spell(key, cfg!(target_os = "macos")))
+                            .collect::<Vec<_>>()
+                            .join(" / ")
+                            .into()
+                    };
+                    if !format!("{title} {value}")
+                        .to_lowercase()
+                        .contains(&self.filter)
+                    {
+                        continue;
+                    }
+                    let heading = if group != a.group {
+                        group = a.group;
+                        word(w, &format!("shortcuts.group.{group}"))
+                    } else {
+                        Default::default()
+                    };
+                    rows.push(PreferenceRow {
+                        id: format!("key.{}", a.id).into(),
+                        label: title,
+                        value,
+                        shortcut: true,
+                        modified: p.shortcuts.contains_key(a.id),
+                        group: heading,
+                        ..Default::default()
+                    });
+                }
+            }
+            _ => rows.push(select(
+                "language",
+                t("language"),
+                vec!["English".into(), "Español".into()],
+                Some(usize::from(matches!(p.locale, Some(Locale::Es)))),
+                Default::default(),
+            )),
+        }
+        if page == "control" {
+            for (id, link) in ["midi", "osc", "artnet"].into_iter().zip(&self.links) {
+                if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
+                    row.detail = match link {
+                        LinkState::Off => Default::default(),
+                        LinkState::Listening(port) => format!("{} · {port}", t("listening")).into(),
+                        LinkState::Missing => t("missing"),
+                        LinkState::Error(reason) => reason.as_str().into(),
+                    };
+                    row.fault = matches!(link, LinkState::Error(_) | LinkState::Missing);
+                }
+            }
+        }
+        w.set_rows(ModelRc::from(rows.as_slice()));
+    }
+}
+
+fn slots(p: &Preferences, project: &[u32]) -> std::collections::BTreeSet<u32> {
+    let mut slots: std::collections::BTreeSet<_> = p
+        .ltc
+        .keys()
+        .chain(p.mtc.keys())
+        .chain(project)
+        .copied()
+        .collect();
+    if let Some(next) = (1..=32).find(|s| !slots.contains(s)) {
+        slots.insert(next);
+    }
+    slots
+}
+
+impl Data {
+    fn read_outputs(&mut self, out: xhape_project::ShowOutputs) {
+        self.buses = out.audio.into_iter().map(|b| (b.id, b.name)).collect();
+        self.project_slots = out
+            .ltc
+            .iter()
+            .map(|r| r.slot)
+            .chain(out.mtc.iter().map(|r| r.slot))
+            .collect();
+    }
+    fn scan(&mut self, app: &App) -> Result<(), String> {
+        self.prefs = app.preferences_get()?;
+        self.drivers = app
+            .devices_list_hosts()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        let driver = self.prefs.driver.clone();
+        if let Some(doc) = app.project_document().map_err(|e| e.to_string())? {
+            self.read_outputs(doc.project.output);
+        }
+        let audio = app.devices_list_audio(driver.as_deref());
+        self.default_channels = audio
+            .iter()
+            .find(|a| a.is_default)
+            .map_or(2, |a| a.output_channels);
+        self.audio = audio
+            .into_iter()
+            .map(|d| (d.name, d.output_channels))
+            .collect();
+        self.midi = app
+            .devices_list_midi()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        self.set_control(app.control_view());
+        self.inputs.clear();
+        for device in app.voice_inputs(driver.clone()).unwrap_or_default() {
+            for channel in device.channels {
+                self.inputs.push(Microphone {
+                    driver: driver.clone(),
+                    device: device.name.clone(),
+                    channel,
+                });
+            }
+        }
+        self.latency = graphics::state().saved.output_frame_latency;
+        Ok(())
+    }
+
+    fn apply(&mut self, app: &Arc<App>, id: &str, text: String, index: i32) -> Result<(), String> {
+        let selected = |names: &[String]| {
+            midi_ports(names)
+                .get((index - 1) as usize)
+                .map(|(i, name)| (*i, name.to_string()))
+        };
+        let on = index == 1;
+        let dir = || (!text.is_empty()).then(|| text.clone());
+        let change = match id {
+            "save-key" | "delete-key" => {
+                if id == "save-key" {
+                    app.voice_key_set(text, on)
+                } else {
+                    app.voice_key_delete()
+                }
+                .map_err(|e| e.message_key())?;
+                self.voices.clear();
+                return Ok(());
+            }
+            "test-voice" => return app.voice_test_output(None).map_err(|e| e.message_key()),
+            "list-voices" => {
+                self.voices = app
+                    .voice_list()
+                    .map_err(|e| e.message_key())?
+                    .into_iter()
+                    .map(|v| (v.voice_id, v.name))
+                    .collect();
+                return Ok(());
+            }
+            "voice" => Change::Voice {
+                voice: self.voices.get((index - 1) as usize).map(|v| v.0.clone()),
+            },
+            "language" => Change::Locale {
+                locale: if on { Locale::Es } else { Locale::En },
+                only_if_unset: false,
+            },
+            "snap" => Change::SnapshotDir { dir: dir() },
+            "rec" => Change::RecordingsDir { dir: dir() },
+            "add" => Change::SnapshotMedia { on },
+            "frames" => {
+                let mut prefs = graphics::state().saved;
+                prefs.output_frame_latency = index as u32 + 1;
+                self.latency = graphics::set(prefs)?.saved.output_frame_latency;
+                return Ok(());
+            }
+            "mic" if index == 0 => Change::ClearMicrophone,
+            "mic" => Change::Microphone {
+                microphone: self
+                    .inputs
+                    .get((index - 1) as usize)
+                    .cloned()
+                    .ok_or("prefs.invalid")?,
+            },
+            "ltcin" => Change::LtcIn {
+                input: self.inputs.get((index - 1) as usize).cloned(),
+            },
+            "analysis" => Change::Analysis {
+                source: Some(match index {
+                    0 => AnalysisSource::Off,
+                    1 => AnalysisSource::Grid,
+                    _ => {
+                        let m = self
+                            .inputs
+                            .get((index - 2) as usize)
+                            .ok_or("prefs.invalid")?;
+                        AnalysisSource::Input {
+                            driver: m.driver.clone(),
+                            device: m.device.clone(),
+                            channel: m.channel,
+                        }
+                    }
+                }),
+            },
+            "mtcin" => Change::MtcIn {
+                port: self.ports.get((index - 1) as usize).cloned(),
+            },
+            "clock" => {
+                let (index, port) = selected(&self.midi).unwrap_or_default();
+                Change::MidiClock {
+                    port: Some(port),
+                    index,
+                }
+            }
+            "midi" | "feedback" | "osc" | "tcp" | "port" | "artnet" | "universe" => {
+                let mut c = self.control.clone();
+                match id {
+                    "midi" => {
+                        let port = selected(&self.ports);
+                        c.midi.enabled = port.is_some();
+                        c.midi.port_index = port.as_ref().map_or(0, |p| p.0);
+                        c.midi.port_name = port.map(|p| p.1);
+                    }
+                    "feedback" => c.midi.feedback = on,
+                    "osc" => c.osc.enabled = on,
+                    "tcp" => c.osc.tcp_enabled = on,
+                    "port" => {
+                        c.osc.port = text
+                            .trim()
+                            .parse()
+                            .ok()
+                            .filter(|n| *n > 0)
+                            .ok_or("prefs.invalid")?
+                    }
+                    "artnet" => c.artnet.enabled = on,
+                    _ => {
+                        c.artnet.universe = if text.trim().is_empty() {
+                            None
+                        } else {
+                            Some(
+                                text.trim()
+                                    .parse()
+                                    .ok()
+                                    .filter(|n| *n <= 32767)
+                                    .ok_or("prefs.invalid")?,
+                            )
+                        }
+                    }
+                }
+                self.set_control(app.control_set(c));
+                return Ok(());
+            }
+            "" => Change::ShortcutReset { action: None },
+            _ if id.starts_with("key.") => {
+                let action = id[4..].to_string();
+                if index == -2 {
+                    Change::ShortcutReset {
+                        action: Some(action),
+                    }
+                } else {
+                    Change::Shortcut { action, key: dir() }
+                }
+            }
+            _ => {
+                if xhape_app::transport::is_playing(app.output())
+                    || app.show_lock_get()
+                    || xhape_app::transport::show_reader(app.output())
+                        .is_some_and(|reader| reader.show().is_some())
+                {
+                    return Err("prefs.stop".into());
+                }
+                let bus = id
+                    .strip_prefix("bus:")
+                    .map(|v| v.strip_suffix(".channels").unwrap_or(v));
+                let mut parts = id.split('.');
+                let kind = parts.next().unwrap_or_default();
+                let slot = if matches!(kind, "ltc" | "mtc") {
+                    parts
+                        .next()
+                        .and_then(|n| n.parse().ok())
+                        .ok_or("prefs.invalid")?
+                } else {
+                    0
+                };
+                let (field, value) = match parts.next() {
+                    _ if kind == "driver" => (
+                        "driver",
+                        self.drivers
+                            .get((index - 1) as usize)
+                            .cloned()
+                            .unwrap_or_default(),
+                    ),
+                    Some("offset") => ("offset", text),
+                    Some("channels") => {
+                        let p = &self.prefs;
+                        let route = match kind {
+                            "preview" => &p.preview,
+                            "operator" => &p.operator,
+                            "metronome" => &p.metronome,
+                            _ => &p.audio,
+                        };
+                        let name = if let Some(bus) = bus {
+                            p.audio_routes.get(bus).map(|a| &a.device_name)
+                        } else if kind == "ltc" {
+                            p.ltc.get(&slot).map(|a| &a.device_name)
+                        } else {
+                            route.as_ref().map(|a| &a.device_name)
+                        }
+                        .ok_or("prefs.invalid")?;
+                        let count = self.channel_count(name);
+                        (
+                            if kind == "ltc" { "channel" } else { "channels" },
+                            channels(count, kind == "ltc")
+                                .get(index as usize)
+                                .cloned()
+                                .ok_or("prefs.invalid")?,
+                        )
+                    }
+                    _ if kind == "mtc" => (
+                        "port",
+                        selected(&self.midi).map_or_else(
+                            || UNASSIGNED.to_string(),
+                            |(i, name)| format!("{i}|{name}"),
+                        ),
+                    ),
+                    _ => (
+                        "device",
+                        match index {
+                            0 => UNASSIGNED.to_string(),
+                            1 => String::new(),
+                            _ => self
+                                .audio
+                                .get((index - 2) as usize)
+                                .ok_or("prefs.invalid")?
+                                .0
+                                .clone(),
+                        },
+                    ),
+                };
+                if let Some(bus) = bus {
+                    Change::AudioRoute {
+                        id: bus.into(),
+                        field: field.into(),
+                        text: value,
+                    }
+                } else {
+                    Change::Route {
+                        kind: kind.into(),
+                        slot,
+                        field: field.into(),
+                        text: value,
+                    }
+                }
+            }
+        };
+        let saved = app.preferences_change(change)?;
+        if !self.prefs.same_routing(&saved) {
+            crate::shell::on_editor(|editor| editor.reopen_output());
+            crate::shell::on_vj(|editor| editor.routes_changed());
+        }
+        self.prefs = saved;
+        if id == "driver" {
+            self.scan(app)?;
+        }
+        Ok(())
+    }
+}
+
+fn update(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>, edit: Option<(String, String, i32)>) {
+    if w.get_busy() {
+        return;
+    }
+    w.set_busy(true);
+    w.set_failed(false);
+    w.set_notice(Default::default());
+    let weak = w.as_weak();
+    let mut next = data.lock().unwrap().clone();
+    std::thread::spawn(move || {
+        let result = if let Some((id, text, index)) = &edit {
+            next.apply(&app, id, text.clone(), *index)
+        } else {
+            next.scan(&app)
+        };
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            w.set_busy(false);
+            let mut state = data.lock().unwrap();
+            match result {
+                Ok(()) => {
+                    next.filter = state.filter.clone();
+                    *state = next;
+                    if state.prefs.warning.is_some() {
+                        w.set_failed(true);
+                        w.set_notice(label(&w, "readWarning"));
+                    } else if let Some((id, _, index)) = edit {
+                        w.set_notice(match id.as_str() {
+                            "test-voice" | "list-voices" => Default::default(),
+                            "save-key" => word(
+                                &w,
+                                if index == 1 {
+                                    "voice.keySession"
+                                } else {
+                                    "voice.keySaved"
+                                },
+                            ),
+                            "delete-key" => word(&w, "voice.keyMissing"),
+                            _ => label(&w, "saved"),
+                        });
+                    }
+                }
+                Err(error) => {
+                    w.set_failed(true);
+                    w.set_notice(
+                        if error.starts_with("prefs.") || error.starts_with("voice.") {
+                            word(&w, &error)
+                        } else {
+                            error.into()
+                        },
+                    );
+                }
+            }
+            state.draw(&w);
+        });
+    });
+}
+
+pub fn create(
+    app: Arc<App>,
+    editor: Option<std::rc::Weak<crate::cue_editor::CueEditor>>,
+) -> Result<Window, slint::PlatformError> {
+    let w = Window::new()?;
+    let (ui, measure) = crate::theme::fonts();
+    w.global::<Theme>().set_font_ui(ui.as_str().into());
+    w.global::<Theme>()
+        .set_font_measure(measure.as_str().into());
+    let data = Arc::new(Mutex::new(Data::default()));
+    let output = w.global::<crate::ProjectOutputs>();
+    output.set_available(editor.is_some());
+    let owner = editor.clone();
+    let backend = app.clone();
+    let weak = w.as_weak();
+    let shared = data.clone();
+    output.on_change(move |row, remove| {
+        let (Some(editor), Some(w)) = (owner.as_ref().and_then(|e| e.upgrade()), weak.upgrade())
+        else {
+            return;
+        };
+        if w.get_busy() {
+            return;
+        }
+        match editor.edit_output(row, remove) {
+            Ok(()) => {
+                editor.draw_outputs(&w);
+                let mut state = shared.lock().unwrap();
+                if let Ok(Some(doc)) = backend.project_document() {
+                    state.read_outputs(doc.project.output);
+                }
+                w.set_failed(false);
+                w.set_notice(label(&w, "saveProject"));
+            }
+            Err(err) => {
+                w.set_failed(true);
+                w.set_notice(err.into());
+            }
+        }
+    });
+    let shared = data.clone();
+    let weak = w.as_weak();
+    w.on_navigate(move |page| {
+        if let Some(w) = weak.upgrade() {
+            w.set_page(page);
+            if page == PAGES.len() as i32
+                && let Some(editor) = editor.as_ref().and_then(|e| e.upgrade())
+            {
+                editor.draw_outputs(&w);
+                w.set_notice(label(&w, "saveProject"));
+            } else {
+                w.set_notice(Default::default());
+            }
+            w.invoke_captured();
+            w.set_failed(false);
+            let mut state = shared.lock().unwrap();
+            state.filter.clear();
+            state.draw(&w);
+        }
+    });
+    let weak = w.as_weak();
+    let shared = data.clone();
+    w.on_search(move |text| {
+        if let Some(w) = weak.upgrade() {
+            let mut state = shared.lock().unwrap();
+            state.filter = text.to_lowercase();
+            state.draw(&w);
+        }
+    });
+    let weak = w.as_weak();
+    let shared = data.clone();
+    let backend = app.clone();
+    w.on_refresh(move || {
+        if let Some(w) = weak.upgrade() {
+            update(&w, backend.clone(), shared.clone(), None);
+        }
+    });
+    let weak = w.as_weak();
+    let shared = data.clone();
+    w.on_edit(move |id, text, index| {
+        if let Some(w) = weak.upgrade() {
+            let value = if index == -3 {
+                let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+                    return;
+                };
+                folder.to_string_lossy().into_owned()
+            } else {
+                text.to_string()
+            };
+            update(
+                &w,
+                app.clone(),
+                shared.clone(),
+                Some((id.to_string(), value, index)),
+            );
+        }
+    });
+    let weak = w.as_weak();
+    w.on_bind_key(move |id, text, ctrl, alt, shift, meta| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(combo) = editor::combo_of(&text, ctrl, alt, shift, meta) else {
+            return;
+        };
+        w.invoke_captured();
+        let conflict = data
+            .lock()
+            .unwrap()
+            .prefs
+            .keymap
+            .iter()
+            .find(|a| Some(a.id) != id.strip_prefix("key.") && a.keys.contains(&combo))
+            .map(|a| a.id);
+        if let Some(action) = conflict {
+            w.set_failed(true);
+            w.set_notice(
+                format!(
+                    "{} “{}”",
+                    label(&w, "conflict"),
+                    word(&w, &format!("shortcuts.action.{action}"))
+                )
+                .into(),
+            );
+        } else {
+            w.invoke_edit(id, combo.into(), -1);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_done(move || {
+        if let Some(w) = weak.upgrade() {
+            let _ = w.hide();
+        }
+    });
+    Ok(w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::Model;
+
+    #[test]
+    fn midi_indices_count_only_ports_with_the_same_name() {
+        let ports = ["Keys", "Pad", "Keys", "Keys"].map(String::from);
+        assert_eq!(
+            midi_ports(&ports),
+            [(0, "Keys"), (0, "Pad"), (1, "Keys"), (2, "Keys")]
+        );
+    }
+
+    #[test]
+    fn mono_and_stereo_choices_stay_on_the_interface() {
+        assert_eq!(channels(3, false), ["1", "2", "3", "1-2", "2-3"]);
+        assert_eq!(channels(2, true), ["1", "2"]);
+        assert!(channels(0, false).is_empty());
+    }
+
+    #[test]
+    fn every_page_has_words_and_keys_can_be_filtered_without_hardware() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Window::new().unwrap();
+        let mut state = Data::default();
+        state.prefs.keymap = xhape_project::keymap::view(&Default::default());
+        state.project_slots = vec![7];
+        for (page, id) in PAGES.iter().enumerate() {
+            w.set_page(page as i32);
+            state.draw(&w);
+            assert!(!w.get_hint().starts_with("prefs."), "{id}");
+            assert!(w.get_rows().row_count() > 0);
+            for row in w.get_rows().iter() {
+                assert!(!row.label.is_empty());
+                assert!(!row.label.starts_with("shortcuts."), "{}", row.label);
+                assert!(!row.label.starts_with("prefs."), "{}", row.label);
+            }
+            if *id == "sync" {
+                assert!(w.get_rows().iter().any(|r| r.id == "ltc.7"));
+            }
+            if *id == "keys" {
+                state.filter = "open preferences".into();
+                state.draw(&w);
+                assert!(w.get_rows().iter().any(|r| r.id == "key.setup"));
+            }
+        }
+    }
+}

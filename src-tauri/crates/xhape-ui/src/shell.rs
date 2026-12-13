@@ -118,6 +118,7 @@ pub struct Shell {
     app: Arc<App>,
     windows: RefCell<Windows>,
     about_update: RefCell<Option<UpdateView>>,
+    preferences: RefCell<Option<crate::PreferencesWindow>>,
     changing_project: Cell<bool>,
 }
 
@@ -144,6 +145,7 @@ impl Shell {
             app,
             windows: RefCell::default(),
             about_update: RefCell::default(),
+            preferences: RefCell::default(),
             changing_project: Cell::default(),
         });
         SHELL.with(|cell| {
@@ -649,6 +651,35 @@ impl Shell {
         );
     }
 
+    pub(crate) fn preferences(&self, page: i32) {
+        let mut slot = self.preferences.borrow_mut();
+        if slot.is_none() {
+            match crate::preferences::create(
+                self.app.clone(),
+                self.windows.borrow().editor.as_ref().map(Rc::downgrade),
+            ) {
+                Ok(window) => {
+                    if let Err(err) = gpu::watch(&window) {
+                        log::error!("{err}");
+                        return;
+                    }
+                    *slot = Some(window)
+                }
+                Err(err) => {
+                    log::error!("{err}");
+                    return;
+                }
+            }
+        }
+        if let Some(window) = slot.as_ref() {
+            window.invoke_navigate(page);
+            if let Err(err) = window.show() {
+                log::error!("{err}");
+            }
+            window.invoke_refresh();
+        }
+    }
+
     /// Open the shared About overlay in the active CUE or VJ editor.
     pub(crate) fn show_about(self: &Rc<Self>) {
         let windows = self.windows.borrow();
@@ -827,6 +858,9 @@ impl Shell {
 
     /// The tools of the editor go with it.
     fn close_tools(&self) {
+        if let Some(window) = self.preferences.take() {
+            let _ = window.hide();
+        }
         let graph = self.windows.borrow_mut().graph.take();
         if let Some(graph) = graph {
             graph.close();

@@ -457,8 +457,12 @@ pub fn after(project: &Project, setlist: &str, entry: &str, call: &Call) -> (Str
 #[derive(Debug, Clone, PartialEq)]
 pub enum Visit {
     /// Open the timeline in Edit, at `frame` when the issue is a place in it.
-    Timeline { id: String, frame: Option<u64> },
-    /// The fix is in the preferences, which this window does not have yet.
+    Timeline {
+        id: String,
+        frame: Option<u64>,
+    },
+    Audio,
+    Timecode,
     None,
 }
 
@@ -541,6 +545,24 @@ pub fn check_lines(report: &Report, say: &dyn Fn(&str) -> String) -> Vec<CheckLi
                         frame: issue.order_id.is_some().then_some(issue.frame).flatten(),
                     },
                 ),
+                _ if matches!(
+                    issue.code,
+                    IssueCode::LtcConflict
+                        | IssueCode::LtcCollision
+                        | IssueCode::MtcCollision
+                        | IssueCode::LtcUnavailable
+                        | IssueCode::MtcUnavailable
+                ) =>
+                {
+                    (say("menu.setup"), Visit::Timecode)
+                }
+                _ if matches!(
+                    issue.code,
+                    IssueCode::SilentOutput | IssueCode::MissingRoute
+                ) =>
+                {
+                    (say("menu.setup"), Visit::Audio)
+                }
                 _ => (String::new(), Visit::None),
             };
             CheckLine {
@@ -808,7 +830,7 @@ mod tests {
                 frame: None
             }
         );
-        assert_eq!(lines[3].visit, Visit::None);
+        assert_eq!(lines[3].visit, Visit::Timecode);
         assert_eq!(lines[3].text, "check.issue.ltcCollision");
     }
 
