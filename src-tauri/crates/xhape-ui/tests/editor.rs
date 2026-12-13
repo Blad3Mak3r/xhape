@@ -292,3 +292,39 @@ fn ltc_dialog_starts_with_the_wav_defaults() {
     assert_eq!(options.depth, defaults.depth);
     assert_eq!(options.pre_roll_seconds, defaults.pre_roll_seconds);
 }
+
+#[test]
+fn ltc_confirmation_shows_the_saved_path_until_dismissed() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{Key, WindowEvent, update_timers_and_animations};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let panel = window.global::<xhape_ui::LtcExport>();
+    let shown = |label: &str| {
+        ElementHandle::find_by_accessible_label(&window, label)
+            .next()
+            .is_some()
+    };
+    let path = "/shows/Gira de verano/Señal LTC.wav";
+    panel.invoke_open(60);
+    panel.set_pre_roll("5".into());
+    update_timers_and_animations();
+    assert!(shown("Export…"));
+
+    panel.set_saved_path(path.into());
+    update_timers_and_animations();
+    assert!(panel.get_visible());
+    assert!(shown("LTC exported") && shown(path));
+    assert!(!shown("Export…"));
+
+    window.window().dispatch_event(WindowEvent::KeyPressed {
+        text: Key::Escape.into(),
+    });
+    assert!(!panel.get_visible());
+    panel.invoke_open(60);
+    update_timers_and_animations();
+    assert!(shown("Export…") && !shown(path));
+    assert_eq!(panel.get_pre_roll(), "5");
+}

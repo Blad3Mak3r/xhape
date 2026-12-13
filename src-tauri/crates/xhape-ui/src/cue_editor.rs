@@ -2869,7 +2869,7 @@ impl CueEditor {
 
     fn export_ltc(self: &Rc<Self>) {
         let panel = self.window.global::<crate::LtcExport>();
-        if !panel.get_visible() || panel.get_busy() {
+        if !panel.get_visible() || panel.get_busy() || !panel.get_saved_path().is_empty() {
             return;
         }
         let Some(options) = xhape_app::export::LtcOptions::from_selection(
@@ -2918,11 +2918,12 @@ impl CueEditor {
                 panel.set_percent(-1);
                 match result {
                     Ok(Some(path)) => {
-                        panel.set_visible(false);
+                        let saved = slint::SharedString::from(path.display().to_string());
+                        panel.set_saved_path(saved.clone());
                         editor
                             .window
                             .global::<crate::TimelineData>()
-                            .set_message(path.display().to_string().into());
+                            .set_message(saved);
                     }
                     Ok(None) => {}
                     Err(xhape_project::ProjectError::Invalid(key))
@@ -3102,12 +3103,10 @@ impl CueEditor {
                 drop(view);
                 self.refresh();
             }
-            Run::LtcWav => {
-                let panel = self.window.global::<crate::LtcExport>();
-                panel.set_max_seconds(xhape_engine::ltc_wav::MAX_PRE_ROLL_SECONDS as i32);
-                panel.set_error(Default::default());
-                panel.set_visible(true);
-            }
+            Run::LtcWav => self
+                .window
+                .global::<crate::LtcExport>()
+                .invoke_open(xhape_engine::ltc_wav::MAX_PRE_ROLL_SECONDS as i32),
             Run::Sheet(all) => self.export_sheet(all),
             Run::Media => self
                 .window

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { ModalFrame, Button, ButtonVariant, Field, TextField, Segments } from "widgets.slint";
+import { ModalFrame, Icon, Button, ButtonVariant, Field, TextField, Segments } from "widgets.slint";
 
 export global LtcExport {
     in-out property <bool> visible;
@@ -10,14 +10,44 @@ export global LtcExport {
     in-out property <string> pre-roll: "0";
     in-out property <int> max-seconds;
     in-out property <string> error;
+    in-out property <string> saved-path;
     callback save();
+
+    public function open(maximum: int) {
+        root.max-seconds = maximum;
+        root.error = "";
+        root.saved-path = "";
+        root.visible = true;
+    }
 }
 
 export component LtcDialog inherits ModalFrame {
-    title: @tr("ltcExport.title" => "Export LTC to WAV");
+    private property <bool> complete: LtcExport.saved-path != "";
+    title: root.complete ? @tr("status.ltcExported" => "LTC exported") : @tr("ltcExport.title" => "Export LTC to WAV");
     scroll-content: true;
     dismissed => { if !LtcExport.busy { LtcExport.visible = false; } }
-    VerticalLayout {
+    if root.complete: VerticalLayout {
+        spacing: Theme.space-md;
+        HorizontalLayout {
+            alignment: start; spacing: Theme.space-sm;
+            Icon { name: "check"; tint: Theme.phosphor; }
+            Text { text: root.title; color: Theme.ink; font-size: 19px; font-weight: 600; }
+        }
+        Text {
+            text: LtcExport.saved-path;
+            accessible-label: self.text;
+            color: Theme.ink; font-family: Theme.font-measure;
+            wrap: char-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: @tr("dialog.close" => "Close"); variant: ButtonVariant.primary;
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+    if !root.complete: VerticalLayout {
         spacing: Theme.space-md;
         Text { text: root.title; color: Theme.ink; font-size: 19px; font-weight: 600; }
         Text {
