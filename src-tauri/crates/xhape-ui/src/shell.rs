@@ -118,6 +118,7 @@ pub struct Shell {
     app: Arc<App>,
     windows: RefCell<Windows>,
     about_update: RefCell<Option<UpdateView>>,
+    preferences: RefCell<Option<crate::PreferencesWindow>>,
     changing_project: Cell<bool>,
 }
 
@@ -144,6 +145,7 @@ impl Shell {
             app,
             windows: RefCell::default(),
             about_update: RefCell::default(),
+            preferences: RefCell::default(),
             changing_project: Cell::default(),
         });
         SHELL.with(|cell| {
@@ -539,13 +541,13 @@ impl Shell {
             .with_winit_window(|native| dialog.clone().set_parent(native))
             .unwrap_or(dialog);
         #[cfg(target_os = "linux")]
-        Self::set_gtk_picker_open(welcome, true);
+        windowing::set_gtk_picker_open(welcome.window(), true);
         self.background(
             move |_| dialog.pick_file(),
             |shell, picked| {
                 #[cfg(target_os = "linux")]
                 if let Some(welcome) = &shell.windows.borrow().welcome {
-                    Self::set_gtk_picker_open(welcome, false);
+                    windowing::set_gtk_picker_open(welcome.window(), false);
                 }
                 match picked {
                     Some(path) => shell.open_editor(Some(path), false, None, None),
@@ -553,20 +555,6 @@ impl Shell {
                 }
             },
         );
-    }
-
-    #[cfg(target_os = "linux")]
-    fn set_gtk_picker_open(welcome: &WelcomeWindow, open: bool) {
-        use slint::winit_030::winit::window::WindowLevel;
-
-        // rfd's GTK backend ignores set_parent, so let its picker appear over Welcome.
-        welcome.window().with_winit_window(|native| {
-            native.set_window_level(if open {
-                WindowLevel::Normal
-            } else {
-                WindowLevel::AlwaysOnTop
-            });
-        });
     }
 
     /// Replaces the welcome window with the editor on `path` (or the pending file), or on a new show of
@@ -647,6 +635,41 @@ impl Shell {
             },
             |shell| shell.set_welcome_busy(false),
         );
+    }
+
+    pub(crate) fn preferences(&self, page: i32) {
+        let mut slot = self.preferences.borrow_mut();
+        if slot.is_none() {
+            match crate::preferences::create(
+                self.app.clone(),
+                self.windows.borrow().editor.as_ref().map(Rc::downgrade),
+                self.windows.borrow().vj.as_ref().map(Rc::downgrade),
+            ) {
+                Ok(window) => {
+                    if let Err(err) = gpu::watch(&window) {
+                        log::error!("{err}");
+                        return;
+                    }
+                    *slot = Some(window)
+                }
+                Err(err) => {
+                    log::error!("{err}");
+                    return;
+                }
+            }
+        }
+        if let Some(window) = slot.as_ref() {
+            window.invoke_navigate(page);
+            let opening = !window.window().is_visible();
+            if let Err(err) = window.show() {
+                log::error!("{err}");
+                return;
+            }
+            if opening {
+                windowing::place(window, self.current_monitor(), WindowPresentation::Above);
+            }
+            window.invoke_refresh();
+        }
     }
 
     /// Open the shared About overlay in the active CUE or VJ editor.
@@ -827,6 +850,9 @@ impl Shell {
 
     /// The tools of the editor go with it.
     fn close_tools(&self) {
+        if let Some(window) = self.preferences.take() {
+            let _ = window.hide();
+        }
         let graph = self.windows.borrow_mut().graph.take();
         if let Some(graph) = graph {
             graph.close();

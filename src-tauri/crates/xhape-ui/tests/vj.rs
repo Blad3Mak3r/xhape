@@ -337,6 +337,92 @@ fn interaction_grid() -> (VjWindow, Rc<MinimalSoftwareWindow>) {
 }
 
 #[test]
+fn grid_reserves_space_only_for_overflowing_axes() {
+    use slint::{ModelRc, VecModel};
+    use xhape_ui::{VjCell, VjColumn, VjLayer};
+
+    let (window, surface) = interaction_grid();
+    let data = window.global::<VjData>();
+    let mut pixels = vec![Rgb8Pixel::default(); 1280 * 800];
+    let mut measure = |columns, layers| {
+        data.set_cells(ModelRc::new(VecModel::from(vec![
+            VjCell::default();
+            columns * layers
+        ])));
+        data.set_columns(ModelRc::new(VecModel::from(vec![
+            VjColumn::default();
+            columns
+        ])));
+        data.set_layers(ModelRc::new(VecModel::from(vec![
+            VjLayer::default();
+            layers
+        ])));
+        slint::platform::update_timers_and_animations();
+        surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1280);
+        });
+        slint::platform::update_timers_and_animations();
+        data.get_external_geometry()
+    };
+    let full = measure(3, 1);
+    let horizontal = measure(31, 1);
+    let vertical = measure(3, 12);
+    let both = measure(31, 12);
+    assert_eq!(horizontal.width, full.width);
+    assert!(horizontal.height < full.height);
+    assert_eq!(vertical.height, full.height);
+    assert!(vertical.width < full.width);
+    assert_eq!(
+        (both.width, both.height),
+        (vertical.width, horizontal.height)
+    );
+
+    let restored = measure(3, 1);
+    assert_eq!((restored.width, restored.height), (full.width, full.height));
+}
+
+#[test]
+fn dragging_the_grid_scrollbars_moves_only_the_requested_axis() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{LogicalPosition, ModelRc, VecModel};
+    use xhape_ui::{VjCell, VjColumn, VjLayer};
+
+    let (window, surface) = interaction_grid();
+    let data = window.global::<VjData>();
+    data.set_cells(ModelRc::new(VecModel::from(vec![
+        VjCell::default();
+        31 * 12
+    ])));
+    data.set_columns(ModelRc::new(VecModel::from(vec![VjColumn::default(); 31])));
+    data.set_layers(ModelRc::new(VecModel::from(vec![VjLayer::default(); 12])));
+    let mut pixels = vec![Rgb8Pixel::default(); 1280 * 800];
+    slint::platform::update_timers_and_animations();
+    surface.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, 1280);
+    });
+    slint::platform::update_timers_and_animations();
+    let grid = data.get_external_geometry();
+    assert!(grid.min_x < 0. && grid.min_y < 0.);
+    let drag = |x, y, dx, dy| {
+        let button = PointerEventButton::Left;
+        let position = LogicalPosition::new(x, y);
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+        surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+        let position = LogicalPosition::new(x + dx, y + dy);
+        surface.dispatch_event(WindowEvent::PointerMoved { position });
+        surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+        slint::platform::update_timers_and_animations();
+    };
+    drag(grid.x + 10., grid.y + grid.height + 3.5, 100., 0.);
+    let x = data.get_grid_x();
+    assert!(x < 0.);
+    assert_eq!(data.get_grid_y(), 0.);
+    drag(grid.x + grid.width + 3.5, grid.y + 10., 0., 100.);
+    assert!(data.get_grid_y() < 0.);
+    assert_eq!(data.get_grid_x(), x);
+}
+
+#[test]
 fn exit_cancels_a_clip_drag_and_the_next_drag_can_drop() {
     use i_slint_backend_testing::ElementHandle;
     use slint::platform::{PointerEventButton, WindowEvent};

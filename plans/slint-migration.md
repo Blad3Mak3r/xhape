@@ -158,11 +158,11 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| R1 | Preferences/setup pages: audio, outputs, routing, MIDI/OSC control, DMX, timecode, video, graphics, shortcuts (rebind, conflicts, reset). | open |
-| R2 | Media dialog (list, relink, search, collect, progress), LTC export, cue sheet export, snapshots, recordings. | open |
-| R3 | Voice panels. | open |
-| R4 | Help menu: logs folder, diagnostics export; drag and drop of files from the OS; file associations and opening a project passed on the command line or by the OS. | open |
-| R5 | OS file drop hook (the mechanism of R4's drops): a `CustomApplicationHandler` on the winit backend turns `DroppedFile` (and `HoveredFile` / `HoveredFileCancelled`, to light the drop target while the file is over) into the same backend call as `drop_commands`; Slint's winit backend does not hand OS files to a `DropArea`. Sketch compiled in `examples/spike_dnd.rs`. The VJ grid uses winit file events on Windows and X11. On Wayland, a `wl_data_device` (v3) on the window's connection supplies surface coordinates and local files from `text/uri-list`. Both paths share the drop highlight, scroll-aware hit testing, edge scrolling, modal guards and a single undo step through `App::project_drop_vj`. The Wayland receiver was exercised with GTK and winit under Weston using a test grid. Full application checks on Windows, X11 and Wayland and CUE timeline/library drops remain open. | in part |
+| R1 | Preferences/setup pages: audio, outputs, routing, MIDI/OSC control, DMX, timecode, video, graphics, shortcuts (rebind, conflicts, reset). | in part. File > Preferences (Mod+,) and the CUE lamps, Check show and VJ clock/meter open a shared machine settings window. Audio host, local device and channel routes including project buses, independent LTC and MTC outputs with add/remove, LTC levels and local channel, port and latency settings, MIDI clock, microphone and analysis, MIDI/OSC/Art-Net inputs, snapshot and recording folders, output frame latency, language, and searchable key bindings with conflict feedback and reset. Both editors can edit project timecode outputs alongside local routing. CUE also has project settings for click, named audio buses and OSC/DMX destinations. Remaining work includes metronome gain, MIDI binding management, video display and composition size, and hardware validation. |
+| R2 | Media dialog (list, relink, search, collect, progress), LTC export, cue sheet export, snapshots, recordings. | in part. The shared Media dialog lists file states and supports relink, folder search and collection with progress. CUE exports the active or all timelines to CSV or HTML, and LTC to WAV with default options. Snapshot and recording actions are in V6. Remaining work includes LTC options and progress, recording options and end-to-end file tests. |
+| R3 | Voice panels. | in part. Preferences > Voices offers session or credential store key management, explicit account voice loading, installation voice selection and an operator output test. The CUE inspector already generates and imports takes. Microphone recording, trimming, recovery and testing with a provider account remain. |
+| R4 | Help menu: logs folder, diagnostics export; drag and drop of files from the OS; file associations and opening a project passed on the command line or by the OS. | in part. Both editors already open logs and export diagnostics. The shell reads command-line project paths. See R5 for file drops and K1 for .xhape installer registration. OS launch and association tests remain. |
+| R5 | OS file drops on the CUE timeline, VJ grid and VJ library. | Implemented. Windows and X11 use winit file events and the window-relative cursor. On Wayland both editors share a `wl_data_device` v3 receiver for local `text/uri-list` files. CUE captures the track and frame at release and imports through `App::project_drop_timeline`. The VJ grid retains edge scrolling and cell placement. The visible library body adds media through `App::project_add_vj_media` in one undo step without placing clips. Full application checks with a file manager remain on Windows, X11 and Wayland (see section 6). |
 
 ## Phase S7: parity review
 
@@ -304,10 +304,18 @@ verified in a real window yet (items V8, U6). Tooltips were not covered; macOS-s
 
 ### 6. OS file drop
 
-Slint's winit backend does not read `DroppedFile`: it does not reach a `DropArea`. A `CustomApplicationHandler`
-(`BackendSelector::with_winit_custom_application_handler`, with `slint::winit_030`) sees `WindowEvent::DroppedFile` and
-`HoveredFile` before Slint and can return `PreventDefault`. The sketch in `spike_dnd.rs` compiles; it was not run (no
-file manager in the container). Item R5.
+Slint's `DropArea` handles internal drags. External files arrive through `on_winit_window_event` or the
+native Wayland receiver. The original `spike_dnd.rs` illustrates the event hook.
+
+For each platform, drag a selection from the file manager into a running build. Check these outcomes.
+
+- Drop audio and video on a scrolled CUE timeline. Check the track and frame at release. Repeat with playback
+  running or a modal open and verify the project stays unchanged.
+- Drop images and videos on a grid cell, then on its edge. Check replacement, insertion and edge scrolling.
+- Move the library panel and drop the selection on its body. Check that one undo removes the added media and
+  that the grid is unchanged. Repeat with the grid hidden. The tab strip and the placeholder in a second
+  library panel must reject the drop.
+- Cancel a drag and verify that the highlight clears and the next drop works.
 
 ### Q3 — Blackout recovery (#341)
 

@@ -9,8 +9,10 @@ mod graph_editor;
 pub mod language;
 pub mod links;
 pub mod live;
+mod media;
 pub mod menu;
 pub mod monitors;
+mod preferences;
 pub mod shell;
 pub mod show_screen;
 pub mod theme;
@@ -20,6 +22,8 @@ pub mod vj;
 pub mod vj_editor;
 pub mod vj_inspector;
 pub mod vj_library;
+#[cfg(target_os = "linux")]
+mod wayland_drop;
 pub mod welcome;
 pub mod windowing;
 

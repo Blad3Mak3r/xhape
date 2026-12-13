@@ -5,6 +5,8 @@
 //! The position of the transport arrives from a lane thread about 30 times a second. The sink only stores the
 //! latest one; a timer of the UI thread, at 60 Hz, draws it when it changed.
 
+mod outputs;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -99,6 +101,8 @@ pub struct CueEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    #[cfg(target_os = "linux")]
+    wayland: RefCell<Option<crate::wayland_drop::Receiver>>,
     timeline: RefCell<TimelineView>,
     /// The playhead slide of the follow is not done: another frame is due.
     sliding: Cell<bool>,
@@ -116,6 +120,7 @@ pub struct CueEditor {
     /// The project the check was made of, to say when the results are old, and the answer to wait for.
     checked: RefCell<Option<Project>>,
     check_ticket: Cell<u32>,
+    media_ticket: Cell<u32>,
     /// The entry of the prepared show whose cues the Live screen has.
     shown_entry: RefCell<String>,
     /// The answer to the last request for the cues; an older one is dropped.
@@ -262,6 +267,15 @@ fn look_at_devices(app: &App, project: &Project, active: &str) -> (OutputConfig,
 }
 
 impl CueEditor {
+    fn media_changed(self: &Rc<Self>, state: xhape_project::ProjectState) {
+        self.edited(Ok(state));
+        self.load_media();
+    }
+    pub(crate) fn update_keys(&self, keys: Keys) {
+        self.state.borrow_mut().menu_state = None;
+        self.state.borrow_mut().keys = keys;
+        self.refresh();
+    }
     /// Opens the window on `document`; the devices and the keys are read where they block nothing.
     pub fn open(shell: &Rc<Shell>, app: Arc<App>, document: Document) -> Result<Rc<Self>, String> {
         let window = EditorWindow::new().map_err(|err| err.to_string())?;
@@ -291,6 +305,8 @@ impl CueEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            #[cfg(target_os = "linux")]
+            wayland: RefCell::default(),
             timeline: RefCell::default(),
             sliding: Cell::new(false),
             bar_playing: Cell::new(false),
@@ -302,6 +318,7 @@ impl CueEditor {
             show: RefCell::default(),
             checked: RefCell::default(),
             check_ticket: Cell::new(0),
+            media_ticket: Cell::new(0),
             shown_entry: RefCell::default(),
             live_ticket: Cell::new(0),
             live_asked: Cell::new(None),
@@ -341,7 +358,115 @@ impl CueEditor {
         }
     }
 
+    fn can_import(&self) -> bool {
+        self.accepts_project_input()
+            && !self.window.get_asking_unsaved()
+            && !self.window.global::<crate::AboutState>().get_visible()
+            && !self.playing()
+            && !self.state.borrow().live
+            && !self.state.borrow().show_locked
+    }
+
+    fn drop_position(&self, position: (f32, f32)) -> Option<(f64, f64)> {
+        if !self.can_import() {
+            return None;
+        }
+        let w = &self.window;
+        timeline_point(
+            position,
+            (w.get_drop_x(), w.get_drop_y()),
+            (w.get_drop_w(), w.get_drop_h()),
+        )
+    }
+
+    fn wire_drop(self: &Rc<Self>) {
+        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+        let weak = Rc::downgrade(self);
+        #[cfg(target_os = "linux")]
+        crate::wayland_drop::attach(self, &self.window, |editor, receiver| {
+            editor.wayland.replace(Some(receiver));
+        });
+        let batch = Timer::default();
+        let pending = Rc::new(RefCell::new(Vec::new()));
+        self.window
+            .window()
+            .on_winit_window_event(move |window, event| {
+                let Some(editor) = weak.upgrade() else {
+                    return EventResult::Propagate;
+                };
+                let w = &editor.window;
+                match event {
+                    WindowEvent::HoveredFile(path) if editor.can_import() => {
+                        w.set_drop_active(matches!(
+                            xhape_project::media_kind(path),
+                            Some(xhape_project::MediaKind::Audio | xhape_project::MediaKind::Video)
+                        ));
+                    }
+                    WindowEvent::HoveredFileCancelled => w.set_drop_active(false),
+                    WindowEvent::DroppedFile(path) => {
+                        w.set_drop_active(false);
+                        let Some((x, y)) =
+                            crate::windowing::cursor(window).and_then(|p| editor.drop_position(p))
+                        else {
+                            return EventResult::Propagate;
+                        };
+                        let (track, at) = editor.timeline.borrow().drop_spot(x, y);
+                        pending.borrow_mut().push(path.clone());
+                        let paths = pending.clone();
+                        let weak = weak.clone();
+                        batch.start(
+                            TimerMode::SingleShot,
+                            Duration::from_millis(65),
+                            move || {
+                                let files = paths.take();
+                                if let Some(editor) = weak.upgrade() {
+                                    editor.import_files(files, track.clone(), at);
+                                }
+                            },
+                        );
+                    }
+                    _ => {}
+                }
+                EventResult::Propagate
+            });
+    }
+
+    fn import_files(self: &Rc<Self>, files: Vec<PathBuf>, track: Option<String>, at: u64) {
+        if !self.can_import() || files.is_empty() {
+            return;
+        }
+        let count = files.len() as i32;
+        let data = self.window.global::<crate::TimelineData>();
+        data.set_importing(data.get_importing() + count);
+        let project = self.state.borrow().document.project().clone();
+        let before = project.clone();
+        self.background(
+            move |app| app.project_drop_timeline(project, &files, track.as_deref(), at),
+            move |editor, result| {
+                let data = editor.window.global::<crate::TimelineData>();
+                data.set_importing(data.get_importing() - count);
+                if editor.state.borrow().document.project() != &before {
+                    editor.tell("prefs.importChanged");
+                    return;
+                }
+                match result {
+                    Ok(done) if done.state.project != before => editor.media_changed(done.state),
+                    Ok(_) => editor.tell("dialog.error.title"),
+                    Err(err) => editor.tell_error(&err.to_string()),
+                }
+            },
+        );
+    }
+
     fn wire(self: &Rc<Self>) {
+        self.wire_drop();
+        let weak = Rc::downgrade(self);
+        self.window.on_lamp_clicked(move |i| {
+            if let Some(e) = weak.upgrade() {
+                e.with_shell(|s| s.preferences(if i == 0 { 0 } else { 1 }));
+            }
+        });
+        crate::media::wire!(self);
         let w = &self.window;
         w.on_about(self.forward(|e| e.run(Run::About)));
         w.on_close_editor(self.forward(|e| e.guard(Then::Leave)));
@@ -1109,8 +1234,13 @@ impl CueEditor {
         if self.playing() {
             return;
         }
-        let Some(Visit::Timeline { id, frame }) = self.show.borrow().visit(index) else {
-            return;
+        let (id, frame) = match self.show.borrow().visit(index) {
+            Some(Visit::Timeline { id, frame }) => (id, frame),
+            Some(target @ (Visit::Audio | Visit::Timecode)) => {
+                self.with_shell(|s| s.preferences(if target == Visit::Audio { 0 } else { 1 }));
+                return;
+            }
+            _ => return,
         };
         let data = self.window.global::<crate::ShowData>();
         data.set_checking(false);
@@ -2138,6 +2268,11 @@ impl CueEditor {
     /// Reads the audio and the video of the show (peaks, thumbnails) off the UI thread, then draws them.
     fn load_media(self: &Rc<Self>) {
         let project = self.state.borrow().document.project().clone();
+        let ticket = self.media_ticket.get().wrapping_add(1);
+        self.media_ticket.set(ticket);
+        self.window
+            .global::<crate::TimelineData>()
+            .set_preparing(!project.assets.is_empty() || !project.videos.is_empty());
         self.background(
             move |app| {
                 let media = media_of(app, &project);
@@ -2153,7 +2288,14 @@ impl CueEditor {
                     .collect();
                 (media, tempos)
             },
-            |editor, (media, tempos)| {
+            move |editor, (media, tempos)| {
+                if editor.media_ticket.get() != ticket {
+                    return;
+                }
+                editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_preparing(false);
                 {
                     let mut state = editor.state.borrow_mut();
                     for (id, bpm) in tempos {
@@ -2171,6 +2313,9 @@ impl CueEditor {
     }
 
     fn accepts_project_input(&self) -> bool {
+        if self.window.global::<crate::MediaData>().get_visible() {
+            return false;
+        }
         self.project_work.active()
             && self
                 .shell
@@ -2285,7 +2430,7 @@ impl CueEditor {
     }
 
     /// Opens the output again for the document, after the view or the document changed.
-    fn reopen_output(self: &Rc<Self>) {
+    pub(crate) fn reopen_output(self: &Rc<Self>) {
         let (project, active, live) = {
             let mut state = self.state.borrow_mut();
             state.info = None;
@@ -2339,6 +2484,21 @@ impl CueEditor {
 
     /// The latest position, when there is one the window has not drawn.
     fn tick(&self) {
+        #[cfg(target_os = "linux")]
+        {
+            let update = self
+                .wayland
+                .borrow_mut()
+                .as_mut()
+                .map(crate::wayland_drop::Receiver::poll);
+            if let Some((pointer, batches)) = update {
+                self.window
+                    .set_drop_active(pointer.and_then(|p| self.drop_position(p)).is_some());
+                for (import, paths) in batches {
+                    import(paths);
+                }
+            }
+        }
         if self.feed.levels_changed.swap(false, Ordering::AcqRel) {
             let peaks = self
                 .feed
@@ -2620,6 +2780,93 @@ impl CueEditor {
         }
     }
 
+    fn export_timeline(self: &Rc<Self>, run: Run) {
+        use xhape_app::export::SheetScope;
+        use xhape_engine::cue_sheet::SheetLabels;
+        let project = self.state.borrow().document.project().clone();
+        let labels = |prefix: &str, keys: &[&str]| {
+            keys.iter()
+                .map(|key| (key.to_string(), self.say(&format!("{prefix}.{key}"))))
+                .collect()
+        };
+        let sheet = match run {
+            Run::Sheet(all) => Some((
+                if all {
+                    SheetScope::All
+                } else {
+                    SheetScope::Active
+                },
+                SheetLabels {
+                    lang: self.say("cueSheet.lang"),
+                    title: self.say("cueSheet.title"),
+                    timeline: self.say("cueSheet.timeline"),
+                    frame_rate: self.say("project.frameRate"),
+                    empty: self.say("cueSheet.empty"),
+                    number: self.say("cueSheet.number"),
+                    timecode: self.say("cueSheet.timecode"),
+                    name: self.say("cueSheet.name"),
+                    kind: self.say("cueSheet.kind"),
+                    action: self.say("cueSheet.action"),
+                    detail: self.say("cueSheet.detail"),
+                    track: self.say("cueSheet.track"),
+                    duration: self.say("cueSheet.duration"),
+                    kinds: labels(
+                        "live.kind",
+                        &["operator", "audio", "note", "midi", "osc", "dmx", "video"],
+                    ),
+                    actions: labels(
+                        "live.action",
+                        &[
+                            "noteOn",
+                            "noteOff",
+                            "controlChange",
+                            "programChange",
+                            "msc",
+                            "sysEx",
+                            "osc",
+                        ],
+                    ),
+                    rates: labels("frameRate", &["fps24", "fps25", "fps2997Drop", "fps30"]),
+                },
+            )),
+            _ => None,
+        };
+        self.background(
+            move |app| {
+                let picker = rfd::FileDialog::new();
+                let picker = if sheet.is_some() {
+                    picker
+                        .add_filter("CSV", &["csv"])
+                        .add_filter("HTML", &["html"])
+                        .set_file_name(format!("{}.csv", project.name))
+                } else {
+                    picker
+                        .add_filter("WAV", &["wav"])
+                        .set_file_name(format!("{}.wav", project.name))
+                };
+                let Some(path) = picker.save_file() else {
+                    return Ok(None);
+                };
+                if let Some((scope, labels)) = sheet {
+                    app.cue_sheet_export(&project, scope, &labels, &path)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    app.ltc_export(&project, &path, None, |_| {})
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(Some(path))
+            },
+            |editor, result: Result<_, String>| match result {
+                Err(e) => editor.tell_error(&e),
+                Ok(Some(path)) => editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_message(path.display().to_string().into()),
+                Ok(None) => {}
+            },
+        );
+    }
+
     fn run(self: &Rc<Self>, run: Run) {
         match run {
             Run::New => self.guard(Then::New),
@@ -2710,7 +2957,34 @@ impl CueEditor {
                 drop(view);
                 self.refresh();
             }
+            Run::LtcWav | Run::Sheet(_) => self.export_timeline(run),
+            Run::Media => self
+                .window
+                .global::<crate::MediaData>()
+                .invoke_request("list".into(), Default::default()),
             Run::About => self.with_shell(|shell| shell.show_about()),
+            Run::ImportFiles(video) => {
+                if !self.can_import() {
+                    return;
+                }
+                let dialog = rfd::FileDialog::new();
+                let dialog = if video {
+                    dialog.add_filter(
+                        self.say("menu.video"),
+                        &["mp4", "mov", "mkv", "webm", "avi"],
+                    )
+                } else {
+                    dialog.add_filter(
+                        self.say("menu.audio"),
+                        &["wav", "mp3", "ogg", "aiff", "flac", "m4a"],
+                    )
+                };
+                if let Some(paths) = dialog.pick_files() {
+                    let track = self.timeline.borrow().selected_track().map(str::to_owned);
+                    self.import_files(paths, track, self.playhead_offset());
+                }
+            }
+            Run::Preferences => self.with_shell(|shell| shell.preferences(0)),
             Run::OpenDocs => links::open("docs", ""),
             Run::ReportIssue => links::open("issues", ""),
             Run::OpenLogs => self.background(
@@ -3062,6 +3336,34 @@ impl CueEditor {
     }
 }
 
+// Both backends supply logical window coordinates. Timeline::drop_spot applies scrolling.
+fn timeline_point(
+    (x, y): (f32, f32),
+    (left, top): (f32, f32),
+    (width, height): (f32, f32),
+) -> Option<(f64, f64)> {
+    let (x, y) = (x - left, y - top);
+    ((0.0..width).contains(&x) && (0.0..height).contains(&y)).then_some((x.into(), y.into()))
+}
+
+#[cfg(target_os = "linux")]
+impl crate::wayland_drop::Target for CueEditor {
+    fn accepts(&self, position: (f32, f32)) -> bool {
+        self.drop_position(position).is_some()
+    }
+
+    fn prepare(self: Rc<Self>, position: (f32, f32)) -> Option<crate::wayland_drop::Import> {
+        let (x, y) = self.drop_position(position)?;
+        let (track, at) = self.timeline.borrow().drop_spot(x, y);
+        let weak = Rc::downgrade(&self);
+        Some(Box::new(move |paths| {
+            if let Some(editor) = weak.upgrade() {
+                editor.import_files(paths, track, at);
+            }
+        }))
+    }
+}
+
 impl Drop for CueEditor {
     fn drop(&mut self) {
         if !self.timer.running() {
@@ -3069,5 +3371,21 @@ impl Drop for CueEditor {
         }
         self.feed.gone.store(true, Ordering::Release);
         self.app.show_unwatch(SHOW_WATCH);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::timeline_point;
+
+    #[test]
+    fn file_drops_are_relative_to_the_visible_timeline() {
+        let local = |x, y| timeline_point((x, y), (140., 72.), (640., 240.));
+        assert_eq!(local(140., 72.), Some((0., 0.)));
+        assert_eq!(local(203.5, 95.), Some((63.5, 23.)));
+        assert_eq!(local(139., 95.), None);
+        assert_eq!(local(150., 71.), None);
+        assert_eq!(local(780., 95.), None);
+        assert_eq!(local(203., 312.), None);
     }
 }

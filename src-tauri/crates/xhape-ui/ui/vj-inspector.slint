@@ -1,3 +1,4 @@
+import { VerticalPane } from "scroll.slint";
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
@@ -814,13 +815,12 @@ export component InspectorBody inherits Rectangle {
     clip: true;
     // A tab starts at its top, not where the one before was scrolled to.
     changed tab => { flick.content-y = 0; }
-    flick := Flickable {
+    flick := VerticalPane {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
         interactive: false;
-        content-width: root.width;
         content-height: max(column.preferred-height + 8px, root.height);
         column := VerticalLayout {
             x: 0;
@@ -845,14 +845,5 @@ export component InspectorBody inherits Rectangle {
                 }
             }
         }
-    }
-    // The scroll bar, a thin line at the edge.
-    if flick.content-height > root.height + 1px: Rectangle {
-        x: root.width - 4px;
-        y: -flick.content-y / flick.content-height * root.height;
-        width: 3px;
-        height: root.height / flick.content-height * root.height;
-        background: Theme.rule-strong;
-        border-radius: 2px;
     }
 }

@@ -1,3 +1,4 @@
+import { VerticalPane } from "scroll.slint";
 import { Theme } from "theme.slint";
 import { Words } from "words.slint";
 import { Button, ButtonVariant, Checkbox, Field, IconButton, Legend, MenuEntry, Select, TextField, TipBubble } from "widgets.slint";
@@ -130,14 +131,13 @@ component CellsRow inherits HorizontalLayout {
 
 // The body of the SELECTION panel: the rows, one under the other, scrolled when they do not fit. It only draws them
 // and says which one the user used.
-export component InspectorBody inherits Flickable {
+export component InspectorBody inherits VerticalPane {
     in property <[InspectorRow]> rows;
     // A text was typed into the field `key`; a row of its list was chosen; a button was used, or a switch set.
     callback committed(string, string);
     callback picked(string, int);
     callback pressed(string, bool);
     content-height: list.preferred-height + 48px;
-    content-width: self.width;
     list := VerticalLayout {
         x: 20px;
         y: 20px;

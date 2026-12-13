@@ -3,6 +3,7 @@ use super::*;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Change {
+    ClearMicrophone,
     Microphone {
         microphone: Microphone,
     },
@@ -71,6 +72,7 @@ pub enum Change {
 impl Preferences {
     pub(super) fn apply(&mut self, change: Change) -> Result<(), String> {
         match change {
+            Change::ClearMicrophone => self.microphone = None,
             Change::Microphone { microphone } => self.microphone = Some(microphone),
             Change::LtcIn { input } => self.ltc_in = input,
             Change::MtcIn { port } => self.mtc_in = port,

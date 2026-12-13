@@ -1,5 +1,6 @@
 //! From the application's event bus to the UI thread.
 
+use slint::ComponentHandle;
 use std::sync::Arc;
 
 use xhape_app::{App, Event};
@@ -16,6 +17,10 @@ pub fn bridge(app: &Arc<App>) {
         Event::PreferencesChanged(prefs) => {
             let locale = prefs.locale;
             on_ui(move |_| language::select(locale));
+            let keys = crate::editor::Keys::new(&prefs.keymap);
+            crate::shell::on_editor(move |editor| editor.update_keys(keys));
+            let actions = prefs.keymap.clone();
+            crate::shell::on_vj(move |editor| editor.update_keys(actions));
         }
         Event::StartupStep(step) => {
             if let Some(message) = &step.message {
@@ -27,6 +32,20 @@ pub fn bridge(app: &Arc<App>) {
         Event::VideoConvertProgress(progress) => {
             let progress = progress.clone();
             crate::shell::on_editor(move |editor| editor.convert_progress(&progress));
+        }
+        Event::MediaCollectProgress(progress) => {
+            let percent = progress
+                .done_bytes
+                .saturating_mul(100)
+                .checked_div(progress.total_bytes)
+                .unwrap_or(0)
+                .min(100) as i32;
+            crate::shell::on_editor(move |e| {
+                crate::media::progress(e.window().global::<crate::MediaData>(), percent)
+            });
+            crate::shell::on_vj(move |e| {
+                crate::media::progress(e.window().global::<crate::MediaData>(), percent)
+            });
         }
         Event::MediaProgress(progress) => {
             let progress = progress.clone();

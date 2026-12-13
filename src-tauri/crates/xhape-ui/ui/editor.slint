@@ -1,3 +1,4 @@
+import { MediaDialog, MediaData } from "media.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
@@ -41,6 +42,11 @@ export component EditorWindow inherits BaseWindow {
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
     // Live is the show on stage: the bar goes vermilion.
+    in property <bool> drop-active;
+    out property <length> drop-x: timeline.drop-x;
+    out property <length> drop-y: timeline.drop-y;
+    out property <length> drop-w: timeline.drop-w;
+    out property <length> drop-h: timeline.drop-h;
     in property <bool> live;
     in property <bool> view-locked;
     in property <string> view-locked-reason;
@@ -82,6 +88,7 @@ export component EditorWindow inherits BaseWindow {
         height: root.height;
         enabled: false;
         capture-key-pressed(event) => {
+            if MediaData.visible { if event.text == Key.Escape && !MediaData.busy { MediaData.visible = false; } return reject; }
             if AboutState.visible {
                 if event.text == Key.Escape { AboutState.visible = false; }
                 return accept;
@@ -177,7 +184,7 @@ export component EditorWindow inherits BaseWindow {
                     Rectangle {
                         horizontal-stretch: 1;
                         background: Theme.screen;
-                        TimelineScreen { }
+                        timeline := TimelineScreen { drop-active: root.drop-active; }
                         Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
                     }
                     InspectorShell { open-w: root.width <= 1440px ? 264px : Theme.inspector-w; }
@@ -190,7 +197,12 @@ export component EditorWindow inherits BaseWindow {
                     current: TimelineData.current;
                 }
             }
-            StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
+            StatusBar {
+                message: TimelineData.message;
+                cursor: TimelineData.cursor;
+                activity: TimelineData.importing > 0 ? @tr("prefs.importCount" => "Importing files ({0})…", TimelineData.importing)
+                    : TimelineData.preparing ? @tr("prefs.processing" => "Preparing waveforms and video previews…") : "";
+            }
         }
     }
     if ShowData.managing: SetlistsDialog { }
@@ -201,6 +213,7 @@ export component EditorWindow inherits BaseWindow {
         discard => { root.asking-unsaved = false; root.discard-and-close(); }
         cancelled => { root.asking-unsaved = false; root.focus-keys(); }
     }
+    if MediaData.visible: MediaDialog { width: root.width; height: root.height; z: 90; }
     AboutOverlay {
         x: 0px;
         y: 0px;

@@ -1,10 +1,10 @@
-//! Native Wayland drops on the VJ surface. Winit reads the shared socket. Our queue
+//! Native Wayland drops for both editors. Winit reads the shared socket. Our queue
 //! dispatches only its own pending events, and the UI never waits for a file manager.
 use std::io::{self, Read};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -25,7 +25,37 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
 };
 
-use super::{Pending, VjEditor};
+use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
+
+// Freeze the destination on release, before the asynchronous URI transfer.
+pub(crate) type Import = Box<dyn FnOnce(Vec<PathBuf>)>;
+
+pub(crate) trait Target {
+    fn accepts(&self, position: Position) -> bool;
+    fn prepare(self: Rc<Self>, position: Position) -> Option<Import>;
+}
+
+pub(crate) fn attach<E: Target + 'static, W: ComponentHandle + 'static>(
+    editor: &Rc<E>,
+    window: &W,
+    install: fn(&E, Receiver),
+) {
+    let weak = Rc::downgrade(editor);
+    let window = window.as_weak();
+    if let Err(err) = slint::spawn_local(async move {
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        if let Ok(native) = window.window().winit_window().await
+            && let Some(editor) = weak.upgrade()
+            && let Some(receiver) = Receiver::new(native, weak)
+        {
+            install(&editor, receiver);
+        }
+    }) {
+        log::warn!("could not attach Wayland file drops: {err}");
+    }
+}
 
 const MIME: &str = "text/uri-list";
 type Position = (f32, f32);
@@ -38,7 +68,7 @@ pub(super) struct Receiver {
 }
 
 struct State {
-    editor: Weak<VjEditor>,
+    editor: Weak<dyn Target>,
     surface: usize,
     manager: Option<WlDataDeviceManager>,
     seats: Vec<Seat>,
@@ -64,7 +94,7 @@ impl Drop for Seat {
 }
 
 impl Receiver {
-    pub(super) fn new(window: Arc<Window>, editor: Weak<VjEditor>) -> Option<Self> {
+    fn new(window: Arc<Window>, editor: Weak<dyn Target>) -> Option<Self> {
         let RawDisplayHandle::Wayland(display) = window.display_handle().ok()?.as_raw() else {
             return None;
         };
@@ -91,7 +121,7 @@ impl Receiver {
         })
     }
 
-    pub(super) fn poll(&mut self) -> (Option<Position>, Vec<Pending>) {
+    pub(super) fn poll(&mut self) -> (Option<Position>, Vec<(Import, Vec<PathBuf>)>) {
         if let Err(err) = self.queue.dispatch_pending(&mut self.state) {
             log::warn!("Wayland drag event: {err}");
             self.state.drag = None;
@@ -100,16 +130,15 @@ impl Receiver {
         if let Some(drag) = &mut self.state.drag
             && let Some(editor) = self.state.editor.upgrade()
         {
-            drag.update(&editor);
+            drag.update(editor.as_ref());
         }
         let mut ready = Vec::new();
         self.state.transfers.retain_mut(|transfer| {
             match transfer.read() {
                 Ok(None) => return true,
                 Ok(Some(paths)) => {
-                    if let Some(mut pending) = transfer.pending.take() {
-                        pending.paths = paths;
-                        ready.push(pending);
+                    if let Some(pending) = transfer.pending.take() {
+                        ready.push((pending, paths));
                     }
                     if transfer
                         .drag
@@ -213,9 +242,8 @@ struct Drag {
 }
 
 impl Drag {
-    fn update(&mut self, editor: &VjEditor) {
-        let valid =
-            editor.grid_available() && editor.hit_at(&editor.geometry(), self.position).is_some();
+    fn update(&mut self, editor: &dyn Target) {
+        let valid = editor.accepts(self.position);
         if self.accepted != Some(valid) {
             self.offer
                 .accept(self.serial, valid.then(|| MIME.to_owned()));
@@ -287,9 +315,7 @@ impl Dispatch<WlDataDevice, u32> for State {
                 };
                 if matches!(event, Event::Drop)
                     && drag.accepted == Some(true)
-                    && editor.grid_available()
-                    && let Some(hit) = editor.hit_at(&editor.geometry(), drag.position)
-                    && let Some(pending) = editor.pending_at(hit)
+                    && let Some(pending) = editor.prepare(drag.position)
                 {
                     match Transfer::start(drag, pending) {
                         Ok(transfer) => state.transfers.push(transfer),
@@ -304,14 +330,14 @@ impl Dispatch<WlDataDevice, u32> for State {
 
 struct Transfer {
     drag: Drag,
-    pending: Option<Pending>,
+    pending: Option<Import>,
     stream: UnixStream,
     started: Instant,
     bytes: Vec<u8>,
 }
 
 impl Transfer {
-    fn start(drag: Drag, pending: Pending) -> io::Result<Self> {
+    fn start(drag: Drag, pending: Import) -> io::Result<Self> {
         let (stream, writer) = UnixStream::pair()?;
         stream.set_nonblocking(true)?;
         drag.offer.receive(MIME.to_owned(), writer.as_fd());

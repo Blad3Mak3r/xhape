@@ -1,0 +1,76 @@
+import { Theme } from "theme.slint";
+import { ModalFrame, Button } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct MediaRow { id: string, name: string, path: string, offline: bool, embedded: bool }
+export global MediaData {
+    in-out property <bool> visible;
+    in-out property <bool> busy;
+    in-out property <int> percent: -1;
+    in-out property <string> error;
+    in-out property <[MediaRow]> rows;
+    callback request(string,string);
+}
+
+export component MediaDialog inherits ModalFrame {
+    title: @tr("media.title" => "Media");
+    dialog-width: 760px;
+    scroll-content: true;
+    dismissed => { if !MediaData.busy { MediaData.visible = false; } }
+    VerticalLayout {
+        spacing: Theme.space-md;
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            Text { text: root.title; color: Theme.ink; font-size: 19px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+            Button {
+                text: @tr("media.search" => "Search folder…");
+                tooltip: @tr("media.searchNote" => "Looks in a folder and the folders under it for every missing file by name.");
+                enabled: !MediaData.busy; clicked => { MediaData.request("search", ""); }
+            }
+            Button {
+                text: @tr("media.collect" => "Collect media…"); enabled: !MediaData.busy && MediaData.rows.length > 0;
+                clicked => { MediaData.request("collect", ""); }
+            }
+        }
+        Text { text: @tr("media.collectNote" => "Copies every file next to the project file, in a folder of its own, so the project can be moved or shared. Save the project to keep it."); color: Theme.ink-dim; wrap: word-wrap; }
+        ScrollView {
+            height: 300px; content-width: self.visible-width;
+            VerticalLayout {
+                alignment: start;
+                if !MediaData.busy && MediaData.rows.length == 0: Text {
+                    text: @tr("media.empty" => "This project has no media files."); color: Theme.ink-dim;
+                }
+                for item in MediaData.rows: VerticalLayout {
+                    Rectangle { height: 1px; background: Theme.rule; }
+                    HorizontalLayout {
+                        padding: Theme.space-sm; spacing: Theme.space-md;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: Theme.space-xs;
+                            Text { text: item.name; overflow: elide; color: Theme.ink; }
+                            Text { text: item.path; overflow: elide; color: Theme.ink-dim; font-size: Theme.text-status; }
+                        }
+                        Text {
+                            text: item.offline ? @tr("media.state.offline" => "Offline") : item.embedded ? @tr("media.state.embedded" => "In project") : @tr("media.state.online" => "Online");
+                            color: item.offline ? Theme.signal : Theme.ink-dim; vertical-alignment: center;
+                        }
+                        Button {
+                            text: @tr("media.relink" => "Relink…");
+                            enabled: !MediaData.busy && !item.embedded;
+                            clicked => { MediaData.request("relink", item.id); }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-md;
+            Text {
+                horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap;
+                text: MediaData.percent >= 0 ? @tr("media.collecting" => "Copying… {0}%", MediaData.percent)
+                    : MediaData.busy ? @tr("prefs.busy" => "Updating…") : MediaData.error;
+                color: MediaData.busy ? Theme.ink-dim : Theme.signal;
+            }
+            Button { text: @tr("prefs.done" => "Done"); enabled: !MediaData.busy; clicked => { MediaData.visible = false; } }
+        }
+    }
+}

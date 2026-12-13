@@ -1,3 +1,4 @@
+import { VerticalPane } from "scroll.slint";
 import { Theme } from "theme.slint";
 import { Icon, Segment, Segments, TipBubble } from "widgets.slint";
 
@@ -513,13 +514,12 @@ export component LibraryBody inherits Rectangle {
         width: root.width;
         height: root.height - Theme.vj-panel-head-h;
         clip: true;
-        flick := Flickable {
+        flick := VerticalPane {
             x: 0px;
             y: 0px;
             width: parent.width;
             height: parent.height;
             interactive: false;
-            content-width: parent.width;
             content-height: max(LibraryData.content-height, parent.height);
             for item[i] in LibraryData.items: Rectangle {
                 x: item.x;
@@ -550,15 +550,6 @@ export component LibraryBody inherits Rectangle {
             color: Theme.ink-faint;
             font-size: 12px;
             wrap: word-wrap;
-        }
-        // The scroll bar, a thin line at the edge.
-        if flick.content-height > parent.height + 1px: Rectangle {
-            x: parent.width - 4px;
-            y: -flick.content-y / flick.content-height * parent.height;
-            width: 3px;
-            height: parent.height / flick.content-height * parent.height;
-            background: Theme.rule-strong;
-            border-radius: 2px;
         }
     }
 }

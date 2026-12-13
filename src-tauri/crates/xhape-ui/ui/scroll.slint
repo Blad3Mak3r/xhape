@@ -1,0 +1,74 @@
+import { Theme } from "theme.slint";
+
+// A thin scroll bar: the thumb is where the view is in the content.
+export component ScrollBar inherits Rectangle {
+    in property <bool> vertical;
+    in property <length> content;
+    in property <length> view;
+    in property <length> offset;
+    callback moved(length);
+    private property <length> room: (root.vertical ? root.height : root.width);
+    private property <length> thumb: min(root.room, max(24px, root.room * root.view / max(1px, root.content)));
+    private property <length> travel: root.room - root.thumb;
+    private property <length> max-offset: max(1px, root.content - root.view);
+    private property <length> grab;
+    visible: root.content > root.view + 1px;
+    background: Theme.panel-lo.with-alpha(0.6);
+
+    Rectangle {
+        x: root.vertical ? 1px : root.travel * clamp(root.offset / root.max-offset, 0, 1);
+        y: root.vertical ? root.travel * clamp(root.offset / root.max-offset, 0, 1) : 1px;
+        width: root.vertical ? parent.width - 2px : root.thumb;
+        height: root.vertical ? root.thumb : parent.height - 2px;
+        background: touch.pressed || touch.has-hover ? Theme.ink-dim : Theme.rule-strong;
+        border-radius: Theme.radius-control;
+    }
+    function move-to(position: length) {
+        if root.travel > 0px {
+            root.moved(clamp((position - root.grab) / root.travel, 0, 1) * root.max-offset);
+        }
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.grab = (root.vertical ? self.mouse-y : self.mouse-x) - root.travel * clamp(root.offset / root.max-offset, 0, 1);
+                if root.grab < 0px || root.grab > root.thumb {
+                    root.grab = root.thumb / 2;
+                    root.move-to(root.vertical ? self.mouse-y : self.mouse-x);
+                }
+            }
+        }
+        moved => {
+            if self.pressed { root.move-to(root.vertical ? self.mouse-y : self.mouse-x); }
+        }
+    }
+}
+
+// Keep the scrollbar outside the scrolling content so that it stays under the pointer.
+export component VerticalPane inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> content-y <=> flick.content-y;
+    in property <bool> interactive: true;
+    private property <length> limit: max(0px, root.content-height - root.height);
+    changed limit => { root.content-y = clamp(root.content-y, -root.limit, 0px); }
+    clip: true;
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: root.interactive;
+        content-width: self.width;
+        content-height: max(self.height, root.content-height);
+        @children
+    }
+    ScrollBar {
+        vertical: true;
+        width: Theme.scrollbar-width;
+        x: root.width - self.width;
+        y: 0px;
+        height: root.height;
+        view: root.height;
+        content: flick.content-height;
+        offset: -flick.content-y;
+        moved(offset) => { flick.content-y = -offset; }
+    }
+}
