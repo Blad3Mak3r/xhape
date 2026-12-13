@@ -368,11 +368,11 @@ fn dragging_the_grid_scrollbars_moves_only_the_requested_axis() {
         surface.dispatch_event(WindowEvent::PointerReleased { position, button });
         slint::platform::update_timers_and_animations();
     };
-    drag(grid.x + 10., grid.y + grid.height + 6., 100., 0.);
+    drag(grid.x + 10., grid.y + grid.height + 3.5, 100., 0.);
     let x = data.get_grid_x();
     assert!(x < 0.);
     assert_eq!(data.get_grid_y(), 0.);
-    drag(grid.x - grid.header_width - 10., grid.y + 10., 0., 100.);
+    drag(grid.x + grid.width + 3.5, grid.y + 10., 0., 100.);
     assert!(data.get_grid_y() < 0.);
     assert_eq!(data.get_grid_x(), x);
 }

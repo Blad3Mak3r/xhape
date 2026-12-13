@@ -2449,16 +2449,16 @@ component GridContent inherits Rectangle {
 component Grid inherits Rectangle {
     background: Theme.vj-ground;
     clip: true;
-    private property <length> rail: 12px;
+    private property <length> rail: 7px;
     grid := GridContent {
-        x: root.rail;
+        x: 0px;
         y: 0px;
         width: max(0px, root.width - root.rail);
         height: max(0px, root.height - root.rail);
     }
     ScrollBar {
         vertical: true;
-        x: 0px;
+        x: grid.width;
         y: grid.head-h;
         width: root.rail;
         height: max(0px, grid.height - self.y);
@@ -2471,7 +2471,7 @@ component Grid inherits Rectangle {
         x: grid.x + Theme.vj-header-w + 4px;
         y: grid.height;
         height: root.rail;
-        width: max(0px, root.width - self.x);
+        width: max(0px, grid.width - self.x);
         view: self.width;
         content: self.width - grid.min-x;
         offset: -VjData.grid-x;
