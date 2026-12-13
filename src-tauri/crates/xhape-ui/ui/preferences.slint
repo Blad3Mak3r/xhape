@@ -7,7 +7,7 @@ import { ScrollView } from "std-widgets.slint";
 
 export struct PreferenceRow {
     id: string, label: string, value: string, detail: string, fault: bool, options: [MenuEntry], current: int,
-    shortcut: bool, folder: bool, modified: bool, group: string, signal: ProjectRoute,
+    command:string, shortcut: bool, folder: bool, modified: bool, group: string, signal: ProjectRoute,
 }
 
 export component PreferencesWindow inherits BaseWindow {
@@ -28,6 +28,8 @@ export component PreferencesWindow inherits BaseWindow {
     in property <string> notice;
     in property <bool> failed;
     in property <bool> busy;
+    in property <bool> learning;
+    in property <int> learn-action;
     in property <bool> shortcuts;
     in property <bool> voices;
     private property <ProjectRoute> removal;
@@ -35,6 +37,7 @@ export component PreferencesWindow inherits BaseWindow {
     private property <string> confirm;
     private property <int> driver-index;
     private property <string> recording;
+    callback advanced();
     callback navigate(int);
     callback edit(string, string, int);
     callback bind-key(string, string, bool, bool, bool, bool);
@@ -218,7 +221,14 @@ export component PreferencesWindow inherits BaseWindow {
                                     width: 112px; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
                                     clicked => { root.edit(row.id, "", -2); }
                                 }
-                                if !row.shortcut && !row.folder && row.options.length == 0 && row.signal.kind != "signal": TextField {
+                                if row.command != "": Button {
+                                    horizontal-stretch: 0; text: row.command; enabled: !root.busy;
+                                    clicked => {
+                                        if row.id == "advanced" {root.advanced();}
+                                        else {root.edit(row.id,"",-1);}
+                                    }
+                                }
+                                if row.command == "" && !row.shortcut && !row.folder && row.options.length == 0 && (row.signal.kind == "" || row.signal.kind == "level"): TextField {
                                     accessible-label: row.label; width: 160px; value: row.value; enabled: !root.busy;
                                     committed(t) => {
                                         if row.signal.kind == "level" {

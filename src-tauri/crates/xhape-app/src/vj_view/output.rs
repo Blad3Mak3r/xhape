@@ -41,6 +41,7 @@ pub struct Menu {
     pub displays: u32,
     /// The display (from 1) the main screen covers; none while it is a window.
     pub fullscreen: Option<u32>,
+    pub windowed: Option<u32>,
     pub recording: bool,
     /// Whether FFmpeg writes HAP, once known.
     pub hap: Option<bool>,
@@ -54,6 +55,7 @@ impl Default for Menu {
                 test_card: false,
                 displays: 1,
                 fullscreen: None,
+                windowed: None,
             },
             false,
             None,
@@ -68,6 +70,7 @@ impl Menu {
             test_card: output.test_card,
             displays: output.displays,
             fullscreen: output.fullscreen,
+            windowed: output.windowed,
             recording,
             hap,
         }
@@ -84,14 +87,9 @@ impl Menu {
         }
     }
 
-    /// The displays the Full screen rows list, from 1: at least one, whatever the system says.
+    /// Only connected displays, numbered from one.
     pub fn display_rows(&self) -> impl Iterator<Item = u32> {
-        1..=self.displays.max(1)
-    }
-
-    /// Whether the output is a window.
-    pub fn windowed(&self) -> bool {
-        self.fullscreen.is_none()
+        1..=self.displays
     }
 }
 
@@ -141,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn the_display_rows_should_list_at_least_one() {
+    fn the_display_rows_should_only_list_connected_displays() {
         let rows = |displays| {
             Menu {
                 displays,
@@ -150,7 +148,7 @@ mod tests {
             .display_rows()
             .collect::<Vec<_>>()
         };
-        assert_eq!(rows(0), [1]);
+        assert!(rows(0).is_empty());
         assert_eq!(rows(3), [1, 2, 3]);
     }
 
@@ -161,12 +159,13 @@ mod tests {
             test_card: true,
             displays: 2,
             fullscreen: Some(2),
+            windowed: None,
         };
         let menu = Menu::of(&output, true, Some(true));
         assert!(menu.disabled && menu.test_card && menu.recording);
-        assert!(!menu.windowed());
+        assert_eq!(menu.windowed, None);
         assert_eq!(menu.fullscreen, Some(2));
-        assert!(Menu::default().windowed());
+        assert_eq!(Menu::default().windowed, None);
     }
 
     #[test]

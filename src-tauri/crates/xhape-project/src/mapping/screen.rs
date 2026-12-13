@@ -68,6 +68,11 @@ pub enum ScreenOp {
         id: String,
         display: Option<String>,
     },
+    /// A quick output selection is one Advanced Output edit and one undo step.
+    RouteMain {
+        display: String,
+        fullscreen: bool,
+    },
     /// Overrides automatic fullscreen placement.
     Fullscreen {
         id: String,
@@ -154,6 +159,14 @@ pub fn edit_screens(
             screen_mut(screens, &id)?.name = name.trim().to_owned();
         }
         ScreenOp::Display { id, display } => screen_mut(screens, &id)?.display = display,
+        ScreenOp::RouteMain {
+            display,
+            fullscreen,
+        } => {
+            let main = screen_mut(screens, MAIN_SCREEN)?;
+            main.display = Some(display);
+            main.fullscreen = Some(fullscreen);
+        }
         ScreenOp::Fullscreen { id, fullscreen } => {
             screen_mut(screens, &id)?.fullscreen = fullscreen;
         }
@@ -191,6 +204,29 @@ pub fn validate_screens(screens: &[VideoScreen]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_routes_are_explicit_and_preserve_the_other_screens() {
+        let mut list = Vec::new();
+        edit_screens(&mut list, ScreenOp::Add, || "second".into()).unwrap();
+        let other = list[1].clone();
+        list[0].enabled = false;
+        for (display, fullscreen) in [("a", true), ("a", true), ("b", false), ("a", false)] {
+            edit_screens(
+                &mut list,
+                ScreenOp::RouteMain {
+                    display: display.into(),
+                    fullscreen,
+                },
+                String::new,
+            )
+            .unwrap();
+            assert!(!list[0].enabled);
+            assert_eq!(list[0].display.as_deref(), Some(display));
+            assert_eq!(list[0].fullscreen, Some(fullscreen));
+            assert_eq!(list[1], other);
+        }
+    }
 
     #[test]
     fn screens_should_keep_the_main_one() {

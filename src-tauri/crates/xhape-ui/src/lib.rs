@@ -1,6 +1,7 @@
 //! The Slint UI of Xhape: the components of `ui/` and the Rust glue that connects them to
 //! `xhape_app`. Slint only draws; what to do is `xhape_app`'s answer.
 
+mod advanced;
 pub mod cue_editor;
 pub mod editor;
 pub mod events;

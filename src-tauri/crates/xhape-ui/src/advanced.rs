@@ -21,7 +21,6 @@ use xhape_app::vj_view::advanced::{
 use xhape_project::ProjectState;
 use xhape_project::mapping::{MappingOp, Point, ScreenOp, Size, VideoScreen};
 
-use super::VjEditor;
 use crate::monitors::{self, Stream};
 use crate::windowing::{self, WindowPresentation};
 use crate::{
@@ -80,8 +79,8 @@ struct Models {
     props: Rc<VecModel<VjParam>>,
 }
 
-pub struct AdvancedOutput {
-    editor: Weak<VjEditor>,
+pub(crate) struct AdvancedOutput<E: Host> {
+    editor: Weak<E>,
     app: Arc<App>,
     window: AdvancedOutputWindow,
     inner: RefCell<Inner>,
@@ -91,15 +90,62 @@ pub struct AdvancedOutput {
     positioned: Cell<bool>,
 }
 
-impl VjEditor {
-    /// Opens the Advanced Output window, or brings the one that is open forward.
-    pub(crate) fn open_advanced(self: &Rc<Self>) {
-        let open = self.advanced.borrow().clone();
+pub(crate) trait Host: Sized + 'static {
+    fn slot(&self) -> &RefCell<Option<Rc<AdvancedOutput<Self>>>>;
+    fn backend(&self) -> &Arc<App>;
+    fn native_window(&self) -> &slint::Window;
+    fn project(&self) -> std::cell::Ref<'_, xhape_project::Project>;
+    fn accepts_project_input(&self) -> bool;
+    fn shortcut(&self, combo: &str) -> Option<String>;
+    fn step_history(self: &Rc<Self>, undo: bool);
+    fn apply_output(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<ProjectState>,
+    ) -> Result<(), String>;
+    fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&App) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    );
+
+    fn output_error(&self, message: String);
+    fn route(self: &Rc<Self>, display: u8, fullscreen: bool) {
+        if !self.accepts_project_input() {
+            return;
+        }
+        self.background(
+            move |app| app.video_display_route(display.into(), fullscreen),
+            |editor, op| {
+                if !editor.accepts_project_input() {
+                    return;
+                }
+                let project = editor.project().clone();
+                let answer = op.and_then(|op| editor.backend().video_screen_edit(project, op));
+                if let Err(message) = editor.apply_output(answer) {
+                    editor.output_error(message);
+                }
+            },
+        );
+    }
+
+    fn composition(self: &Rc<Self>, text: &str) -> Result<(), String> {
+        if !self.accepts_project_input()
+            || xhape_app::transport::is_playing(self.backend().output())
+        {
+            return Err(self.native_stop_message());
+        }
+        let project = self.project().clone();
+        let answer = self.backend().video_composition_text(project, text);
+        self.apply_output(answer)
+    }
+    fn native_stop_message(&self) -> String;
+    fn open_advanced(self: &Rc<Self>) {
+        let open = self.slot().borrow().clone();
         let ao = match open {
             Some(ao) => ao,
             None => match AdvancedOutput::new(self) {
                 Ok(ao) => {
-                    *self.advanced.borrow_mut() = Some(Rc::clone(&ao));
+                    *self.slot().borrow_mut() = Some(Rc::clone(&ao));
                     ao
                 }
                 Err(err) => return log::error!("the advanced output did not open: {err}"),
@@ -109,36 +155,19 @@ impl VjEditor {
     }
 
     /// Closes the window, which the show's own window going away takes with it.
-    pub(super) fn close_advanced(&self) {
-        let ao = self.advanced.borrow().clone();
+    fn close_advanced(&self) {
+        let ao = self.slot().borrow().clone();
         if let Some(ao) = ao {
             ao.close();
         }
     }
 
     /// The project changed: the window shows it.
-    pub(super) fn advanced_changed(&self) {
-        let ao = self.advanced.borrow().clone();
+    fn advanced_changed(&self) {
+        let ao = self.slot().borrow().clone();
         if let Some(ao) = ao {
             ao.draw();
         }
-    }
-
-    /// Takes the project an edit of the output answered with, as one step of undo. Whether it was taken.
-    fn apply_output(
-        self: &Rc<Self>,
-        answer: xhape_project::Result<ProjectState>,
-    ) -> Result<(), String> {
-        let state = answer.map_err(|err| err.to_string())?;
-        if self.state.borrow().document.project().meta.id != state.project.meta.id {
-            return Ok(());
-        }
-        self.state
-            .borrow_mut()
-            .document
-            .apply(state.project, state.active);
-        self.after_edit();
-        Ok(())
     }
 }
 
@@ -232,8 +261,8 @@ fn guides_path(canvas: &Canvas, aspect: f32) -> String {
     commands
 }
 
-impl AdvancedOutput {
-    fn new(editor: &Rc<VjEditor>) -> Result<Rc<Self>, String> {
+impl<E: Host> AdvancedOutput<E> {
+    fn new(editor: &Rc<E>) -> Result<Rc<Self>, String> {
         let window = AdvancedOutputWindow::new().map_err(|err| err.to_string())?;
         crate::apply_widgets!(window);
         crate::gpu::watch(&window).map_err(|err| err.to_string())?;
@@ -254,7 +283,7 @@ impl AdvancedOutput {
         data.set_props(ModelRc::from(models.props.clone()));
         let ao = Rc::new(Self {
             editor: Rc::downgrade(editor),
-            app: Arc::clone(&editor.app),
+            app: Arc::clone(editor.backend()),
             window,
             inner: RefCell::new(Inner {
                 ao: Advanced::default(),
@@ -288,8 +317,7 @@ impl AdvancedOutput {
         if !self.positioned.replace(true) {
             let monitor = self.editor.upgrade().and_then(|editor| {
                 editor
-                    .window()
-                    .window()
+                    .native_window()
                     .with_winit_window(|native| native.current_monitor())
                     .flatten()
             });
@@ -329,7 +357,7 @@ impl AdvancedOutput {
         editor.background(
             |app| (app.video_output_status(), app.video_composition_size()),
             |editor, (status, composition)| {
-                let ao = editor.advanced.borrow().clone();
+                let ao = editor.slot().borrow().clone();
                 if let Some(ao) = ao {
                     {
                         let mut inner = ao.inner.borrow_mut();
@@ -379,8 +407,7 @@ impl AdvancedOutput {
     /// What the show and the backend say, as the window draws it.
     fn view(&self, inner: &Inner) -> Option<View> {
         let editor = self.editor.upgrade()?;
-        let state = editor.state.borrow();
-        let project = state.document.project();
+        let project = editor.project();
         let screens = xhape_project::mapping::screens(&project.output.screens);
         let (w, h) = project
             .output
@@ -1068,12 +1095,10 @@ impl AdvancedOutput {
         let Some(combo) = crate::editor::combo_of(text, ctrl, alt, shift, meta) else {
             return false;
         };
-        let action = editor
-            .state
-            .borrow()
-            .keys
-            .find(&combo)
-            .map(|binding| binding.action.clone());
+        if !editor.accepts_project_input() {
+            return false;
+        }
+        let action = editor.shortcut(&combo);
         let undo = match action.as_deref() {
             Some("undo") => true,
             Some("redo") => false,
@@ -1136,15 +1161,13 @@ impl AdvancedOutput {
         if !editor.accepts_project_input() {
             return;
         }
-        let project = editor.state.borrow().document.project().clone();
+        let project = editor.project().clone();
         let answered = editor.apply_output(ask(&self.app, project));
         let mut inner = self.inner.borrow_mut();
         match answered {
             Ok(()) => {
                 inner.message.clear();
-                let screens = xhape_project::mapping::screens(
-                    &editor.state.borrow().document.project().output.screens,
-                );
+                let screens = xhape_project::mapping::screens(&editor.project().output.screens);
                 inner.ao.after(&after, &screens);
             }
             Err(err) => {
@@ -1166,9 +1189,9 @@ impl AdvancedOutput {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
-        let project = editor.state.borrow().document.project().clone();
+        let project = editor.project().clone();
         let before: Vec<String> = project.videos.iter().map(|v| v.id.clone()).collect();
-        let name = editor.say("vj.card.logoImage");
+        let name = self.words().0("vj.card.logoImage");
         editor.background(
             move |app| {
                 let path = rfd::FileDialog::new()
@@ -1186,7 +1209,7 @@ impl AdvancedOutput {
                 let Some(answer) = answer else {
                     return;
                 };
-                let ao = editor.advanced.borrow().clone();
+                let ao = editor.slot().borrow().clone();
                 let Some(ao) = ao else {
                     return;
                 };
@@ -1195,9 +1218,6 @@ impl AdvancedOutput {
                     return ao.draw();
                 }
                 let added = editor
-                    .state
-                    .borrow()
-                    .document
                     .project()
                     .videos
                     .iter()

@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use xhape_app::video::Control;
 use xhape_app::vj_view::output;
-use xhape_project::ProjectState;
 
 use super::VjEditor;
+use crate::advanced::Host;
 use crate::editor::Run;
 
 impl VjEditor {
@@ -31,7 +31,8 @@ impl VjEditor {
             Run::DisableOutput => self.output_toggle(Control::Disable),
             Run::TestCard => self.output_toggle(Control::TestCard),
             Run::Snapshot => self.snapshot(),
-            Run::Fullscreen(n) => self.fullscreen((n > 0).then_some(u32::from(n))),
+            Run::Fullscreen(n) => self.route(n, true),
+            Run::Windowed(n) => self.route(n, false),
             Run::OutputPresetImport => self.import_output_preset(),
             Run::OutputPresetExport => self.export_output_preset(),
             Run::Record => self.record(),
@@ -44,43 +45,6 @@ impl VjEditor {
         let answer = self.app.video_output_toggle(control);
         self.state.borrow_mut().output = answer;
         self.refresh_menus();
-    }
-
-    /// Covers display `display` (from 1) with the output, or goes back to a window.
-    fn fullscreen(self: &Rc<Self>, display: Option<u32>) {
-        let project = self.state.borrow().document.project().clone();
-        self.background(
-            move |app| app.video_output_fullscreen(project, display),
-            |editor, answer| editor.apply_output_state(answer, None),
-        );
-    }
-
-    /// The project the backend answered an output change with, as one step of undo, when the show is still the one.
-    fn apply_output_state(
-        self: &Rc<Self>,
-        answer: xhape_project::Result<ProjectState>,
-        said: Option<&str>,
-    ) {
-        match answer {
-            Ok(state) => {
-                let same = self.state.borrow().document.project().meta.id == state.project.meta.id;
-                if !same {
-                    return;
-                }
-                self.state
-                    .borrow_mut()
-                    .document
-                    .apply(state.project, state.active);
-                self.after_edit();
-                if let Some(key) = said {
-                    self.data().set_message(self.say(key).into());
-                }
-            }
-            Err(err) => {
-                log::warn!("the output was not changed: {err}");
-                self.data().set_message(err.to_string().into());
-            }
-        }
     }
 
     /// Saves the composition as a PNG and, when the preferences say so, adds it to the media of the show.
@@ -142,7 +106,12 @@ impl VjEditor {
                 let Some(path) = path else { return };
                 let project = editor.state.borrow().document.project().clone();
                 let answer = editor.app.video_output_preset_import(project, &path);
-                editor.apply_output_state(answer, Some("setup.video.presetImported"));
+                match editor.apply_output(answer) {
+                    Ok(()) => editor
+                        .data()
+                        .set_message(editor.say("setup.video.presetImported").into()),
+                    Err(err) => editor.output_error(err),
+                }
             },
         );
     }

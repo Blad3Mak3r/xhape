@@ -1,5 +1,38 @@
 use super::*;
 
+/// Use the same transport frame and decoder for the CUE canvas and physical outputs.
+pub(super) fn timeline_pictures(
+    deck: &SharedDeck,
+    reader: Option<&PositionReader>,
+    active: Option<Timeline>,
+) -> Vec<xhape_video::Shown> {
+    let (timeline, cue) = match reader {
+        Some(reader) => {
+            let (state, frame) = reader.timeline_frame();
+            let cue = if state == TransportState::Stopped {
+                Cue::Black
+            } else {
+                Cue::At(frame)
+            };
+            match reader.show() {
+                Some((plan, tick)) => (Some(plan.entries[tick.entry].timeline.clone()), cue),
+                None => (active, cue),
+            }
+        }
+        None => (None, Cue::Black),
+    };
+    match &timeline {
+        // Held only while the deck asks for frames: the pictures are shared, not copied.
+        Some(timeline) => deck
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .map(|deck| deck.show(timeline, cue))
+            .unwrap_or_default(),
+        None => Vec::new(),
+    }
+}
+
 pub(super) fn pack((width, height): (u32, u32)) -> u64 {
     (u64::from(width) << 32) | u64::from(height)
 }
@@ -273,32 +306,7 @@ impl Render {
         if let Ok(output) = self.transport.try_lock() {
             self.reader = output.as_ref().map(|running| running.reader());
         }
-        let (timeline, cue) = match &self.reader {
-            Some(reader) => {
-                let (state, frame) = reader.timeline_frame();
-                let cue = if state == TransportState::Stopped {
-                    Cue::Black
-                } else {
-                    Cue::At(frame)
-                };
-                match reader.show() {
-                    Some((plan, tick)) => (Some(plan.entries[tick.entry].timeline.clone()), cue),
-                    None => (self.timeline.clone(), cue),
-                }
-            }
-            None => (None, Cue::Black),
-        };
-        match &timeline {
-            // Held only while the deck asks for frames: the pictures are shared, not copied.
-            Some(timeline) => self
-                .deck
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_mut()
-                .map(|deck| deck.show(timeline, cue))
-                .unwrap_or_default(),
-            None => Vec::new(),
-        }
+        timeline_pictures(&self.deck, self.reader.as_ref(), self.timeline.clone())
     }
 
     /// Writes to the log where the clips are decoded when it changes; the main screen's window

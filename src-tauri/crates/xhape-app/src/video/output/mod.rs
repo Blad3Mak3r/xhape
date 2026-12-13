@@ -186,6 +186,7 @@ pub struct VideoOutputs {
 /// The editor's monitor keeps its own GPU resources and CPU fallback history.
 #[derive(Default)]
 struct MonitorFrames {
+    timeline: Option<Timeline>,
     gpu: monitor_gpu::MonitorGpu,
     scoped_gpu: monitor_gpu::MonitorGpu,
     blackout: bool,

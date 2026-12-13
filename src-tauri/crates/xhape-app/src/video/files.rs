@@ -508,6 +508,15 @@ impl App {
 
     /// Sets the size of the composition the clips are sized into; both sides empty go back to the
     /// first video's size.
+    pub fn video_composition_text(&self, project: Project, text: &str) -> Result<ProjectState> {
+        let (width, height) = if text.trim().is_empty() {
+            ("", "")
+        } else {
+            text.split_once(['x', 'X', '×']).unwrap_or((text, ""))
+        };
+        self.video_composition_set(project, width.trim(), height.trim())
+    }
+
     pub fn video_composition_set(
         &self,
         project: Project,

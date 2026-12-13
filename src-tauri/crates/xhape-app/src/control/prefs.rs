@@ -1,7 +1,7 @@
 use super::*;
 
 /// Whether an action makes sense: a number is a place from 1 and a step moves.
-fn valid(action: ControlAction) -> bool {
+pub(super) fn valid(action: ControlAction) -> bool {
     match action {
         ControlAction::GotoCue(n) | ControlAction::SelectTimeline(n) => n >= 1,
         ControlAction::StepFrames(n) | ControlAction::StepSeconds(n) => n != 0,

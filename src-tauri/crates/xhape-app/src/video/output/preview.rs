@@ -309,6 +309,11 @@ impl VideoOutputs {
                     frames.last = None;
                 }
                 frames.grid = Some((revision, active.to_owned(), session.grid_shared()));
+                frames.timeline = if frames.grid.as_ref().is_some_and(|(_, _, vj)| vj.is_none()) {
+                    session.active_timeline_copy()
+                } else {
+                    None
+                };
                 frames.drawn = None;
                 frames.pictures.clear();
                 frames.gpu.invalidate();
@@ -333,7 +338,34 @@ impl VideoOutputs {
             }
         }
         let Some(vj) = frames.grid.as_ref().and_then(|(_, _, vj)| vj.clone()) else {
-            return Ok(None);
+            if scope.is_some() || frames.timeline.is_none() || (width.is_none() && !mapping) {
+                return Ok(None);
+            }
+            let reader = app
+                .output()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map(|running| running.reader());
+            ensure_deck(&self.deck, app)?;
+            let shown =
+                render::timeline_pictures(&self.deck, reader.as_ref(), frames.timeline.clone());
+            let size = composition_size(&session, app.video_probes());
+            return Ok(Some(monitor_picture(
+                &shown,
+                &[],
+                (&[], None),
+                &Default::default(),
+                size,
+                width.unwrap_or(size.0),
+                Default::default(),
+                &mut frames.last,
+                &mut frames.history,
+                false,
+                Default::default(),
+                false,
+                Some((&mut frames.gpu, "cue", false, textured)),
+            )));
         };
         let known = match scope {
             Some(Scope::Layer(id)) => vj.layers.iter().any(|layer| &layer.id == id),

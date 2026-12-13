@@ -27,6 +27,7 @@ use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
 use xhape_project::{OutputConfig, Project, ProjectMode};
 
+use crate::advanced::{self, Host};
 use crate::editor::{self, Keys, LampInput, Menu, MenuState, Presence, Presences, Run};
 use crate::live::{LiveView, Say};
 use crate::shell::{ProjectWork, Shell, on_editor};
@@ -50,6 +51,7 @@ enum Then {
 }
 
 /// The stream the prepared show is watched on: the window is the only one listening on it.
+const OUTPUT_WATCH: u32 = 0x4355_0006;
 const SHOW_WATCH: u32 = 0x5348_4f57;
 
 /// The newest position of the transport, left by the lane thread for the UI thread.
@@ -94,6 +96,8 @@ struct State {
 }
 
 pub struct CueEditor {
+    advanced: RefCell<Option<Rc<advanced::AdvancedOutput<Self>>>>,
+    video_menu: Cell<xhape_app::vj_view::output::Menu>,
     app: Arc<App>,
     shell: Weak<Shell>,
     project_work: Arc<ProjectWork>,
@@ -266,6 +270,59 @@ fn look_at_devices(app: &App, project: &Project, active: &str) -> (OutputConfig,
     (output, presence)
 }
 
+impl Host for CueEditor {
+    fn output_error(&self, message: String) {
+        self.window
+            .global::<crate::TimelineData>()
+            .set_message(message.into());
+    }
+    fn slot(&self) -> &RefCell<Option<Rc<advanced::AdvancedOutput<Self>>>> {
+        &self.advanced
+    }
+    fn backend(&self) -> &Arc<App> {
+        &self.app
+    }
+    fn shortcut(&self, combo: &str) -> Option<String> {
+        self.state
+            .borrow()
+            .keys
+            .find(combo)
+            .map(|binding| binding.action.clone())
+    }
+    fn native_stop_message(&self) -> String {
+        self.say("prefs.stop")
+    }
+    fn native_window(&self) -> &slint::Window {
+        self.window.window()
+    }
+    fn project(&self) -> std::cell::Ref<'_, xhape_project::Project> {
+        std::cell::Ref::map(self.state.borrow(), |s| s.document.project())
+    }
+    fn accepts_project_input(&self) -> bool {
+        self.accepts_project_input() && !self.editing.get() && !self.state.borrow().show_locked
+    }
+    fn step_history(self: &Rc<Self>, undo: bool) {
+        self.step_history(undo)
+    }
+    fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&App) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        self.background(work, done)
+    }
+    fn apply_output(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<xhape_project::ProjectState>,
+    ) -> Result<(), String> {
+        let state = answer.map_err(|e| e.to_string())?;
+        if self.project().meta.id == state.project.meta.id {
+            self.edited(Ok(state));
+        }
+        Ok(())
+    }
+}
+
 impl CueEditor {
     fn media_changed(self: &Rc<Self>, state: xhape_project::ProjectState) {
         self.edited(Ok(state));
@@ -281,6 +338,8 @@ impl CueEditor {
         let window = EditorWindow::new().map_err(|err| err.to_string())?;
         crate::apply_widgets!(window);
         let editor = Rc::new(Self {
+            advanced: RefCell::default(),
+            video_menu: Cell::default(),
             app,
             shell: Rc::downgrade(shell),
             project_work: Arc::default(),
@@ -476,7 +535,7 @@ impl CueEditor {
         w.on_save_and_close(self.forward(|e| e.save_and_then()));
         w.on_discard_and_close(self.forward(|e| e.discard_and_then()));
         w.on_open_graph(self.forward(|e| e.with_shell(|s| s.open_graph())));
-        w.on_open_advanced_output(self.forward(|e| e.with_shell(|s| s.open_advanced_output())));
+        w.on_open_advanced_output(self.forward(|e| e.open_advanced()));
         self.wire_live();
         self.wire_show();
         let weak = Rc::downgrade(self);
@@ -2182,6 +2241,7 @@ impl CueEditor {
 
     /// Builds the lanes again from the document, with the media known so far.
     fn reload_timeline(&self) {
+        self.advanced_changed();
         let (project, active) = {
             let state = self.state.borrow();
             (
@@ -2394,6 +2454,16 @@ impl CueEditor {
         let (live, feed) = (self.state.borrow().live, Arc::clone(&self.feed));
         self.load_media();
         let watched = Arc::clone(&self.feed);
+        self.app.video_output_watch(OUTPUT_WATCH, move |status| {
+            on_editor(move |editor| {
+                editor
+                    .video_menu
+                    .set(xhape_app::vj_view::output::Menu::of(&status, false, None));
+                editor.state.borrow_mut().menu_state = None;
+                editor.refresh();
+            });
+            true
+        });
         self.app.show_watch(SHOW_WATCH, move |state| {
             *watched.show.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
             watched.show_changed.store(true, Ordering::Release);
@@ -2695,6 +2765,15 @@ impl CueEditor {
             return;
         }
         state.menus = editor::menus(&menu_state);
+        let output = self.video_menu.get();
+        let words = output
+            .display_rows()
+            .map(|n| self.say1("vj.menu.display", &n.to_string()))
+            .collect::<Vec<_>>();
+        let before_help = state.menus.len() - 1;
+        state
+            .menus
+            .insert(before_help, editor::cue_output(&output, &words));
         let edit = menu_state.edit;
         state.menu_state = Some(menu_state);
         let titles = editor::titles(&state.menus, &state.keys, &|key| self.say(key));
@@ -2869,6 +2948,9 @@ impl CueEditor {
 
     fn run(self: &Rc<Self>, run: Run) {
         match run {
+            Run::AdvancedOutput => self.open_advanced(),
+            Run::Fullscreen(n) => self.route(n, true),
+            Run::Windowed(n) => self.route(n, false),
             Run::New => self.guard(Then::New),
             Run::Open => self.guard(Then::Open),
             Run::Save => self.save(false, None),
@@ -3053,9 +3135,7 @@ impl CueEditor {
             | Run::DisableOutput
             | Run::TestCard
             | Run::Snapshot
-            | Run::Fullscreen(_)
             | Run::Record
-            | Run::AdvancedOutput
             | Run::LaunchClip
             | Run::CutClip
             | Run::CopyClip
@@ -3089,6 +3169,34 @@ impl CueEditor {
                 }
             },
         );
+    }
+
+    pub(crate) fn remote_action(self: &Rc<Self>, action: xhape_app::control::WindowAction) {
+        use xhape_app::control::WindowAction;
+        if !self.accepts_project_input() {
+            return;
+        }
+        match action {
+            WindowAction::Play => self.play(),
+            WindowAction::ViewEdit => self.set_view(false),
+            WindowAction::ViewLive => self.set_view(true),
+        }
+    }
+
+    /// The dispatcher released the old output. Keep local edits and change only the active timeline.
+    pub(crate) fn timeline_advanced(self: &Rc<Self>, project: &str, active: String) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.document.project().meta.id != project
+                || state.document.project().timeline(&active).is_none()
+            {
+                return;
+            }
+            state.document.set_active(active);
+        }
+        self.reload_timeline();
+        self.after_edit_state();
+        self.reopen_output();
     }
 
     fn play(self: &Rc<Self>) {
@@ -3370,6 +3478,8 @@ impl Drop for CueEditor {
             return;
         }
         self.feed.gone.store(true, Ordering::Release);
+        self.close_advanced();
+        self.app.watches().stop(OUTPUT_WATCH);
         self.app.show_unwatch(SHOW_WATCH);
     }
 }

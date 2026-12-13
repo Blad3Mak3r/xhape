@@ -30,6 +30,7 @@ pub struct Monitor {
 /// How a window is opened. Sizes and positions are logical.
 #[derive(Debug, Clone)]
 pub struct WindowSpec {
+    pub display: String,
     /// Begins with [`LABEL_PREFIX`]; the platform names the window by it.
     pub label: String,
     pub title: String,

@@ -75,6 +75,7 @@ impl VideoOutput {
             // Each screen a little further in, so windows on one display do not hide each other.
             let step = 80.0 + 40.0 * route.index as f64;
             WindowSpec {
+                display: display.id.clone(),
                 label,
                 title: title(name),
                 position: (x + step, y + step),
@@ -83,6 +84,7 @@ impl VideoOutput {
             }
         } else {
             WindowSpec {
+                display: display.id.clone(),
                 label,
                 title: title(name),
                 position: (x, y),
