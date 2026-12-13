@@ -3,6 +3,127 @@
 // `editor` test catches. Keep a key in this list when the glue starts using it.
 export global Words {
     public pure function label(key: string) -> string {
+        if key == "voice.scope.xhape" { return @tr("voice.scope.xhape" => "Xhape voice"); }
+        if key == "voice.keySaved" { return @tr("voice.keySaved" => "Key saved in the system credential store"); }
+        if key == "voice.keySession" { return @tr("voice.keySession" => "Key available for this session"); }
+        if key == "voice.keyMissing" { return @tr("voice.keyMissing" => "Add your API key to generate speech"); }
+        if key == "prefs.voices" { return @tr("prefs.voices" => "Voices"); }
+        if key == "prefs.voicesHint" { return @tr("prefs.voicesHint" => "Generating speech uses credits from your ElevenLabs account. Saved audio plays offline."); }
+        if key == "out.driver" { return @tr("out.driver" => "Audio driver"); }
+        if key == "prefs.listening" { return @tr("prefs.listening" => "Listening"); }
+        if key == "prefs.readWarning" { return @tr("prefs.readWarning" => "Could not read local preferences. Saving a change will replace them with the current settings."); }
+        if key == "prefs.project" { return @tr("prefs.project" => "Project outputs"); }
+        if key == "prefs.projectHint" { return @tr("prefs.projectHint" => "These outputs travel with the project. Assign devices in Audio routing or Timecode & clock."); }
+        if key == "prefs.saveProject" { return @tr("prefs.saveProject" => "Save the project to keep these changes. Undo is available in the editor."); }
+        if key == "prefs.signals" { return @tr("prefs.signals" => "Timecode signals"); }
+        if key == "prefs.stop" { return @tr("prefs.stop" => "Stop playback and leave the prepared or locked show before changing outputs."); }
+        if key == "prefs.audio" { return @tr("prefs.audio" => "Audio routing"); }
+        if key == "prefs.sync" { return @tr("prefs.sync" => "Timecode & clock"); }
+        if key == "prefs.inputs" { return @tr("prefs.inputs" => "Audio inputs"); }
+        if key == "prefs.control" { return @tr("prefs.control" => "Remote control"); }
+        if key == "prefs.video" { return @tr("prefs.video" => "Video & capture"); }
+        if key == "prefs.keys" { return @tr("prefs.keys" => "Shortcuts"); }
+        if key == "prefs.general" { return @tr("prefs.general" => "General"); }
+        if key == "prefs.audioHint" { return @tr("prefs.audioHint" => "Choose the playback devices, then assign their channels."); }
+        if key == "prefs.syncHint" { return @tr("prefs.syncHint" => "Assign each output separately. Latency is measured in milliseconds."); }
+        if key == "prefs.inputsHint" { return @tr("prefs.inputsHint" => "Choose a device and channel for each source."); }
+        if key == "prefs.controlHint" { return @tr("prefs.controlHint" => "Enable only the inputs you trust. Network inputs can control playback."); }
+        if key == "prefs.videoHint" { return @tr("prefs.videoHint" => "Choose where Xhape saves captures and recordings."); }
+        if key == "prefs.keysHint" { return @tr("prefs.keysHint" => "Select a shortcut and press the new keys. Escape cancels."); }
+        if key == "prefs.generalHint" { return @tr("prefs.generalHint" => "These settings apply to all projects on this computer."); }
+        if key == "prefs.language" { return @tr("prefs.language" => "Language"); }
+        if key == "prefs.main" { return @tr("prefs.main" => "Main mix"); }
+        if key == "prefs.preview" { return @tr("prefs.preview" => "Preview"); }
+        if key == "prefs.operator" { return @tr("prefs.operator" => "Operator"); }
+        if key == "prefs.click" { return @tr("prefs.click" => "Metronome"); }
+        if key == "prefs.channels" { return @tr("prefs.channels" => "Channels"); }
+        if key == "prefs.latency" { return @tr("prefs.latency" => "Latency (ms)"); }
+        if key == "prefs.mic" { return @tr("prefs.mic" => "Voice microphone"); }
+        if key == "prefs.analysis" { return @tr("prefs.analysis" => "Audio analysis"); }
+        if key == "prefs.grid" { return @tr("prefs.grid" => "Grid audio"); }
+        if key == "prefs.mtcin" { return @tr("prefs.mtcin" => "MTC input"); }
+        if key == "prefs.ltcin" { return @tr("prefs.ltcin" => "LTC input"); }
+        if key == "prefs.clock" { return @tr("prefs.clock" => "MIDI clock output"); }
+        if key == "prefs.snap" { return @tr("prefs.snap" => "Snapshots"); }
+        if key == "prefs.add" { return @tr("prefs.add" => "Add snapshots to project"); }
+        if key == "prefs.rec" { return @tr("prefs.rec" => "Recordings"); }
+        if key == "prefs.frames" { return @tr("prefs.frames" => "Latency next time the output opens (frames)"); }
+        if key == "prefs.on" { return @tr("prefs.on" => "On"); }
+        if key == "prefs.off" { return @tr("prefs.off" => "Off"); }
+        if key == "prefs.default" { return @tr("prefs.default" => "System default"); }
+        if key == "prefs.browse" { return @tr("prefs.browse" => "Choose…"); }
+        if key == "prefs.port" { return @tr("prefs.port" => "UDP port"); }
+        if key == "prefs.universe" { return @tr("prefs.universe" => "Universe (blank for all)"); }
+        if key == "prefs.feedback" { return @tr("prefs.feedback" => "MIDI feedback"); }
+        if key == "prefs.midi" { return @tr("prefs.midi" => "MIDI controller"); }
+        if key == "prefs.refresh" { return @tr("prefs.refresh" => "Refresh devices"); }
+        if key == "prefs.busy" { return @tr("prefs.busy" => "Updating…"); }
+        if key == "prefs.saved" { return @tr("prefs.saved" => "Saved on this computer"); }
+        if key == "prefs.local" { return @tr("prefs.local" => "Changes are saved automatically on this computer."); }
+        if key == "prefs.invalid" { return @tr("prefs.invalid" => "Check the value and try again."); }
+        if key == "prefs.conflict" { return @tr("prefs.conflict" => "Shortcut already assigned to"); }
+        if key == "prefs.filter" { return @tr("prefs.filter" => "Find an action…"); }
+        if key == "prefs.missing" { return @tr("prefs.missing" => "Disconnected"); }
+        if key == "prefs.done" { return @tr("prefs.done" => "Done"); }
+        if key == "shortcuts.recording" { return @tr("shortcuts.recording" => "Press the new keys"); }
+        if key == "shortcuts.none" { return @tr("shortcuts.none" => "None"); }
+        if key == "shortcuts.clear" { return @tr("shortcuts.clear" => "Clear"); }
+        if key == "shortcuts.reset" { return @tr("shortcuts.reset" => "Reset"); }
+        if key == "shortcuts.resetAll" { return @tr("shortcuts.resetAll" => "Reset all"); }
+        if key == "shortcuts.group.transport" { return @tr("shortcuts.group.transport" => "Transport"); }
+        if key == "shortcuts.group.file" { return @tr("shortcuts.group.file" => "Project"); }
+        if key == "shortcuts.group.edit" { return @tr("shortcuts.group.edit" => "Edit"); }
+        if key == "shortcuts.group.timeline" { return @tr("shortcuts.group.timeline" => "Timeline"); }
+        if key == "shortcuts.group.view" { return @tr("shortcuts.group.view" => "View"); }
+        if key == "shortcuts.action.playPause" { return @tr("shortcuts.action.playPause" => "Play / pause"); }
+        if key == "shortcuts.action.stop" { return @tr("shortcuts.action.stop" => "Stop and go to start"); }
+        if key == "shortcuts.action.frameBack" { return @tr("shortcuts.action.frameBack" => "One frame back"); }
+        if key == "shortcuts.action.frameForward" { return @tr("shortcuts.action.frameForward" => "One frame forward"); }
+        if key == "shortcuts.action.secondBack" { return @tr("shortcuts.action.secondBack" => "One second back"); }
+        if key == "shortcuts.action.secondForward" { return @tr("shortcuts.action.secondForward" => "One second forward"); }
+        if key == "shortcuts.action.panic" { return @tr("shortcuts.action.panic" => "Panic (stop everything)"); }
+        if key == "shortcuts.action.new" { return @tr("shortcuts.action.new" => "New project"); }
+        if key == "shortcuts.action.open" { return @tr("shortcuts.action.open" => "Open project"); }
+        if key == "shortcuts.action.save" { return @tr("shortcuts.action.save" => "Save"); }
+        if key == "shortcuts.action.saveAs" { return @tr("shortcuts.action.saveAs" => "Save as"); }
+        if key == "shortcuts.action.close" { return @tr("shortcuts.action.close" => "Close project"); }
+        if key == "shortcuts.action.setup" { return @tr("shortcuts.action.setup" => "Open Preferences"); }
+        if key == "shortcuts.action.importAudio" { return @tr("shortcuts.action.importAudio" => "Add audio"); }
+        if key == "shortcuts.action.undo" { return @tr("shortcuts.action.undo" => "Undo"); }
+        if key == "shortcuts.action.redo" { return @tr("shortcuts.action.redo" => "Redo"); }
+        if key == "shortcuts.action.selectAll" { return @tr("shortcuts.action.selectAll" => "Select all"); }
+        if key == "shortcuts.action.delete" { return @tr("shortcuts.action.delete" => "Delete selection"); }
+        if key == "shortcuts.action.deselect" { return @tr("shortcuts.action.deselect" => "Deselect"); }
+        if key == "shortcuts.action.split" { return @tr("shortcuts.action.split" => "Split clip at playhead"); }
+        if key == "shortcuts.action.addNote" { return @tr("shortcuts.action.addNote" => "Add note"); }
+        if key == "shortcuts.action.renameTrack" { return @tr("shortcuts.action.renameTrack" => "Rename track"); }
+        if key == "shortcuts.action.toggleSnap" { return @tr("shortcuts.action.toggleSnap" => "Snap on / off"); }
+        if key == "shortcuts.action.cycleRipple" { return @tr("shortcuts.action.cycleRipple" => "Change ripple mode"); }
+        if key == "shortcuts.action.addMarker" { return @tr("shortcuts.action.addMarker" => "Add marker at playhead"); }
+        if key == "shortcuts.action.addRegion" { return @tr("shortcuts.action.addRegion" => "Add region from selection"); }
+        if key == "shortcuts.action.previousMarker" { return @tr("shortcuts.action.previousMarker" => "Previous marker"); }
+        if key == "shortcuts.action.nextMarker" { return @tr("shortcuts.action.nextMarker" => "Next marker"); }
+        if key == "shortcuts.action.previousTimeline" { return @tr("shortcuts.action.previousTimeline" => "Previous timeline"); }
+        if key == "shortcuts.action.nextTimeline" { return @tr("shortcuts.action.nextTimeline" => "Next timeline"); }
+        if key == "shortcuts.action.viewEdit" { return @tr("shortcuts.action.viewEdit" => "Edit view"); }
+        if key == "shortcuts.action.viewLive" { return @tr("shortcuts.action.viewLive" => "Live view"); }
+        if key == "shortcuts.action.zoomIn" { return @tr("shortcuts.action.zoomIn" => "Zoom in"); }
+        if key == "shortcuts.action.zoomOut" { return @tr("shortcuts.action.zoomOut" => "Zoom out"); }
+        if key == "shortcuts.action.zoomFit" { return @tr("shortcuts.action.zoomFit" => "Zoom to fit"); }
+        if key == "shortcuts.action.toggleInspector" { return @tr("shortcuts.action.toggleInspector" => "Show / hide Inspector"); }
+        if key == "project.frameRate" { return @tr("project.frameRate" => "Frame rate"); }
+        if key == "cueSheet.lang" { return @tr("cueSheet.lang" => "en"); }
+        if key == "cueSheet.title" { return @tr("cueSheet.title" => "Cue sheet"); }
+        if key == "cueSheet.timeline" { return @tr("cueSheet.timeline" => "Timeline"); }
+        if key == "cueSheet.empty" { return @tr("cueSheet.empty" => "This timeline has no cues."); }
+        if key == "cueSheet.number" { return @tr("cueSheet.number" => "No."); }
+        if key == "cueSheet.timecode" { return @tr("cueSheet.timecode" => "Timecode"); }
+        if key == "cueSheet.name" { return @tr("cueSheet.name" => "Name"); }
+        if key == "cueSheet.kind" { return @tr("cueSheet.kind" => "Type"); }
+        if key == "cueSheet.action" { return @tr("cueSheet.action" => "Action"); }
+        if key == "cueSheet.detail" { return @tr("cueSheet.detail" => "Detail"); }
+        if key == "cueSheet.track" { return @tr("cueSheet.track" => "Track"); }
+        if key == "cueSheet.duration" { return @tr("cueSheet.duration" => "Duration"); }
         if key == "menu.file" { return @tr("menu.file" => "File"); }
         if key == "menu.edit" { return @tr("menu.edit" => "Edit"); }
         if key == "menu.track" { return @tr("menu.track" => "Track"); }

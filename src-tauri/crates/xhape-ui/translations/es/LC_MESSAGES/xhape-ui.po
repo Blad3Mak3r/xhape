@@ -2795,6 +2795,278 @@ msgctxt "setup.analysis.levels"
 msgid "What it hears now"
 msgstr "Lo que oye ahora"
 
+msgctxt "prefs.voices"
+msgid "Voices"
+msgstr "Voces"
+
+msgctxt "prefs.voicesHint"
+msgid "Generating speech uses credits from your ElevenLabs account. Saved audio plays offline."
+msgstr "Generar voz consume créditos de tu cuenta de ElevenLabs. El audio guardado se reproduce sin conexión."
+
+msgctxt "prefs.resetHint"
+msgid "Restore all default shortcuts on this computer?"
+msgstr "¿Restaurar todos los atajos predeterminados en este equipo?"
+
+msgctxt "prefs.deleteHint"
+msgid "Remove the API key from this session and the system credential store?"
+msgstr "¿Eliminar la clave API de esta sesión y del almacén de credenciales del sistema?"
+
+msgctxt "prefs.cancel"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "prefs.driver"
+msgid "Change audio driver"
+msgstr "Cambiar controlador de audio"
+
+msgctxt "prefs.driverHint"
+msgid "Changing drivers clears all audio and LTC routes on this computer. Continue?"
+msgstr "Al cambiar el controlador se borran las rutas de audio y LTC de este equipo. ¿Continuar?"
+
+msgctxt "prefs.listening"
+msgid "Listening"
+msgstr "Escuchando"
+
+msgctxt "prefs.readWarning"
+msgid "Could not read local preferences. Saving a change will replace them with the current settings."
+msgstr "No se han podido leer las preferencias locales. Si guardas un cambio, se reemplazarán por los ajustes actuales."
+
+msgctxt "prefs.name"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "prefs.addRoute"
+msgid "Add"
+msgstr "Añadir"
+
+msgctxt "prefs.apply"
+msgid "Apply"
+msgstr "Aplicar"
+
+msgctxt "prefs.remove"
+msgid "Remove"
+msgstr "Eliminar"
+
+msgctxt "prefs.host"
+msgid "Host or IP address"
+msgstr "Servidor o dirección IP"
+
+msgctxt "prefs.project"
+msgid "Project outputs"
+msgstr "Salidas del proyecto"
+
+msgctxt "prefs.projectHint"
+msgid "These outputs travel with the project. Assign devices in Audio routing or Timecode & clock."
+msgstr "Estas salidas viajan con el proyecto. Asigna dispositivos en Rutas de audio o Código de tiempo y reloj."
+
+msgctxt "prefs.saveProject"
+msgid "Save the project to keep these changes. Undo is available in the editor."
+msgstr "Guarda el proyecto para conservar estos cambios. Puedes deshacerlos en el editor."
+
+msgctxt "prefs.removeHint"
+msgid "Remove this output? Tracks using it may go silent."
+msgstr "¿Eliminar esta salida? Las pistas que la usan pueden quedar en silencio."
+
+msgctxt "prefs.signals"
+msgid "Timecode signals"
+msgstr "Señales de código de tiempo"
+
+msgctxt "prefs.stop"
+msgid "Stop playback and leave the prepared or locked show before changing outputs."
+msgstr "Detén la reproducción y sal del espectáculo preparado o bloqueado antes de cambiar las salidas."
+
+msgctxt "prefs.audio"
+msgid "Audio routing"
+msgstr "Rutas de audio"
+
+msgctxt "prefs.sync"
+msgid "Timecode & clock"
+msgstr "Código de tiempo y reloj"
+
+msgctxt "prefs.inputs"
+msgid "Audio inputs"
+msgstr "Entradas de audio"
+
+msgctxt "prefs.control"
+msgid "Remote control"
+msgstr "Control remoto"
+
+msgctxt "prefs.video"
+msgid "Video & capture"
+msgstr "Vídeo y captura"
+
+msgctxt "prefs.keys"
+msgid "Shortcuts"
+msgstr "Atajos"
+
+msgctxt "prefs.general"
+msgid "General"
+msgstr "General"
+
+msgctxt "prefs.audioHint"
+msgid "Choose the playback devices, then assign their channels."
+msgstr "Elige los dispositivos de reproducción y asigna sus canales."
+
+msgctxt "prefs.syncHint"
+msgid "Assign each output separately. Latency is measured in milliseconds."
+msgstr "Asigna cada salida por separado. La latencia se mide en milisegundos."
+
+msgctxt "prefs.inputsHint"
+msgid "Choose a device and channel for each source."
+msgstr "Elige un dispositivo y un canal para cada fuente."
+
+msgctxt "prefs.controlHint"
+msgid "Enable only the inputs you trust. Network inputs can control playback."
+msgstr "Activa solo entradas de confianza. Las entradas de red pueden controlar la reproducción."
+
+msgctxt "prefs.videoHint"
+msgid "Choose where Xhape saves captures and recordings."
+msgstr "Elige dónde se guardan las capturas y grabaciones."
+
+msgctxt "prefs.keysHint"
+msgid "Select a shortcut and press the new keys. Escape cancels."
+msgstr "Selecciona un atajo y pulsa las nuevas teclas. Escape cancela."
+
+msgctxt "prefs.generalHint"
+msgid "These settings apply to all projects on this computer."
+msgstr "Estos ajustes se aplican a todos los proyectos de este equipo."
+
+msgctxt "prefs.language"
+msgid "Language"
+msgstr "Idioma"
+
+msgctxt "prefs.main"
+msgid "Main mix"
+msgstr "Mezcla principal"
+
+msgctxt "prefs.preview"
+msgid "Preview"
+msgstr "Preescucha"
+
+msgctxt "prefs.operator"
+msgid "Operator"
+msgstr "Operador"
+
+msgctxt "prefs.click"
+msgid "Metronome"
+msgstr "Metrónomo"
+
+msgctxt "prefs.channels"
+msgid "Channels"
+msgstr "Canales"
+
+msgctxt "prefs.latency"
+msgid "Latency (ms)"
+msgstr "Latencia (ms)"
+
+msgctxt "prefs.mic"
+msgid "Voice microphone"
+msgstr "Micrófono de voz"
+
+msgctxt "prefs.analysis"
+msgid "Audio analysis"
+msgstr "Análisis de audio"
+
+msgctxt "prefs.grid"
+msgid "Grid audio"
+msgstr "Audio de la cuadrícula"
+
+msgctxt "prefs.mtcin"
+msgid "MTC input"
+msgstr "Entrada MTC"
+
+msgctxt "prefs.ltcin"
+msgid "LTC input"
+msgstr "Entrada LTC"
+
+msgctxt "prefs.clock"
+msgid "MIDI clock output"
+msgstr "Salida de reloj MIDI"
+
+msgctxt "prefs.snap"
+msgid "Snapshots"
+msgstr "Capturas"
+
+msgctxt "prefs.add"
+msgid "Add snapshots to project"
+msgstr "Añadir capturas al proyecto"
+
+msgctxt "prefs.rec"
+msgid "Recordings"
+msgstr "Grabaciones"
+
+msgctxt "prefs.frames"
+msgid "Latency next time the output opens (frames)"
+msgstr "Latencia al volver a abrir la salida (fotogramas)"
+
+msgctxt "prefs.on"
+msgid "On"
+msgstr "Activado"
+
+msgctxt "prefs.off"
+msgid "Off"
+msgstr "Desactivado"
+
+msgctxt "prefs.default"
+msgid "System default"
+msgstr "Predeterminado del sistema"
+
+msgctxt "prefs.browse"
+msgid "Choose…"
+msgstr "Elegir…"
+
+msgctxt "prefs.port"
+msgid "UDP port"
+msgstr "Puerto UDP"
+
+msgctxt "prefs.universe"
+msgid "Universe (blank for all)"
+msgstr "Universo (vacío para todos)"
+
+msgctxt "prefs.feedback"
+msgid "MIDI feedback"
+msgstr "Retorno MIDI"
+
+msgctxt "prefs.midi"
+msgid "MIDI controller"
+msgstr "Controlador MIDI"
+
+msgctxt "prefs.refresh"
+msgid "Refresh devices"
+msgstr "Actualizar dispositivos"
+
+msgctxt "prefs.busy"
+msgid "Updating…"
+msgstr "Actualizando…"
+
+msgctxt "prefs.saved"
+msgid "Saved on this computer"
+msgstr "Guardado en este equipo"
+
+msgctxt "prefs.local"
+msgid "Changes are saved automatically on this computer."
+msgstr "Los cambios se guardan automáticamente en este equipo."
+
+msgctxt "prefs.invalid"
+msgid "Check the value and try again."
+msgstr "Revisa el valor e inténtalo de nuevo."
+
+msgctxt "prefs.conflict"
+msgid "Shortcut already assigned to"
+msgstr "Atajo ya asignado a"
+
+msgctxt "prefs.filter"
+msgid "Find an action…"
+msgstr "Buscar una acción…"
+
+msgctxt "prefs.missing"
+msgid "Disconnected"
+msgstr "Desconectado"
+
+msgctxt "prefs.done"
+msgid "Done"
+msgstr "Listo"
+
 msgctxt "dialog.retry"
 msgid "Try again"
 msgstr "Volver a intentar"
