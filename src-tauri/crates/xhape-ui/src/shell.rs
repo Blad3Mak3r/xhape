@@ -900,18 +900,6 @@ impl Shell {
         }
     }
 
-    /// The Advanced Output window, which only a VJ show has; the editor of the show owns it.
-    pub(crate) fn open_advanced_output(self: &Rc<Self>) {
-        if !self.app.project_is_vj() {
-            log::warn!("the advanced output requires an open VJ project");
-            return;
-        }
-        let editor = self.windows.borrow().vj.clone();
-        if let Some(editor) = editor {
-            editor.open_advanced();
-        }
-    }
-
     /// Replaces the current editor only after the next document has been opened.
     pub(crate) fn replace_editor(
         self: &Rc<Self>,

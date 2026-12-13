@@ -49,7 +49,7 @@ use crate::vj_inspector::InspectorView;
 use crate::vj_library::{LibraryView, MediaInputs};
 use crate::{VjData, VjWindow, Words, links};
 
-mod advanced;
+use crate::advanced::{self, Host};
 mod browse;
 mod dock;
 mod file_drop;
@@ -182,7 +182,7 @@ pub struct VjEditor {
     dock: RefCell<dock::Dock>,
     monitors: RefCell<Monitors>,
     /// The Advanced Output window, once it was opened.
-    advanced: RefCell<Option<Rc<advanced::AdvancedOutput>>>,
+    advanced: RefCell<Option<Rc<advanced::AdvancedOutput<Self>>>>,
     /// Map mode: what waits for a source, the marks of the mappings and the keys sent to the backend.
     map: RefCell<map::MapView>,
     /// The import of mappings that waits for the user to decide about the ones it would overwrite.
@@ -203,6 +203,61 @@ fn open_output(app: &App, project: &Project, feed: &Arc<Feed>) -> Result<OutputI
     app.send_transport(Command::Seek(start))
         .map_err(|err| err.to_string())?;
     Ok(info)
+}
+
+impl Host for VjEditor {
+    fn output_error(&self, message: String) {
+        self.data().set_message(message.into());
+    }
+    fn slot(&self) -> &RefCell<Option<Rc<advanced::AdvancedOutput<Self>>>> {
+        &self.advanced
+    }
+    fn backend(&self) -> &Arc<App> {
+        &self.app
+    }
+    fn shortcut(&self, combo: &str) -> Option<String> {
+        self.state
+            .borrow()
+            .keys
+            .find(combo)
+            .map(|binding| binding.action.clone())
+    }
+    fn native_stop_message(&self) -> String {
+        self.say("prefs.stop")
+    }
+    fn native_window(&self) -> &slint::Window {
+        self.window.window()
+    }
+    fn project(&self) -> std::cell::Ref<'_, xhape_project::Project> {
+        std::cell::Ref::map(self.state.borrow(), |s| s.document.project())
+    }
+    fn accepts_project_input(&self) -> bool {
+        self.accepts_project_input()
+    }
+    fn step_history(self: &Rc<Self>, undo: bool) {
+        self.step_history(undo)
+    }
+    fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&App) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        self.background(work, done)
+    }
+    fn apply_output(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<xhape_project::ProjectState>,
+    ) -> Result<(), String> {
+        let state = answer.map_err(|e| e.to_string())?;
+        if self.project().meta.id == state.project.meta.id {
+            self.state
+                .borrow_mut()
+                .document
+                .apply(state.project, state.active);
+            self.after_edit();
+        }
+        Ok(())
+    }
 }
 
 impl VjEditor {
@@ -284,6 +339,7 @@ impl VjEditor {
                     test_card: false,
                     displays: 1,
                     fullscreen: None,
+                    windowed: None,
                 },
                 hap: None,
                 stopping_record: false,
@@ -1874,6 +1930,7 @@ impl VjEditor {
             | Run::TestCard
             | Run::Snapshot
             | Run::Fullscreen(_)
+            | Run::Windowed(_)
             | Run::Record => self.output_menu(run),
             Run::AdvancedOutput => self.open_advanced(),
             Run::Panel(_)

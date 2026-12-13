@@ -232,8 +232,44 @@ fn the_output_menu_should_tick_what_the_output_reports() {
         .find(|row| row.label == Label::Key("vj.menu.fullscreen"))
         .unwrap();
     let ticks: Vec<bool> = fullscreen.sub.iter().map(|row| row.checked).collect();
-    // Windowed, a rule, display 1 and display 2.
-    assert_eq!(ticks, [false, false, false, true]);
-    assert_eq!(fullscreen.sub[3].run, Some(editor::Run::Fullscreen(2)));
-    assert_eq!(fullscreen.sub[3].action, Some("fullscreen2"));
+
+    assert_eq!(ticks, [false, true]);
+    assert_eq!(fullscreen.sub[1].run, Some(editor::Run::Fullscreen(2)));
+    assert_eq!(fullscreen.sub[1].action, Some("fullscreen2"));
+}
+
+#[test]
+fn both_editors_offer_the_same_windowed_and_fullscreen_routes() {
+    let output = output::Menu {
+        displays: 2,
+        windowed: Some(2),
+        ..Default::default()
+    };
+    let words = vec!["Display 1".into(), "Display 2".into()];
+    let cue = editor::cue_output(&output, &words);
+    let menus = editor::vj_menus(&editor::VjMenuState {
+        output,
+        display_words: words,
+        ..Default::default()
+    });
+    for menu in [&cue, &menus[6]] {
+        let rows = |key| {
+            &menu
+                .rows
+                .iter()
+                .find(|r| r.label == Label::Key(key))
+                .unwrap()
+                .sub
+        };
+        let windowed = rows("vj.menu.windowed");
+        assert_eq!(windowed.len(), 2);
+        assert!(windowed[1].checked && !windowed[0].checked);
+        assert_eq!(windowed[1].run, Some(editor::Run::Windowed(2)));
+        assert!(rows("vj.menu.fullscreen").iter().all(|r| !r.checked));
+        assert!(
+            menu.rows
+                .iter()
+                .any(|r| r.run == Some(editor::Run::AdvancedOutput))
+        );
+    }
 }

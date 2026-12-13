@@ -288,8 +288,9 @@ pub enum Run {
     TestCard,
     Snapshot,
     Fullscreen(u8),
+    Windowed(u8),
     Record,
-    /// The window of the advanced output, which only a VJ show has.
+    /// The shared Advanced Output window.
     AdvancedOutput,
     /// A row of the context menu that is open: the index of what it does.
     Context(u8),
@@ -343,7 +344,8 @@ impl Run {
             "zoomIn" => Self::ZoomIn,
             "zoomOut" => Self::ZoomOut,
             "zoomFit" => Self::ZoomFit,
-            _ => return None,
+            "output" => Self::AdvancedOutput,
+            _ => Self::Fullscreen(output::display_of_action(id)?.try_into().ok()?),
         })
     }
 }
@@ -976,7 +978,8 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                     .ticked(s.output.test_card),
                 Row::item("vj.menu.snapshot", Some("snapshot"), Some(Run::Snapshot)),
                 Row::rule(),
-                Row::submenu("vj.menu.fullscreen", fullscreen_rows(s)),
+                display_menu(&s.output, &s.display_words, true),
+                display_menu(&s.output, &s.display_words, false),
             ],
         },
         Menu {
@@ -1030,25 +1033,51 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
     ]
 }
 
-/// The rows of the Full screen output menu: a window, then each display, ticked where the output is.
-fn fullscreen_rows(s: &VjMenuState) -> Vec<Row> {
-    let mut rows = vec![
-        Row::item("vj.menu.windowed", None, Some(Run::Fullscreen(0))).ticked(s.output.windowed()),
-        Row::rule(),
-    ];
-    rows.extend(s.output.display_rows().map(|n| {
-        let words = s
-            .display_words
-            .get(n as usize - 1)
-            .cloned()
-            .unwrap_or_default();
-        let mut row =
-            Row::new(MenuKind::Item, Label::Raw(words)).ticked(s.output.fullscreen == Some(n));
-        row.action = output::fullscreen_action(n);
-        row.run = Some(Run::Fullscreen(u8::try_from(n).unwrap_or(u8::MAX)));
-        row
-    }));
-    rows
+fn display_menu(output: &output::Menu, words: &[String], full: bool) -> Row {
+    let checked = if full {
+        output.fullscreen
+    } else {
+        output.windowed
+    };
+    let rows = output
+        .display_rows()
+        .zip(words)
+        .map(|(n, words)| {
+            let mut row =
+                Row::new(MenuKind::Item, Label::Raw(words.clone())).ticked(checked == Some(n));
+            if full {
+                row.action = output::fullscreen_action(n);
+            }
+            row.run = u8::try_from(n)
+                .ok()
+                .map(if full { Run::Fullscreen } else { Run::Windowed });
+            row
+        })
+        .collect();
+    Row::submenu(
+        if full {
+            "vj.menu.fullscreen"
+        } else {
+            "vj.menu.windowed"
+        },
+        rows,
+    )
+}
+
+pub fn cue_output(output: &output::Menu, words: &[String]) -> Menu {
+    Menu {
+        title: "vj.menu.output",
+        rows: vec![
+            Row::item(
+                "vj.menu.advancedOutput",
+                Some("output"),
+                Some(Run::AdvancedOutput),
+            ),
+            Row::rule(),
+            display_menu(output, words, true),
+            display_menu(output, words, false),
+        ],
+    }
 }
 
 /// The rows of the Layouts menu: the built-in layouts, the saved ones, saving the current one, deleting a saved one
