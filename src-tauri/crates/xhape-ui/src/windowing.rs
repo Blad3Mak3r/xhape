@@ -85,6 +85,31 @@ impl Default for SlintWindowing {
     }
 }
 
+// GTK ignores rfd's set_parent. Lower topmost windows until the picker closes.
+#[cfg(target_os = "linux")]
+pub(crate) fn set_gtk_picker_open(window: &slint::Window, open: bool) {
+    window.with_winit_window(|native| {
+        native.set_window_level(if open {
+            WindowLevel::Normal
+        } else {
+            WindowLevel::AlwaysOnTop
+        });
+    });
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn keep_above_on_map(window: &slint::Window) {
+    // X11 may discard the initial request before the window manager maps the window.
+    let mut mapped = false;
+    window.on_winit_window_event(move |window, event| {
+        if !mapped && matches!(event, WindowEvent::Occluded(_) | WindowEvent::Focused(true)) {
+            mapped = true;
+            window.with_winit_window(|native| native.set_window_level(WindowLevel::AlwaysOnTop));
+        }
+        EventResult::Propagate
+    });
+}
+
 pub(crate) enum WindowPresentation {
     Normal,
     Above,
@@ -99,16 +124,7 @@ pub(crate) fn place<W: slint::ComponentHandle + 'static>(
 ) {
     #[cfg(target_os = "linux")]
     if matches!(presentation, WindowPresentation::Above) {
-        // X11 may discard the initial request before the window manager maps the window.
-        let mut mapped = false;
-        window.window().on_winit_window_event(move |window, event| {
-            if !mapped && matches!(event, WindowEvent::Occluded(_) | WindowEvent::Focused(true)) {
-                mapped = true;
-                window
-                    .with_winit_window(|native| native.set_window_level(WindowLevel::AlwaysOnTop));
-            }
-            EventResult::Propagate
-        });
+        keep_above_on_map(window.window());
     }
 
     let weak = window.as_weak();

@@ -541,13 +541,13 @@ impl Shell {
             .with_winit_window(|native| dialog.clone().set_parent(native))
             .unwrap_or(dialog);
         #[cfg(target_os = "linux")]
-        Self::set_gtk_picker_open(welcome, true);
+        windowing::set_gtk_picker_open(welcome.window(), true);
         self.background(
             move |_| dialog.pick_file(),
             |shell, picked| {
                 #[cfg(target_os = "linux")]
                 if let Some(welcome) = &shell.windows.borrow().welcome {
-                    Self::set_gtk_picker_open(welcome, false);
+                    windowing::set_gtk_picker_open(welcome.window(), false);
                 }
                 match picked {
                     Some(path) => shell.open_editor(Some(path), false, None, None),
@@ -555,20 +555,6 @@ impl Shell {
                 }
             },
         );
-    }
-
-    #[cfg(target_os = "linux")]
-    fn set_gtk_picker_open(welcome: &WelcomeWindow, open: bool) {
-        use slint::winit_030::winit::window::WindowLevel;
-
-        // rfd's GTK backend ignores set_parent, so let its picker appear over Welcome.
-        welcome.window().with_winit_window(|native| {
-            native.set_window_level(if open {
-                WindowLevel::Normal
-            } else {
-                WindowLevel::AlwaysOnTop
-            });
-        });
     }
 
     /// Replaces the welcome window with the editor on `path` (or the pending file), or on a new show of
@@ -677,6 +663,8 @@ impl Shell {
             if let Err(err) = window.show() {
                 log::error!("{err}");
             }
+            #[cfg(target_os = "linux")]
+            windowing::keep_above_on_map(window.window());
             window.invoke_refresh();
         }
     }

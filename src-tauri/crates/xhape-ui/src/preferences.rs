@@ -1,5 +1,6 @@
 //! One machine settings window shared by both editors. Hardware queries run on a worker.
 use crate::{MenuEntry, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor};
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::sync::{Arc, Mutex};
 use xhape_app::{
@@ -923,7 +924,6 @@ pub fn create(
     });
     let weak = w.as_weak();
     w.on_drag_window(move || {
-        use slint::winit_030::WinitWindowAccessor;
         if let Some(w) = weak.upgrade() {
             w.window().with_winit_window(|native| {
                 let _ = native.drag_window();
@@ -1017,7 +1017,17 @@ pub fn create(
     w.on_edit(move |id, text, index| {
         if let Some(w) = weak.upgrade() {
             let value = if index == -3 {
-                let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+                let dialog = rfd::FileDialog::new();
+                let dialog = w
+                    .window()
+                    .with_winit_window(|native| dialog.clone().set_parent(native))
+                    .unwrap_or(dialog);
+                #[cfg(target_os = "linux")]
+                crate::windowing::set_gtk_picker_open(w.window(), true);
+                let folder = dialog.pick_folder();
+                #[cfg(target_os = "linux")]
+                crate::windowing::set_gtk_picker_open(w.window(), false);
+                let Some(folder) = folder else {
                     return;
                 };
                 folder.to_string_lossy().into_owned()

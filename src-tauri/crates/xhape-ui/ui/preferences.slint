@@ -13,6 +13,7 @@ export struct PreferenceRow {
 export component PreferencesWindow inherits BaseWindow {
     title: @tr("menu.setup" => "Preferences");
     no-frame: true;
+    always-on-top: true;
     callback drag-window();
     callback minimize();
     callback maximize();
