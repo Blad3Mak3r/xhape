@@ -451,28 +451,6 @@ impl CustomApplicationHandler for OutputEvents {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn centers_on_the_work_area_of_a_monitor_left_of_the_primary_at_150_percent() {
-        let size = LogicalSize::new(760, 520).to_physical(1.5);
-        assert_eq!(
-            centered_position([-1920, 48, 0, 1080], size),
-            PhysicalPosition::new(-1530, 174),
-        );
-    }
-
-    #[test]
-    fn keeps_the_title_bar_inside_the_work_area_when_the_window_is_too_tall() {
-        assert_eq!(
-            centered_position([0, 32, 800, 600], PhysicalSize::new(760, 640)),
-            PhysicalPosition::new(20, 32),
-        );
-    }
-}
-
 pub(crate) fn cursor(window: &slint::Window) -> Option<(f32, f32)> {
     window
         .with_winit_window(|native| {
@@ -523,4 +501,26 @@ fn screen_cursor() -> Option<(i32, i32)> {
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn screen_cursor() -> Option<(i32, i32)> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn centers_on_the_work_area_of_a_monitor_left_of_the_primary_at_150_percent() {
+        let size = LogicalSize::new(760, 520).to_physical(1.5);
+        assert_eq!(
+            centered_position([-1920, 48, 0, 1080], size),
+            PhysicalPosition::new(-1530, 174),
+        );
+    }
+
+    #[test]
+    fn keeps_the_title_bar_inside_the_work_area_when_the_window_is_too_tall() {
+        assert_eq!(
+            centered_position([0, 32, 800, 600], PhysicalSize::new(760, 640)),
+            PhysicalPosition::new(20, 32),
+        );
+    }
 }
