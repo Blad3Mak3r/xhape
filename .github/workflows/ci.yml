@@ -121,5 +121,14 @@ jobs:
       # No audio or MIDI hardware on a runner: the tests treat a missing device as normal.
       - name: Test
         run: cargo test --workspace --exclude xhape-desktop
+      - name: Check text composition in a native window
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          runner=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            runner=(xvfb-run -a)
+          fi
+          "${runner[@]}" cargo run -p xhape-ui --example field_window
       - name: Build native desktop
         run: cargo build -p xhape-ui --bin xhape-slint
