@@ -1,3 +1,4 @@
+import { VerticalPane } from "scroll.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { Button, ButtonVariant, IconButton, MenuEntry, Select, TextField } from "widgets.slint";
@@ -629,10 +630,9 @@ export component GraphWindow inherits BaseWindow {
             if root.draft: Rectangle { width: 1px; background: Theme.rule; }
             if root.draft: Rectangle {
                 width: clamp(root.width * 0.25, 160px, 280px);
-                Flickable {
+                VerticalPane {
                     width: parent.width;
                     height: parent.height;
-                    content-width: self.width;
                     content-height: inspect.preferred-height + 24px;
                     inspect := VerticalLayout {
                         x: 12px;

@@ -1,3 +1,4 @@
+import { ScrollBar } from "scroll.slint";
 import { MediaDialog, MediaData } from "media.slint";
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
@@ -6,7 +7,7 @@ import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
 import { WindowButton } from "window-buttons.slint";
 import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble } from "widgets.slint";
-import { StatusBar, ScrollBar, WorkBar } from "timeline.slint";
+import { StatusBar, WorkBar } from "timeline.slint";
 import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
 import { LibraryBody, LibraryData } from "vj-library.slint";
 import { DockData, DockDropMark, DockLeaf, DockSashView, DockStrip, MonitorView } from "vj-dock.slint";
@@ -2449,7 +2450,7 @@ component GridContent inherits Rectangle {
 component Grid inherits Rectangle {
     background: Theme.vj-ground;
     clip: true;
-    private property <length> rail: 7px;
+    private property <length> rail: Theme.scrollbar-width;
     grid := GridContent {
         x: 0px;
         y: 0px;
