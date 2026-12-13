@@ -12,7 +12,8 @@ fi
 if (( EUID == 0 )); then echo 'Run as a regular user.' >&2; exit 1; fi
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-    qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients \
+    qemu-system-x86 qemu-system-gui qemu-utils libvirt-daemon-system libvirt-clients \
+    libvirt-daemon-driver-qemu libvirt-daemon-config-network dnsmasq-base \
     virtinst virt-manager ovmf swtpm swtpm-tools openssh-client
 if [[ ! -e /dev/kvm ]]; then
     echo 'KVM device unavailable. Check CPU virtualization in firmware and kernel modules.' >&2

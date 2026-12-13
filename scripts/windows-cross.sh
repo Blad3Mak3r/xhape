@@ -15,6 +15,9 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]] || (( EUID == 0 )); then
 fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# Keep the SDK cached across private virtual desktops with temporary XDG caches.
+export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-$root/src-tauri/target/xhape-windows-sdk/xwin-cache}"
+mkdir -p "$XWIN_CACHE_DIR"
 for tool in cargo cargo-xwin clang-cl lld-link cmake ninja; do
     command -v "$tool" >/dev/null || { echo "Missing $tool; run setup-windows-cross.sh." >&2; exit 1; }
 done

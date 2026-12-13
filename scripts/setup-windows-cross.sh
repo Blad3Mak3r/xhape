@@ -19,6 +19,9 @@ fi
 if (( EUID == 0 )); then echo 'Run as a regular user.' >&2; exit 1; fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# Keep the SDK cached across private virtual desktops with temporary XDG caches.
+export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-$root/src-tauri/target/xhape-windows-sdk/xwin-cache}"
+mkdir -p "$XWIN_CACHE_DIR"
 command -v rustup >/dev/null || { echo 'Run scripts/setup-linux.sh first.' >&2; exit 1; }
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
