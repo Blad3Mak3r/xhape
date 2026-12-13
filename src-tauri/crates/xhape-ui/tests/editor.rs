@@ -39,6 +39,9 @@ fn every_word_the_menus_use_should_have_its_text() {
         "project.untitled",
         "view.lockedPlaying",
         "live.lock.blocked",
+        "show.error.ltcEmpty",
+        "show.error.ltcOptions",
+        "show.error.ltcTooLong",
     ] {
         keys.push(key);
     }
@@ -272,4 +275,20 @@ fn both_editors_offer_the_same_windowed_and_fullscreen_routes() {
                 .any(|r| r.run == Some(editor::Run::AdvancedOutput))
         );
     }
+}
+
+#[test]
+fn ltc_dialog_starts_with_the_wav_defaults() {
+    use xhape_app::export::LtcOptions;
+    i_slint_backend_testing::init_no_event_loop();
+    let window = EditorWindow::new().unwrap();
+    let panel = window.global::<xhape_ui::LtcExport>();
+    panel.set_visible(true);
+    let options =
+        LtcOptions::from_selection(panel.get_rate(), panel.get_depth(), &panel.get_pre_roll())
+            .unwrap();
+    let defaults = LtcOptions::default();
+    assert_eq!(options.sample_rate, defaults.sample_rate);
+    assert_eq!(options.depth, defaults.depth);
+    assert_eq!(options.pre_roll_seconds, defaults.pre_roll_seconds);
 }

@@ -1,0 +1,78 @@
+import { Theme } from "theme.slint";
+import { ModalFrame, Button, ButtonVariant, Field, TextField, Segments } from "widgets.slint";
+
+export global LtcExport {
+    in-out property <bool> visible;
+    in-out property <bool> busy;
+    in-out property <int> percent: -1;
+    in-out property <int> rate: 1;
+    in-out property <int> depth: 1;
+    in-out property <string> pre-roll: "0";
+    in-out property <int> max-seconds;
+    in-out property <string> error;
+    callback save();
+}
+
+export component LtcDialog inherits ModalFrame {
+    title: @tr("ltcExport.title" => "Export LTC to WAV");
+    scroll-content: true;
+    dismissed => { if !LtcExport.busy { LtcExport.visible = false; } }
+    VerticalLayout {
+        spacing: Theme.space-md;
+        Text { text: root.title; color: Theme.ink; font-size: 19px; font-weight: 600; }
+        Text {
+            text: @tr("ltcExport.intro" => "Renders the timecode of this timeline as a mono audio file, from its start timecode to the end of its last cue.");
+            color: Theme.ink-dim; wrap: word-wrap;
+        }
+        Field {
+            label: @tr("ltcExport.sampleRate" => "Sample rate");
+            Segments {
+                current: LtcExport.rate;
+                options: [
+                    { text: @tr("ltcExport.hz" => "{0} kHz", 44.1), icon: "", enabled: !LtcExport.busy },
+                    { text: @tr("ltcExport.hz" => "{0} kHz", 48), icon: "", enabled: !LtcExport.busy },
+                    { text: @tr("ltcExport.hz" => "{0} kHz", 96), icon: "", enabled: !LtcExport.busy },
+                ];
+                picked(i) => { if !LtcExport.busy { LtcExport.rate = i; } }
+            }
+        }
+        Field {
+            label: @tr("ltcExport.depth" => "Bit depth");
+            Segments {
+                current: LtcExport.depth;
+                options: [
+                    { text: @tr("ltcExport.depth.pcm16" => "16-bit"), icon: "", enabled: !LtcExport.busy },
+                    { text: @tr("ltcExport.depth.pcm24" => "24-bit"), icon: "", enabled: !LtcExport.busy },
+                    { text: @tr("ltcExport.depth.float32" => "32-bit float"), icon: "", enabled: !LtcExport.busy },
+                ];
+                picked(i) => { if !LtcExport.busy { LtcExport.depth = i; } }
+            }
+        }
+        Field {
+            label: @tr("ltcExport.preRoll" => "Pre-roll (seconds)");
+            note: @tr("ltcExport.preRollNote" => "Timecode that runs before the start, 0 to {0} s. 0 starts at the timeline.", LtcExport.max-seconds);
+            TextField {
+                enabled: !LtcExport.busy;
+                value: LtcExport.pre-roll;
+                typed(s) => { LtcExport.pre-roll = s; LtcExport.error = ""; }
+                entered(s) => { LtcExport.pre-roll = s; LtcExport.save(); }
+            }
+        }
+        if LtcExport.error != "" || LtcExport.percent >= 0: Text {
+            color: LtcExport.busy ? Theme.ink : Theme.signal;
+            wrap: word-wrap;
+            text: LtcExport.busy ? @tr("status.ltcExporting" => "Exporting LTC… {0}%", LtcExport.percent) : LtcExport.error;
+        }
+        HorizontalLayout {
+            alignment: end; spacing: Theme.space-md;
+            Button {
+                text: @tr("ltcExport.cancel" => "Cancel"); enabled: !LtcExport.busy;
+                clicked => { root.dismissed(); }
+            }
+            Button {
+                text: @tr("ltcExport.export" => "Export…"); enabled: !LtcExport.busy;
+                variant: ButtonVariant.primary; clicked => { LtcExport.save(); }
+            }
+        }
+    }
+}

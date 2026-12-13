@@ -135,6 +135,27 @@ pub struct LtcOptions {
     pub pre_roll_seconds: u32,
 }
 
+impl LtcOptions {
+    /// Resolve the native dialog's sample rate and depth rows before opening the file picker.
+    pub fn from_selection(rate: i32, depth: i32, seconds: &str) -> Option<Self> {
+        use ltc_wav::BitDepth::{Float32, Pcm16, Pcm24};
+        let seconds = seconds.trim();
+        let pre_roll_seconds = if seconds.is_empty() {
+            0
+        } else {
+            seconds.parse().ok()?
+        };
+        if pre_roll_seconds > ltc_wav::MAX_PRE_ROLL_SECONDS {
+            return None;
+        }
+        Some(Self {
+            sample_rate: *ltc_wav::SAMPLE_RATES.get(rate as usize)?,
+            depth: *[Pcm16, Pcm24, Float32].get(depth as usize)?,
+            pre_roll_seconds,
+        })
+    }
+}
+
 impl Default for LtcOptions {
     fn default() -> Self {
         let format = ltc_wav::Format::default();
@@ -199,6 +220,20 @@ fn write_ltc(
 mod tests {
     use super::*;
 
+    #[test]
+    fn native_ltc_selection_checks_rows_and_whole_seconds() {
+        let options = LtcOptions::from_selection(1, 1, "").unwrap();
+        assert_eq!(options.sample_rate, 48_000);
+        assert_eq!(options.depth, ltc_wav::BitDepth::Pcm24);
+        assert_eq!(options.pre_roll_seconds, 0);
+        assert!(LtcOptions::from_selection(0, 0, "60").is_some());
+        for seconds in ["-1", "61", "0.5", "abc"] {
+            assert!(LtcOptions::from_selection(1, 1, seconds).is_none());
+        }
+        assert!(LtcOptions::from_selection(-1, 1, "0").is_none());
+        assert!(LtcOptions::from_selection(1, 3, "0").is_none());
+    }
+
     fn timeline_at_one_hour() -> Timeline {
         let mut project = Project::new("Show", xhape_project::FrameRate::Fps25);
         project.timelines[0].timecode.start = 90_000;
@@ -225,11 +260,7 @@ mod tests {
 
     #[test]
     fn write_ltc_should_follow_the_rate_depth_and_pre_roll_chosen() {
-        let options = LtcOptions {
-            sample_rate: 96_000,
-            depth: ltc_wav::BitDepth::Float32,
-            pre_roll_seconds: 3,
-        };
+        let options = LtcOptions::from_selection(2, 2, "3").unwrap();
         // Five seconds in all: three of pre-roll and two of timeline; a float file has a 58-byte header.
         assert_eq!(written(options, 50), 58 + 5 * 96_000 * 4);
     }
