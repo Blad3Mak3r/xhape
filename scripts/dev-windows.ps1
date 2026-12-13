@@ -1,17 +1,19 @@
 # Run the native Slint app on Windows from any working directory.
 # Requires PowerShell 7, Rust stable (MSVC x64), Visual Studio C++ tools and LLVM.
-# Usage: pwsh -File scripts/dev-windows.ps1 [-Configuration Debug] [-CheckOnly]
+# Usage: pwsh -File scripts/dev-windows.ps1 [-Configuration Debug] [-CheckOnly] [-Action Run|Build|Test|Clippy]
 #Requires -Version 7.0
 
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release',
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [ValidateSet('Run', 'Build', 'Test', 'Clippy')]
+    [string]$Action = 'Run'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) {
-    throw 'This script is for Windows. Run Cargo directly on Linux.'
+    throw 'This script is for Windows. Use bash scripts/dev-linux.sh on Linux.'
 }
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -112,9 +114,21 @@ if ($CheckOnly) {
     return
 }
 
-$cargoArgs = @("+$toolchain", 'run', '-p', 'xhape-ui', '--bin', 'xhape-slint')
-if ($Configuration -eq 'Release') {
-    $cargoArgs += '--release'
+$cargoArgs = @("+$toolchain")
+switch ($Action) {
+    'Test' {
+        # Slint UI tests require debug metadata. Match Native CI, not the Release launcher.
+        $cargoArgs += @('test', '--workspace', '--exclude', 'xhape-desktop')
+    }
+    'Clippy' {
+        $cargoArgs += @('clippy', '--workspace', '--exclude', 'xhape-desktop', '--all-targets', '--', '-D', 'warnings')
+    }
+    default {
+        $cargoArgs += @($Action.ToLowerInvariant(), '-p', 'xhape-ui', '--bin', 'xhape-slint')
+        if ($Configuration -eq 'Release') {
+            $cargoArgs += '--release'
+        }
+    }
 }
 
 Push-Location (Join-Path $root 'src-tauri')
