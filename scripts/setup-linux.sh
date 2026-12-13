@@ -45,7 +45,7 @@ fi
 "${root[@]}" apt-get update
 "${root[@]}" apt-get install -y --no-install-recommends \
     git curl ca-certificates build-essential pkg-config libssl-dev libxdo-dev libdbus-1-dev \
-    libgtk-3-dev libxkbcommon-dev libwayland-dev librsvg2-dev "${legacy_packages[@]}" \
+    libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev librsvg2-dev "${legacy_packages[@]}" \
     libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libspa-0.2-dev \
     libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev \
     clang libclang-dev cmake ffmpeg libvulkan1 libegl1 libgl1

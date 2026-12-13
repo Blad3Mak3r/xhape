@@ -56,8 +56,13 @@ export component TextField inherits Rectangle {
     accessible-value: input.text;
     accessible-enabled: root.enabled;
 
+    // The backend can answer after focus leaves. Submit each edit only once.
+    private property <bool> dirty;
     function commit() {
-        if input.text != root.value { root.committed(input.text); }
+        if root.dirty {
+            root.dirty = false;
+            if input.text != root.value { root.committed(input.text); }
+        }
     }
     init => { input.text = root.value; }
     changed value => { if !input.has-focus || input.text == root.value { input.text = root.value; } }
@@ -79,7 +84,7 @@ export component TextField inherits Rectangle {
             selection-foreground-color: Theme.panel-lo;
             single-line: !root.multiline;
             wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
-            edited => { root.typed(self.text); }
+            edited => { root.dirty = true; root.typed(self.text); }
             accepted => { root.entered(self.text); root.commit(); }
             key-pressed(event) => {
                 if root.multiline && event.text == Key.Return && event.modifiers.control {
@@ -87,6 +92,7 @@ export component TextField inherits Rectangle {
                     return accept;
                 }
                 if event.text == Key.Escape {
+                    root.dirty = false;
                     self.text = root.value;
                     self.clear-focus();
                     root.escaped();
@@ -94,7 +100,10 @@ export component TextField inherits Rectangle {
                 }
                 reject
             }
-            changed has-focus => { if !self.has-focus { root.commit(); } }
+            changed has-focus => {
+                if !self.has-focus { root.commit(); }
+                else if !root.multiline { self.select-all(); }
+            }
         }
     }
     if input.text == "" && root.placeholder != "": Text {
@@ -194,7 +203,8 @@ export component NumberField inherits Rectangle {
                     input-type: InputType.text;
                     selection-background-color: Theme.phosphor;
                     selection-foreground-color: Theme.panel-lo;
-                    accepted => { root.typed(self.text); self.clear-focus(); }
+                    // Focus loss submits the edit, including when Enter ends it.
+                    accepted => { self.clear-focus(); }
                     key-pressed(event) => {
                         if event.text == Key.Escape {
                             self.text = root.text;
