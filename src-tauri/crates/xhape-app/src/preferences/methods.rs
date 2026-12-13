@@ -2,6 +2,23 @@ use super::*;
 use crate::Event;
 
 impl Preferences {
+    /// Resolve capture destinations the same way for the preferences window and the writers.
+    pub fn snapshot_folder(&self, paths: &crate::Paths) -> std::path::PathBuf {
+        crate::video::snapshot::folder(
+            self.snapshot_dir.as_deref(),
+            dirs::picture_dir(),
+            &paths.data,
+        )
+    }
+
+    pub fn recordings_folder(&self, paths: &crate::Paths) -> std::path::PathBuf {
+        crate::video::record::folder(
+            self.recordings_dir.as_deref(),
+            dirs::video_dir(),
+            &paths.data,
+        )
+    }
+
     /// What the window is sent: these preferences with the keys every action has now.
     pub(super) fn sent(mut self) -> Self {
         self.keymap = xhape_project::keymap::view(&self.shortcuts);

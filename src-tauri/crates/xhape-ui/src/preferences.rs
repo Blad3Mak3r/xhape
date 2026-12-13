@@ -20,6 +20,8 @@ const PAGES: [&str; 8] = [
 #[derive(Default, Clone)]
 struct Data {
     prefs: Preferences,
+    snapshot_folder: String,
+    recordings_folder: String,
     control: ControlPrefs,
     links: [LinkState; 3],
     buses: Vec<(String, String)>,
@@ -504,13 +506,27 @@ impl Data {
                     command: word(w, "vj.menu.advancedOutput"),
                     ..Default::default()
                 });
-                for (id, dir) in [("snap", &p.snapshot_dir), ("rec", &p.recordings_dir)] {
+                for (id, dir, default, intro) in [
+                    (
+                        "snap",
+                        &p.snapshot_dir,
+                        &self.snapshot_folder,
+                        "setup.snapshots.intro",
+                    ),
+                    (
+                        "rec",
+                        &p.recordings_dir,
+                        &self.recordings_folder,
+                        "setup.recordings.intro",
+                    ),
+                ] {
                     rows.push(PreferenceRow {
                         id: id.into(),
                         label: t(id),
                         folder: true,
                         modified: dir.is_some(),
-                        value: dir.as_deref().map_or_else(|| t("default"), Into::into),
+                        value: dir.as_deref().unwrap_or(default).into(),
+                        detail: word(w, intro),
                         ..Default::default()
                     });
                 }
@@ -690,6 +706,12 @@ impl Data {
     }
     fn scan(&mut self, app: &App) -> Result<(), String> {
         self.prefs = app.preferences_get()?;
+        let defaults = Preferences::default();
+        self.snapshot_folder = defaults.snapshot_folder(app.paths()).display().to_string();
+        self.recordings_folder = defaults
+            .recordings_folder(app.paths())
+            .display()
+            .to_string();
         self.drivers = app
             .devices_list_hosts()
             .into_iter()
@@ -1190,7 +1212,7 @@ pub fn create(
                 return;
             }
             let value = if index == -3 {
-                let dialog = rfd::FileDialog::new();
+                let dialog = rfd::FileDialog::new().set_directory(text.as_str());
                 let dialog = w
                     .window()
                     .with_winit_window(|native| dialog.clone().set_parent(native))
@@ -1317,6 +1339,8 @@ mod tests {
             }),
             ..Default::default()
         };
+        state.recordings_folder = "Videos/Xhape".into();
+        state.prefs.snapshot_dir = Some("custom shots".into());
         state.control.midi.feedback = true;
         state.control.midi.assign(
             xhape_engine::control::MidiTrigger {
@@ -1361,6 +1385,16 @@ mod tests {
                 );
             }
             if *id == "video" {
+                for (id, path, modified) in [
+                    ("snap", "custom shots", true),
+                    ("rec", "Videos/Xhape", false),
+                ] {
+                    let row = w.get_rows().iter().find(|row| row.id == id).unwrap();
+                    assert!(row.folder);
+                    assert_eq!(row.value, path);
+                    assert_eq!(row.modified, modified);
+                    assert!(!row.detail.is_empty() && !row.detail.starts_with("setup."));
+                }
                 assert!(
                     w.get_rows()
                         .iter()
