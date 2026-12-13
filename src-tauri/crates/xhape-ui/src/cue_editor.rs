@@ -101,6 +101,8 @@ pub struct CueEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    #[cfg(target_os = "linux")]
+    wayland: RefCell<Option<crate::wayland_drop::Receiver>>,
     timeline: RefCell<TimelineView>,
     /// The playhead slide of the follow is not done: another frame is due.
     sliding: Cell<bool>,
@@ -302,6 +304,8 @@ impl CueEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            #[cfg(target_os = "linux")]
+            wayland: RefCell::default(),
             timeline: RefCell::default(),
             sliding: Cell::new(false),
             bar_playing: Cell::new(false),
@@ -361,9 +365,25 @@ impl CueEditor {
             && !self.state.borrow().show_locked
     }
 
+    fn drop_position(&self, position: (f32, f32)) -> Option<(f64, f64)> {
+        if !self.can_import() {
+            return None;
+        }
+        let w = &self.window;
+        timeline_point(
+            position,
+            (w.get_drop_x(), w.get_drop_y()),
+            (w.get_drop_w(), w.get_drop_h()),
+        )
+    }
+
     fn wire_drop(self: &Rc<Self>) {
         use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
         let weak = Rc::downgrade(self);
+        #[cfg(target_os = "linux")]
+        crate::wayland_drop::attach(self, &self.window, |editor, receiver| {
+            editor.wayland.replace(Some(receiver));
+        });
         let batch = Timer::default();
         let pending = Rc::new(RefCell::new(Vec::new()));
         self.window
@@ -383,19 +403,12 @@ impl CueEditor {
                     WindowEvent::HoveredFileCancelled => w.set_drop_active(false),
                     WindowEvent::DroppedFile(path) => {
                         w.set_drop_active(false);
-                        if !editor.can_import() {
-                            return EventResult::Propagate;
-                        }
-                        let Some((x, y)) = crate::windowing::cursor(window) else {
+                        let Some((x, y)) =
+                            crate::windowing::cursor(window).and_then(|p| editor.drop_position(p))
+                        else {
                             return EventResult::Propagate;
                         };
-                        let (x, y) = (x - w.get_drop_x(), y - w.get_drop_y());
-                        if !(0.0..w.get_drop_w()).contains(&x)
-                            || !(0.0..w.get_drop_h()).contains(&y)
-                        {
-                            return EventResult::Propagate;
-                        }
-                        let (track, at) = editor.timeline.borrow().drop_spot(x.into(), y.into());
+                        let (track, at) = editor.timeline.borrow().drop_spot(x, y);
                         pending.borrow_mut().push(path.clone());
                         let paths = pending.clone();
                         let weak = weak.clone();
@@ -2451,6 +2464,21 @@ impl CueEditor {
 
     /// The latest position, when there is one the window has not drawn.
     fn tick(&self) {
+        #[cfg(target_os = "linux")]
+        {
+            let update = self
+                .wayland
+                .borrow_mut()
+                .as_mut()
+                .map(crate::wayland_drop::Receiver::poll);
+            if let Some((pointer, batches)) = update {
+                self.window
+                    .set_drop_active(pointer.and_then(|p| self.drop_position(p)).is_some());
+                for (import, paths) in batches {
+                    import(paths);
+                }
+            }
+        }
         if self.feed.levels_changed.swap(false, Ordering::AcqRel) {
             let peaks = self
                 .feed
@@ -3288,6 +3316,34 @@ impl CueEditor {
     }
 }
 
+// Both backends supply logical window coordinates. Timeline::drop_spot applies scrolling.
+fn timeline_point(
+    (x, y): (f32, f32),
+    (left, top): (f32, f32),
+    (width, height): (f32, f32),
+) -> Option<(f64, f64)> {
+    let (x, y) = (x - left, y - top);
+    ((0.0..width).contains(&x) && (0.0..height).contains(&y)).then_some((x.into(), y.into()))
+}
+
+#[cfg(target_os = "linux")]
+impl crate::wayland_drop::Target for CueEditor {
+    fn accepts(&self, position: (f32, f32)) -> bool {
+        self.drop_position(position).is_some()
+    }
+
+    fn prepare(self: Rc<Self>, position: (f32, f32)) -> Option<crate::wayland_drop::Import> {
+        let (x, y) = self.drop_position(position)?;
+        let (track, at) = self.timeline.borrow().drop_spot(x, y);
+        let weak = Rc::downgrade(&self);
+        Some(Box::new(move |paths| {
+            if let Some(editor) = weak.upgrade() {
+                editor.import_files(paths, track, at);
+            }
+        }))
+    }
+}
+
 impl Drop for CueEditor {
     fn drop(&mut self) {
         if !self.timer.running() {
@@ -3295,5 +3351,21 @@ impl Drop for CueEditor {
         }
         self.feed.gone.store(true, Ordering::Release);
         self.app.show_unwatch(SHOW_WATCH);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::timeline_point;
+
+    #[test]
+    fn file_drops_are_relative_to_the_visible_timeline() {
+        let local = |x, y| timeline_point((x, y), (140., 72.), (640., 240.));
+        assert_eq!(local(140., 72.), Some((0., 0.)));
+        assert_eq!(local(203.5, 95.), Some((63.5, 23.)));
+        assert_eq!(local(139., 95.), None);
+        assert_eq!(local(150., 71.), None);
+        assert_eq!(local(780., 95.), None);
+        assert_eq!(local(203., 312.), None);
     }
 }

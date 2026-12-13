@@ -137,6 +137,7 @@ export struct VjDropGrid {
 export global VjData {
     // ---- The grid ----
     in-out property <VjDropGrid> external-geometry;
+    in property <bool> external-library;
     in-out property <length> grid-x;
     in-out property <length> grid-y;
     // A native file drag lights the same cell/edge as an internal drag. The column count names the end zone.
@@ -2648,6 +2649,11 @@ component DockLeafView inherits Rectangle {
                 vertical-stretch: 1;
                 if root.leaf.kind == 1: InspectorBox { x: 0px; y: 0px; width: parent.width; height: parent.height; tab: root.leaf.tab; rows: root.leaf.rows; first: root.leaf.first; }
                 if root.leaf.kind == 2: LibraryBody { x: 0px; y: 0px; width: parent.width; height: parent.height; }
+                if root.leaf.kind == 2 && VjData.external-library: Rectangle {
+                    background: #b4e9661a;
+                    border-color: Theme.phosphor;
+                    border-width: 2px;
+                }
                 if root.leaf.kind == 3: MonitorBox { x: 0px; y: 0px; width: parent.width; height: parent.height; at: root.leaf.monitor; }
                 if root.leaf.kind == 4: Text {
                     x: 12px;
@@ -2705,6 +2711,9 @@ component HardwareReadout inherits Rectangle {
 // The window of a VJ show: the menu bar that doubles as the title bar, then the dock as the default layout puts it
 // (the deck over the inspectors on the left, the monitors over the browsers on the right), then the status bar.
 export component VjWindow inherits BaseWindow {
+    out property <length> dock-x: dock.absolute-position.x;
+    out property <length> dock-y: dock.absolute-position.y;
+    out property <length> dock-tab-height: Theme.vj-dock-tab-h;
     callback close-editor();
     callback save-and-close();
     callback discard-and-close();
@@ -2817,7 +2826,7 @@ export component VjWindow inherits BaseWindow {
                 }
             }
             // `.vj-app`: the dock, on the ground of the screen.
-            Rectangle {
+            dock := Rectangle {
                 vertical-stretch: 1;
                 background: Theme.vj-ground;
                 changed width => { DockData.area(self.width, self.height); }

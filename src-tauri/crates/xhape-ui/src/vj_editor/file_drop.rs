@@ -1,8 +1,8 @@
-//! Native VJ grid drops. Windows and X11 need a cursor sample alongside winit's paths.
+//! Native VJ grid and library drops. Windows and X11 need a cursor sample alongside winit's paths.
 //! Wayland sends the surface coordinates and transfers the URI list after the drop.
 
 #[cfg(target_os = "linux")]
-mod wayland;
+use crate::wayland_drop as wayland;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -105,9 +105,24 @@ fn scroll_target(grid: &VjDropGrid, (x, y): (f32, f32)) -> Option<(f32, f32)> {
     (next != (grid.scroll_x, grid.scroll_y)).then_some(next)
 }
 
+enum Target {
+    Library,
+    Grid(Hit),
+}
+
+fn in_library(leaf: &crate::DockLeaf, tab_height: f32, x: f32, y: f32) -> bool {
+    leaf.kind == 2
+        && (leaf.x..leaf.x + leaf.width).contains(&x)
+        && (leaf.y + tab_height..leaf.y + leaf.height).contains(&y)
+}
+
+enum Destination {
+    Library,
+    Grid { layer: String, at: DropAt },
+}
+
 struct Pending {
-    layer: String,
-    at: DropAt,
+    destination: Destination,
     paths: Vec<PathBuf>,
 }
 
@@ -129,22 +144,9 @@ fn supported(path: &Path) -> bool {
 impl VjEditor {
     pub(super) fn wire_file_drop(self: &Rc<Self>) {
         #[cfg(target_os = "linux")]
-        {
-            let weak = Rc::downgrade(self);
-            let window = self.window.as_weak();
-            if let Err(err) = slint::spawn_local(async move {
-                let Some(window) = window.upgrade() else {
-                    return;
-                };
-                if let Ok(native) = window.window().winit_window().await
-                    && let Some(editor) = weak.upgrade()
-                {
-                    editor.file_drag.borrow_mut().wayland = wayland::Receiver::new(native, weak);
-                }
-            }) {
-                log::warn!("could not attach Wayland file drops: {err}");
-            }
-        }
+        wayland::attach(self, &self.window, |editor, receiver| {
+            editor.file_drag.borrow_mut().wayland = Some(receiver);
+        });
         let weak = Rc::downgrade(self);
         self.window
             .window()
@@ -199,8 +201,8 @@ impl VjEditor {
                 .as_mut()
                 .map(wayland::Receiver::poll);
             if let Some((pointer, batches)) = update {
-                for batch in batches {
-                    self.apply_files(batch);
+                for (import, paths) in batches {
+                    import(paths);
                 }
                 if let Some(position) = pointer {
                     self.file_drag.borrow_mut().hovering = true;
@@ -226,6 +228,10 @@ impl VjEditor {
     }
 
     fn scroll_drag(&self, pointer: Option<(f32, f32)>, native: bool) {
+        if native && pointer.is_some_and(|p| self.library_at(p)) {
+            self.show_file_hit(Some(Target::Library));
+            return;
+        }
         let Some(position) = pointer.filter(|_| self.grid_available()) else {
             if native {
                 self.show_file_hit(None);
@@ -249,7 +255,7 @@ impl VjEditor {
             }
         }
         if native {
-            self.show_file_hit(self.hit_at(&grid, position));
+            self.show_file_hit(self.hit_at(&grid, position).map(Target::Grid));
         }
     }
 
@@ -277,11 +283,35 @@ impl VjEditor {
         }
     }
 
-    fn file_hit(&self, window: &slint::Window) -> Option<Hit> {
+    fn library_at(&self, (x, y): (f32, f32)) -> bool {
+        self.accepts_file_drop()
+            && self
+                .window
+                .global::<DockData>()
+                .get_leaves()
+                .iter()
+                .any(|leaf| {
+                    in_library(
+                        &leaf,
+                        self.window.get_dock_tab_height(),
+                        x - self.window.get_dock_x(),
+                        y - self.window.get_dock_y(),
+                    )
+                })
+    }
+
+    fn file_hit(&self, window: &slint::Window) -> Option<Target> {
+        self.target_at(cursor(window)?)
+    }
+
+    fn target_at(&self, position: (f32, f32)) -> Option<Target> {
+        if self.library_at(position) {
+            return Some(Target::Library);
+        }
         if !self.grid_available() {
             return None;
         }
-        self.hit_at(&self.geometry(), cursor(window)?)
+        self.hit_at(&self.geometry(), position).map(Target::Grid)
     }
 
     fn hit_at(&self, grid: &VjDropGrid, position: (f32, f32)) -> Option<Hit> {
@@ -294,8 +324,13 @@ impl VjEditor {
         )
     }
 
-    fn show_file_hit(&self, target: Option<Hit>) {
+    fn show_file_hit(&self, target: Option<Target>) {
         let data = self.data();
+        data.set_external_library(matches!(target, Some(Target::Library)));
+        let target = match target {
+            Some(Target::Grid(hit)) => Some(hit),
+            _ => None,
+        };
         data.set_external_row(target.map_or(-1, |hit| hit.row));
         data.set_external_column(target.map_or(-1, |hit| hit.column));
         data.set_external_edge(target.map_or(0, |hit| hit.edge));
@@ -306,7 +341,13 @@ impl VjEditor {
         self.show_file_hit(None);
     }
 
-    fn pending_at(&self, target: Hit) -> Option<Pending> {
+    fn pending_at(&self, target: Target) -> Option<Pending> {
+        let Target::Grid(target) = target else {
+            return Some(Pending {
+                destination: Destination::Library,
+                paths: Vec::new(),
+            });
+        };
         let layer = self.layer_id(target.row)?;
         let at = if let Some(cell) = self.view.borrow().target(target.row, target.column) {
             cells::drop_at(Edge::of(target.edge), &cell.column, cell.next.as_deref())
@@ -314,8 +355,7 @@ impl VjEditor {
             DropAt::End
         };
         Some(Pending {
-            layer,
-            at,
+            destination: Destination::Grid { layer, at },
             paths: Vec::new(),
         })
     }
@@ -358,10 +398,14 @@ impl VjEditor {
         if !self.accepts_file_drop() || !pending.paths.iter().any(|path| supported(path)) {
             return;
         }
+        let Destination::Grid { layer, at } = pending.destination else {
+            self.add_media(&pending.paths);
+            return;
+        };
         let project = self.state.borrow().document.project().clone();
         match self
             .app
-            .project_drop_vj(project, &pending.paths, &pending.layer, pending.at)
+            .project_drop_vj(project, &pending.paths, &layer, at)
         {
             Ok(placed) => {
                 self.state
@@ -384,9 +428,45 @@ impl VjEditor {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl wayland::Target for VjEditor {
+    fn accepts(&self, position: (f32, f32)) -> bool {
+        self.target_at(position).is_some()
+    }
+
+    fn prepare(self: Rc<Self>, position: (f32, f32)) -> Option<wayland::Import> {
+        let mut pending = self.pending_at(self.target_at(position)?)?;
+        let weak = Rc::downgrade(&self);
+        Some(Box::new(move |paths| {
+            if let Some(editor) = weak.upgrade() {
+                pending.paths = paths;
+                editor.apply_files(pending);
+            }
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_visible_library_body_accepts_files() {
+        let mut leaf = crate::DockLeaf {
+            kind: 2,
+            x: 30.,
+            y: 15.,
+            width: 200.,
+            height: 120.,
+            ..Default::default()
+        };
+        assert!(in_library(&leaf, 24., 30., 39.));
+        assert!(!in_library(&leaf, 24., 30., 38.));
+        assert!(!in_library(&leaf, 24., 230., 39.));
+        assert!(!in_library(&leaf, 24., 31., 135.));
+        leaf.kind = 4;
+        assert!(!in_library(&leaf, 24., 31., 40.));
+    }
 
     #[test]
     fn vj_modals_block_file_drops_until_closed() {
