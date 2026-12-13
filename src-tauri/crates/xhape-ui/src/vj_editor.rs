@@ -2192,6 +2192,12 @@ impl VjEditor {
         );
     }
 
+    pub(crate) fn remote_play(self: &Rc<Self>) {
+        if self.accepts_project_input() {
+            self.play();
+        }
+    }
+
     fn play(self: &Rc<Self>) {
         if self.external() {
             return;

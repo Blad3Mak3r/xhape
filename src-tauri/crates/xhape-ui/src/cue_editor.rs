@@ -3171,6 +3171,34 @@ impl CueEditor {
         );
     }
 
+    pub(crate) fn remote_action(self: &Rc<Self>, action: xhape_app::control::WindowAction) {
+        use xhape_app::control::WindowAction;
+        if !self.accepts_project_input() {
+            return;
+        }
+        match action {
+            WindowAction::Play => self.play(),
+            WindowAction::ViewEdit => self.set_view(false),
+            WindowAction::ViewLive => self.set_view(true),
+        }
+    }
+
+    /// The dispatcher released the old output. Keep local edits and change only the active timeline.
+    pub(crate) fn timeline_advanced(self: &Rc<Self>, project: &str, active: String) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.document.project().meta.id != project
+                || state.document.project().timeline(&active).is_none()
+            {
+                return;
+            }
+            state.document.set_active(active);
+        }
+        self.reload_timeline();
+        self.after_edit_state();
+        self.reopen_output();
+    }
+
     fn play(self: &Rc<Self>) {
         if self.state.borrow().info.is_none() {
             // The devices may be back: try to open the output again, then play.

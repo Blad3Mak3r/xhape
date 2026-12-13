@@ -61,6 +61,18 @@ pub fn bridge(app: &Arc<App>) {
             let controlled = controlled.clone();
             crate::shell::on_vj(move |editor| editor.controlled(*controlled));
         }
+        Event::ControlAction(action) => {
+            let action = *action;
+            crate::shell::on_editor(move |editor| editor.remote_action(action));
+            if action == xhape_app::control::WindowAction::Play {
+                crate::shell::on_vj(|editor| editor.remote_play());
+            }
+        }
+        Event::TimelineAdvanced(state) => {
+            let project = state.project.meta.id.clone();
+            let active = state.active.clone();
+            crate::shell::on_editor(move |editor| editor.timeline_advanced(&project, active));
+        }
         Event::ControlLearned(trigger) => {
             let trigger = *trigger;
             on_ui(move |shell| shell.learned(trigger));

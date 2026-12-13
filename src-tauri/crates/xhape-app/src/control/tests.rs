@@ -172,3 +172,47 @@ fn a_link_state_should_serialize_for_the_window() {
         r#"{"state":"error","detail":"in use"}"#
     );
 }
+
+#[test]
+fn learning_consumes_one_press_and_cancel_restores_the_bound_action() {
+    let dir = TempDir::new().unwrap();
+    let app = Arc::new(App::new(crate::Paths {
+        data: dir.path().into(),
+        logs: dir.path().into(),
+        cache: dir.path().into(),
+    }));
+    let (events, seen) = mpsc::channel();
+    app.events()
+        .subscribe(move |event| events.send(event.clone()).unwrap());
+    let press = || {
+        let (send, inputs) = mpsc::channel();
+        send.send(Input::Midi(
+            xhape_engine::control::decode_midi_message(&[0x90, 60, 127]).unwrap(),
+        ))
+        .unwrap();
+        drop(send);
+        Dispatcher {
+            app: app.clone(),
+            bindings: vec![binding(60, ControlAction::ViewLive)],
+            learning: app.control.learning.clone(),
+            vj: VjRunner::new(app.clone(), app.vj_learn().clone(), String::new()),
+        }
+        .run(&inputs);
+        seen.try_recv().unwrap()
+    };
+    app.control_learn(true);
+    assert!(matches!(
+        press(),
+        Event::ControlLearned(MidiTrigger { number: 60, .. })
+    ));
+    assert!(matches!(
+        press(),
+        Event::ControlAction(WindowAction::ViewLive)
+    ));
+    app.control_learn(true);
+    app.control_learn(false);
+    assert!(matches!(
+        press(),
+        Event::ControlAction(WindowAction::ViewLive)
+    ));
+}
