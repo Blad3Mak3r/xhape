@@ -24,6 +24,9 @@ runtime=$(mktemp -d)
 trap 'rm -rf -- "$runtime"' EXIT
 chmod 700 "$runtime"
 export XDG_RUNTIME_DIR=$runtime
+export XDG_CONFIG_HOME="$runtime/config" XDG_DATA_HOME="$runtime/data"
+export XDG_CACHE_HOME="$runtime/cache" XDG_STATE_HOME="$runtime/state"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
 unset WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
 export LIBGL_ALWAYS_SOFTWARE=1
 xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \

@@ -151,7 +151,13 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
     job fails on a dead link. See [docs/landing-page.md](docs/landing-page.md).
   - `bash scripts/setup-linux.sh` — prepare Debian/Ubuntu native development dependencies and stable Rust (from the repo root, regular user).
   - `bash scripts/dev-linux.sh --check-only` — check the Linux environment without compiling or opening a window;
-    `bash scripts/dev-linux.sh` runs the real Slint app in Release, `--debug` uses Debug. Do not start a graphical app in a headless session.
+    `bash scripts/dev-linux.sh` runs the real Slint app in Release, `--debug` uses Debug.
+  - For a headless Linux machine, see [bare-metal validation](scripts/README.md): install visual tools with
+    `scripts/setup-linux-visual.sh`, then run the real app in `scripts/visual-linux.sh x11` or `wayland`.
+    Use the private desktop for input automation and screenshots, never the owner's active desktop.
+  - Optional Windows checks: `scripts/setup-windows-cross.sh` and `scripts/windows-cross.sh` (experimental);
+    `scripts/dev-windows-wine.sh` can run a prebuilt executable. Wine is not native Windows validation.
+    Use the existing Windows CI or a real Windows guest (`scripts/setup-windows-vm.sh`) for authoritative checks.
   - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
   - `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings`,
     `cargo test --workspace --exclude xhape-desktop`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.

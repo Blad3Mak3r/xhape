@@ -279,6 +279,9 @@ The scripts prepare the Xhape workspace, not external coding tools or their cred
 tools from the repository root so they can read the project instructions. Node.js is optional for the native app;
 use Node.js 24 and npm for the public site and other JavaScript tools.
 
+For optional virtual X11/Wayland desktops, Windows MSVC cross-builds, Wine and a Windows KVM guest,
+see the [bare-metal validation guide](scripts/README.md). These are opt-in and not installed by native CI.
+
 **Run, build and test the native desktop application**
 
 From the repository root:

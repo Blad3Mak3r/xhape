@@ -104,8 +104,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          bash -n ../scripts/setup-linux.sh
-          bash -n ../scripts/dev-linux.sh
+          bash ../scripts/test-dev-scripts.sh
           bash ../scripts/dev-linux.sh --check-only
       - name: Clippy
         run: cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings
