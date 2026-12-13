@@ -8,7 +8,7 @@ use xhape_app::{
     video::snapshot,
 };
 use xhape_engine::cue_sheet::SheetLabels;
-use xhape_project::FrameRate;
+use xhape_project::{FrameRate, ProjectMode};
 
 fn app(root: &Path) -> App {
     App::new(Paths {
@@ -107,7 +107,7 @@ fn a_moved_snapshot_can_be_found_collected_and_reopened_without_the_original() {
     let root = tempfile::tempdir().unwrap();
     let app = app(root.path());
     let project = app
-        .project_new("Show".into(), FrameRate::Fps25, None)
+        .project_new("Show".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
         .unwrap()
         .project;
     let shot = snapshot::save(
@@ -118,9 +118,17 @@ fn a_moved_snapshot_can_be_found_collected_and_reopened_without_the_original() {
         16,
     )
     .unwrap();
-    let project = app.project_import_image(project, &shot).unwrap().project;
+    // A save prunes unused media unless it is a favorite. Use the snapshot in a VJ clip.
+    let layer = project.vj.layers[0].id.clone();
+    let project = app
+        .project_import_vj_video(project, &shot, &layer, None)
+        .unwrap()
+        .project;
     let path = root.path().join("show.xhape");
     let project = app.project_save(project, path.clone()).unwrap();
+    let media = app.media_list(&project);
+    assert_eq!((media.items.len(), media.missing), (1, 0));
+    assert_eq!(media.items[0].uses, 1);
     let moved = root.path().join("moved");
     fs::create_dir(&moved).unwrap();
     let image = moved.join(shot.file_name().unwrap());
