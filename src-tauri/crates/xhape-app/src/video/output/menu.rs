@@ -166,12 +166,7 @@ impl App {
 
     /// Saves a PNG of the composition in the snapshot folder of the preferences.
     pub fn video_output_snapshot(&self) -> Result<Snapshot, String> {
-        let chosen = self.preferences_get()?.snapshot_dir;
-        let dir = super::super::snapshot::folder(
-            chosen.as_deref(),
-            dirs::picture_dir(),
-            &self.paths.data,
-        );
+        let dir = self.preferences_get()?.snapshot_folder(self.paths());
         let saved = self.video_output.snapshot(self, &dir);
         match &saved {
             Ok(shot) => log::info!("video output: snapshot saved to {}", shot.path),

@@ -370,8 +370,7 @@ impl App {
                 session.recovery_revision().0.to_owned(),
             )
         };
-        let chosen = self.preferences_get()?.recordings_dir;
-        let dir = folder(chosen.as_deref(), dirs::video_dir(), &self.paths.data);
+        let dir = self.preferences_get()?.recordings_folder(self.paths());
         std::fs::create_dir_all(&dir)
             .map_err(|err| format!("could not make the folder {}: {err}", dir.display()))?;
         let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();

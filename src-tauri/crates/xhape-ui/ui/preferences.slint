@@ -186,7 +186,11 @@ export component PreferencesWindow inherits BaseWindow {
                                         text: row.detail; color: row.fault ? Theme.signal : Theme.ink-dim;
                                         font-size: Theme.text-status; wrap: word-wrap;
                                     }
-                                    if row.folder: Text { text: row.value; overflow: elide; color: Theme.ink-dim; font-size: Theme.text-status; }
+                                    if row.folder: TextField {
+                                        accessible-label: row.label; monospace: true;
+                                        value: row.value; enabled: !root.busy;
+                                        committed(path) => { root.edit(row.id, path, -1); }
+                                    }
                                 }
                                 if row.signal.kind == "signal" && row.signal.id == "": Button {
                                     horizontal-stretch: 0;
@@ -215,7 +219,7 @@ export component PreferencesWindow inherits BaseWindow {
                                 }
                                 if row.folder: Button {
                                     horizontal-stretch: 0; text: @tr("prefs.browse" => "Choose…"); enabled: !root.busy;
-                                    clicked => { root.edit(row.id, "", -3); }
+                                    clicked => { root.edit(row.id, row.value, -3); }
                                 }
                                 if row.shortcut || row.folder: Button {
                                     width: 112px; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;

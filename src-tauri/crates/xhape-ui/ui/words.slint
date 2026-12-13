@@ -85,6 +85,8 @@ export global Words {
         if key == "out.ltcLevel" { return @tr("out.ltcLevel" => "LTC level (0–1)"); }
         if key == "prefs.inputsHint" { return @tr("prefs.inputsHint" => "Choose a device and channel for each source."); }
         if key == "prefs.controlHint" { return @tr("prefs.controlHint" => "Enable only the inputs you trust. Network inputs can control playback."); }
+        if key == "setup.recordings.intro" { return @tr("setup.recordings.intro" => "Composition > Start recording saves the composition as a HAP video (.mov) with the sound of the grid when an audio output runs. It is kept on this computer, and each recording is added to the project's media when it stops."); }
+        if key == "setup.snapshots.intro" { return @tr("setup.snapshots.intro" => "Output > Snapshot (Ctrl+Shift+P) saves a PNG of the composition at its own resolution. It is kept on this computer, not in the project."); }
         if key == "prefs.videoHint" { return @tr("prefs.videoHint" => "Set the composition size and route displays in Advanced Output. Choose folders for captures and recordings."); }
         if key == "prefs.keysHint" { return @tr("prefs.keysHint" => "Select a shortcut and press the new keys. Escape cancels."); }
         if key == "prefs.generalHint" { return @tr("prefs.generalHint" => "These settings apply to all projects on this computer."); }
@@ -635,6 +637,9 @@ export global Words {
         if key == "check.issue.mtcUnavailable" { return @tr("check.issue.mtcUnavailable" => "The MIDI port of this MTC output is not available on this computer."); }
         if key == "check.issue.ltcCollision" { return @tr("check.issue.ltcCollision" => "Another LTC output uses the same device and channel."); }
         if key == "check.issue.mtcCollision" { return @tr("check.issue.mtcCollision" => "Another MTC output uses the same MIDI port."); }
+        if key == "show.error.ltcOptions" { return @tr("show.error.ltcOptions" => "The sample rate or the pre-roll is not one the export accepts."); }
+        if key == "show.error.ltcEmpty" { return @tr("show.error.ltcEmpty" => "The timeline has no cues, so there is no length to export. Add audio or notes first."); }
+        if key == "show.error.ltcTooLong" { return @tr("show.error.ltcTooLong" => "The timeline is too long for a WAV file."); }
         if key == "show.error.empty" { return @tr("show.error.empty" => "Include at least one entry before preparing this setlist."); }
         if key == "show.error.outputs" { return @tr("show.error.outputs" => "Some show outputs are unavailable or conflict. Check routing before preparing the show."); }
         if key == "show.error.setlist" { return @tr("show.error.setlist" => "This setlist no longer exists."); }
