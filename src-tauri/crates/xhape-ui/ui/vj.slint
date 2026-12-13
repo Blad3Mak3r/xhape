@@ -912,11 +912,11 @@ component CompositionBar inherits Rectangle {
 component Crossfader inherits Rectangle {
     private property <float> shown: held >= 0 ? held : VjData.crossfader;
     private property <float> held: -1;
-    private property <length> knob-w: Theme.compact ? 18px : 20px;
-    private property <length> knob-h: Theme.compact ? 22px : 24px;
+    private property <length> knob-w: Theme.compact ? 8px : 10px;
+    private property <length> knob-h: Theme.compact ? 16px : 18px;
     private property <length> run-w: max(1px, root.width - root.knob-w);
     private property <length> knob-x: root.run-w * clamp(root.shown, 0, 1);
-    height: root.knob-h;
+    height: Theme.compact ? 18px : 20px;
     min-width: 48px;
     accessible-role: slider;
     accessible-label: "Crossfader";
@@ -929,47 +929,37 @@ component Crossfader inherits Rectangle {
             reject
         }
     }
-    // The scale and pointer use the same travel, keeping the handle inside the control at both ends.
+    // The recessed strip carries only the end stops and the centre reference.
     Rectangle {
         x: root.knob-w / 2;
-        y: (parent.height - 8px) / 2;
-        width: root.run-w + 1px;
-        height: 8px;
-        background: Theme.vj-black;
-        border-width: Theme.rule-width;
-        border-color: Theme.rule;
-        border-radius: Theme.radius-control;
-        Rectangle {
-            x: 1px;
-            y: (parent.height - 2px) / 2;
-            width: parent.width - 2px;
-            height: 2px;
-            background: Theme.vj-line;
-        }
+        y: (parent.height - 2px) / 2;
+        width: root.run-w;
+        height: 2px;
+        background: Theme.vj-line;
     }
-    for mark[i] in [0.0, 0.25, 0.5, 0.75, 1.0]: Rectangle {
+    for mark[i] in [0.0, 0.5, 1.0]: Rectangle {
         x: root.knob-w / 2 + root.run-w * mark;
         y: (parent.height - self.height) / 2;
         width: 1px;
-        height: i == 2 ? 18px : (i == 0 || i == 4 ? 14px : 10px);
-        background: i == 2 ? Theme.ink-faint : Theme.rule-strong;
+        height: i == 1 ? 10px : 8px;
+        background: i == 1 ? Theme.ink-faint : Theme.rule-strong;
     }
-    // A flat, engraved cap, with a bright state only while interacting.
+    // A slim video-coloured position marker, with no external fader cap.
     Rectangle {
         x: root.knob-x;
         y: (parent.height - self.height) / 2;
         width: root.knob-w;
         height: root.knob-h;
-        background: touch.has-hover || root.held >= 0 ? Theme.phosphor : Theme.ink;
+        background: touch.has-hover || root.held >= 0 ? Theme.vj-video : Theme.vj-video.with-alpha(0.9);
         border-width: Theme.rule-width;
-        border-color: Theme.rule-strong;
-        border-radius: Theme.radius-control;
+        border-color: Theme.panel-lo;
+        border-radius: Theme.radius-chip;
         Rectangle {
             x: (parent.width - 2px) / 2;
-            y: 4px;
+            y: 2px;
             width: 2px;
-            height: parent.height - 8px;
-            background: Theme.panel-lo;
+            height: parent.height - 4px;
+            background: Theme.vj-black.with-alpha(0.55);
         }
     }
     FocusRing { shown: keys.ring; }
@@ -1093,34 +1083,40 @@ component DeckStrip inherits Rectangle {
     height: Theme.vj-decks-h;
     // `.vj-xf`
     Rectangle {
-        x: 0;
-        y: Theme.compact ? 4px : 4px;
-        width: Theme.vj-header-w;
-        height: parent.height - 4px;
+        x: 4px;
+        y: (parent.height - self.height) / 2;
+        width: Theme.vj-header-w - 8px;
+        height: Theme.compact ? 22px : 24px;
+        background: Theme.vj-black;
+        border-width: Theme.rule-width;
+        border-color: Theme.vj-line;
+        border-radius: Theme.radius-control;
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 6px;
-            spacing: 10px;
+            padding-left: 4px;
+            padding-right: 4px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            spacing: 6px;
             Rectangle {
-                width: 24px;
-                height: Theme.compact ? 22px : 24px;
+                width: 20px;
+                height: Theme.compact ? 18px : 20px;
                 y: (parent.height - self.height) / 2;
                 background: Theme.vj-well;
                 border-width: Theme.rule-width;
                 border-color: Theme.vj-line;
                 border-radius: Theme.radius-control;
-                Text { text: "A"; color: Theme.ink; font-size: 11.5px; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "A"; color: Theme.ink; font-size: 10.5px; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; }
             }
             Crossfader { y: (parent.height - self.height) / 2; horizontal-stretch: 1; }
             Rectangle {
-                width: 24px;
-                height: Theme.compact ? 22px : 24px;
+                width: 20px;
+                height: Theme.compact ? 18px : 20px;
                 y: (parent.height - self.height) / 2;
                 background: Theme.vj-well;
                 border-width: Theme.rule-width;
                 border-color: Theme.vj-line;
                 border-radius: Theme.radius-control;
-                Text { text: "B"; color: Theme.ink; font-size: 11.5px; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "B"; color: Theme.ink; font-size: 10.5px; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
         Tooltip { TipBubble { text: @tr("vj.crossfader.sides" => "A: {0} · B: {1}", VjData.side-a, VjData.side-b); } }
