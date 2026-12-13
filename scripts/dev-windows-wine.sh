@@ -15,6 +15,7 @@ command -v wine >/dev/null || { echo 'Install Wine with setup-windows-cross.sh.'
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 export WINEPREFIX="${XHAPE_WINEPREFIX:-$root/src-tauri/target/xhape-wine}"
 export WINEARCH=win64
+mkdir -p -- "$(dirname -- "$WINEPREFIX")"
 exe=$(realpath -- "$1"); shift
 cd -- "$(dirname -- "$exe")"
 exec wine "$exe" "$@"

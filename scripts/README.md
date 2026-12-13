@@ -84,7 +84,7 @@ The setup installs Wine64, LLVM/clang-cl/lld, CMake/Ninja, cargo-xwin and the st
 `x86_64-pc-windows-msvc` target. Omitting `--cache-sdk` defers the Microsoft SDK download
 until the first cross-build. The Windows FFmpeg SDK version is read from the existing
 `fetch-ffmpeg.ps1` and downloaded to ignored workspace target storage; it never replaces
-the Linux system FFmpeg. Cross artifacts live in `src-tauri/target/windows-cross/`;
+the Linux system FFmpeg. Cross artifacts live in `src-tauri/target/windows-cross/`.
 The Microsoft SDK cache persists across virtual desktops. Wine uses its own prefix in `src-tauri/target/xhape-wine/` (override via XHAPE_WINEPREFIX).
 The wrapper provides Wine with the matching FFmpeg DLL path when executing tests or the app.
 
@@ -136,7 +136,7 @@ pwsh -File scripts/dev-windows.ps1
 ```
 
 The Test and Clippy actions match Native CI and run without launching the desktop. Install rustfmt
-and Clippy with rustup if missing. The Configuration flag applies only to Run and Build.
+and Clippy with `rustup component add --toolchain stable-x86_64-pc-windows-msvc rustfmt clippy` if missing. The Configuration flag applies only to Run and Build.
 For other direct Cargo checks, follow the root README's MSVC/FFmpeg environment instructions.
 For repeatable remote checks, optionally enable Windows OpenSSH Server in the guest,
 configure key authentication on the private network, and use SSH from Linux:

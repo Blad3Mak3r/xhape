@@ -42,7 +42,9 @@ if [[ $action == test || $action == run ]]; then
     # Keep Wine settings separate from the desktop user's normal prefix.
     export WINEPREFIX="${XHAPE_WINEPREFIX:-$root/src-tauri/target/xhape-wine}"
     export WINEARCH=win64
-    export WINEPATH="$(winepath -w "$FFMPEG_DIR/bin")${WINEPATH:+;$WINEPATH}"
+    mkdir -p -- "$(dirname -- "$WINEPREFIX")"
+    dll_path=$(winepath -w "$FFMPEG_DIR/bin")
+    export WINEPATH="$dll_path${WINEPATH:+;$WINEPATH}"
     export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine
 fi
 cd -- "$root/src-tauri"
