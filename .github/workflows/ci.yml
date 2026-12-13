@@ -100,6 +100,13 @@ jobs:
         with:
           workspaces: src-tauri
           key: native-no-debuginfo-v1-${{ env.FFMPEG_CACHE_KEY }}
+      - name: Check Linux development environment
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash -n ../scripts/setup-linux.sh
+          bash -n ../scripts/dev-linux.sh
+          bash ../scripts/dev-linux.sh --check-only
       - name: Clippy
         run: cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings
       # Includes the Slint testing backend and software-rendered screenshot tests.
