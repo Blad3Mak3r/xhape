@@ -94,7 +94,7 @@ component DockTabView inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { DockData.tab-picked(root.leaf, root.index); }
     if root.on: Rectangle {
-        y: parent.height - 1px;
+        y: parent.height - 2px;
         height: 2px;
         background: Theme.phosphor;
     }
