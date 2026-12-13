@@ -916,6 +916,8 @@ component Crossfader inherits Rectangle {
     private property <length> knob-h: Theme.compact ? 16px : 18px;
     private property <length> run-w: max(1px, root.width - root.knob-w);
     private property <length> knob-x: root.run-w * clamp(root.shown, 0, 1);
+    private property <length> knob-center: root.knob-x + root.knob-w / 2;
+    private property <length> center: root.width / 2;
     height: Theme.compact ? 18px : 20px;
     min-width: 48px;
     accessible-role: slider;
@@ -929,20 +931,31 @@ component Crossfader inherits Rectangle {
             reject
         }
     }
-    // The recessed strip carries only the end stops and the centre reference.
+    // Like the master fader, use a recessed well and a translucent full-height fill.
+    // A crossfader is bipolar: the fill starts at neutral and follows the handle towards A or B.
     Rectangle {
-        x: root.knob-w / 2;
-        y: (parent.height - 2px) / 2;
-        width: root.run-w;
-        height: 2px;
-        background: Theme.vj-line;
-    }
-    for mark[i] in [0.0, 0.5, 1.0]: Rectangle {
-        x: root.knob-w / 2 + root.run-w * mark;
+        x: 0px;
         y: (parent.height - self.height) / 2;
-        width: 1px;
-        height: i == 1 ? 10px : 8px;
-        background: i == 1 ? Theme.ink-faint : Theme.rule-strong;
+        width: root.width;
+        height: root.knob-h;
+        background: Theme.vj-well;
+        border-radius: Theme.radius-control;
+        clip: true;
+        Rectangle { border-width: Theme.rule-width; border-color: Colors.black.with-alpha(0.25); }
+        Rectangle {
+            x: min(root.center, root.knob-center);
+            y: 0px;
+            width: max(root.center, root.knob-center) - self.x;
+            height: parent.height;
+            background: Theme.vj-video.with-alpha(0.32);
+        }
+        Rectangle {
+            x: root.center - 0.5px;
+            y: 0px;
+            width: 1px;
+            height: parent.height;
+            background: Theme.rule-strong;
+        }
     }
     // A slim video-coloured position marker, with no external fader cap.
     Rectangle {
