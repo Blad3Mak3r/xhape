@@ -22,20 +22,6 @@ impl CueEditor {
             name: name.into(),
             ..Default::default()
         };
-        for item in &out.ltc {
-            routes.push(signal(
-                format!("ltc:{}", item.slot),
-                format!("LTC {}", item.slot),
-            ));
-        }
-        routes.push(signal(String::new(), "LTC".into()));
-        for item in &out.mtc {
-            routes.push(signal(
-                format!("mtc:{}", item.slot),
-                format!("MTC {}", item.slot),
-            ));
-        }
-        routes.push(signal(String::new(), "MTC".into()));
         let mut clock = signal(
             if out.midi_clock {
                 "clock".into()
@@ -119,21 +105,11 @@ impl CueEditor {
         let new = id.is_empty();
         let invalid = || self.say("prefs.invalid");
         let answer: ProjectState = match row.kind.as_str() {
-            "signal" => {
+            "signal" | "level" | "clock" => {
                 let op = match host.as_str() {
                     "clock" => SignalOp::SetMidiClock { enabled: !remove },
                     "click" => SignalOp::SetMetronome { enabled: !remove },
-                    _ if new && name == "LTC" => SignalOp::AddLtc,
-                    _ if new && name == "MTC" => SignalOp::AddMtc,
-                    _ => {
-                        let (kind, slot) = id.split_once(':').ok_or_else(invalid)?;
-                        let slot = slot.parse().map_err(|_| invalid())?;
-                        if kind == "ltc" {
-                            SignalOp::RemoveLtc { slot }
-                        } else {
-                            SignalOp::RemoveMtc { slot }
-                        }
-                    }
+                    _ => crate::preferences::timecode_op(&row, remove).ok_or_else(invalid)?,
                 };
                 self.app
                     .output_signal_edit(project, op)

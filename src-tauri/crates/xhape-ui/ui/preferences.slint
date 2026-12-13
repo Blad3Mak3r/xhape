@@ -1,3 +1,4 @@
+import { TitleBar } from "title-bar.slint";
 import { ProjectRoute, ProjectPanel, ProjectOutputs } from "project-outputs.slint";
 import { BaseWindow } from "base-window.slint";
 import { Theme } from "theme.slint";
@@ -6,13 +7,17 @@ import { ScrollView } from "std-widgets.slint";
 
 export struct PreferenceRow {
     id: string, label: string, value: string, detail: string, fault: bool, options: [MenuEntry], current: int,
-    shortcut: bool, folder: bool, modified: bool, group: string,
+    shortcut: bool, folder: bool, modified: bool, group: string, signal: ProjectRoute,
 }
 
 export component PreferencesWindow inherits BaseWindow {
     title: @tr("menu.setup" => "Preferences");
-    preferred-width: 850px;
-    preferred-height: 570px;
+    no-frame: true;
+    callback drag-window();
+    callback minimize();
+    callback maximize();
+    preferred-width: 1040px;
+    preferred-height: 720px;
     min-width: 760px;
     min-height: 520px;
     in property <[string]> pages;
@@ -25,6 +30,7 @@ export component PreferencesWindow inherits BaseWindow {
     in property <bool> shortcuts;
     in property <bool> voices;
     private property <ProjectRoute> removal;
+    private property <ProjectRoute> level;
     private property <string> confirm;
     private property <int> driver-index;
     private property <string> recording;
@@ -36,15 +42,26 @@ export component PreferencesWindow inherits BaseWindow {
     callback done();
 
     VerticalLayout {
+        width: root.width;
+        height: root.height;
+        TitleBar {
+            title: root.title;
+            drag-window => { root.drag-window(); }
+            minimize => { root.minimize(); }
+            maximize => { root.maximize(); }
+            close-window => { root.done(); }
+        }
         HorizontalLayout {
+            vertical-stretch: 1;
             Rectangle {
-                width: 222px;
+                width: 232px;
                 background: Theme.panel-lo;
                 VerticalLayout {
                     padding: Theme.space-lg;
                     spacing: Theme.space-s;
-                    Text { text: root.title; color: Theme.ink; font-size: Theme.text-title; font-weight: 650; height: 42px; }
+
                     for title[i] in root.pages: Button {
+                        height: 36px;
                         flat: true;
                         text: title;
                         align-start: true;
@@ -62,9 +79,9 @@ export component PreferencesWindow inherits BaseWindow {
                 }
             }
             VerticalLayout {
-                padding: Theme.space-xl;
+                padding: 24px;
                 spacing: Theme.space-md;
-                Text { text: ProjectOutputs.active ? @tr("prefs.project" => "Project outputs") : root.pages[root.page]; color: Theme.ink; font-size: 21px; font-weight: 600; }
+                Text { text: ProjectOutputs.active ? @tr("prefs.project" => "Project outputs") : root.pages[root.page]; color: Theme.ink; font-size: 23px; font-weight: 600; }
                 Text { text: root.hint; color: Theme.ink-dim; wrap: word-wrap; }
                 if root.shortcuts: HorizontalLayout {
                     spacing: Theme.space-sm;
@@ -127,26 +144,55 @@ export component PreferencesWindow inherits BaseWindow {
                             }
                         }
                         for row in root.rows: VerticalLayout {
-                            if row.group != "": Text {
-                                height: 34px; text: row.group.to-uppercase(); color: Theme.phosphor;
-                                font-size: Theme.text-legend; font-weight: 650; vertical-alignment: center;
+                            if row.group != "": HorizontalLayout {
+                                padding-top: 16px;
+                                padding-bottom: 6px;
+                                Text {
+                                    text: row.group; color: Theme.phosphor; horizontal-stretch: 1;
+                                    font-size: 15px; font-weight: 650; vertical-alignment: center;
+                                }
+                                if row.signal.kind == "signal" && row.signal.id != "": Button {
+                                    horizontal-stretch: 0;
+                                    text: @tr("prefs.remove" => "Remove");
+                                    enabled: !root.busy; flat: true;
+                                    clicked => { root.removal = row.signal; root.confirm = "remove"; }
+                                }
                             }
                             HorizontalLayout {
-                                padding-top: Theme.space-sm;
-                                padding-bottom: Theme.space-sm;
-                                spacing: Theme.space-sm;
+                                padding-top: row.shortcut ? 8px : 14px;
+                                padding-bottom: row.shortcut ? 8px : 14px;
+                                spacing: Theme.space-lg;
                                 VerticalLayout {
                                     alignment: center;
                                     horizontal-stretch: 1;
-                                    Text { text: row.label; color: Theme.ink; wrap: word-wrap; }
+                                    spacing: 5px;
+                                    if row.signal.kind != "signal" || row.signal.id != "": Text {
+                                        text: row.label; color: Theme.ink; font-size: 14px; font-weight: 550; wrap: word-wrap;
+                                    }
+                                    if row.signal.kind == "clock": Checkbox {
+                                        text: @tr("prefs.sendClock" => "Send MIDI clock in this project");
+                                        checked: row.signal.id != "";
+                                        enabled: !root.busy;
+                                        toggled(on) => { ProjectOutputs.change(row.signal, !on); }
+                                    }
+                                    if row.signal.kind == "level": Text {
+                                        text: @tr("prefs.projectLevel" => "Saved in the project"); color: Theme.ink-dim; font-size: Theme.text-status;
+                                    }
                                     if row.detail != "": Text {
                                         text: row.detail; color: row.fault ? Theme.signal : Theme.ink-dim;
                                         font-size: Theme.text-status; wrap: word-wrap;
                                     }
                                     if row.folder: Text { text: row.value; overflow: elide; color: Theme.ink-dim; font-size: Theme.text-status; }
                                 }
+                                if row.signal.kind == "signal" && row.signal.id == "": Button {
+                                    horizontal-stretch: 0;
+                                    min-width: 190px;
+                                    text: "+  " + row.label;
+                                    enabled: !root.busy;
+                                    clicked => { ProjectOutputs.change(row.signal, false); }
+                                }
                                 if row.options.length > 0: Select {
-                                    accessible-label: row.label; width: 260px; options: row.options; current: row.current; placeholder: row.value;
+                                    accessible-label: row.label; width: clamp(root.width * 0.31, 220px, 360px); options: row.options; current: row.current; placeholder: row.value;
                                     enabled: !root.busy;
                                     picked(n) => {
                                         if n != row.current {
@@ -171,9 +217,15 @@ export component PreferencesWindow inherits BaseWindow {
                                     width: 112px; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
                                     clicked => { root.edit(row.id, "", -2); }
                                 }
-                                if !row.shortcut && !row.folder && row.options.length == 0: TextField {
+                                if !row.shortcut && !row.folder && row.options.length == 0 && row.signal.kind != "signal": TextField {
                                     accessible-label: row.label; width: 160px; value: row.value; enabled: !root.busy;
-                                    committed(t) => { root.edit(row.id, t, -1); }
+                                    committed(t) => {
+                                        if row.signal.kind == "level" {
+                                            root.level = row.signal;
+                                            root.level.number = t;
+                                            ProjectOutputs.change(root.level, false);
+                                        } else { root.edit(row.id, t, -1); }
+                                    }
                                 }
                             }
                             Rectangle { height: 1px; background: Theme.rule; }
@@ -188,7 +240,7 @@ export component PreferencesWindow inherits BaseWindow {
             Text {
                 horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center;
                 color: root.failed ? Theme.signal : Theme.ink-dim;
-                text: root.busy ? @tr("prefs.busy" => "Updating…") : root.notice != "" ? root.notice : @tr("prefs.local" => "Changes are saved automatically on this computer.");
+                text: root.busy ? @tr("prefs.busy" => "Updating…") : root.notice != "" ? root.notice : root.page == 1 ? @tr("prefs.saveProject" => "Save the project to keep these changes. Undo is available in the editor.") : @tr("prefs.local" => "Changes are saved automatically on this computer.");
             }
             Button { width: 108px; text: @tr("prefs.done" => "Done"); clicked => { root.done(); } }
         }

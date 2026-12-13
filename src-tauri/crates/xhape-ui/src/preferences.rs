@@ -19,7 +19,9 @@ struct Data {
     control: ControlPrefs,
     links: [LinkState; 3],
     buses: Vec<(String, String)>,
-    project_slots: Vec<u32>,
+    ltc: Vec<xhape_project::LtcSignal>,
+    mtc: Vec<xhape_project::MtcSignal>,
+    midi_clock: bool,
     default_channels: u16,
     drivers: Vec<String>,
     audio: Vec<(String, u16)>,
@@ -200,6 +202,7 @@ impl Data {
                     current,
                     t("missing"),
                 ));
+                rows[0].group = t("audioGroup");
                 let fixed = [
                     ("audio", "main", &p.audio),
                     ("preview", "preview", &p.preview),
@@ -250,36 +253,68 @@ impl Data {
                         .as_ref()
                         .map(|r| (r.port_name.as_str(), r.port_index)),
                 ));
-                for slot in slots(p, &self.project_slots) {
-                    let l = p.ltc.get(&slot);
-                    let m = p.mtc.get(&slot);
-                    rows.push(devices(
+                rows[1].signal = crate::ProjectRoute {
+                    kind: "clock".into(),
+                    host: "clock".into(),
+                    id: if self.midi_clock {
+                        "clock".into()
+                    } else {
+                        Default::default()
+                    },
+                    ..Default::default()
+                };
+                for signal in &self.ltc {
+                    let slot = signal.slot;
+                    let route = p.ltc.get(&slot);
+                    let mut device = devices(
                         &format!("ltc.{slot}"),
-                        format!("LTC {slot}").into(),
-                        l.map(|r| r.device_name.as_str()),
-                    ));
-                    if let Some(r) = l
-                        && self.channel_count(&r.device_name) > 0
-                    {
-                        rows.push(channel(
-                            &format!("ltc.{slot}.channels"),
-                            &r.device_name,
-                            r.channel.to_string(),
-                            true,
-                        ));
+                        word(w, "out.ltcDevice"),
+                        route.map(|r| r.device_name.as_str()),
+                    );
+                    device.group = format!("LTC {slot}").into();
+                    device.signal = signal_row("LTC", Some(slot));
+                    rows.push(device);
+                    if let Some(r) = route {
+                        if self.channel_count(&r.device_name) > 0 {
+                            rows.push(channel(
+                                &format!("ltc.{slot}.channels"),
+                                &r.device_name,
+                                r.channel.to_string(),
+                                true,
+                            ));
+                        }
                         rows.push(field(
                             &format!("ltc.{slot}.offset"),
                             t("latency"),
                             r.offset_ms.unwrap_or_default().to_string(),
                         ));
                     }
-                    rows.push(ports(
+                    let mut level = field(
+                        &format!("level.{slot}"),
+                        word(w, "out.ltcLevel"),
+                        signal
+                            .level
+                            .unwrap_or(xhape_project::DEFAULT_LTC_LEVEL)
+                            .to_string(),
+                    );
+                    level.signal = signal_row("LTC", Some(slot));
+                    level.signal.kind = "level".into();
+                    rows.push(level);
+                }
+                rows.push(add_signal(w, "LTC"));
+                for signal in &self.mtc {
+                    let slot = signal.slot;
+                    let route = p.mtc.get(&slot);
+                    let mut port = ports(
                         &format!("mtc.{slot}"),
-                        format!("MTC {slot}").into(),
+                        word(w, "out.mtcPort"),
                         &self.midi,
-                        m.map(|r| (r.port_name.as_str(), r.port_index)),
-                    ));
-                    if let Some(r) = m {
+                        route.map(|r| (r.port_name.as_str(), r.port_index)),
+                    );
+                    port.group = format!("MTC {slot}").into();
+                    port.signal = signal_row("MTC", Some(slot));
+                    rows.push(port);
+                    if let Some(r) = route {
                         rows.push(field(
                             &format!("mtc.{slot}.offset"),
                             t("latency"),
@@ -287,6 +322,7 @@ impl Data {
                         ));
                     }
                 }
+                rows.push(add_signal(w, "MTC"));
             }
             "inputs" => {
                 let source = p.analysis.clone().unwrap_or_default();
@@ -442,6 +478,22 @@ impl Data {
                 Default::default(),
             )),
         }
+        for row in &mut rows {
+            let help = match row.id.as_str() {
+                "driver" => "setup.audio.driverNote",
+                "audio" => "setup.audio.note",
+                "preview" => "setup.audio.previewNote",
+                "operator" => "prefs.operatorHelp",
+                "metronome" => "prefs.clickHelp",
+                "mtcin" => "prefs.mtcHelp",
+                "clock" => "prefs.clockHelp",
+                "ltcin" => "prefs.ltcHelp",
+                "analysis" => "prefs.analysisHelp",
+                "mic" => "prefs.micHelp",
+                _ => continue,
+            };
+            row.detail = word(w, help);
+        }
         if page == "control" {
             for (id, link) in ["midi", "osc", "artnet"].into_iter().zip(&self.links) {
                 if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
@@ -459,29 +511,62 @@ impl Data {
     }
 }
 
-fn slots(p: &Preferences, project: &[u32]) -> std::collections::BTreeSet<u32> {
-    let mut slots: std::collections::BTreeSet<_> = p
-        .ltc
-        .keys()
-        .chain(p.mtc.keys())
-        .chain(project)
-        .copied()
-        .collect();
-    if let Some(next) = (1..=32).find(|s| !slots.contains(s)) {
-        slots.insert(next);
+fn signal_row(kind: &str, slot: Option<u32>) -> crate::ProjectRoute {
+    crate::ProjectRoute {
+        kind: "signal".into(),
+        name: kind.into(),
+        id: slot
+            .map(|n| format!("{}:{n}", kind.to_lowercase()).into())
+            .unwrap_or_default(),
+        ..Default::default()
     }
-    slots
+}
+
+fn add_signal(w: &Window, kind: &str) -> PreferenceRow {
+    let key = kind.to_lowercase();
+    PreferenceRow {
+        id: format!("add.{key}").into(),
+        label: word(w, &format!("setup.{key}.add")),
+        detail: word(w, &format!("setup.{key}.intro")),
+        signal: signal_row(kind, None),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn timecode_op(
+    row: &crate::ProjectRoute,
+    remove: bool,
+) -> Option<xhape_project::SignalOp> {
+    use xhape_project::SignalOp;
+    if row.kind == "clock" {
+        return Some(SignalOp::SetMidiClock { enabled: !remove });
+    }
+    if row.kind == "signal" && row.id.is_empty() && !remove {
+        return match row.name.as_str() {
+            "LTC" => Some(SignalOp::AddLtc),
+            "MTC" => Some(SignalOp::AddMtc),
+            _ => None,
+        };
+    }
+    let (kind, slot) = row.id.split_once(':')?;
+    let slot = slot.parse().ok()?;
+    match (kind, remove, row.kind.as_str()) {
+        ("ltc", true, "signal") => Some(SignalOp::RemoveLtc { slot }),
+        ("mtc", true, "signal") => Some(SignalOp::RemoveMtc { slot }),
+        ("ltc", false, "level") => Some(SignalOp::SetLtcLevel {
+            slot,
+            text: row.number.to_string(),
+        }),
+        _ => None,
+    }
 }
 
 impl Data {
     fn read_outputs(&mut self, out: xhape_project::ShowOutputs) {
         self.buses = out.audio.into_iter().map(|b| (b.id, b.name)).collect();
-        self.project_slots = out
-            .ltc
-            .iter()
-            .map(|r| r.slot)
-            .chain(out.mtc.iter().map(|r| r.slot))
-            .collect();
+        self.ltc = out.ltc;
+        self.mtc = out.mtc;
+        self.midi_clock = out.midi_clock;
     }
     fn scan(&mut self, app: &App) -> Result<(), String> {
         self.prefs = app.preferences_get()?;
@@ -821,8 +906,30 @@ fn update(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>, edit: Option<(Strin
 pub fn create(
     app: Arc<App>,
     editor: Option<std::rc::Weak<crate::cue_editor::CueEditor>>,
+    vj: Option<std::rc::Weak<crate::vj_editor::VjEditor>>,
 ) -> Result<Window, slint::PlatformError> {
     let w = Window::new()?;
+    let weak = w.as_weak();
+    w.on_minimize(move || {
+        if let Some(w) = weak.upgrade() {
+            w.window().set_minimized(true);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_maximize(move || {
+        if let Some(w) = weak.upgrade() {
+            w.window().set_maximized(!w.window().is_maximized());
+        }
+    });
+    let weak = w.as_weak();
+    w.on_drag_window(move || {
+        use slint::winit_030::WinitWindowAccessor;
+        if let Some(w) = weak.upgrade() {
+            w.window().with_winit_window(|native| {
+                let _ = native.drag_window();
+            });
+        }
+    });
     let (ui, measure) = crate::theme::fonts();
     w.global::<Theme>().set_font_ui(ui.as_str().into());
     w.global::<Theme>()
@@ -835,20 +942,30 @@ pub fn create(
     let weak = w.as_weak();
     let shared = data.clone();
     output.on_change(move |row, remove| {
-        let (Some(editor), Some(w)) = (owner.as_ref().and_then(|e| e.upgrade()), weak.upgrade())
-        else {
-            return;
-        };
+        let Some(w) = weak.upgrade() else { return };
         if w.get_busy() {
             return;
         }
-        match editor.edit_output(row, remove) {
+        let editor = owner.as_ref().and_then(|e| e.upgrade());
+        let result = if let Some(editor) = &editor {
+            editor.edit_output(row, remove)
+        } else if let Some(vj) = vj.as_ref().and_then(|e| e.upgrade())
+            && let Some(op) = timecode_op(&row, remove)
+        {
+            vj.edit_signal(op)
+        } else {
+            return;
+        };
+        match result {
             Ok(()) => {
-                editor.draw_outputs(&w);
+                if let Some(editor) = editor {
+                    editor.draw_outputs(&w);
+                }
                 let mut state = shared.lock().unwrap();
                 if let Ok(Some(doc)) = backend.project_document() {
                     state.read_outputs(doc.project.output);
                 }
+                state.draw(&w);
                 w.set_failed(false);
                 w.set_notice(label(&w, "saveProject"));
             }
@@ -975,12 +1092,37 @@ mod tests {
     }
 
     #[test]
+    fn timecode_routes_add_remove_and_edit_independently() {
+        let mut out = xhape_project::ShowOutputs::default();
+        for kind in ["LTC", "LTC", "MTC"] {
+            out.edit(timecode_op(&signal_row(kind, None), false).unwrap())
+                .unwrap();
+        }
+        let mut level = signal_row("LTC", Some(2));
+        level.kind = "level".into();
+        level.number = "0.37".into();
+        out.edit(timecode_op(&level, false).unwrap()).unwrap();
+        out.edit(timecode_op(&signal_row("LTC", Some(1)), true).unwrap())
+            .unwrap();
+        assert_eq!(out.ltc.len(), 1);
+        assert_eq!(out.ltc[0].slot, 2);
+        assert_eq!(out.ltc[0].level, Some(0.37));
+        assert_eq!(out.mtc[0].slot, 1);
+        out.edit(timecode_op(&signal_row("MTC", Some(1)), true).unwrap())
+            .unwrap();
+        assert!(out.mtc.is_empty());
+    }
+
+    #[test]
     fn every_page_has_words_and_keys_can_be_filtered_without_hardware() {
         i_slint_backend_testing::init_no_event_loop();
         let w = Window::new().unwrap();
         let mut state = Data::default();
         state.prefs.keymap = xhape_project::keymap::view(&Default::default());
-        state.project_slots = vec![7];
+        state.ltc = vec![xhape_project::LtcSignal {
+            slot: 7,
+            level: None,
+        }];
         for (page, id) in PAGES.iter().enumerate() {
             w.set_page(page as i32);
             state.draw(&w);
@@ -993,6 +1135,12 @@ mod tests {
             }
             if *id == "sync" {
                 assert!(w.get_rows().iter().any(|r| r.id == "ltc.7"));
+                assert!(
+                    !w.get_rows()
+                        .iter()
+                        .any(|r| r.id == "mtc.7" || r.id == "ltc.1")
+                );
+                assert!(w.get_rows().iter().any(|r| r.id == "add.mtc"));
             }
             if *id == "keys" {
                 state.filter = "open preferences".into();

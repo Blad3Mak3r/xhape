@@ -2908,8 +2908,60 @@ msgid "Choose the playback devices, then assign their channels."
 msgstr "Elige los dispositivos de reproducción y asigna sus canales."
 
 msgctxt "prefs.syncHint"
-msgid "Assign each output separately. Latency is measured in milliseconds."
-msgstr "Asigna cada salida por separado. La latencia se mide en milisegundos."
+msgid "Add timecode outputs to the project. Devices and latency are saved on this computer."
+msgstr "Añade salidas de código de tiempo al proyecto. Los dispositivos y la latencia se guardan en este equipo."
+
+msgctxt "prefs.operatorHelp"
+msgid "Plays spoken cues for the operator."
+msgstr "Reproduce las indicaciones de voz para el operador."
+
+msgctxt "prefs.clickHelp"
+msgid "Send the click to a dedicated pair of channels."
+msgstr "Envía el metrónomo a un par de canales independiente."
+
+msgctxt "prefs.mtcHelp"
+msgid "Receive timecode from an external MIDI device."
+msgstr "Recibe código de tiempo de un dispositivo MIDI externo."
+
+msgctxt "prefs.clockHelp"
+msgid "Choose a port to send tempo to a MIDI device."
+msgstr "Elige un puerto para enviar el tempo a un dispositivo MIDI."
+
+msgctxt "prefs.sendClock"
+msgid "Send MIDI clock in this project"
+msgstr "Enviar reloj MIDI en este proyecto"
+
+msgctxt "prefs.ltcHelp"
+msgid "Choose the audio input carrying the timecode signal."
+msgstr "Elige la entrada de audio que recibe la señal de código de tiempo."
+
+msgctxt "prefs.analysisHelp"
+msgid "Audio source for sound-reactive effects."
+msgstr "Fuente de audio para los efectos que reaccionan al sonido."
+
+msgctxt "prefs.micHelp"
+msgid "Input for recording voice cues."
+msgstr "Entrada para grabar indicaciones de voz."
+
+msgctxt "prefs.importChanged"
+msgid "The project changed during import. Drop the files again."
+msgstr "El proyecto cambió durante la importación. Vuelve a soltar los archivos."
+
+msgctxt "prefs.processing"
+msgid "Preparing waveforms and video previews…"
+msgstr "Preparando formas de onda y vistas previas de vídeo…"
+
+msgctxt "prefs.importCount"
+msgid "Importing files ({0})…"
+msgstr "Importando archivos ({0})…"
+
+msgctxt "prefs.projectLevel"
+msgid "Saved in the project"
+msgstr "Se guarda en el proyecto"
+
+msgctxt "prefs.audioGroup"
+msgid "Playback devices"
+msgstr "Dispositivos de reproducción"
 
 msgctxt "prefs.inputsHint"
 msgid "Choose a device and channel for each source."

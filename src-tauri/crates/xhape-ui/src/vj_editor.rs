@@ -213,6 +213,22 @@ impl VjEditor {
             .apply(state.project, state.active);
         self.after_edit();
     }
+    pub(crate) fn edit_signal(self: &Rc<Self>, op: xhape_project::SignalOp) -> Result<(), String> {
+        if !self.accepts_project_input() || self.playing() || self.window.get_modal_open() {
+            return Err(self.say("prefs.stop"));
+        }
+        let project = self.state.borrow().document.project().clone();
+        let state = self
+            .app
+            .output_signal_edit(project, op)
+            .map_err(|e| e.to_string())?;
+        if self.state.borrow().document.project() != &state.project {
+            self.media_changed(state);
+            self.routes_changed();
+        }
+        Ok(())
+    }
+
     pub(crate) fn routes_changed(self: &Rc<Self>) {
         let project = self.state.borrow().document.project().clone();
         let feed = self.feed.clone();

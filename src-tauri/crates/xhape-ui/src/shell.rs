@@ -657,6 +657,7 @@ impl Shell {
             match crate::preferences::create(
                 self.app.clone(),
                 self.windows.borrow().editor.as_ref().map(Rc::downgrade),
+                self.windows.borrow().vj.as_ref().map(Rc::downgrade),
             ) {
                 Ok(window) => {
                     if let Err(err) = gpu::watch(&window) {
