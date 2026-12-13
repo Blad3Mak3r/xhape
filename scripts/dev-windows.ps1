@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) {
-    throw 'This script is for Windows. Run Cargo directly on Linux.'
+    throw 'This script is for Windows. Use bash scripts/dev-linux.sh on Linux.'
 }
 
 $root = Split-Path -Parent $PSScriptRoot
