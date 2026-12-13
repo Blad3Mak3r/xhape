@@ -209,6 +209,42 @@ fn new_project_should_start_an_unsaved_document() {
 }
 
 #[test]
+fn quick_routes_and_project_preferences_survive_reopening() {
+    use crate::{SignalOp, mapping::ScreenOp};
+    let mut session = Session::default();
+    session.new_project("Stage", FrameRate::Fps25);
+    session
+        .edit_signal(SignalOp::SetMetronome { enabled: true })
+        .unwrap();
+    session
+        .edit_signal(SignalOp::SetMetronomeGain { text: "-9".into() })
+        .unwrap();
+    session.set_composition("1280", "720").unwrap();
+    assert!(session.set_composition("0", "720").is_err());
+    let state = session
+        .edit_screens(ScreenOp::RouteMain {
+            display: "Projection".into(),
+            fullscreen: false,
+        })
+        .unwrap();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("Stage.xhape");
+    session.save(&state.project, &path).unwrap();
+    session.clear();
+    session.open(&path).unwrap();
+    let main = &session.video_screens()[0];
+    assert_eq!(main.display.as_deref(), Some("Projection"));
+    assert_eq!(main.fullscreen, Some(false));
+    assert_eq!(
+        session.composition().map(|c| (c.width, c.height)),
+        Some((1280, 720))
+    );
+    let state = session.set_composition("", "").unwrap();
+    assert!(state.project.output.composition.is_none());
+    assert_eq!(state.project.output.metronome.unwrap().gain_db, -9.0);
+}
+
+#[test]
 fn video_output_should_follow_only_the_open_project() {
     use crate::mapping::{MAIN_SCREEN, ScreenOp};
 

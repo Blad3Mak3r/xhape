@@ -61,6 +61,10 @@ pub fn bridge(app: &Arc<App>) {
             let controlled = controlled.clone();
             crate::shell::on_vj(move |editor| editor.controlled(*controlled));
         }
+        Event::ControlLearned(trigger) => {
+            let trigger = *trigger;
+            on_ui(move |shell| shell.learned(trigger));
+        }
         Event::VjLearned(source) => {
             let source = source.clone();
             crate::shell::on_vj(move |editor| editor.map_learned(source));

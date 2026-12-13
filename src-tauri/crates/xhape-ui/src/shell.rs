@@ -637,6 +637,34 @@ impl Shell {
         );
     }
 
+    pub(crate) fn learned(&self, trigger: xhape_engine::control::MidiTrigger) {
+        let slot = self.preferences.borrow();
+        let Some(w) = slot
+            .as_ref()
+            .filter(|w| w.get_learning() && w.window().is_visible())
+        else {
+            return;
+        };
+        w.set_learning(false);
+        let Some(&(_, action)) =
+            xhape_app::control::bindings::ACTIONS.get(w.get_learn_action() as usize)
+        else {
+            return;
+        };
+        let app = self.app.clone();
+        let weak = w.as_weak();
+        w.set_busy(true);
+        std::thread::spawn(move || {
+            let mut prefs = app.control_view().prefs;
+            prefs.midi.assign(trigger, action);
+            app.control_set(prefs);
+            let _ = weak.upgrade_in_event_loop(|w| {
+                w.set_busy(false);
+                w.invoke_refresh();
+            });
+        });
+    }
+
     pub(crate) fn preferences(&self, page: i32) {
         let mut slot = self.preferences.borrow_mut();
         if slot.is_none() {
@@ -851,7 +879,7 @@ impl Shell {
     /// The tools of the editor go with it.
     fn close_tools(&self) {
         if let Some(window) = self.preferences.take() {
-            let _ = window.hide();
+            window.invoke_done();
         }
         let graph = self.windows.borrow_mut().graph.take();
         if let Some(graph) = graph {

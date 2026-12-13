@@ -1,14 +1,17 @@
 //! One machine settings window shared by both editors. Hardware queries run on a worker.
+use crate::advanced::Host;
 use crate::{MenuEntry, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::sync::{Arc, Mutex};
+use xhape_app::control::bindings;
 use xhape_app::{
     App,
     control::{ControlPrefs, ControlView, LinkState},
     graphics,
     preferences::{AnalysisSource, Change, Locale, Microphone, Preferences, UNASSIGNED},
 };
+use xhape_engine::control::{Feedback, TriggerKind};
 
 const PAGES: [&str; 8] = [
     "audio", "sync", "inputs", "control", "video", "keys", "voices", "general",
@@ -23,6 +26,8 @@ struct Data {
     ltc: Vec<xhape_project::LtcSignal>,
     mtc: Vec<xhape_project::MtcSignal>,
     midi_clock: bool,
+    gain: Option<f32>,
+    composition: Option<xhape_project::mapping::Composition>,
     default_channels: u16,
     drivers: Vec<String>,
     audio: Vec<(String, u16)>,
@@ -204,6 +209,12 @@ impl Data {
                     t("missing"),
                 ));
                 rows[0].group = t("audioGroup");
+                if let Some(gain) = self.gain {
+                    let mut row = field("gain", t("gain"), gain.to_string());
+                    row.signal.kind = "level".into();
+                    row.signal.id = "gain".into();
+                    rows.push(row);
+                }
                 let fixed = [
                     ("audio", "main", &p.audio),
                     ("preview", "preview", &p.preview),
@@ -381,6 +392,90 @@ impl Data {
                 if c.midi.enabled {
                     rows.push(toggle("feedback", t("feedback"), c.midi.feedback));
                 }
+                let actions = || {
+                    bindings::ACTIONS
+                        .iter()
+                        .map(|(key, _)| word(w, &format!("setup.control.action.{key}")))
+                        .collect()
+                };
+                let mut target = select(
+                    "new-action",
+                    t("newAction"),
+                    actions(),
+                    Some(w.get_learn_action() as usize),
+                    Default::default(),
+                );
+                target.group = t("bindings");
+                rows.push(target);
+                if matches!(self.links[0], LinkState::Listening(_)) || w.get_learning() {
+                    rows.push(PreferenceRow {
+                        id: "learn".into(),
+                        label: if w.get_learning() {
+                            word(w, "setup.control.learning")
+                        } else {
+                            t("midi")
+                        },
+                        command: word(
+                            w,
+                            if w.get_learning() {
+                                "setup.control.cancel"
+                            } else {
+                                "setup.control.learn"
+                            },
+                        ),
+                        ..Default::default()
+                    });
+                } else {
+                    rows.last_mut().unwrap().detail = word(w, "setup.control.learn.needsPort");
+                }
+                for (i, b) in c.midi.bindings.iter().enumerate() {
+                    let prefix = format!("binding.{i}");
+                    let current = bindings::action_index(b.action);
+                    let trigger = bindings::trigger_label(b.trigger);
+                    rows.push(select(
+                        &format!("{prefix}.action"),
+                        trigger.as_str().into(),
+                        actions(),
+                        Some(current),
+                        Default::default(),
+                    ));
+                    if let Some(value) = bindings::value(b.action) {
+                        rows.push(field(
+                            &format!("{prefix}.value"),
+                            word(
+                                w,
+                                &format!("setup.control.value.{}", bindings::ACTIONS[current].0),
+                            ),
+                            value,
+                        ));
+                    }
+                    if c.midi.feedback && b.trigger.kind != TriggerKind::Program {
+                        let feedback = b.feedback.unwrap_or_else(|| {
+                            Feedback::preset(c.midi.port_name.as_deref().unwrap_or_default())
+                        });
+                        for (key, n) in [("on", feedback.on), ("off", feedback.off)] {
+                            rows.push(field(
+                                &format!("{prefix}.{key}"),
+                                word(w, &format!("setup.control.feedback.{key}")),
+                                n.to_string(),
+                            ));
+                        }
+                        if b.feedback.is_some() {
+                            rows.push(PreferenceRow {
+                                id: format!("{prefix}.reset").into(),
+                                label: t("feedback"),
+                                command: word(w, "shortcuts.reset"),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                    rows.push(PreferenceRow {
+                        id: format!("{prefix}.remove").into(),
+                        label: trigger.into(),
+                        command: t("remove"),
+                        ..Default::default()
+                    });
+                }
                 rows.push(toggle("osc", "OSC".into(), c.osc.enabled));
                 rows.push(field("port", t("port"), c.osc.port.to_string()));
                 rows.push(toggle("tcp", "OSC · TCP".into(), c.osc.tcp_enabled));
@@ -392,6 +487,23 @@ impl Data {
                 ));
             }
             "video" => {
+                let mut size = field(
+                    "composition",
+                    t("size"),
+                    self.composition
+                        .map(|c| format!("{} × {}", c.width, c.height))
+                        .unwrap_or_default(),
+                );
+                size.detail = t("sizeHelp");
+                size.signal.kind = "level".into();
+                size.signal.id = "composition".into();
+                rows.push(size);
+                rows.push(PreferenceRow {
+                    id: "advanced".into(),
+                    label: word(w, "vj.menu.output"),
+                    command: word(w, "vj.menu.advancedOutput"),
+                    ..Default::default()
+                });
                 for (id, dir) in [("snap", &p.snapshot_dir), ("rec", &p.recordings_dir)] {
                     rows.push(PreferenceRow {
                         id: id.into(),
@@ -539,6 +651,11 @@ pub(crate) fn timecode_op(
     remove: bool,
 ) -> Option<xhape_project::SignalOp> {
     use xhape_project::SignalOp;
+    if row.id == "gain" {
+        return Some(SignalOp::SetMetronomeGain {
+            text: row.number.to_string(),
+        });
+    }
     if row.kind == "clock" {
         return Some(SignalOp::SetMidiClock { enabled: !remove });
     }
@@ -568,6 +685,8 @@ impl Data {
         self.ltc = out.ltc;
         self.mtc = out.mtc;
         self.midi_clock = out.midi_clock;
+        self.gain = out.metronome.map(|m| m.gain_db);
+        self.composition = out.composition;
     }
     fn scan(&mut self, app: &App) -> Result<(), String> {
         self.prefs = app.preferences_get()?;
@@ -728,6 +847,18 @@ impl Data {
                         }
                     }
                 }
+                self.set_control(app.control_set(c));
+                return Ok(());
+            }
+            _ if id.starts_with("binding.") => {
+                let (slot, field) = id[8..].split_once('.').ok_or("prefs.invalid")?;
+                let mut c = self.control.clone();
+                c.midi.edit_binding(
+                    slot.parse().map_err(|_| "prefs.invalid")?,
+                    field,
+                    &text,
+                    index,
+                )?;
                 self.set_control(app.control_set(c));
                 return Ok(());
             }
@@ -941,13 +1072,34 @@ pub fn create(
     let backend = app.clone();
     let weak = w.as_weak();
     let shared = data.clone();
+    let cue_owner = editor.clone();
+    let vj_owner = vj.clone();
+    let weak_window = w.as_weak();
+    w.on_advanced(move || {
+        if let Some(cue) = cue_owner.as_ref().and_then(|e| e.upgrade()) {
+            cue.open_advanced();
+        } else if let Some(vj) = vj_owner.as_ref().and_then(|e| e.upgrade()) {
+            vj.open_advanced();
+        }
+        if let Some(w) = weak_window.upgrade() {
+            w.invoke_done();
+        }
+    });
     output.on_change(move |row, remove| {
         let Some(w) = weak.upgrade() else { return };
         if w.get_busy() {
             return;
         }
         let editor = owner.as_ref().and_then(|e| e.upgrade());
-        let result = if let Some(editor) = &editor {
+        let result = if row.id == "composition" {
+            if let Some(cue) = &editor {
+                cue.composition(&row.number)
+            } else if let Some(vj) = vj.as_ref().and_then(|e| e.upgrade()) {
+                vj.composition(&row.number)
+            } else {
+                return;
+            }
+        } else if let Some(editor) = &editor {
             editor.edit_output(row, remove)
         } else if let Some(vj) = vj.as_ref().and_then(|e| e.upgrade())
             && let Some(op) = timecode_op(&row, remove)
@@ -977,8 +1129,11 @@ pub fn create(
     });
     let shared = data.clone();
     let weak = w.as_weak();
+    let learning = app.clone();
     w.on_navigate(move |page| {
         if let Some(w) = weak.upgrade() {
+            learning.control_learn(false);
+            w.set_learning(false);
             w.set_page(page);
             if page == PAGES.len() as i32
                 && let Some(editor) = editor.as_ref().and_then(|e| e.upgrade())
@@ -1009,13 +1164,31 @@ pub fn create(
     let backend = app.clone();
     w.on_refresh(move || {
         if let Some(w) = weak.upgrade() {
+            backend.control_learn(false);
+            w.set_learning(false);
             update(&w, backend.clone(), shared.clone(), None);
         }
     });
     let weak = w.as_weak();
     let shared = data.clone();
+    let stop = app.clone();
     w.on_edit(move |id, text, index| {
         if let Some(w) = weak.upgrade() {
+            if w.get_busy() {
+                return;
+            }
+            let learn = id == "learn" && !w.get_learning();
+            if learn || w.get_learning() {
+                app.control_learn(learn);
+                w.set_learning(learn);
+            }
+            if id == "new-action" || id == "learn" {
+                if id == "new-action" {
+                    w.set_learn_action(index);
+                }
+                shared.lock().unwrap().draw(&w);
+                return;
+            }
             let value = if index == -3 {
                 let dialog = rfd::FileDialog::new();
                 let dialog = w
@@ -1072,8 +1245,17 @@ pub fn create(
         }
     });
     let weak = w.as_weak();
+    let close = w.as_weak();
+    w.window().on_close_requested(move || {
+        if let Some(w) = close.upgrade() {
+            w.invoke_done();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
     w.on_done(move || {
+        stop.control_learn(false);
         if let Some(w) = weak.upgrade() {
+            w.set_learning(false);
             let _ = w.hide();
         }
     });
@@ -1127,7 +1309,23 @@ mod tests {
     fn every_page_has_words_and_keys_can_be_filtered_without_hardware() {
         i_slint_backend_testing::init_no_event_loop();
         let w = Window::new().unwrap();
-        let mut state = Data::default();
+        let mut state = Data {
+            gain: Some(-6.0),
+            composition: Some(xhape_project::mapping::Composition {
+                width: 1280,
+                height: 720,
+            }),
+            ..Default::default()
+        };
+        state.control.midi.feedback = true;
+        state.control.midi.assign(
+            xhape_engine::control::MidiTrigger {
+                kind: TriggerKind::Note,
+                channel: 1,
+                number: 60,
+            },
+            xhape_engine::control::ControlAction::StepFrames(-2),
+        );
         state.prefs.keymap = xhape_project::keymap::view(&Default::default());
         state.ltc = vec![xhape_project::LtcSignal {
             slot: 7,
@@ -1142,6 +1340,37 @@ mod tests {
                 assert!(!row.label.is_empty());
                 assert!(!row.label.starts_with("shortcuts."), "{}", row.label);
                 assert!(!row.label.starts_with("prefs."), "{}", row.label);
+            }
+            if *id == "audio" {
+                assert!(
+                    w.get_rows()
+                        .iter()
+                        .any(|r| r.id == "gain" && r.value == "-6")
+                );
+            }
+            if *id == "control" {
+                assert!(
+                    w.get_rows()
+                        .iter()
+                        .any(|r| r.id == "binding.0.value" && r.value == "-2")
+                );
+                assert!(
+                    w.get_rows()
+                        .iter()
+                        .any(|r| r.id == "binding.0.on" && r.value == "127")
+                );
+            }
+            if *id == "video" {
+                assert!(
+                    w.get_rows()
+                        .iter()
+                        .any(|r| r.id == "composition" && r.value == "1280 × 720")
+                );
+                assert!(
+                    w.get_rows()
+                        .iter()
+                        .any(|r| r.id == "advanced" && !r.command.is_empty())
+                );
             }
             if *id == "sync" {
                 assert!(w.get_rows().iter().any(|r| r.id == "ltc.7"));

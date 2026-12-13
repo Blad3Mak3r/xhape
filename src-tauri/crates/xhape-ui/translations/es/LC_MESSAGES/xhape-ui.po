@@ -2972,8 +2972,8 @@ msgid "Enable only the inputs you trust. Network inputs can control playback."
 msgstr "Activa solo entradas de confianza. Las entradas de red pueden controlar la reproducción."
 
 msgctxt "prefs.videoHint"
-msgid "Choose where Xhape saves captures and recordings."
-msgstr "Elige dónde se guardan las capturas y grabaciones."
+msgid "Set the composition size and route displays in Advanced Output. Choose folders for captures and recordings."
+msgstr "Define el tamaño de composición y asigna las pantallas en Salida avanzada. Elige carpetas para capturas y grabaciones."
 
 msgctxt "prefs.keysHint"
 msgid "Select a shortcut and press the new keys. Escape cancels."
@@ -10104,8 +10104,8 @@ msgid "Snapshot"
 msgstr "Captura"
 
 msgctxt "vj.menu.fullscreen"
-msgid "Full screen output"
-msgstr "Salida a pantalla completa"
+msgid "Full Screen"
+msgstr "Pantalla completa"
 
 msgctxt "vj.menu.display"
 msgid "Display {0}"
@@ -11022,3 +11022,31 @@ msgstr "Rueda para acercar o alejar · Arrastra con el botón central para despl
 msgctxt "vj.ao.rotateHandle"
 msgid "Selection rotation handle"
 msgstr "Tirador de rotación"
+
+msgctxt "prefs.size"
+msgid "Composition size (px)"
+msgstr "Tamaño de composición (px)"
+
+msgctxt "prefs.sizeHelp"
+msgid "Enter width × height, for example 1920 × 1080. Clear for automatic sizing."
+msgstr "Escribe ancho × alto, por ejemplo 1920 × 1080. Deja el campo vacío para usar el tamaño automático."
+
+msgctxt "prefs.gain"
+msgid "Metronome gain (dB)"
+msgstr "Ganancia del metrónomo (dB)"
+
+msgctxt "prefs.actionNumber"
+msgid "Enter a positive destination or a nonzero step."
+msgstr "Indica un destino positivo o un paso distinto de cero."
+
+msgctxt "prefs.midiByte"
+msgid "Enter a whole number from 0 to 127."
+msgstr "Introduce un número entero de 0 a 127."
+
+msgctxt "prefs.bindings"
+msgid "MIDI bindings"
+msgstr "Asignaciones MIDI"
+
+msgctxt "prefs.newAction"
+msgid "Action to learn"
+msgstr "Acción que se asignará"
