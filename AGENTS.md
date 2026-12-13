@@ -149,6 +149,9 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `npm --prefix docs ci`, then `npm run docs:dev` / `npm run docs:build` — the docs site (VitePress, its own package in
     `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Public site`
     job fails on a dead link. See [docs/landing-page.md](docs/landing-page.md).
+  - `bash scripts/setup-linux.sh` — prepare Debian/Ubuntu native development dependencies and stable Rust (from the repo root, regular user).
+  - `bash scripts/dev-linux.sh --check-only` — check the Linux environment without compiling or opening a window;
+    `bash scripts/dev-linux.sh` runs the real Slint app in Release, `--debug` uses Debug. Do not start a graphical app in a headless session.
   - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
   - `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings`,
     `cargo test --workspace --exclude xhape-desktop`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.
