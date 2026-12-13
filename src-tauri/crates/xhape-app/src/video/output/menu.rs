@@ -12,6 +12,8 @@ pub struct OutputState {
     pub displays: u32,
     /// The display (from 1) the main screen covers; absent while it is a window.
     pub fullscreen: Option<u32>,
+    /// Display hosting the window. Both modes are absent for an unassigned or missing display.
+    pub windowed: Option<u32>,
 }
 
 /// What the Output menu switches.
@@ -40,25 +42,25 @@ pub(super) fn display_at(displays: &[Display], n: u32) -> Option<&Display> {
 impl VideoOutputs {
     pub(super) fn output_state(&self, app: &App) -> OutputState {
         let displays: Vec<Display> = displays(app).into_iter().map(|(d, _)| d).collect();
-        let main = self
-            .outputs
+        let screens = app
+            .session()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(xhape_project::mapping::MAIN_SCREEN)
-            .cloned();
-        let on = main.and_then(|output| {
-            let live = output.live.lock().unwrap_or_else(PoisonError::into_inner);
-            live.as_ref()
-                .filter(|live| live.fullscreen && !live.stop.load(Ordering::Relaxed))
-                .map(|live| live.display.clone())
-        });
+            .video_screens();
+        let route = screens
+            .iter()
+            .find(|s| s.id == xhape_project::mapping::MAIN_SCREEN)
+            .and_then(|screen| {
+                let id = screen.display.as_ref()?;
+                let (index, display) = displays.iter().enumerate().find(|(_, d)| d.id == *id)?;
+                Some((index as u32 + 1, screen.fullscreen.unwrap_or(!display.main)))
+            });
         OutputState {
             disabled: self.controls.disabled.load(Ordering::Relaxed),
             test_card: self.controls.card.load(Ordering::Relaxed),
             displays: displays.len() as u32,
-            fullscreen: on
-                .and_then(|id| displays.iter().position(|d| d.id == id))
-                .map(|at| at as u32 + 1),
+            fullscreen: route.filter(|r| r.1).map(|r| r.0),
+            windowed: route.filter(|r| !r.1).map(|r| r.0),
         }
     }
 
@@ -113,6 +115,22 @@ impl App {
             move || changes.next(app.video_output.output_state(&app)),
             sink,
         );
+    }
+
+    /// Resolve on a worker. Apply the result against the current document on the UI thread.
+    pub fn video_display_route(
+        &self,
+        n: u32,
+        fullscreen: bool,
+    ) -> xhape_project::Result<xhape_project::mapping::ScreenOp> {
+        let all: Vec<_> = displays(self).into_iter().map(|(d, _)| d).collect();
+        let display = display_at(&all, n).ok_or_else(|| {
+            xhape_project::ProjectError::Invalid(format!("there is no display {n}"))
+        })?;
+        Ok(xhape_project::mapping::ScreenOp::RouteMain {
+            display: display.id.clone(),
+            fullscreen,
+        })
     }
 
     /// Sets the main screen's display and fullscreen mode in the project.

@@ -271,15 +271,6 @@ fn describe(event_loop: &ActiveEventLoop) -> Vec<Monitor> {
         .collect()
 }
 
-/// The display whose top left is where `spec` puts a window that covers it.
-fn display_at(event_loop: &ActiveEventLoop, (x, y): (f64, f64)) -> Option<MonitorHandle> {
-    event_loop.available_monitors().find(|monitor| {
-        let scale = monitor.scale_factor();
-        let at = monitor.position();
-        (f64::from(at.x) / scale - x).abs() < 1.0 && (f64::from(at.y) / scale - y).abs() < 1.0
-    })
-}
-
 /// Apply the icon embedded in the native executable to both Windows icon slots.
 #[cfg(target_os = "windows")]
 pub fn with_app_icon(attributes: WindowAttributes) -> WindowAttributes {
@@ -306,9 +297,17 @@ fn create(
     spec: &WindowSpec,
     shared: &Shared,
 ) -> Result<Arc<Window>, String> {
+    // A logical desktop origin converted with the primary DPI can put a window
+    // on the wrong screen. Resolve both modes against the saved monitor ID.
+    let monitor = event_loop
+        .available_monitors()
+        .find(|monitor| display_id(monitor) == spec.display)
+        .ok_or_else(|| format!("display {} disconnected", spec.display))?;
+    let position: PhysicalPosition<i32> =
+        LogicalPosition::new(spec.position.0, spec.position.1).to_physical(monitor.scale_factor());
     let mut attributes: WindowAttributes = Window::default_attributes()
         .with_title(spec.title.as_str())
-        .with_position(LogicalPosition::new(spec.position.0, spec.position.1))
+        .with_position(position)
         .with_inner_size(LogicalSize::new(spec.size.0, spec.size.1))
         .with_active(false);
     #[cfg(target_os = "windows")]
@@ -316,13 +315,9 @@ fn create(
         attributes = with_app_icon(attributes);
     }
     if spec.fullscreen {
-        attributes =
-            attributes
-                .with_decorations(false)
-                .with_fullscreen(Some(Fullscreen::Borderless(display_at(
-                    event_loop,
-                    spec.position,
-                ))));
+        attributes = attributes
+            .with_decorations(false)
+            .with_fullscreen(Some(Fullscreen::Borderless(Some(monitor))));
     }
     let window = event_loop
         .create_window(attributes)
