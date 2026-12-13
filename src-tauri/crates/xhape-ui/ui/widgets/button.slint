@@ -12,6 +12,7 @@ export component Button inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> tooltip;
     // For the gallery and tests: draw the hovered and the keyboard-focused states without a pointer or keys.
+    in property <bool> flat;
     in property <bool> align-start;
     in property <bool> preview-hover;
     in property <bool> preview-focus;
@@ -24,8 +25,8 @@ export component Button inherits Rectangle {
     min-width: self.preferred-width;
     background: root.primary ? (root.hot ? Theme.phosphor-hover : Theme.phosphor)
         : root.variant == ButtonVariant.danger ? transparent
-        : root.hot ? Theme.panel-hover : Theme.panel-hi;
-    border-width: Theme.rule-width;
+        : root.hot ? Theme.panel-hover : root.flat ? transparent : Theme.panel-hi;
+    border-width: root.flat ? 0px : Theme.rule-width;
     border-color: root.primary ? Theme.phosphor : root.variant == ButtonVariant.danger ? Theme.ink : Theme.rule-strong;
     border-radius: Theme.radius-control;
     opacity: root.enabled ? 1 : 0.45;

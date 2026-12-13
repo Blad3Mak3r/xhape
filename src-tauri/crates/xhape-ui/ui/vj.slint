@@ -1,3 +1,4 @@
+import { MediaDialog, MediaData } from "media.slint";
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
@@ -2760,6 +2761,7 @@ export component VjWindow inherits BaseWindow {
         height: root.height;
         enabled: false;
         capture-key-pressed(event) => {
+            if MediaData.visible { if event.text == Key.Escape && !MediaData.busy { MediaData.visible = false; } return reject; }
             if AboutState.visible {
                 if event.text == Key.Escape { AboutState.visible = false; }
                 return accept;
@@ -2873,6 +2875,7 @@ export component VjWindow inherits BaseWindow {
         discard => { root.asking-unsaved = false; root.discard-and-close(); }
         cancelled => { root.asking-unsaved = false; root.focus-keys(); }
     }
+    if MediaData.visible: MediaDialog { width: root.width; height: root.height; z: 90; }
     AboutOverlay {
         x: 0px;
         y: 0px;

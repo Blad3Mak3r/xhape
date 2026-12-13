@@ -1047,6 +1047,11 @@ component TimelineBar inherits Rectangle {
 
 // The whole timeline: the bar, the zoom corner and rails, the headers, and the clip area with its scroll bars.
 export component TimelineScreen inherits Rectangle {
+    in property <bool> drop-active;
+    out property <length> drop-x: hover.absolute-position.x;
+    out property <length> drop-y: hover.absolute-position.y;
+    out property <length> drop-w: hover.width;
+    out property <length> drop-h: hover.height;
 
     private property <length> head-h: 34px + 22px + 28px;
 
@@ -1245,6 +1250,10 @@ export component TimelineScreen inherits Rectangle {
                         background: Theme.phosphor.with-alpha(0.12);
                         border-width: 1px;
                         border-color: Theme.phosphor;
+                    }
+                    if root.drop-active: Rectangle {
+                        border-width: 2px; border-color: Theme.phosphor;
+                        background: Theme.phosphor.with-alpha(0.08);
                     }
                     hover := TouchArea {
                         mouse-cursor: TimelineData.lane-cursor == 2 ? MouseCursor.ew-resize : TimelineData.lane-cursor == 3 ? MouseCursor.ns-resize : TimelineData.lane-cursor == 1 ? MouseCursor.grab : MouseCursor.default;
