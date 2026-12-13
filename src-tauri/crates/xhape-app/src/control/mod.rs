@@ -41,6 +41,7 @@ use xhape_engine::transport::{Command, TransportState};
 use xhape_project::vj_feedback::Lights as PadLights;
 use xhape_project::vj_mapping::{Command as VjCommand, Target};
 
+pub mod bindings;
 mod dispatch;
 mod lights;
 mod open;

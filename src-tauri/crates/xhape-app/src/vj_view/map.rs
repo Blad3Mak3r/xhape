@@ -334,7 +334,7 @@ impl MapMode {
 }
 
 /// `60` is `C4`.
-fn note_name(note: u8) -> String {
+pub(crate) fn note_name(note: u8) -> String {
     const NAMES: [&str; 12] = [
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
     ];
