@@ -59,9 +59,9 @@ if ! command -v rustup >/dev/null; then
     installer=$(mktemp)
     trap 'rm -f "$installer"' EXIT
     curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$installer"
-    sh "$installer" -y --no-modify-path --default-toolchain none
+    sh "$installer" -y --no-modify-path --default-toolchain stable --profile minimal
 fi
 
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 bash "$(dirname -- "${BASH_SOURCE[0]}")/dev-linux.sh" --check-only
-echo 'If Cargo is not yet on your PATH, open a new shell or add ~/.cargo/bin (or $CARGO_HOME/bin).'
+echo 'If Cargo is not yet on your PATH, source ~/.cargo/env (or $CARGO_HOME/env) and configure your shell PATH.'
