@@ -2235,7 +2235,10 @@ component GridContent inherits Rectangle {
     out property <length> head-h: Theme.compact ? 20px : 24px;
     // How far the columns are scrolled to the left, 0 or less.
     private property <length> scroll-x <=> VjData.grid-x;
-    out property <length> min-x: min(0px, root.width - Theme.vj-header-w - 4px - (VjData.columns.length + 1) * (root.cell-w + 4px));
+    private property <length> end-zone-w: root.cell-w / 2;
+    out property <length> full-w: Theme.vj-header-w + 4px + VjData.columns.length * (root.cell-w + 4px) + root.end-zone-w;
+    out property <length> full-h: root.head-h + rows.preferred-height;
+    out property <length> min-x: min(0px, root.width - root.full-w);
     out property <length> min-y: min(0px, flick.height - flick.content-height);
     changed min-x => { root.scroll-x = clamp(root.scroll-x, root.min-x, 0px); }
     changed min-y => { flick.content-y = clamp(flick.content-y, root.min-y, 0px); }
@@ -2413,7 +2416,7 @@ component GridContent inherits Rectangle {
                         EndZone {
                             x: root.scroll-x + VjData.columns.length * (root.cell-w + 4px);
                             y: 0px;
-                            width: root.cell-w / 2;
+                            width: root.end-zone-w;
                             height: parent.height;
                             at-row: i;
                         }
@@ -2451,13 +2454,19 @@ component Grid inherits Rectangle {
     background: Theme.vj-ground;
     clip: true;
     private property <length> rail: Theme.scrollbar-width;
+    // Check the whole panel first. Only an overflowing axis can force the other rail.
+    private property <bool> horizontal: grid.full-w > root.width
+        || (grid.full-h > root.height && grid.full-w > root.width - root.rail);
+    private property <bool> vertical: grid.full-h > root.height
+        || (grid.full-w > root.width && grid.full-h > root.height - root.rail);
     grid := GridContent {
         x: 0px;
         y: 0px;
-        width: max(0px, root.width - root.rail);
-        height: max(0px, root.height - root.rail);
+        width: max(0px, root.width - (root.vertical ? root.rail : 0px));
+        height: max(0px, root.height - (root.horizontal ? root.rail : 0px));
     }
     ScrollBar {
+        visible: root.vertical;
         vertical: true;
         x: grid.width;
         y: grid.head-h;
@@ -2469,6 +2478,7 @@ component Grid inherits Rectangle {
         moved(offset) => { VjData.grid-y = -offset; }
     }
     ScrollBar {
+        visible: root.horizontal;
         x: grid.x + Theme.vj-header-w + 4px;
         y: grid.height;
         height: root.rail;

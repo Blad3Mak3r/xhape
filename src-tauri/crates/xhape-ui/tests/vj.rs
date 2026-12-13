@@ -337,6 +337,51 @@ fn interaction_grid() -> (VjWindow, Rc<MinimalSoftwareWindow>) {
 }
 
 #[test]
+fn grid_reserves_space_only_for_overflowing_axes() {
+    use slint::{ModelRc, VecModel};
+    use xhape_ui::{VjCell, VjColumn, VjLayer};
+
+    let (window, surface) = interaction_grid();
+    let data = window.global::<VjData>();
+    let mut pixels = vec![Rgb8Pixel::default(); 1280 * 800];
+    let mut measure = |columns, layers| {
+        data.set_cells(ModelRc::new(VecModel::from(vec![
+            VjCell::default();
+            columns * layers
+        ])));
+        data.set_columns(ModelRc::new(VecModel::from(vec![
+            VjColumn::default();
+            columns
+        ])));
+        data.set_layers(ModelRc::new(VecModel::from(vec![
+            VjLayer::default();
+            layers
+        ])));
+        slint::platform::update_timers_and_animations();
+        surface.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1280);
+        });
+        slint::platform::update_timers_and_animations();
+        data.get_external_geometry()
+    };
+    let full = measure(3, 1);
+    let horizontal = measure(31, 1);
+    let vertical = measure(3, 12);
+    let both = measure(31, 12);
+    assert_eq!(horizontal.width, full.width);
+    assert!(horizontal.height < full.height);
+    assert_eq!(vertical.height, full.height);
+    assert!(vertical.width < full.width);
+    assert_eq!(
+        (both.width, both.height),
+        (vertical.width, horizontal.height)
+    );
+
+    let restored = measure(3, 1);
+    assert_eq!((restored.width, restored.height), (full.width, full.height));
+}
+
+#[test]
 fn dragging_the_grid_scrollbars_moves_only_the_requested_axis() {
     use slint::platform::{PointerEventButton, WindowEvent};
     use slint::{LogicalPosition, ModelRc, VecModel};
