@@ -222,44 +222,6 @@ impl VjEditor {
         );
     }
 
-    /// Adds the files to the media of the show as one step of undo, without putting them on a clip.
-    pub(super) fn add_media(self: &Rc<Self>, paths: &[PathBuf]) {
-        if paths.is_empty() {
-            return;
-        }
-        let project = self.state.borrow().document.project().clone();
-        let known: HashSet<String> = project.videos.iter().map(|v| v.id.clone()).collect();
-        match self.app.project_add_vj_media(project, paths) {
-            Ok(placed) => {
-                let added: Vec<String> = placed
-                    .state
-                    .project
-                    .videos
-                    .iter()
-                    .filter(|video| !known.contains(&video.id))
-                    .map(|video| video.name.clone())
-                    .collect();
-                self.state
-                    .borrow_mut()
-                    .document
-                    .apply(placed.state.project, placed.state.active);
-                self.after_edit();
-                let message = if placed.skipped > 0 {
-                    self.say1("status.dropSkipped", &placed.skipped.to_string())
-                } else if let [name] = added.as_slice() {
-                    self.say1("status.imported", name)
-                } else {
-                    self.say1("status.importedMany", &added.len().to_string())
-                };
-                self.data().set_message(message.into());
-            }
-            Err(err) => {
-                log::warn!("the media were not added: {err}");
-                self.data().set_message(err.to_string().into());
-            }
-        }
-    }
-
     /// "Show in media browser" on a clip of a video.
     pub(super) fn show_in_media(self: &Rc<Self>, clip: &str) {
         let asset = library::asset_of(&self.state.borrow().document.project().vj, clip);

@@ -197,7 +197,12 @@ export component EditorWindow inherits BaseWindow {
                     current: TimelineData.current;
                 }
             }
-            StatusBar { message: TimelineData.message; cursor: TimelineData.cursor; }
+            StatusBar {
+                message: TimelineData.message;
+                cursor: TimelineData.cursor;
+                activity: TimelineData.importing > 0 ? @tr("prefs.importCount" => "Importing files ({0})…", TimelineData.importing)
+                    : TimelineData.preparing ? @tr("prefs.processing" => "Preparing waveforms and video previews…") : "";
+            }
         }
     }
     if ShowData.managing: SetlistsDialog { }

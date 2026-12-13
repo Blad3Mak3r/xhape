@@ -133,6 +133,7 @@ pub(super) struct FileDrag {
     hovering: bool,
     pointer: Option<(f32, f32)>,
     pending: Option<Pending>,
+    imports: std::collections::VecDeque<Pending>,
     // Winit delivers a multi-file drop as consecutive DroppedFile events.
     batch: Timer,
 }
@@ -394,37 +395,71 @@ impl VjEditor {
         self.apply_files(pending);
     }
 
+    pub(super) fn add_media(self: &Rc<Self>, paths: &[PathBuf]) {
+        self.enqueue_import(Pending {
+            destination: Destination::Library,
+            paths: paths.to_vec(),
+        });
+    }
+
     fn apply_files(self: &Rc<Self>, pending: Pending) {
-        if !self.accepts_file_drop() || !pending.paths.iter().any(|path| supported(path)) {
+        if self.accepts_file_drop() {
+            self.enqueue_import(pending);
+        }
+    }
+
+    fn enqueue_import(self: &Rc<Self>, pending: Pending) {
+        if !pending.paths.iter().any(|path| supported(path)) {
             return;
         }
-        let Destination::Grid { layer, at } = pending.destination else {
-            self.add_media(&pending.paths);
+        self.file_drag.borrow_mut().imports.push_back(pending);
+        if self.data().get_importing() == 0 {
+            self.import_next();
+        }
+    }
+
+    // Serialize project edits, but let preview workers continue while the next batch is staged.
+    fn import_next(self: &Rc<Self>) {
+        let Some(Pending { destination, paths }) = self.file_drag.borrow_mut().imports.pop_front()
+        else {
+            self.data().set_importing(0);
             return;
         };
-        let project = self.state.borrow().document.project().clone();
-        match self
-            .app
-            .project_drop_vj(project, &pending.paths, &layer, at)
-        {
-            Ok(placed) => {
-                self.state
-                    .borrow_mut()
-                    .document
-                    .apply(placed.state.project, placed.state.active);
-                self.after_edit();
-                let message = if placed.skipped > 0 {
-                    self.say1("status.dropSkipped", &placed.skipped.to_string())
-                } else {
-                    self.say1("status.importedMany", &pending.paths.len().to_string())
+        let count = paths.len();
+        self.data().set_importing(count as i32);
+        let before = self.state.borrow().document.project().clone();
+        let project = before.clone();
+        let library = matches!(destination, Destination::Library);
+        self.background(
+            move |app| match destination {
+                Destination::Library => app.project_add_vj_media(project, &paths),
+                Destination::Grid { layer, at } => app.project_drop_vj(project, &paths, &layer, at),
+            },
+            move |editor, result| {
+                let message = match result {
+                    Ok(_) if editor.state.borrow().document.project() != &before => {
+                        editor.say("prefs.importChanged")
+                    }
+                    Ok(placed) => {
+                        let message = if placed.skipped > 0 {
+                            editor.say1("status.dropSkipped", &placed.skipped.to_string())
+                        } else if library
+                            && count == 1
+                            && let Some(video) = placed.state.project.videos.last()
+                        {
+                            editor.say1("status.imported", &video.name)
+                        } else {
+                            editor.say1("status.importedMany", &count.to_string())
+                        };
+                        editor.media_changed(placed.state);
+                        message
+                    }
+                    Err(err) => err.to_string(),
                 };
-                self.data().set_message(message.into());
-            }
-            Err(err) => {
-                log::warn!("the files were not placed on the grid: {err}");
-                self.data().set_message(err.to_string().into());
-            }
-        }
+                editor.data().set_message(message.into());
+                editor.import_next();
+            },
+        );
     }
 }
 

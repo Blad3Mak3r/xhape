@@ -120,6 +120,7 @@ pub struct CueEditor {
     /// The project the check was made of, to say when the results are old, and the answer to wait for.
     checked: RefCell<Option<Project>>,
     check_ticket: Cell<u32>,
+    media_ticket: Cell<u32>,
     /// The entry of the prepared show whose cues the Live screen has.
     shown_entry: RefCell<String>,
     /// The answer to the last request for the cues; an older one is dropped.
@@ -317,6 +318,7 @@ impl CueEditor {
             show: RefCell::default(),
             checked: RefCell::default(),
             check_ticket: Cell::new(0),
+            media_ticket: Cell::new(0),
             shown_entry: RefCell::default(),
             live_ticket: Cell::new(0),
             live_asked: Cell::new(None),
@@ -433,12 +435,18 @@ impl CueEditor {
         if !self.can_import() || files.is_empty() {
             return;
         }
+        let count = files.len() as i32;
+        let data = self.window.global::<crate::TimelineData>();
+        data.set_importing(data.get_importing() + count);
         let project = self.state.borrow().document.project().clone();
         let before = project.clone();
         self.background(
             move |app| app.project_drop_timeline(project, &files, track.as_deref(), at),
             move |editor, result| {
+                let data = editor.window.global::<crate::TimelineData>();
+                data.set_importing(data.get_importing() - count);
                 if editor.state.borrow().document.project() != &before {
+                    editor.tell("prefs.importChanged");
                     return;
                 }
                 match result {
@@ -2260,6 +2268,11 @@ impl CueEditor {
     /// Reads the audio and the video of the show (peaks, thumbnails) off the UI thread, then draws them.
     fn load_media(self: &Rc<Self>) {
         let project = self.state.borrow().document.project().clone();
+        let ticket = self.media_ticket.get().wrapping_add(1);
+        self.media_ticket.set(ticket);
+        self.window
+            .global::<crate::TimelineData>()
+            .set_preparing(!project.assets.is_empty() || !project.videos.is_empty());
         self.background(
             move |app| {
                 let media = media_of(app, &project);
@@ -2275,7 +2288,14 @@ impl CueEditor {
                     .collect();
                 (media, tempos)
             },
-            |editor, (media, tempos)| {
+            move |editor, (media, tempos)| {
+                if editor.media_ticket.get() != ticket {
+                    return;
+                }
+                editor
+                    .window
+                    .global::<crate::TimelineData>()
+                    .set_preparing(false);
                 {
                     let mut state = editor.state.borrow_mut();
                     for (id, bpm) in tempos {

@@ -7,6 +7,18 @@ import { InspectorBody, InspectorRow } from "inspector.slint";
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
 // over them. Slint only places them, and the scroll is one property of the container that holds them.
 
+export component WorkBar inherits Rectangle {
+    in property <float> fraction: -1;
+    height: 3px;
+    clip: true;
+    background: Theme.phosphor.with-alpha(0.14);
+    Rectangle {
+        width: root.width * (root.fraction < 0 ? 0.32 : clamp(root.fraction, 0, 1));
+        x: root.fraction < 0 ? (root.width - self.width) * (0.5 - 0.5 * cos(animation-tick() / 1500ms * 360deg)) : 0px;
+        background: Theme.phosphor;
+    }
+}
+
 // What a pool slot shows; see `xhape_app::timeline_view::lanes::Slot`. `kind` is 0 audio, 1 video, 2 notes, 3 MIDI,
 // 4 OSC, 5 DMX, 6 voice. `w` 0 is as wide as the label.
 export struct ClipSlot {
@@ -101,6 +113,8 @@ export struct MarkRow {
 // What Rust puts into the timeline and what the timeline asks of it. A global, so the editor window does not carry
 // every property of the screen: each window has its own instance.
 export global TimelineData {
+    in-out property <int> importing;
+    in-out property <bool> preparing;
     in property <[TabItem]> tabs;
     in property <int> current;
     in property <[MenuEntry]> ruler-options;
@@ -285,6 +299,16 @@ component ClipBlock inherits Rectangle {
         height: parent.height - 2px;
         source: root.slot.wave;
         image-fit: fill;
+    }
+    if TimelineData.preparing && !root.slot.offline && !root.slot.lod
+        && ((root.video && root.slot.thumbs-w == 0px) || (root.slot.kind == 0 && root.slot.wave-w == 0px)): Rectangle {
+        background: Theme.phosphor.with-alpha(0.06);
+        if parent.width > 110px && parent.height > 46px: Text {
+            text: @tr("vj.state.processing" => "Processing…");
+            x: 10px; y: 18px; height: parent.height - 18px;
+            vertical-alignment: center; color: Theme.phosphor; font-size: 12px;
+        }
+        WorkBar { x: 0px; y: parent.height - self.height; width: parent.width; }
     }
     // Offline media: the clip keeps its name over diagonal bands in the colour of a fault, and no picture.
     if !root.slot.lod && root.slot.stripes-path != "": Path {
@@ -1567,6 +1591,9 @@ export component InspectorShell inherits Rectangle {
 
 // `.statusbar`: the message on the left and the measure of the pointer on the right.
 export component StatusBar inherits Rectangle {
+    in property <string> activity;
+    in property <float> fraction: -1;
+    if root.activity != "": WorkBar { x: 0px; y: 0px; width: parent.width; fraction: root.fraction; z: 2; }
     in property <string> message;
     in property <string> cursor;
     height: Theme.statusbar-h;
@@ -1574,8 +1601,8 @@ export component StatusBar inherits Rectangle {
     Rectangle { y: 0; height: 1px; background: Theme.rule; }
     Text {
         x: 18px;
-        text: root.message;
-        color: Theme.ink-dim;
+        text: root.activity != "" ? root.activity : root.message;
+        color: root.activity != "" ? Theme.phosphor : Theme.ink-dim;
         font-size: Theme.text-status;
         vertical-alignment: center;
     }

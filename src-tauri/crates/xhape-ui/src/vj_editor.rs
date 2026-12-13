@@ -2029,6 +2029,11 @@ impl VjEditor {
             for video in &todo {
                 state.loading.insert(video.id.clone());
             }
+            if !todo.is_empty() {
+                let data = self.data();
+                data.set_total(data.get_total() + todo.len() as i32);
+                data.set_remaining(state.loading.len() as i32);
+            }
             todo
         };
         for asset in todo {
@@ -2057,6 +2062,10 @@ impl VjEditor {
         {
             let mut state = self.state.borrow_mut();
             state.loading.remove(asset);
+            self.data().set_remaining(state.loading.len() as i32);
+            if state.loading.is_empty() {
+                self.data().set_total(0);
+            }
             match read {
                 Ok(strip) => {
                     if let Some(strip) = strip {
