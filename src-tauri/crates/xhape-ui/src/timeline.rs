@@ -1661,6 +1661,16 @@ impl TimelineView {
         !matches!(self.gesture, Gesture::None)
     }
 
+    /// Resolve a file drop relative to the scrolled lane viewport.
+    pub fn drop_spot(&self, x: f64, y: f64) -> (Option<String>, u64) {
+        let cx = x + self.scroll_x;
+        let track = self
+            .lanes
+            .hit(self.px, cx, y + self.scroll_y)
+            .map(|hit| self.lanes.lanes[hit.lane].id.clone());
+        (track, self.frame_at(cx))
+    }
+
     /// A double click at (`x`, `y`) of the clip area on the empty part of a notes lane: the track and the frame.
     pub fn note_spot(&self, x: f64, y: f64) -> Option<(String, u64)> {
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);

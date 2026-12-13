@@ -472,3 +472,55 @@ mod tests {
         );
     }
 }
+
+pub(crate) fn cursor(window: &slint::Window) -> Option<(f32, f32)> {
+    window
+        .with_winit_window(|native| {
+            let origin = native.inner_position().ok()?;
+            let (x, y) = screen_cursor()?;
+            let scale = window.scale_factor();
+            Some(((x - origin.x) as f32 / scale, (y - origin.y) as f32 / scale))
+        })
+        .flatten()
+}
+
+#[cfg(target_os = "windows")]
+fn screen_cursor() -> Option<(i32, i32)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: GetCursorPos writes a POINT to the valid pointer for the duration of this call.
+    (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
+}
+
+#[cfg(target_os = "linux")]
+fn screen_cursor() -> Option<(i32, i32)> {
+    use std::cell::OnceCell;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt;
+    use x11rb::rust_connection::RustConnection;
+
+    // Winit 0.30 only delivers these file events on X11, not native Wayland.
+    thread_local! {
+        static X11: OnceCell<Option<(RustConnection, u32)>> = const { OnceCell::new() };
+    }
+    X11.with(|slot| {
+        let (connection, root) = slot
+            .get_or_init(|| {
+                let (connection, screen) = x11rb::connect(None).ok()?;
+                let root = connection.setup().roots.get(screen)?.root;
+                Some((connection, root))
+            })
+            .as_ref()?;
+        let pointer = connection.query_pointer(*root).ok()?.reply().ok()?;
+        pointer
+            .same_screen
+            .then_some((i32::from(pointer.root_x), i32::from(pointer.root_y)))
+    })
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn screen_cursor() -> Option<(i32, i32)> {
+    None
+}
