@@ -1073,9 +1073,9 @@ component DeckStrip inherits Rectangle {
     // `.vj-xf`
     Rectangle {
         x: 0;
-        y: Theme.compact ? 4px : 4px;
+        y: 0px;
         width: Theme.vj-header-w;
-        height: parent.height - 4px;
+        height: parent.height;
         HorizontalLayout {
             padding-left: 8px;
             padding-right: 6px;
@@ -1103,8 +1103,8 @@ component DeckStrip inherits Rectangle {
     // `.vj-deck-tabs`
     HorizontalLayout {
         x: Theme.vj-header-w + 3px;
-        y: 4px;
-        height: parent.height - 4px;
+        y: 0px;
+        height: parent.height;
         width: parent.width - self.x - 6px;
         spacing: 2px;
         alignment: start;
