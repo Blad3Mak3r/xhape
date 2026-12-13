@@ -45,7 +45,14 @@ if ! pkg-config --print-errors --exists \
     exit 1
 fi
 # Bindgen needs the shared libclang, not just the clang executable.
-if [[ -z ${LIBCLANG_PATH:-} ]] && ! /sbin/ldconfig -p | grep -E 'libclang(-[0-9]+)?\.so' >/dev/null; then
+if [[ -n ${LIBCLANG_PATH:-} ]]; then
+    if [[ ! -f $LIBCLANG_PATH ]] &&
+        ! compgen -G "$LIBCLANG_PATH/libclang.so*" >/dev/null &&
+        ! compgen -G "$LIBCLANG_PATH/libclang-[0-9]*.so*" >/dev/null; then
+        echo 'LIBCLANG_PATH does not contain libclang.' >&2
+        exit 1
+    fi
+elif ! /sbin/ldconfig -p | grep -E 'libclang(-[0-9]+)?\.so' >/dev/null; then
     echo 'libclang not found. Install libclang-dev or set LIBCLANG_PATH.' >&2
     exit 1
 fi
