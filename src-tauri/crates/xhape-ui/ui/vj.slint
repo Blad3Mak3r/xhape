@@ -1069,12 +1069,13 @@ component DeckTab inherits Rectangle {
 // `.vj-decks`: the crossfader under the layer headers, and the tabs of the decks beside it.
 component DeckStrip inherits Rectangle {
     height: Theme.vj-decks-h;
+    background: Theme.vj-well;
     // `.vj-xf`
     Rectangle {
         x: 0;
-        y: Theme.compact ? 4px : 4px;
+        y: 0px;
         width: Theme.vj-header-w;
-        height: parent.height - 4px;
+        height: parent.height;
         HorizontalLayout {
             padding-left: 8px;
             padding-right: 6px;
@@ -1102,8 +1103,8 @@ component DeckStrip inherits Rectangle {
     // `.vj-deck-tabs`
     HorizontalLayout {
         x: Theme.vj-header-w + 3px;
-        y: 4px;
-        height: parent.height - 4px;
+        y: 0px;
+        height: parent.height;
         width: parent.width - self.x - 6px;
         spacing: 2px;
         alignment: start;
@@ -1870,7 +1871,7 @@ component HeadButton inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     callback clicked();
-    height: 24px;
+    height: Theme.vj-panel-head-control-h;
     preferred-width: row.preferred-width + 16px;
     background: touch.has-hover ? Theme.vj-ctl : transparent;
     border-radius: Theme.radius-control;
@@ -2451,7 +2452,8 @@ component GridContent inherits Rectangle {
 
 
 component Grid inherits Rectangle {
-    background: Theme.vj-ground;
+    // The reserved rail gutters and their intersection share the recessed grid well.
+    background: Theme.vj-well;
     clip: true;
     private property <length> rail: Theme.scrollbar-width;
     // Check the whole panel first. Only an overflowing axis can force the other rail.
@@ -2468,6 +2470,7 @@ component Grid inherits Rectangle {
     ScrollBar {
         visible: root.vertical;
         vertical: true;
+        background: Theme.vj-ctl;
         x: grid.width;
         y: grid.head-h;
         width: root.rail;
@@ -2479,6 +2482,7 @@ component Grid inherits Rectangle {
     }
     ScrollBar {
         visible: root.horizontal;
+        background: Theme.vj-ctl;
         x: grid.x + Theme.vj-header-w + 4px;
         y: grid.height;
         height: root.rail;
@@ -2502,6 +2506,8 @@ component DeckPanel inherits Panel {
             HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 8px;
+                padding-top: (Theme.vj-panel-head-h - Theme.vj-panel-head-control-h) / 2;
+                padding-bottom: self.padding-top;
                 spacing: 12px;
                 Text {
                     text: @tr("vj.grid" => "Grid");
@@ -2520,7 +2526,7 @@ component DeckPanel inherits Panel {
                 }
                 if MapState.on: MapBar { horizontal-stretch: 1; }
                 Segments {
-                    height: 2px + (Theme.compact ? 20px : 24px) + 2px;
+                    height: Theme.vj-panel-head-control-h;
                     y: (parent.height - self.height) / 2;
                     compact-width: true;
                     current: VjData.clip-size;
