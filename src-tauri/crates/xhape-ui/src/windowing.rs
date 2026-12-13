@@ -98,7 +98,7 @@ pub(crate) fn set_gtk_picker_open(window: &slint::Window, open: bool) {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn keep_above_on_map(window: &slint::Window) {
+fn keep_above_on_map(window: &slint::Window) {
     // X11 may discard the initial request before the window manager maps the window.
     let mut mapped = false;
     window.on_winit_window_event(move |window, event| {

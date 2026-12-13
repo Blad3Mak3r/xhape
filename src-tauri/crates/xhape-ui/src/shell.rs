@@ -660,11 +660,14 @@ impl Shell {
         }
         if let Some(window) = slot.as_ref() {
             window.invoke_navigate(page);
+            let opening = !window.window().is_visible();
             if let Err(err) = window.show() {
                 log::error!("{err}");
+                return;
             }
-            #[cfg(target_os = "linux")]
-            windowing::keep_above_on_map(window.window());
+            if opening {
+                windowing::place(window, self.current_monitor(), WindowPresentation::Above);
+            }
             window.invoke_refresh();
         }
     }
