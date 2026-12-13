@@ -440,3 +440,20 @@ fn every_action_the_window_uses_is_in_the_table() {
         .collect();
     assert_eq!(used, table);
 }
+
+#[test]
+fn clearing_the_microphone_keeps_the_timecode_input() {
+    let source = Microphone {
+        driver: None,
+        device: "Desk".into(),
+        channel: 2,
+    };
+    let mut prefs = Preferences {
+        microphone: Some(source.clone()),
+        ltc_in: Some(source.clone()),
+        ..Default::default()
+    };
+    prefs.apply(Change::ClearMicrophone).unwrap();
+    assert!(prefs.microphone.is_none());
+    assert_eq!(prefs.ltc_in, Some(source));
+}
