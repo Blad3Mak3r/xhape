@@ -51,7 +51,7 @@ cd -- "$root/src-tauri"
 args=()
 case $action in
     check|build|run) args=(-p xhape-ui --bin xhape-slint) ;;
-    test) args=(--workspace --exclude xhape-desktop) ;;
+    test) args=(--workspace) ;;
 esac
 # A package-specific test must not implicitly select the whole workspace.
 if [[ $action == test ]]; then

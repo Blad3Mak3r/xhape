@@ -19,8 +19,8 @@ For fast checks in a terminal session, no display is needed:
 ```bash
 cd src-tauri
 cargo fmt --all --check
-CARGO_PROFILE_DEV_DEBUG=0 cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings
-CARGO_PROFILE_TEST_DEBUG=0 cargo test --workspace --exclude xhape-desktop
+CARGO_PROFILE_DEV_DEBUG=0 cargo clippy --workspace --all-targets -- -D warnings
+CARGO_PROFILE_TEST_DEBUG=0 cargo test --workspace
 cargo build -p xhape-ui --bin xhape-slint
 ```
 

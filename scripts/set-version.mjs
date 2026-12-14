@@ -59,8 +59,6 @@ export const TARGETS = {
     place(/(^\{\r?\n  "name": "xhape",\r?\n  "version": ")([^"]+)(")/),
     place(/(\r?\n    "": \{\r?\n      "name": "xhape",\r?\n      "version": ")([^"]+)(")/),
   ],
-  "src-tauri/tauri.conf.json": [place(jsonVersion)],
-  "src-tauri/Cargo.toml": [place(crateVersion)],
   "src-tauri/crates/xhape-audio/Cargo.toml": [place(crateVersion)],
   "src-tauri/crates/xhape-core/Cargo.toml": [place(crateVersion)],
   "src-tauri/crates/xhape-engine/Cargo.toml": [place(crateVersion)],
@@ -74,7 +72,7 @@ export const TARGETS = {
   "src-tauri/crates/xhape-ui/Packager.toml": [place(crateVersion)],
   // The app and its ten crates.
   "src-tauri/Cargo.lock": [
-    place(/(name = "(?:xhape-desktop|xhape-core|xhape-project|xhape-audio|xhape-engine|xhape-voice|xhape-video|xhape-render|xhape-text|xhape-app|xhape-ui)"\r?\nversion = ")([^"]+)(")/, 11),
+    place(/(name = "(?:xhape-core|xhape-project|xhape-audio|xhape-engine|xhape-voice|xhape-video|xhape-render|xhape-text|xhape-app|xhape-ui)"\r?\nversion = ")([^"]+)(")/, 10),
   ],
   "README.md": [
     place(/(<img alt="Version )([^"]+)(")/),

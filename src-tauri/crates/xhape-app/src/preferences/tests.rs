@@ -431,17 +431,6 @@ fn shortcuts_round_trip_and_refuse_a_key_in_use() {
 }
 
 #[test]
-fn every_action_the_window_uses_is_in_the_table() {
-    let ts = include_str!("../../../../../src/keymap/actions.ts");
-    let used: std::collections::BTreeSet<&str> = ts.split('"').skip(1).step_by(2).collect();
-    let table: std::collections::BTreeSet<&str> = xhape_project::keymap::ACTIONS
-        .iter()
-        .map(|a| a.id)
-        .collect();
-    assert_eq!(used, table);
-}
-
-#[test]
 fn clearing_the_microphone_keeps_the_timecode_input() {
     let source = Microphone {
         driver: None,
