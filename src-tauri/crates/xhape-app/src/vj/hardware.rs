@@ -33,6 +33,7 @@ impl App {
         let mut system = xhape_hardware::Sampler::default();
         let mut fps = xhape_hardware::Fps::default();
         let mut changes = Changes::default();
+        let mut samples = 0_u32;
         self.watches().start(
             id,
             SAMPLE_EVERY,
@@ -45,6 +46,17 @@ impl App {
                     .filter(|gpu| seen.insert((gpu.vendor, gpu.device, gpu.name.clone())))
                     .collect();
                 let usage = system.sample(&gpus);
+                // One line every 30 s for the diagnostics: what Xhape itself holds, beside the whole computer.
+                if samples.is_multiple_of(30) {
+                    let mib = |bytes: Option<u64>| bytes.map_or(-1, |bytes| (bytes >> 20) as i64);
+                    log::info!(
+                        "VJ memory: process {} MiB, computer {} of {} MiB",
+                        mib(usage.process_ram_bytes),
+                        mib(usage.ram_used_bytes),
+                        mib(usage.ram_total_bytes)
+                    );
+                }
+                samples = samples.wrapping_add(1);
                 changes.next(VjHardwareStats {
                     fps: fps.sample(
                         Instant::now(),
