@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Button, ButtonVariant, ModalFrame } from "widgets.slint";
+import { Button, ButtonVariant, MenuEntry, ModalFrame, Select } from "widgets.slint";
 
 // The window that converts the videos of a show to HAP, opened from the clip panel's note about reverse and fast
 // play. Its rows are the videos that decode forward only; converting one writes a copy beside it and puts the copy in
@@ -18,6 +18,11 @@ export global ConvertData {
     in-out property <string> title;
     in-out property <string> body;
     in-out property <string> none;
+    // The size of the copies: the choices, the one picked and what they are called.
+    in-out property <[MenuEntry]> sizes;
+    in-out property <int> size;
+    in-out property <string> size-label;
+    callback size-picked(int);
     in-out property <[ConvertRow]> rows;
     in-out property <string> action;
     in-out property <string> close;
@@ -84,6 +89,20 @@ component ConvertDialog inherits ModalFrame {
         text: ConvertData.body;
         color: Theme.ink-dim;
         wrap: word-wrap;
+    }
+    Rectangle { height: 8px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        Text { text: ConvertData.size-label; color: Theme.ink-dim; vertical-alignment: center; }
+        Select {
+            options: ConvertData.sizes;
+            current: ConvertData.size;
+            enabled: ConvertData.running == "";
+            min-width: 150px;
+            preferred-width: 170px;
+            horizontal-stretch: 0;
+            picked(index) => { ConvertData.size-picked(index); }
+        }
     }
     Rectangle { height: 8px; }
     Rectangle {

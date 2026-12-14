@@ -10,6 +10,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use xhape_app::video::ConvertProgress;
 
 use super::VjEditor;
+use crate::converter::{HEIGHTS, bytes_text, size_entries};
 use crate::{ConvertData, ConvertRow};
 
 /// What the window knows between two drawings.
@@ -22,6 +23,8 @@ pub(super) struct Window {
     error: Option<String>,
     /// The videos converted since the window opened, which no longer need a copy.
     done: HashSet<String>,
+    /// The size picked, an index of [`HEIGHTS`].
+    size: usize,
 }
 
 struct Running {
@@ -50,6 +53,13 @@ impl VjEditor {
 
     pub(super) fn wire_convert(self: &Rc<Self>) {
         self.on_convert(|d, f| d.on_convert(f), |e, at| e.start_convert(at));
+        self.on_convert(
+            |d, f| d.on_size_picked(f),
+            |e, at| {
+                e.convert.borrow_mut().size = usize::try_from(at).unwrap_or(0);
+                e.sync_convert();
+            },
+        );
         self.on_convert(
             |d, f| d.on_stopped(move || f(())),
             |e, ()| {
@@ -85,14 +95,28 @@ impl VjEditor {
         let project = self.state.borrow().document.project().clone();
         let heavy = self.heavy_videos(&project);
         let probes = self.app.video_probes();
+        let size = self.convert.borrow().size;
         let done = &self.convert.borrow().done;
         project
             .videos
             .iter()
             .filter(|video| heavy.contains(&video.id) && !done.contains(&video.id))
             .map(|video| {
+                let height = HEIGHTS.get(size).copied().flatten();
                 let detail = probes.probed(&video.id).map_or_else(String::new, |probe| {
-                    format!("{} {}×{}", probe.codec, probe.width, probe.height)
+                    let bytes = xhape_app::video::files::hap_bytes(
+                        probe.width,
+                        probe.height,
+                        probe.frames,
+                        height,
+                    );
+                    format!(
+                        "{} {}×{} · {}",
+                        probe.codec,
+                        probe.width,
+                        probe.height,
+                        self.say1("convert.estimate", &bytes_text(bytes))
+                    )
                 });
                 (video.id.clone(), video.name.clone(), detail)
             })
@@ -113,6 +137,7 @@ impl VjEditor {
         let Some(asset) = project.videos.iter().find(|v| v.id == id).cloned() else {
             return;
         };
+        let height = HEIGHTS.get(self.convert.borrow().size).copied().flatten();
         {
             let mut window = self.convert.borrow_mut();
             window.error = None;
@@ -126,7 +151,9 @@ impl VjEditor {
         self.sync_convert();
         self.background(
             move |app| {
-                let path = app.video_convert_hap(&asset).map_err(|e| e.to_string())?;
+                let path = app
+                    .video_convert_hap(&asset, height)
+                    .map_err(|e| e.to_string())?;
                 app.project_replace_video(project, &asset.id, &path)
                     .map_err(|e| e.to_string())
             },
@@ -209,6 +236,9 @@ impl VjEditor {
         data.set_title(self.say("vj.convert.title").into());
         data.set_body(self.say("vj.convert.body").into());
         data.set_none(self.say("vj.convert.none").into());
+        data.set_size_label(self.say("convert.size").into());
+        data.set_sizes(size_entries(self.say("convert.original")));
+        data.set_size(i32::try_from(self.convert.borrow().size).unwrap_or(0));
         data.set_action(self.say("vj.convert.action").into());
         data.set_close(self.say("dialog.close").into());
         data.set_stop(self.say("dialog.cancel").into());

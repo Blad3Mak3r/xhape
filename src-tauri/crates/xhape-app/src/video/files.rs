@@ -561,14 +561,18 @@ impl App {
     /// cache for a video kept inside the project. The project does not change:
     /// [`Self::project_replace_video`] puts the copy in, against the project as it is when the
     /// conversion ends. The progress goes out as [`Event::VideoConvertProgress`].
-    pub fn video_convert_hap(&self, asset: &VideoAsset) -> Result<PathBuf> {
+    pub fn video_convert_hap(
+        &self,
+        asset: &VideoAsset,
+        max_height: Option<u32>,
+    ) -> Result<PathBuf> {
         if CONVERTING.swap(true, Ordering::SeqCst) {
             return Err(ProjectError::Invalid("a video is being converted".into()));
         }
         CANCEL.store(false, Ordering::SeqCst);
         let name = asset.name.clone();
         log::info!("converting video {name} to HAP");
-        let result = self.convert_hap(asset);
+        let result = self.convert_hap(asset, max_height);
         CONVERTING.store(false, Ordering::SeqCst);
         match &result {
             Ok(path) => log::info!("converted video {name} to {}", path.display()),
@@ -580,7 +584,7 @@ impl App {
     /// Writes a HAP copy of any video file beside it, outside of any project (the converter window
     /// of the welcome screen). The progress goes out as [`Event::VideoConvertProgress`] with the
     /// path as `asset`.
-    pub fn video_convert_file(&self, src: &Path) -> Result<PathBuf> {
+    pub fn video_convert_file(&self, src: &Path, max_height: Option<u32>) -> Result<PathBuf> {
         if CONVERTING.swap(true, Ordering::SeqCst) {
             return Err(ProjectError::Invalid("a video is being converted".into()));
         }
@@ -610,7 +614,7 @@ impl App {
                         }));
                 }
             };
-            xhape_video::convert_to_hap(src, &dst, &mut progress, &CANCEL)
+            xhape_video::convert_to_hap_scaled(src, &dst, max_height, &mut progress, &CANCEL)
                 .map_err(|err| ProjectError::Invalid(format!("{name}: {err}")))?;
             Ok(dst)
         })();
@@ -622,7 +626,7 @@ impl App {
         result
     }
 
-    fn convert_hap(&self, asset: &VideoAsset) -> Result<PathBuf> {
+    fn convert_hap(&self, asset: &VideoAsset, max_height: Option<u32>) -> Result<PathBuf> {
         let cache = self.video_probes.cache();
         let src = self.video_probes.file(&self.session, asset)?;
         let mut last = u64::MAX;
@@ -650,7 +654,7 @@ impl App {
                 .filter(|dst| writable(dst))
                 .ok_or_else(|| ProjectError::Invalid("media.error.hapFolder".into()))?
         };
-        xhape_video::convert_to_hap(&src, &dst, &mut progress, &CANCEL)
+        xhape_video::convert_to_hap_scaled(&src, &dst, max_height, &mut progress, &CANCEL)
             .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
         Ok(dst)
     }
@@ -818,11 +822,44 @@ pub fn video_output_preset_export(project: &Project, path: &Path) -> Result<()> 
     xhape_project::mapping::OutputPreset::from_output(&project.output).write(path)
 }
 
-/// What a video file holds, as `codec 3840×2160`, for the list of the converter; `None` when FFmpeg
-/// cannot read it.
-pub fn video_file_detail(path: &Path) -> Option<String> {
+/// What a video file holds, for the list of the converter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoFileInfo {
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub frames: u64,
+    pub alpha: bool,
+}
+
+impl VideoFileInfo {
+    /// `codec 3840×2160`.
+    pub fn label(&self) -> String {
+        format!("{} {}×{}", self.codec, self.width, self.height)
+    }
+
+    /// About how many bytes a HAP copy takes, scaled down to `max_height` rows when given.
+    pub fn hap_bytes(&self, max_height: Option<u32>) -> u64 {
+        xhape_video::hap_bytes(self.width, self.height, self.frames, self.alpha, max_height)
+    }
+}
+
+/// About how many bytes a HAP copy of a `width` by `height` video of `frames` frames takes, scaled
+/// down to `max_height` rows when given (see [`xhape_video::hap_bytes`]).
+pub fn hap_bytes(width: u32, height: u32, frames: u64, max_height: Option<u32>) -> u64 {
+    xhape_video::hap_bytes(width, height, frames, false, max_height)
+}
+
+/// What a video file holds; `None` when FFmpeg cannot read it.
+pub fn video_file_info(path: &Path) -> Option<VideoFileInfo> {
     let info = xhape_video::info(path).ok()?;
-    Some(format!("{} {}×{}", info.codec, info.width, info.height))
+    Some(VideoFileInfo {
+        codec: info.codec,
+        width: info.width,
+        height: info.height,
+        frames: info.frames,
+        alpha: info.alpha,
+    })
 }
 
 /// Whether this build of FFmpeg can write HAP, for the inspector to offer the conversion.

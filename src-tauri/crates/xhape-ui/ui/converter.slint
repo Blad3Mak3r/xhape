@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Button, ButtonVariant } from "widgets.slint";
+import { Button, ButtonVariant, MenuEntry, Select } from "widgets.slint";
 import { BaseWindow } from "base-window.slint";
 import { TitleBar } from "title-bar.slint";
 
@@ -23,6 +23,11 @@ export component ConverterWindow inherits BaseWindow {
     in property <string> action;
     in property <string> stop;
     in property <[ConverterRow]> rows;
+    // The size of the copies: the choices, the one picked and what they are called.
+    in property <[MenuEntry]> sizes;
+    in property <int> size;
+    in property <string> size-label;
+    callback size-picked(int);
     // While a conversion runs: its words and how far it is. Empty when none does.
     in property <string> running;
     in property <int> percent;
@@ -59,6 +64,19 @@ export component ConverterWindow inherits BaseWindow {
         spacing: 10px;
         Text { text: root.heading; color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
         Text { text: root.body; color: Theme.ink-dim; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            Text { text: root.size-label; color: Theme.ink-dim; vertical-alignment: center; }
+            Select {
+                options: root.sizes;
+                current: root.size;
+                enabled: root.running == "";
+                min-width: 150px;
+                preferred-width: 170px;
+                horizontal-stretch: 0;
+                picked(index) => { root.size-picked(index); }
+            }
+        }
         Rectangle {
             vertical-stretch: 1;
             border-width: 1px;

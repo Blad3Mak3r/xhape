@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use xhape_video::{VideoError, VideoFile, convert_to_hap, hap_available};
+use xhape_video::{
+    VideoError, VideoFile, convert_to_hap, convert_to_hap_scaled, hap_available, hap_bytes,
+    hap_size,
+};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -101,4 +104,42 @@ fn a_cancelled_conversion_should_leave_nothing_behind() {
     );
     assert!(matches!(result, Err(VideoError::Cancelled)));
     assert!(!dst.exists());
+}
+
+#[test]
+fn a_scaled_copy_should_shrink_to_the_height_asked_and_never_grow() {
+    assert_eq!(hap_size(3840, 2160, Some(1080)), (1920, 1080));
+    assert_eq!(hap_size(1921, 1081, Some(540)), (960, 540));
+    assert_eq!(hap_size(3840, 2160, None), (3840, 2160));
+    // A picture shorter than the limit keeps its size, rounded up to a multiple of 4.
+    assert_eq!(hap_size(30, 18, Some(1080)), (32, 20));
+    // HAP is 4 bits a pixel and HAP Alpha 8; a quarter of the pixels is a quarter of the bytes.
+    assert_eq!(
+        hap_bytes(3840, 2160, 300, false, None),
+        3840 * 2160 * 300 / 2
+    );
+    assert_eq!(
+        hap_bytes(3840, 2160, 300, false, Some(1080)) * 4,
+        hap_bytes(3840, 2160, 300, false, None)
+    );
+    assert_eq!(hap_bytes(64, 36, 10, true, None), 64 * 36 * 10);
+}
+
+#[test]
+fn a_copy_scaled_down_should_have_the_smaller_size_and_the_same_frames() {
+    if !hap_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let dst = dir.path().join("small.mov");
+    convert_to_hap_scaled(
+        &fixture("gray25.mp4"),
+        &dst,
+        Some(20),
+        &mut |_, _| {},
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let info = VideoFile::open(&dst).unwrap().info().clone();
+    assert_eq!((info.width, info.height, info.frames), (36, 20, 50));
 }

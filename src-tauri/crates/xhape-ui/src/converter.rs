@@ -10,8 +10,10 @@ use std::sync::Arc;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use xhape_app::App;
 use xhape_app::video::ConvertProgress;
+use xhape_app::video::files::VideoFileInfo;
 
 use crate::{ConverterRow, ConverterWindow, Words};
+use crate::{MenuEntry, MenuKind};
 
 /// The extensions the file dialog offers.
 const VIDEOS: [&str; 13] = [
@@ -20,7 +22,7 @@ const VIDEOS: [&str; 13] = [
 
 struct File {
     path: PathBuf,
-    detail: String,
+    info: Option<VideoFileInfo>,
     /// 0 waiting, 1 converted, 2 failed.
     state: i32,
     note: String,
@@ -34,6 +36,8 @@ struct Running {
 #[derive(Default)]
 struct State {
     files: Vec<File>,
+    /// The size picked, an index of [`HEIGHTS`].
+    size: usize,
     running: Option<Running>,
 }
 
@@ -42,6 +46,35 @@ pub struct Converter {
     app: Arc<App>,
     state: RefCell<State>,
     closed: RefCell<Option<Box<dyn Fn()>>>,
+}
+
+/// The tallest copy each size of the list allows; `None` keeps the video's own size.
+pub(crate) const HEIGHTS: [Option<u32>; 4] = [None, Some(1440), Some(1080), Some(720)];
+
+/// The choices of the size list: the original, then the heights.
+pub(crate) fn size_entries(original: String) -> ModelRc<MenuEntry> {
+    let entry = |label: String| MenuEntry {
+        kind: MenuKind::Item,
+        label: label.into(),
+        shortcut: Default::default(),
+        checked: false,
+        disabled: false,
+        sub: ModelRc::default(),
+    };
+    let list: Vec<MenuEntry> = HEIGHTS
+        .iter()
+        .map(|height| entry(height.map_or_else(|| original.clone(), |h| format!("{h}p"))))
+        .collect();
+    ModelRc::new(VecModel::from(list))
+}
+
+/// A size in bytes as people read it: `1.3 GB`, or whole megabytes below a gigabyte.
+pub(crate) fn bytes_text(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    } else {
+        format!("{} MB", (bytes / 1_000_000).max(1))
+    }
 }
 
 fn name(path: &std::path::Path) -> String {
@@ -78,6 +111,15 @@ impl Converter {
         });
         this.window
             .on_stopped(xhape_app::video::files::video_convert_cancel);
+        this.window.on_size_picked({
+            let weak = weak.clone();
+            move |at| {
+                if let Some(this) = weak.upgrade() {
+                    this.state.borrow_mut().size = usize::try_from(at).unwrap_or(0);
+                    this.sync();
+                }
+            }
+        });
         this.window.window().on_close_requested({
             let weak = weak.clone();
             move || {
@@ -174,10 +216,10 @@ impl Converter {
             if state.files.iter().any(|file| file.path == path) {
                 continue;
             }
-            let detail = xhape_app::video::files::video_file_detail(&path).unwrap_or_default();
+            let info = xhape_app::video::files::video_file_info(&path);
             state.files.push(File {
                 path,
-                detail,
+                info,
                 state: 0,
                 note: String::new(),
             });
@@ -190,7 +232,7 @@ impl Converter {
         let Ok(at) = usize::try_from(at) else {
             return;
         };
-        let path = {
+        let (path, height) = {
             let mut state = self.state.borrow_mut();
             if state.running.is_some() {
                 return;
@@ -201,15 +243,18 @@ impl Converter {
             file.note.clear();
             file.state = 0;
             let path = file.path.clone();
+            let height = HEIGHTS.get(state.size).copied().flatten();
             state.running = Some(Running { at, percent: 0 });
-            path
+            (path, height)
         };
         self.sync();
         let app = Arc::clone(&self.app);
         let spawned = std::thread::Builder::new()
             .name("xhape-convert".into())
             .spawn(move || {
-                let result = app.video_convert_file(&path).map_err(|err| err.to_string());
+                let result = app
+                    .video_convert_file(&path, height)
+                    .map_err(|err| err.to_string());
                 crate::shell::on_converter(move |this| this.finished(at, result));
             });
         if let Err(err) = spawned {
@@ -256,13 +301,27 @@ impl Converter {
         window.set_add(self.say("convert.add").into());
         window.set_action(self.say("vj.convert.action").into());
         window.set_stop(self.say("dialog.cancel").into());
+        window.set_size_label(self.say("convert.size").into());
+        window.set_sizes(size_entries(self.say("convert.original")));
         let state = self.state.borrow();
+        window.set_size(i32::try_from(state.size).unwrap_or(0));
+        let height = HEIGHTS.get(state.size).copied().flatten();
         let rows: Vec<ConverterRow> = state
             .files
             .iter()
             .map(|file| ConverterRow {
                 name: name(&file.path).into(),
-                detail: file.detail.clone().into(),
+                detail: file
+                    .info
+                    .as_ref()
+                    .map_or_else(String::new, |info| {
+                        format!(
+                            "{} · {}",
+                            info.label(),
+                            self.say1("convert.estimate", &bytes_text(info.hap_bytes(height)))
+                        )
+                    })
+                    .into(),
                 state: file.state,
                 note: file.note.clone().into(),
             })

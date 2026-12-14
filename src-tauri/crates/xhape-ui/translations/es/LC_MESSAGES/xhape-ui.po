@@ -8227,6 +8227,18 @@ msgctxt "vj.transport.heavyCodec"
 msgid "This video is compressed for forward play only, so playing it backwards or fast is heavy and can stutter. A HAP copy of the video plays backwards and fast smoothly."
 msgstr "Este vídeo está comprimido solo para ir hacia delante, así que reproducirlo hacia atrás o rápido es pesado y puede ir a tirones. Una copia en HAP va fluida hacia atrás y rápido."
 
+msgctxt "convert.size"
+msgid "Size of the copy"
+msgstr "Tamaño de la copia"
+
+msgctxt "convert.original"
+msgid "Original size"
+msgstr "Tamaño original"
+
+msgctxt "convert.estimate"
+msgid "HAP copy about {0}"
+msgstr "Copia HAP de unos {0}"
+
 msgctxt "convert.add"
 msgid "Add videos…"
 msgstr "Añadir vídeos…"
