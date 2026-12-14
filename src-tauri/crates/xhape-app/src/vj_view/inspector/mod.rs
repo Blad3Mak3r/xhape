@@ -147,6 +147,8 @@ pub struct State {
     pub map_on: bool,
     /// The dashboard knob being linked, which its key shows (the screen keeps this too).
     pub linking: Option<(Scope, usize)>,
+    /// The videos whose codec decodes forward only, so that playing them backwards or fast is heavy.
+    pub heavy: HashSet<String>,
 }
 
 impl State {

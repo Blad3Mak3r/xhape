@@ -35,6 +35,11 @@ pub struct VideoProbe {
 }
 
 impl VideoProbe {
+    /// The codec decodes forward only, so playing the video backwards or fast is heavy.
+    pub fn forward_only(&self) -> bool {
+        !self.still && xhape_video::interframe(&self.codec)
+    }
+
     /// How long the video lasts, in seconds.
     pub fn seconds(&self) -> f64 {
         xhape_video::video_seconds(

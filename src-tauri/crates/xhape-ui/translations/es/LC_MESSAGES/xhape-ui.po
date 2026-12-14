@@ -8223,6 +8223,10 @@ msgctxt "vj.transport.durationHint"
 msgid "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over."
 msgstr "Cuánto dura esta imagen o generador, en segundos: la longitud sobre la que corren la región, los cues, el bucle, el una vez y el tempo."
 
+msgctxt "vj.transport.heavyCodec"
+msgid "This video is compressed for forward play only, so playing it backwards or fast is heavy and can stutter. A HAP copy of the video plays backwards and fast smoothly."
+msgstr "Este vídeo está comprimido solo para ir hacia delante, así que reproducirlo hacia atrás o rápido es pesado y puede ir a tirones. Una copia en HAP va fluida hacia atrás y rápido."
+
 msgctxt "vj.transport.speedOff"
 msgid "The speed does not count while a pass lasts a number of beats"
 msgstr "La velocidad no cuenta mientras una pasada dura un número de tiempos"

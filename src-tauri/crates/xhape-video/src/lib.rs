@@ -34,6 +34,7 @@ pub use layers::{Cue, GroupLook, Layer, Probe, TransitionMix, layers, upcoming};
 pub use mapping::{Rate, source_frame, timeline_frames};
 pub use player::{DecodeTiming, PlayerState, PlayerStats, VideoPlayer};
 pub use record::{Config as RecordConfig, Counters as RecordCounters, Recorder, encoded_size};
+pub use reverse::interframe;
 pub use still::{first_frame, info};
 pub use thumbs::{
     POSTER_HEIGHT, THUMB_HEIGHT, Thumbs, hover_preview, jpeg, poster, thumbnails, thumbnails_with,

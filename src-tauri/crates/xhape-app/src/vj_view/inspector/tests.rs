@@ -992,3 +992,41 @@ fn inspector_sections_should_fold_independently_without_editing_the_show() {
         assert_eq!(keys(&of(&project, &state, &focus)), keys(&open));
     }
 }
+
+#[test]
+fn reverse_or_fast_play_of_a_forward_only_video_should_carry_a_warning() {
+    let (mut project, _, clip) = strobe();
+    let asset = project
+        .vj
+        .find_clip(&clip)
+        .expect("the clip")
+        .1
+        .asset
+        .clone();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let mut state = State::default();
+    state.heavy.insert(asset);
+    let has = |project: &Project| {
+        of(project, &state, &focus)
+            .iter()
+            .any(|r| r.id.ends_with("/heavy"))
+    };
+    assert!(!has(&project), "forward at normal speed is light");
+    put(
+        &mut project,
+        VjOp::ClipDirection {
+            clip: clip.clone(),
+            direction: xhape_project::vj::Direction::Reverse,
+        },
+    );
+    assert!(has(&project));
+    assert!(
+        !of(&project, &State::default(), &focus)
+            .iter()
+            .any(|r| r.id.ends_with("/heavy")),
+        "a video that decodes freely has no warning"
+    );
+}

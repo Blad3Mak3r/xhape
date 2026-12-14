@@ -503,7 +503,7 @@ const FITS: [(VideoFit, &str); 4] = [
     (VideoFit::None, "none"),
 ];
 
-fn transport(clip: &Clip, timed: bool) -> Vec<Row> {
+fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     let id = clip.id.clone();
     let mut out = vec![
         section(&format!("{id}/transport"), "vj.transport.title"),
@@ -550,6 +550,13 @@ fn transport(clip: &Clip, timed: bool) -> Vec<Row> {
             direction,
         },
     ));
+    // Reverse and fast play of a long-GOP clip decode forward from a keyframe for every picture.
+    if heavy && (clip.direction == Direction::Reverse || clip.speed >= 2.0) {
+        out.push(Row::note(
+            format!("{id}/heavy"),
+            Word::key("vj.transport.heavyCodec"),
+        ));
+    }
     let clip_id = id.clone();
     let beats = matches!(clip.tempo, Tempo::Beats { .. });
     let mut speed = Row::numbers(
@@ -695,7 +702,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     let endless = clip.generator.as_ref().is_some_and(Generator::is_endless);
     let mut out = Vec::new();
     if !endless {
-        out.extend(transport(clip, clip.generator.is_some() || still));
+        let heavy = state.heavy.contains(&clip.asset);
+        out.extend(transport(clip, clip.generator.is_some() || still, heavy));
     }
     out.push(section(&format!("{id}/properties"), "vj.inspector.clip"));
     let mut unnamed = clip.clone();

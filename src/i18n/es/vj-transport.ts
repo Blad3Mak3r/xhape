@@ -22,6 +22,7 @@ export const vjTransport = {
   "vj.transport.speed": "Velocidad",
   "vj.transport.duration": "Duración",
   "vj.transport.durationHint": "Cuánto dura esta imagen o generador, en segundos: la longitud sobre la que corren la región, los cues, el bucle, el una vez y el tempo.",
+  "vj.transport.heavyCodec": "Este vídeo está comprimido solo para ir hacia delante, así que reproducirlo hacia atrás o rápido es pesado y puede ir a tirones. Una copia en HAP va fluida hacia atrás y rápido.",
   "vj.transport.speedOff": "La velocidad no cuenta mientras una pasada dura un número de tiempos",
   "vj.transport.speedReset": "Volver a la velocidad normal",
   "vj.transport.tempo": "Tempo",

@@ -1108,6 +1108,7 @@ impl VjEditor {
                     clip: state.selection.clip.as_deref(),
                     layer: state.selected.as_deref(),
                 },
+                &self.heavy_videos(project),
                 &words,
             );
             self.inspector.borrow_mut().draw_transport(
@@ -1207,6 +1208,21 @@ impl VjEditor {
                 editor.refresh();
             },
         );
+    }
+
+    /// The videos whose codec decodes forward only, which the inspector warns about for reverse and fast play.
+    fn heavy_videos(&self, project: &xhape_project::Project) -> std::collections::HashSet<String> {
+        let probes = self.app.video_probes();
+        project
+            .videos
+            .iter()
+            .filter(|video| {
+                probes
+                    .probed(&video.id)
+                    .is_some_and(|probe| probe.forward_only())
+            })
+            .map(|video| video.id.clone())
+            .collect()
     }
 
     /// Writes the library panel: the show's media as they are read and as clips play them, or the generators or the

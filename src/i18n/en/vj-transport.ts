@@ -20,6 +20,7 @@ export const vjTransport = {
   "vj.transport.speed": "Speed",
   "vj.transport.duration": "Duration",
   "vj.transport.durationHint": "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over.",
+  "vj.transport.heavyCodec": "This video is compressed for forward play only, so playing it backwards or fast is heavy and can stutter. A HAP copy of the video plays backwards and fast smoothly.",
   "vj.transport.speedOff": "The speed does not count while a pass lasts a number of beats",
   "vj.transport.speedReset": "Back to normal speed",
   "vj.transport.tempo": "Tempo",
