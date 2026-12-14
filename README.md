@@ -377,8 +377,8 @@ The following table describes the published product’s feature set, not a guara
 Read [AGENTS.md](AGENTS.md) first: it covers the architecture rules, conventions, the testing approach and the git
 workflow. In short, code, docs and commit messages are in English, work happens on a branch and goes through a pull
 request. Native UI strings use Slint’s `@tr` translations and the bundled gettext catalogue in
-`src-tauri/crates/xhape-ui/translations/`. During migration, regenerate the catalogue with `npm run i18n:po`
-when updating the shared translation sources.
+`src-tauri/crates/xhape-ui/translations/`, which is edited by hand; `npm test` fails when a message of the UI
+has no Spanish entry or its English differs from the catalogue's.
 
 ## License
 

@@ -243,7 +243,7 @@ compositor controls window placement and stacking.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| X1 | The Slint binary becomes `xhape`; the Tauri app crate, `tauri.conf.json`, capabilities, `src/`, Vite, React and their npm dependencies are removed; `src-tauri/` is renamed. | open |
+| X1 | The Slint binary becomes `xhape`; the Tauri app crate, `tauri.conf.json`, capabilities, `src/`, Vite, React and their npm dependencies are removed; the Rust workspace moves from `src-tauri/` to the repository root (`Cargo.toml`, `crates/`; owner's choice, 2026-12-14). Steps, each its own pull request into `native-ui`: (1) the Slint UI stops generating anything from `src/`: the catalogue, icons and colours are edited directly, `scripts/slint-i18n.test.mjs` keeps messages and catalogue equal; (2) the Tauri crate, `src/`, Vite, React and the npm packages they need go; (3) `release.yml`, `set-version.mjs`, `latest-json.mjs` and the website's downloads move to the cargo-packager assets; (4) the binary is `xhape` and the workspace moves to the root. | step 1 in progress |
 | X2 | AGENTS.md, README, docs and the other plans updated to the new stack (commands, testing the app, crate table). | open |
 
 ## Parity
