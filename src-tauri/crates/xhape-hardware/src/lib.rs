@@ -25,6 +25,8 @@ pub struct Usage {
     pub cpu_percent: Option<f32>,
     pub ram_used_bytes: Option<u64>,
     pub ram_total_bytes: Option<u64>,
+    /// What this process holds in memory (the working set on Windows, the resident set elsewhere).
+    pub process_ram_bytes: Option<u64>,
     pub gpu_percent: Option<f32>,
 }
 
@@ -59,6 +61,11 @@ impl Sampler {
             system.refresh_cpu_usage();
             system.refresh_memory();
         }
+        let process_ram_bytes = sysinfo::get_current_pid().ok().and_then(|pid| {
+            let system = self.system.as_mut()?;
+            system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+            system.process(pid).map(sysinfo::Process::memory)
+        });
         let cpu_percent = self
             .system
             .as_ref()
@@ -74,6 +81,7 @@ impl Sampler {
             cpu_percent,
             ram_used_bytes: memory.map(|(used, _)| used),
             ram_total_bytes: memory.map(|(_, total)| total),
+            process_ram_bytes,
             gpu_percent: gpu_percent(self, gpus).map(bounded),
         }
     }
@@ -141,6 +149,15 @@ mod tests {
         assert_eq!(bounded(-2.0), 0.0);
         assert_eq!(bounded(42.5), 42.5);
         assert_eq!(bounded(145.0), 100.0);
+    }
+
+    #[test]
+    fn the_process_should_report_its_own_memory() {
+        let usage = Sampler::default().sample(&[]);
+        // A platform that cannot read it leaves it absent; where it can, a running test holds some.
+        if let Some(bytes) = usage.process_ram_bytes {
+            assert!(bytes > 1 << 20, "{bytes} bytes is too little for a process");
+        }
     }
 
     #[test]
