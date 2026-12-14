@@ -3,6 +3,22 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: es\n"
 
+msgctxt "voice.keepTake"
+msgid "Keep for later"
+msgstr "Conservar para después"
+
+msgctxt "voice.noTakes"
+msgid "No retained recordings for this order."
+msgstr "No hay grabaciones guardadas para esta orden."
+
+msgctxt "voice.backToOrder"
+msgid "Back to inspector"
+msgstr "Volver al inspector"
+
+msgctxt "voice.chooseMic"
+msgid "Choose a microphone in Preferences → Audio inputs."
+msgstr "Elige un micrófono en Preferencias → Entradas de audio."
+
 msgctxt "voice.error.missingRoute"
 msgid "Choose an operator interface and channels in Preferences before testing."
 msgstr "Elige una interfaz y canales del operador en Preferencias antes de probar."

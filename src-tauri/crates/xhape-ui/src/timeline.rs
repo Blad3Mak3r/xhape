@@ -1069,6 +1069,17 @@ impl TimelineView {
         }
     }
 
+    /// Update the meter without rebuilding the project or disturbing the stop button.
+    pub fn recording_level(&self, rows: [inspector::Row; 2]) {
+        if let Some(panel) = &self.panel {
+            for row in rows {
+                if let Some(index) = panel.rows.iter().position(|r| r.key == row.key) {
+                    self.inspector.set_row_data(index, inspector_row(&row));
+                }
+            }
+        }
+    }
+
     /// The text of the field `key` was refused: it shows `message` under it.
     pub fn refuse(&self, key: &str, message: &str) {
         if let Some(at) = self

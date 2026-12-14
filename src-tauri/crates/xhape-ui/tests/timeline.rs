@@ -1203,3 +1203,58 @@ fn the_inspector_should_list_what_is_selected() {
     show_live(&mut view, &gone, now);
     shoot(&window, 1366, 768, "c4-media-offline.png");
 }
+
+/// R3 does not require the sample show or an audio device.
+#[test]
+fn microphone_meter_updates_without_replacing_the_take_controls() {
+    use xhape_app::timeline_view::inspector::{Job, Outcome, Take, Takes};
+    use xhape_ui::timeline::Used;
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let project = xhape_project::Project::new("Voice", xhape_core::FrameRate::Fps25);
+    let active = &project.timelines[0].id;
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    common::feed_faceplate(&window, &project, active);
+    let say = |key: &str, values: &[&str]| {
+        let words = window.global::<Words>();
+        match values {
+            [one] => words.invoke_label1(key.into(), (*one).into()).to_string(),
+            _ => words.invoke_label(key.into()).to_string(),
+        }
+    };
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.load(&window, &project, active, &|key| say(key, &[]));
+    let live = Live {
+        stopped: true,
+        takes: Some(Takes::Recording {
+            duration: "0.0".into(),
+            peak: 0.,
+        }),
+        ..Live::default()
+    };
+    view.show_inspector(&window, &project, active, live, &say);
+    view.recording_level(Takes::meter("3.2", 0.65, &say));
+    let rows = window.global::<TimelineData>().get_inspector();
+    assert!(
+        rows.iter()
+            .any(|r| r.key == "elapsed" && r.value.contains("3.2"))
+    );
+    assert!(rows.iter().any(|r| r.key == "peak" && r.current == 65));
+    assert_eq!(
+        view.inspect("stop", Used::Press(false), &say),
+        Outcome::Run(Job::Take(Take::Stop))
+    );
+    shoot(&window, 1366, 768, "r3-recording.png");
+    let review = Live {
+        stopped: true,
+        takes: Some(Takes::Review("take".into())),
+        ..Live::default()
+    };
+    view.show_inspector(&window, &project, active, review, &say);
+    assert_eq!(
+        view.inspect("stop", Used::Press(false), &say),
+        Outcome::Nothing
+    );
+    shoot(&window, 1366, 768, "r3-review.png");
+}

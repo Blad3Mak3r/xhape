@@ -6,6 +6,7 @@
 //! latest one; a timer of the UI thread, at 60 Hz, draws it when it changed.
 
 mod outputs;
+mod takes;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -36,7 +37,7 @@ use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
 use xhape_app::timeline_view::context;
 use xhape_app::timeline_view::edit::{self, Request};
-use xhape_app::timeline_view::inspector::{Converting, Job, Live, Outcome};
+use xhape_app::timeline_view::inspector::{Converting, Job, Live, Outcome, Takes};
 use xhape_app::timeline_view::rails::{self, Action};
 
 /// How often the UI thread looks for a new position.
@@ -136,6 +137,7 @@ pub struct CueEditor {
 /// What the work of the panel is doing now.
 #[derive(Default)]
 struct Jobs {
+    takes: Option<Takes>,
     generating: Option<String>,
     detecting: Option<String>,
     converting: Option<Converting>,
@@ -1844,6 +1846,10 @@ impl CueEditor {
         };
         let mut jobs = self.jobs.borrow_mut();
         let mut live = Live {
+            takes: jobs
+                .takes
+                .clone()
+                .or_else(|| self.app.voice_pending().then_some(Takes::Unsaved)),
             generating: jobs.generating.clone(),
             detecting: jobs.detecting.clone(),
             converting: jobs.converting.clone(),
@@ -1858,6 +1864,13 @@ impl CueEditor {
         };
         match kind {
             Some(Kind::Voice) => {
+                live.microphone = self
+                    .app
+                    .preferences_get()
+                    .ok()
+                    .and_then(|p| p.microphone)
+                    .filter(|m| !m.device.is_empty())
+                    .map(|m| format!("{} · {}", m.device, m.channel));
                 live.views = self.app.operator_views(project.clone()).unwrap_or_default();
             }
             Some(Kind::Midi) => {
@@ -1884,6 +1897,7 @@ impl CueEditor {
     /// Runs what a button of the panel asked for; what is long runs off the UI thread and shows while it runs.
     fn run_job(self: &Rc<Self>, job: Job) {
         match job {
+            Job::Take(action) => self.take_action(action),
             Job::Generate(id) => self.voice_work(id, false),
             Job::Import(id) => self.voice_work(id, true),
             Job::Listen(id) => {
@@ -2603,7 +2617,16 @@ impl CueEditor {
             .position
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let stopped = position.is_none_or(|p| p.state == TransportState::Stopped);
+        let was_stopped = self
+            .state
+            .borrow()
+            .position
+            .is_none_or(|p| p.state == TransportState::Stopped);
         self.state.borrow_mut().position = position;
+        if stopped != was_stopped {
+            self.sync_voice_panel();
+        }
         self.refresh();
     }
 
@@ -3547,6 +3570,7 @@ impl Drop for CueEditor {
         }
         self.feed.gone.store(true, Ordering::Release);
         self.close_advanced();
+        self.app.watches().stop(takes::WATCH);
         self.app.watches().stop(OUTPUT_WATCH);
         self.app.show_unwatch(SHOW_WATCH);
     }
