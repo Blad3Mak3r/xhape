@@ -229,14 +229,19 @@ The native executable is currently named `xhape-slint`.
 
 On Windows, the native development launcher detects Visual Studio 2022 or newer, loads the x64 MSVC and Windows
 SDK environment, configures libclang and Bindgen, and fetches the repository's FFmpeg development libraries. It
-runs the Slint application in Release mode by default, without changing persistent Windows environment variables.
+defaults to Optimized for Run and Build and leaves persistent Windows environment variables unchanged.
 From the repository root, even in a regular PowerShell terminal:
 
 ```powershell
 pwsh -File scripts/dev-windows.ps1
+pwsh -File scripts/dev-windows.ps1 -Configuration Release
 pwsh -File scripts/dev-windows.ps1 -Configuration Debug
 pwsh -File scripts/dev-windows.ps1 -CheckOnly
 ```
+
+Optimized uses the Release optimization level for the app and its dependencies. It enables incremental builds,
+uses 16 codegen units and disables link-time optimization. The first build populates `src-tauri/target/optimized/`.
+Keep using the same profile between edits. Use Release for final performance measurements and Debug for debugging.
 
 `-CheckOnly` prepares and checks prerequisites without building or launching the application. Install the Rust
 `stable-x86_64-pc-windows-msvc` toolchain, the Visual Studio C++ desktop workload (including the Windows SDK and

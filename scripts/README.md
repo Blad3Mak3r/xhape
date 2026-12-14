@@ -136,7 +136,9 @@ pwsh -File scripts/dev-windows.ps1
 ```
 
 The Test and Clippy actions match Native CI and run without launching the desktop. Install rustfmt
-and Clippy with `rustup component add --toolchain stable-x86_64-pc-windows-msvc rustfmt clippy` if missing. The Configuration flag applies only to Run and Build.
+and Clippy with `rustup component add --toolchain stable-x86_64-pc-windows-msvc rustfmt clippy` if missing.
+Run and Build default to `-Configuration Optimized` for incremental builds with release-level optimization.
+Use `-Configuration Release` for final performance measurements or `-Configuration Debug` for debugging.
 For other direct Cargo checks, follow the root README's MSVC/FFmpeg environment instructions.
 For repeatable remote checks, optionally enable Windows OpenSSH Server in the guest,
 configure key authentication on the private network, and use SSH from Linux:
