@@ -6,7 +6,7 @@ use xhape_render::SharedGpu;
 use xhape_ui::shell::Shell;
 use xhape_ui::{
     events,
-    updater::StubUpdater,
+    updater::PackagerUpdater,
     windowing::{OutputEvents, SlintWindowing},
 };
 
@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Arc::new(App::new(paths));
     let windowing = Arc::new(SlintWindowing::new());
     app.set_windowing(windowing.clone());
-    app.set_updater(Arc::new(StubUpdater));
+    app.set_updater(Arc::new(PackagerUpdater::default()));
     app.pending_open()
         .set_from_args(std::env::args_os().skip(1));
     events::bridge(&app);

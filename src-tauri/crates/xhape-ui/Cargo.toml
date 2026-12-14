@@ -26,6 +26,8 @@ log = "0.4"
 # Links open in the system browser, shows are picked and saved with the native dialogs.
 open = "5"
 rfd = { version = "0.18", default-features = false }
+# Looks for a release in the `latest.json` of the GitHub Release and installs it (K2).
+cargo-packager-updater = "0.2"
 # Pinned to a minor: the wgpu and winit features are unstable and may change in a patch of a later one.
 slint = { version = "~1.19", default-features = false, features = [
     "std",
