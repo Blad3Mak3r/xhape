@@ -367,6 +367,12 @@ impl Shell {
                 Ok(extra) => shown(shell, extra),
                 Err(err) => {
                     log::error!("the editor did not open: {err}");
+                    // The person asked for this window, so say why it did not come.
+                    rfd::MessageDialog::new()
+                        .set_level(rfd::MessageLevel::Error)
+                        .set_title(shell.say("dialog.error.title"))
+                        .set_description(err.as_str())
+                        .show();
                     failed(shell);
                 }
             }
