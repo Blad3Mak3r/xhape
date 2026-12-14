@@ -32,6 +32,23 @@ icons = [
 ]
 
 # The binary becomes `xhape` at X1.
+# What the Windows installer carries beside the program: the FFmpeg and DirectX shader compiler
+# libraries `scripts/fetch-ffmpeg.ps1` and `scripts/fetch-dxc.ps1` leave in the legacy app's folder.
+# A pattern with no file, as on Linux, adds nothing.
+resources = [
+    { src = "../../ffmpeg/bin/avcodec-*.dll", target = "./" },
+    { src = "../../ffmpeg/bin/avformat-*.dll", target = "./" },
+    { src = "../../ffmpeg/bin/avdevice-*.dll", target = "./" },
+    { src = "../../ffmpeg/bin/avfilter-*.dll", target = "./" },
+    { src = "../../ffmpeg/bin/avutil-*.dll", target = "./" },
+    { src = "../../ffmpeg/bin/swresample-*.dll", target = "./" },
+    { src = "../../ffmpeg/bin/swscale-*.dll", target = "./" },
+    { src = "../../ffmpeg/LICENSE.txt", target = "ffmpeg/LICENSE.txt" },
+    { src = "../../dxc/dxcompiler.dll", target = "./" },
+    { src = "../../dxc/dxil.dll", target = "./" },
+    { src = "../../dxc/LICENSE-*.txt", target = "dxc/" },
+]
+
 [[binaries]]
 path = "xhape-slint"
 main = true
