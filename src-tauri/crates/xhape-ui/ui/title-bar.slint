@@ -1,9 +1,10 @@
 import { Theme } from "theme.slint";
 import { BrandMark } from "brand.slint";
-import { WindowButton } from "window-buttons.slint";
+import { MaximizeButton, WindowButton } from "window-buttons.slint";
 
 export component TitleBar inherits Rectangle {
     in property <string> title;
+    in property <bool> window-maximized;
     callback drag-window();
     callback minimize();
     callback maximize();
@@ -30,7 +31,7 @@ export component TitleBar inherits Rectangle {
         }
         HorizontalLayout {
             WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-            WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+            MaximizeButton { window-maximized: root.window-maximized; clicked => { root.maximize(); } }
             WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
         }
     }
