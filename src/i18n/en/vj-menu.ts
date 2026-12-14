@@ -30,7 +30,7 @@ export const vjMenu = {
   "vj.menu.disableOutput": "Disable output",
   "vj.menu.testCard": "Show test card",
   "vj.menu.snapshot": "Snapshot",
-  "vj.menu.fullscreen": "Full screen output",
+  "vj.menu.fullscreen": "Full Screen",
   "vj.menu.display": "Display {n}",
   "vj.menu.windowed": "Windowed",
   "vj.menu.recordStart": "Start recording",
