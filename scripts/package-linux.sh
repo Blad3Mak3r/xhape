@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Build the native Linux packages (deb and AppImage) with cargo-packager (K1 of plans/slint-migration.md).
+set -euo pipefail
+
+usage() {
+    echo 'Usage: bash scripts/package-linux.sh [--formats deb,appimage]'
+    echo 'Needs `cargo install cargo-packager --locked`. The packages land in src-tauri/target/packager/.'
+}
+
+formats=deb,appimage
+while (($#)); do
+    case "$1" in
+        --formats) formats=${2:?--formats needs a value}; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+if [[ $(uname -s) != Linux ]]; then
+    echo 'This script is for Linux.' >&2
+    exit 1
+fi
+command -v cargo-packager >/dev/null || { echo 'Install cargo-packager first.' >&2; exit 1; }
+
+# cargo-packager downloads the AppImage tools into this folder the first time and marks AppRun 0764,
+# which the current appimagetool rejects, so they are fetched here with the mode it accepts.
+if [[ $formats == *appimage* ]]; then
+    tools=${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage
+    mkdir -p "$tools"
+    fetch() { # file url
+        [[ -x $tools/$1 ]] || { curl -fsSL -o "$tools/$1" "$2" && chmod 755 "$tools/$1"; }
+    }
+    fetch AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+    fetch linuxdeploy-x86_64.AppImage https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy/linuxdeploy-x86_64.AppImage
+    fetch linuxdeploy-plugin-appimage.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
+fi
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../src-tauri/crates/xhape-ui"
+# NO_STRIP: linuxdeploy's bundled strip cannot read the binaries of a current toolchain.
+# APPIMAGE_EXTRACT_AND_RUN: the tools are AppImages themselves and a build machine often has no FUSE.
+NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 cargo packager --release --formats "$formats" --config Packager.toml
