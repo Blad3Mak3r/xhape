@@ -1463,14 +1463,16 @@ export component TimelineScreen inherits Rectangle {
                         width: 2px;
                         background: TimelineData.playing ? Theme.signal : Theme.ink;
                         visible: TimelineData.playhead-x - TimelineData.scroll-x > -2px && TimelineData.playhead-x - TimelineData.scroll-x < TimelineData.view-w + 2px;
-                        Rectangle {
-                            x: -4px;
-                            y: root.head-h + 5px;
-                            width: 10px;
-                            height: 10px;
-                            background: Theme.panel-lo;
-                            border-width: 1px;
-                            border-color: TimelineData.playing ? Theme.signal : Theme.ink;
+                        // The head: a triangle at the top of the ruler (12x9), its tip on the line.
+                        Path {
+                            x: -5px;
+                            y: root.head-h - 28px;
+                            width: 12px;
+                            height: 9px;
+                            viewbox-width: 12;
+                            viewbox-height: 9;
+                            commands: "M 0 0 L 12 0 L 6 9 Z";
+                            fill: TimelineData.playing ? Theme.signal : Theme.ink;
                         }
                     }
                 }
