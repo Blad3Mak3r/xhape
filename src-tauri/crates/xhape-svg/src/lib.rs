@@ -3,7 +3,6 @@
 //! runs on the render path.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use resvg::{tiny_skia, usvg};
 
@@ -32,24 +31,31 @@ impl Svg {
     /// `<text>` uses the system fonts.
     pub fn open(path: &Path) -> Result<Self, SvgError> {
         let data = std::fs::read(path)?;
-        let mut fontdb = usvg::fontdb::Database::new();
-        fontdb.load_system_fonts();
         let options = usvg::Options {
             resources_dir: path.parent().map(Path::to_path_buf),
-            fontdb: Arc::new(fontdb),
             ..Default::default()
         };
-        Self::parse(&data, &options)
+        // The system fonts are loaded the first time a `<text>` needs one.
+        let fonts = usvg::FontdbResolver::system();
+        let resolvers = usvg::Resolvers {
+            font: &fonts,
+            ..Default::default()
+        };
+        Self::parse(&data, &options, &resolvers)
     }
 
     /// Parses SVG `data` with the default options.
     pub fn from_data(data: &[u8]) -> Result<Self, SvgError> {
-        Self::parse(data, &usvg::Options::default())
+        Self::parse(data, &usvg::Options::default(), &usvg::Resolvers::default())
     }
 
-    fn parse(data: &[u8], options: &usvg::Options) -> Result<Self, SvgError> {
-        let tree =
-            usvg::Tree::from_data(data, options).map_err(|e| SvgError::Parse(e.to_string()))?;
+    fn parse(
+        data: &[u8],
+        options: &usvg::Options,
+        resolvers: &usvg::Resolvers,
+    ) -> Result<Self, SvgError> {
+        let tree = usvg::Tree::from_data(data, options, resolvers)
+            .map_err(|e| SvgError::Parse(e.to_string()))?;
         Ok(Self { tree })
     }
 

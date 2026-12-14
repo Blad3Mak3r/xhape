@@ -6,7 +6,7 @@ description = "Portable system load sampling for Xhape"
 edition = "2024"
 
 [dependencies]
-sysinfo = "0.37"
+sysinfo = "0.40"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Performance"] }

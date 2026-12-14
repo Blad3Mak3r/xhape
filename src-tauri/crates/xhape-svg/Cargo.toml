@@ -6,7 +6,7 @@ description = "SVG files as pictures: parsed once, rasterised as vectors at the 
 edition = "2024"
 
 [dependencies]
-resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
