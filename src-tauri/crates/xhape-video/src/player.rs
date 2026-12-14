@@ -1,11 +1,12 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use crate::decode::{Decoding, Frame, VideoError, VideoFile, VideoInfo};
+use crate::reverse::Reverse;
 
 /// What the decoding thread did, counted for the `xhape-log` lane to write: the thread never logs.
 #[derive(Debug, Default)]
@@ -127,11 +128,18 @@ pub enum PlayerState {
     Failed,
 }
 
+/// What a player's thread is asked.
+enum Request {
+    Frame(u64),
+    /// Let go of the pictures kept for reverse play.
+    Clear,
+}
+
 /// Decodes one video file on a thread of its own. The caller asks for the frame the clock is at
 /// ([`VideoPlayer::request`]) and reads the newest decoded one ([`VideoPlayer::latest`]); only the
 /// newest request is decoded, so a slow decode drops frames instead of falling behind the clock.
 pub struct VideoPlayer {
-    requests: Option<Sender<u64>>,
+    requests: Option<Sender<Request>>,
     latest: Arc<Mutex<Option<Arc<Frame>>>>,
     stats: Arc<PlayerStats>,
     /// What the thread found when it opened the file; empty while it is still opening.
@@ -207,6 +215,9 @@ impl VideoPlayer {
     /// place it stopped at before the frame asked for is decoded.
     pub fn forget(&self) {
         *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        if let Some(requests) = &self.requests {
+            let _ = requests.send(Request::Clear);
+        }
     }
 
     /// Labels the player with the video asset id it plays, for [`crate::VideoDeck`].
@@ -224,7 +235,7 @@ impl VideoPlayer {
     pub fn request(&self, index: u64) {
         // The thread only stops when this player is dropped.
         if let Some(requests) = &self.requests
-            && requests.send(index).is_ok()
+            && requests.send(Request::Frame(index)).is_ok()
         {
             self.stats.timing.requests.fetch_add(1, Ordering::Relaxed);
         }
@@ -273,16 +284,43 @@ impl Drop for VideoPlayer {
 
 fn run(
     mut file: VideoFile,
-    inbox: &Receiver<u64>,
+    inbox: &Receiver<Request>,
     latest: &Mutex<Option<Arc<Frame>>>,
     stats: &PlayerStats,
 ) {
-    while let Ok(mut index) = inbox.recv() {
+    let rate = file.info().rate;
+    let mut reverse = Reverse::new(f64::from(rate.num) / f64::from(rate.den.max(1)));
+    let backwards = crate::reverse::interframe(&file.info().codec) && !file.is_direct();
+    loop {
+        let request = match inbox.try_recv() {
+            Ok(request) => request,
+            Err(TryRecvError::Disconnected) => break,
+            Err(TryRecvError::Empty) => {
+                // Nothing asked: fill the pictures a reverse play will want next.
+                if backwards && reverse.prefetch(&mut file) {
+                    record_work(&mut file, stats);
+                    continue;
+                }
+                match inbox.recv() {
+                    Ok(request) => request,
+                    Err(_) => break,
+                }
+            }
+        };
+        let Request::Frame(mut index) = request else {
+            reverse.clear();
+            continue;
+        };
         // Only the newest request matters: the clock has moved past the others.
         for newer in inbox.try_iter() {
-            index = newer;
-            stats.skipped.fetch_add(1, Ordering::Relaxed);
-            stats.timing.coalesced.fetch_add(1, Ordering::Relaxed);
+            match newer {
+                Request::Frame(newer) => {
+                    index = newer;
+                    stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    stats.timing.coalesced.fetch_add(1, Ordering::Relaxed);
+                }
+                Request::Clear => reverse.clear(),
+            }
         }
         let shown = latest
             .lock()
@@ -293,13 +331,13 @@ fn run(
             continue;
         }
         let started = Instant::now();
-        let decoded = file.frame(index);
-        let (seeks, pictures) = file.take_decode_work();
-        stats.timing.seeks.fetch_add(seeks, Ordering::Relaxed);
-        stats
-            .timing
-            .source_pictures
-            .fetch_add(pictures, Ordering::Relaxed);
+        let kept = if backwards {
+            reverse.read(&mut file, index)
+        } else {
+            None
+        };
+        let decoded = kept.unwrap_or_else(|| file.frame(index));
+        record_work(&mut file, stats);
         let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         *stats
             .decoding
@@ -317,6 +355,16 @@ fn run(
             }
         }
     }
+}
+
+/// Counts the seeks and pictures the file went through since the last call.
+fn record_work(file: &mut VideoFile, stats: &PlayerStats) {
+    let (seeks, pictures) = file.take_decode_work();
+    stats.timing.seeks.fetch_add(seeks, Ordering::Relaxed);
+    stats
+        .timing
+        .source_pictures
+        .fetch_add(pictures, Ordering::Relaxed);
 }
 
 #[cfg(test)]

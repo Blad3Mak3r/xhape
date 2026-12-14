@@ -418,6 +418,11 @@ impl VideoFile {
         self.transfer_nanos
     }
 
+    /// The file is DXV read straight from its packets, which has no inter-frame cost.
+    pub(crate) fn is_direct(&self) -> bool {
+        self.direct
+    }
+
     /// Seek attempts and source pictures consumed since the last sample. DXV counts packets
     /// visited, including those skipped without unpacking; other codecs count decoder output.
     pub(crate) fn take_decode_work(&mut self) -> (u64, u64) {
