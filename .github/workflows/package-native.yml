@@ -1,12 +1,19 @@
 name: Package native
 
-# Run by hand (Actions > Package native > Run workflow): builds the native installers with
+# Runs on a pull request that touches the packaging, and by hand once the workflow is on the default branch
+# (Actions > Package native > Run workflow; GitHub lists a manual workflow only from there). Builds the native installers with
 # cargo-packager on Windows (NSIS) and Linux (deb, AppImage, rpm) and keeps them as workflow artifacts, so the
 # packaging can be checked on both systems before the native release workflow replaces the Tauri one (X1).
 # It publishes nothing and signs nothing.
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/package-native.yml
+      - scripts/package-linux.sh
+      - src-tauri/crates/xhape-ui/Packager.toml
+      - src-tauri/crates/xhape-ui/packaging/**
 
 permissions:
   contents: read
