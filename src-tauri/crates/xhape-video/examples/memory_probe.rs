@@ -24,6 +24,10 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let speed: f64 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1.0);
     let seconds: u64 = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
+    // `STOP_AFTER=<s>` stops asking for frames after that many seconds, like clips that stopped playing.
+    let stop_after: Option<u64> = std::env::var("STOP_AFTER")
+        .ok()
+        .and_then(|v| v.parse().ok());
     let clips: Vec<String> = args.collect();
     assert!(!clips.is_empty(), "give at least one clip");
 
@@ -49,8 +53,9 @@ fn main() {
     let mut next_report = 1;
     while began.elapsed().as_secs() < seconds {
         let t = began.elapsed().as_secs_f64();
+        let stopped = stop_after.is_some_and(|after| began.elapsed().as_secs() >= after);
         for (player, &total) in players.iter().zip(&frames) {
-            if total == 0 {
+            if total == 0 || stopped {
                 continue;
             }
             let source = (t * 30.0 * speed).rem_euclid(total as f64) as u64;
