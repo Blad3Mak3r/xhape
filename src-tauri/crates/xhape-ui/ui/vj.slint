@@ -909,10 +909,20 @@ component CompositionBar inherits Rectangle {
 
 // `.vj-xt`: the crossfader, a well with its ticks and a handle; a drag moves it, a right click or a double click
 // brings it back to the middle.
-component Crossfader inherits Rectangle {
+component CrossfaderTrack inherits Rectangle {
     private property <float> shown: held >= 0 ? held : VjData.crossfader;
     private property <float> held: -1;
-    height: 26px;
+    private property <length> knob-w: 10px;
+    private property <length> knob-h: Theme.compact ? 20px : 22px;
+    private property <length> run-w: max(1px, root.width - root.knob-w);
+    private property <length> knob-x: root.run-w * clamp(root.shown, 0, 1);
+    private property <length> knob-center: root.knob-x + root.knob-w / 2;
+    private property <length> center: root.width / 2;
+    height: root.knob-h;
+    min-width: 48px;
+    background: Theme.vj-panel;
+    border-radius: Theme.radius-control;
+    clip: true;
     accessible-role: slider;
     accessible-label: "Crossfader";
     accessible-value: "\{round(root.shown * 100)}";
@@ -924,31 +934,34 @@ component Crossfader inherits Rectangle {
             reject
         }
     }
-    // The track and its three ticks.
+    // The bipolar fill starts at neutral and follows the handle towards A or B.
     Rectangle {
-        y: (parent.height - 6px) / 2;
-        height: 6px;
-        background: Theme.vj-well;
-        border-radius: 3px;
+        x: min(root.center, root.knob-center);
+        y: 1px;
+        width: max(root.center, root.knob-center) - self.x;
+        height: parent.height - 2px;
+        background: Theme.vj-video.with-alpha(0.32);
+    }
+    Rectangle {
+        x: root.center - 0.5px;
+        y: 1px;
+        width: 1px;
+        height: parent.height - 2px;
+        background: Theme.rule-strong;
+    }
+    Rectangle {
         border-width: Theme.rule-width;
         border-color: Theme.vj-line;
-    }
-    for x[i] in [0, 0.5, 1]: Rectangle {
-        x: root.width * x - (i == 2 ? 1px : 0px);
-        y: (parent.height - 6px) / 2 - 6px;
-        width: 1px;
-        height: 18px;
-        background: i == 1 ? Theme.ink-faint : Theme.rule-strong;
-    }
-    // The handle: 30 x 26 with a line in its middle.
-    Rectangle {
-        x: (root.width - 30px) * 0 + root.width * root.shown - 15px;
-        y: (parent.height - 6px) / 2 - 10px;
-        width: 30px;
-        height: 26px;
-        background: @linear-gradient(180deg, Theme.ink 0%, VjTone.handle 100%);
         border-radius: Theme.radius-control;
-        Rectangle { x: 14px; y: 4px; width: 2px; height: parent.height - 8px; background: VjTone.handle-rule; }
+    }
+    // A solid, full-height video-coloured thumb, as on the master fader.
+    Rectangle {
+        x: root.knob-x;
+        y: 0px;
+        width: root.knob-w;
+        height: parent.height;
+        background: Theme.vj-video;
+        border-radius: Theme.radius-chip;
     }
     FocusRing { shown: keys.ring; }
     touch := TouchArea {
@@ -956,13 +969,13 @@ component Crossfader inherits Rectangle {
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 keys.focus();
-                root.held = clamp(self.mouse-x / self.width, 0, 1);
+                root.held = clamp((self.mouse-x - root.knob-w / 2) / root.run-w, 0, 1);
                 VjData.crossfader-moved(root.held);
             } else if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                 root.held = -1;
                 VjData.crossfader-reset();
             } else if event.kind == PointerEventKind.move && root.held >= 0 {
-                root.held = clamp(self.mouse-x / self.width, 0, 1);
+                root.held = clamp((self.mouse-x - root.knob-w / 2) / root.run-w, 0, 1);
                 VjData.crossfader-moved(root.held);
             } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.held >= 0 {
                 root.held = -1;
@@ -972,6 +985,29 @@ component Crossfader inherits Rectangle {
     }
     Tooltip { TipBubble { text: @tr("vj.fader.reset" => "Right-click: reset"); } }
     MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: "crossfader"; }
+}
+
+// The complete A/B control: equal-height side legends and the recessed crossfader track.
+component Crossfader inherits Rectangle {
+    height: Theme.compact ? 20px : 22px;
+    preferred-width: Theme.vj-header-w - 8px;
+    HorizontalLayout {
+        spacing: 5px;
+        Rectangle {
+            width: 24px;
+            background: Theme.vj-ctl;
+            border-radius: Theme.radius-chip;
+            Text { text: "A"; color: Theme.ink; font-size: 11px; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        CrossfaderTrack { horizontal-stretch: 1; }
+        Rectangle {
+            width: 24px;
+            background: Theme.vj-ctl;
+            border-radius: Theme.radius-chip;
+            Text { text: "B"; color: Theme.ink; font-size: 11px; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+    Tooltip { TipBubble { text: @tr("vj.crossfader.sides" => "A: {0} · B: {1}", VjData.side-a, VjData.side-b); } }
 }
 
 // A name typed in place: Enter keeps it, Escape or leaving the field puts it away.
@@ -1019,7 +1055,7 @@ component DeckTab inherits Rectangle {
     min-width: 0px;
     max-width: 200px;
     preferred-width: row.preferred-width + 24px;
-    background: root.deck.on ? Theme.vj-ctl-hi : Theme.vj-well;
+    background: root.deck.on || touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
     border-radius: Theme.radius-control;
     accessible-role: tab;
     accessible-label: root.deck.name;
@@ -1071,34 +1107,10 @@ component DeckStrip inherits Rectangle {
     height: Theme.vj-decks-h;
     background: Theme.vj-well;
     // `.vj-xf`
-    Rectangle {
-        x: 0;
-        y: 0px;
-        width: Theme.vj-header-w;
-        height: parent.height;
-        HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 6px;
-            spacing: 10px;
-            Rectangle {
-                width: 24px;
-                height: 22px;
-                y: (parent.height - self.height) / 2;
-                background: Theme.vj-ctl;
-                border-radius: Theme.radius-control;
-                Text { text: "A"; color: Theme.ink; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; }
-            }
-            Crossfader { y: (parent.height - self.height) / 2; horizontal-stretch: 1; }
-            Rectangle {
-                width: 24px;
-                height: 22px;
-                y: (parent.height - self.height) / 2;
-                background: Theme.vj-ctl;
-                border-radius: Theme.radius-control;
-                Text { text: "B"; color: Theme.ink; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; }
-            }
-        }
-        Tooltip { TipBubble { text: @tr("vj.crossfader.sides" => "A: {0} · B: {1}", VjData.side-a, VjData.side-b); } }
+    Crossfader {
+        x: 4px;
+        y: (parent.height - self.height) / 2;
+        width: Theme.vj-header-w - 8px;
     }
     // `.vj-deck-tabs`
     HorizontalLayout {
@@ -1112,7 +1124,7 @@ component DeckStrip inherits Rectangle {
             width: 8px + 8px + 4px;
             height: Theme.vj-deck-h;
             y: (parent.height - self.height) / 2;
-            background: Theme.vj-well;
+            background: step-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
             border-radius: Theme.radius-control;
             accessible-role: button;
             accessible-label: step < 0 ? @tr("vj.menu.previousDeck" => "Previous deck") : @tr("vj.menu.nextDeck" => "Next deck");
@@ -1137,7 +1149,7 @@ component DeckStrip inherits Rectangle {
             width: 12px + 12px + 16px;
             height: Theme.vj-deck-h;
             y: (parent.height - self.height) / 2;
-            background: Theme.vj-well;
+            background: add-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
             border-radius: Theme.radius-control;
             accessible-role: button;
             accessible-label: @tr("vj.deck.add" => "Add deck");
