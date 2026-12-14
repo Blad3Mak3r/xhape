@@ -89,7 +89,7 @@ replaces it at X1, together with the rename of the binary to `xhape`.
   The script fetches the AppImage tools with a mode the current `appimagetool` accepts, which `cargo-packager` does not.
 - Windows: from `src-tauri/crates/xhape-ui`, `cargo packager --release --formats nsis --config Packager.toml`, after
   `scripts/fetch-ffmpeg.ps1` and `scripts/fetch-dxc.ps1`.
-- Both: Actions > **Package native** builds the installers on Windows and Linux and keeps them as artifacts. It publishes and
+- Both: **Package native** (it runs on pull requests that touch the packaging, and from Actions once on `main`) builds the installers on Windows and Linux and keeps them as artifacts. It publishes and
   signs nothing, and it is how the Windows installer is checked, since it cannot be built on Linux.
 
 cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
