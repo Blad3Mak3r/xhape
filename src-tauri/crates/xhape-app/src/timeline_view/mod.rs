@@ -20,6 +20,7 @@ pub mod follow;
 pub mod inspector;
 pub mod lanes;
 pub mod marks;
+mod media;
 pub mod meter;
 pub mod rails;
 pub mod scale;

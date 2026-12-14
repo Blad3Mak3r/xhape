@@ -3,6 +3,22 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: es\n"
 
+msgctxt "voice.keepTake"
+msgid "Keep for later"
+msgstr "Conservar para después"
+
+msgctxt "voice.noTakes"
+msgid "No retained recordings for this order."
+msgstr "No hay grabaciones guardadas para esta orden."
+
+msgctxt "voice.backToOrder"
+msgid "Back to inspector"
+msgstr "Volver al inspector"
+
+msgctxt "voice.chooseMic"
+msgid "Choose a microphone in Preferences → Audio inputs."
+msgstr "Elige un micrófono en Preferencias → Entradas de audio."
+
 msgctxt "voice.error.missingRoute"
 msgid "Choose an operator interface and channels in Preferences before testing."
 msgstr "Elige una interfaz y canales del operador en Preferencias antes de probar."
@@ -2974,6 +2990,34 @@ msgstr "Activa solo entradas de confianza. Las entradas de red pueden controlar 
 msgctxt "prefs.videoHint"
 msgid "Set the composition size and route displays in Advanced Output. Choose folders for captures and recordings."
 msgstr "Define el tamaño de composición y asigna las pantallas en Salida avanzada. Elige carpetas para capturas y grabaciones."
+
+msgctxt "prefs.size"
+msgid "Composition size (px)"
+msgstr "Tamaño de composición (px)"
+
+msgctxt "prefs.sizeHelp"
+msgid "Enter width × height, for example 1920 × 1080. Clear for automatic sizing."
+msgstr "Escribe ancho × alto, por ejemplo 1920 × 1080. Deja el campo vacío para usar el tamaño automático."
+
+msgctxt "prefs.gain"
+msgid "Metronome gain (dB)"
+msgstr "Ganancia del metrónomo (dB)"
+
+msgctxt "prefs.actionNumber"
+msgid "Enter a positive destination or a nonzero step."
+msgstr "Indica un destino positivo o un paso distinto de cero."
+
+msgctxt "prefs.midiByte"
+msgid "Enter a whole number from 0 to 127."
+msgstr "Introduce un número entero de 0 a 127."
+
+msgctxt "prefs.bindings"
+msgid "MIDI bindings"
+msgstr "Asignaciones MIDI"
+
+msgctxt "prefs.newAction"
+msgid "Action to learn"
+msgstr "Acción que se asignará"
 
 msgctxt "prefs.keysHint"
 msgid "Select a shortcut and press the new keys. Escape cancels."
@@ -11022,31 +11066,3 @@ msgstr "Rueda para acercar o alejar · Arrastra con el botón central para despl
 msgctxt "vj.ao.rotateHandle"
 msgid "Selection rotation handle"
 msgstr "Tirador de rotación"
-
-msgctxt "prefs.size"
-msgid "Composition size (px)"
-msgstr "Tamaño de composición (px)"
-
-msgctxt "prefs.sizeHelp"
-msgid "Enter width × height, for example 1920 × 1080. Clear for automatic sizing."
-msgstr "Escribe ancho × alto, por ejemplo 1920 × 1080. Deja el campo vacío para usar el tamaño automático."
-
-msgctxt "prefs.gain"
-msgid "Metronome gain (dB)"
-msgstr "Ganancia del metrónomo (dB)"
-
-msgctxt "prefs.actionNumber"
-msgid "Enter a positive destination or a nonzero step."
-msgstr "Indica un destino positivo o un paso distinto de cero."
-
-msgctxt "prefs.midiByte"
-msgid "Enter a whole number from 0 to 127."
-msgstr "Introduce un número entero de 0 a 127."
-
-msgctxt "prefs.bindings"
-msgid "MIDI bindings"
-msgstr "Asignaciones MIDI"
-
-msgctxt "prefs.newAction"
-msgid "Action to learn"
-msgstr "Acción que se asignará"

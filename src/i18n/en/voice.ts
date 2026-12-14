@@ -1,4 +1,8 @@
 export const voice = {
+  "voice.keepTake": "Keep for later",
+  "voice.noTakes": "No retained recordings for this order.",
+  "voice.backToOrder": "Back to inspector",
+  "voice.chooseMic": "Choose a microphone in Preferences → Audio inputs.",
   "voice.error.missingRoute": "Choose an operator interface and channels in Preferences before testing.",
   "voice.error.output": "The selected audio interface or channels could not be opened. Check Preferences and the device connection.",
   "voice.recoveredImportedMatches": "Matches the current dialogue. Inherited voices do not affect imported recordings.",

@@ -50,6 +50,7 @@ export struct ClipSlot {
     handle-out: length,
     wave: image,
     wave-x: length,
+    wave-y: length,
     wave-w: length,
     thumbs: image,
     thumbs-x: length,
@@ -288,16 +289,16 @@ component ClipBlock inherits Rectangle {
         x: root.slot.thumbs-x;
         y: 0;
         width: root.slot.thumbs-w;
-        height: parent.height - 2px;
+        height: root.slot.wave-y > 0px ? root.slot.wave-y : parent.height - 2px;
         source: root.slot.thumbs;
         image-fit: fill;
         opacity: 0.85;
     }
     if !root.slot.lod && root.slot.wave-w > 0px: Image {
         x: root.slot.wave-x;
-        y: 0;
+        y: root.slot.wave-y;
         width: root.slot.wave-w;
-        height: parent.height - 2px;
+        height: parent.height - 2px - self.y;
         source: root.slot.wave;
         image-fit: fill;
     }
@@ -539,6 +540,14 @@ component VoiceBlock inherits Rectangle {
         border-color: root.slot.selected ? Theme.phosphor : root.slot.state == 3 ? Theme.amber : Theme.rule-strong;
         clip: true;
         if root.slot.state == 1 && !root.slot.selected: DashedFrame { width: parent.width; height: parent.height; tone: Theme.rule-strong; }
+        if root.slot.wave-w > 0px: Image {
+            x: root.slot.wave-x;
+            y: words.preferred-height;
+            width: root.slot.wave-w;
+            height: max(0px, parent.height - self.y - 3px);
+            source: root.slot.wave;
+            image-fit: fill;
+        }
         words := VerticalLayout {
             padding: 6px;
             spacing: 4px;

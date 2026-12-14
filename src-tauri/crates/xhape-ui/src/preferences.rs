@@ -357,7 +357,7 @@ impl Data {
                     ("ltcin", p.ltc_in.as_ref()),
                     ("analysis", analysis.as_ref()),
                 ] {
-                    let mut items = vec![if id == "mic" { t("default") } else { t("off") }];
+                    let mut items = vec![t("off")];
                     if id == "analysis" {
                         items.push(t("grid"));
                     }
@@ -988,6 +988,9 @@ impl Data {
             }
         };
         let saved = app.preferences_change(change)?;
+        if self.prefs.microphone != saved.microphone {
+            crate::shell::on_editor(|editor| editor.sync_voice_panel());
+        }
         if !self.prefs.same_routing(&saved) {
             crate::shell::on_editor(|editor| editor.reopen_output());
             crate::shell::on_vj(|editor| editor.routes_changed());

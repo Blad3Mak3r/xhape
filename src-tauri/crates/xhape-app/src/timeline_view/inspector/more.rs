@@ -29,6 +29,7 @@ pub struct Converting {
 /// Work the panel asks the window to run (it reads files, the network or the audio device, so not on the UI thread).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
+    Take(super::Take),
     /// Speak the dialogue of the order.
     Generate(String),
     /// Take the recording of the order from a file the user picks.
@@ -47,6 +48,8 @@ pub enum Job {
 /// What the panel knows besides the project, read from the running application when it is built.
 #[derive(Debug, Default)]
 pub struct Live {
+    pub takes: Option<super::Takes>,
+    pub microphone: Option<String>,
     /// What the operator says of each order.
     pub views: Vec<VoiceView>,
     /// The order whose audio is being prepared.
@@ -419,6 +422,16 @@ impl Panel {
         }
         rows.push(Row::new(Shape::Note, "", say("voice.replaceNote", &[])));
         if !generated {
+            if let Some(mic) = &live.microphone {
+                rows.push(Row::new(Shape::Fact, "", say("prefs.mic", &[])).value(mic));
+            } else {
+                rows.push(Row::new(Shape::Note, "", say("voice.chooseMic", &[])));
+            }
+            rows.push(
+                Row::new(Shape::Button, "record", say("voice.recordMicrophone", &[]))
+                    .disabled(busy || !live.stopped || live.microphone.is_none()),
+            );
+            rows.push(Row::new(Shape::Note, "", say("voice.recordingNote", &[])));
             rows.push(
                 Row::new(Shape::Button, "import", say("voice.importRecording", &[]))
                     .disabled(busy || !live.stopped),
@@ -437,6 +450,7 @@ impl Panel {
         if !live.stopped {
             rows.push(Row::new(Shape::Note, "", say("voice.stopToGenerate", &[])));
         }
+        rows.push(Row::new(Shape::Button, "retained", say("voice.recovered", &[])).disabled(busy));
         let silent = order.generated.is_none() || !live.stopped;
         rows.push(Row::new(Shape::Button, "listen", say("voice.listen", &[])).disabled(silent));
         rows.push(
@@ -668,6 +682,8 @@ impl Panel {
                 }
             },
             Target::Order { id, track, at, .. } => match key {
+                "record" => Outcome::Run(Job::Take(super::Take::Record(id.clone()))),
+                "retained" => Outcome::Run(Job::Take(super::Take::List(id.clone()))),
                 "generate" => Outcome::Run(Job::Generate(id.clone())),
                 "import" => Outcome::Run(Job::Import(id.clone())),
                 "listen" => Outcome::Run(Job::Listen(id.clone())),

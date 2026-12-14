@@ -104,6 +104,14 @@ dialogue first. The source file is copied to durable local storage before attach
 Imported recordings have an explicit origin and do not become outdated when inherited voices or pronunciation
 text change; changing their visible dialogue does mark them outdated. The existing audio plays until replaced.
 
+In the native CUE editor, choose a microphone and mono channel in Preferences → Audio inputs.
+Stop playback and select Imported / Recorded in the order inspector. Record from microphone shows
+elapsed time and input level without playing the input through the speakers. Stop recording saves a
+local take for review. Listen to take plays it on the preview route. Use take replaces the audio in
+one undo step. Cancel take discards the new recording. Keep for later leaves it under Retained
+recordings for this order, newest first. If a save fails, free disk space and choose Retry saving audio
+before closing the project.
+
 Trim recording removes whole milliseconds from the head or tail without changing the original source or
 anchor. Playback, timeline extents, Live and audition all use that same trimmed sample interval. The complete
 recording must retain at least one sample. Replacing or regenerating a recording resets trims, with undo

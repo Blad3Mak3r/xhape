@@ -1,6 +1,10 @@
 import type { MessageKey } from "../en.ts";
 
 export const voice = {
+  "voice.keepTake": "Conservar para después",
+  "voice.noTakes": "No hay grabaciones guardadas para esta orden.",
+  "voice.backToOrder": "Volver al inspector",
+  "voice.chooseMic": "Elige un micrófono en Preferencias → Entradas de audio.",
   "voice.error.missingRoute": "Elige una interfaz y canales del operador en Preferencias antes de probar.",
   "voice.error.output": "No se pudo abrir la interfaz o los canales seleccionados. Comprueba Preferencias y la conexión del dispositivo.",
   "voice.recoveredImportedMatches": "Coincide con el diálogo actual. Las voces heredadas no afectan a las grabaciones importadas.",

@@ -6,7 +6,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
@@ -701,6 +700,7 @@ impl TimelineView {
             handle_in: len(slot.handles.map_or(0.0, |h| h[0])),
             handle_out: len(slot.handles.map_or(0.0, |h| h[1])),
             wave_x: wave.as_ref().map_or(0.0, |(l, _)| len(l.x)),
+            wave_y: wave.as_ref().map_or(0.0, |(l, _)| len(l.y)),
             wave_w: wave.as_ref().map_or(0.0, wide),
             thumbs_x: thumbs.as_ref().map_or(0.0, |(l, _)| len(l.x)),
             thumbs_w: thumbs.as_ref().map_or(0.0, wide),
@@ -1066,6 +1066,17 @@ impl TimelineView {
             (Some(panel), Used::Pick(index)) => panel.pick(key, index, say),
             (Some(panel), Used::Press(on)) => panel.press(key, on),
             (None, _) => Outcome::Nothing,
+        }
+    }
+
+    /// Update the meter without rebuilding the project or disturbing the stop button.
+    pub fn recording_level(&self, rows: [inspector::Row; 2]) {
+        if let Some(panel) = &self.panel {
+            for row in rows {
+                if let Some(index) = panel.rows.iter().position(|r| r.key == row.key) {
+                    self.inspector.set_row_data(index, inspector_row(&row));
+                }
+            }
         }
     }
 
@@ -1989,57 +2000,7 @@ impl TimelineView {
 
 /// The audio of a project the window can draw: every asset's length and peaks, or offline.
 pub fn media_of(app: &xhape_app::App, project: &Project) -> Media {
-    use xhape_app::timeline_view::lanes::{AudioMedia, VideoMedia};
-    use xhape_app::timeline_view::tiles::{Peaks, Strip};
-    let mut media = Media::default();
-    for asset in &project.assets {
-        let info = match app.audio_analyze(asset) {
-            Ok(preview) => AudioMedia {
-                seconds: Some(preview.duration_seconds),
-                peaks: Some(Arc::new(Peaks {
-                    per_second: preview.peaks_per_second,
-                    values: preview.peaks,
-                })),
-                offline: false,
-            },
-            Err(err) => {
-                log::warn!("the audio {} is offline: {err}", asset.name);
-                AudioMedia {
-                    offline: true,
-                    ..AudioMedia::default()
-                }
-            }
-        };
-        media.audio.insert(asset.id.clone(), info);
-    }
-    for asset in &project.videos {
-        let info = match app.video_probe(asset) {
-            Ok(probe) => {
-                let strip = app
-                    .video_thumbnails_jpeg(asset)
-                    .ok()
-                    .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg));
-                VideoMedia {
-                    frames: probe.frames,
-                    rate: (probe.rate_num, probe.rate_den),
-                    width: probe.width,
-                    height: probe.height,
-                    codec: probe.codec,
-                    strip: strip.map(Arc::new).map(|s: Arc<Strip>| s),
-                    offline: false,
-                }
-            }
-            Err(err) => {
-                log::warn!("the video {} is offline: {err}", asset.name);
-                VideoMedia {
-                    offline: true,
-                    ..VideoMedia::default()
-                }
-            }
-        };
-        media.video.insert(asset.id.clone(), info);
-    }
-    media
+    Media::load(app, project, strip_of)
 }
 
 /// The strip of thumbnails as pixels.

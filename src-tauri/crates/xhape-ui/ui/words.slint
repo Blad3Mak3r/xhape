@@ -561,6 +561,25 @@ export global Words {
         if key == "voice.position" { return @tr("voice.position" => "Anchor position"); }
         if key == "voice.preparingRecording" { return @tr("voice.preparingRecording" => "Preparing recording…"); }
         if key == "voice.pronunciationNote" { return @tr("voice.pronunciationNote" => "Optional text sent to ElevenLabs for names or acronyms. Leave empty to use the visible dialogue. Changing it makes generated audio outdated."); }
+        if key == "voice.backToOrder" { return @tr("voice.backToOrder" => "Back to inspector"); }
+        if key == "voice.cancelTake" { return @tr("voice.cancelTake" => "Cancel take"); }
+        if key == "voice.chooseMic" { return @tr("voice.chooseMic" => "Choose a microphone in Preferences → Audio inputs."); }
+        if key == "voice.inputLevel" { return @tr("voice.inputLevel" => "Input level"); }
+        if key == "voice.keepTake" { return @tr("voice.keepTake" => "Keep for later"); }
+        if key == "voice.listenTake" { return @tr("voice.listenTake" => "Listen to take"); }
+        if key == "voice.noTakes" { return @tr("voice.noTakes" => "No retained recordings for this order."); }
+        if key == "voice.recordMicrophone" { return @tr("voice.recordMicrophone" => "Record from microphone"); }
+        if key == "voice.recordingActive" { return @tr("voice.recordingActive" => "RECORDING"); }
+        if key == "voice.recordingNote" { return @tr("voice.recordingNote" => "Record with playback stopped. Maximum one hour. No live monitoring."); }
+        if key == "voice.recovered" { return @tr("voice.recovered" => "Retained recordings"); }
+        if key == "voice.recoveredDifferent" { return @tr("voice.recoveredDifferent" => "May differ from the current dialogue or recording. Using it replaces the order’s audio."); }
+        if key == "voice.recoveredNote" { return @tr("voice.recoveredNote" => "These recordings are stored locally. Reusing them requires no generation or credits."); }
+        if key == "voice.retrySave" { return @tr("voice.retrySave" => "Retry saving audio"); }
+        if key == "voice.stopRecording" { return @tr("voice.stopRecording" => "Stop recording"); }
+        if key == "voice.takeReady" { return @tr("voice.takeReady" => "Take ready to review. The previous audio is unchanged."); }
+        if key == "voice.unsavedResult" { return @tr("voice.unsavedResult" => "The result is still in memory because it could not be saved. Free disk space and retry saving before closing Xhape."); }
+        if key == "voice.useRecovered" { return @tr("voice.useRecovered" => "Use this recording"); }
+        if key == "voice.useTake" { return @tr("voice.useTake" => "Use take"); }
         if key == "voice.recorded" { return @tr("voice.recorded" => "Recorded from microphone"); }
         if key == "voice.regenerate" { return @tr("voice.regenerate" => "Regenerate speech"); }
         if key == "voice.replaceNote" { return @tr("voice.replaceNote" => "Replacing the audio resets its trims. The current audio stays until a replacement is ready."); }
@@ -1761,6 +1780,7 @@ export global Words {
 
     // The messages that take one value.
     public pure function label1(key: string, value: string) -> string {
+        if key == "voice.duration" { return @tr("voice.duration" => "{0} s", value); }
         if key == "graph.connected" { return @tr("graph.connected" => "Connected from {0}", value); }
         if key == "graph.copyName" { return @tr("graph.copyName" => "{0} (copy)", value); }
         if key == "graph.inlet" { return @tr("graph.inlet" => "From {0}", value); }

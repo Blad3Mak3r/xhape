@@ -32,7 +32,7 @@ export const vjMenu = {
   "vj.menu.disableOutput": "Desactivar salida",
   "vj.menu.testCard": "Mostrar carta de ajuste",
   "vj.menu.snapshot": "Captura",
-  "vj.menu.fullscreen": "Salida a pantalla completa",
+  "vj.menu.fullscreen": "Pantalla completa",
   "vj.menu.display": "Pantalla {n}",
   "vj.menu.windowed": "En ventana",
   "vj.menu.recordStart": "Iniciar grabación",
