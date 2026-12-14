@@ -1055,7 +1055,7 @@ component DeckTab inherits Rectangle {
     min-width: 0px;
     max-width: 200px;
     preferred-width: row.preferred-width + 24px;
-    background: root.deck.on ? Theme.vj-ctl-hi : Theme.vj-well;
+    background: root.deck.on || touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
     border-radius: Theme.radius-control;
     accessible-role: tab;
     accessible-label: root.deck.name;
@@ -1124,7 +1124,7 @@ component DeckStrip inherits Rectangle {
             width: 8px + 8px + 4px;
             height: Theme.vj-deck-h;
             y: (parent.height - self.height) / 2;
-            background: Theme.vj-well;
+            background: step-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
             border-radius: Theme.radius-control;
             accessible-role: button;
             accessible-label: step < 0 ? @tr("vj.menu.previousDeck" => "Previous deck") : @tr("vj.menu.nextDeck" => "Next deck");
@@ -1149,7 +1149,7 @@ component DeckStrip inherits Rectangle {
             width: 12px + 12px + 16px;
             height: Theme.vj-deck-h;
             y: (parent.height - self.height) / 2;
-            background: Theme.vj-well;
+            background: add-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
             border-radius: Theme.radius-control;
             accessible-role: button;
             accessible-label: @tr("vj.deck.add" => "Add deck");
