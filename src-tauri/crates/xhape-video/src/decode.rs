@@ -964,9 +964,16 @@ fn has_alpha(format: Pixel) -> bool {
 
 /// Lets FFmpeg pick the decoder's thread count. The default is one thread, which leaves software
 /// decoding (DXV and HAP slices, H.264 frames, ProRes, PNG, libvpx) on a single core.
+/// `XHAPE_DECODE_THREADS=<n>` sets it instead (1 to compare memory: every frame thread holds
+/// pictures, and a hardware decoder's surface pool grows with them).
 fn threaded(context: &mut CodecContext) {
+    let threads = std::env::var("XHAPE_DECODE_THREADS")
+        .ok()
+        .and_then(|value| value.trim().parse::<i32>().ok())
+        .filter(|threads| *threads >= 0)
+        .unwrap_or(0);
     // SAFETY: the context is not open yet; `thread_count` is a plain field read when it opens.
-    unsafe { (*context.as_mut_ptr()).thread_count = 0 };
+    unsafe { (*context.as_mut_ptr()).thread_count = threads };
 }
 
 /// Packs `height` rows of `row` bytes out of a plane with `stride` bytes per line.
