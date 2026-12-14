@@ -180,7 +180,7 @@ and `cargo test -p xhape-app` covers what moved.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| Q0 | Dependency and toolchain refresh before parity validation. Upgrade Rust/Cargo to the latest stable toolchain and review every direct dependency of the native application and its retained workspace crates against the latest stable release available at implementation time. Start with Slint 1.19.1 (or a newer stable release if available): keep `slint`, `slint-build`, `i-slint-backend-testing` and related Slint crates on the same compatible release, and align wgpu, winit and the shared GPU integration. Review FFmpeg bindings and SDK, audio/MIDI, capture, rendering, networking, serialization and platform dependencies as well as native packaging/updater tooling when introduced. Update all affected manifests, `Cargo.lock`, build scripts and CI toolchain configuration; review transitive dependencies, duplicate versions, advisories, licenses, MSRV and breaking changes. Prefer the latest stable releases, including major upgrades where compatible; no alpha, beta, RC, nightly or unreviewed Git dependencies. If an upgrade is blocked by platform support or API/ABI compatibility, document the pinned version, reason and follow-up. Run the validation checklist below. | open |
+| Q0 | Dependency and toolchain refresh before parity validation. Upgrade Rust/Cargo to the latest stable toolchain and review every direct dependency of the native application and its retained workspace crates against the latest stable release available at implementation time. Start with Slint 1.19.1 (or a newer stable release if available): keep `slint`, `slint-build`, `i-slint-backend-testing` and related Slint crates on the same compatible release, and align wgpu, winit and the shared GPU integration. Review FFmpeg bindings and SDK, audio/MIDI, capture, rendering, networking, serialization and platform dependencies as well as native packaging/updater tooling when introduced. Update all affected manifests, `Cargo.lock`, build scripts and CI toolchain configuration; review transitive dependencies, duplicate versions, advisories, licenses, MSRV and breaking changes. Prefer the latest stable releases, including major upgrades where compatible; no alpha, beta, RC, nightly or unreviewed Git dependencies. If an upgrade is blocked by platform support or API/ABI compatibility, document the pinned version, reason and follow-up. Run the validation checklist below. | in part: Linux refresh done, see [Q0 results](#q0-results-2026-12-14); Windows validation pending |
 | Q1 | Side-by-side screenshots of every screen in the [Parity](#parity) list at 1920×1080 and 1366×768, in English and Spanish, Tauri vs Slint, reviewed with `impeccable`; fixes until each screen passes. | open |
 | Q2 | Behaviour checklist run in the real Slint app on Windows and Linux. | open |
 | Q3 | Performance check against the R8 baseline (output fps, monitor latency, UI frame time). #333: high-speed and reverse playback. Add per-player seek/decoder-work and deck-delivery counters; see the measurement procedure below. | in part: instrumentation proposed; real Windows baseline and fix pending |
@@ -206,6 +206,30 @@ compositor controls window placement and stacking.
 - Before S9, recheck stable versions and advisories for the final native dependency graph, including the packaging
   and updater dependencies introduced in S8. Resolve regressions and document any remaining version pins before
   merging `native-ui` into `main`.
+
+### Q0 results (2026-12-14)
+
+- Toolchain: Rust 1.100.1 (stable of 2026-11-25; CI follows `stable`). Slint stays on 1.19.1, the latest stable, so
+  `slint`, `slint-build` and `i-slint-backend-testing` are on the same release.
+- `cargo update` moved 125 locked packages inside their semver ranges (932 packages locked, from 959).
+- Major upgrades of direct dependencies: `resvg` 0.50 to 0.51 (fonts come from a `FontdbResolver` that loads the system
+  fonts when a `<text>` first needs one, not on every open), `sysinfo` 0.37 to 0.40 (a system reading can fail to start,
+  so the sampler leaves its counters absent then), `rfd` 0.17 to 0.18, `x11rb` 0.13 to 0.14, `pollster` 0.4 to 1 and
+  `base64` 0.22 to 0.23.
+- Pinned, with the reason:
+  - `wgpu` and `naga` 30: Slint 1.19.1 shares its device through `unstable-wgpu-30`; move both with the next Slint release.
+  - `windows` 0.62 and `windows-sys` 0.61 (latest is 0.101): only Windows code uses them, which the Linux container cannot
+    compile; update them on a Windows machine with the Windows CI.
+  - `reqwest` 0.12: 0.13 renames the `rustls-tls` feature and defaults to the `aws-lc-rs` provider, which asks for a
+    C toolchain on Windows. Move with `rustls-no-provider` and the `ring` provider, checked on Windows.
+  - The `tauri*` family, `wry` and `tao`: the legacy adapter leaves at X1.
+- Advisories (`cargo audit` 0.23, 932 packages): no vulnerabilities. Eight unmaintained warnings, all transitive except one:
+  `chrono`, `pin-utils`, `ttf-parser` (through `ab_glyph` and `rustybuzz`), `zbus_names`, `zvariant` and `zvariant_derive`
+  (through Slint's accessibility layer), `bincode`, and `rustybuzz`, which `xhape-text` uses directly. Follow-up:
+  `xhape-text` to `harfrust` (its maintained successor), already used by `usvg`.
+- Checked on Linux: `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D
+  warnings`, `cargo test --workspace --exclude xhape-desktop` (all pass), a release build of `xhape-slint` and a run of
+  the real window. Not checked: Windows.
 
 ## Phase S8: packaging and updates
 
