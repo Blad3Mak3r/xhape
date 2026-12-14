@@ -34,6 +34,7 @@ impl App {
         let mut fps = xhape_hardware::Fps::default();
         let mut changes = Changes::default();
         let mut samples = 0_u32;
+        let mut logged: Option<u64> = None;
         self.watches().start(
             id,
             SAMPLE_EVERY,
@@ -46,8 +47,13 @@ impl App {
                     .filter(|gpu| seen.insert((gpu.vendor, gpu.device, gpu.name.clone())))
                     .collect();
                 let usage = system.sample(&gpus);
-                // One line every 30 s for the diagnostics: what Xhape itself holds, beside the whole computer.
-                if samples.is_multiple_of(30) {
+                // A line every 30 s for the diagnostics, and one when the process grows or shrinks by
+                // 64 MiB or more, so a jump lands beside the clip or window that caused it in the log.
+                let held = usage.process_ram_bytes.map(|bytes| bytes >> 20);
+                let moved = held
+                    .zip(logged)
+                    .is_some_and(|(now, then): (u64, u64)| now.abs_diff(then) >= 64);
+                if samples.is_multiple_of(30) || moved {
                     let mib = |bytes: Option<u64>| bytes.map_or(-1, |bytes| (bytes >> 20) as i64);
                     log::info!(
                         "VJ memory: process {} MiB, computer {} of {} MiB",
@@ -55,6 +61,7 @@ impl App {
                         mib(usage.ram_used_bytes),
                         mib(usage.ram_total_bytes)
                     );
+                    logged = held;
                 }
                 samples = samples.wrapping_add(1);
                 changes.next(VjHardwareStats {
