@@ -75,6 +75,12 @@ jobs:
         working-directory: src-tauri/crates/xhape-ui
         run: cargo packager --release --formats ${{ matrix.formats }} --config Packager.toml
 
+      # When makensis rejects the generated script, show the lines that copy files into the installer.
+      - name: Show the generated NSIS script
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: Select-String -Path src-tauri/target/packager/.cargo-packager/nsis/x64/installer.nsi -Pattern '^\s*File ' | ForEach-Object { "$($_.LineNumber): $($_.Line)" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: xhape-${{ matrix.name }}-packages
