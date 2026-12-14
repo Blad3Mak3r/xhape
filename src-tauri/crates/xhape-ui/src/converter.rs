@@ -82,14 +82,45 @@ impl Converter {
             let weak = weak.clone();
             move || {
                 if let Some(this) = weak.upgrade() {
-                    if this.state.borrow().running.is_some() {
-                        xhape_app::video::files::video_convert_cancel();
-                    }
-                    if let Some(closed) = this.closed.borrow().as_ref() {
-                        closed();
-                    }
+                    this.close();
                 }
                 slint::CloseRequestResponse::HideWindow
+            }
+        });
+        this.window.on_close_window({
+            let weak = weak.clone();
+            move || {
+                if let Some(this) = weak.upgrade() {
+                    this.close();
+                    let _ = this.window.hide();
+                }
+            }
+        });
+        // The window has no API of its own to minimise, maximise or drag from the .slint.
+        let window = this.window.as_weak();
+        this.window.on_minimize({
+            let window = window.clone();
+            move || {
+                if let Some(window) = window.upgrade() {
+                    window.window().set_minimized(true);
+                }
+            }
+        });
+        this.window.on_maximize({
+            let window = window.clone();
+            move || {
+                if let Some(window) = window.upgrade() {
+                    let window = window.window();
+                    window.set_maximized(!window.is_maximized());
+                }
+            }
+        });
+        this.window.on_drag_window(move || {
+            if let Some(window) = window.upgrade() {
+                use slint::winit_030::WinitWindowAccessor;
+                window.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
             }
         });
         Ok(this)
@@ -98,6 +129,16 @@ impl Converter {
     /// What to do once the window is closed.
     pub fn on_closed(&self, closed: impl Fn() + 'static) {
         *self.closed.borrow_mut() = Some(Box::new(closed));
+    }
+
+    /// The window is going away: a conversion that runs is cancelled, and the shell lets go of it.
+    fn close(&self) {
+        if self.state.borrow().running.is_some() {
+            xhape_app::video::files::video_convert_cancel();
+        }
+        if let Some(closed) = self.closed.borrow().as_ref() {
+            closed();
+        }
     }
 
     pub fn open(&self) {

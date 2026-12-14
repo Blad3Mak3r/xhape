@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Button, ButtonVariant } from "widgets.slint";
 import { BaseWindow } from "base-window.slint";
+import { TitleBar } from "title-bar.slint";
 
 // The converter of the welcome screen: videos picked from disk get a HAP copy beside them, outside of any show. What it
 // asks for is `src/converter.rs`'s; every word is the glue's, by the key of `src/i18n`.
@@ -28,13 +29,32 @@ export component ConverterWindow inherits BaseWindow {
     callback add-files();
     callback convert(int);
     callback stopped();
+    callback minimize();
+    callback maximize();
+    callback close-window();
+    // The pointer moved with the button down on the title bar: the glue starts the window drag.
+    callback drag-window();
     title: root.heading;
+    no-frame: true;
     preferred-width: 680px;
     preferred-height: 460px;
     min-width: 520px;
     min-height: 320px;
 
     VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TitleBar {
+            window-maximized: root.maximized;
+            title: root.heading;
+            drag-window => { root.drag-window(); }
+            minimize => { root.minimize(); }
+            maximize => { root.maximize(); }
+            close-window => { root.close-window(); }
+        }
+        VerticalLayout {
         padding: 20px;
         spacing: 10px;
         Text { text: root.heading; color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
@@ -106,5 +126,6 @@ export component ConverterWindow inherits BaseWindow {
             if root.running != "": Button { text: root.stop; clicked => { root.stopped(); } }
             Button { text: root.add; enabled: root.running == ""; variant: ButtonVariant.primary; clicked => { root.add-files(); } }
         }
+    }
     }
 }
