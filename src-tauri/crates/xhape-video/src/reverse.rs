@@ -27,8 +27,8 @@ const FIRST_FILL: u64 = 12;
 /// room the budget leaves, once the window has run low.
 const CHUNK: u64 = 48;
 /// Bytes one player may hold, and all players together.
-const PLAYER_BUDGET: usize = 192 << 20;
-const TOTAL_BUDGET: usize = 384 << 20;
+const PLAYER_BUDGET: usize = 384 << 20;
+const TOTAL_BUDGET: usize = 768 << 20;
 
 /// Bytes held by every window, to bound them together.
 static RESERVED: AtomicUsize = AtomicUsize::new(0);
@@ -209,7 +209,7 @@ impl Reverse {
             let room = (self.budget - self.bytes.min(self.budget)) / self.unit.max(1);
             let most = self.budget / self.unit.max(1);
             // Wait until the window has run low: a small chunk decodes the same stretch again.
-            if lowest == 0 || room == 0 || self.window.len() * 2 > most.max(2) {
+            if lowest == 0 || room == 0 || self.window.len() * 3 > most.max(3) {
                 return false;
             }
             let chunk = u64::try_from(room).unwrap_or(CHUNK).min(CHUNK);
