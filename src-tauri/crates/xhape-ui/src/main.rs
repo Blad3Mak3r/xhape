@@ -1,3 +1,6 @@
+// A release build on Windows is a window app: without this the system opens a console beside it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::sync::Arc;
 
 use slint::wgpu_30::WGPUConfiguration;
