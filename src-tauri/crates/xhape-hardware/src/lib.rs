@@ -30,7 +30,8 @@ pub struct Usage {
 
 /// Keeps the previous CPU and GPU readings required to calculate utilization.
 pub struct Sampler {
-    system: System,
+    /// Absent where the platform cannot start a system reading; the counters then stay absent.
+    system: Option<System>,
     cpu_ready: bool,
     #[cfg(windows)]
     gpu: Option<gpu_windows::Sampler>,
@@ -38,8 +39,10 @@ pub struct Sampler {
 
 impl Default for Sampler {
     fn default() -> Self {
-        let mut system = System::new();
-        system.refresh_cpu_usage();
+        let mut system = System::new().ok();
+        if let Some(system) = system.as_mut() {
+            system.refresh_cpu_usage();
+        }
         Self {
             system,
             cpu_ready: false,
@@ -52,14 +55,20 @@ impl Default for Sampler {
 impl Sampler {
     /// Refreshes the system counters. `gpus` are the adapters used by open Xhape output windows.
     pub fn sample(&mut self, gpus: &[Gpu]) -> Usage {
-        self.system.refresh_cpu_usage();
-        self.system.refresh_memory();
+        if let Some(system) = self.system.as_mut() {
+            system.refresh_cpu_usage();
+            system.refresh_memory();
+        }
         let cpu_percent = self
-            .cpu_ready
-            .then(|| bounded(self.system.global_cpu_usage()));
+            .system
+            .as_ref()
+            .filter(|_| self.cpu_ready)
+            .map(|system| bounded(system.global_cpu_usage()));
         self.cpu_ready = true;
-        let total = self.system.total_memory();
-        let memory = (total > 0).then(|| (self.system.used_memory().min(total), total));
+        let memory = self.system.as_ref().and_then(|system| {
+            let total = system.total_memory();
+            (total > 0).then(|| (system.used_memory().min(total), total))
+        });
 
         Usage {
             cpu_percent,
