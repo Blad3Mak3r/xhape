@@ -73,5 +73,16 @@ fn main() {
         .iter()
         .map(|p| p.latest().map(|f| (f.width, f.height)))
         .collect();
+    for player in &players {
+        let t = player.stats().take_timing();
+        println!(
+            "decoded {} (avg {:.1} ms, max {:.1} ms), seeks {}, source pictures {}",
+            t.frames,
+            t.total_nanos as f64 / t.frames.max(1) as f64 / 1e6,
+            t.max_nanos as f64 / 1e6,
+            t.seeks,
+            t.source_pictures
+        );
+    }
     println!("last pictures: {delivered:?}; peak {peak} MiB");
 }
