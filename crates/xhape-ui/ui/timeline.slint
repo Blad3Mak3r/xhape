@@ -1463,10 +1463,10 @@ export component TimelineScreen inherits Rectangle {
                         width: 2px;
                         background: TimelineData.playing ? Theme.signal : Theme.ink;
                         visible: TimelineData.playhead-x - TimelineData.scroll-x > -2px && TimelineData.playhead-x - TimelineData.scroll-x < TimelineData.view-w + 2px;
-                        // The head: a triangle at the top of the ruler (12x9), its tip on the line.
+                        // The head: a triangle at the very top of the timeline, over the ruler (12x9), its tip on the line.
                         Path {
                             x: -5px;
-                            y: root.head-h - 28px;
+                            y: 0px;
                             width: 12px;
                             height: 9px;
                             viewbox-width: 12;
