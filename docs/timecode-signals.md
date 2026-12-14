@@ -1,6 +1,6 @@
 # Timecode signals
 
-Pure encoders in `src-tauri/crates/xhape-engine/src/` (`xhape-core` for timecode and the clock). They only build bits, bytes and samples; the transport decides when to
+Pure encoders in `crates/xhape-engine/src/` (`xhape-core` for timecode and the clock). They only build bits, bytes and samples; the transport decides when to
 send them. Frame math (`Timecode` <-> frame count, 29.97 drop-frame) is `timecode.rs`.
 
 ## LTC (`ltc.rs`)

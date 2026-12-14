@@ -215,7 +215,6 @@ Product intent and visual language live in [PRODUCT.md](PRODUCT.md) and [DESIGN.
 
 The native application is built with Cargo. [Slint](https://slint.dev/) 1.19 provides the desktop UI, compiled from
 declarative `.slint` components by `slint-build`, with Rust bindings and a winit / FemtoVG renderer backed by wgpu.
-The native executable is currently named `xhape-slint`.
 
 **Prerequisites**
 
@@ -240,7 +239,7 @@ pwsh -File scripts/dev-windows.ps1 -CheckOnly
 ```
 
 Optimized uses the Release optimization level for the app and its dependencies. It enables incremental builds,
-uses 16 codegen units and disables link-time optimization. The first build populates `src-tauri/target/optimized/`.
+uses 16 codegen units and disables link-time optimization. The first build populates `target/optimized/`.
 Keep using the same profile between edits. Use Release for final performance measurements and Debug for debugging.
 
 `-CheckOnly` prepares and checks prerequisites without building or launching the application. Install the Rust
@@ -251,7 +250,7 @@ For manual Cargo commands on Windows, use an x64 MSVC developer environment with
 
 ```powershell
 pwsh scripts/fetch-ffmpeg.ps1
-$env:FFMPEG_DIR = "$PWD\src-tauri\ffmpeg"
+$env:FFMPEG_DIR = "$PWD\ffmpeg"
 $env:PATH = "$env:FFMPEG_DIR\bin;$env:PATH"
 ```
 
@@ -292,15 +291,14 @@ see the [bare-metal validation guide](scripts/README.md). These are opt-in and n
 From the repository root:
 
 ```bash
-cd src-tauri
-cargo run -p xhape-ui --bin xhape-slint
-cargo build --release -p xhape-ui --bin xhape-slint
+cargo run -p xhape-ui --bin xhape
+cargo build --release -p xhape-ui --bin xhape
 cargo fmt --all --check
 cargo clippy -p xhape-app -p xhape-ui --all-targets -- -D warnings
 cargo test -p xhape-app -p xhape-ui
 ```
 
-The release command builds the native executable in `src-tauri/target/release/`; it does not create an installer.
+The release command builds the native executable in `target/release/`; it does not create an installer.
 The Windows executable needs the matching FFmpeg DLLs available on its PATH. Native packaging and updater
 integration are still in progress (see [the migration plan](plans/slint-migration.md)).
 
@@ -310,7 +308,7 @@ documentation and asset-generation tools, including the translation catalogue an
 > [!NOTE]
 > Test Xhape in the actual native desktop window. The application uses the real Rust runtime for transport, cues,
 > devices, project files and video rendering. The native UI also has headless tests, including software-rendered
-> screenshots, in `src-tauri/crates/xhape-ui/tests/`.
+> screenshots, in `crates/xhape-ui/tests/`.
 
 ### Architecture
 
@@ -323,10 +321,10 @@ a CPU copy when supported. Video output windows remain owned by the wgpu composi
 ### Project layout
 
 ```text
-src-tauri/                     Cargo workspace root (current directory name)
+Cargo.toml, Cargo.lock             Cargo workspace root
   crates/
     xhape-app/                 Toolkit-independent application API and runtime
-    xhape-ui/                  Native desktop UI and xhape-slint executable
+    xhape-ui/                  Native desktop UI and xhape executable
       ui/                      Slint components, widgets and icons
       src/                     Rust bindings, windowing and application integration
       translations/            Bundled gettext translations
@@ -341,7 +339,7 @@ scripts/                       Build and asset-generation tools
 | Crate | Holds |
 | --- | --- |
 | `xhape-app` | Toolkit-independent application runtime, operations, state, undo/redo and events. |
-| `xhape-ui` | Native Slint interface, Rust bindings, windowing and the `xhape-slint` executable. |
+| `xhape-ui` | Native Slint interface, Rust bindings, windowing and the `xhape` executable. |
 | `xhape-core` | Frame rates, timecode and the sample clock. |
 | `xhape-project` | The `.xhape` model, archive, migrations and the editing session. |
 | `xhape-audio` | Audio decoding, waveform peaks and tempo detection. |
@@ -377,7 +375,7 @@ The following table describes the published product’s feature set, not a guara
 Read [AGENTS.md](AGENTS.md) first: it covers the architecture rules, conventions, the testing approach and the git
 workflow. In short, code, docs and commit messages are in English, work happens on a branch and goes through a pull
 request. Native UI strings use Slint’s `@tr` translations and the bundled gettext catalogue in
-`src-tauri/crates/xhape-ui/translations/`, which is edited by hand; `npm test` fails when a message of the UI
+`crates/xhape-ui/translations/`, which is edited by hand; `npm test` fails when a message of the UI
 has no Spanish entry or its English differs from the catalogue's.
 
 ## License

@@ -11,7 +11,7 @@ name = "xhape_ui"
 path = "src/lib.rs"
 
 [[bin]]
-name = "xhape-slint"
+name = "xhape"
 path = "src/main.rs"
 
 [dependencies]
@@ -74,7 +74,7 @@ png = "0.18"
 name = "xhape"
 summary = "Show control and VJ software with a timecode timeline"
 assets = [
-    { source = "../../target/release/xhape-slint", dest = "/usr/bin/xhape-slint", mode = "755" },
+    { source = "../../target/release/xhape", dest = "/usr/bin/xhape", mode = "755" },
     { source = "packaging/xhape.desktop", dest = "/usr/share/applications/xhape.desktop", mode = "644" },
     { source = "packaging/xhape-mime.xml", dest = "/usr/share/mime/packages/xhape.xml", mode = "644" },
     { source = "../../icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/xhape.png", mode = "644" },

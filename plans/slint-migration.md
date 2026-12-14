@@ -36,7 +36,7 @@ item ids (`S1`, `U4`…) in the branch description, the commits' body and the PR
 ## Target architecture
 
 ```
-src-tauri/                      (renamed to app/ at S9)
+                      (renamed to app/ at S9)
   crates/
     xhape-core, -project, -audio, -engine, -video, -render, ...   unchanged logic crates
     xhape-app     NEW  the application API: owns all runtime state, one method per former command,
@@ -86,7 +86,7 @@ src-tauri/                      (renamed to app/ at S9)
 
 ## Phase S1: decouple the backend from Tauri
 
-Each item moves a group of command modules out of `src-tauri/src` into `xhape-app`, leaving the Tauri command a
+Each item moves a group of command modules out of `src` into `xhape-app`, leaving the Tauri command a
 one-line call. The Tauri app keeps working and its tests pass after every item. Order: foundations first, then from
 the least to the most coupled; the video output and monitor items go last because the VJ performance work (R10/R11
 of the VJ plan) is changing them now: coordinate with it before starting S1.9.
@@ -106,7 +106,7 @@ Streams that are a `tauri::ipc::Channel` today become a callback argument of the
 | S1.9 | Video: probes, cache, conversion, output windows, cards, monitors, recording. The output window code takes a raw window handle (`HasWindowHandle + HasDisplayHandle`) instead of a Tauri `Window`. | `video_commands.rs`, `video_output/`, `vj_record.rs`, `vj_commands/frames.rs`. `xhape_app::video` holds the probes and cache (`SharedProbes`, which also knows the video cache folder, `paths.cache/video`), the output windows and their render threads (`SharedVideoOutput`), the monitors' frame streams (`FrameStreams`), recording (`SharedRecording`) and snapshots; all are `App` fields. The platform gives the windows through the `Windowing` trait (displays, opening a window, the main thread, the surface frame latency) and tells the app of a window resized or closed with `App::output_window_resized` and `App::output_window_gone`; the Tauri crate implements it in `video_windows.rs`. The Tauri commands stay in `video_commands.rs` (the pictures and frames wrapped in `tauri::ipc::Response`). `Hooks` is gone: every hook was replaced by a direct call. | done (this PR) |
 | S1.10 | Diagnostics, graphics detection, updater behind a trait (Tauri plugin now, `cargo-packager-updater` later), windows bookkeeping. | `diagnostics/`, `graphics.rs`, `update_commands.rs`, `windows.rs` (and the `commands.rs` timeline guard, `preferences_resolve`). `xhape_app::diagnostics` holds the log setup and rotation, the report and the zip export (the log folder is `App::paths().logs`; opening it stays in the Tauri wrapper, the one platform call). `xhape_app::graphics` holds the preferences, the GPU detection, the state and `output_frame_latency` (which `Windowing` no longer carries); `apply_early` stays in the Tauri crate and applies the variables `graphics::startup` answers. `xhape_app::update` holds `Updater` (check, install with a progress callback), `UpdateInfo` and the refusal while playing; `TauriUpdater` implements it in `update_commands.rs`. `xhape_app::windows` holds `PendingOpen` and which window and route come next (launcher, editor open and close, recovery restore and original); the Tauri crate only builds and closes the webview windows. | done (this PR) |
 
-Done when `src-tauri/src` only holds `#[tauri::command]` wrappers, the event forwarding and the window/plugin setup,
+Done when `src` only holds `#[tauri::command]` wrappers, the event forwarding and the window/plugin setup,
 and `cargo test -p xhape-app` covers what moved.
 
 ## Phase S2: Slint shell and design system
@@ -243,7 +243,7 @@ compositor controls window placement and stacking.
 
 | Id | Item | Status |
 | --- | --- | --- |
-| X1 | The Slint binary becomes `xhape`; the Tauri app crate, `tauri.conf.json`, capabilities, `src/`, Vite, React and their npm dependencies are removed; the Rust workspace moves from `src-tauri/` to the repository root (`Cargo.toml`, `crates/`; owner's choice, 2026-12-14). Steps, each its own pull request into `native-ui`: (1) the Slint UI stops generating anything from `src/`: the catalogue, icons and colours are edited directly, `scripts/slint-i18n.test.mjs` keeps messages and catalogue equal; (2) the Tauri crate, `src/`, Vite, React and the npm packages they need go; (3) `release.yml`, `set-version.mjs`, `latest-json.mjs` and the website's downloads move to the cargo-packager assets; (4) the binary is `xhape` and the workspace moves to the root. | step 1 in progress |
+| X1 | The Slint binary becomes `xhape`; the Tauri app crate, `tauri.conf.json`, capabilities, `src/`, Vite, React and their npm dependencies are removed; the Rust workspace moves from `src-tauri/` to the repository root (`Cargo.toml`, `crates/`; owner's choice, 2026-12-14). Steps, each its own pull request into `native-ui`: (1) the Slint UI stops generating anything from `src/`: the catalogue, icons and colours are edited directly, `scripts/slint-i18n.test.mjs` keeps messages and catalogue equal; (2) the Tauri crate, `src/`, Vite, React and the npm packages they need go; (3) `release.yml`, `set-version.mjs`, `latest-json.mjs` and the website's downloads move to the cargo-packager assets; (4) the binary is `xhape` and the workspace moves to the root. | steps 1 (#378) and 2 (#379) done; steps 3 and 4 in one pull request (release workflow on cargo-packager, binary `xhape`, workspace at the root) |
 | X2 | AGENTS.md, README, docs and the other plans updated to the new stack (commands, testing the app, crate table). | open |
 
 ## Parity
@@ -273,7 +273,7 @@ the small-screen layout (1366×768).
 
 ## Spike results (2026-12-08)
 
-Code: `src-tauri/crates/xhape-ui/examples/spike_*.rs` and `ui/spike/*.slint`; run one with
+Code: `crates/xhape-ui/examples/spike_*.rs` and `ui/spike/*.slint`; run one with
 `cargo run -p xhape-ui --example spike_timeline` (`spike_grid`, `spike_monitors`, `spike_dnd`). `XSPIKE=sw` (default)
 draws with the software renderer into a buffer, headless; `XSPIKE=gpu` uses the winit and femtovg-wgpu backend of the
 app, here under `xvfb-run` with `SLINT_WGPU_CPU=1` (the adapter is llvmpipe). Measured in a 4-core container with no GPU,
@@ -357,7 +357,7 @@ For each platform, drag a selection from the file manager into a running build. 
 
 Source inspection identified a concrete discontinuity: `GridPlay::layers` hid every layer before the deck could request its next frame. The playheads continued but decoder requests and generator/live-input evaluation stopped. Releasing blackout could therefore cause simultaneous catch-up seeks and resource reactivation. Keep the deck evaluating the playing layers on the live clock (including graph media and capture), but publish no pictures while blackout is active. Preserve audio, the public visibility/level queries, modulation and transport; discard held pre-blackout pictures and invalidate monitor readbacks on both transitions. This retains the normal decode/generation workload while black, rather than adding a second decoder, queue or GPU. It does not keep the full compositor/effect history rendering under blackout; any independent GPU resource reactivation remains to be measured.
 
-Regression tests: `cargo test -p xhape-video blackout` and `cargo test -p xhape-app monitor_cache_is_invalidated_on_both_blackout_transitions` (from `src-tauri/`). Test clock-based decoder progress behind a black deck, repeated release, and launching another clip while black. Compare before/after on the same real Windows hardware and media, with the composition monitor and physical output enabled; prioritize the owner's 4K DXV workload. Record at least 30 s of normal playback, 1 s and 30 s blackout, then 30 s recovery; repeat with multiple layers/monitors and mapped controls. Match the new `VJ blackout: on/off` log markers with the existing `VJ output` and `VJ monitor` frame, upload, lock and render timing lines. Compare with the published build and repeat on Linux. No real hardware numbers yet; #341 remains open until verified.
+Regression tests: `cargo test -p xhape-video blackout` and `cargo test -p xhape-app monitor_cache_is_invalidated_on_both_blackout_transitions` (from ``). Test clock-based decoder progress behind a black deck, repeated release, and launching another clip while black. Compare before/after on the same real Windows hardware and media, with the composition monitor and physical output enabled; prioritize the owner's 4K DXV workload. Record at least 30 s of normal playback, 1 s and 30 s blackout, then 30 s recovery; repeat with multiple layers/monitors and mapped controls. Match the new `VJ blackout: on/off` log markers with the existing `VJ output` and `VJ monitor` frame, upload, lock and render timing lines. Compare with the published build and repeat on Linux. No real hardware numbers yet; #341 remains open until verified.
 
 ### Q3 — Memory of a busy composition (2026-12-14)
 
@@ -367,7 +367,7 @@ The owner reports about 1.5 GB of RAM for four clips (one 4K), a shader and a te
 
 The shared decoder currently seeks to a keyframe and flushes on backward random access; forward steps within the decode-ahead window decode intermediate source pictures. This is a source-level bottleneck candidate, not a measured explanation for all stutter. Do not select a reverse-buffer size or change the renderer until the Windows baseline is recorded.
 
-- Run `cargo test -p xhape-video playback_speed_probe -- --nocapture` from `src-tauri/` for a deterministic H.264 work probe at 1x, 2x and 4x in both directions. It checks frame identity and prints seek and source-picture counts; the tiny fixture is not a throughput benchmark.
+- Run `cargo test -p xhape-video playback_speed_probe -- --nocapture` from `` for a deterministic H.264 work probe at 1x, 2x and 4x in both directions. It checks frame identity and prints seek and source-picture counts; the tiny fixture is not a throughput benchmark.
 - Owner follow-up: prioritize the 4K DXV clip that stutters. In PowerShell, set `$env:XHAPE_DXV_CLIP` to its absolute path and run `cargo test --release -p xhape-video dxv_playback_speed_probe -- --ignored --nocapture`. This reports the actual decode path, seek counts, visited source packets/pictures, average and p95 decode time for forward/reverse 1x, 2x and 4x. It does not measure GPU upload or presentation. The direct DXT1/DXT5 path already skips unpacking intermediate packets, but copies each visited packet; investigate that copy, seek overhead and opcode unpacking before assuming an interframe-codec bottleneck.
 - On the same Windows machine, media and display, compare the released build with the instrumented native build, one clip at a time: HAP and H.264/HEVC, 1080p and 4K, representative 30/60 fps sources. Use the same region and loop settings, keep the composition monitor and main physical output visible, and hold each speed/direction for at least 60 seconds after warm-up (1x, 2x, 4x, -1x, -2x, -4x). Include a separate direction change and region wrap run.
 - Save the log for each run. Correlate the existing `video:` decode average/max and transfer times with new `video: pacing` lines (requests, coalesced requests, errors, seeks, source pictures, exact/stale/missing deck reads, maximum absolute source-index distance). The latter are shared deck observations, not unique presented frames; repeated reads and intentional jumps/wraps affect them. Capture with the main output open so its existing periodic decoder report runs.

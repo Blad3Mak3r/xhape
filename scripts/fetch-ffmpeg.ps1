@@ -1,13 +1,13 @@
-# Downloads the FFmpeg build that Xhape links and ships on Windows into src-tauri/ffmpeg: a shared
+# Downloads the FFmpeg build that Xhape links and ships on Windows into ffmpeg: a shared
 # LGPL build with headers, import libraries and DLLs. Building needs FFMPEG_DIR pointing there; the
-# installer takes the DLLs and the licence from it (src-tauri/tauri.windows.conf.json).
+# installer takes the DLLs and the licence from it (tauri.windows.conf.json).
 #
 #   pwsh scripts/fetch-ffmpeg.ps1
-#   $env:FFMPEG_DIR = "$PWD\src-tauri\ffmpeg"
+#   $env:FFMPEG_DIR = "$PWD\ffmpeg"
 $ErrorActionPreference = 'Stop'
 
 $name = 'ffmpeg-n8.1-latest-win64-lgpl-shared-8.1'
-$target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src-tauri\ffmpeg'))
+$target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\ffmpeg'))
 
 if (-not (Test-Path (Join-Path $target 'bin\avcodec-*.dll')) -or
     -not (Test-Path (Join-Path $target 'include\libavutil\avutil.h')) -or

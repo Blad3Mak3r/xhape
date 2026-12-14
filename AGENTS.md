@@ -15,7 +15,7 @@ model with a REAPER-style timeline and track interface, in a modern look.
 
 The timeline has two views, switched with the EDIT | LIVE control (Ctrl+1 / Ctrl+2): **Edit** is the editor, and
 **Live** runs the show on stage, read-only apart from going to a cue. The backend owns everything Live shows: it derives
-the cues from the project and computes their state and countdowns (`src-tauri/crates/xhape-engine/src/cues.rs`), and the UI
+the cues from the project and computes their state and countdowns (`crates/xhape-engine/src/cues.rs`), and the UI
 (`xhape-app/src/live_view/` and the Slint screens) only draws it. See [docs/timecode-signals.md](docs/timecode-signals.md).
 
 ## Project file format
@@ -30,7 +30,7 @@ Projects use the `.xhape` extension: a **zip container** holding:
 - Media (audio, video, images) is **linked by path**, not bundled: a video can be several GB. Each asset has an optional `link` (absolute path plus a path relative to the project file); missing media is *offline*, never an error. Projects from before format 16, and generated speech, keep their media embedded under `audio/` and `video/`. **File > Media…** lists, relinks, searches and collects it (`xhape-project/src/media.rs`).
 
 The full spec (layout, fields, versioning, device-name hints) is in [docs/project-format.md](docs/project-format.md); the
-code is `src-tauri/crates/xhape-project/`.
+code is `crates/xhape-project/`.
 
 ## Logging and diagnostics
 
@@ -41,7 +41,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 
 ## Stack
 
-- Rust for everything: the backend crates and the Slint UI (`xhape-ui`), one Cargo workspace in `src-tauri/` (see below; it moves to the repository root in X1).
+- Rust for everything: the backend crates and the Slint UI (`xhape-ui`), one Cargo workspace at the repository root (see below).
 - Node only for the public site, the docs and the scripts in `scripts/`.
 
 ## Responsibilities: backend vs frontend
@@ -56,9 +56,9 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 - A new operation is a backend command that takes the project, applies the change and returns the new state, which the
   UI shows with the `apply` action (so it enters the undo history). Follow `timeline_*`, `clip_edit` and `cue_edit`.
 
-## Backend workspace (`src-tauri/`)
+## Backend workspace
 
-`src-tauri/Cargo.toml` is the workspace root; every crate is in `src-tauri/crates/`:
+`Cargo.toml` is the workspace root; every crate is in `crates/`:
 
 | Crate | Holds |
 | --- | --- |
@@ -74,7 +74,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 | `xhape-hardware` | Sampling of the computer load (CPU, memory, GPU) shown beside the VJ output; a counter a platform cannot report stays absent. |
 | `xhape-svg` | SVG files as pictures: parsed once and rasterised as vectors at whatever size they are drawn (`resvg`). |
 | `xhape-app` | The application API the UI calls: runtime state, one method per operation, the event bus, platform paths: the whole backend API the UIs call, plain and toolkit-free (plans/slint-migration.md, S1). |
-| `xhape-ui` | The Slint UI: `.slint` components in `ui/` and their Rust glue; the `xhape-slint` binary. |
+| `xhape-ui` | The Slint UI: `.slint` components in `ui/` and their Rust glue; the `xhape` binary. |
 | `xhape-voice` | The blocking client of the speech provider that generates voices, called on a worker thread. |
 
 New heavy or native dependencies (e.g. video) go in a crate of their own.
@@ -153,11 +153,11 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - Optional Windows checks: `scripts/setup-windows-cross.sh` and `scripts/windows-cross.sh` (experimental);
     `scripts/dev-windows-wine.sh` can run a prebuilt executable. Wine is not native Windows validation.
     Use the existing Windows CI or a real Windows guest (`scripts/setup-windows-vm.sh`) for authoritative checks.
-  - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
+  - `cargo run -p xhape-ui --bin xhape` — the Slint app.
   - `bash scripts/package-linux.sh` — the native deb and AppImage with cargo-packager and the rpm with cargo-generate-rpm (`cargo install cargo-packager cargo-generate-rpm --locked`
     first); the Windows installer is built by the manual `Package native` workflow. See [docs/releasing.md](docs/releasing.md).
   - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-    `cargo test --workspace`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.
+    `cargo test --workspace`, `cargo build -p xhape-ui --bin xhape`.
 - **CI** (`.github/workflows/ci.yml`) on the migration branch runs on pull requests and pushes to `native-ui`: Rust Format on Linux first,
   then one Native CI job per supported platform (Linux and Windows) running Clippy, Rust/Slint tests and the
   native binary build with the commands above. Native CI disables Rust debug symbols (not assertions or Slint
@@ -169,11 +169,11 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
 - **Releases** (`.github/workflows/release.yml`) are run by hand with a version `X.Y.Z`. `scripts/set-version.mjs` writes it into
   every file that carries it (`package*.json`, the Cargo manifests and `Cargo.lock`, the README), so never
   edit a version by hand: run `node scripts/set-version.mjs --check` to see whether they agree. The app updates itself from the
-  `latest.json` the workflow uploads to the GitHub Release (`update_commands.rs`). See [docs/releasing.md](docs/releasing.md).
+  `latest.json` the workflow uploads to the GitHub Release (`xhape-ui/src/updater.rs`). See [docs/releasing.md](docs/releasing.md).
 
 ## Testing the application
 
-Run the real native app (`cargo run -p xhape-ui --bin xhape-slint` from `src-tauri/`) and drive that window; the
+Run the real native app (`cargo run -p xhape-ui --bin xhape`) and drive that window; the
 Rust and Slint checks above are required and do not replace it. A software-rendered screenshot test or a synthetic
 fixture is a quick look only: say so in the report. Stop the app you started when you finish.
 
@@ -195,7 +195,7 @@ This section is authoritative for every session. Load the `git-workflow` skill f
   self-explanatory.
 - **Commit incrementally**: one logical change per commit, not one big commit at the end.
 - **Stage explicitly** with `git add <paths>`, never `git add -A` / `git add .`. Never commit
-  `.claude/settings.local.json`, `.env*`, credentials, or build output (`src-tauri/target/`, `dist/`,
+  `.claude/settings.local.json`, `.env*`, credentials, or build output (`target/`, `dist/`,
   `node_modules/`).
 - **Pull requests**: open one when the work is ready (base the requested integration branch; `native-ui` for migration work, otherwise `main`). Title in the same style as commit subjects;
   body with **Summary**, **Changes** and **Validation** (exactly which checks were run and which were not, and why).

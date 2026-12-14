@@ -96,7 +96,7 @@ $env:BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_msvc = $env:BINDGEN_EXTRA_CLANG_
 
 # Use the repository's shared FFmpeg build, not a stale global FFMPEG_DIR.
 & (Join-Path $PSScriptRoot 'fetch-ffmpeg.ps1')
-$env:FFMPEG_DIR = Join-Path $root 'src-tauri\ffmpeg'
+$env:FFMPEG_DIR = Join-Path $root 'ffmpeg'
 foreach ($file in @('include\libavutil\avutil.h', 'lib\avutil.lib', 'bin\avcodec-*.dll')) {
     if (-not (Test-Path (Join-Path $env:FFMPEG_DIR $file))) {
         throw "FFmpeg development files are missing: $file. Check the FFmpeg download."
@@ -124,7 +124,7 @@ switch ($Action) {
         $cargoArgs += @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
     }
     default {
-        $cargoArgs += @($Action.ToLowerInvariant(), '-p', 'xhape-ui', '--bin', 'xhape-slint')
+        $cargoArgs += @($Action.ToLowerInvariant(), '-p', 'xhape-ui', '--bin', 'xhape')
         if ($Configuration -eq 'Optimized') {
             $cargoArgs += @('--profile', 'optimized')
         } elseif ($Configuration -eq 'Release') {
@@ -133,7 +133,7 @@ switch ($Action) {
     }
 }
 
-Push-Location (Join-Path $root 'src-tauri')
+Push-Location $root
 try {
     & cargo @cargoArgs
     if ($LASTEXITCODE -ne 0) {

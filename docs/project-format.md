@@ -1,6 +1,6 @@
 # `.xhape` project format (v16)
 
-A `.xhape` file is a zip archive. Implementation: `src-tauri/crates/xhape-project/src/`.
+A `.xhape` file is a zip archive. Implementation: `crates/xhape-project/src/`.
 
 Projects are saved with the `.xhape` extension, and opening accepts it case-insensitively.
 
@@ -180,7 +180,7 @@ The Rust commands `preferences_get`, `preferences_change` and `preferences_resol
 and signal resolution. Changes are broadcast as `preferences-changed` across windows. Project signal edits use
 `output_signal_edit`, return project state and enter undo history. Graphics remain in their existing separate file.
 
-Implementation: `src-tauri/crates/xhape-engine/src/devices.rs` (cpal for audio, midir for MIDI), wrappers in `src/devices/api.ts`.
+Implementation: `crates/xhape-engine/src/devices.rs` (cpal for audio, midir for MIDI), wrappers in `src/devices/api.ts`.
 Nothing is cached, so calling a list command again is the refresh after a hot-plug.
 
 | Command | Arguments | Result |
@@ -281,7 +281,7 @@ against the folder of the file being written.
   entry, so it is regenerated when the file changes.
 - A HAP copy of a linked video is written beside it (`<name> (HAP).mov`) and linked; when that folder cannot be written
   the conversion fails.
-- The commands are `media_list`, `media_relink`, `media_search_folder` and `media_collect` (`src-tauri/src/media_commands.rs`,
+- The commands are `media_list`, `media_relink`, `media_search_folder` and `media_collect` (`src/media_commands.rs`,
   logic in `xhape-project/src/media.rs`). `media_collect` copies without the session locked and reports
   `media-collect-progress` `{ doneBytes, totalBytes }`.
 
@@ -319,7 +319,7 @@ Opening a file while Xhape already runs starts a second instance; the macOS even
 
 ## Tauri commands
 
-The operations are `App` methods in `src-tauri/crates/xhape-app/src/session.rs`; the Tauri commands in `src-tauri/src/commands.rs` are thin wrappers. Typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
+The operations are `App` methods in `crates/xhape-app/src/session.rs`; the Tauri commands in `src/commands.rs` are thin wrappers. Typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
 `src/project/types.ts`. They run blocking I/O off the main thread and report errors as message strings.
 
 | Command | Arguments | Result |
@@ -702,7 +702,7 @@ to leave as they are). It answers with the project (one undo step) and `imported
 ## VJ presets and templates
 
 Effect presets and show templates are the user's, not a show's, so they are not in a `.xhape`: they live in the app data
-folder, as versioned JSON (code: `xhape-project/src/vj_presets.rs`, commands in `src-tauri/crates/xhape-app/src/vj/presets.rs`).
+folder, as versioned JSON (code: `xhape-project/src/vj_presets.rs`, commands in `crates/xhape-app/src/vj/presets.rs`).
 A show copies a preset or a template when it uses one and never refers back to it.
 
 | File | Holds |

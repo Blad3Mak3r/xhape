@@ -36,3 +36,12 @@ docs/.vitepress/dist
 # Public site build output
 site/.astro/
 _site/
+
+# Cargo build output
+/target/
+
+# FFmpeg for Windows builds, fetched by scripts/fetch-ffmpeg.ps1
+/ffmpeg/
+
+# The DirectX Shader Compiler for Windows builds, fetched by scripts/fetch-dxc.ps1
+/dxc/

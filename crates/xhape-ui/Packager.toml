@@ -17,12 +17,12 @@ longDescription = "Xhape builds LTC and MTC timecode tracks from songs, events a
 authors = ["Juan Luis Caro"]
 publisher = "Xhape"
 homepage = "https://xhape.app"
-licenseFile = "../../../LICENSE"
+licenseFile = "../../LICENSE"
 copyright = "Copyright (c) Juan Luis Caro"
 category = "Music"
 outDir = "../../target/packager"
 binariesDir = "../../target/release"
-beforePackagingCommand = "cargo build --release -p xhape-ui --bin xhape-slint"
+beforePackagingCommand = "cargo build --release -p xhape-ui --bin xhape"
 icons = [
     "../../icons/32x32.png",
     "../../icons/128x128.png",
@@ -50,7 +50,7 @@ resources = [
 ]
 
 [[binaries]]
-path = "xhape-slint"
+path = "xhape"
 main = true
 
 [[fileAssociations]]
