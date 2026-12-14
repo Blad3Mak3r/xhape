@@ -144,7 +144,7 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `npm run tauri build` — production bundle.
   - `npm run typecheck` — TypeScript check (`tsc --noEmit`).
   - `npm test` — frontend unit tests (`node --test`, no dependencies).
-  - `npm run i18n:po` — regenerate the Slint gettext catalogue (`xhape-ui/translations/`) from `src/i18n`; commit the result.
+  - The Slint UI keeps its English in `@tr("key" => "English")` and its Spanish in `xhape-ui/translations/es/LC_MESSAGES/xhape-ui.po` (msgctxt = key, msgid = the English), written by hand; `node --test scripts/slint-i18n.test.mjs` (part of `npm test`) keeps them in step.
   - `npm run lint:css` — Stylelint on every stylesheet (`.stylelintrc.json`).
   - `npm --prefix docs ci`, then `npm run docs:dev` / `npm run docs:build` — the docs site (VitePress, its own package in
     `docs/`). A new user-facing guide in `docs/` needs a sidebar entry in `docs/.vitepress/config.mts`; the CI `Public site`

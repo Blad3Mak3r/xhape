@@ -7,8 +7,8 @@ fn main() {
             .expect("embed the Xhape icon in xhape-slint.exe");
     }
 
-    // The widget kit is ours (U4). The catalogue is generated from the message tables of `src/i18n`
-    // by `npm run i18n:po`.
+    // The widget kit is ours (U4). The Spanish catalogue is written by hand; `scripts/slint-i18n.test.mjs`
+    // keeps it in step with the `@tr` messages of `ui/`.
     // Debug builds keep the debug info the tests need to find elements.
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent-dark".into())

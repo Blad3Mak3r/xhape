@@ -52,6 +52,9 @@ jobs:
         working-directory: src-tauri
         run: cargo fmt --all --check
 
+      - name: Slint catalogue
+        run: node --test scripts/slint-i18n.test.mjs
+
   # The public site: Astro landing and VitePress docs, assembled as one Pages artifact.
   docs:
     name: Public site
