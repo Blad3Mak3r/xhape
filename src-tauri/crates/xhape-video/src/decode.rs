@@ -962,16 +962,22 @@ fn has_alpha(format: Pixel) -> bool {
     descriptor.is_some_and(|d| d.flags & ffmpeg_next::ffi::AV_PIX_FMT_FLAG_ALPHA as u64 != 0)
 }
 
-/// Lets FFmpeg pick the decoder's thread count. The default is one thread, which leaves software
-/// decoding (DXV and HAP slices, H.264 frames, ProRes, PNG, libvpx) on a single core.
-/// `XHAPE_DECODE_THREADS=<n>` sets it instead (1 to compare memory: every frame thread holds
-/// pictures, and a hardware decoder's surface pool grows with them).
-fn threaded(context: &mut CodecContext) {
-    let threads = std::env::var("XHAPE_DECODE_THREADS")
+/// `XHAPE_DECODE_THREADS=<n>`: the decoder thread count to use instead of the default (0 is FFmpeg's
+/// own choice), to compare memory and speed on a machine.
+fn thread_override() -> Option<i32> {
+    std::env::var("XHAPE_DECODE_THREADS")
         .ok()
         .and_then(|value| value.trim().parse::<i32>().ok())
         .filter(|threads| *threads >= 0)
-        .unwrap_or(0);
+}
+
+/// Lets FFmpeg pick the decoder's thread count. The default is one thread, which leaves software
+/// decoding (DXV and HAP slices, H.264 frames, ProRes, PNG, libvpx) on a single core.
+fn threaded(context: &mut CodecContext) {
+    set_threads(context, thread_override().unwrap_or(0));
+}
+
+fn set_threads(context: &mut CodecContext, threads: i32) {
     // SAFETY: the context is not open yet; `thread_count` is a plain field read when it opens.
     unsafe { (*context.as_mut_ptr()).thread_count = threads };
 }
@@ -1022,6 +1028,9 @@ fn open_decoder(
     if d3d12 && name != D3D12 {
         D3D12_CLIP_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
     }
+    // A GPU decodes the pictures, so the threads would only add pictures and surfaces to hold: with
+    // one the owner's 4K and 1080p clips took about 400 MiB less on Windows and played as before.
+    set_threads(&mut context, thread_override().unwrap_or(1));
     let h264 = context.id() == codec::Id::H264;
     // SAFETY: the context is not open yet; it takes over the device reference and frees it.
     unsafe {
