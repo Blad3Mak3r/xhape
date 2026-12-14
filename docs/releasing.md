@@ -75,3 +75,43 @@ The Linux build runs on `ubuntu-24.04` (pinned), so its binaries need glibc 2.39
 dependency names in `tauri.conf.json` match that image. Moving to a newer image means updating those names (the
 workflow's check step stops otherwise). To support older distributions, pin an older Ubuntu in `release.yml`, once the
 audio crates are checked to build there.
+
+## Native packages and updates (until X1)
+
+The native Slint app (`xhape-slint`) is packaged with [cargo-packager](https://docs.rs/cargo-packager), configured in
+`src-tauri/crates/xhape-ui/Packager.toml`: NSIS on Windows (with the installer pictures, the FFmpeg and DirectX shader
+compiler libraries, the `.xhape` file association), and a deb and an AppImage on Linux (the deb also installs the
+`application/x-xhape` MIME type, so a file manager opens `.xhape` files with Xhape). Its `version` is written by
+`scripts/set-version.mjs` like every other file. The release workflow above still builds the Tauri app; the native one
+replaces it at X1, together with the rename of the binary to `xhape`.
+
+- Linux: `cargo install cargo-packager cargo-generate-rpm --locked`, then `bash scripts/package-linux.sh` (`--formats deb`, `appimage` or `rpm` for some).
+  The script fetches the AppImage tools with a mode the current `appimagetool` accepts, which `cargo-packager` does not.
+- Windows: from `src-tauri/crates/xhape-ui`, `cargo packager --release --formats nsis --config Packager.toml`, after
+  `scripts/fetch-ffmpeg.ps1` and `scripts/fetch-dxc.ps1`.
+- Both: Actions > **Package native** builds the installers on Windows and Linux and keeps them as artifacts. It publishes and
+  signs nothing, and it is how the Windows installer is checked, since it cannot be built on Linux.
+
+cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
+`xhape-ui/Cargo.toml` (binary, desktop entry, MIME type, icon; the library dependencies are found from the binary).
+
+The native updater is `xhape-ui/src/updater.rs` (`cargo-packager-updater`). It reads the same endpoint
+(`releases/latest/download/latest.json`) and checks signatures with the same minisign public key as the Tauri app, so
+installed copies update across the switch. Windows downloads the NSIS installer and runs it passively; an AppImage replaces
+itself and starts again; a deb copy is updated by the package manager, and says so. It refuses to install while the
+transport plays, as before.
+
+The native updater reads a slightly different `latest.json`: each platform needs a `format` (`nsis` or `appimage`), and an
+entry it does not know (a deb, an rpm) makes it refuse the whole file. The Tauri updater ignores the extra field, so one file
+serves both. `node scripts/latest-json.mjs` writes it from the version, the download URLs and the `.sig` files:
+
+```sh
+node scripts/latest-json.mjs --version 0.8.0 --notes "What changed" \
+  --platform linux-x86_64=<url>,Xhape_0.8.0_amd64.AppImage.sig,appimage \
+  --platform windows-x86_64=<url>,Xhape_0.8.0_x64-setup.exe.sig,nsis > latest.json
+```
+
+The `.sig` files come from `cargo packager signer sign <file> -k <private key>` (or the `CARGO_PACKAGER_SIGN_PRIVATE_KEY`
+variable). It writes the same format as `tauri signer`, so the existing `TAURI_SIGNING_PRIVATE_KEY` secret is the key to use;
+that has not been tried with the real key. With a throwaway key, a signed file was downloaded, verified and put in place
+from a local server.
