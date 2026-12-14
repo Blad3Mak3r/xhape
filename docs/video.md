@@ -235,7 +235,7 @@ clips play):
 | `vj_crossfader` | `position` | Moves the crossfader, 0 (side A) to 1 (side B). |
 | `vj_play_state` | | Reads what plays. |
 
-A VJ show has a menu bar and keys of its own (`src/vj/menus.ts`): File, Edit, Composition, Deck, Layer, Clip, Output,
+A VJ show has a menu bar and keys of its own (`xhape-app/src/vj_view/`, drawn by `ui/vj-menu.slint`): File, Edit, Composition, Deck, Layer, Clip, Output,
 View and Help, with no tracks, timelines or transport. Its keys are Resolume's defaults and nothing else (Ctrl+N/O/S/Shift+S, Ctrl+Z/Y, Ctrl+K/L/T for a new deck, layer or
 column, Ctrl+Shift+A for the output, Ctrl+Shift+M/K/O/X for the map mode); see [Keys](vj-mode.md#keys). The timeline's keys
 do nothing in a VJ show, and every other key is free to map.
@@ -256,7 +256,7 @@ the timecode runs; a click on the tag opens the page. Xhape's own transport does
 Resolume; it keeps playing, and the fold is saved with the show (`collapsed`).
 
 Output > Advanced output (Ctrl+Shift+A) opens the VJ show's video output in its own window
-(`src/vj/AdvancedOutput.tsx`). On the left are the screens, each with its slices and masks and an eye to hide one. In
+(`ui/advanced-output.slint`). On the left are the screens, each with its slices and masks and an eye to hide one. In
 the middle, **Input selection** shows the live composition with each slice's rectangle to move or resize, and **Output
 transformation** shows the selected screen as it will look: each slice cut from the composition and placed on its four
 corners in perspective, with the masks over them in black (soft edges are left to the real output). On the right are the
@@ -265,7 +265,7 @@ of Preferences, which a VJ show does not list, together with the pages it has no
 operator, LTC, MTC and OSC destinations).
 
 The VJ screen (`src/vj/`) shows the layers as strips with a fader each for master (M), audio (A), video (V) and
-transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video::output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in `npm run tauri dev`. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.
+transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video::output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in a debug build. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.
 
 A clip launched on the grid plays the sound of its video, at the level of the layer's A fader (`Layer.volume`) times its master and its crossfader side; the opacity is the picture's and does not touch it. A bypassed layer, or any layer while another is soloed, is silent. The backend builds the sound (`App::vj_refresh_sound`, from the grid, the project and the sound decoded for the cues, `video:<id>` in the audio cache) and leaves it to the output's audio callback through a mutex the callback only `try_lock`s (`xhape_engine::grid_audio`), so it never waits; the callback mixes it on the programme's channels whether the transport plays or not. Sound and picture wrap together (Loop, Once, PingPong, which plays the sound backwards on the way back), and a layer's transition fades the sound in and out as it does the picture. A video is decoded on a thread of its own the first time a clip of it plays, and its sound joins in step when ready. The sound needs the output to be open, as the VJ screen does; stills and generators have none. The routing of tracks to interface channels (Audio routing) does not carry it yet.
 
@@ -594,7 +594,7 @@ Xhape always ships the FFmpeg it was built against, so a user installs nothing e
 
 | Installer | How FFmpeg comes with it |
 | --- | --- |
-| Windows (NSIS) | `tauri.windows.conf.json` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
+| Windows (NSIS) | `xhape-ui/Packager.toml` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
 | Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries. |
 | Linux deb / rpm | The package depends on the runner's FFmpeg libraries (`libavformat60` and the rest; for rpm, their sonames), which the package manager installs. The release workflow stops if the runner's FFmpeg major versions no longer match `tauri.conf.json`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |

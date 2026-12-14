@@ -1,10 +1,10 @@
 # Logging and diagnostics
 
-Code: `crates/xhape-app/src/diagnostics/` (the log, the report and the zip; the Tauri commands, and opening the log folder, are `src/diagnostics.rs`). A bundled app has no console, so the backend keeps its own log.
+Code: `crates/xhape-app/src/diagnostics/` (the log, the report and the zip). A bundled app has no console, so the backend keeps its own log.
 
 ## Log file
 
-`xhape.log` lives in the app's log folder (Tauri's `app_log_dir`, identifier `app.xhape.desktop`):
+`xhape.log` lives in the app's log folder (under the identifier `app.xhape.desktop`, `xhape_app::Paths`):
 
 | OS | Folder |
 | --- | --- |
@@ -93,7 +93,7 @@ Other lines of the VJ output and monitor:
 
 Each clip's decode line (`file (codec profile WxH) on device: N frames in 30 s, decode avg X ms max Y ms`) ends with `, transfer avg X ms max Y ms` when the clip is decoded on the GPU: the part of the decode spent copying each frame from the GPU to memory (`av_hwframe_transfer_data`), so the rest is waiting for the decoder. Software and DXV clips have no such copy and print no suffix.
 
-To record a baseline: build in release (`npm run tauri build`), open the same project with the same media, play steadily
+To record a baseline: build in release (`cargo build --release -p xhape-ui --bin xhape`), open the same project with the same media, play steadily
 for 60 s with the outputs and monitors you want to measure, then export the diagnostics zip from Help > Export
 diagnostics... and keep the `VJ output` lines (about six per window) with the GPU and OS named in `report.txt`.
 
@@ -105,7 +105,7 @@ diagnostics... and keep the `VJ output` lines (about six per window) with the GP
 | Export diagnostics… | `diagnostics_export(path)` | Writes a zip to `path` (the UI asks with the save dialog): `report.txt` and every log file. |
 
 `report.txt` holds the app version, OS, export time, log folder, the graphics settings (what is saved and what this run
-started the webview with), the audio devices and the MIDI output and input ports the system lists, and the `OutputInfo` of the running output
+started with), the audio devices and the MIDI output and input ports the system lists, and the `OutputInfo` of the running output
 (or `not running`). The zip is written to a temporary file and renamed, so a
 failed export leaves any file already there as it was.
 

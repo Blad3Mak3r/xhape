@@ -180,7 +180,7 @@ The Rust commands `preferences_get`, `preferences_change` and `preferences_resol
 and signal resolution. Changes are broadcast as `preferences-changed` across windows. Project signal edits use
 `output_signal_edit`, return project state and enter undo history. Graphics remain in their existing separate file.
 
-Implementation: `crates/xhape-engine/src/devices.rs` (cpal for audio, midir for MIDI), wrappers in `src/devices/api.ts`.
+Implementation: `crates/xhape-engine/src/devices.rs` (cpal for audio, midir for MIDI).
 Nothing is cached, so calling a list command again is the refresh after a hot-plug.
 
 | Command | Arguments | Result |
@@ -312,15 +312,13 @@ in Preferences > Project, enter undo history and are stored in both the `.xhape`
 
 ## File association
 
-`bundle.fileAssociations` in `tauri.conf.json` registers `.xhape` (`application/x-xhape`) with Xhape in the installed
-bundles. A file opened from the OS arrives on the command line (Linux, Windows) or as a `RunEvent::Opened` (macOS),
-is kept in `windows::PendingOpen`, and when the launcher finishes the editor opens it instead of the welcome window.
-Opening a file while Xhape already runs starts a second instance; the macOS event is only honoured during start-up.
+`fileAssociations` in `crates/xhape-ui/Packager.toml` (NSIS) and the MIME type and desktop entry of the deb and rpm register `.xhape` (`application/x-xhape`) with Xhape in the installed
+packages. A file opened from the OS arrives on the command line, and when the launcher finishes the editor opens it instead of the welcome window.
+Opening a file while Xhape already runs starts a second instance.
 
-## Tauri commands
+## Operations
 
-The operations are `App` methods in `crates/xhape-app/src/session.rs`; the Tauri commands in `src/commands.rs` are thin wrappers. Typed wrappers (with the file dialogs) in `src/project/api.ts`, TS types in
-`src/project/types.ts`. They run blocking I/O off the main thread and report errors as message strings.
+The operations are `App` methods in `crates/xhape-app/src/session.rs`, which the Slint UI calls; blocking I/O runs on worker threads and errors come back as message strings.
 
 | Command | Arguments | Result |
 | --- | --- | --- |

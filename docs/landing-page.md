@@ -77,7 +77,7 @@ in the config. Link other guides with a relative `other.md` link; VitePress turn
 
 ## Screenshots
 
-The CUE screenshots show the desktop app (`npm run tauri dev`) running the sample show *Summer tour*. It has two
+The CUE screenshots show the desktop app (`cargo run -p xhape-ui --bin xhape`) running the sample show *Summer tour*. It has two
 timelines (Opening and Anthem) in a setlist, audio and video tracks, operator notes, MIDI Show Control and OSC cues,
 and two projector screens blended with a soft edge, one with a mask. The song and abstract visuals were generated
 for the sample show.
