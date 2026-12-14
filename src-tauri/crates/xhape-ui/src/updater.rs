@@ -18,8 +18,8 @@ use xhape_app::update::{UpdateInfo, Updater};
 /// Release and skips pre-releases.
 const ENDPOINT: &str = "https://github.com/Blad3Mak3r/xhape/releases/latest/download/latest.json";
 
-/// The public half of the key that signs the releases, the one of `src-tauri/tauri.conf.json`, so
-/// installed copies update across the switch from the Tauri app. Never change it with the private
+/// The public half of the key that signs the releases, the one the Tauri app
+/// carried, so installed copies update across the switch. Never change it with the private
 /// half still in use: copies carrying the old one would refuse every later release.
 const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYxNzQwQkY0ODk5OTdCOEYKUldTUGU1bUo5QXQwOGRmaUltMkYxVEVzVWJ6VGVZWDZGNmJZU1cvUSsxbGpUWFlFUmdxelQydWoK";
 
@@ -221,17 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn the_key_and_endpoint_should_match_the_ones_the_tauri_app_reads() {
+    fn the_endpoint_should_be_a_valid_url() {
         ENDPOINT.parse::<Url>().expect("a valid endpoint");
-        // The legacy config goes away at X1, and with it this comparison.
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tauri.conf.json");
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return;
-        };
-        let conf: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let updater = &conf["plugins"]["updater"];
-
-        assert_eq!(updater["pubkey"], PUBKEY);
-        assert_eq!(updater["endpoints"][0], ENDPOINT);
     }
 }

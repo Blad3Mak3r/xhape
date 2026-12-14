@@ -118,10 +118,10 @@ $cargoArgs = @("+$toolchain")
 switch ($Action) {
     'Test' {
         # Slint UI tests require debug metadata. Keep the test profile even with -Configuration Release.
-        $cargoArgs += @('test', '--workspace', '--exclude', 'xhape-desktop')
+        $cargoArgs += @('test', '--workspace')
     }
     'Clippy' {
-        $cargoArgs += @('clippy', '--workspace', '--exclude', 'xhape-desktop', '--all-targets', '--', '-D', 'warnings')
+        $cargoArgs += @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
     }
     default {
         $cargoArgs += @($Action.ToLowerInvariant(), '-p', 'xhape-ui', '--bin', 'xhape-slint')

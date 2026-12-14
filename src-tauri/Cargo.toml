@@ -1,53 +1,7 @@
 [workspace]
 members = ["crates/*"]
+resolver = "3"
 
-[package]
-name = "xhape-desktop"
-version = "0.7.0"
-license = "GPL-3.0-or-later"
-description = "Timecode track editor and show-control desktop app (MTC / LTC)"
-authors = ["Juan Luis Caro"]
-edition = "2024"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
-[lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "xhape_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
-
-# The executable keeps the product name, `xhape`.
-[[bin]]
-name = "xhape"
-path = "src/main.rs"
-
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
-
-[dependencies]
-xhape-app = { path = "crates/xhape-app" }
-xhape-core = { path = "crates/xhape-core" }
-xhape-project = { path = "crates/xhape-project" }
-xhape-audio = { path = "crates/xhape-audio" }
-xhape-engine = { path = "crates/xhape-engine" }
-xhape-video = { path = "crates/xhape-video" }
-xhape-capture = { path = "crates/xhape-capture" }
-xhape-render = { path = "crates/xhape-render" }
-xhape-text = { path = "crates/xhape-text" }
-xhape-link = { path = "crates/xhape-link" }
-xhape-hardware = { path = "crates/xhape-hardware" }
-tauri = { version = "2", features = ["unstable"] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2.8.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-uuid = { version = "1.29.0", features = ["v4"] }
-log = { version = "0.4", features = ["std"] }
-tauri-plugin-updater = "2"
-
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true
@@ -64,7 +18,7 @@ codegen-units = 16
 lto = "off"
 
 # The output monitor draws and encodes a picture many times a second: unoptimized, that alone
-# takes most of a frame in `tauri dev`.
+# takes most of a frame in a debug build.
 [profile.dev.package.xhape-render]
 opt-level = 3
 

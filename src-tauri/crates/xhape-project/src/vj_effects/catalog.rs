@@ -387,19 +387,11 @@ mod tests {
     }
 
     #[test]
-    fn every_effect_should_have_its_words_in_english_and_in_spanish() {
-        let catalogues = [
-            (
-                "en",
-                include_str!("../../../../../src/i18n/en/vj-effects.ts"),
-            ),
-            (
-                "es",
-                include_str!("../../../../../src/i18n/es/vj-effects.ts"),
-            ),
-        ];
+    fn every_effect_should_have_its_words_in_the_slint_ui() {
+        // The Slint UI keeps its English beside each use; `scripts/slint-i18n.test.mjs` checks the Spanish.
+        let catalogues = [("en", include_str!("../../../xhape-ui/ui/words.slint"))];
         for (language, text) in catalogues {
-            let has = |key: &str| text.contains(&format!("\n  \"{key}\": "));
+            let has = |key: &str| text.contains(&format!("@tr(\"{key}\" =>"));
             for category in CATEGORIES {
                 assert!(
                     has(&format!("vj.effect.cat.{category}")),
