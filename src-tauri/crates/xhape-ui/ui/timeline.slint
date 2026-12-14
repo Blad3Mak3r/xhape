@@ -50,6 +50,7 @@ export struct ClipSlot {
     handle-out: length,
     wave: image,
     wave-x: length,
+    wave-y: length,
     wave-w: length,
     thumbs: image,
     thumbs-x: length,
@@ -288,16 +289,16 @@ component ClipBlock inherits Rectangle {
         x: root.slot.thumbs-x;
         y: 0;
         width: root.slot.thumbs-w;
-        height: parent.height - 2px;
+        height: root.slot.wave-y > 0px ? root.slot.wave-y : parent.height - 2px;
         source: root.slot.thumbs;
         image-fit: fill;
         opacity: 0.85;
     }
     if !root.slot.lod && root.slot.wave-w > 0px: Image {
         x: root.slot.wave-x;
-        y: 0;
+        y: root.slot.wave-y;
         width: root.slot.wave-w;
-        height: parent.height - 2px;
+        height: parent.height - 2px - self.y;
         source: root.slot.wave;
         image-fit: fill;
     }

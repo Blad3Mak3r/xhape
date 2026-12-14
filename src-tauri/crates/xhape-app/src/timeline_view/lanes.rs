@@ -321,6 +321,7 @@ impl Lanes {
                             detail,
                             asset: Some(clip.asset.clone()),
                             offset_frames: clip.offset,
+                            wave_start_seconds: clip.offset as f64 / fps,
                             offline: info.is_some_and(|v| v.offline),
                             fade_in: clip.fade_in,
                             fade_out: clip.fade_out,
@@ -716,43 +717,44 @@ impl Lanes {
             };
             let (x0, x1) = slice(x, span, view.scroll_x, view.width);
             if x1 > x0 && !item.offline {
-                let (x0f, x1f) = (x0, x1);
-                match lane.kind {
-                    Kind::Audio | Kind::Voice => {
-                        if media.audio.get(asset).is_some_and(|m| m.peaks.is_some()) {
-                            slot.wave = Some(Layer {
-                                req: TileReq::Wave {
-                                    asset: asset.clone(),
-                                    x0: x0f,
-                                    x1: x1f,
-                                    height: inner as u32,
-                                    scale: view.scale,
-                                    px_per_second: (view.px * self.fps).to_bits(),
-                                    start_seconds: item.wave_start_seconds.to_bits(),
-                                    color: if lane.muted { dim(color) } else { color },
-                                },
-                                x: f64::from(x0f),
-                                y: 0.0,
-                            });
-                        }
-                    }
-                    Kind::Video if media.video.get(asset).is_some_and(|v| v.strip.is_some()) => {
-                        slot.thumbs = Some(Layer {
-                            req: TileReq::Thumbs {
-                                asset: asset.clone(),
-                                x0: x0f,
-                                x1: x1f,
-                                height: inner as u32,
-                                scale: view.scale,
-                                px_per_frame: view.px.to_bits(),
-                                offset_frames: (item.offset_frames as f64).to_bits(),
-                                fps: self.fps.to_bits(),
-                            },
-                            x: f64::from(x0f),
-                            y: 0.0,
-                        });
-                    }
-                    _ => {}
+                let video = lane.kind == Kind::Video;
+                let sound = video.then(|| crate::video::files::audio_key(asset));
+                let key = sound.as_ref().unwrap_or(asset);
+                let mut picture_height = inner;
+                if media.audio.get(key).is_some_and(|m| m.peaks.is_some()) {
+                    // CUE reserves the lower 40% for embedded sound, as in VideoBlock.tsx.
+                    let height = if video { (inner * 0.4).round() } else { inner };
+                    picture_height -= height;
+                    slot.wave = Some(Layer {
+                        req: TileReq::Wave {
+                            asset: key.clone(),
+                            x0,
+                            x1,
+                            height: height as u32,
+                            scale: view.scale,
+                            px_per_second: (view.px * self.fps).to_bits(),
+                            start_seconds: item.wave_start_seconds.to_bits(),
+                            color: if lane.muted { dim(color) } else { color },
+                        },
+                        x: f64::from(x0),
+                        y: picture_height,
+                    });
+                }
+                if video && media.video.get(asset).is_some_and(|v| v.strip.is_some()) {
+                    slot.thumbs = Some(Layer {
+                        req: TileReq::Thumbs {
+                            asset: asset.clone(),
+                            x0,
+                            x1,
+                            height: picture_height as u32,
+                            scale: view.scale,
+                            px_per_frame: view.px.to_bits(),
+                            offset_frames: (item.offset_frames as f64).to_bits(),
+                            fps: self.fps.to_bits(),
+                        },
+                        x: f64::from(x0),
+                        y: 0.0,
+                    });
                 }
             }
         }
