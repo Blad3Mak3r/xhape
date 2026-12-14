@@ -1069,7 +1069,9 @@ mod tests {
                 assert!(
                     super::super::tiles::draw_wave(&peaks, &layer.req)
                         .rgba
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .any(|p| p[3] > 0)
                 );
             }
