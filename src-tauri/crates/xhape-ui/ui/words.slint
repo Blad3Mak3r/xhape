@@ -601,6 +601,7 @@ export global Words {
     // The messages of the prepared show and its dialogs, in a function of their own: one long chain of rows is
     // too deep for the Rust compiler to take.
     public pure function label-more(key: string) -> string {
+        if key == "dialog.error.title" { return @tr("dialog.error.title" => "Could not complete the operation"); }
         if key == "show.status.ready" { return @tr("show.status.ready" => "Ready"); }
         if key == "show.status.playing" { return @tr("show.status.playing" => "Playing"); }
         if key == "show.status.paused" { return @tr("show.status.paused" => "Paused"); }
