@@ -4,7 +4,7 @@
 //! The window holds a pool of slots per lane and never more: an item is always in slot `index % pool`,
 //! so a scroll only writes the slots of the items that enter or leave (and a zoom those in view). Items
 //! are in content pixels, the scroll is one property of the window. A block narrower than [`LOD_PX`]
-//! is a plain colour; when more items are in view than the pool holds, neighbours merge into one block.
+//! normally has no detail; when more items are in view than the pool holds, neighbours merge into one block.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ const TAIL: f64 = 1.15;
 const MIN_SECONDS: f64 = 120.0;
 /// Length shown for a clip whose media has not been read yet.
 const GUESS_SECONDS: f64 = 10.0;
-/// A block narrower than this is a plain colour: no label, no picture.
+/// Small blocks omit detail, except for individual voice takes which are often short.
 pub const LOD_PX: f64 = 30.0;
 /// What a clip's box leaves of its lane: 6 px above and below.
 pub const CLIP_INSET: f64 = 12.0;
@@ -106,6 +106,8 @@ pub struct Item {
     pub detail: String,
     pub asset: Option<String>,
     pub offset_frames: u64,
+    /// Voice trims have sample precision, even when shorter than one timeline frame.
+    pub wave_start_seconds: f64,
     pub offline: bool,
     /// A note that lasts: drawn as a box as long as it lasts.
     pub timed: bool,
@@ -275,6 +277,7 @@ impl Lanes {
                             detail,
                             asset: Some(clip.asset.clone()),
                             offset_frames: clip.offset,
+                            wave_start_seconds: clip.offset as f64 / fps,
                             offline: info.is_some_and(|m| m.offline),
                             timed: false,
                             fade_in: clip.fade_in,
@@ -419,6 +422,13 @@ impl Lanes {
                             }
                             if let Some((start, length)) = view.range.filter(|r| r.1 > 0.0) {
                                 (item.start, item.len, item.timed) = (start, length, true);
+                                if let Some(take) = &order.generated {
+                                    item.asset = Some(take.asset.clone());
+                                    item.wave_start_seconds = order.trim_start as f64
+                                        / f64::from(xhape_core::ENGINE_RATE);
+                                    item.offline =
+                                        media.audio.get(&take.asset).is_some_and(|m| m.offline);
+                                }
                             }
                         }
                         items.push(item);
@@ -640,7 +650,7 @@ impl Lanes {
         };
         // A tag with a neighbour closer than its words is only a line.
         let lod = if wide > 0.0 {
-            wide < LOD_PX
+            wide < LOD_PX && lane.kind != Kind::Voice
         } else {
             lane.items
                 .get(index + 1)
@@ -698,13 +708,18 @@ impl Lanes {
         if let (Some(asset), true) = (&item.asset, wide > 0.0) {
             let color = lane.color.unwrap_or([0xb4, 0xe9, 0x66]);
             let inner = lane.h - 14.0;
-            let (x0, x1) = slice(x, wide, view.scroll_x, view.width);
+            // The minimum hit width of a short order must not reveal trimmed audio.
+            let span = if lane.kind == Kind::Voice {
+                item.len * view.px
+            } else {
+                wide
+            };
+            let (x0, x1) = slice(x, span, view.scroll_x, view.width);
             if x1 > x0 && !item.offline {
                 let (x0f, x1f) = (x0, x1);
                 match lane.kind {
-                    Kind::Audio => {
-                        if let Some(peaks) = media.audio.get(asset).and_then(|m| m.peaks.as_ref()) {
-                            let _ = peaks;
+                    Kind::Audio | Kind::Voice => {
+                        if media.audio.get(asset).is_some_and(|m| m.peaks.is_some()) {
                             slot.wave = Some(Layer {
                                 req: TileReq::Wave {
                                     asset: asset.clone(),
@@ -713,7 +728,7 @@ impl Lanes {
                                     height: inner as u32,
                                     scale: view.scale,
                                     px_per_second: (view.px * self.fps).to_bits(),
-                                    start_seconds: (item.offset_frames as f64 / self.fps).to_bits(),
+                                    start_seconds: item.wave_start_seconds.to_bits(),
                                     color: if lane.muted { dim(color) } else { color },
                                 },
                                 x: f64::from(x0f),
@@ -965,6 +980,107 @@ mod tests {
             (item.start, item.len, item.timed, item.state),
             (90.0, 40.0, true, 3)
         );
+    }
+
+    #[test]
+    fn operator_waves_follow_the_attached_take_and_sample_trims_for_every_origin() {
+        use xhape_project::operator::{Alignment, RecordingOrigin, VoiceMode};
+        use xhape_project::{GeneratedVoice, VoiceOrder};
+
+        let mut timeline = project(0);
+        let rate = u64::from(xhape_core::ENGINE_RATE);
+        let peaks = Arc::new(Peaks {
+            per_second: 100,
+            values: [-100, 100].repeat(200),
+        });
+        let mut media = Media::default();
+        for origin in [
+            RecordingOrigin::Generated,
+            RecordingOrigin::Imported,
+            RecordingOrigin::Recorded,
+        ] {
+            let asset = format!("{origin:?}");
+            let order = VoiceOrder {
+                id: "order".into(),
+                dialogue: "Go".into(),
+                at: 100,
+                alignment: Alignment::End,
+                mode: if origin == RecordingOrigin::Generated {
+                    VoiceMode::Generated
+                } else {
+                    VoiceMode::Manual
+                },
+                synthesis_text: None,
+                trim_start: rate / 100,
+                trim_end: rate * 99 / 100,
+                generated: Some(GeneratedVoice {
+                    origin,
+                    asset: asset.clone(),
+                    dialogue: "Go".into(),
+                    samples: rate * 2,
+                    voice: "speaker".into(),
+                    model: String::new(),
+                    synthesis_text: None,
+                }),
+            };
+            timeline.tracks[0].kind = TrackKind::Operator {
+                voice: None,
+                orders: vec![order],
+            };
+            media.voice.insert(
+                "order".into(),
+                VoiceMedia {
+                    status: VoiceStatus::Stale,
+                    range: Some((75., 25.)),
+                    before_origin: false,
+                },
+            );
+            media.audio.insert(
+                asset.clone(),
+                AudioMedia {
+                    peaks: Some(peaks.clone()),
+                    ..AudioMedia::default()
+                },
+            );
+            let lanes = Lanes::build(
+                &timeline,
+                &HashMap::new(),
+                &HashMap::new(),
+                &media,
+                &Words {
+                    say: &str::to_owned,
+                },
+            );
+            for px in [0.4, 4.] {
+                let slot = lanes.slot(&lanes.lanes[0], 0, &view(px, 0.), &media);
+                let layer = slot.wave.unwrap();
+                assert_eq!(layer.req.asset(), asset);
+                let TileReq::Wave {
+                    start_seconds,
+                    px_per_second,
+                    ..
+                } = &layer.req
+                else {
+                    panic!()
+                };
+                assert_eq!(f64::from_bits(*start_seconds), 0.01);
+                assert_eq!(f64::from_bits(*px_per_second), 25. * px);
+                assert_eq!(layer.req.size().0, (25. * px) as u32);
+                assert!(
+                    super::super::tiles::draw_wave(&peaks, &layer.req)
+                        .rgba
+                        .chunks_exact(4)
+                        .any(|p| p[3] > 0)
+                );
+            }
+            media.audio.remove(&asset);
+            assert!(
+                lanes
+                    .slot(&lanes.lanes[0], 0, &view(4., 0.), &media)
+                    .wave
+                    .is_none()
+            );
+        }
     }
 
     #[test]

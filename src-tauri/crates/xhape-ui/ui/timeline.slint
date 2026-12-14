@@ -539,6 +539,14 @@ component VoiceBlock inherits Rectangle {
         border-color: root.slot.selected ? Theme.phosphor : root.slot.state == 3 ? Theme.amber : Theme.rule-strong;
         clip: true;
         if root.slot.state == 1 && !root.slot.selected: DashedFrame { width: parent.width; height: parent.height; tone: Theme.rule-strong; }
+        if root.slot.wave-w > 0px: Image {
+            x: root.slot.wave-x;
+            y: words.preferred-height;
+            width: root.slot.wave-w;
+            height: max(0px, parent.height - self.y - 3px);
+            source: root.slot.wave;
+            image-fit: fill;
+        }
         words := VerticalLayout {
             padding: 6px;
             spacing: 4px;
