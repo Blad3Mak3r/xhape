@@ -13,6 +13,7 @@ import { LibraryBody, LibraryData } from "vj-library.slint";
 import { DockData, DockDropMark, DockLeaf, DockSashView, DockStrip, MonitorView } from "vj-dock.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapFileData, MapFileDialogs } from "vj-mapfile.slint";
+import { ConvertData, ConvertDialogs } from "vj-convert.slint";
 import { PresetDialogs, PresetsData } from "vj-presets.slint";
 import { MapBar, MapMark, MapState } from "vj-map.slint";
 
@@ -2940,6 +2941,10 @@ export component VjWindow inherits BaseWindow {
     MapFileDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
     changed map-file-open => { if !root.map-file-open { root.focus-keys(); } }
     private property <bool> map-file-open: MapFileData.asking;
+    // The window that converts the videos of the show to HAP.
+    ConvertDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
+    changed convert-open => { if !root.convert-open { root.focus-keys(); } }
+    private property <bool> convert-open: ConvertData.asking;
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }

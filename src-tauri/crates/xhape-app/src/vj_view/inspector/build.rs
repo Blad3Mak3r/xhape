@@ -556,6 +556,15 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             format!("{id}/heavy"),
             Word::key("vj.transport.heavyCodec"),
         ));
+        out.push(Row::new(
+            format!("{id}/heavy-convert"),
+            Word::key("vj.convert.open"),
+            Control::Buttons(vec![Button::text(
+                "HAP",
+                Word::key("vj.convert.open"),
+                Do::ConvertHap(clip.asset.clone()),
+            )]),
+        ));
     }
     let clip_id = id.clone();
     let beats = matches!(clip.tempo, Tempo::Beats { .. });

@@ -267,6 +267,7 @@ impl VjEditor {
             Do::MapMode => self.map_toggle(),
             Do::ImportMappings => self.import_mappings(),
             Do::ExportMappings => self.export_mappings(),
+            Do::ConvertHap(asset) => self.open_convert(Some(asset.clone())),
         }
     }
 

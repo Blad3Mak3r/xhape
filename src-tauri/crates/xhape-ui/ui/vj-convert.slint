@@ -1,0 +1,145 @@
+import { Theme } from "theme.slint";
+import { Button, ButtonVariant, ModalFrame } from "widgets.slint";
+
+// The window that converts the videos of a show to HAP, opened from the clip panel's note about reverse and fast
+// play. Its rows are the videos that decode forward only; converting one writes a copy beside it and puts the copy in
+// every clip that used the video. The glue (`src/vj_editor/convert.rs`) fills it in and hears what is chosen. Every word
+// is the glue's, by the key of `src/i18n`.
+
+export struct ConvertRow {
+    name: string,
+    detail: string,
+    // The video the clip panel was opened from.
+    focus: bool,
+}
+
+export global ConvertData {
+    in-out property <bool> asking;
+    in-out property <string> title;
+    in-out property <string> body;
+    in-out property <string> none;
+    in-out property <[ConvertRow]> rows;
+    in-out property <string> action;
+    in-out property <string> close;
+    in-out property <string> stop;
+    // While a conversion runs: its words and how far it is. Empty when none does.
+    in-out property <string> running;
+    in-out property <int> percent;
+    in-out property <string> error;
+    callback convert(int);
+    callback stopped();
+    callback closed();
+}
+
+component ConvertLine inherits Rectangle {
+    in property <ConvertRow> entry;
+    in property <int> at;
+    height: 40px;
+    background: root.entry.focus ? Theme.panel-hi : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.entry.name;
+                color: Theme.ink;
+                font-size: 12px;
+                overflow: elide;
+            }
+            Text {
+                text: root.entry.detail;
+                color: Theme.ink-dim;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        Button {
+            y: (parent.height - self.height) / 2;
+            text: ConvertData.action;
+            enabled: ConvertData.running == "";
+            horizontal-stretch: 0;
+            clicked => { ConvertData.convert(root.at); }
+        }
+    }
+}
+
+component ConvertDialog inherits ModalFrame {
+    private property <length> list-h: max(40px, min(ConvertData.rows.length * 40px, root.height * 0.4));
+    title: ConvertData.title;
+    dialog-width: 640px;
+    dismissed => { if ConvertData.running == "" { ConvertData.closed(); } else { ConvertData.stopped(); } }
+
+    Text {
+        text: root.title;
+        color: Theme.ink;
+        font-size: Theme.text-title;
+        font-weight: Theme.weight-bold;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-sm; }
+    Text {
+        text: ConvertData.body;
+        color: Theme.ink-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 8px; }
+    Rectangle {
+        height: root.list-h + 2px;
+        border-width: 1px;
+        border-color: Theme.vj-line;
+        clip: true;
+        if ConvertData.rows.length == 0: Text {
+            text: ConvertData.none;
+            color: Theme.ink-dim;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-height: ConvertData.rows.length * 40px;
+            for item[i] in ConvertData.rows: ConvertLine {
+                x: 0px;
+                y: i * 40px;
+                width: parent.width;
+                entry: item;
+                at: i;
+            }
+        }
+    }
+    if ConvertData.running != "": VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 10px; }
+        Text { text: ConvertData.running; color: Theme.ink; font-size: 12px; overflow: elide; }
+        Rectangle {
+            height: 6px;
+            background: Theme.vj-line;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(ConvertData.percent, 0, 100) / 100;
+                background: Theme.phosphor;
+            }
+        }
+    }
+    if ConvertData.error != "": Text {
+        text: ConvertData.error;
+        color: Theme.signal;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 16px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: end;
+        if ConvertData.running != "": Button { text: ConvertData.stop; clicked => { ConvertData.stopped(); } }
+        if ConvertData.running == "": Button { text: ConvertData.close; variant: ButtonVariant.primary; clicked => { ConvertData.closed(); } }
+    }
+}
+
+export component ConvertDialogs inherits Rectangle {
+    if ConvertData.asking: ConvertDialog { x: 0px; y: 0px; width: root.width; height: root.height; }
+}

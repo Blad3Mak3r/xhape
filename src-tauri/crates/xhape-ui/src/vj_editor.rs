@@ -51,6 +51,7 @@ use crate::{VjData, VjWindow, Words, links};
 
 use crate::advanced::{self, Host};
 mod browse;
+mod convert;
 mod dock;
 mod file_drop;
 mod insp;
@@ -187,6 +188,8 @@ pub struct VjEditor {
     map: RefCell<map::MapView>,
     /// The import of mappings that waits for the user to decide about the ones it would overwrite.
     mapfile: RefCell<Option<xhape_app::vj_view::mapfile::Pending>>,
+    /// The window that converts videos to HAP.
+    convert: RefCell<convert::Window>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -369,6 +372,7 @@ impl VjEditor {
             advanced: RefCell::default(),
             map: RefCell::default(),
             mapfile: RefCell::default(),
+            convert: RefCell::default(),
         });
         editor.view.borrow().attach(&editor.window);
         editor.library.borrow().attach(&editor.window);
@@ -479,6 +483,7 @@ impl VjEditor {
         self.wire_dock();
         self.wire_map();
         self.wire_mapfile();
+        self.wire_convert();
     }
 
     /// Runs `call` with the editor for a callback of the global of the screen.

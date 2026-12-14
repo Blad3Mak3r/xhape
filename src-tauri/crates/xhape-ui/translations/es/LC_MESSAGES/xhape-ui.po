@@ -8227,6 +8227,30 @@ msgctxt "vj.transport.heavyCodec"
 msgid "This video is compressed for forward play only, so playing it backwards or fast is heavy and can stutter. A HAP copy of the video plays backwards and fast smoothly."
 msgstr "Este vídeo está comprimido solo para ir hacia delante, así que reproducirlo hacia atrás o rápido es pesado y puede ir a tirones. Una copia en HAP va fluida hacia atrás y rápido."
 
+msgctxt "vj.convert.open"
+msgid "Convert to HAP…"
+msgstr "Convertir a HAP…"
+
+msgctxt "vj.convert.title"
+msgid "Convert to HAP"
+msgstr "Convertir a HAP"
+
+msgctxt "vj.convert.body"
+msgid "Videos in H.264, HEVC, VP9 and similar codecs stutter when played backwards or fast. A HAP copy plays smoothly: it is written beside the original, which stays, and replaces the video in every clip that uses it."
+msgstr "Los vídeos en H.264, HEVC, VP9 y códecs parecidos van a tirones hacia atrás o rápido. Una copia HAP va fluida: se escribe junto al original, que se conserva, y sustituye al vídeo en todos los clips que lo usan."
+
+msgctxt "vj.convert.none"
+msgid "No video of this show needs a HAP copy."
+msgstr "Ningún vídeo de este show necesita una copia HAP."
+
+msgctxt "vj.convert.action"
+msgid "Convert"
+msgstr "Convertir"
+
+msgctxt "vj.convert.running"
+msgid "Converting {0}…"
+msgstr "Convirtiendo {0}…"
+
 msgctxt "vj.transport.speedOff"
 msgid "The speed does not count while a pass lasts a number of beats"
 msgstr "La velocidad no cuenta mientras una pasada dura un número de tiempos"
