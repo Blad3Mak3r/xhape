@@ -49,10 +49,7 @@ impl VjEditor {
     }
 
     pub(super) fn wire_convert(self: &Rc<Self>) {
-        self.on_convert(
-            |d, f| d.on_convert(f),
-            |e, at| e.start_convert(at),
-        );
+        self.on_convert(|d, f| d.on_convert(f), |e, at| e.start_convert(at));
         self.on_convert(
             |d, f| d.on_stopped(move || f(())),
             |e, ()| {

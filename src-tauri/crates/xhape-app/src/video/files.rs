@@ -577,6 +577,51 @@ impl App {
         result
     }
 
+    /// Writes a HAP copy of any video file beside it, outside of any project (the converter window
+    /// of the welcome screen). The progress goes out as [`Event::VideoConvertProgress`] with the
+    /// path as `asset`.
+    pub fn video_convert_file(&self, src: &Path) -> Result<PathBuf> {
+        if CONVERTING.swap(true, Ordering::SeqCst) {
+            return Err(ProjectError::Invalid("a video is being converted".into()));
+        }
+        CANCEL.store(false, Ordering::SeqCst);
+        let name = src.file_stem().map_or_else(
+            || "video".into(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        log::info!("converting file {} to HAP", src.display());
+        let result = (|| {
+            let dst = src
+                .parent()
+                .map(|dir| free_name(dir, &name))
+                .filter(|dst| writable(dst))
+                .ok_or_else(|| ProjectError::Invalid("media.error.hapFolder".into()))?;
+            let asset = src.to_string_lossy().into_owned();
+            let mut last = u64::MAX;
+            let mut progress = |done: u64, total: u64| {
+                let percent = done * 100 / total.max(1);
+                if percent != last {
+                    last = percent;
+                    self.events
+                        .emit(Event::VideoConvertProgress(ConvertProgress {
+                            asset: asset.clone(),
+                            done,
+                            total,
+                        }));
+                }
+            };
+            xhape_video::convert_to_hap(src, &dst, &mut progress, &CANCEL)
+                .map_err(|err| ProjectError::Invalid(format!("{name}: {err}")))?;
+            Ok(dst)
+        })();
+        CONVERTING.store(false, Ordering::SeqCst);
+        match &result {
+            Ok(path) => log::info!("converted {} to {}", src.display(), path.display()),
+            Err(err) => log::warn!("{} was not converted: {err}", src.display()),
+        }
+        result
+    }
+
     fn convert_hap(&self, asset: &VideoAsset) -> Result<PathBuf> {
         let cache = self.video_probes.cache();
         let src = self.video_probes.file(&self.session, asset)?;
@@ -771,6 +816,13 @@ pub fn video_mapping_preview(
 /// Saves just the video output as a reusable preset.
 pub fn video_output_preset_export(project: &Project, path: &Path) -> Result<()> {
     xhape_project::mapping::OutputPreset::from_output(&project.output).write(path)
+}
+
+/// What a video file holds, as `codec 3840×2160`, for the list of the converter; `None` when FFmpeg
+/// cannot read it.
+pub fn video_file_detail(path: &Path) -> Option<String> {
+    let info = xhape_video::info(path).ok()?;
+    Some(format!("{} {}×{}", info.codec, info.width, info.height))
 }
 
 /// Whether this build of FFmpeg can write HAP, for the inspector to offer the conversion.
