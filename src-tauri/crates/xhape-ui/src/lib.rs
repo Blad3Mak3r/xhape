@@ -2,6 +2,7 @@
 //! `xhape_app`. Slint only draws; what to do is `xhape_app`'s answer.
 
 mod advanced;
+mod converter;
 pub mod cue_editor;
 pub mod editor;
 pub mod events;

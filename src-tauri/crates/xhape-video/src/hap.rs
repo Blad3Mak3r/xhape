@@ -33,7 +33,47 @@ pub fn convert_to_hap(
     progress: &mut dyn FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), VideoError> {
-    let result = convert(src, dst, progress, cancel);
+    convert_to_hap_scaled(src, dst, None, progress, cancel)
+}
+
+/// The size of a HAP copy of a `width` by `height` picture: the source's, or scaled down to
+/// `max_height` rows when it is taller (never up), keeping its shape, both rounded up to a
+/// multiple of 4 (what HAP's textures need).
+pub fn hap_size(width: u32, height: u32, max_height: Option<u32>) -> (u32, u32) {
+    let (width, height) = match max_height {
+        Some(max) if max > 0 && height > max => {
+            let scaled = (u64::from(width) * u64::from(max) / u64::from(height)).max(1);
+            (u32::try_from(scaled).unwrap_or(width), max)
+        }
+        _ => (width, height),
+    };
+    (width.div_ceil(4) * 4, height.div_ceil(4) * 4)
+}
+
+/// About how many bytes a HAP copy takes: the textures of every frame, without what Snappy saves
+/// (HAP is 4 bits a pixel, HAP Alpha 8), so the file is this size or a little smaller.
+pub fn hap_bytes(
+    width: u32,
+    height: u32,
+    frames: u64,
+    alpha: bool,
+    max_height: Option<u32>,
+) -> u64 {
+    let (width, height) = hap_size(width, height, max_height);
+    let pixels = u64::from(width) * u64::from(height);
+    frames * pixels / if alpha { 1 } else { 2 }
+}
+
+/// [`convert_to_hap`] with the copy scaled down to `max_height` rows when the source is taller
+/// (see [`hap_size`]).
+pub fn convert_to_hap_scaled(
+    src: &Path,
+    dst: &Path,
+    max_height: Option<u32>,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<(), VideoError> {
+    let result = convert(src, dst, max_height, progress, cancel);
     if result.is_err() {
         let _ = fs::remove_file(dst);
     }
@@ -43,12 +83,13 @@ pub fn convert_to_hap(
 fn convert(
     src: &Path,
     dst: &Path,
+    max_height: Option<u32>,
     progress: &mut dyn FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), VideoError> {
     let mut video = VideoFile::open(src)?;
     let info = video.info().clone();
-    let (width, height) = (info.width.div_ceil(4) * 4, info.height.div_ceil(4) * 4);
+    let (width, height) = hap_size(info.width, info.height, max_height);
     video.set_output_size(width, height);
 
     let mut output = format::output_as(dst, "mov")?;

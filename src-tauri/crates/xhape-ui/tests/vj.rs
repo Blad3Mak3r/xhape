@@ -800,6 +800,7 @@ fn inspectors(
                 clip: Some(&at.0),
                 layer: Some(&at.1),
             },
+            &Default::default(),
             say,
         );
     };

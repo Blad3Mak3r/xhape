@@ -34,7 +34,7 @@ const TOTAL_BUDGET: usize = 768 << 20;
 static RESERVED: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether `codec` decodes forward only, so that going back costs a seek and a decode.
-pub(crate) fn interframe(codec: &str) -> bool {
+pub fn interframe(codec: &str) -> bool {
     matches!(
         codec,
         "h264" | "hevc" | "vp8" | "vp9" | "av1" | "mpeg4" | "mpeg2video"

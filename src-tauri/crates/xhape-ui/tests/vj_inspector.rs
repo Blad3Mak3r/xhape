@@ -350,6 +350,7 @@ fn inspector_headers_should_toggle_real_rows_in_the_native_view() {
                     clip: Some(&clip),
                     layer: Some(&layer),
                 },
+                &Default::default(),
                 &Say {
                     plain: &plain,
                     with: &with,

@@ -361,6 +361,7 @@ export component WelcomeWindow inherits BaseWindow {
     in-out property <string> asking-discard-id;
     in-out property <string> asking-discard-name;
     callback open-picker();
+    callback open-converter();
     callback open-show(string);
     callback open-pending();
     callback new-show(bool);
@@ -433,6 +434,7 @@ export component WelcomeWindow inherits BaseWindow {
                         Head {
                             text: @tr("welcome.start" => "New show");
                             Button { max-width: self.preferred-width; icon: "folder"; text: @tr("welcome.open" => "Open show…"); enabled: !root.busy; clicked => { root.open-picker(); } }
+                            Button { max-width: self.preferred-width; text: @tr("convert.welcome" => "Convert videos to HAP…"); enabled: !root.busy; clicked => { root.open-converter(); } }
                         }
                         if root.wide: HorizontalLayout {
                             spacing: 12px;

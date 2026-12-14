@@ -147,6 +147,8 @@ pub struct State {
     pub map_on: bool,
     /// The dashboard knob being linked, which its key shows (the screen keeps this too).
     pub linking: Option<(Scope, usize)>,
+    /// The videos whose codec decodes forward only, so that playing them backwards or fast is heavy.
+    pub heavy: HashSet<String>,
 }
 
 impl State {
@@ -222,6 +224,8 @@ pub enum Do {
     /// Picks a `.xhapemap` file to read the mappings of, and the one to write them to.
     ImportMappings,
     ExportMappings,
+    /// Opens the window that converts the video of the clip to HAP.
+    ConvertHap(String),
     /// Lists only the mappings of this kind of source.
     Filter(Filter),
 }

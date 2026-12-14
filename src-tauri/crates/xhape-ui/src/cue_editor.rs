@@ -1983,7 +1983,9 @@ impl CueEditor {
         let name = asset.name.clone();
         self.background(
             move |app| {
-                let path = app.video_convert_hap(&asset).map_err(|e| e.to_string())?;
+                let path = app
+                    .video_convert_hap(&asset, None)
+                    .map_err(|e| e.to_string())?;
                 app.project_replace_video(project, &asset.id, &path)
                     .map(|state| (state, asset.name))
                     .map_err(|e| e.to_string())

@@ -182,7 +182,7 @@ pub fn video_hap_available() -> bool {
 /// change: [`project_replace_video`] puts the copy in.
 #[tauri::command]
 pub async fn video_convert_hap(core: crate::Core<'_>, asset: VideoAsset) -> Result<PathBuf> {
-    on_core(&core, move |app| app.video_convert_hap(&asset)).await
+    on_core(&core, move |app| app.video_convert_hap(&asset, None)).await
 }
 
 /// Stops the conversion running, if any; its command answers with the error.

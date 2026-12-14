@@ -450,7 +450,13 @@ impl InspectorView {
     }
 
     /// Makes the rows of the tabs shown, if anything they are drawn from changed, and writes those that differ.
-    pub fn draw(&mut self, project: &Project, focus: &Focus<'_>, say: &Say<'_>) {
+    pub fn draw(
+        &mut self,
+        project: &Project,
+        focus: &Focus<'_>,
+        heavy: &std::collections::HashSet<String>,
+        say: &Say<'_>,
+    ) {
         if !std::mem::take(&mut self.dirty) {
             return;
         }
@@ -459,6 +465,7 @@ impl InspectorView {
         for tab in &self.visible {
             let state = State {
                 tab: *tab,
+                heavy: heavy.clone(),
                 ..self.state.clone()
             };
             let first = rows.len();

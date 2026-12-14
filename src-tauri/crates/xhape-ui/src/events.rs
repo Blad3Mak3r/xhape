@@ -31,7 +31,11 @@ pub fn bridge(app: &Arc<App>) {
         }
         Event::VideoConvertProgress(progress) => {
             let progress = progress.clone();
+            let again = progress.clone();
             crate::shell::on_editor(move |editor| editor.convert_progress(&progress));
+            let last = again.clone();
+            crate::shell::on_vj(move |editor| editor.convert_progress(&again));
+            crate::shell::on_converter(move |converter| converter.progress(&last));
         }
         Event::MediaCollectProgress(progress) => {
             let percent = progress

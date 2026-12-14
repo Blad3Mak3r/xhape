@@ -61,6 +61,16 @@ pub fn on_editor(job: impl FnOnce(&Rc<CueEditor>) + Send + 'static) {
     });
 }
 
+/// Runs `job` on the UI thread with the converter window, when it is open, from any thread.
+pub fn on_converter(job: impl FnOnce(&Rc<crate::converter::Converter>) + Send + 'static) {
+    on_ui(move |shell| {
+        let converter = shell.windows.borrow().converter.clone();
+        if let Some(converter) = converter {
+            job(&converter);
+        }
+    });
+}
+
 /// Runs `job` on the UI thread with the VJ editor that is open, from any thread.
 pub fn on_vj(job: impl FnOnce(&Rc<VjEditor>) + Send + 'static) {
     on_ui(move |shell| {
@@ -110,6 +120,7 @@ struct Windows {
     vj: Option<Rc<VjEditor>>,
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
+    converter: Option<Rc<crate::converter::Converter>>,
     editor: Option<Rc<CueEditor>>,
     graph: Option<Rc<GraphEditor>>,
 }
@@ -432,6 +443,7 @@ impl Shell {
         }
         forward!(on_close_window, |shell| shell.close_welcome());
         forward!(on_open_picker, |shell| shell.pick_and_open());
+        forward!(on_open_converter, |shell| shell.open_converter());
         forward!(on_open_show, |shell, path| shell.open_editor(
             Some(PathBuf::from(path.as_str())),
             false,
@@ -514,6 +526,28 @@ impl Shell {
     }
 
     /// Runs `work` with the welcome window busy (one action at a time), then lists again.
+    /// Opens the window that converts videos to HAP, or brings it forward.
+    fn open_converter(self: &Rc<Self>) {
+        let existing = self.windows.borrow().converter.clone();
+        let converter = match existing {
+            Some(converter) => converter,
+            None => match crate::converter::Converter::new(Arc::clone(&self.app)) {
+                Ok(converter) => {
+                    self.windows.borrow_mut().converter = Some(Rc::clone(&converter));
+                    converter
+                }
+                Err(err) => return log::error!("the converter did not open: {err}"),
+            },
+        };
+        let shell = Rc::downgrade(self);
+        converter.on_closed(move || {
+            if let Some(shell) = shell.upgrade() {
+                shell.windows.borrow_mut().converter = None;
+            }
+        });
+        converter.open();
+    }
+
     fn welcome_action(
         self: &Rc<Self>,
         work: impl FnOnce(&App) -> Result<(), String> + Send + 'static,
