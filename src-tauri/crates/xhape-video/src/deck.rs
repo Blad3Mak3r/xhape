@@ -34,8 +34,27 @@ const KEPT_PICTURES: usize = 4;
 /// is closed beyond this.
 const WARM_PLAYERS: usize = 8;
 
+/// The pictures all the stopped players together may hold open, in pixels of their clips: three
+/// 4K clips, or a dozen 1080p ones. A decoder keeps buffers of several pictures, so what a
+/// stopped player costs follows its picture size, and a count alone let eight 4K clips hold
+/// gigabytes. The least recently stopped are closed beyond this too.
+const WARM_PIXELS: u64 = 3 * 3840 * 2160;
+
 /// The longest side an SVG is drawn at: a texture's limit.
 const SVG_LONGEST: f32 = 8192.0;
+
+/// Pixels of the pictures the idle players' clips have.
+fn warm_pixels(idle: &VecDeque<(String, VideoPlayer)>) -> u64 {
+    idle.iter()
+        .filter_map(|(_, player)| player.info())
+        .map(|info| u64::from(info.width) * u64::from(info.height))
+        .sum()
+}
+
+/// Whether `count` idle players of `pixels` in all are more than the deck keeps open.
+fn crowded(count: usize, pixels: u64) -> bool {
+    count > WARM_PLAYERS || pixels > WARM_PIXELS
+}
 
 /// Gives the file on disk of a video asset id.
 type Resolve = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
@@ -853,8 +872,10 @@ impl VideoDeck {
             let (_, old) = self.idle.remove(old).expect("the position was just found");
             self.close(old);
         }
+        // The last picture is no use to a stopped clip, and it is the largest thing the player holds.
+        player.forget();
         self.idle.push_back((clip, player));
-        while self.idle.len() > WARM_PLAYERS {
+        while crowded(self.idle.len(), warm_pixels(&self.idle)) {
             if let Some((_, oldest)) = self.idle.pop_front() {
                 self.close(oldest);
             }
@@ -891,6 +912,16 @@ impl Drop for VideoDeck {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn idle_players_are_kept_by_count_and_by_picture_size() {
+        let (hd, uhd) = (1920 * 1080, 3840 * 2160);
+        assert!(!crowded(WARM_PLAYERS, WARM_PLAYERS as u64 * hd));
+        assert!(crowded(WARM_PLAYERS + 1, 0));
+        assert!(!crowded(3, 3 * uhd), "three 4K clips fit");
+        assert!(crowded(4, 4 * uhd), "a fourth 4K clip does not");
+        assert!(!crowded(8, 8 * hd), "eight 1080p clips fit");
+    }
+
     use super::*;
 
     #[test]
