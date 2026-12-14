@@ -234,19 +234,19 @@ impl App {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoverableJob {
-    id: String,
-    order_id: String,
-    dialogue: String,
-    voice: String,
-    can_attach: bool,
-    matching: bool,
-    created_millis: u64,
-    duration: String,
-    voice_name: Option<String>,
-    origin: xhape_project::operator::RecordingOrigin,
+    pub(crate) id: String,
+    pub(crate) order_id: String,
+    pub(crate) dialogue: String,
+    pub(crate) voice: String,
+    pub(crate) can_attach: bool,
+    pub(crate) matching: bool,
+    pub(crate) created_millis: u64,
+    pub(crate) duration: String,
+    pub(crate) voice_name: Option<String>,
+    pub(crate) origin: xhape_project::operator::RecordingOrigin,
 }
 
 impl App {

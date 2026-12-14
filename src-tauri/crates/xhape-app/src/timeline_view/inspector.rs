@@ -13,7 +13,9 @@ use xhape_project::{
 use super::edit::Request;
 
 mod more;
+mod takes;
 pub use more::{Converting, Job, Live};
+pub use takes::{Take, Takes};
 
 /// Says a message of the language of the window, by key, with the values of its placeholders.
 pub type Say<'a> = &'a dyn Fn(&str, &[&str]) -> String;
@@ -121,6 +123,7 @@ pub enum Outcome {
 /// What the panel is about.
 #[derive(Debug, Clone, PartialEq)]
 enum Target {
+    Takes(Vec<(String, Take)>),
     Many,
     Track {
         id: String,
@@ -363,6 +366,10 @@ impl Panel {
             rate,
             start,
         };
+        if let Some(takes) = &live.takes {
+            let (rows, actions) = takes.rows(live.stopped, say);
+            return Some(panel(rows, Target::Takes(actions)));
+        }
         match ids {
             [] => {
                 let track = timeline
@@ -1204,6 +1211,14 @@ impl Panel {
 
     /// A button was pressed, or a switch flipped to `on`.
     pub fn press(&self, key: &str, on: bool) -> Outcome {
+        if let Target::Takes(actions) = &self.target {
+            return actions
+                .iter()
+                .find(|(k, _)| k == key)
+                .map_or(Outcome::Nothing, |(_, action)| {
+                    Outcome::Run(Job::Take(action.clone()))
+                });
+        }
         let item = |op| Outcome::Edit(Request::Item(op));
         if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
             return self.press_more(key, on);
@@ -1886,6 +1901,141 @@ mod tests {
             Outcome::Edit(Request::Dmx(xhape_project::DmxOp::SetDestination {
                 track_id: "dmx".into(),
                 destination: None
+            }))
+        );
+    }
+
+    #[test]
+    fn manual_recording_requires_an_input_and_stopped_transport() {
+        let mut project = project();
+        let timeline = &mut project.timelines[0];
+        let TrackKind::Operator { orders, .. } = &mut timeline.tracks.last_mut().unwrap().kind
+        else {
+            panic!()
+        };
+        orders[0].mode = xhape_project::operator::VoiceMode::Manual;
+        let show = |live: &Live| {
+            Panel::of(
+                &project,
+                &project.timelines[0],
+                &["v".into()],
+                None,
+                live,
+                &say,
+            )
+            .unwrap()
+        };
+        let mut live = Live {
+            stopped: true,
+            ..Live::default()
+        };
+        assert!(row(&show(&live), "record").disabled);
+        live.microphone = Some("USB · 1".into());
+        let panel = show(&live);
+        assert!(!row(&panel, "record").disabled);
+        assert_eq!(
+            panel.press("record", false),
+            Outcome::Run(Job::Take(Take::Record("v".into())))
+        );
+        assert_eq!(
+            panel.press("retained", false),
+            Outcome::Run(Job::Take(Take::List("v".into())))
+        );
+        live.stopped = false;
+        assert!(row(&show(&live), "record").disabled);
+        live.stopped = true;
+        live.generating = Some("other".into());
+        assert!(row(&show(&live), "record").disabled);
+    }
+
+    #[test]
+    fn recorder_keeps_controls_when_selection_changes_and_requires_explicit_use() {
+        let mut live = Live {
+            takes: Some(Takes::Recording {
+                duration: "1.5".into(),
+                peak: 1.2,
+            }),
+            ..Live::default()
+        };
+        let panel = with_live(&[], &live);
+        assert_eq!(row(&panel, "peak").current, 100);
+        assert_eq!(row(&panel, "elapsed").value, "voice.duration:1.5");
+        assert_eq!(
+            panel.press("stop", false),
+            Outcome::Run(Job::Take(Take::Stop))
+        );
+        assert_eq!(
+            panel.press("cancel", false),
+            Outcome::Run(Job::Take(Take::Cancel))
+        );
+        live.takes = Some(Takes::Review("take".into()));
+        assert_eq!(
+            with_live(&["c"], &live).press("use", false),
+            Outcome::Nothing
+        );
+        live.stopped = true;
+        let panel = with_live(&["c"], &live);
+        assert_eq!(
+            panel.press("use", false),
+            Outcome::Run(Job::Take(Take::Attach {
+                id: "take".into(),
+                recover: false
+            }))
+        );
+        assert_eq!(
+            panel.press("discard", false),
+            Outcome::Run(Job::Take(Take::Discard("take".into())))
+        );
+        assert_eq!(
+            panel.press("close", false),
+            Outcome::Run(Job::Take(Take::Close))
+        );
+        live.takes = Some(Takes::Unsaved);
+        assert_eq!(
+            with_live(&[], &live).press("retry", false),
+            Outcome::Run(Job::Take(Take::Retry))
+        );
+    }
+
+    #[test]
+    fn retained_takes_are_scoped_to_the_order_and_warn_about_stale_dialogue() {
+        let job = |id: &str, order: &str| crate::voice::jobs::RecoverableJob {
+            id: id.into(),
+            order_id: order.into(),
+            dialogue: "Earlier version".into(),
+            voice: "recorded".into(),
+            can_attach: true,
+            matching: false,
+            created_millis: 10,
+            duration: "2.50".into(),
+            voice_name: None,
+            origin: xhape_project::operator::RecordingOrigin::Recorded,
+        };
+        let live = Live {
+            stopped: true,
+            takes: Some(Takes::retained(
+                "v",
+                vec![job("one", "v"), job("two", "other")],
+            )),
+            ..Live::default()
+        };
+        let panel = with_live(&["v"], &live);
+        assert!(
+            panel
+                .rows
+                .iter()
+                .any(|r| r.label == "voice.recoveredDifferent")
+        );
+        assert_eq!(panel.press("use.two", false), Outcome::Nothing);
+        assert_eq!(
+            panel.press("listen.one", false),
+            Outcome::Run(Job::Take(Take::Listen("one".into())))
+        );
+        assert_eq!(
+            panel.press("use.one", false),
+            Outcome::Run(Job::Take(Take::Attach {
+                id: "one".into(),
+                recover: true
             }))
         );
     }
