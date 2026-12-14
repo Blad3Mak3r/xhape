@@ -1,0 +1,28 @@
+import { Button, ButtonVariant, ModalDialog } from "widgets.slint";
+
+// `ConfirmDialog`: asks before something irreversible. Cancel comes first, so Enter never confirms by accident.
+// Put it last in the window, shown with `if`.
+export component ConfirmDialog inherits ModalDialog {
+    in property <string> confirm-label;
+    callback confirmed();
+    callback cancelled();
+    dismissed => { root.cancelled(); }
+    Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { root.cancelled(); } }
+    Button { text: root.confirm-label; variant: ButtonVariant.danger; clicked => { root.confirmed(); } }
+}
+
+// `UnsavedDialog`: asks before work is thrown away. `save-disabled` is for a show that cannot be saved now.
+export component UnsavedDialog inherits ModalDialog {
+    in property <string> name;
+    in property <bool> save-disabled;
+    in property <string> save-label: @tr("dialog.save" => "Save");
+    callback save();
+    callback discard();
+    callback cancelled();
+    title: @tr("dialog.unsaved.title" => "Save changes to {0}?", root.name);
+    body: @tr("dialog.unsaved.body" => "Your changes are lost if you do not save them.");
+    dismissed => { root.cancelled(); }
+    Button { text: root.save-label; variant: ButtonVariant.primary; enabled: !root.save-disabled; clicked => { root.save(); } }
+    Button { text: @tr("dialog.discard" => "Don't save"); clicked => { root.discard(); } }
+    Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { root.cancelled(); } }
+}

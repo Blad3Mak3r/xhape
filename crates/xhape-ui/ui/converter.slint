@@ -1,0 +1,149 @@
+import { Theme } from "theme.slint";
+import { Button, ButtonVariant, MenuEntry, Select } from "widgets.slint";
+import { BaseWindow } from "base-window.slint";
+import { TitleBar } from "title-bar.slint";
+
+// The converter of the welcome screen: videos picked from disk get a HAP copy beside them, outside of any show. What it
+// asks for is `src/converter.rs`'s; every word is the glue's, by the key of `src/i18n`.
+
+export struct ConverterRow {
+    name: string,
+    detail: string,
+    // 0 waiting, 1 converted, 2 failed.
+    state: int,
+    // What came of it: where the copy is, or why not.
+    note: string,
+}
+
+export component ConverterWindow inherits BaseWindow {
+    in property <string> heading;
+    in property <string> body;
+    in property <string> empty;
+    in property <string> add;
+    in property <string> action;
+    in property <string> stop;
+    in property <[ConverterRow]> rows;
+    // The size of the copies: the choices, the one picked and what they are called.
+    in property <[MenuEntry]> sizes;
+    in property <int> size;
+    in property <string> size-label;
+    callback size-picked(int);
+    // While a conversion runs: its words and how far it is. Empty when none does.
+    in property <string> running;
+    in property <int> percent;
+    callback add-files();
+    callback convert(int);
+    callback stopped();
+    callback minimize();
+    callback maximize();
+    callback close-window();
+    // The pointer moved with the button down on the title bar: the glue starts the window drag.
+    callback drag-window();
+    title: root.heading;
+    no-frame: true;
+    preferred-width: 680px;
+    preferred-height: 460px;
+    min-width: 520px;
+    min-height: 320px;
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TitleBar {
+            window-maximized: root.maximized;
+            title: root.heading;
+            drag-window => { root.drag-window(); }
+            minimize => { root.minimize(); }
+            maximize => { root.maximize(); }
+            close-window => { root.close-window(); }
+        }
+        VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        Text { text: root.heading; color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; }
+        Text { text: root.body; color: Theme.ink-dim; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            Text { text: root.size-label; color: Theme.ink-dim; vertical-alignment: center; }
+            Select {
+                options: root.sizes;
+                current: root.size;
+                enabled: root.running == "";
+                min-width: 150px;
+                preferred-width: 170px;
+                horizontal-stretch: 0;
+                picked(index) => { root.size-picked(index); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.rule;
+            clip: true;
+            if root.rows.length == 0: Text {
+                text: root.empty;
+                color: Theme.ink-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Flickable {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                content-height: root.rows.length * 46px;
+                for item[i] in root.rows: Rectangle {
+                    x: 0px;
+                    y: i * 46px;
+                    width: parent.width;
+                    height: 46px;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: item.name; color: Theme.ink; font-size: 12px; overflow: elide; }
+                            Text {
+                                text: item.note != "" ? item.note : item.detail;
+                                color: item.state == 2 ? Theme.signal : item.state == 1 ? Theme.phosphor : Theme.ink-dim;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        if item.state != 1: Button {
+                            y: (parent.height - self.height) / 2;
+                            text: root.action;
+                            enabled: root.running == "";
+                            horizontal-stretch: 0;
+                            clicked => { root.convert(i); }
+                        }
+                    }
+                }
+            }
+        }
+        if root.running != "": VerticalLayout {
+            spacing: 4px;
+            Text { text: root.running; color: Theme.ink; font-size: 12px; overflow: elide; }
+            Rectangle {
+                height: 6px;
+                background: Theme.vj-line;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * clamp(root.percent, 0, 100) / 100;
+                    background: Theme.phosphor;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            alignment: end;
+            if root.running != "": Button { text: root.stop; clicked => { root.stopped(); } }
+            Button { text: root.add; enabled: root.running == ""; variant: ButtonVariant.primary; clicked => { root.add-files(); } }
+        }
+    }
+    }
+}

@@ -59,19 +59,20 @@ export const TARGETS = {
     place(/(^\{\r?\n  "name": "xhape",\r?\n  "version": ")([^"]+)(")/),
     place(/(\r?\n    "": \{\r?\n      "name": "xhape",\r?\n      "version": ")([^"]+)(")/),
   ],
-  "src-tauri/tauri.conf.json": [place(jsonVersion)],
-  "src-tauri/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-audio/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-core/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-engine/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-project/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-voice/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-video/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-render/Cargo.toml": [place(crateVersion)],
-  "src-tauri/crates/xhape-text/Cargo.toml": [place(crateVersion)],
-  // The app and its eight crates.
-  "src-tauri/Cargo.lock": [
-    place(/(name = "(?:xhape-desktop|xhape-core|xhape-project|xhape-audio|xhape-engine|xhape-voice|xhape-video|xhape-render|xhape-text)"\r?\nversion = ")([^"]+)(")/, 9),
+  "crates/xhape-audio/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-core/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-engine/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-project/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-voice/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-video/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-render/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-text/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-app/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-ui/Cargo.toml": [place(crateVersion)],
+  "crates/xhape-ui/Packager.toml": [place(crateVersion)],
+  // The app and its ten crates.
+  "Cargo.lock": [
+    place(/(name = "(?:xhape-core|xhape-project|xhape-audio|xhape-engine|xhape-voice|xhape-video|xhape-render|xhape-text|xhape-app|xhape-ui)"\r?\nversion = ")([^"]+)(")/, 10),
   ],
   "README.md": [
     place(/(<img alt="Version )([^"]+)(")/),

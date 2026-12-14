@@ -1,0 +1,133 @@
+import { Theme } from "../theme.slint";
+import { MenuEntry, MenuPanel, SubPanel } from "menu.slint";
+
+export struct MenuTitle {
+    title: string,
+    entries: [MenuEntry],
+}
+
+// The titles of the menu bar (`.menu-group`): File, Edit, ... Each opens its menu under it; with a menu open,
+// Left and Right move to the neighbour title. `live` is the vermilion bar of Live, where the hover is a veil.
+// `activated(menu, row, sub)` is the row chosen; what it does is the backend's.
+//
+// This is drawn, not the native `MenuBar` of Slint: that one is the operating system's menu (macOS, Windows)
+// or the std-widgets one (everywhere else), and neither takes the look of the bar, which also holds the brand,
+// the view switch and the window buttons.
+export component MenuBar inherits Rectangle {
+    in property <[MenuTitle]> menus;
+    in property <bool> live;
+    // The window the menus open in: an open menu covers it to see every click and move.
+    in property <length> area-w;
+    in property <length> area-h;
+    callback activated(int, int, int);
+    // A menu that opens by key asks here; each title answers when it is the one.
+    private property <int> requested: -1;
+    private property <int> serial;
+    // Where the pointer is, in window pixels, while a menu is open and it is not over that menu: the open menu cannot
+    // close on a click outside (that click would never reach the title it landed on), so it asks every title instead.
+    // `pressed` tells a click, which toggles the title under it or closes the menu, from a move, which only opens it.
+    private property <length> probe-x;
+    private property <length> probe-y;
+    private property <bool> pressed;
+    private property <int> probes;
+
+    // As tall as the bar it sits in: the titles are centred in it, not hung from its top.
+    min-height: Theme.menubar-button-h;
+    preferred-width: row.preferred-width;
+    accessible-role: tab-list;
+
+    row := HorizontalLayout {
+        y: (parent.height - self.height) / 2;
+        height: Theme.menubar-button-h;
+        spacing: 2px;
+        alignment: start;
+        for menu[i] in root.menus: title := Rectangle {
+            private property <int> want: root.requested;
+            private property <int> turn: root.serial;
+            private property <int> asked: root.probes;
+            private property <int> shown;
+            // The popup keeps its keys from the first time it opens: ask it for them again each time.
+            function reveal() { popup.show(); self.shown += 1; }
+            private property <bool> hot: touch.has-hover || popup.is-open;
+            width: label.preferred-width + 2 * Theme.space-m + 2 * Theme.rule-width;
+            background: self.hot ? (root.live ? Theme.veil-hover : Theme.panel-hi) : transparent;
+            border-width: Theme.rule-width;
+            border-color: self.hot ? (root.live ? Theme.veil-border : Theme.rule) : transparent;
+            border-radius: Theme.radius-control;
+            accessible-role: button;
+            accessible-label: menu.title;
+            accessible-expandable: true;
+            accessible-expanded: popup.is-open;
+            accessible-action-default => { title.reveal(); }
+            changed turn => {
+                if self.want == i { title.reveal(); } else { popup.close(); }
+            }
+            changed asked => {
+                let inside = root.probe-x >= self.absolute-position.x && root.probe-x < self.absolute-position.x + self.width
+                    && root.probe-y >= self.absolute-position.y && root.probe-y < self.absolute-position.y + self.height;
+                if inside && popup.is-open && root.pressed { popup.close(); }
+                else if inside && !popup.is-open { root.requested = i; root.serial += 1; }
+                else if !inside && popup.is-open && root.pressed { popup.close(); }
+            }
+
+            label := Text {
+                text: menu.title;
+                color: Theme.ink;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            touch := TouchArea {
+                clicked => { if popup.is-open { popup.close(); } else { title.reveal(); } }
+            }
+            // The popup spans the window, so its catcher sees every click and move and the menu is
+            // laid in it under the title. A Slint popup swallows what lands outside it, so it cannot be left small.
+            popup := PopupWindow {
+                x: -title.absolute-position.x;
+                y: -title.absolute-position.y;
+                width: root.area-w;
+                height: root.area-h;
+                close-policy: no-auto-close;
+                TouchArea {
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down || event.kind == PointerEventKind.move {
+                            root.probe-x = self.absolute-position.x + self.mouse-x;
+                            root.probe-y = self.absolute-position.y + self.mouse-y;
+                            root.pressed = event.kind == PointerEventKind.down;
+                            root.probes += 1;
+                        }
+                    }
+                }
+                panel := MenuPanel {
+                    hosted-submenus: true;
+                    x: title.absolute-position.x;
+                    y: title.absolute-position.y + title.height;
+                    width: max(self.min-width, min(self.preferred-width, self.max-width));
+                    height: self.preferred-height;
+                    entries: menu.entries;
+                    grabs: title.shown;
+                    activated(row, sub) => { popup.close(); root.activated(i, row, sub); }
+                    dismissed => { popup.close(); }
+                    sideways(direction) => {
+                        root.requested = Math.mod(i + direction + root.menus.length, root.menus.length);
+                        root.serial += 1;
+                    }
+                    init => { self.grab(); }
+                }
+                // The submenu is a sibling, not another popup. All pointer events outside the
+                // two painted panels continue to reach the original window-wide catcher.
+                if panel.open-sub >= 0: SubPanel {
+                    width: 232px;
+                    height: self.preferred-height;
+                    x: panel.x + panel.width - 2px + self.width <= root.area-w
+                        ? panel.x + panel.width - 2px : max(0px, panel.x - self.width + 2px);
+                    y: clamp(panel.y + panel.submenu-offset-y, 0px, max(0px, root.area-h - self.height));
+                    rows: panel.submenu-rows;
+                    grabs: panel.open-sub;
+                    initial-cursor: panel.submenu-initial;
+                    chosen(leaf) => { panel.choose-submenu(leaf); }
+                    left => { panel.leave-submenu(); }
+                }
+            }
+        }
+    }
+}

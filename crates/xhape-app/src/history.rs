@@ -1,0 +1,1063 @@
+//! The open document and its undo history: the project, where it lives, the stacks of whole
+//! projects, the video output's own history and what is unsaved. Port of `src/state/doc.ts` and
+//! `outputHistory.ts`, which the React UI keeps using until it is removed; the Slint UI uses this.
+//!
+//! Not to be confused with `xhape_project::Document`, the snapshot the session keeps for a window
+//! that reloads. This one is the editing state and is owned by whoever drives the UI.
+//!
+//! Values are compared with `PartialEq`, where the React store compared by identity in a few
+//! places: a project equal to the saved one is clean, and an equal project is no history step.
+
+use std::path::PathBuf;
+
+use xhape_project::graph::Library;
+use xhape_project::mapping::{Composition, VideoScreen};
+use xhape_project::{AudioAsset, Meta, Project, TrackKind, VideoAsset};
+
+/// How many steps each history keeps.
+pub const HISTORY_LIMIT: usize = 200;
+
+/// The smallest part of the shared project changed by an Advanced Output command.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OutputChange {
+    Screens {
+        before: Vec<VideoScreen>,
+        after: Vec<VideoScreen>,
+    },
+    Composition {
+        before: Option<Composition>,
+        after: Option<Composition>,
+    },
+    /// A video or image added to the project's media, at `index` of `Project::videos`.
+    Media { asset: VideoAsset, index: usize },
+}
+
+/// Mapping and media of a newly created document, independently of either undo history.
+#[derive(Debug, Clone, PartialEq)]
+struct OutputBaseline {
+    screens: Vec<VideoScreen>,
+    composition: Option<Composition>,
+    videos: Vec<VideoAsset>,
+}
+
+impl OutputBaseline {
+    fn of(project: &Project) -> Self {
+        Self {
+            screens: project.output.screens.clone(),
+            composition: project.output.composition,
+            videos: project.videos.clone(),
+        }
+    }
+}
+
+/// What a save wrote, for [`Document::mark_saved`].
+#[derive(Debug, Clone, Default)]
+pub struct SaveResult {
+    /// The metadata the backend wrote with the save.
+    pub meta: Option<Meta>,
+    /// The media entries as the save wrote them (links), when they changed.
+    pub links: Option<SavedLinks>,
+    /// The graph library as the save wrote it; `None` keeps the snapshot's.
+    pub graphs: Option<Library>,
+    /// The project that was saved, when it is not the current one (edits were made during the save).
+    pub snapshot: Option<Project>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SavedLinks {
+    pub assets: Vec<AudioAsset>,
+    pub videos: Vec<VideoAsset>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Document {
+    project: Project,
+    /// Id of the timeline being edited and played. The backend chooses it; this only holds it.
+    active: String,
+    /// Path of the project file on disk, or `None` for a project that was never saved.
+    path: Option<PathBuf>,
+    past: Vec<Project>,
+    future: Vec<Project>,
+    output_past: Vec<OutputChange>,
+    output_future: Vec<OutputChange>,
+    /// Advanced Output has rewritten scoped values in the main editor's snapshots.
+    output_rebased: bool,
+    initial_output: Option<OutputBaseline>,
+    /// The project as last saved or opened; `None` for a new one. Dirty means "differs from this".
+    saved: Option<Project>,
+    /// Graph library as the new document started, before it has a saved copy.
+    initial_graphs: Library,
+    /// While a controller moves a value, the project as it was before the first move: the history
+    /// takes it when the gesture ends (or when anything else is done), so a sweep is one undo step.
+    gesture: Option<Project>,
+}
+
+fn first_timeline(project: &Project) -> String {
+    project
+        .timelines
+        .first()
+        .map(|timeline| timeline.id.clone())
+        .unwrap_or_default()
+}
+
+fn push_limited<T>(stack: &mut Vec<T>, item: T) {
+    stack.push(item);
+    if stack.len() > HISTORY_LIMIT {
+        stack.drain(..stack.len() - HISTORY_LIMIT);
+    }
+}
+
+fn with_graphs(project: &mut Project, graphs: &Library) {
+    if project.vj.graphs != *graphs {
+        project.vj.graphs = graphs.clone();
+    }
+}
+
+/// Rewrites only the affected scope of a history snapshot; whether it changed.
+fn rebase(project: &mut Project, change: &OutputChange, forward: bool) -> bool {
+    match change {
+        OutputChange::Media { asset, index } => {
+            let exists = project.videos.iter().any(|video| video.id == asset.id);
+            if forward == exists {
+                return false;
+            }
+            if forward {
+                project
+                    .videos
+                    .insert((*index).min(project.videos.len()), asset.clone());
+            } else {
+                project.videos.retain(|video| video.id != asset.id);
+            }
+            true
+        }
+        OutputChange::Screens { before, after } => {
+            let value = if forward { after } else { before };
+            let changed = project.output.screens != *value;
+            if changed {
+                project.output.screens = value.clone();
+            }
+            changed
+        }
+        OutputChange::Composition { before, after } => {
+            let value = if forward { after } else { before };
+            let changed = project.output.composition != *value;
+            if changed {
+                project.output.composition = *value;
+            }
+            changed
+        }
+    }
+}
+
+/// A media entry can disappear only when all live and historical project states still work
+/// without it.
+fn uses_output_media(project: &Project, id: &str) -> bool {
+    let graph_uses = |nodes: &[xhape_project::graph::Node]| {
+        nodes.iter().any(|node| {
+            matches!(&node.media, Some(xhape_project::graph::NodeMedia::Asset { asset }) if asset == id)
+        })
+    };
+    project
+        .output
+        .screens
+        .iter()
+        .flat_map(|screen| &screen.slices)
+        .any(|slice| slice.test_card.logo == id)
+        || project
+            .timelines
+            .iter()
+            .flat_map(|timeline| &timeline.tracks)
+            .any(|track| match &track.kind {
+                TrackKind::Video { clips } => clips.iter().any(|clip| clip.asset == id),
+                _ => false,
+            })
+        || project
+            .vj
+            .layers
+            .iter()
+            .any(|layer| layer.clips.iter().any(|clip| clip.asset == id))
+        || project
+            .vj
+            .graphs
+            .patches
+            .iter()
+            .any(|p| graph_uses(&p.nodes))
+        || project
+            .vj
+            .graphs
+            .macros
+            .iter()
+            .any(|m| graph_uses(&m.nodes))
+}
+
+fn unchanged_output_media(asset_id: &str, before: &Project, after: &Project) -> bool {
+    let find = |project: &Project| project.videos.iter().find(|v| v.id == asset_id).cloned();
+    before.videos == after.videos || find(before) == find(after)
+}
+
+impl Document {
+    /// A new, never saved document.
+    pub fn new(project: Project) -> Self {
+        Self {
+            active: first_timeline(&project),
+            initial_graphs: project.vj.graphs.clone(),
+            initial_output: Some(OutputBaseline::of(&project)),
+            project,
+            path: None,
+            past: Vec::new(),
+            future: Vec::new(),
+            output_past: Vec::new(),
+            output_future: Vec::new(),
+            output_rebased: false,
+            saved: None,
+            gesture: None,
+        }
+    }
+
+    /// A document opened (`path`) or created (`None`) with this project, with no history.
+    pub fn load(project: Project, path: Option<PathBuf>, active: String) -> Self {
+        let saved = path.is_some().then(|| project.clone());
+        Self {
+            active,
+            path,
+            saved,
+            ..Self::new(project)
+        }
+    }
+
+    /// A document the backend kept while the window was reloaded; `saved` is what it is compared to.
+    pub fn restore(
+        project: Project,
+        path: Option<PathBuf>,
+        saved: Project,
+        active: String,
+    ) -> Self {
+        Self {
+            active,
+            path,
+            saved: Some(saved),
+            initial_output: None,
+            initial_graphs: Library::default(),
+            ..Self::new(project)
+        }
+    }
+
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    pub fn path(&self) -> Option<&PathBuf> {
+        self.path.as_ref()
+    }
+
+    /// The id of the active timeline, as the backend named it (it can be one that is gone).
+    pub fn active(&self) -> &str {
+        &self.active
+    }
+
+    /// The active timeline: the first stands in while the backend catches up.
+    pub fn active_timeline(&self) -> &xhape_project::Timeline {
+        self.project
+            .timeline(&self.active)
+            .unwrap_or(&self.project.timelines[0])
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
+    }
+
+    pub fn can_output_undo(&self) -> bool {
+        !self.output_past.is_empty()
+    }
+
+    pub fn can_output_redo(&self) -> bool {
+        !self.output_future.is_empty()
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        match &self.saved {
+            Some(saved) => self.project != *saved,
+            None => {
+                !self.past.is_empty()
+                    || self.project.vj.graphs != self.initial_graphs
+                    || self.output_differs()
+            }
+        }
+    }
+
+    fn output_differs(&self) -> bool {
+        self.initial_output
+            .as_ref()
+            .is_some_and(|initial| *initial != OutputBaseline::of(&self.project))
+    }
+
+    /// Anything done meanwhile (an edit, an undo) is a step after the gesture, which is closed first.
+    fn close_gesture(&mut self) {
+        if let Some(gesture) = self.gesture.take() {
+            push_limited(&mut self.past, gesture);
+            self.future.clear();
+        }
+    }
+
+    fn has_output_steps(&self) -> bool {
+        !self.output_past.is_empty() || !self.output_future.is_empty()
+    }
+
+    /// If a main-editor edit changed one of the mapping scopes, older snapshots of that scope can
+    /// no longer be replayed safely. The other Advanced Output steps still work.
+    fn filter_output_steps(&mut self, before: Option<Project>) {
+        let Some(before) = before else { return };
+        if before == self.project {
+            return;
+        }
+        let (old, new) = (&before.output, &self.project.output);
+        let (same_screens, same_composition) = (
+            old.screens == new.screens,
+            old.composition == new.composition,
+        );
+        let relevant = |change: &OutputChange| match change {
+            OutputChange::Screens { .. } => same_screens,
+            OutputChange::Composition { .. } => same_composition,
+            OutputChange::Media { asset, .. } => {
+                unchanged_output_media(&asset.id, &before, &self.project)
+            }
+        };
+        self.output_past.retain(|change| relevant(change));
+        self.output_future.retain(|change| relevant(change));
+    }
+
+    /// Runs a project step, then drops the output steps it made unsafe.
+    fn project_step(&mut self, step: impl FnOnce(&mut Self)) {
+        self.close_gesture();
+        let before = self.has_output_steps().then(|| self.project.clone());
+        step(self);
+        self.filter_output_steps(before);
+    }
+
+    /// The backend changed the project (a timeline was added, removed, retimed): it goes in the
+    /// undo history.
+    pub fn apply(&mut self, project: Project, active: String) {
+        self.project_step(|doc| {
+            if project == doc.project {
+                doc.active = active;
+                return;
+            }
+            let old = std::mem::replace(&mut doc.project, project);
+            push_limited(&mut doc.past, old);
+            doc.active = active;
+            doc.future.clear();
+        });
+    }
+
+    /// A MIDI controller or an OSC message changed the project in the backend. Until `commit` the
+    /// moves replace the project without a history entry; the one that commits closes the gesture
+    /// as a single step. Unlike the other edits it does not close a gesture that is open.
+    pub fn controlled(&mut self, project: Project, active: String, commit: bool) {
+        let before = self.has_output_steps().then(|| self.project.clone());
+        let start = self.gesture.take().unwrap_or_else(|| self.project.clone());
+        self.project = project;
+        self.active = active;
+        if commit {
+            push_limited(&mut self.past, start);
+            self.future.clear();
+        } else {
+            self.gesture = Some(start);
+        }
+        self.filter_output_steps(before);
+    }
+
+    /// The backend says which timeline is active, e.g. after an undo took one away.
+    pub fn set_active(&mut self, id: String) {
+        self.active = id;
+    }
+
+    /// A tempo read from the audio of a file opened with none: derived data, so it is no edit (no
+    /// history, not unsaved work).
+    pub fn derived_bpm(&mut self, id: &str, bpm: f64) {
+        let missing = |project: &Project| {
+            project
+                .assets
+                .iter()
+                .any(|asset| asset.id == id && asset.bpm.is_none())
+        };
+        if !missing(&self.project) {
+            return;
+        }
+        let with_bpm = |project: &mut Project| {
+            for asset in project.assets.iter_mut().filter(|asset| asset.id == id) {
+                asset.bpm = Some(bpm);
+            }
+        };
+        // The saved copy gets it too, so finding it does not make the document look edited.
+        let was_clean = self.saved.as_ref() == Some(&self.project);
+        with_bpm(&mut self.project);
+        if was_clean {
+            self.saved = Some(self.project.clone());
+        } else if let Some(saved) = &mut self.saved {
+            with_bpm(saved);
+        }
+    }
+
+    /// The graph library changed (the Graph Editor), for the project `project_id`. It is no step of
+    /// the main history: undo and redo keep the library as it stands.
+    pub fn set_graphs(&mut self, project_id: &str, graphs: Library) {
+        if project_id == self.project.meta.id {
+            with_graphs(&mut self.project, &graphs);
+        }
+    }
+
+    pub fn undo(&mut self) {
+        self.step_history(true);
+    }
+
+    pub fn redo(&mut self) {
+        self.step_history(false);
+    }
+
+    fn step_history(&mut self, undo: bool) {
+        self.project_step(|doc| {
+            let len = if undo {
+                doc.past.len()
+            } else {
+                doc.future.len()
+            };
+            for count in 1..=len {
+                let index = if undo { len - count } else { count - 1 };
+                let mut project = if undo { &doc.past } else { &doc.future }[index].clone();
+                with_graphs(&mut project, &doc.project.vj.graphs);
+                // Rebasing an overlapping field can leave an older main-editor step with no other changes.
+                if doc.output_rebased && project == doc.project {
+                    continue;
+                }
+                let current = std::mem::replace(&mut doc.project, project);
+                if undo {
+                    doc.past.truncate(len - count);
+                    doc.future.insert(0, current);
+                } else {
+                    doc.future.drain(..count);
+                    doc.past.push(current);
+                }
+                return;
+            }
+            // Every step was a no-op after rebasing: they are discarded.
+            if undo {
+                doc.past.clear();
+            } else {
+                doc.future.clear();
+            }
+        });
+    }
+
+    /// Records a save: `path` is where the project went and `result` what the backend wrote.
+    pub fn mark_saved(&mut self, path: PathBuf, result: SaveResult) {
+        self.close_gesture();
+        let current_is_snapshot = result.snapshot.as_ref().is_none_or(|s| *s == self.project);
+        let mut saved = result.snapshot.unwrap_or_else(|| self.project.clone());
+        if let Some(graphs) = &result.graphs {
+            with_graphs(&mut saved, graphs);
+        }
+        if let Some(links) = result.links {
+            saved.assets = links.assets;
+            saved.videos = links.videos;
+        }
+        if let Some(meta) = &result.meta {
+            saved.meta = meta.clone();
+        }
+        if current_is_snapshot {
+            self.project = saved.clone();
+        } else if let Some(meta) = result.meta {
+            self.project.meta = meta;
+        }
+        self.path = Some(path);
+        self.saved = Some(saved);
+    }
+
+    /// An Advanced Output edit of the mapping or the media: a history of its own, so the main
+    /// editor's undo does not take it back, and the other way round.
+    pub fn output_edit(&mut self, change: OutputChange) {
+        let noop = match &change {
+            OutputChange::Screens { before, after } => before == after,
+            OutputChange::Composition { before, after } => before == after,
+            OutputChange::Media { .. } => false,
+        };
+        if noop || !self.apply_output_step(&change, true) {
+            return;
+        }
+        push_limited(&mut self.output_past, change);
+        self.output_future.clear();
+    }
+
+    pub fn output_undo(&mut self) {
+        let Some(change) = self.output_past.pop() else {
+            return;
+        };
+        let (index, asset) = match &change {
+            OutputChange::Media { asset, .. } => {
+                let index = self.project.videos.iter().position(|v| v.id == asset.id);
+                (index, index.map(|i| self.project.videos[i].clone()))
+            }
+            _ => (None, None),
+        };
+        if let Some(asset) = &asset {
+            let in_use = [Some(&self.project), self.gesture.as_ref()]
+                .into_iter()
+                .flatten()
+                .chain(&self.past)
+                .chain(&self.future)
+                .any(|project| uses_output_media(project, &asset.id));
+            if in_use {
+                return;
+            }
+        }
+        self.apply_output_step(&change, false);
+        let redo = match (asset, index) {
+            (Some(asset), Some(index)) => OutputChange::Media { asset, index },
+            _ => change,
+        };
+        self.output_future.insert(0, redo);
+    }
+
+    pub fn output_redo(&mut self) {
+        if self.output_future.is_empty() {
+            return;
+        }
+        let change = self.output_future.remove(0);
+        self.apply_output_step(&change, true);
+        self.output_past.push(change);
+    }
+
+    /// Independent edits must also survive undoing or redoing older main-editor snapshots.
+    /// Whether the project changed.
+    fn apply_output_step(&mut self, change: &OutputChange, forward: bool) -> bool {
+        if !rebase(&mut self.project, change, forward) {
+            return false;
+        }
+        self.output_rebased = true;
+        for project in self.past.iter_mut().chain(&mut self.future) {
+            rebase(project, change, forward);
+        }
+        if let Some(gesture) = &mut self.gesture {
+            rebase(gesture, change, forward);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use xhape_project::graph::PatchKind;
+    use xhape_project::{FrameRate, Track};
+
+    /// The id of the timeline every test project has.
+    const TL: &str = "l1";
+
+    fn project() -> Project {
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        let track = |id: &str, name: &str, kind| Track {
+            audio_output: Default::default(),
+            id: id.into(),
+            name: name.into(),
+            muted: false,
+            gain_db: None,
+            color: None,
+            kind,
+        };
+        project.timelines[0].id = TL.into();
+        project.timelines[0].tracks = vec![
+            track("t1", "Backing", TrackKind::Audio { clips: vec![] }),
+            track("t2", "Notes", TrackKind::Notes { notes: vec![] }),
+        ];
+        project
+    }
+
+    /// What the backend answers to a fader change.
+    fn with_gain(base: &Project, gain_db: f32) -> Project {
+        let mut project = base.clone();
+        project.timelines[0].tracks[0].gain_db = Some(gain_db);
+        project
+    }
+
+    fn gain(doc: &Document) -> Option<f32> {
+        doc.project().timelines[0].tracks[0].gain_db
+    }
+
+    fn two_timelines() -> Project {
+        let mut project = project();
+        let mut second = project.timelines[0].clone();
+        second.id = "l2".into();
+        second.name = "Second".into();
+        second.tracks.clear();
+        project.timelines.push(second);
+        project
+    }
+
+    fn screens(name: &str) -> Vec<VideoScreen> {
+        let mut screen =
+            serde_json::from_value::<VideoScreen>(serde_json::json!({"id": "main", "name": name}))
+                .unwrap();
+        screen.name = name.into();
+        vec![screen]
+    }
+
+    fn graphs() -> Library {
+        Library {
+            active: BTreeMap::from([(PatchKind::Mixer, "mixer".to_string())]),
+            ..Default::default()
+        }
+    }
+
+    fn edit_screens(doc: &mut Document, after: Vec<VideoScreen>) {
+        let before = doc.project().output.screens.clone();
+        doc.output_edit(OutputChange::Screens { before, after });
+    }
+
+    fn edit_composition(doc: &mut Document, after: Option<Composition>) {
+        let before = doc.project().output.composition;
+        doc.output_edit(OutputChange::Composition { before, after });
+    }
+
+    fn logo() -> VideoAsset {
+        serde_json::from_value(
+            serde_json::json!({"id": "logo", "name": "Logo", "file": "video/logo.png"}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn undo_and_redo_step_a_change_the_backend_answered() {
+        let mut doc = Document::new(project());
+        let first = doc.project().clone();
+        doc.apply(with_gain(&first, -12.0), TL.into());
+        assert_eq!(gain(&doc), Some(-12.0));
+        doc.undo();
+        assert_eq!(*doc.project(), first);
+        doc.redo();
+        assert_eq!(gain(&doc), Some(-12.0));
+    }
+
+    #[test]
+    fn graph_changes_keep_the_main_redo_stack_and_are_preserved_through_both_history_directions() {
+        let baseline = project();
+        let mut doc = Document::new(baseline.clone());
+        doc.apply(with_gain(&baseline, -12.0), TL.into());
+        doc.undo();
+        let future = doc.future.clone();
+        doc.set_graphs(&baseline.meta.id, graphs());
+        assert_eq!(doc.past.len(), 0);
+        assert_eq!(doc.future, future);
+        assert!(doc.is_dirty());
+        doc.redo();
+        assert_eq!(doc.project().vj.graphs, graphs());
+        assert_eq!(gain(&doc), Some(-12.0));
+        doc.undo();
+        assert_eq!(doc.project().vj.graphs, graphs());
+        assert_eq!(gain(&doc), None);
+    }
+
+    #[test]
+    fn graphs_of_another_project_are_ignored() {
+        let mut doc = Document::new(project());
+        doc.set_graphs("other", graphs());
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn advanced_output_and_the_main_editor_undo_and_redo_only_their_own_edits() {
+        let clean = two_timelines();
+        let (first, second) = (screens("Screen 1"), screens("LED wall"));
+        let mut doc = Document::new(clean.clone());
+        doc.apply(with_gain(&clean, -12.0), TL.into());
+        doc.undo();
+        edit_screens(&mut doc, first.clone());
+        edit_screens(&mut doc, second.clone());
+        assert!(doc.is_dirty());
+
+        doc.output_undo();
+        assert_eq!(doc.project().output.screens, first);
+        assert_eq!(doc.future.len(), 1);
+        doc.redo();
+        assert_eq!(gain(&doc), Some(-12.0));
+        assert_eq!(doc.project().output.screens, first);
+
+        doc.output_redo();
+        assert_eq!(doc.project().output.screens, second);
+        doc.undo();
+        assert_eq!(gain(&doc), None);
+        assert_eq!(doc.project().output.screens, second);
+
+        doc.output_undo();
+        doc.output_undo();
+        assert!(doc.project().output.screens.is_empty());
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn an_overlapping_main_editor_edit_invalidates_only_the_affected_advanced_output_scope() {
+        let mut doc = Document::new(project());
+        edit_composition(
+            &mut doc,
+            Some(Composition {
+                width: 1920,
+                height: 1080,
+            }),
+        );
+        edit_screens(&mut doc, screens("Output edit"));
+        let mut main_edit = doc.project().clone();
+        main_edit.output.screens = screens("Main edit");
+        doc.apply(main_edit, TL.into());
+        assert_eq!(doc.output_past.len(), 1);
+        assert!(matches!(
+            doc.output_past[0],
+            OutputChange::Composition { .. }
+        ));
+        doc.output_undo();
+        assert_eq!(doc.project().output.composition, None);
+        assert_eq!(doc.project().output.screens[0].name, "Main edit");
+        doc.undo();
+        assert_eq!(doc.project().output.screens[0].name, "Output edit");
+        assert_eq!(doc.project().output.composition, None);
+    }
+
+    #[test]
+    fn undoing_older_main_edits_cannot_take_the_mapping_back_before_an_advanced_output_edit() {
+        let mut doc = Document::new(project());
+        let base = doc.project().clone();
+        doc.apply(with_gain(&base, -6.0), TL.into());
+        let mut main_edit = doc.project().clone();
+        main_edit.output.screens = screens("Main edit");
+        doc.apply(main_edit, TL.into());
+        let output = screens("Output edit");
+        edit_screens(&mut doc, output.clone());
+        doc.undo();
+        assert_eq!(gain(&doc), None);
+        assert_eq!(doc.project().output.screens, output);
+        doc.redo();
+        assert_eq!(gain(&doc), Some(-6.0));
+        assert_eq!(doc.project().output.screens, output);
+    }
+
+    #[test]
+    fn an_imported_output_logo_survives_undo_as_long_as_a_main_redo_could_use_it() {
+        let mut doc = Document::new(project());
+        doc.output_edit(OutputChange::Media {
+            asset: logo(),
+            index: 0,
+        });
+        let mut with_clip = doc.project().clone();
+        with_clip.timelines[0].tracks.push(Track {
+            audio_output: Default::default(),
+            id: "v".into(),
+            name: "Video".into(),
+            muted: false,
+            gain_db: None,
+            color: None,
+            kind: TrackKind::Video {
+                clips: vec![
+                    serde_json::from_value(
+                        serde_json::json!({"id": "clip", "asset": "logo", "start": 0}),
+                    )
+                    .unwrap(),
+                ],
+            },
+        });
+        doc.apply(with_clip, TL.into());
+        doc.undo();
+        doc.output_undo();
+        assert_eq!(doc.project().videos[0], logo());
+        assert!(doc.output_future.is_empty());
+        doc.redo();
+        assert_eq!(doc.project().videos[0].id, "logo");
+    }
+
+    #[test]
+    fn a_standalone_output_media_edit_undoes_and_redoes() {
+        let mut doc = Document::new(project());
+        doc.output_edit(OutputChange::Media {
+            asset: logo(),
+            index: 0,
+        });
+        assert_eq!(doc.project().videos, vec![logo()]);
+        doc.output_undo();
+        assert!(doc.project().videos.is_empty());
+        assert!(!doc.is_dirty());
+        doc.output_redo();
+        assert_eq!(doc.project().videos, vec![logo()]);
+        assert!(doc.is_dirty());
+    }
+
+    #[test]
+    fn a_standalone_edit_is_clean_after_undo_to_a_saved_project_and_a_new_edit_clears_only_its_redo()
+     {
+        let baseline = project();
+        let mut doc = Document::load(baseline, Some("/show.xhape".into()), TL.into());
+        edit_screens(&mut doc, screens("Edited"));
+        assert!(doc.is_dirty());
+        doc.output_undo();
+        assert!(!doc.is_dirty());
+        let current = doc.project().clone();
+        doc.apply(with_gain(&current, -12.0), TL.into());
+        doc.undo();
+        assert_eq!(doc.output_future.len(), 1);
+        edit_screens(&mut doc, screens("New branch"));
+        assert_eq!(doc.output_future.len(), 0);
+        assert_eq!(doc.future.len(), 1);
+    }
+
+    #[test]
+    fn the_saved_baseline_uses_the_graph_library_written_by_the_backend() {
+        let snapshot = project();
+        let mut doc = Document::new(snapshot.clone());
+        doc.mark_saved(
+            "/show.xhape".into(),
+            SaveResult {
+                meta: Some(snapshot.meta.clone()),
+                graphs: Some(graphs()),
+                snapshot: Some(snapshot.clone()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(doc.saved.as_ref().unwrap().vj.graphs, graphs());
+        doc.set_graphs(&snapshot.meta.id, graphs());
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn saving_keeps_the_project_and_takes_the_metadata_the_backend_wrote() {
+        let base = project();
+        let mut meta = base.meta.clone();
+        meta.modified_at = "2030-01-01T00:00:00Z".into();
+        meta.saved_with = "9.9.9".into();
+        let mut doc = Document::new(base.clone());
+        doc.apply(with_gain(&base, -6.0), TL.into());
+        assert!(doc.is_dirty());
+        doc.mark_saved(
+            "/show.xhape".into(),
+            SaveResult {
+                meta: Some(meta.clone()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(gain(&doc), Some(-6.0));
+        assert_eq!(doc.project().meta, meta);
+        assert_eq!(doc.path().unwrap().to_str(), Some("/show.xhape"));
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn restore_picks_a_document_up_with_no_history_and_unsaved_work_is_told_from_what_it_is_compared_to()
+     {
+        let saved = project();
+        let edited = with_gain(&saved, -6.0);
+        let doc = Document::restore(
+            edited.clone(),
+            Some("/show.xhape".into()),
+            saved.clone(),
+            TL.into(),
+        );
+        assert_eq!(*doc.project(), edited);
+        assert_eq!(doc.path().unwrap().to_str(), Some("/show.xhape"));
+        assert!(doc.past.is_empty() && doc.future.is_empty());
+        assert!(doc.is_dirty());
+
+        let doc = Document::restore(saved.clone(), None, saved, TL.into());
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn saving_a_snapshot_keeps_edits_made_during_the_save_dirty() {
+        let snapshot = project();
+        let mut edited = snapshot.clone();
+        edited.name = "During save".into();
+        let mut doc = Document::new(snapshot.clone());
+        doc.apply(edited, TL.into());
+        doc.mark_saved(
+            "/show.xhape".into(),
+            SaveResult {
+                meta: Some(snapshot.meta.clone()),
+                snapshot: Some(snapshot.clone()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(doc.project().name, "During save");
+        assert_eq!(doc.saved.as_ref().unwrap().name, snapshot.name);
+        assert!(doc.is_dirty());
+    }
+
+    #[test]
+    fn a_recovered_project_keeps_its_options_and_unsaved_baseline_through_undo_and_redo() {
+        let baseline = project();
+        let mut recovered = baseline.clone();
+        recovered.autosave.enabled = false;
+        recovered.autosave.interval_seconds = 60;
+        let mut doc = Document::restore(recovered.clone(), None, baseline.clone(), TL.into());
+        assert!(doc.is_dirty());
+        let mut applied = recovered.clone();
+        applied.autosave = baseline.autosave;
+        doc.apply(applied, TL.into());
+        doc.undo();
+        assert_eq!(doc.project().autosave, recovered.autosave);
+        doc.redo();
+        assert_eq!(doc.project().autosave, baseline.autosave);
+    }
+
+    #[test]
+    fn apply_puts_what_the_backend_answered_in_the_history_with_its_active_timeline() {
+        let first = two_timelines();
+        let mut answered = first.clone();
+        let mut third = answered.timelines[0].clone();
+        third.id = "l3".into();
+        third.name = "Third".into();
+        answered.timelines.push(third);
+        let mut doc = Document::new(first.clone());
+        doc.apply(answered, "l3".into());
+        assert_eq!(doc.active_timeline().name, "Third");
+        assert_eq!(doc.past.len(), 1);
+
+        doc.undo();
+        assert_eq!(*doc.project(), first);
+        assert_eq!(doc.active(), "l3");
+    }
+
+    #[test]
+    fn applying_the_same_project_adds_no_step_and_only_moves_the_active_timeline() {
+        let first = two_timelines();
+        let mut doc = Document::new(first.clone());
+        doc.apply(first, "l2".into());
+        assert!(doc.past.is_empty());
+        assert_eq!(doc.active(), "l2");
+    }
+
+    #[test]
+    fn history_keeps_the_last_two_hundred_steps() {
+        let base = project();
+        let mut doc = Document::new(base.clone());
+        for step in 0..(HISTORY_LIMIT + 5) {
+            doc.apply(with_gain(&base, step as f32), TL.into());
+        }
+        assert_eq!(doc.past.len(), HISTORY_LIMIT);
+    }
+
+    #[test]
+    fn a_controller_sweep_is_one_undo_step_closed_by_its_commit_or_by_anything_done_meanwhile() {
+        let first = two_timelines();
+        let at = |value: u32| Project {
+            name: format!("moved {value}"),
+            ..first.clone()
+        };
+        let mut doc = Document::new(first.clone());
+        doc.controlled(at(1), "l1".into(), false);
+        doc.controlled(at(2), "l1".into(), false);
+        assert_eq!(doc.project().name, "moved 2");
+        assert_eq!(doc.past.len(), 0, "moves enter no history");
+        doc.controlled(at(3), "l1".into(), true);
+        assert_eq!(doc.past.len(), 1);
+        assert!(doc.gesture.is_none());
+        doc.undo();
+        assert_eq!(*doc.project(), first, "one undo takes the whole sweep back");
+
+        let mut open = Document::new(first.clone());
+        open.controlled(at(1), "l1".into(), false);
+        open.apply(at(9), "l1".into());
+        assert_eq!(
+            open.past.len(),
+            2,
+            "an edit made during the gesture closes it first"
+        );
+        assert_eq!(open.past[0], first);
+    }
+
+    #[test]
+    fn a_discrete_controller_edit_is_one_step_of_its_own() {
+        let first = two_timelines();
+        let mut doc = Document::new(first.clone());
+        doc.controlled(
+            Project {
+                name: "x".into(),
+                ..first.clone()
+            },
+            "l1".into(),
+            true,
+        );
+        assert_eq!(doc.past.len(), 1);
+        assert_eq!(doc.past[0], first);
+    }
+
+    #[test]
+    fn a_gesture_survives_an_active_timeline_change_and_an_output_edit() {
+        let first = two_timelines();
+        let mut doc = Document::new(first.clone());
+        doc.controlled(
+            Project {
+                name: "x".into(),
+                ..first.clone()
+            },
+            "l1".into(),
+            false,
+        );
+        doc.set_active("l2".into());
+        edit_composition(
+            &mut doc,
+            Some(Composition {
+                width: 640,
+                height: 360,
+            }),
+        );
+        assert!(doc.gesture.is_some());
+        assert!(doc.past.is_empty());
+    }
+
+    #[test]
+    fn the_active_timeline_falls_back_to_the_first_while_the_backend_names_one_that_is_gone() {
+        let mut doc = Document::new(two_timelines());
+        doc.set_active("l2".into());
+        assert_eq!(doc.active_timeline().id, "l2");
+        doc.set_active("gone".into());
+        assert_eq!(doc.active_timeline().id, "l1");
+    }
+
+    #[test]
+    fn a_tempo_found_for_an_opened_file_is_no_edit() {
+        let mut opened = project();
+        opened.assets = vec![
+            serde_json::from_value(
+                serde_json::json!({"id": "a1", "name": "Song", "file": "audio/song.wav"}),
+            )
+            .unwrap(),
+        ];
+        let mut doc = Document::load(opened, Some("/shows/a.xhape".into()), TL.into());
+        doc.derived_bpm("a1", 126.5);
+        assert_eq!(doc.project().assets[0].bpm, Some(126.5));
+        assert!(doc.past.is_empty());
+        assert!(!doc.is_dirty());
+        // A tempo the file already has is not replaced, and an unknown asset changes nothing.
+        let after = doc.clone();
+        doc.derived_bpm("a1", 90.0);
+        doc.derived_bpm("zzz", 90.0);
+        assert_eq!(doc.project(), after.project());
+    }
+
+    #[test]
+    fn a_new_document_is_unsaved_once_it_has_history_a_graph_or_a_mapping() {
+        let mut doc = Document::new(project());
+        assert!(!doc.is_dirty());
+        edit_composition(
+            &mut doc,
+            Some(Composition {
+                width: 640,
+                height: 360,
+            }),
+        );
+        assert!(doc.is_dirty());
+        doc.output_undo();
+        assert!(!doc.is_dirty());
+        let base = doc.project().clone();
+        doc.apply(with_gain(&base, -3.0), TL.into());
+        assert!(doc.is_dirty());
+    }
+}

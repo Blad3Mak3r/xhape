@@ -1,0 +1,86 @@
+name: Package native
+
+# Run by hand (Actions > Package native > Run workflow; GitHub lists a manual workflow only once it is on the
+# default branch). Builds the native installers with
+# cargo-packager on Windows (NSIS) and Linux (deb, AppImage, rpm) and keeps them as workflow artifacts, so the
+# packaging can be checked on both systems and the release workflow uses the same steps.
+# It publishes nothing and signs nothing.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            formats: nsis
+          - name: Linux
+            # The deb names Ubuntu 24.04's FFmpeg 6 libraries (xhape-ui/Packager.toml).
+            os: ubuntu-24.04
+            formats: deb,appimage,rpm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/linux-deps
+        with:
+          native-only: 'true'
+      - uses: ./.github/actions/windows-deps
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-native-${{ env.FFMPEG_CACHE_KEY }}
+      # The Windows steps run in PowerShell: Git's bash puts its own link.exe ahead of the MSVC linker.
+      - name: Install cargo-packager
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo install cargo-packager cargo-generate-rpm --locked
+      - name: Install cargo-packager
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cargo install cargo-packager --locked
+
+      # The deb names the FFmpeg libraries by the major versions of the runner's FFmpeg, which the binary links.
+      - name: Check the FFmpeg versions the Linux package names
+        if: runner.os == 'Linux'
+        shell: bash
+        run: dpkg -s libavformat60 libavcodec60 libavutil58 libswscale7 libavdevice60 libswresample4 > /dev/null
+      - name: Check the Windows libraries the installer carries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/package-linux.sh --formats ${{ matrix.formats }}
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: crates/xhape-ui
+        run: cargo packager --release --formats ${{ matrix.formats }} --config Packager.toml
+
+      # When makensis rejects the generated script, show the lines that copy files into the installer.
+      - name: Show the generated NSIS script
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Select-String -Path target/packager/.cargo-packager/nsis/x64/installer.nsi -Pattern '^\s*File ' | ForEach-Object { "$($_.LineNumber): $($_.Line)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xhape-${{ matrix.name }}-packages
+          path: |
+            target/packager/*.deb
+            target/packager/*.rpm
+            target/packager/*.AppImage
+            target/packager/*.exe
+          if-no-files-found: error

@@ -1,0 +1,65 @@
+// Spike 5: dragging a clip between grid cells with DragArea / DropArea, cells made by a `for`.
+// Spike 4: a field that selects all on focus, accepts on Enter and reverts on Escape.
+component Cell inherits Rectangle {
+    in property <int> idx;
+    in property <string> label;
+    pure callback to-transfer(int) -> data-transfer;
+    pure callback source-of(data-transfer) -> int;
+    callback moved(int, int);
+    width: 96px;
+    height: 60px;
+    background: dr.has-drag ? #2b6 : #333;
+    Text { text: root.label; color: white; }
+    // The areas get their geometry explicitly: without `x` and `y` they did not take pointer events in this run.
+    DragArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        allow-move: true;
+        data: to-transfer(idx);
+    }
+    dr := DropArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-drop(event) => { source-of(event.data) != idx ? DragAction.move : DragAction.none }
+        dropped(event) => { root.moved(source-of(event.data), idx); return DragAction.move; }
+    }
+}
+
+export component Dnd inherits Window {
+    width: 400px;
+    height: 140px;
+    pure callback to-transfer(int) -> data-transfer;
+    pure callback source-of(data-transfer) -> int;
+    callback moved(int, int);
+    in property <[string]> names;
+    out property <string> field-state;
+    for name[i] in names: Cell {
+        x: i * 100px;
+        y: 0px;
+        idx: i;
+        label: name;
+        to-transfer(n) => { root.to-transfer(n) }
+        source-of(d) => { root.source-of(d) }
+        moved(a, b) => { root.moved(a, b) }
+    }
+    field := TextInput {
+        y: 80px;
+        width: 200px;
+        height: 24px;
+        text: "00:00:01:00";
+        property <string> before;
+        changed has-focus => {
+            if self.has-focus { self.before = self.text; self.select-all(); }
+        }
+        accepted => { root.field-state = "accepted " + self.text; self.clear-focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { self.text = self.before; root.field-state = "reverted"; self.clear-focus(); return accept; }
+            reject
+        }
+    }
+    public function focus-it() { field.focus(); }
+}

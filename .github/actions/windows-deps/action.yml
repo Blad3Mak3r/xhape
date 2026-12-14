@@ -21,15 +21,15 @@ runs:
         "LIBCLANG_PATH=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
     # xhape-video links FFmpeg: a shared LGPL build with headers and import libraries, in
-    # src-tauri/ffmpeg. FFMPEG_DIR is where ffmpeg-sys-next looks for them; bin goes on PATH so the
-    # tests load the DLLs, and the installer ships them (tauri.windows.conf.json).
+    # ffmpeg. FFMPEG_DIR is where ffmpeg-sys-next looks for them; bin goes on PATH so the
+    # tests load the DLLs, and the installer ships them.
     - name: FFmpeg
       if: runner.os == 'Windows'
       shell: pwsh
       run: ./scripts/fetch-ffmpeg.ps1
 
     # wgpu's DX12 backend uses dxcompiler.dll when it sits next to the executable (FXC otherwise, which
-    # is slow); the installer ships it (tauri.windows.conf.json).
+    # is slow); the installer ships it.
     - name: DirectX Shader Compiler
       if: runner.os == 'Windows'
       shell: pwsh

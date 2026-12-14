@@ -1,0 +1,49 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# Keep release optimizations for interactive testing, but reuse local compilation
+# work across edits and avoid whole-program optimization at link time.
+[profile.optimized]
+inherits = "release"
+incremental = true
+codegen-units = 16
+lto = "off"
+
+# The output monitor draws and encodes a picture many times a second: unoptimized, that alone
+# takes most of a frame in a debug build.
+[profile.dev.package.xhape-render]
+opt-level = 3
+
+# A text block is drawn pixel by pixel when it changes: its glyphs are drawn by these.
+[profile.dev.package.xhape-text]
+opt-level = 3
+
+[profile.dev.package.ab_glyph]
+opt-level = 3
+
+# DXV unpacking (LZF / opcodes) and BC1 loops run per frame: ~7x slower unoptimized (2.85 ms vs 0.43 ms on 1080p).
+[profile.dev.package.xhape-video]
+opt-level = 3
+
+[profile.dev.package.xhape-core]
+opt-level = 3
+
+[profile.dev.package.ab_glyph_rasterizer]
+opt-level = 3
+
+[profile.dev.package.owned_ttf_parser]
+opt-level = 3
+
+[profile.dev.package.ttf-parser]
+opt-level = 3
+
+[profile.dev.package.jpeg-encoder]
+opt-level = 3

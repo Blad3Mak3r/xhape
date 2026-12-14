@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tells the desktop that *.xhape files are Xhape projects, so the file manager opens them with Xhape. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-xhape">
+    <comment>Xhape project</comment>
+    <comment xml:lang="es">Proyecto de Xhape</comment>
+    <glob pattern="*.xhape"/>
+  </mime-type>
+</mime-info>

@@ -7,6 +7,31 @@ metadata:
 
 This skill gives you the tools and permission to make design that earns the name out-of-distribution craft. Work as an award-winning design director would: production-grade code, a clear POV, a deep grasp of what the client and its users need, and exceptional craft.
 
+
+## Xhape integration: single-session execution
+
+Follow the repository's [AGENTS.md](../../../AGENTS.md) agent workflow. This local policy overrides any
+delegation requirement, permission question for routine delegation, or "only if unavailable" condition in
+the upstream playbooks. Use these procedures inline even when the host exposes subagent tools:
+
+- Critique: native platforms use their native Assessment A path; web assessments A and B run sequentially,
+  recording A before B and preserving the rubric, detector and evidence requirements. Identify the web review
+  as single-context, not independent; use the playbook's degraded provenance with reason "Xhape single-session policy".
+- Motion and finish review: read `reference/degraded/motion-reviewer.md` or
+  `reference/degraded/finish-reviewer.md` respectively, use the same capture packet, output contract,
+  correction/recapture gates and verdict scoring, and disclose that the review was inline.
+- Asset production: use `reference/degraded/asset-producer.md` where applicable and produce assets directly,
+  preserving the comp, plate and approval gates. Do not fan out one agent per asset or comp.
+- Documentation: use `reference/degraded/documenter.md` and `reference/document.md`; preserve the approval
+  and write boundaries. Recheck documentation after corrections.
+- Live manual edits: use `reference/degraded/manual-edit-applier.md` and the inline result contract, preserving
+  the event evidence and deadline.
+
+Do not spawn a named Impeccable specialist or respawn a failed review; repeat the appropriate inline pass over
+fresh evidence instead. A separately authorized, truly independent verification may use a generic agent with a
+bounded read-only evidence packet, but is not a prerequisite. Do not misrepresent inline self-review as independent.
+All other playbook requirements, user approvals, visual evidence and deterministic checks still apply.
+
 Core principles:
 - Finish the job. No hedging, no shortcuts: the deliverable is complete, except assets the user must provide.
 - Scale ambition to the surface's mode (see Modes). Persuade and Experience get full commitment: bold, distinct work with a point of view. On Operate and Read, ambition shows as precision and restraint, and patterns the visitor already knows earn their place.

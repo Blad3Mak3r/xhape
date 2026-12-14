@@ -1,7 +1,7 @@
-# Downloads Microsoft's DirectX Shader Compiler (dxcompiler.dll and dxil.dll) into src-tauri/dxc. wgpu's
+# Downloads Microsoft's DirectX Shader Compiler (dxcompiler.dll and dxil.dll) into dxc. wgpu's
 # DX12 backend compiles shaders with the old FXC unless it finds dxcompiler.dll next to the executable,
 # and FXC took seconds for the pipelines of each output screen where DXC takes milliseconds. Without the
-# DLLs Xhape still runs, on FXC. The installer ships them (src-tauri/tauri.windows.conf.json).
+# DLLs Xhape still runs, on FXC. The installer ships them (tauri.windows.conf.json).
 #
 #   pwsh scripts/fetch-dxc.ps1
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $tag = 'v1.10.2611'
 $asset = 'dxc_2026_11_26.zip'
 $sha256 = 'c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113'
-$target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src-tauri\dxc'))
+$target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\dxc'))
 
 if (-not (Test-Path (Join-Path $target 'dxcompiler.dll'))) {
   $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }

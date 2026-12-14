@@ -1,0 +1,129 @@
+import { Theme, Motion } from "../theme.slint";
+import { FocusRing, KeyFocus, TipBubble } from "base.slint";
+import { Icon } from "icon.slint";
+
+// A square lamp (`.lamp`): off, on (phosphor), cue (amber) or fault (vermilion).
+export enum LampState { off, on, cue, fault }
+
+export component Lamp inherits Rectangle {
+    in property <LampState> state: LampState.off;
+    in property <length> size: Theme.lamp-size;
+    width: root.size;
+    height: root.size;
+    background: root.state == LampState.on ? Theme.phosphor
+        : root.state == LampState.cue ? Theme.amber
+        : root.state == LampState.fault ? Theme.signal : Theme.lamp-off;
+    border-width: Theme.rule-width;
+    border-color: root.state == LampState.on ? Theme.phosphor
+        : root.state == LampState.cue ? Theme.amber
+        : root.state == LampState.fault ? Theme.signal : Theme.rule-strong;
+}
+
+// `.check-row`: a 16px box, phosphor when ticked, and its label, which also ticks it.
+export component Checkbox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    // A long text goes on to more lines instead of running past the edge.
+    in property <bool> wrap;
+    callback toggled(bool);
+
+    height: root.wrap ? max(16px, label.preferred-height) : 16px;
+    preferred-width: 16px + Theme.space-m + label.preferred-width;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+
+    function flip() {
+        if root.enabled {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " { root.flip(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        x: 0;
+        background: root.checked ? Theme.phosphor : Theme.panel-lo;
+        border-width: Theme.rule-width;
+        border-color: root.checked ? Theme.phosphor : touch.has-hover ? Theme.ink-dim : Theme.rule-strong;
+        border-radius: Theme.radius-control;
+        animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+        if root.checked: Icon { name: "check"; tint: Theme.panel-lo; width: 14px; height: 14px; }
+        FocusRing { shown: keys.ring; }
+    }
+    label := Text {
+        x: 16px + Theme.space-m;
+        width: root.wrap ? root.width - 16px - Theme.space-m : self.preferred-width;
+        text: root.text;
+        color: Theme.ink;
+        wrap: root.wrap ? word-wrap : no-wrap;
+        vertical-alignment: root.wrap ? top : center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.default : MouseCursor.not-allowed;
+        clicked => { root.flip(); }
+    }
+}
+
+// `.follow-toggle`: a legend with a lamp that is lit while it is on, as tall as the bar it sits in.
+export component LampToggle inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    callback clicked();
+
+    preferred-width: row.preferred-width + 2 * Theme.space-md;
+    background: touch.has-hover && root.enabled ? Theme.panel-hi : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    keys := KeyFocus {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return { root.clicked(); return accept; }
+            reject
+        }
+    }
+    row := HorizontalLayout {
+        x: Theme.space-md;
+        width: parent.width - 2 * Theme.space-md;
+        spacing: Theme.space-sm;
+        alignment: center;
+        Lamp {
+            state: root.on ? LampState.on : LampState.off;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text.to-uppercase();
+            color: root.on ? Theme.ink : Theme.ink-dim;
+            font-size: Theme.text-legend;
+            font-weight: Theme.weight-bold;
+            letter-spacing: 0.1 * Theme.text-legend;
+            vertical-alignment: center;
+        }
+    }
+    FocusRing { shown: keys.ring; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    if root.tooltip != "": Tooltip { TipBubble { text: root.tooltip; } }
+}

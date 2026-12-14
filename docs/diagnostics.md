@@ -1,10 +1,10 @@
 # Logging and diagnostics
 
-Code: `src-tauri/src/diagnostics/`. A bundled app has no console, so the backend keeps its own log.
+Code: `crates/xhape-app/src/diagnostics/` (the log, the report and the zip). A bundled app has no console, so the backend keeps its own log.
 
 ## Log file
 
-`xhape.log` lives in the app's log folder (Tauri's `app_log_dir`, identifier `app.xhape.desktop`):
+`xhape.log` lives in the app's log folder (under the identifier `app.xhape.desktop`, `xhape_app::Paths`):
 
 | OS | Folder |
 | --- | --- |
@@ -38,13 +38,13 @@ Audio callbacks must not allocate or wait, so they never log. The stream error c
 | `mtc_errors` | MIDI messages that could not be sent. |
 | `cue_errors` | Messages of the MIDI and OSC cue tracks that could not be sent (`xhape-midi`, `xhape-osc`). |
 
-The `xhape-log` lane (`diagnostics/lane.rs`) compares them every ~33 ms and writes one line at most each second, e.g.
+The `xhape-log` lane (`xhape-app/src/transport/logging.rs`) compares them every ~33 ms and writes one line at most each second, e.g.
 `3 audio dropouts, 1 MIDI messages not sent`. cpal has no counter for late callbacks beyond `Xrun`; the existing
 real-time pace check (`clock_unpaced`) covers a device that runs ahead of the clock.
 
 ### Streamed sound
 
-The sound of the VJ grid's clips is read from their files while it plays (`xhape-sound` thread, `vj_stream.rs`). The audio
+The sound of the VJ grid's clips is read from their files while it plays (`xhape-sound` thread, `xhape-app/src/vj/stream.rs`). The audio
 callback only counts the reads that found their one-second block not loaded yet (and played silence for), and the `xhape-log`
 lane writes one line, at most each second, when that count grew or the memory of the blocks changed by 16 MiB or more:
 `VJ sound streaming: 3 blocks late (5 in total), 40 MiB of blocks in memory`. Blocks late on a fast scrub are expected; on
@@ -53,7 +53,7 @@ steady playback they point at a slow disk or network drive.
 ### VJ output frame times
 
 Each output window writes one line every 10 s while it presents frames (the render thread of the app crate; `xhape-render`
-only keeps counters, `video_output/frame_stats.rs` formats them):
+only keeps counters, `xhape-app/src/video/output/frame_stats.rs` formats them):
 
 ```
 VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20 ms p99 19.80 ms, missed 3 (period 16.7 ms); cpu per frame: lock 0.05 ms grid 0.40 ms stage 1.20 ms (upload 0.80 ms: 12 textures 24.0 MB, 12 yuv) encode 0.30 ms submit 0.20 ms (1.0 submits) present 0.10 ms, acquire 15.20 ms; compositions 1.00/frame; gpu median 2.10 ms p95 3.00 ms (n=300)
@@ -93,7 +93,7 @@ Other lines of the VJ output and monitor:
 
 Each clip's decode line (`file (codec profile WxH) on device: N frames in 30 s, decode avg X ms max Y ms`) ends with `, transfer avg X ms max Y ms` when the clip is decoded on the GPU: the part of the decode spent copying each frame from the GPU to memory (`av_hwframe_transfer_data`), so the rest is waiting for the decoder. Software and DXV clips have no such copy and print no suffix.
 
-To record a baseline: build in release (`npm run tauri build`), open the same project with the same media, play steadily
+To record a baseline: build in release (`cargo build --release -p xhape-ui --bin xhape`), open the same project with the same media, play steadily
 for 60 s with the outputs and monitors you want to measure, then export the diagnostics zip from Help > Export
 diagnostics... and keep the `VJ output` lines (about six per window) with the GPU and OS named in `report.txt`.
 
@@ -105,7 +105,7 @@ diagnostics... and keep the `VJ output` lines (about six per window) with the GP
 | Export diagnostics… | `diagnostics_export(path)` | Writes a zip to `path` (the UI asks with the save dialog): `report.txt` and every log file. |
 
 `report.txt` holds the app version, OS, export time, log folder, the graphics settings (what is saved and what this run
-started the webview with), the audio devices and the MIDI output and input ports the system lists, and the `OutputInfo` of the running output
+started with), the audio devices and the MIDI output and input ports the system lists, and the `OutputInfo` of the running output
 (or `not running`). The zip is written to a temporary file and renamed, so a
 failed export leaves any file already there as it was.
 

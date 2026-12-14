@@ -1,0 +1,59 @@
+// Spike 1: the timeline with 16 tracks x 2,000 clips, two ways.
+export struct Clip { start: float, dur: float, label: string, color: color, tile: image }
+export struct TrackClips { clips: [Clip] }
+export struct Vis { x: length, y: length, w: length, label: string, color: color, tile: image, show: bool }
+
+component ClipBlock {
+    in property <color> color;
+    in property <string> label;
+    in property <image> tile;
+    Rectangle {
+        background: root.color;
+        border-radius: 3px;
+        clip: true;
+        // level of detail: a block narrower than 30px is a plain colour
+        if root.width > 30px: Image { source: root.tile; width: 100%; height: 60%; y: parent.height * 0.4; image-fit: fill; }
+        if root.width > 30px: Text { text: root.label; font-size: 11px; x: 3px; y: 2px; width: parent.width - 6px; overflow: elide; color: white; }
+    }
+}
+
+// (a) Every clip is an element; its place follows the scroll and the zoom through a binding.
+export component TimelineAll inherits Window {
+    preferred-width: 1600px;
+    preferred-height: 800px;
+    in property <[TrackClips]> tracks;
+    in property <float> scroll;
+    in property <float> zoom;
+    for track[ti] in tracks: Rectangle {
+        y: ti * 50px;
+        height: 48px;
+        width: 100%;
+        clip: true;
+        for c in track.clips: ClipBlock {
+            x: (c.start - root.scroll) * root.zoom * 1px;
+            width: c.dur * root.zoom * 1px;
+            height: 100%;
+            color: c.color;
+            label: c.label;
+            tile: c.tile;
+        }
+    }
+}
+
+// (b) Only the clips in the viewport are in the model, with their places already in pixels.
+export component TimelineCulled inherits Window {
+    preferred-width: 1600px;
+    preferred-height: 800px;
+    in property <[Vis]> clips;
+    in property <length> scroll-px;
+    for c in clips: ClipBlock {
+        visible: c.show;
+        x: c.x - root.scroll-px;
+        y: c.y;
+        width: c.w;
+        height: 48px;
+        color: c.color;
+        label: c.label;
+        tile: c.tile;
+    }
+}

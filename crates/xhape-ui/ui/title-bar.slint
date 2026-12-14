@@ -1,0 +1,38 @@
+import { Theme } from "theme.slint";
+import { BrandMark } from "brand.slint";
+import { MaximizeButton, WindowButton } from "window-buttons.slint";
+
+export component TitleBar inherits Rectangle {
+    in property <string> title;
+    in property <bool> window-maximized;
+    callback drag-window();
+    callback minimize();
+    callback maximize();
+    callback close-window();
+
+    height: Theme.menubar-h;
+    background: Theme.panel-lo;
+    Rectangle { y: parent.height - 2px; height: 2px; background: Theme.rule; }
+    TouchArea {
+        moved => { if self.pressed { root.drag-window(); } }
+        double-clicked => { root.maximize(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-bottom: 2px;
+        spacing: 12px;
+        BrandMark { }
+        Text {
+            text: root.title;
+            color: Theme.ink-dim;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        HorizontalLayout {
+            WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
+            MaximizeButton { window-maximized: root.window-maximized; clicked => { root.maximize(); } }
+            WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-window(); } }
+        }
+    }
+}

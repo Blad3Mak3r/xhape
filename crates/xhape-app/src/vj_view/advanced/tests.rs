@@ -1,0 +1,210 @@
+use xhape_project::mapping::{Point, Size, VideoScreen, apply_mapping_transform};
+
+use super::*;
+
+fn pt(x: f32, y: f32) -> Point {
+    Point { x, y }
+}
+
+fn screens() -> Vec<VideoScreen> {
+    vec![
+        serde_json::from_value(serde_json::json!({
+            "id": "main", "name": "Screen 1", "enabled": true,
+            "slices": [{
+                "id": "a", "name": "Slice 1",
+                "input": { "x": 0.0, "y": 0.0, "width": 0.5, "height": 0.5 },
+                "corners": [{"x":0.0,"y":0.0},{"x":0.5,"y":0.0},{"x":0.5,"y":0.5},{"x":0.0,"y":0.5}],
+            }],
+            "masks": [{ "id": "m", "name": "Mask 1", "points": [
+                {"x":0.6,"y":0.6},{"x":0.9,"y":0.6},{"x":0.9,"y":0.9},{"x":0.6,"y":0.9}] }],
+        }))
+        .unwrap(),
+        serde_json::from_value(serde_json::json!({
+            "id": "s2", "name": "Screen 2", "enabled": false,
+        }))
+        .unwrap(),
+    ]
+}
+
+const SIZE: Size = Size {
+    width: 1920.0,
+    height: 1080.0,
+};
+const VIEW: (f32, f32) = (800.0, 450.0);
+
+#[test]
+fn a_drag_in_the_input_stage_moves_the_slice_and_the_release_asks_the_backend_once() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    // The press picks the slice and begins a drag; nothing is asked yet.
+    assert!(ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false));
+    assert_eq!(ao.selection.surfaces, [Surface::slice("a")]);
+    assert!(ao.dragging());
+    // A move of under three pixels is still a click.
+    assert!(!ao.drag(&screens, SIZE, pt(0.2505, 0.25), false));
+    assert!(ao.drag(&screens, SIZE, pt(0.35, 0.30), false));
+    let canvas = ao.canvas(&screens, SIZE).unwrap();
+    let block = &canvas.blocks[0];
+    assert!((block.rect.x - 0.1).abs() < 1e-4, "{:?}", block.rect);
+    let commit = ao.release(SIZE, pt(0.35, 0.30), false).expect("a drag");
+    assert_eq!(commit.screen, "main");
+    // The same transform, applied, gives what the preview showed.
+    let mut moved = screens[0].clone();
+    apply_mapping_transform(&mut moved, &commit.transform).unwrap();
+    assert!((moved.slices[0].input.x - 0.1).abs() < 1e-4);
+    assert!(!ao.dragging());
+    assert!(ao.canvas(&screens, SIZE).unwrap().blocks[0].rect.x < 1e-6);
+}
+
+#[test]
+fn a_click_without_a_drag_only_picks() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    assert!(ao.release(SIZE, pt(0.25, 0.25), false).is_none());
+    assert_eq!(ao.selection.surfaces.len(), 1);
+    // A click on the empty picture lets go.
+    assert!(ao.press(&screens, SIZE, pt(0.9, 0.9), VIEW, false));
+    assert!(ao.selection.surfaces.is_empty());
+    assert!(!ao.dragging());
+}
+
+#[test]
+fn shift_adds_and_removes_without_a_drag() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.set_stage(Stage::Output);
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    ao.release(SIZE, pt(0.25, 0.25), false);
+    assert!(ao.press(&screens, SIZE, pt(0.75, 0.75), VIEW, true));
+    assert!(!ao.dragging());
+    assert_eq!(ao.selection.surfaces.len(), 2);
+    ao.press(&screens, SIZE, pt(0.75, 0.75), VIEW, true);
+    assert_eq!(ao.selection.surfaces, [Surface::slice("a")]);
+}
+
+#[test]
+fn a_corner_of_a_slice_drags_alone_and_the_scale_handle_keeps_the_opposite_corner() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.set_stage(Stage::Output);
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    ao.release(SIZE, pt(0.25, 0.25), false);
+    // The corner at the bottom right.
+    ao.press(&screens, SIZE, pt(0.5, 0.5 - 2.0 / 450.0), VIEW, false);
+    assert_eq!(ao.selection.points, [2]);
+    assert!(ao.drag(&screens, SIZE, pt(0.7, 0.6), false));
+    let commit = ao.release(SIZE, pt(0.7, 0.6), false).unwrap();
+    let mut moved = screens[0].clone();
+    apply_mapping_transform(&mut moved, &commit.transform).unwrap();
+    let c = moved.slices[0].corners;
+    assert!(
+        c[2].x > 0.6 && c[0].x < 1e-4 && c[1].x - 0.5 < 1e-4,
+        "{c:?}"
+    );
+}
+
+#[test]
+fn escape_puts_a_drag_back_and_then_lets_go_of_the_selection() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    ao.drag(&screens, SIZE, pt(0.4, 0.4), false);
+    assert!(ao.escape());
+    assert!(!ao.dragging());
+    assert_eq!(ao.selection.surfaces.len(), 1);
+    assert!(ao.canvas(&screens, SIZE).unwrap().blocks[0].rect.x < 1e-6);
+    assert!(ao.escape());
+    assert!(ao.selection.surfaces.is_empty());
+    assert!(!ao.escape());
+}
+
+#[test]
+fn the_stages_keep_what_belongs_to_them() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.set_stage(Stage::Output);
+    ao.select("main", Some(Surface::mask("m")), false);
+    ao.set_mode(Mode::Rotate);
+    assert_eq!(ao.mode, Mode::Rotate);
+    ao.set_stage(Stage::Input);
+    assert_eq!(ao.mode, Mode::Move, "the input stage cannot rotate");
+    assert!(ao.selection.surfaces.is_empty(), "a mask is not in it");
+    ao.set_mode(Mode::Rotate);
+    assert_eq!(ao.mode, Mode::Move);
+    // Picking a mask in the tree goes to the stage that has it.
+    ao.select("main", Some(Surface::mask("m")), false);
+    assert_eq!(ao.stage, Stage::Output);
+    ao.normalize(&screens);
+    assert_eq!(ao.selection.surfaces.len(), 1);
+}
+
+#[test]
+fn what_is_gone_is_let_go_and_a_screen_that_is_gone_falls_back_to_the_first() {
+    let mut ao = Advanced::default();
+    let mut screens = screens();
+    ao.select("main", Some(Surface::slice("a")), false);
+    screens[0].slices.clear();
+    ao.normalize(&screens);
+    assert!(ao.selection.surfaces.is_empty());
+    ao.select("s2", None, false);
+    screens.truncate(1);
+    ao.normalize(&screens);
+    assert_eq!(ao.screen, "main");
+}
+
+#[test]
+fn the_tree_lists_each_screen_with_its_shapes_and_the_adds_of_the_current_one() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.select("main", Some(Surface::slice("a")), false);
+    let tree = ao.tree(&screens, None);
+    let kinds: Vec<RowKind> = tree.iter().map(|r| r.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            RowKind::Screen,
+            RowKind::Slice,
+            RowKind::Mask,
+            RowKind::Adds,
+            RowKind::Screen
+        ]
+    );
+    assert!(tree[1].selected && !tree[0].selected && !tree[2].selected);
+    assert!(tree[4].hidden, "a screen that does not output is struck");
+    // The eye of a slice flips its hiding.
+    assert!(matches!(
+        Advanced::hide(&tree[1]),
+        Some(Request::Mapping { .. })
+    ));
+    assert!(Advanced::hide(&tree[0]).is_none());
+}
+
+#[test]
+fn what_an_edit_added_is_picked() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.after(&After::Last(Added::Mask), &screens);
+    assert_eq!(ao.selection.surfaces, [Surface::mask("m")]);
+    assert_eq!(ao.stage, Stage::Output);
+    ao.after(&After::Last(Added::Screen), &screens);
+    assert_eq!(ao.screen, "s2");
+    assert!(ao.selection.surfaces.is_empty());
+}
+
+#[test]
+fn the_guides_of_a_snap_are_drawn_only_when_the_tool_is_on() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.tools.snap = true;
+    ao.tools.grid = true;
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    // Near the grid line at 200 px, which is 0.104 of the width.
+    ao.drag(&screens, SIZE, pt(0.25 + 0.103, 0.25), false);
+    let on = ao.canvas(&screens, SIZE).unwrap();
+    assert!(on.grid.is_some());
+    assert!(!on.guides.is_empty() || !on.segments.is_empty());
+    ao.tools.guides = false;
+    let off = ao.canvas(&screens, SIZE).unwrap();
+    assert!(off.guides.is_empty() && off.segments.is_empty());
+}

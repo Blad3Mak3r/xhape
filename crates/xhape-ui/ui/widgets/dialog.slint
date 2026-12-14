@@ -1,0 +1,94 @@
+import { Theme } from "../theme.slint";
+
+// `.dialog`: the frame of a modal dialog on a dimmed backdrop. Put it last in the window: it covers the window, takes
+// every click, and asks to be dismissed on Escape (`dismissed`). The children are the whole content of the frame, set
+// in a column with the padding of a dialog; `ModalDialog` is the one with a title, a text and a row of buttons.
+export component ModalFrame inherits Rectangle {
+    in property <string> title;
+    in property <length> dialog-width: 420px;
+    in property <bool> scroll-content: false;
+    in property <bool> active: true;
+    callback dismissed();
+
+    background: Theme.backdrop;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+
+    // The parent scope also receives Escape from focused controls inside the frame.
+    init => { if root.active { escape.focus(); } }
+    changed active => { if root.active { escape.focus(); } }
+    escape := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.active;
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if root.active && event.text == Key.Escape { root.dismissed(); return accept; }
+            reject
+        }
+        // Swallows clicks on the backdrop, so nothing behind the dialog can be reached.
+        TouchArea { width: parent.width; height: parent.height; }
+        Rectangle {
+            width: min(root.dialog-width, root.width * 0.92);
+            height: root.scroll-content ? min(frame.preferred-height, max(0px, root.height - 24px)) : frame.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.panel;
+            border-width: Theme.rule-width;
+            border-color: Theme.rule-strong;
+            clip: true;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: frame.preferred-height;
+                interactive: root.scroll-content && self.content-height > self.height;
+                frame := VerticalLayout {
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    padding-top: 22px;
+                    padding-bottom: 22px;
+                    spacing: 0px;
+                    @children
+                }
+            }
+        }
+    }
+}
+
+// `.dialog`: a title, a text and a row of buttons. The children are the row of buttons, which is the last thing in
+// the dialog; the first of them is the one the focus should start on (Cancel, so that Enter never confirms by
+// accident). `detail` names what exactly is affected, such as a file path.
+export component ModalDialog inherits ModalFrame {
+    in property <string> body;
+    in property <string> detail;
+    Text {
+        text: root.title;
+        color: Theme.ink;
+        font-size: Theme.text-title;
+        font-weight: Theme.weight-bold;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-sm; }
+    if root.detail != "": Text {
+        text: root.detail;
+        color: Theme.ink-dim;
+        font-family: Theme.font-measure;
+        font-size: Theme.text-status;
+        wrap: word-wrap;
+    }
+    if root.detail != "": Rectangle { height: Theme.space-sm; }
+    Text {
+        text: root.body;
+        color: Theme.ink-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 18px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: start;
+        @children
+    }
+}

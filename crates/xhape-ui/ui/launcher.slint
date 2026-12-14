@@ -1,0 +1,173 @@
+import { Theme } from "theme.slint";
+import { BaseWindow } from "base-window.slint";
+import { BrandMark } from "brand.slint";
+import { DotMatrix } from "dotmatrix.slint";
+import { Lamp, LampState, Motion } from "widgets.slint";
+
+export enum StartupState { waiting, running, ready, missing, fault, skipped }
+
+// What one startup check reported: `count` is -1 for a check that counts nothing, and `message` says why it failed.
+export struct StartupRow {
+    state: StartupState,
+    count: int,
+    message: string,
+}
+
+// The launcher: a scope screen warming up, with the list of the checks of `App::startup_run`.
+export component LauncherWindow inherits BaseWindow {
+    in property <[StartupRow]> rows: [
+        { state: StartupState.waiting, count: -1, message: "" },
+        { state: StartupState.waiting, count: -1, message: "" },
+        { state: StartupState.waiting, count: -1, message: "" },
+        { state: StartupState.waiting, count: -1, message: "" },
+    ];
+    // Every check is done: the sweep stops, and a check that never answered is skipped.
+    in property <bool> finished;
+    title: @tr("app.title" => "Xhape");
+    background: Theme.screen;
+    no-frame: true;
+    always-on-top: true;
+    preferred-width: 440px;
+    preferred-height: 260px;
+    min-width: 440px;
+    max-width: 440px;
+    min-height: 260px;
+    max-height: 260px;
+
+    pure function shown(state: StartupState) -> StartupState {
+        root.finished && state == StartupState.waiting ? StartupState.skipped : state
+    }
+    pure function status(state: StartupState) -> string {
+        state == StartupState.running ? @tr("launcher.state.running" => "Checking")
+            : state == StartupState.ready ? @tr("launcher.state.ready" => "Ready")
+            : state == StartupState.missing ? @tr("launcher.state.missing" => "Missing")
+            : state == StartupState.fault ? @tr("launcher.state.fault" => "Fault")
+            : state == StartupState.skipped ? @tr("launcher.state.skipped" => "Skipped")
+            : @tr("launcher.state.waiting" => "Waiting")
+    }
+    pure function detail(row: StartupRow) -> string {
+        row.message != "" ? row.message
+            : row.count < 0 ? ""
+            : row.count == 0 ? @tr("launcher.none" => "None connected")
+            : @tr("launcher.found" => "Found {0}", row.count)
+    }
+
+    // The drifting fields of colour and the graticule, under everything.
+    Rectangle {
+        clip: true;
+        Rectangle {
+            x: parent.width * 0.72 - self.width / 2;
+            y: parent.height * 0.64 - self.height / 2;
+            width: 420px;
+            height: 420px;
+            background: @radial-gradient(circle, #b4e96642 0%, #b4e96600 70%);
+        }
+        Rectangle {
+            x: parent.width * 0.3 - self.width / 2;
+            y: parent.height * 0.34 - self.height / 2;
+            width: 400px;
+            height: 400px;
+            background: @radial-gradient(circle, #16454ad9 0%, #16454a00 70%);
+        }
+        Rectangle {
+            x: parent.width * 0.62 - self.width / 2;
+            y: parent.height * 0.3 - self.height / 2;
+            width: 360px;
+            height: 360px;
+            background: @radial-gradient(circle, #f9b73f2e 0%, #f9b73f00 70%);
+        }
+        for i in 12: Rectangle {
+            x: i * 40px;
+            width: 1px;
+            background: #0d272ab3;
+        }
+        for i in 7: Rectangle {
+            y: i * 40px;
+            height: 1px;
+            background: #0d272ab3;
+        }
+        Rectangle {
+            y: parent.height / 2;
+            height: 1px;
+            background: Theme.grat-major;
+        }
+        // The phosphor trace that sweeps the scope until the checks are done.
+        sweep := Rectangle {
+            property <float> phase: 0;
+            x: root.width * self.phase - 2px;
+            width: 2px;
+            background: Theme.phosphor;
+            opacity: root.finished ? 0 : 0.55;
+            animate opacity { duration: Theme.duration-fade; easing: Motion.ease; }
+            animate phase { duration: 2400ms; iteration-count: -1; easing: linear; }
+            init => { self.phase = 1; }
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        spacing: 18px;
+        alignment: center;
+        BrandMark {
+            symbol-height: 30px;
+            font-size: 22px;
+        }
+        // As in the web launcher the box is as wide as the readout at full size and the digits are scaled to fit
+        // its height, so they sit small in the middle of it.
+        Rectangle {
+            height: 42px;
+            width: 318px;
+            background: Theme.screen;
+            border-width: Theme.rule-width;
+            border-color: Theme.rule-strong;
+            DotMatrix {
+                cell: 3px;
+                x: (parent.width - self.preferred-width) / 2;
+                y: (parent.height - self.preferred-height) / 2;
+                width: self.preferred-width;
+                height: self.preferred-height;
+                label: @tr("readout.label" => "Timecode");
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            accessible-role: list;
+            for row[i] in root.rows: HorizontalLayout {
+                spacing: Theme.space-md;
+                private property <StartupState> state: root.shown(row.state);
+                accessible-role: list-item;
+                Lamp {
+                    state: state == StartupState.ready ? LampState.on : state == StartupState.fault ? LampState.fault : LampState.off;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    width: 9 * Theme.text-body;
+                    text: [@tr("launcher.audio" => "Audio engine"), @tr("launcher.midi" => "MIDI ports"), @tr("launcher.ltc" => "LTC"), @tr("launcher.mtc" => "MTC")][i].to-uppercase();
+                    color: Theme.ink;
+                    font-weight: Theme.weight-bold;
+                    letter-spacing: 0.1 * Theme.text-body;
+                    vertical-alignment: center;
+                }
+                Text {
+                    width: 6 * Theme.text-body;
+                    text: root.status(state).to-uppercase();
+                    color: Theme.ink-dim;
+                    letter-spacing: 0.06 * Theme.text-body;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.detail(row);
+                    color: Theme.ink-dim;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    // The 2px frame of the borderless window.
+    Rectangle {
+        border-width: Theme.rule-strong-width;
+        border-color: Theme.rule-strong;
+    }
+}

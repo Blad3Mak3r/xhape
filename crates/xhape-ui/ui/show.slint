@@ -1,0 +1,659 @@
+import { Theme } from "theme.slint";
+import { FocusRing, KeyFocus, Legend } from "widgets/base.slint";
+import { Button, ButtonVariant, IconButton } from "widgets/button.slint";
+import { Icon } from "widgets/icon.slint";
+import { MenuEntry } from "widgets/menu.slint";
+import { Select } from "widgets/select.slint";
+import { Checkbox } from "widgets/toggle.slint";
+import { TextField } from "widgets/fields.slint";
+
+// The prepared show of the Live screen (`src/show/`): a setlist run with GO, its running order and the notes of the
+// entry, and the two dialogs that belong to it, Manage setlists and Check show. Everything on it is the backend's
+// answer (`xhape_app::show_view`); this draws it and says what was pressed.
+export struct OrderRow {
+    number: int,
+    name: string,
+    detail: string,
+    // 0 current, 1 next, 2 done, 3 upcoming, 4 omitted.
+    status: int,
+    enabled: bool,
+}
+
+export struct EntryLine {
+    number: int,
+    name: string,
+    summary: string,
+    omitted: bool,
+    has-notes: bool,
+}
+
+export struct CheckItem {
+    heading: string,
+    severity: string,
+    blocking: bool,
+    text: string,
+    name: string,
+    timeline: string,
+    action: string,
+}
+
+export global ShowData {
+    // A show is prepared: Live draws its operation instead of the plain list.
+    in property <bool> prepared;
+    in property <bool> preparing;
+    in property <string> setlist-name;
+    in property <string> name;
+    in property <string> status;
+    in property <string> turn;
+    in property <string> devamp;
+    in property <string> next;
+    in property <string> duration;
+    in property <string> go;
+    in property <bool> go-enabled;
+    in property <bool> cancel-devamp;
+    in property <bool> blocked;
+    in property <bool> waiting;
+    in property <string> notes;
+    in property <string> caption;
+    in property <bool> stopped: true;
+    in property <[OrderRow]> order;
+    in property <int> order-current: -1;
+    // The setlists to choose one to prepare, and the one chosen.
+    in property <[MenuEntry]> setlists;
+    in property <int> setlist-index: -1;
+    callback pick-setlist(int);
+    callback start();
+    callback go-pressed();
+    callback cancel-devamp-pressed();
+    callback prepare(int);
+    callback leave();
+    callback manage();
+    callback check();
+
+    // Manage setlists.
+    in-out property <bool> managing;
+    in property <bool> locked;
+    in property <string> list-name;
+    in property <[EntryLine]> entries;
+    in property <int> entry-index: -1;
+    in property <string> entry-timeline;
+    in property <string> entry-name;
+    in property <string> entry-notes;
+    in property <bool> entry-omitted;
+    in property <int> entry-transition;
+    in property <string> entry-delay;
+    in property <bool> can-up;
+    in property <bool> can-down;
+    in property <[MenuEntry]> timelines;
+    in property <int> timeline-index: -1;
+    in property <[MenuEntry]> transitions;
+    callback list-picked(int);
+    callback new-list();
+    callback rename-list(string);
+    callback remove-list();
+    callback entry-picked(int);
+    callback name-edited(string);
+    callback notes-edited(string);
+    callback omitted-edited(bool);
+    callback transition-picked(int);
+    callback delay-edited(string);
+    callback move-entry(int);
+    callback remove-entry();
+    callback timeline-picked(int);
+    callback add-entry();
+    callback open-live();
+
+    // Check show.
+    in-out property <bool> checking;
+    in property <bool> check-busy;
+    in property <bool> check-stale;
+    in property <bool> check-done;
+    in property <int> check-ready;
+    in property <int> check-orders;
+    in property <int> check-errors;
+    in property <int> check-warnings;
+    in property <[CheckItem]> issues;
+    callback run-check();
+    callback visit(int);
+    callback dialog-closed();
+}
+
+// `.show-header`: the entry that is current, its state, what follows, and GO.
+export component ShowHead inherits Rectangle {
+    private property <bool> amber: ShowData.waiting || ShowData.blocked;
+    height: head.preferred-height + (Theme.compact ? 16px : 24px);
+    background: Theme.screen;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
+    head := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: Theme.compact ? 8px : 12px;
+        padding-bottom: Theme.compact ? 8px : 12px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: ShowData.name;
+                color: Theme.ink;
+                font-size: Theme.compact ? 20px : 24px;
+                font-weight: Theme.weight-semibold;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Text { text: ShowData.status; color: root.amber ? Theme.amber : Theme.ink-dim; font-size: 13px; }
+                if ShowData.turn != "": Text { text: ShowData.turn; color: root.amber ? Theme.amber : Theme.ink-dim; font-size: 13px; }
+                if ShowData.devamp != "": Text { text: ShowData.devamp; color: Theme.amber; font-size: 13px; font-weight: Theme.weight-semibold; }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("show.next" => "Next"); color: Theme.ink-dim; font-size: 12px; }
+                    Text { text: ShowData.next; color: Theme.ink; font-size: 12px; overflow: elide; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("show.duration" => "Duration"); color: Theme.ink-dim; font-size: 12px; }
+                    Text { text: ShowData.duration; color: Theme.ink; font-size: 12px; }
+                }
+            }
+        }
+        VerticalLayout {
+            width: 200px;
+            alignment: center;
+            spacing: 8px;
+            Button {
+                height: 64px;
+                variant: ButtonVariant.primary;
+                icon: "play";
+                text: ShowData.go;
+                enabled: ShowData.go-enabled;
+                tooltip: @tr("show.goShortcut" => "Enter");
+                clicked => { ShowData.go-pressed(); }
+            }
+            if ShowData.cancel-devamp: Button {
+                text: @tr("show.cancelDevamp" => "Cancel loop exit");
+                clicked => { ShowData.cancel-devamp-pressed(); }
+            }
+        }
+    }
+}
+
+// `.show-entry-notes`: what the operator wrote for the entry; long text scrolls in its own box.
+export component EntryNotes inherits Rectangle {
+    height: 12px + 16px + 6px + min(112px, max(22px, text.preferred-height)) + 12px;
+    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Theme.rule; }
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 6px;
+        Legend { text: @tr("show.notes" => "Operator notes").to-uppercase(); }
+        Flickable {
+            content-height: text.preferred-height;
+            text := Text {
+                width: parent.width;
+                text: ShowData.notes;
+                color: Theme.ink;
+                font-size: 15px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// `.show-running-order`: the entries in the order they run; a click prepares one while the transport is stopped.
+export component RunningOrder inherits Rectangle {
+    private property <length> row-h: 46px;
+    private property <length> list-h: min(192px, max(1, ShowData.order.length) * root.row-h + 12px);
+    height: 32px + root.list-h;
+    accessible-role: list;
+    accessible-label: @tr("show.runningOrder" => "Running order");
+    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Theme.rule; }
+    HorizontalLayout {
+        y: 12px;
+        height: 16px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Legend { text: @tr("show.runningOrder" => "Running order").to-uppercase(); vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: ShowData.caption; color: Theme.ink-dim; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    }
+    scroller := Flickable {
+        x: 12px;
+        y: 32px;
+        width: parent.width - 24px;
+        height: root.list-h;
+        content-height: rows.preferred-height + 12px;
+        property <int> target: ShowData.order-current;
+        changed target => {
+            if self.target < 0 { return; }
+            let top = self.target * root.row-h;
+            if -self.content-y > top { self.content-y = -top; }
+            else if -self.content-y + self.height < top + root.row-h { self.content-y = -(top + root.row-h - self.height); }
+        }
+        rows := VerticalLayout {
+            y: 4px;
+            spacing: 2px;
+            for item[index] in ShowData.order: Rectangle {
+                height: root.row-h - 2px;
+                background: item.status == 0 ? Theme.panel-hi : touch.has-hover && item.enabled ? Theme.panel : transparent;
+                border-width: Theme.rule-width;
+                border-color: item.status == 0 ? Theme.phosphor-dim : item.status == 1 ? Theme.rule-strong : transparent;
+                accessible-role: list-item;
+                accessible-label: item.number + " " + item.name + ", " + item.detail;
+                accessible-enabled: item.enabled;
+                accessible-action-default => { if item.enabled { ShowData.prepare(index); } }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 10px;
+                    Text {
+                        width: 28px;
+                        text: item.number;
+                        color: item.status >= 2 ? Theme.ink-faint : Theme.ink;
+                        font-family: Theme.font-measure;
+                        font-weight: Theme.weight-bold;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: item.name;
+                            color: item.status == 2 || item.status == 4 ? Theme.ink-dim : Theme.ink;
+                            font-weight: Theme.weight-semibold;
+                            overflow: elide;
+                        }
+                        if item.detail != "": Text { text: item.detail; color: Theme.ink-dim; font-size: 11px; overflow: elide; }
+                    }
+                }
+                touch := TouchArea {
+                    mouse-cursor: item.enabled ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => { if item.enabled { ShowData.prepare(index); } }
+                }
+            }
+        }
+    }
+}
+
+// `.show-run-options`: leaving the show is rare and needs the transport stopped, so it sits in a disclosure.
+export component ShowOptions inherits Rectangle {
+    private property <bool> open;
+    private property <length> full: 12px + 22px + (root.open ? 12px + 32px + (ShowData.stopped ? 0px : 40px) : 0px) + 12px;
+    height: root.full;
+    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Theme.rule; }
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 12px;
+        alignment: start;
+        Rectangle {
+            height: 22px;
+            accessible-role: button;
+            accessible-label: @tr("show.showOptions" => "Show options");
+            accessible-expandable: true;
+            accessible-expanded: root.open;
+            accessible-action-default => { root.open = !root.open; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                Icon { name: root.open ? "chevron-down" : "chevron-right"; tint: Theme.ink-dim; width: 12px; height: 12px; y: (parent.height - self.height) / 2; }
+                Text { text: @tr("show.showOptions" => "Show options"); color: Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
+            }
+            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.open = !root.open; } }
+        }
+        if root.open: HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            Button {
+                text: @tr("show.leave" => "Leave setlist");
+                enabled: ShowData.stopped;
+                clicked => { ShowData.leave(); }
+            }
+        }
+        if root.open && !ShowData.stopped: Text {
+            text: @tr("show.stopFirst" => "Stop playback to choose another entry or leave the setlist.");
+            color: Theme.ink-dim;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// A modal frame that is as large as its content asks, with a title row and a close button.
+component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <length> sheet-width: 880px;
+    in property <length> sheet-height: 560px;
+    in property <string> close-label;
+    callback dismissed();
+    background: Theme.backdrop;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            reject
+        }
+    }
+    TouchArea { }
+    Rectangle {
+        width: min(root.sheet-width, root.width * 0.94);
+        height: min(root.sheet-height, root.height * 0.94);
+        background: Theme.panel;
+        border-width: Theme.rule-width;
+        border-color: Theme.rule-strong;
+        VerticalLayout {
+            padding-left: Theme.space-xl;
+            padding-right: Theme.space-xl;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 28px;
+                Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: Theme.text-title; font-weight: Theme.weight-bold; vertical-alignment: center; }
+                IconButton { icon: "close"; tooltip: root.close-label; clicked => { root.dismissed(); } }
+            }
+            @children
+        }
+    }
+}
+
+// The notes of an entry: several lines, applied when the focus leaves, as the single-line fields are.
+component NotesField inherits Rectangle {
+    in property <string> value;
+    in property <bool> enabled: true;
+    callback committed(string);
+    background: Theme.screen;
+    border-width: Theme.rule-width;
+    border-color: Theme.rule-strong;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: text-input;
+    accessible-value: input.text;
+    init => { input.text = root.value; }
+    changed value => { if !input.has-focus { input.text = root.value; } }
+    input := TextInput {
+        x: Theme.space-sm;
+        y: Theme.space-sm;
+        width: parent.width - 2 * Theme.space-sm;
+        height: parent.height - 2 * Theme.space-sm;
+        accessible-role: none;
+        enabled: root.enabled;
+        color: Theme.ink;
+        font-size: Theme.text-body;
+        wrap: word-wrap;
+        selection-background-color: Theme.phosphor;
+        selection-foreground-color: Theme.panel-lo;
+        key-pressed(event) => {
+            if event.text == Key.Escape { self.text = root.value; self.clear-focus(); return accept; }
+            reject
+        }
+        changed has-focus => { if !self.has-focus && self.text != root.value { root.committed(self.text); } }
+    }
+    FocusRing { shown: input.has-focus; }
+}
+
+// `.setlist-workspace` as a dialog: the setlists of the project, the running order of one and the entry that is
+// selected. Every edit is the backend's (`ShowEdit`); this says what was typed or pressed.
+export component SetlistsDialog inherits Sheet {
+    title: @tr("show.workspace" => "Setlists");
+    close-label: @tr("dialog.close" => "Close");
+    sheet-width: 920px;
+    sheet-height: 600px;
+    dismissed => { ShowData.dialog-closed(); }
+
+    Text { text: @tr("show.workspaceNote" => "Arrange the show here. Edit each song on its timeline."); color: Theme.ink-dim; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        Select {
+            width: 220px;
+            options: ShowData.setlists;
+            current: ShowData.setlist-index;
+            enabled: !ShowData.locked && ShowData.setlists.length > 0;
+            picked(i) => { ShowData.list-picked(i); }
+        }
+        if ShowData.setlists.length > 0: TextField {
+            horizontal-stretch: 1;
+            value: ShowData.list-name;
+            enabled: !ShowData.locked;
+            committed(text) => { ShowData.rename-list(text); }
+        }
+        if ShowData.setlists.length == 0: Rectangle { horizontal-stretch: 1; }
+        Button { icon: "plus"; text: @tr("show.addSetlist" => "New setlist"); enabled: !ShowData.locked; clicked => { ShowData.new-list(); } }
+        if ShowData.setlists.length > 0: Button {
+            icon: "trash";
+            variant: ButtonVariant.danger;
+            text: @tr("show.removeSetlist" => "Remove setlist");
+            enabled: !ShowData.locked;
+            clicked => { ShowData.remove-list(); }
+        }
+    }
+    if ShowData.locked: Text { text: @tr("show.locked" => "Stop the setlist before editing."); color: Theme.amber; }
+    if ShowData.setlists.length == 0: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        spacing: 8px;
+        Text { text: @tr("show.emptyTitle" => "Build your running order"); color: Theme.ink; font-size: 18px; font-weight: Theme.weight-bold; horizontal-alignment: center; }
+        Text { text: @tr("show.emptyBody" => "Create a setlist, then add your timelines in the order you want to play them."); color: Theme.ink-dim; wrap: word-wrap; horizontal-alignment: center; }
+    }
+    if ShowData.setlists.length > 0: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 16px;
+        // The running order.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            Legend { text: @tr("show.runningOrder" => "Running order").to-uppercase(); }
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.screen;
+                border-width: Theme.rule-width;
+                border-color: Theme.rule;
+                clip: true;
+                if ShowData.entries.length == 0: VerticalLayout {
+                    padding: 16px;
+                    spacing: 4px;
+                    alignment: center;
+                    Text { text: @tr("show.emptyOrder" => "Your first entry goes here"); color: Theme.ink; font-weight: Theme.weight-bold; }
+                    Text { text: @tr("show.emptyEntries" => "Add timelines in show order. A timeline can appear more than once."); color: Theme.ink-dim; wrap: word-wrap; }
+                }
+                Flickable {
+                    content-height: lines.preferred-height;
+                    lines := VerticalLayout {
+                        alignment: start;
+                        for line[index] in ShowData.entries: Rectangle {
+                            height: 52px;
+                            background: index == ShowData.entry-index ? Theme.panel-hi : line-touch.has-hover ? Theme.panel : transparent;
+                            border-width: Theme.rule-width;
+                            border-color: index == ShowData.entry-index ? Theme.phosphor-dim : transparent;
+                            accessible-role: list-item;
+                            accessible-label: line.number + " " + line.name + ", " + line.summary;
+                            accessible-checkable: true;
+                            accessible-checked: index == ShowData.entry-index;
+                            accessible-action-default => { ShowData.entry-picked(index); }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 10px;
+                                Text { width: 24px; text: line.number; color: Theme.ink; font-family: Theme.font-measure; font-weight: Theme.weight-bold; vertical-alignment: center; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text { text: line.name; color: line.omitted ? Theme.ink-dim : Theme.ink; font-weight: Theme.weight-semibold; overflow: elide; }
+                                    Text { text: line.summary; color: Theme.ink-dim; font-size: 11px; overflow: elide; }
+                                }
+                                if line.has-notes: Text { text: @tr("show.notesShort" => "Notes"); color: Theme.amber; font-size: 11px; vertical-alignment: center; }
+                            }
+                            line-touch := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { ShowData.entry-picked(index); } }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Select {
+                    horizontal-stretch: 1;
+                    options: ShowData.timelines;
+                    current: ShowData.timeline-index;
+                    enabled: !ShowData.locked;
+                    picked(i) => { ShowData.timeline-picked(i); }
+                }
+                Button { icon: "plus"; text: @tr("show.addEntry" => "Add entry"); enabled: !ShowData.locked && ShowData.timeline-index >= 0; clicked => { ShowData.add-entry(); } }
+            }
+        }
+        // The entry that is selected.
+        VerticalLayout {
+            width: 320px;
+            spacing: 8px;
+            Legend { text: @tr("show.entrySettings" => "Selected entry").to-uppercase(); }
+            if ShowData.entry-index < 0: Text { text: @tr("show.selectEntryNote" => "Add a timeline to edit its transition and operator notes here."); color: Theme.ink-dim; wrap: word-wrap; }
+            if ShowData.entry-index >= 0: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("show.timeline" => "Timeline"); color: Theme.ink-dim; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; text: ShowData.entry-timeline; color: Theme.ink; font-weight: Theme.weight-semibold; vertical-alignment: center; overflow: elide; }
+                }
+                Text { text: @tr("show.entryName" => "Display name (optional)"); color: Theme.ink-dim; font-size: 12px; }
+                TextField {
+                    value: ShowData.entry-name;
+                    enabled: !ShowData.locked;
+                    placeholder: ShowData.entry-timeline;
+                    committed(text) => { ShowData.name-edited(text); }
+                }
+                Text { text: @tr("show.transition" => "At the end"); color: Theme.ink-dim; font-size: 12px; }
+                Select {
+                    options: ShowData.transitions;
+                    current: ShowData.entry-transition;
+                    enabled: !ShowData.locked;
+                    picked(i) => { ShowData.transition-picked(i); }
+                }
+                if ShowData.entry-transition == 2: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("show.delayMs" => "Wait (ms)"); color: Theme.ink-dim; vertical-alignment: center; }
+                    TextField {
+                        horizontal-stretch: 1;
+                        monospace: true;
+                        value: ShowData.entry-delay;
+                        enabled: !ShowData.locked;
+                        committed(text) => { ShowData.delay-edited(text); }
+                    }
+                }
+                Text { text: @tr("show.notes" => "Operator notes"); color: Theme.ink-dim; font-size: 12px; }
+                NotesField {
+                    vertical-stretch: 1;
+                    min-height: 64px;
+                    value: ShowData.entry-notes;
+                    enabled: !ShowData.locked;
+                    committed(text) => { ShowData.notes-edited(text); }
+                }
+                Checkbox {
+                    text: @tr("show.includeEntry" => "Include in this show");
+                    checked: !ShowData.entry-omitted;
+                    enabled: !ShowData.locked;
+                    toggled(on) => { ShowData.omitted-edited(!on); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { icon: "arrow-up"; text: @tr("show.up" => "Move up"); enabled: !ShowData.locked && ShowData.can-up; clicked => { ShowData.move-entry(-1); } }
+                    Button { icon: "arrow-down"; text: @tr("show.down" => "Move down"); enabled: !ShowData.locked && ShowData.can-down; clicked => { ShowData.move-entry(1); } }
+                }
+                Button {
+                    icon: "trash";
+                    variant: ButtonVariant.danger;
+                    text: @tr("show.removeEntry" => "Remove entry");
+                    enabled: !ShowData.locked;
+                    clicked => { ShowData.remove-entry(); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        Text { horizontal-stretch: 1; text: @tr("show.portableNote" => "Entries reference your timelines. You can use the same timeline more than once."); color: Theme.ink-dim; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
+        Button {
+            text: @tr("show.openLive" => "Go to Live");
+            enabled: !ShowData.locked && ShowData.entries.length > 0;
+            clicked => { ShowData.open-live(); }
+        }
+    }
+}
+
+// `.show-check`: the report of the check of the whole show, issue by issue, with a way to the place of each.
+export component CheckDialog inherits Sheet {
+    title: @tr("check.title" => "Check show");
+    close-label: @tr("check.close" => "Close show check");
+    sheet-width: 760px;
+    sheet-height: 560px;
+    dismissed => { ShowData.dialog-closed(); }
+
+    Text { text: @tr("check.note" => "Checks the operator orders, the MIDI and OSC tracks and the LTC and MTC outputs across all timelines. Muted tracks are excluded. No sound, MIDI or network traffic is sent; a real sound check is still required."); color: Theme.ink-dim; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Button {
+            text: ShowData.check-busy ? @tr("check.running" => "Checking the show…") : @tr("check.run" => "Check again");
+            enabled: !ShowData.check-busy && ShowData.stopped;
+            clicked => { ShowData.run-check(); }
+        }
+        if ShowData.check-done && !ShowData.check-busy: Text {
+            text: @tr("check.summary" => "Ready: {0}/{1} · Errors: {2} · Warnings: {3}", ShowData.check-ready, ShowData.check-orders, ShowData.check-errors, ShowData.check-warnings);
+            color: ShowData.check-errors > 0 ? Theme.signal : Theme.ink;
+            vertical-alignment: center;
+            accessible-role: text;
+        }
+    }
+    if ShowData.check-stale: Text { text: @tr("check.changed" => "The project or preferences changed. Run the check again before using these results."); color: Theme.amber; wrap: word-wrap; }
+    if ShowData.check-done && !ShowData.check-busy && ShowData.issues.length == 0: Text { text: @tr("check.clear" => "No issues found."); color: Theme.phosphor; }
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.screen;
+        border-width: Theme.rule-width;
+        border-color: Theme.rule;
+        clip: true;
+        Flickable {
+            content-height: items.preferred-height;
+            items := VerticalLayout {
+                alignment: start;
+                for issue[index] in ShowData.issues: VerticalLayout {
+                    if issue.heading != "": Rectangle {
+                        height: 28px;
+                        background: Theme.panel-lo;
+                        Text { x: 12px; text: issue.heading.to-uppercase(); color: Theme.ink-dim; font-size: 11px; font-weight: Theme.weight-semibold; letter-spacing: 0.14 * 11px; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        height: row.preferred-height + 16px;
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.grat-minor; }
+                        row := HorizontalLayout {
+                            padding: 8px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: issue.severity; color: issue.blocking ? Theme.signal : Theme.amber; font-weight: Theme.weight-bold; }
+                                Text { text: issue.text; color: Theme.ink; wrap: word-wrap; }
+                                if issue.name != "": Text { text: issue.name; color: Theme.ink; font-family: Theme.font-measure; font-size: 12px; wrap: word-wrap; }
+                                if issue.timeline != "": Text { text: issue.timeline; color: Theme.ink-dim; font-size: 12px; }
+                            }
+                            if issue.action != "": VerticalLayout {
+                                alignment: center;
+                                Button { text: issue.action; enabled: !ShowData.check-stale && ShowData.stopped; clicked => { ShowData.visit(index); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

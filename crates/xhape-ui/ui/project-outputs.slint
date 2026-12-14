@@ -1,0 +1,79 @@
+import { Theme } from "theme.slint";
+import { Button, Checkbox, TextField } from "widgets.slint";
+
+export struct ProjectRoute {
+    kind: string, id: string, name: string, host: string, number: string, sacn: bool,
+}
+export global ProjectOutputs {
+    in-out property <bool> available;
+    in-out property <bool> active;
+    in-out property <[ProjectRoute]> routes;
+    callback change(ProjectRoute, bool);
+}
+
+component RouteLine inherits VerticalLayout {
+    in property <ProjectRoute> source;
+    in property <bool> network: source.kind == "osc" || source.kind == "dmx";
+    in property <bool> add: source.id == "";
+    in-out property <ProjectRoute> draft: source;
+    callback remove();
+    changed source => { root.draft = root.source; }
+    spacing: Theme.space-sm;
+    padding-top: Theme.space-sm;
+    padding-bottom: Theme.space-sm;
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        if root.source.kind == "signal": Text {
+            horizontal-stretch: 1; text: root.source.name; color: Theme.ink; vertical-alignment: center;
+        }
+        if root.source.kind != "signal": TextField {
+            horizontal-stretch: 1;
+            value: root.source.name;
+            placeholder: @tr("prefs.name" => "Name");
+            accessible-label: self.placeholder;
+            typed(t) => { root.draft.name = t; }
+        }
+        if root.source.kind == "dmx": Checkbox {
+            text: "sACN"; checked: root.source.sacn;
+            toggled(on) => { root.draft.sacn = on; }
+        }
+        if root.source.kind != "signal" || root.add: Button {
+            horizontal-stretch: 0;
+            text: root.add ? @tr("prefs.addRoute" => "Add") : @tr("prefs.apply" => "Apply");
+            clicked => { ProjectOutputs.change(root.draft, false); }
+        }
+        if !root.add: Button {
+            horizontal-stretch: 0;
+            text: @tr("prefs.remove" => "Remove");
+            clicked => { root.remove(); }
+        }
+    }
+    if root.network: HorizontalLayout {
+        spacing: Theme.space-sm;
+        TextField {
+            value: root.source.host; placeholder: @tr("prefs.host" => "Host or IP address");
+            accessible-label: self.placeholder;
+            typed(t) => { root.draft.host = t; }
+        }
+        if root.source.kind == "osc": TextField {
+            width: 110px; value: root.source.number; placeholder: @tr("prefs.port" => "UDP port");
+            accessible-label: self.placeholder;
+            typed(t) => { root.draft.number = t; }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.rule; }
+}
+
+export component ProjectPanel inherits VerticalLayout {
+    callback remove(ProjectRoute);
+    for route in ProjectOutputs.routes: VerticalLayout {
+        if route.kind == "heading": Text {
+            height: 32px; text: route.name; color: Theme.phosphor;
+            font-size: Theme.text-status; font-weight: 600; vertical-alignment: center;
+        }
+        if route.kind != "heading": RouteLine {
+            source: route;
+            remove => { root.remove(route); }
+        }
+    }
+}

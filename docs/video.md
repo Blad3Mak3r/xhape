@@ -1,7 +1,7 @@
 # Video decoding
 
 Video tracks ([project format](project-format.md), version 13) are decoded by the `xhape-video` crate
-(`src-tauri/crates/xhape-video/`) through **FFmpeg**. This page records why, what the crate does, and what building
+(`crates/xhape-video/`) through **FFmpeg**. This page records why, what the crate does, and what building
 Xhape needs now that it links FFmpeg. How to use video in a show is in [Video and projection mapping](video-output.md).
 
 ## Why FFmpeg
@@ -25,7 +25,7 @@ decide which decoders the shipped FFmpeg contains.
 The Rust bindings are [`ffmpeg-next`](https://crates.io/crates/ffmpeg-next), with only the `format`, `codec` and
 `software-scaling` features (demuxing, decoding and the conversion to RGBA).
 
-Live cameras and capture cards are read by their own crate, `xhape-capture` (`src-tauri/crates/xhape-capture/`), through
+Live cameras and capture cards are read by their own crate, `xhape-capture` (`crates/xhape-capture/`), through
 FFmpeg's **libavdevice** (`dshow` on Windows, `avfoundation` on macOS, `v4l2` on Linux). Building needs the libavdevice
 headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdevice60` and the Windows installer ships the
 `avdevice` and `avfilter` DLLs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
@@ -129,8 +129,8 @@ FFmpeg's HAP decoder still hands over RGBA, so the frames are uploaded to the gr
 **Composition > Start recording** in a VJ show writes the composition to a HAP `.mov` (see
 [VJ mode](vj-mode.md#recording)). Three threads share the work, none of them tied to an output window:
 
-1. `xhape-vj-record` (`src-tauri/src/vj_record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
-   exactly as an output window does (`video_output::grid_frame`: the grid's clock, the modulated values, the deck's
+1. `xhape-vj-record` (`crates/xhape-app/src/video/record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
+   exactly as an output window does (`video::output::grid_frame`: the grid's clock, the modulated values, the deck's
    pictures, the group looks and the composition's effects) and draws it with `xhape_render::Screen::offscreen()`, a
    device with no surface. `Screen::capture` runs the same passes as `Screen::draw` (`stage`, `draw_composition`,
    `present_pass`) into an 8-bit sRGB texture of the composition's size, copies it to one of three `MAP_READ` buffers
@@ -181,7 +181,7 @@ An open project has one or more **screens**, each with its own slices and option
 project stores the display identifier and window mode in `output.screens`. In automatic mode the output is windowed on
 Xhape’s display and full screen on another display. To share a setup across projects, see [Reusing a video output](video-output.md#reusing-a-video-output).
 
-`src-tauri/src/video_output/` owns the windows. The `xhape-video-screens` thread follows the open document, its assigned
+`crates/xhape-app/src/video/output/` owns the windows (the platform makes them, through `xhape_app::video::Windowing`). The `xhape-video-screens` thread follows the open document, its assigned
 displays and their availability. It closes the old project’s windows when the document changes and opens only the assigned
 screens of the current project. Each window's surface is made on the main thread (macOS requires it), and a
 render thread (`xhape-video-output`, one per window, all sharing one `VideoDeck`, so a clip is decoded once however many screens show it) starts the GPU device and then, once per display refresh, reads the transport
@@ -218,7 +218,7 @@ A layer with a `transition` time keeps drawing the clip it replaces until the ne
 effect the new clip fades in over the old one, with `add` the old one fades out while the new one fades in. Launching the
 clip that already plays restarts it at once. A clip launched on a layer that plays nothing fades in, and a stopped layer (by hand, by a column without a clip on it, or a piano clip let go) fades out, over the same time. Changing the transition time while a transition runs makes it go on from where it is at the new speed (`GridPlay::retime`, on every command and read of the play state). Each layer is composited over the layers below it, as Resolume does: with its own alpha times its opacity as the cover, `result = mix(below, blend(below, picture), cover)`, so where a layer is clear (a Text Block's background, a PNG's transparent pixels, an empty layer in between) what is below shows untouched, and the opacity fades between the light below and the blended one. The blends (`xhape_render::Blend`, the same formulas on the GPU and in the monitor's CPU twin `composite.rs`; the layers are mixed in sRGB-encoded (gamma) values, as Resolume does, so Multiply, Overlay, Screen and the opacity fades look the same as there) are, as the layer strip groups them: `alpha`; `darken`, `multiply`, `colorBurn`; `lighten`, `screen`, `colorDodge`; `overlay`, `softLight`, `hardLight`, `linearLight`, `vividLight`, `pinLight`; `add`, `subtract`, `difference`, `differenceInverted`, `exclusion`; `hue`, `saturation`, `color`, `luminosity`; and the keys and masks `alphaCut`, `lumaKey`, `lumaKeyInverted`, `lumaIsAlpha`, `mask50`, `rgb`, `displace`. The separable ones are the W3C Compositing and Blending formulas, linear, vivid and pin light the usual Photoshop ones, and the four non-separable ones the W3C `SetLum`/`SetSat` ones. Every blend, `alpha` included, needs the light below, so a frame is drawn into the composition's textures (the path of the composition effects, with none applied): each layer copies the texture drawn so far into the other one and reads it as it draws (one copy and one draw per layer). The textures hold linear light, which the effects and the window's sRGB output expect; the blend shader encodes the light below and the picture to sRGB, mixes them, and decodes the result. The keys and masks work on encoded values like the rest, with `luma` the W3C `0.3 R + 0.59 G + 0.11 B` of the layer's colour, and `cover` the layer's alpha times its opacity (then times the soft edge and masks, as always); Resolume's page leaves the details open, so these are the standard readings: `alphaCut` is a hard cut, the layer replacing what is below where `cover >= 0.5` and leaving it elsewhere; `lumaKey` shows the layer by `cover × luma` (dark parts transparent) and `lumaKeyInverted` by `cover × (1 - luma)`; `lumaIsAlpha` shows it by `opacity × luma` wherever the layer has a picture, its own alpha ignored; `differenceInverted` is `1 - |below - layer|`; `mask50` is not drawn, it multiplies what is below by `luma` (white keeps it, black blacks it out, grey half) by `cover`; `rgb` takes the layer over one channel at a time as `cover` rises, blue up to a third, green up to two thirds, red to the end (Resolume says only that it removes the blue, green and red channels until the layer is fully revealed); `displace` is not drawn, it shows what is below read sideways by `(luma - 0.5) × 20%` of the width (white pushes it left, black right, mid grey leaves it), at the pixel rounded and clamped to the picture's edges, by `cover`. Resolume's Displace has no amount we know of, so the 20% is ours. A layer that is not `alpha` never hides the ones below it.
 
-The app crate's `vj_commands.rs` holds what plays, which is never stored. Its commands answer with what plays now
+The `xhape-app` crate's `vj/` module holds what plays, which is never stored. Its commands answer with what plays now
 (`{ playing: [{ layer, clip, seconds, position, progress, remaining, region, cues, rate, passSeconds, level, transition, stopping }], column, crossfader }`:
 `position` is where each clip's playhead is in the whole clip, `progress` where it is in its region, `level` how much of it reaches the output, `transition` how far its
 layer's transition is while one runs, `stopping` whether the layer is fading out, and `column` the column launched last while its
@@ -235,7 +235,7 @@ clips play):
 | `vj_crossfader` | `position` | Moves the crossfader, 0 (side A) to 1 (side B). |
 | `vj_play_state` | | Reads what plays. |
 
-A VJ show has a menu bar and keys of its own (`src/vj/menus.ts`): File, Edit, Composition, Deck, Layer, Clip, Output,
+A VJ show has a menu bar and keys of its own (`xhape-app/src/vj_view/`, drawn by `ui/vj-menu.slint`): File, Edit, Composition, Deck, Layer, Clip, Output,
 View and Help, with no tracks, timelines or transport. Its keys are Resolume's defaults and nothing else (Ctrl+N/O/S/Shift+S, Ctrl+Z/Y, Ctrl+K/L/T for a new deck, layer or
 column, Ctrl+Shift+A for the output, Ctrl+Shift+M/K/O/X for the map mode); see [Keys](vj-mode.md#keys). The timeline's keys
 do nothing in a VJ show, and every other key is free to map.
@@ -256,7 +256,7 @@ the timecode runs; a click on the tag opens the page. Xhape's own transport does
 Resolume; it keeps playing, and the fold is saved with the show (`collapsed`).
 
 Output > Advanced output (Ctrl+Shift+A) opens the VJ show's video output in its own window
-(`src/vj/AdvancedOutput.tsx`). On the left are the screens, each with its slices and masks and an eye to hide one. In
+(`ui/advanced-output.slint`). On the left are the screens, each with its slices and masks and an eye to hide one. In
 the middle, **Input selection** shows the live composition with each slice's rectangle to move or resize, and **Output
 transformation** shows the selected screen as it will look: each slice cut from the composition and placed on its four
 corners in perspective, with the masks over them in black (soft edges are left to the real output). On the right are the
@@ -265,9 +265,9 @@ of Preferences, which a VJ show does not list, together with the pages it has no
 operator, LTC, MTC and OSC destinations).
 
 The VJ screen (`src/vj/`) shows the layers as strips with a fader each for master (M), audio (A), video (V) and
-transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video_output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in `npm run tauri dev`. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.
+transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video::output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in a debug build. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.
 
-A clip launched on the grid plays the sound of its video, at the level of the layer's A fader (`Layer.volume`) times its master and its crossfader side; the opacity is the picture's and does not touch it. A bypassed layer, or any layer while another is soloed, is silent. The backend builds the sound (`vj_audio::refresh`, from the grid, the project and the sound decoded for the cues, `video:<id>` in the audio cache) and leaves it to the output's audio callback through a mutex the callback only `try_lock`s (`xhape_engine::grid_audio`), so it never waits; the callback mixes it on the programme's channels whether the transport plays or not. Sound and picture wrap together (Loop, Once, PingPong, which plays the sound backwards on the way back), and a layer's transition fades the sound in and out as it does the picture. A video is decoded on a thread of its own the first time a clip of it plays, and its sound joins in step when ready. The sound needs the output to be open, as the VJ screen does; stills and generators have none. The routing of tracks to interface channels (Audio routing) does not carry it yet.
+A clip launched on the grid plays the sound of its video, at the level of the layer's A fader (`Layer.volume`) times its master and its crossfader side; the opacity is the picture's and does not touch it. A bypassed layer, or any layer while another is soloed, is silent. The backend builds the sound (`App::vj_refresh_sound`, from the grid, the project and the sound decoded for the cues, `video:<id>` in the audio cache) and leaves it to the output's audio callback through a mutex the callback only `try_lock`s (`xhape_engine::grid_audio`), so it never waits; the callback mixes it on the programme's channels whether the transport plays or not. Sound and picture wrap together (Loop, Once, PingPong, which plays the sound backwards on the way back), and a layer's transition fades the sound in and out as it does the picture. A video is decoded on a thread of its own the first time a clip of it plays, and its sound joins in step when ready. The sound needs the output to be open, as the VJ screen does; stills and generators have none. The routing of tracks to interface channels (Audio routing) does not carry it yet.
 
 A VJ project also takes still images (PNG, JPEG, WebP, BMP, TIFF, GIF, and [SVG](#svg)), imported like videos. FFmpeg reads one as a
 video of one frame (`VideoFile` opens a file that has no length as one frame, and does not seek a file still at its
@@ -493,7 +493,7 @@ instant of the grid's clock and how fast it moves, folded by the same function, 
 callback reads the decoded sound at a fractional frame with linear interpolation (varispeed: the pitch follows the speed
 and the tempo), backwards in reverse, and a paused clip is silent. The callback cannot count beats, so a clip that lasts
 a number of beats is turned into its rate when the mix is built; the mix is built again when the tempo changes
-(`modulation.rs`' timer checks it for clips with a beat tempo) and whenever what plays changes. When a new mix takes a
+(`xhape-app/src/modulation.rs`' timer checks it for clips with a beat tempo) and whenever what plays changes. When a new mix takes a
 voice somewhere else (a scrub, a cue, a clip that ends or starts moving), the old place fades out and the new one in over
 one mix chunk (256 frames, about 5 ms) so the jump does not click; the wrap of a loop is not smoothed.
 
@@ -532,13 +532,13 @@ lock-free single producer ring buffer of 65536 samples (no allocation, no lock, 
 of the app drains it and analyses it, and feeds silence when nothing arrives so the bands fall away. The composition bar
 has a small meter of the four readings (`vj_analysis_levels`) that opens the page.
 
-**Drawing.** Each frame step of the screens and of the monitor asks `modulation.rs` for the grid with its modulated values
+**Drawing.** Each frame step of the screens and of the monitor asks `xhape-app/src/modulation.rs` for the grid with its modulated values
 in place of the stored ones (`xhape_project::vj_modulation::modulate`: effect settings, layer `master` and `opacity`, clip
 `scale` and `position`, and a generator's numbers), and draws that. The stored project is never changed, a whole-number setting is rounded and every
 value is cut to its range. A grid with no modulation is not copied.
 
 **Sound.** A layer's `volume` and `master` reach the grid's sound, which is built ahead of the audio callback as a
-`GridMix`. While any of them is modulated, a timer rebuilds the mix from the modulated grid thirty times a second (`vj_audio::refresh`),
+`GridMix`. While any of them is modulated, a timer rebuilds the mix from the modulated grid thirty times a second (`App::vj_refresh_sound`),
 and the callback smooths each voice's gain from where it was to the new one across a chunk. Nothing is evaluated in the
 callback, which would have to share the clock and the analysis with it; the price is a gain that moves in 33 ms steps.
 
@@ -566,7 +566,7 @@ their outlines, passed in a uniform (`video_mask_edit` edits them).
 
 The slices and display assignments belong to the project (`output.screens`, see [the format](project-format.md)).
 Slice coordinates are fractions of a width or height, so a mapping keeps its shape on another resolution.
-The operations in `src-tauri/crates/xhape-project/src/mapping/` keep a rectangle inside the picture and a corner within
+The operations in `crates/xhape-project/src/mapping/` keep a rectangle inside the picture and a corner within
 one screen past each edge. The editor sends `video_mapping_edit` at the end of the drag, so a drag is one undo step. `xhape-render` draws each slice as two triangles with perspective-correct texture
 coordinates (each corner weighted by its distance to where the diagonals cross), so a leaning slice does not bend
 along its diagonal.
@@ -582,7 +582,7 @@ FFmpeg's development files (headers and libraries) must be installed to build th
 | --- | --- |
 | Ubuntu / Debian | `sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev` (plus `clang` and `pkg-config`) |
 | macOS | `brew install ffmpeg pkg-config` |
-| Windows | `pwsh scripts/fetch-ffmpeg.ps1` downloads the shared LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) into `src-tauri/ffmpeg`. Set `FFMPEG_DIR` to that folder, and add its `bin` to `PATH` for `cargo test`. The app build copies the DLLs next to the executable. |
+| Windows | `pwsh scripts/fetch-ffmpeg.ps1` downloads the shared LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) into `ffmpeg`. Set `FFMPEG_DIR` to that folder, and add its `bin` to `PATH` for `cargo test`. The app build copies the DLLs next to the executable. |
 
 The bindings are generated with bindgen, which needs libclang (CI already sets `LIBCLANG_PATH` on Windows for the
 ASIO bindings). CI installs FFmpeg in `.github/actions/linux-deps`, `.github/actions/macos-deps` and
@@ -594,12 +594,12 @@ Xhape always ships the FFmpeg it was built against, so a user installs nothing e
 
 | Installer | How FFmpeg comes with it |
 | --- | --- |
-| Windows (NSIS) | `src-tauri/tauri.windows.conf.json` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `src-tauri/ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
+| Windows (NSIS) | `xhape-ui/Packager.toml` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
 | Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries. |
 | Linux deb / rpm | The package depends on the runner's FFmpeg libraries (`libavformat60` and the rest; for rpm, their sonames), which the package manager installs. The release workflow stops if the runner's FFmpeg major versions no longer match `tauri.conf.json`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |
 
-On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `src-tauri/dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has).
+On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has).
 
 The shipped build is LGPL, so FFmpeg can be replaced by the user, as the licence requires.
 

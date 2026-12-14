@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Xhape
+Comment=Show control and VJ software with a timecode timeline
+Exec=xhape %F
+Icon=xhape
+Categories=AudioVideo;Audio;Video;
+MimeType=application/x-xhape;
+Terminal=false

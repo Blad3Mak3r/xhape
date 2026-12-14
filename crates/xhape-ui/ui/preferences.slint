@@ -1,0 +1,296 @@
+import { TitleBar } from "title-bar.slint";
+import { ProjectRoute, ProjectPanel, ProjectOutputs } from "project-outputs.slint";
+import { BaseWindow } from "base-window.slint";
+import { Theme } from "theme.slint";
+import { Button, Select, TextField, MenuEntry, Checkbox, ModalDialog } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct PreferenceRow {
+    id: string, label: string, value: string, detail: string, fault: bool, options: [MenuEntry], current: int,
+    command:string, shortcut: bool, folder: bool, modified: bool, group: string, signal: ProjectRoute,
+}
+
+export component PreferencesWindow inherits BaseWindow {
+    title: @tr("menu.setup" => "Preferences");
+    no-frame: true;
+    always-on-top: true;
+    callback drag-window();
+    callback minimize();
+    callback maximize();
+    preferred-width: 1040px;
+    preferred-height: 720px;
+    min-width: 760px;
+    min-height: 520px;
+    in property <[string]> pages;
+    in property <int> page;
+    in property <string> hint;
+    in property <[PreferenceRow]> rows;
+    in property <string> notice;
+    in property <bool> failed;
+    in property <bool> busy;
+    in property <bool> learning;
+    in property <int> learn-action;
+    in property <bool> shortcuts;
+    in property <bool> voices;
+    private property <ProjectRoute> removal;
+    private property <ProjectRoute> level;
+    private property <string> confirm;
+    private property <int> driver-index;
+    private property <string> recording;
+    callback advanced();
+    callback navigate(int);
+    callback edit(string, string, int);
+    callback bind-key(string, string, bool, bool, bool, bool);
+    callback search(string);
+    callback refresh();
+    callback done();
+
+    VerticalLayout {
+        width: root.width;
+        height: root.height;
+        TitleBar {
+            window-maximized: root.maximized;
+            title: root.title;
+            drag-window => { root.drag-window(); }
+            minimize => { root.minimize(); }
+            maximize => { root.maximize(); }
+            close-window => { root.done(); }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: 232px;
+                background: Theme.panel-lo;
+                VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: Theme.space-s;
+
+                    for title[i] in root.pages: Button {
+                        height: 36px;
+                        flat: true;
+                        text: title;
+                        align-start: true;
+                        variant: root.page == i ? primary : neutral;
+                        clicked => { list.content-y = 0px; root.navigate(i); }
+                    }
+                    Rectangle {}
+                    if ProjectOutputs.available: Button {
+                        text: @tr("prefs.project" => "Project outputs");
+                        variant: ProjectOutputs.active ? primary : neutral;
+                        enabled: !root.busy;
+                        clicked => { root.navigate(root.pages.length); }
+                    }
+                    if !ProjectOutputs.active: Button { text: @tr("prefs.refresh" => "Refresh devices"); enabled: !root.busy; clicked => { root.refresh(); } }
+                }
+            }
+            VerticalLayout {
+                padding: 24px;
+                spacing: Theme.space-md;
+                Text { text: ProjectOutputs.active ? @tr("prefs.project" => "Project outputs") : root.pages[root.page]; color: Theme.ink; font-size: 23px; font-weight: 600; }
+                Text { text: root.hint; color: Theme.ink-dim; wrap: word-wrap; }
+                if root.shortcuts: HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    TextField { horizontal-stretch: 1; placeholder: @tr("prefs.filter" => "Find an action…"); typed(t) => { list.content-y = 0px; root.search(t); } }
+                    Button { horizontal-stretch: 0; text: @tr("shortcuts.resetAll" => "Reset all"); enabled: !root.busy; clicked => { root.confirm = "keys"; } }
+                }
+                list := ScrollView {
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        alignment: start;
+                        padding-right: Theme.space-sm;
+                        if ProjectOutputs.active: ProjectPanel {
+                            remove(r) => { root.removal = r; root.confirm = "remove"; }
+                        }
+                        if root.voices: VerticalLayout {
+                            padding-bottom: Theme.space-sm;
+                            spacing: Theme.space-md;
+                            Text { text: @tr("voice.apiKey" => "ElevenLabs API key"); color: Theme.ink; }
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                Rectangle {
+                                    background: Theme.screen; horizontal-stretch: 1;
+                                    border-color: secret.has-focus ? Theme.phosphor : Theme.rule-strong;
+                                    border-width: 1px;
+                                    secret := TextInput {
+                                        x: 8px; width: parent.width - 16px; height: parent.height;
+                                        input-type: password; color: Theme.ink;
+                                        accessible-label: @tr("voice.apiKey" => "ElevenLabs API key");
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Button {
+                                    horizontal-stretch: 0;
+                                    text: @tr("voice.saveKey" => "Save key");
+                                    enabled: !root.busy && secret.text != "";
+                                    clicked => {
+                                        root.edit("save-key", secret.text, session.checked ? 1 : 0);
+                                        secret.text = "";
+                                    }
+                                }
+                                Button {
+                                    horizontal-stretch: 0;
+                                    text: @tr("voice.deleteKey" => "Delete key");
+                                    enabled: !root.busy;
+                                    clicked => { root.confirm = "delete-key"; }
+                                }
+                            }
+                            session := Checkbox { text: @tr("voice.sessionOnly" => "Use key for this session only"); checked: true; }
+                            HorizontalLayout {
+                                alignment: start; spacing: Theme.space-sm;
+                                Button {
+                                    text: @tr("voice.loadVoices" => "Load account voices");
+                                    enabled: !root.busy; clicked => { root.edit("list-voices", "", 0); }
+                                }
+                                Button {
+                                    text: @tr("voice.testOutput" => "Test operator output");
+                                    tooltip: @tr("voice.testNote" => "Plays a bundled spoken test in English on the operator interface. No ElevenLabs request or timecode is sent.");
+                                    enabled: !root.busy; clicked => { root.edit("test-voice", "", 0); }
+                                }
+                            }
+                        }
+                        for row in root.rows: VerticalLayout {
+                            if row.group != "": HorizontalLayout {
+                                padding-top: 16px;
+                                padding-bottom: 6px;
+                                Text {
+                                    text: row.group; color: Theme.phosphor; horizontal-stretch: 1;
+                                    font-size: 15px; font-weight: 650; vertical-alignment: center;
+                                }
+                                if row.signal.kind == "signal" && row.signal.id != "": Button {
+                                    horizontal-stretch: 0;
+                                    text: @tr("prefs.remove" => "Remove");
+                                    enabled: !root.busy; flat: true;
+                                    clicked => { root.removal = row.signal; root.confirm = "remove"; }
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-top: row.shortcut ? 8px : 14px;
+                                padding-bottom: row.shortcut ? 8px : 14px;
+                                spacing: Theme.space-lg;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    if row.signal.kind != "signal" || row.signal.id != "": Text {
+                                        text: row.label; color: Theme.ink; font-size: 14px; font-weight: 550; wrap: word-wrap;
+                                    }
+                                    if row.signal.kind == "clock": Checkbox {
+                                        text: @tr("prefs.sendClock" => "Send MIDI clock in this project");
+                                        checked: row.signal.id != "";
+                                        enabled: !root.busy;
+                                        toggled(on) => { ProjectOutputs.change(row.signal, !on); }
+                                    }
+                                    if row.signal.kind == "level": Text {
+                                        text: @tr("prefs.projectLevel" => "Saved in the project"); color: Theme.ink-dim; font-size: Theme.text-status;
+                                    }
+                                    if row.detail != "": Text {
+                                        text: row.detail; color: row.fault ? Theme.signal : Theme.ink-dim;
+                                        font-size: Theme.text-status; wrap: word-wrap;
+                                    }
+                                    if row.folder: TextField {
+                                        accessible-label: row.label; monospace: true;
+                                        value: row.value; enabled: !root.busy;
+                                        committed(path) => { root.edit(row.id, path, -1); }
+                                    }
+                                }
+                                if row.signal.kind == "signal" && row.signal.id == "": Button {
+                                    horizontal-stretch: 0;
+                                    min-width: 190px;
+                                    text: "+  " + row.label;
+                                    enabled: !root.busy;
+                                    clicked => { ProjectOutputs.change(row.signal, false); }
+                                }
+                                if row.options.length > 0: Select {
+                                    accessible-label: row.label; width: clamp(root.width * 0.31, 220px, 360px); options: row.options; current: row.current; placeholder: row.value;
+                                    enabled: !root.busy;
+                                    picked(n) => {
+                                        if n != row.current {
+                                            if row.id == "driver" { root.driver-index = n; root.confirm = "driver"; }
+                                            else { root.edit(row.id, "", n); }
+                                        }
+                                    }
+                                }
+                                if row.shortcut: Button {
+                                    horizontal-stretch: 0; width: 146px; tooltip: row.value; text: row.value; enabled: !root.busy;
+                                    clicked => { root.recording = row.id; capture.focus(); }
+                                }
+                                if row.shortcut: Button {
+                                    width: 76px; text: @tr("shortcuts.clear" => "Clear"); enabled: !root.busy;
+                                    clicked => { root.edit(row.id, "", -1); }
+                                }
+                                if row.folder: Button {
+                                    horizontal-stretch: 0; text: @tr("prefs.browse" => "Choose…"); enabled: !root.busy;
+                                    clicked => { root.edit(row.id, row.value, -3); }
+                                }
+                                if row.shortcut || row.folder: Button {
+                                    width: 112px; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
+                                    clicked => { root.edit(row.id, "", -2); }
+                                }
+                                if row.command != "": Button {
+                                    horizontal-stretch: 0; text: row.command; enabled: !root.busy;
+                                    clicked => {
+                                        if row.id == "advanced" {root.advanced();}
+                                        else {root.edit(row.id,"",-1);}
+                                    }
+                                }
+                                if row.command == "" && !row.shortcut && !row.folder && row.options.length == 0 && (row.signal.kind == "" || row.signal.kind == "level"): TextField {
+                                    accessible-label: row.label; width: 160px; value: row.value; enabled: !root.busy;
+                                    committed(t) => {
+                                        if row.signal.kind == "level" {
+                                            root.level = row.signal;
+                                            root.level.number = t;
+                                            ProjectOutputs.change(root.level, false);
+                                        } else { root.edit(row.id, t, -1); }
+                                    }
+                                }
+                            }
+                            Rectangle { height: 1px; background: Theme.rule; }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.rule; }
+        HorizontalLayout {
+            padding: Theme.space-lg; spacing: Theme.space-md;
+            Text {
+                horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center;
+                color: root.failed ? Theme.signal : Theme.ink-dim;
+                text: root.busy ? @tr("prefs.busy" => "Updating…") : root.notice != "" ? root.notice : root.page == 1 ? @tr("prefs.saveProject" => "Save the project to keep these changes. Undo is available in the editor.") : @tr("prefs.local" => "Changes are saved automatically on this computer.");
+            }
+            Button { width: 108px; text: @tr("prefs.done" => "Done"); clicked => { root.done(); } }
+        }
+    }
+    Rectangle {
+        visible: root.recording != "";
+        background: Theme.screen.transparentize(10%);
+        TouchArea { clicked => { root.recording = ""; } }
+        Text { text: @tr("shortcuts.recording" => "Press the new keys") + "  ·  Esc"; color: Theme.phosphor; font-size: 20px; }
+        capture := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Escape { root.recording = ""; }
+                else { root.bind-key(root.recording, e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta); }
+                return accept;
+            }
+        }
+    }
+    private property <string> confirmation-title: root.confirm == "remove" ? @tr("prefs.remove" => "Remove")
+        : root.confirm == "driver" ? @tr("prefs.driver" => "Change audio driver")
+        : root.confirm == "keys" ? @tr("shortcuts.resetAll" => "Reset all") : @tr("voice.deleteKey" => "Delete key");
+    if root.confirm != "": ModalDialog {
+        title: root.confirmation-title;
+        body: root.confirm == "remove" ? @tr("prefs.removeHint" => "Remove this output? Tracks using it may go silent.")
+            : root.confirm == "driver" ? @tr("prefs.driverHint" => "Changing drivers clears all audio and LTC routes on this computer. Continue?")
+            : root.confirm == "keys" ? @tr("prefs.resetHint" => "Restore all default shortcuts on this computer?")
+            : @tr("prefs.deleteHint" => "Remove the API key from this session and the system credential store?");
+        dismissed => { root.confirm = ""; }
+        Button { text: @tr("prefs.cancel" => "Cancel"); clicked => { root.confirm = ""; } }
+        Button { text: root.confirmation-title; variant: danger; clicked => {
+                if root.confirm == "remove" { ProjectOutputs.change(root.removal, true); }
+                else { root.edit(root.confirm == "keys" ? "" : root.confirm, "", root.confirm == "driver" ? root.driver-index : -2); }
+                root.confirm = "";
+            } }
+    }
+    changed page => { list.content-y = 0px; }
+    public function captured() { root.recording = ""; root.confirm = ""; }
+}

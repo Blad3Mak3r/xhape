@@ -1,0 +1,59 @@
+import { Theme } from "theme.slint";
+
+// The 5x7 dot-matrix face of the faceplate readout (`DotMatrix.tsx`). A row is the bits of its five dots, the
+// leftmost the highest. Code 10 is the colon and 11 the semicolon of drop-frame, one dot wide.
+global DotFont {
+    out property <[[int]]> rows: [
+        [14, 17, 19, 21, 25, 17, 14],
+        [4, 12, 4, 4, 4, 4, 14],
+        [14, 17, 1, 2, 4, 8, 31],
+        [30, 1, 1, 14, 1, 1, 30],
+        [2, 6, 10, 18, 31, 2, 2],
+        [31, 16, 30, 1, 1, 17, 14],
+        [6, 8, 16, 30, 17, 17, 14],
+        [31, 1, 2, 4, 8, 8, 8],
+        [14, 17, 17, 14, 17, 17, 14],
+        [14, 17, 17, 15, 1, 2, 12],
+        [0, 0, 1, 0, 1, 0, 0],
+        [0, 0, 1, 0, 1, 1, 0],
+    ];
+}
+
+component DotGlyph inherits Rectangle {
+    in property <int> code;
+    in property <length> cell;
+    in property <length> dot;
+    private property <int> cols: root.code >= 10 ? 1 : 5;
+    width: root.cols * root.cell;
+    height: 7 * root.cell;
+    for y in 7: Rectangle {
+        for x in root.cols: Rectangle {
+            x: x * root.cell;
+            y: y * root.cell;
+            width: root.dot;
+            height: root.dot;
+            background: Math.mod(Math.floor(DotFont.rows[root.code][y] / Math.pow(2, root.cols - 1 - x)), 2) == 1 ? Theme.phosphor : Theme.ghost;
+        }
+    }
+}
+
+// A line of glyphs (digits 0 to 9, 10 for the colon) with a blank cell between them. `cell` is the pitch of a dot
+// and `dot` the lit part of it, so the dots never touch.
+export component DotMatrix inherits Rectangle {
+    in property <[int]> glyphs: [0, 0, 10, 0, 0, 10, 0, 0, 10, 0, 0];
+    in property <length> cell: 6px;
+    in property <string> label;
+    accessible-role: image;
+    accessible-label: root.label;
+    preferred-width: row.preferred-width;
+    preferred-height: 7 * root.cell;
+    row := HorizontalLayout {
+        spacing: root.cell;
+        alignment: start;
+        for code in root.glyphs: DotGlyph {
+            code: code;
+            cell: root.cell;
+            dot: root.cell - max(1px, round(root.cell / 1px * 0.12) * 1px);
+        }
+    }
+}

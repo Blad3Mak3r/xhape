@@ -1,0 +1,147 @@
+import { Theme } from "theme.slint";
+import { Button, ButtonVariant, MenuEntry, MenuKind, ModalFrame, Select } from "widgets.slint";
+
+// The question an import of mappings asks when it would overwrite some the show has (plan item V7b), as
+// `src/vj/MapImportDialog.tsx` draws it: each clash with what drives it, what it drove and what it would drive, and
+// what to do about it, for all at once or one by one. What is asked is `xhape_app::vj_view::mapfile`'s; the glue
+// (`src/vj_editor/mapfile.rs`) writes it here and hears the answer. Every word is the glue's, by the key of `src/i18n`.
+
+// A clash: what drives, what it drives now, what the file would have it drive, and whether the show's is kept.
+export struct ClashRow {
+    source: string,
+    was: string,
+    now: string,
+    keep: bool,
+}
+
+export global MapFileData {
+    in-out property <bool> asking;
+    in-out property <string> title;
+    in-out property <string> body;
+    in-out property <[ClashRow]> rows;
+    in-out property <string> overwrite;
+    in-out property <string> keep;
+    in-out property <string> cancel;
+    in-out property <string> replace-all;
+    in-out property <string> keep-existing;
+    in-out property <string> go;
+    // A clash is set to be kept (true) or overwritten, by its place in the list.
+    callback set(int, bool);
+    callback replace-all-chosen();
+    callback keep-existing-chosen();
+    callback go-chosen();
+    callback cancelled();
+}
+
+component Clash inherits Rectangle {
+    in property <ClashRow> clash;
+    in property <int> at;
+    height: 34px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            text: root.clash.source;
+            color: Theme.phosphor;
+            font-family: Theme.font-measure;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 90px;
+            max-width: 130px;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: root.clash.was;
+            color: Theme.ink-dim;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: "→";
+            color: Theme.ink-faint;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: root.clash.now;
+            color: Theme.ink;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Select {
+            y: (parent.height - self.height) / 2;
+            height: 26px;
+            min-width: 110px;
+            preferred-width: 130px;
+            horizontal-stretch: 0;
+            current: root.clash.keep ? 1 : 0;
+            options: [
+                { kind: MenuKind.item, label: MapFileData.overwrite, shortcut: "", checked: false, disabled: false, sub: [] },
+                { kind: MenuKind.item, label: MapFileData.keep, shortcut: "", checked: false, disabled: false, sub: [] },
+            ];
+            picked(index) => { MapFileData.set(root.at, index == 1); }
+        }
+    }
+}
+
+// `.dialog.vj-import`: Escape drops the import; Cancel comes first so that Enter never overwrites by accident.
+component MapFileDialog inherits ModalFrame {
+    private property <length> list-h: min(MapFileData.rows.length * 34px, root.height * 0.46);
+    title: MapFileData.title;
+    dialog-width: 760px;
+    dismissed => { MapFileData.cancelled(); }
+
+    Text {
+        text: root.title;
+        color: Theme.ink;
+        font-size: Theme.text-title;
+        font-weight: Theme.weight-bold;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-sm; }
+    Text {
+        text: MapFileData.body;
+        color: Theme.ink-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 8px; }
+    Rectangle {
+        height: root.list-h + 2px;
+        border-width: 1px;
+        border-color: Theme.vj-line;
+        clip: true;
+        Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-height: MapFileData.rows.length * 34px;
+            for item[i] in MapFileData.rows: Clash {
+                x: 0px;
+                y: i * 34px;
+                width: parent.width;
+                clash: item;
+                at: i;
+            }
+        }
+    }
+    Rectangle { height: 16px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: start;
+        Button { text: MapFileData.cancel; clicked => { MapFileData.cancelled(); } }
+        Button { text: MapFileData.replace-all; variant: ButtonVariant.danger; clicked => { MapFileData.replace-all-chosen(); } }
+        Button { text: MapFileData.keep-existing; clicked => { MapFileData.keep-existing-chosen(); } }
+        Button { text: MapFileData.go; variant: ButtonVariant.primary; clicked => { MapFileData.go-chosen(); } }
+    }
+}
+
+export component MapFileDialogs inherits Rectangle {
+    if MapFileData.asking: MapFileDialog { x: 0px; y: 0px; width: root.width; height: root.height; }
+}

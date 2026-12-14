@@ -1,0 +1,144 @@
+import { Theme, Motion } from "../theme.slint";
+import { FocusRing, KeyFocus, TipBubble } from "base.slint";
+import { Icon } from "icon.slint";
+
+export struct Segment {
+    text: string,
+    // An icon name instead of text, when the segment is only a picture; `text` is then its tooltip.
+    icon: string,
+    enabled: bool,
+}
+
+// `.vj-segs`: a recessed strip of options of which one is on. Arrow keys move between them.
+export component Segments inherits Rectangle {
+    in property <[Segment]> options;
+    in property <int> current;
+    // `true` makes every segment as wide as its words instead of sharing the width.
+    in property <bool> compact-width;
+    callback picked(int);
+
+    background: Theme.vj-well;
+    border-radius: Theme.radius-control;
+    preferred-width: row.preferred-width;
+    min-width: self.preferred-width;
+    height: 2px + 24px + 2px;
+    accessible-role: radio-button;
+    accessible-label: root.options[root.current].text;
+
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.LeftArrow {
+                root.picked(Math.mod(root.current + (event.text == Key.RightArrow ? 1 : root.options.length - 1), root.options.length));
+                return accept;
+            }
+            reject
+        }
+    }
+    row := HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for option[index] in root.options: Rectangle {
+            private property <bool> on: index == root.current;
+            horizontal-stretch: root.compact-width ? 0 : 1;
+            // A picture-only segment is a fixed square (the strip's inner height), so a row of them is even.
+            min-width: option.icon != "" ? 24px : label.preferred-width + 2 * Theme.space-sm;
+            max-width: option.icon != "" ? 24px : 100000px;
+            background: on ? Theme.vj-ctl-hi : cell.has-hover && option.enabled ? Theme.vj-ctl : transparent;
+            border-radius: Theme.radius-control;
+            opacity: option.enabled ? 1 : 0.45;
+            animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+            accessible-role: radio-button;
+            accessible-label: option.text;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-action-default => { if option.enabled && !on { root.picked(index); } }
+            if option.icon != "": Icon {
+                name: option.icon;
+                tint: on ? Theme.ink : Theme.ink-dim;
+                x: (parent.width - 16px) / 2;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+            }
+            label := Text {
+                visible: option.icon == "";
+                text: option.icon == "" ? option.text : "";
+                color: on ? Theme.ink : Theme.ink-dim;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            cell := TouchArea {
+                enabled: option.enabled;
+                mouse-cursor: option.enabled ? MouseCursor.default : MouseCursor.not-allowed;
+                clicked => { if !on { root.picked(index); } }
+            }
+            if option.icon != "": Tooltip { TipBubble { text: option.text; } }
+        }
+    }
+    FocusRing { shown: keys.ring; }
+}
+
+// The EDIT | LIVE switch of the menu bar: a recessed slot with the chosen view raised in it. In Live the
+// whole slot goes vermilion, so the mode is never in doubt. `live` is the chosen view.
+export component ViewSwitch inherits Rectangle {
+    in property <bool> live;
+    // While the show plays, or is locked, the other view cannot be chosen; the tooltip says why.
+    in property <bool> locked;
+    in property <string> locked-reason;
+    callback picked(bool);
+
+    background: root.live ? Theme.live-slot : Theme.panel;
+    border-width: Theme.rule-width;
+    border-color: root.live ? Theme.veil-border : Theme.rule;
+    border-radius: 3px;
+    height: 2 * 2px + Theme.view-switch-button-h + 2 * Theme.rule-width;
+    preferred-width: row.preferred-width;
+    accessible-role: tab;
+    accessible-label: @tr("view.label" => "View");
+
+    row := HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for name[index] in [@tr("view.edit" => "Edit"), @tr("view.live" => "Live")]: Rectangle {
+            private property <bool> on: (index == 1) == root.live;
+            private property <bool> blocked: root.locked && !on;
+            min-width: 80px;
+            height: Theme.view-switch-button-h;
+            background: on ? (root.live ? Theme.signal : Theme.panel-hi)
+                : touch.has-hover && !blocked ? (root.live ? Theme.veil-hover : Theme.panel-hi) : transparent;
+            border-radius: Theme.radius-control;
+            opacity: blocked ? 0.45 : 1;
+            animate background { duration: Theme.duration-fast; easing: Motion.ease; }
+            accessible-role: radio-button;
+            accessible-label: name;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-enabled: !blocked;
+            accessible-action-default => { if !blocked && !on { root.picked(index == 1); } }
+
+            // The chosen view in Edit is marked by a phosphor line under it.
+            if on && !root.live: Rectangle {
+                y: parent.height - 2px;
+                height: 2px;
+                background: Theme.phosphor;
+            }
+            Text {
+                text: name.to-uppercase();
+                color: on ? (root.live ? Theme.panel-lo : Theme.ink) : Theme.ink-dim;
+                font-size: Theme.text-legend;
+                font-weight: Theme.weight-bold;
+                letter-spacing: 0.12 * Theme.text-legend;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            touch := TouchArea {
+                enabled: !blocked;
+                mouse-cursor: blocked ? MouseCursor.not-allowed : MouseCursor.default;
+                clicked => { if !on { root.picked(index == 1); } }
+            }
+            if blocked && root.locked-reason != "": Tooltip { TipBubble { text: root.locked-reason; } }
+        }
+    }
+}
