@@ -85,15 +85,15 @@ compiler libraries, the `.xhape` file association), and a deb and an AppImage on
 `scripts/set-version.mjs` like every other file. The release workflow above still builds the Tauri app; the native one
 replaces it at X1, together with the rename of the binary to `xhape`.
 
-- Linux: `cargo install cargo-packager --locked`, then `bash scripts/package-linux.sh` (`--formats deb` or `appimage` for one).
+- Linux: `cargo install cargo-packager cargo-generate-rpm --locked`, then `bash scripts/package-linux.sh` (`--formats deb`, `appimage` or `rpm` for some).
   The script fetches the AppImage tools with a mode the current `appimagetool` accepts, which `cargo-packager` does not.
 - Windows: from `src-tauri/crates/xhape-ui`, `cargo packager --release --formats nsis --config Packager.toml`, after
   `scripts/fetch-ffmpeg.ps1` and `scripts/fetch-dxc.ps1`.
 - Both: Actions > **Package native** builds the installers on Windows and Linux and keeps them as artifacts. It publishes and
   signs nothing, and it is how the Windows installer is checked, since it cannot be built on Linux.
 
-cargo-packager has no RPM format, so the native build makes no `.rpm` yet (the website links to one); decide whether to add
-one (for example with `cargo-generate-rpm`) or to drop it before X1.
+cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
+`xhape-ui/Cargo.toml` (binary, desktop entry, MIME type, icon; the library dependencies are found from the binary).
 
 The native updater is `xhape-ui/src/updater.rs` (`cargo-packager-updater`). It reads the same endpoint
 (`releases/latest/download/latest.json`) and checks signatures with the same minisign public key as the Tauri app, so

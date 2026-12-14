@@ -159,7 +159,7 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
     `scripts/dev-windows-wine.sh` can run a prebuilt executable. Wine is not native Windows validation.
     Use the existing Windows CI or a real Windows guest (`scripts/setup-windows-vm.sh`) for authoritative checks.
   - `cargo run -p xhape-ui --bin xhape-slint` — the Slint app (from `src-tauri/`).
-  - `bash scripts/package-linux.sh` — the native deb and AppImage with cargo-packager (`cargo install cargo-packager --locked`
+  - `bash scripts/package-linux.sh` — the native deb and AppImage with cargo-packager and the rpm with cargo-generate-rpm (`cargo install cargo-packager cargo-generate-rpm --locked`
     first); the Windows installer is built by the manual `Package native` workflow. See [docs/releasing.md](docs/releasing.md).
   - `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D warnings`,
     `cargo test --workspace --exclude xhape-desktop`, `cargo build -p xhape-ui --bin xhape-slint` — from `src-tauri/`.

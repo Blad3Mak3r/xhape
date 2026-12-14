@@ -68,3 +68,14 @@ slint = { version = "~1.19", default-features = false, features = [
     "software-renderer-path",
 ] }
 png = "0.18"
+
+# The rpm, built by `cargo generate-rpm` (cargo-packager has no RPM format); see scripts/package-linux.sh.
+[package.metadata.generate-rpm]
+name = "xhape"
+summary = "Show control and VJ software with a timecode timeline"
+assets = [
+    { source = "../../target/release/xhape-slint", dest = "/usr/bin/xhape-slint", mode = "755" },
+    { source = "packaging/xhape.desktop", dest = "/usr/share/applications/xhape.desktop", mode = "644" },
+    { source = "packaging/xhape-mime.xml", dest = "/usr/share/mime/packages/xhape.xml", mode = "644" },
+    { source = "../../icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/xhape.png", mode = "644" },
+]
