@@ -55,6 +55,11 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# Skip Rust debug symbols for the large generated Slint module in dev and test.
+# Slint's element metadata for UI tests is controlled separately in xhape-ui/build.rs.
+[profile.dev.package.xhape-ui]
+debug = 0
+
 # The output monitor draws and encodes a picture many times a second: unoptimized, that alone
 # takes most of a frame in `tauri dev`.
 [profile.dev.package.xhape-render]

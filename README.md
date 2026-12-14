@@ -229,16 +229,23 @@ The native executable is currently named `xhape-slint`.
 
 On Windows, the native development launcher detects Visual Studio 2022 or newer, loads the x64 MSVC and Windows
 SDK environment, configures libclang and Bindgen, and fetches the repository's FFmpeg development libraries. It
-runs the Slint application in Release mode by default, without changing persistent Windows environment variables.
+uses incremental Debug builds by default for Run and Build. Use Release to measure playback or rendering performance.
+The launcher leaves persistent Windows environment variables unchanged.
 From the repository root, even in a regular PowerShell terminal:
 
 ```powershell
 pwsh -File scripts/dev-windows.ps1
-pwsh -File scripts/dev-windows.ps1 -Configuration Debug
+pwsh -File scripts/dev-windows.ps1 -Configuration Release
 pwsh -File scripts/dev-windows.ps1 -CheckOnly
 ```
 
-`-CheckOnly` prepares and checks prerequisites without building or launching the application. Install the Rust
+`-CheckOnly` prepares and checks prerequisites without building or launching the application. The first build
+of each configuration compiles its own dependencies. Keep using Debug between edits to reuse Cargo's cache.
+Development and test builds omit Rust debug symbols for `xhape-ui`. To debug the UI in an IDE, run
+`cargo --config 'profile.dev.package.xhape-ui.debug=2' build -p xhape-ui --bin xhape-slint` from `src-tauri/`
+in the developer environment described below.
+
+Install the Rust
 `stable-x86_64-pc-windows-msvc` toolchain, the Visual Studio C++ desktop workload (including the Windows SDK and
 CMake), and 64-bit LLVM first. Set `LIBCLANG_PATH` if LLVM is installed in a non-standard location.
 

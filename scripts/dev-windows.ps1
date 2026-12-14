@@ -1,11 +1,11 @@
 # Run the native Slint app on Windows from any working directory.
 # Requires PowerShell 7, Rust stable (MSVC x64), Visual Studio C++ tools and LLVM.
-# Usage: pwsh -File scripts/dev-windows.ps1 [-Configuration Debug] [-CheckOnly] [-Action Run|Build|Test|Clippy]
+# Usage: pwsh -File scripts/dev-windows.ps1 [-Configuration Debug|Release] [-CheckOnly] [-Action Run|Build|Test|Clippy]
 #Requires -Version 7.0
 
 param(
     [ValidateSet('Debug', 'Release')]
-    [string]$Configuration = 'Release',
+    [string]$Configuration = 'Debug',
     [switch]$CheckOnly,
     [ValidateSet('Run', 'Build', 'Test', 'Clippy')]
     [string]$Action = 'Run'
@@ -117,7 +117,7 @@ if ($CheckOnly) {
 $cargoArgs = @("+$toolchain")
 switch ($Action) {
     'Test' {
-        # Slint UI tests require debug metadata. Match Native CI, not the Release launcher.
+        # Slint UI tests require debug metadata. Keep the test profile even with -Configuration Release.
         $cargoArgs += @('test', '--workspace', '--exclude', 'xhape-desktop')
     }
     'Clippy' {
