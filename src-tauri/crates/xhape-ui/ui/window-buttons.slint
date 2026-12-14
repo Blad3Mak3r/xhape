@@ -17,3 +17,10 @@ export component WindowButton inherits Rectangle {
     Icon { name: root.icon; tint: root.hot && root.close ? Theme.panel-lo : root.hot ? Theme.ink : Theme.ink-dim; }
     touch := TouchArea { mouse-cursor: MouseCursor.default; clicked => { root.clicked(); } }
 }
+
+// The same control restores a maximized window; the owning Window provides the state.
+export component MaximizeButton inherits WindowButton {
+    in property <bool> window-maximized;
+    icon: root.window-maximized ? "restore" : "maximize";
+    label: root.window-maximized ? @tr("window.restore" => "Restore") : @tr("window.maximize" => "Maximize");
+}

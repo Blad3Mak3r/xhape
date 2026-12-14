@@ -5,7 +5,7 @@ import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
-import { WindowButton } from "window-buttons.slint";
+import { MaximizeButton, WindowButton } from "window-buttons.slint";
 import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble } from "widgets.slint";
 import { StatusBar, WorkBar } from "timeline.slint";
 import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
@@ -2873,7 +2873,7 @@ export component VjWindow inherits BaseWindow {
                     alignment: end;
                     padding-bottom: 2px;
                     WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-                    WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                    MaximizeButton { window-maximized: root.maximized; clicked => { root.maximize(); } }
                     WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
                 }
                 TouchArea {

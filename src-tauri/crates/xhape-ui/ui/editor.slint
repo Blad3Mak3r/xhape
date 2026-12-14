@@ -5,7 +5,7 @@ import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog } from "dialogs.slint";
-import { WindowButton } from "window-buttons.slint";
+import { MaximizeButton, WindowButton } from "window-buttons.slint";
 import { Faceplate, LampRow, TransportMode } from "faceplate.slint";
 import { MenuBar, MenuTitle, ViewSwitch } from "widgets.slint";
 import { InspectorShell, StatusBar, TimelineData, TimelineScreen } from "timeline.slint";
@@ -147,7 +147,7 @@ export component EditorWindow inherits BaseWindow {
                     alignment: end;
                     padding-bottom: 2px;
                     WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
-                    WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.maximize(); } }
+                    MaximizeButton { window-maximized: root.maximized; clicked => { root.maximize(); } }
                     WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.close-editor(); } }
                 }
                 TouchArea {
