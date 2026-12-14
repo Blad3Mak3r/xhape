@@ -392,6 +392,7 @@ export component WelcomeWindow inherits BaseWindow {
         width: root.width;
         height: root.height;
         TitleBar {
+            window-maximized: root.maximized;
             drag-window => { root.drag-window(); }
             minimize => { root.minimize(); }
             maximize => { root.maximize(); }

@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { Button, ButtonVariant, IconButton, MenuEntry, Select, TextField } from "widgets.slint";
 
-import { WindowButton } from "window-buttons.slint";
+import { MaximizeButton, WindowButton } from "window-buttons.slint";
 
 export struct GraphPatchRow { label: string, detail: string, selected: bool }
 
@@ -373,7 +373,7 @@ export component GraphWindow inherits BaseWindow {
                 Rectangle { horizontal-stretch: 1; }
                 HorizontalLayout {
                     WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.action("window-minimize"); } }
-                WindowButton { icon: "maximize"; label: @tr("window.maximize" => "Maximize"); clicked => { root.action("window-maximize"); } }
+                MaximizeButton { window-maximized: root.maximized; clicked => { root.action("window-maximize"); } }
                     WindowButton { icon: "close"; label: @tr("window.close" => "Close"); close: true; clicked => { root.action("window-close"); } }
                 }
             }

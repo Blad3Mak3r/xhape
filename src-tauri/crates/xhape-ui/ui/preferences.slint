@@ -49,6 +49,7 @@ export component PreferencesWindow inherits BaseWindow {
         width: root.width;
         height: root.height;
         TitleBar {
+            window-maximized: root.maximized;
             title: root.title;
             drag-window => { root.drag-window(); }
             minimize => { root.minimize(); }
