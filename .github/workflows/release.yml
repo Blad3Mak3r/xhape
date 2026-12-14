@@ -4,8 +4,9 @@ name: Release
 #
 #   prepare  writes the version into every file that carries it (scripts/set-version.mjs) and
 #            commits it to a temporary branch, release/vX.Y.Z. main is not touched yet.
-#   build    builds the installers on Windows (NSIS) and Linux (DEB, RPM, AppImage), signs the
-#            updater artifacts and uploads everything, plus latest.json, to a draft Release.
+#   build    packages the installers with cargo-packager on Windows (NSIS) and Linux (DEB, RPM,
+#            AppImage) and signs the two the updater installs (NSIS, AppImage).
+#   release  uploads the installers, their signatures and latest.json to a draft Release.
 #   publish  once every platform built: moves main to the version commit, publishes the Release
 #            (which creates the tag vX.Y.Z) and deletes the temporary branch.
 #
@@ -85,11 +86,9 @@ jobs:
         include:
           - name: Windows
             os: windows-latest
-            bundles: nsis
           - name: Linux
-            # The deb/rpm depend on Ubuntu 24.04's FFmpeg 6 libraries (tauri.conf.json) and glibc, so the packages install on 24.04 and newer; moving the image means updating those names.
+            # The deb names Ubuntu 24.04's FFmpeg 6 libraries (xhape-ui/Packager.toml) and the binary needs its glibc, so the packages install on 24.04 and newer; moving the image means updating those names.
             os: ubuntu-24.04
-            bundles: deb,rpm,appimage
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -97,52 +96,131 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
 
       - uses: ./.github/actions/linux-deps
-      - uses: ./.github/actions/windows-deps
-
-      # The deb and rpm name the FFmpeg libraries they need (tauri.conf.json, bundle.linux) by the
-      # major versions of the runner's FFmpeg, which the binary is linked against. Stop if they moved.
-      - name: Check the FFmpeg versions the Linux packages name
-        if: runner.os == 'Linux'
-        run: dpkg -s libavformat60 libavcodec60 libavutil58 libswscale7 libavdevice60 > /dev/null
-
-      - uses: actions/setup-node@v7
         with:
-          node-version: 24
-          cache: npm
+          native-only: 'true'
+      - uses: ./.github/actions/windows-deps
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          key: release-${{ env.FFMPEG_CACHE_KEY }}
 
-      - run: npm ci
+      # The deb names the FFmpeg libraries by the major versions of the runner's FFmpeg, which the
+      # binary links. Stop if they moved.
+      - name: Check the FFmpeg versions the Linux packages name
+        if: runner.os == 'Linux'
+        shell: bash
+        run: dpkg -s libavformat60 libavcodec60 libavutil58 libswscale7 libavdevice60 libswresample4 > /dev/null
 
-      # The Release stays a draft until every platform has built (see `publish`). The updater
-      # artifacts are signed with TAURI_SIGNING_PRIVATE_KEY, and tauri-action merges the entry of
-      # each platform into latest.json on the Release.
-      - uses: tauri-apps/tauri-action@v1
+      # The Windows steps run in PowerShell: Git's bash puts its own link.exe ahead of the MSVC linker.
+      - name: Install the packagers
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo install cargo-packager cargo-generate-rpm --locked
+      - name: Install the packagers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cargo install cargo-packager --locked
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/package-linux.sh
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: crates/xhape-ui
+        run: cargo packager --release --formats nsis --config Packager.toml
+
+      # The installers keep the names of earlier releases, plus fixed names the website links to
+      # (releases/latest/download/<fixed name>). The updater installs the NSIS and AppImage ones, so
+      # those are signed with the same minisign key the installed copies carry.
+      - name: Name and sign the installers
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # linuxdeploy's bundled strip cannot read the newer binaries of the Ubuntu runner.
-          NO_STRIP: "true"
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          out=release-files
+          mkdir -p "$out"
+          pick() { # extension, new name; fails unless exactly one file matches
+            local found=(target/packager/*."$1")
+            [ "${#found[@]}" -eq 1 ] && [ -f "${found[0]}" ] || { echo "::error::expected one .$1 in target/packager, found: ${found[*]}"; exit 1; }
+            cp "${found[0]}" "$out/$2"
+          }
+          if [ "$RUNNER_OS" = Windows ]; then
+            pick exe "Xhape_${VERSION}_x64-setup.exe"
+            cp "$out/Xhape_${VERSION}_x64-setup.exe" "$out/Xhape-Windows-x64-setup.exe"
+            sign=("$out/Xhape_${VERSION}_x64-setup.exe")
+          else
+            pick AppImage "Xhape_${VERSION}_amd64.AppImage"
+            pick deb "Xhape_${VERSION}_amd64.deb"
+            pick rpm "Xhape-${VERSION}-1.x86_64.rpm"
+            cp "$out/Xhape_${VERSION}_amd64.AppImage" "$out/Xhape-Linux-x86_64.AppImage"
+            cp "$out/Xhape_${VERSION}_amd64.deb" "$out/Xhape-Linux-amd64.deb"
+            cp "$out/Xhape-${VERSION}-1.x86_64.rpm" "$out/Xhape-Linux-x86_64.rpm"
+            sign=("$out/Xhape_${VERSION}_amd64.AppImage")
+          fi
+          for file in "${sign[@]}"; do
+            cargo packager signer sign "$file"
+            test -s "$file.sig"
+          done
+          ls -l "$out"
+
+      - uses: actions/upload-artifact@v4
         with:
-          tagName: ${{ env.TAG }}
-          releaseName: Xhape ${{ env.TAG }}
-          releaseBody: Installers for Xhape ${{ env.TAG }}. The app checks this Release for updates.
-          releaseDraft: true
-          prerelease: ${{ inputs.prerelease }}
-          generateReleaseNotes: true
-          releaseCommitish: ${{ needs.prepare.outputs.sha }}
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
-          args: --bundles ${{ matrix.bundles }}
+          name: release-${{ matrix.name }}
+          path: release-files/*
+          if-no-files-found: error
+
+  release:
+    name: Draft Release v${{ inputs.version }}
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-files
+          merge-multiple: true
+
+      # latest.json lists only what the updater installs; the deb and rpm are updated by the package manager.
+      - name: Write latest.json
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          cd release-files
+          node ../scripts/latest-json.mjs --version "$VERSION" --notes "Xhape $TAG" \
+            --platform "linux-x86_64=${base}/Xhape_${VERSION}_amd64.AppImage,Xhape_${VERSION}_amd64.AppImage.sig,appimage" \
+            --platform "windows-x86_64=${base}/Xhape_${VERSION}_x64-setup.exe,Xhape_${VERSION}_x64-setup.exe.sig,nsis" > latest.json
+          cat latest.json
+          ls -l
+
+      # The Release stays a draft until `publish`; a repeated run reuses it and replaces its files.
+      - name: Create the draft Release and upload the files
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            prerelease=()
+            if [ "${{ inputs.prerelease }}" = true ]; then prerelease=(--prerelease); fi
+            gh release create "$TAG" --draft --target "$SHA" --title "Xhape $TAG" \
+              --generate-notes "${prerelease[@]}"
+          fi
+          gh release upload "$TAG" --clobber release-files/*
 
   publish:
     name: Publish v${{ inputs.version }}
-    needs: [prepare, build]
+    needs: [prepare, release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -154,25 +232,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      # The website links to fixed names while the updater keeps Tauri's versioned artifacts.
-      - name: Add stable download names
-        run: |
-          mkdir -p release-downloads
-          gh release download "$TAG" --dir release-downloads \
-            --pattern "Xhape_${VERSION}_x64-setup.exe" \
-            --pattern "Xhape_${VERSION}_amd64.AppImage" \
-            --pattern "Xhape_${VERSION}_amd64.deb" \
-            --pattern "Xhape-${VERSION}-1.x86_64.rpm"
-          cp "release-downloads/Xhape_${VERSION}_x64-setup.exe" release-downloads/Xhape-Windows-x64-setup.exe
-          cp "release-downloads/Xhape_${VERSION}_amd64.AppImage" release-downloads/Xhape-Linux-x86_64.AppImage
-          cp "release-downloads/Xhape_${VERSION}_amd64.deb" release-downloads/Xhape-Linux-amd64.deb
-          cp "release-downloads/Xhape-${VERSION}-1.x86_64.rpm" release-downloads/Xhape-Linux-x86_64.rpm
-          gh release upload "$TAG" --clobber \
-            release-downloads/Xhape-Windows-x64-setup.exe \
-            release-downloads/Xhape-Linux-x86_64.AppImage \
-            release-downloads/Xhape-Linux-amd64.deb \
-            release-downloads/Xhape-Linux-x86_64.rpm
 
       # main moves to the version commit only if nothing else landed on it since `prepare`.
       - name: Move main to the version commit
