@@ -16,7 +16,7 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// The folders Tauri v2's path resolver gives `IDENTIFIER` (`app_data_dir`, `app_log_dir`, `app_cache_dir`).
+    /// The data, cache and log folders of `IDENTIFIER`, the ones the Tauri app used.
     pub fn system() -> Option<Self> {
         Some(Self {
             data: dirs::data_dir()?.join(IDENTIFIER),

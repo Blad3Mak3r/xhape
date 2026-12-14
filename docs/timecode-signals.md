@@ -306,7 +306,7 @@ of or behind the transport by an offset of its own (below).
 ## Output and transport commands (`output.rs`, `xhape-app/src/transport/`)
 
 `output_start(project, onPosition, onLevels, onLive)` opens the devices `project.output` names and starts a stopped transport at
-`project.timecode.start`; it replaces a running output. TS wrappers are in `src/transport/api.ts`.
+`project.timecode.start`; it replaces a running output.
 The UI decides what `project.output` the backend sees: in the Edit view, a project with `output.preview` is sent with that
 device as its only output (no LTC or MTC), so auditioning never emits timecode; Live sends the project's outputs as they are.
 
@@ -334,10 +334,8 @@ and goes only to its subscriber; the UI also drops messages from outputs it has 
 
 ### Threads
 
-No command runs on the main thread, which belongs to the window and its event loop. Tauri runs a command without
-`async` inline on that thread, so the small ones (`transport_*`, `output_set_track_gain`, `output_set_tempo`) are
-`#[tauri::command(async)]` and use the command thread pool; the heavy ones (`output_start`, `output_stop`,
-`output_set_clips`, `output_reconfigure`, `project_*`, `devices_*`, `audio_analyze`) use the blocking pool. The rest:
+No operation blocks the main thread, which belongs to the window and its event loop: the UI hands the heavy ones (`output_start`, `output_stop`,
+`output_set_clips`, `output_reconfigure`, `project_*`, `devices_*`, `audio_analyze`) to a worker. The threads:
 
 | Thread | Work |
 | --- | --- |
