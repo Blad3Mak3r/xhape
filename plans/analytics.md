@@ -23,7 +23,7 @@ telemetry from the app. Every agent (Claude Code, Codex) and every contributor f
 | Updater | `tauri-plugin-updater` reads `latest.json` from GitHub Releases, only when About opens (`src/components/AboutDialog.tsx`) | Cannot count active users; the app needs its own telemetry. |
 | Website | Astro in `site/`, GitHub Pages (`.github/workflows/pages.yml`); download buttons point to `releases/latest` | Static: no server-side counting. Count with Umami in the browser and with GitHub. |
 | Releases | Windows (NSIS), Linux (deb, rpm, AppImage), no macOS | GitHub keeps a cumulative `download_count` per asset. |
-| Preferences | `preferences.json` in the app data folder (`src-tauri/src/preferences/`), edited through `Change` | Consent and the install id live here, like `snapshotMedia`. |
+| Preferences | `preferences.json` in the app data folder (`src/preferences/`), edited through `Change` | Consent and the install id live here, like `snapshotMedia`. |
 | First run | None: launcher, welcome, editor on every start | The consent question goes on the welcome window. |
 | Mode | `ProjectMode` = `timeline` (CUE) or `vj` | Sent as `cue` or `vj`. |
 | Network | Updater (GitHub) and voices (ElevenLabs) | Telemetry is the third outbound call. |

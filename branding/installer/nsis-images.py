@@ -1,6 +1,6 @@
 """Draws the Windows installer (NSIS) images: the 164x314 sidebar and the 150x57 header.
 
-Writes src-tauri/installer/nsis-sidebar.bmp and nsis-header.bmp, which tauri.conf.json points at.
+Writes installer/nsis-sidebar.bmp and nsis-header.bmp, which tauri.conf.json points at.
 Needs Pillow and the Inter font (wordmark and tagline) (the paths below are Linux defaults; edit them at the top).
 Run from anywhere: python3 branding/installer/nsis-images.py
 """
@@ -8,7 +8,7 @@ import math, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 S=4
-OUT=Path(__file__).resolve().parents[2]/"src-tauri"/"installer"
+OUT=Path(__file__).resolve().parents[2]/"installer"
 def oklch(L,C,h):
     a=C*math.cos(math.radians(h)); b=C*math.sin(math.radians(h))
     l_=L+0.3963377774*a+0.2158037573*b; m_=L-0.1055613458*a-0.0638541728*b; s_=L-0.0894841775*a-1.2914855480*b

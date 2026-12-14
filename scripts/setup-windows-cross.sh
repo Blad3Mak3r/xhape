@@ -20,7 +20,7 @@ if (( EUID == 0 )); then echo 'Run as a regular user.' >&2; exit 1; fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 # Keep the SDK cached across private virtual desktops with temporary XDG caches.
-export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-$root/src-tauri/target/xhape-windows-sdk/xwin-cache}"
+export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-$root/target/xhape-windows-sdk/xwin-cache}"
 mkdir -p "$XWIN_CACHE_DIR"
 command -v rustup >/dev/null || { echo 'Run scripts/setup-linux.sh first.' >&2; exit 1; }
 sudo apt-get update
@@ -36,7 +36,7 @@ name=$(sed -n "s/^\$name = '\([^']*\)'$/\1/p" "$root/scripts/fetch-ffmpeg.ps1")
 if [[ ! $name =~ ^ffmpeg-[a-zA-Z0-9._-]+-win64-lgpl-shared-[a-zA-Z0-9._-]+$ ]]; then
     echo 'Cannot determine Windows FFmpeg SDK version.' >&2; exit 1
 fi
-sdk_root="$root/src-tauri/target/xhape-windows-sdk"
+sdk_root="$root/target/xhape-windows-sdk"
 sdk="$sdk_root/$name"
 mkdir -p "$sdk_root"
 if [[ ! -d $sdk ]]; then

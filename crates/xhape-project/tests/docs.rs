@@ -10,7 +10,7 @@ use xhape_project::vj::Blend;
 use xhape_project::vj_effects::EffectKind;
 
 fn page(name: &str) -> String {
-    let path = format!("{}/../../../docs/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../docs/{name}", env!("CARGO_MANIFEST_DIR"));
     fs::read_to_string(&path).unwrap_or_else(|err| panic!("cannot read {path}: {err}"))
 }
 

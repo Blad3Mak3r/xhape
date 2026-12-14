@@ -1,6 +1,6 @@
 # Bare-metal development and validation
 
-The native Slint workspace lives in `src-tauri/`. Run commands from the repository root.
+The native Slint workspace lives in ``. Run commands from the repository root.
 These scripts target Debian 13 / Ubuntu 24.04 or compatible newer apt-based distributions (Windows
 cross-builds and KVM instructions target x86_64). Install as a regular user; only apt uses sudo.
 Optional packages may require the distribution's additional package repositories (Ubuntu Universe).
@@ -17,11 +17,10 @@ source "${CARGO_HOME:-$HOME/.cargo}/env"  # if Rust is not already on PATH
 For fast checks in a terminal session, no display is needed:
 
 ```bash
-cd src-tauri
 cargo fmt --all --check
 CARGO_PROFILE_DEV_DEBUG=0 cargo clippy --workspace --all-targets -- -D warnings
 CARGO_PROFILE_TEST_DEBUG=0 cargo test --workspace
-cargo build -p xhape-ui --bin xhape-slint
+cargo build -p xhape-ui --bin xhape
 ```
 
 For repeated builds, optionally set `RUSTC_WRAPPER=sccache` after installing the visual tools below.
@@ -39,8 +38,8 @@ Openbox window manager. Within that shell, build first and run the executable di
 can be cleaned up reliably:
 
 ```bash
-cargo build --manifest-path src-tauri/Cargo.toml -p xhape-ui --bin xhape-slint
-./src-tauri/target/debug/xhape-slint &
+cargo build --manifest-path Cargo.toml -p xhape-ui --bin xhape
+./target/debug/xhape &
 app=$!
 trap 'kill "$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true' EXIT
 timeout 120 xdotool search --sync --onlyvisible --name Xhape
@@ -84,15 +83,15 @@ The setup installs Wine64, LLVM/clang-cl/lld, CMake/Ninja, cargo-xwin and the st
 `x86_64-pc-windows-msvc` target. Omitting `--cache-sdk` defers the Microsoft SDK download
 until the first cross-build. The Windows FFmpeg SDK version is read from the existing
 `fetch-ffmpeg.ps1` and downloaded to ignored workspace target storage; it never replaces
-the Linux system FFmpeg. Cross artifacts live in `src-tauri/target/windows-cross/`.
-The Microsoft SDK cache persists across virtual desktops. Wine uses its own prefix in `src-tauri/target/xhape-wine/` (override via XHAPE_WINEPREFIX).
+the Linux system FFmpeg. Cross artifacts live in `target/windows-cross/`.
+The Microsoft SDK cache persists across virtual desktops. Wine uses its own prefix in `target/xhape-wine/` (override via XHAPE_WINEPREFIX).
 The wrapper provides Wine with the matching FFmpeg DLL path when executing tests or the app.
 
 If cross-compilation is blocked, copy a native Windows build and its matching DLLs into one
 directory, then test it independently:
 
 ```bash
-./scripts/visual-linux.sh x11 ./scripts/dev-windows-wine.sh /path/to/xhape-slint.exe
+./scripts/visual-linux.sh x11 ./scripts/dev-windows-wine.sh /path/to/xhape.exe
 ```
 
 MSVC runtime DLLs must also be available in the prefix or next to the executable if needed.

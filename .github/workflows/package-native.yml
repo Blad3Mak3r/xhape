@@ -3,7 +3,7 @@ name: Package native
 # Run by hand (Actions > Package native > Run workflow; GitHub lists a manual workflow only once it is on the
 # default branch). Builds the native installers with
 # cargo-packager on Windows (NSIS) and Linux (deb, AppImage, rpm) and keeps them as workflow artifacts, so the
-# packaging can be checked on both systems before the native release workflow replaces the Tauri one (X1).
+# packaging can be checked on both systems and the release workflow uses the same steps.
 # It publishes nothing and signs nothing.
 
 on:
@@ -36,7 +36,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
           key: package-native-${{ env.FFMPEG_CACHE_KEY }}
       # The Windows steps run in PowerShell: Git's bash puts its own link.exe ahead of the MSVC linker.
       - name: Install cargo-packager
@@ -57,7 +56,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Get-Item src-tauri/ffmpeg/bin/avcodec-*.dll, src-tauri/dxc/dxcompiler.dll, src-tauri/dxc/dxil.dll
+          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -66,7 +65,7 @@ jobs:
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: src-tauri/crates/xhape-ui
+        working-directory: crates/xhape-ui
         run: cargo packager --release --formats ${{ matrix.formats }} --config Packager.toml
 
       # When makensis rejects the generated script, show the lines that copy files into the installer.
@@ -74,14 +73,14 @@ jobs:
         if: failure() && runner.os == 'Windows'
         shell: pwsh
         run: |
-          Select-String -Path src-tauri/target/packager/.cargo-packager/nsis/x64/installer.nsi -Pattern '^\s*File ' | ForEach-Object { "$($_.LineNumber): $($_.Line)" }
+          Select-String -Path target/packager/.cargo-packager/nsis/x64/installer.nsi -Pattern '^\s*File ' | ForEach-Object { "$($_.LineNumber): $($_.Line)" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: xhape-${{ matrix.name }}-packages
           path: |
-            src-tauri/target/packager/*.deb
-            src-tauri/target/packager/*.rpm
-            src-tauri/target/packager/*.AppImage
-            src-tauri/target/packager/*.exe
+            target/packager/*.deb
+            target/packager/*.rpm
+            target/packager/*.AppImage
+            target/packager/*.exe
           if-no-files-found: error

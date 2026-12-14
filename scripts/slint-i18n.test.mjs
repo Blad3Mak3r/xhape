@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const crate = join(root, "src-tauri/crates/xhape-ui");
+const crate = join(root, "crates/xhape-ui");
 
 function slintFiles(dir) {
   return readdirSync(dir).flatMap((name) => {

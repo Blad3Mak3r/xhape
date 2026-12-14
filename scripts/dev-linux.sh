@@ -70,8 +70,8 @@ if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -z ${WAYLAND_SOCKET:-} ]]; t
     exit 1
 fi
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../src-tauri"
-cargo_args=(+stable run -p xhape-ui --bin xhape-slint)
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+cargo_args=(+stable run -p xhape-ui --bin xhape)
 if [[ $configuration == release ]]; then
     cargo_args+=(--release)
 fi

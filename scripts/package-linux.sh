@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
     echo 'Usage: bash scripts/package-linux.sh [--formats deb,appimage,rpm]'
-    echo 'Needs `cargo install cargo-packager cargo-generate-rpm --locked`. The packages land in src-tauri/target/packager/.'
+    echo 'Needs `cargo install cargo-packager cargo-generate-rpm --locked`. The packages land in target/packager/.'
 }
 
 formats=deb,appimage,rpm
@@ -45,15 +45,15 @@ fi
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if [[ -n $formats ]]; then
-    cd -- "$root/src-tauri/crates/xhape-ui"
+    cd -- "$root/crates/xhape-ui"
     # NO_STRIP: linuxdeploy's bundled strip cannot read the binaries of a current toolchain.
     # APPIMAGE_EXTRACT_AND_RUN: the tools are AppImages themselves and a build machine often has no FUSE.
     NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 cargo packager --release --formats "$formats" --config Packager.toml
 fi
 if ((want_rpm)); then
     # cargo-generate-rpm packs the release binary, so build it first (cargo-packager does that itself).
-    cd -- "$root/src-tauri"
-    cargo build --release -p xhape-ui --bin xhape-slint
+    cd -- "$root"
+    cargo build --release -p xhape-ui --bin xhape
     mkdir -p target/packager
     cargo generate-rpm -p crates/xhape-ui -o target/packager/
 fi

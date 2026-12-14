@@ -1,7 +1,7 @@
 # Video decoding
 
 Video tracks ([project format](project-format.md), version 13) are decoded by the `xhape-video` crate
-(`src-tauri/crates/xhape-video/`) through **FFmpeg**. This page records why, what the crate does, and what building
+(`crates/xhape-video/`) through **FFmpeg**. This page records why, what the crate does, and what building
 Xhape needs now that it links FFmpeg. How to use video in a show is in [Video and projection mapping](video-output.md).
 
 ## Why FFmpeg
@@ -25,7 +25,7 @@ decide which decoders the shipped FFmpeg contains.
 The Rust bindings are [`ffmpeg-next`](https://crates.io/crates/ffmpeg-next), with only the `format`, `codec` and
 `software-scaling` features (demuxing, decoding and the conversion to RGBA).
 
-Live cameras and capture cards are read by their own crate, `xhape-capture` (`src-tauri/crates/xhape-capture/`), through
+Live cameras and capture cards are read by their own crate, `xhape-capture` (`crates/xhape-capture/`), through
 FFmpeg's **libavdevice** (`dshow` on Windows, `avfoundation` on macOS, `v4l2` on Linux). Building needs the libavdevice
 headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdevice60` and the Windows installer ships the
 `avdevice` and `avfilter` DLLs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
@@ -129,7 +129,7 @@ FFmpeg's HAP decoder still hands over RGBA, so the frames are uploaded to the gr
 **Composition > Start recording** in a VJ show writes the composition to a HAP `.mov` (see
 [VJ mode](vj-mode.md#recording)). Three threads share the work, none of them tied to an output window:
 
-1. `xhape-vj-record` (`src-tauri/crates/xhape-app/src/video/record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
+1. `xhape-vj-record` (`crates/xhape-app/src/video/record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
    exactly as an output window does (`video::output::grid_frame`: the grid's clock, the modulated values, the deck's
    pictures, the group looks and the composition's effects) and draws it with `xhape_render::Screen::offscreen()`, a
    device with no surface. `Screen::capture` runs the same passes as `Screen::draw` (`stage`, `draw_composition`,
@@ -181,7 +181,7 @@ An open project has one or more **screens**, each with its own slices and option
 project stores the display identifier and window mode in `output.screens`. In automatic mode the output is windowed on
 Xhape’s display and full screen on another display. To share a setup across projects, see [Reusing a video output](video-output.md#reusing-a-video-output).
 
-`src-tauri/crates/xhape-app/src/video/output/` owns the windows (the platform makes them, through `xhape_app::video::Windowing`). The `xhape-video-screens` thread follows the open document, its assigned
+`crates/xhape-app/src/video/output/` owns the windows (the platform makes them, through `xhape_app::video::Windowing`). The `xhape-video-screens` thread follows the open document, its assigned
 displays and their availability. It closes the old project’s windows when the document changes and opens only the assigned
 screens of the current project. Each window's surface is made on the main thread (macOS requires it), and a
 render thread (`xhape-video-output`, one per window, all sharing one `VideoDeck`, so a clip is decoded once however many screens show it) starts the GPU device and then, once per display refresh, reads the transport
@@ -566,7 +566,7 @@ their outlines, passed in a uniform (`video_mask_edit` edits them).
 
 The slices and display assignments belong to the project (`output.screens`, see [the format](project-format.md)).
 Slice coordinates are fractions of a width or height, so a mapping keeps its shape on another resolution.
-The operations in `src-tauri/crates/xhape-project/src/mapping/` keep a rectangle inside the picture and a corner within
+The operations in `crates/xhape-project/src/mapping/` keep a rectangle inside the picture and a corner within
 one screen past each edge. The editor sends `video_mapping_edit` at the end of the drag, so a drag is one undo step. `xhape-render` draws each slice as two triangles with perspective-correct texture
 coordinates (each corner weighted by its distance to where the diagonals cross), so a leaning slice does not bend
 along its diagonal.
@@ -582,7 +582,7 @@ FFmpeg's development files (headers and libraries) must be installed to build th
 | --- | --- |
 | Ubuntu / Debian | `sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev` (plus `clang` and `pkg-config`) |
 | macOS | `brew install ffmpeg pkg-config` |
-| Windows | `pwsh scripts/fetch-ffmpeg.ps1` downloads the shared LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) into `src-tauri/ffmpeg`. Set `FFMPEG_DIR` to that folder, and add its `bin` to `PATH` for `cargo test`. The app build copies the DLLs next to the executable. |
+| Windows | `pwsh scripts/fetch-ffmpeg.ps1` downloads the shared LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) into `ffmpeg`. Set `FFMPEG_DIR` to that folder, and add its `bin` to `PATH` for `cargo test`. The app build copies the DLLs next to the executable. |
 
 The bindings are generated with bindgen, which needs libclang (CI already sets `LIBCLANG_PATH` on Windows for the
 ASIO bindings). CI installs FFmpeg in `.github/actions/linux-deps`, `.github/actions/macos-deps` and
@@ -594,12 +594,12 @@ Xhape always ships the FFmpeg it was built against, so a user installs nothing e
 
 | Installer | How FFmpeg comes with it |
 | --- | --- |
-| Windows (NSIS) | `src-tauri/tauri.windows.conf.json` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `src-tauri/ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
+| Windows (NSIS) | `tauri.windows.conf.json` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
 | Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries. |
 | Linux deb / rpm | The package depends on the runner's FFmpeg libraries (`libavformat60` and the rest; for rpm, their sonames), which the package manager installs. The release workflow stops if the runner's FFmpeg major versions no longer match `tauri.conf.json`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |
 
-On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `src-tauri/dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has).
+On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has).
 
 The shipped build is LGPL, so FFmpeg can be replaced by the user, as the licence requires.
 
