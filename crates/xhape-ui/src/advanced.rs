@@ -300,9 +300,10 @@ impl<E: Host> AdvancedOutput<E> {
                 message: String::new(),
             }),
             models,
-            textured: Arc::new(AtomicBool::new(
-                monitors::path(xhape_app::video::gpu_shared(), false) == monitors::Path::Texture,
-            )),
+            // Always pixels: the composition's textures are one ring that the VJ dock's monitors also draw into, so
+            // a second consumer made the input stage skip. Pixels share the backend's cached picture, as the
+            // screens of the output stage do.
+            textured: Arc::new(AtomicBool::new(false)),
             timer: Timer::default(),
             positioned: Cell::new(false),
         });
