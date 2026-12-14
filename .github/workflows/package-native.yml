@@ -33,9 +33,6 @@ jobs:
             os: ubuntu-24.04
             formats: deb,appimage,rpm
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-deps
@@ -47,23 +44,34 @@ jobs:
         with:
           workspaces: src-tauri
           key: package-native-${{ env.FFMPEG_CACHE_KEY }}
+      # The Windows steps run in PowerShell: Git's bash puts its own link.exe ahead of the MSVC linker.
       - name: Install cargo-packager
-        run: cargo install cargo-packager${{ runner.os == 'Linux' && ' cargo-generate-rpm' || '' }} --locked
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo install cargo-packager cargo-generate-rpm --locked
+      - name: Install cargo-packager
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cargo install cargo-packager --locked
 
       # The deb names the FFmpeg libraries by the major versions of the runner's FFmpeg, which the binary links.
       - name: Check the FFmpeg versions the Linux package names
         if: runner.os == 'Linux'
+        shell: bash
         run: dpkg -s libavformat60 libavcodec60 libavutil58 libswscale7 libavdevice60 libswresample4 > /dev/null
       - name: Check the Windows libraries the installer carries
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          ls src-tauri/ffmpeg/bin/avcodec-*.dll src-tauri/dxc/dxcompiler.dll src-tauri/dxc/dxil.dll
+          Get-Item src-tauri/ffmpeg/bin/avcodec-*.dll, src-tauri/dxc/dxcompiler.dll, src-tauri/dxc/dxil.dll
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
+        shell: bash
         run: bash scripts/package-linux.sh --formats ${{ matrix.formats }}
       - name: Package (Windows)
         if: runner.os == 'Windows'
+        shell: pwsh
         working-directory: src-tauri/crates/xhape-ui
         run: cargo packager --release --formats ${{ matrix.formats }} --config Packager.toml
 
