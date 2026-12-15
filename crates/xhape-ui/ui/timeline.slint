@@ -206,7 +206,9 @@ export global TimelineData {
     callback unit-picked(int);
     callback tempo-change-added();
     callback mute-toggled(int);
+    callback gain-previewed(int, float);
     callback gain-committed(int, float);
+    callback gain-cancelled(int);
     callback timeline-added();
     // The chevron beside the tabs: the list of every timeline is written into `rail-menu` before it opens.
     callback timelines-requested();
@@ -682,7 +684,9 @@ component TrackHeader inherits Rectangle {
         unity-position: root.header.unity;
         value-text: root.header.gain;
         label: @tr("routing.trackOutput" => "Track audio output");
+        previewed(position) => { TimelineData.gain-previewed(root.index, position); }
         committed(position) => { TimelineData.gain-committed(root.index, position); }
+        cancelled => { TimelineData.gain-cancelled(root.index); }
         reset => { TimelineData.gain-committed(root.index, root.header.unity); }
     }
     if root.audio: LevelMeter {

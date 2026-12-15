@@ -1234,6 +1234,15 @@ impl TimelineView {
         self.lanes.lanes.get(index).map(|lane| lane.id.as_str())
     }
 
+    /// Moves the fader of a header while it is dragged, before the edit is made.
+    pub fn preview_gain(&self, index: usize, position: f32, db: f32) {
+        if let Some(mut row) = self.headers.row_data(index) {
+            row.fader = position;
+            row.gain = meter::format_db(db).into();
+            self.headers.set_row_data(index, row);
+        }
+    }
+
     pub fn track_muted(&self, index: usize) -> bool {
         self.lanes.lanes.get(index).is_some_and(|lane| lane.muted)
     }
