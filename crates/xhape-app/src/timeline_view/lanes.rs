@@ -325,6 +325,8 @@ impl Lanes {
                             offline: info.is_some_and(|v| v.offline),
                             fade_in: clip.fade_in,
                             fade_out: clip.fade_out,
+                            fade_in_curve: clip.fade_in_curve,
+                            fade_out_curve: clip.fade_out_curve,
                             ..Item::default()
                         });
                     }

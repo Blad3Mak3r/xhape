@@ -1826,12 +1826,10 @@ impl TimelineView {
                     } else {
                         (item.fade_in, item.fade_in_curve)
                     };
-                    (self.lanes.lanes[l].kind == Kind::Audio && length > 0).then(|| {
-                        Request::FadeCurve {
-                            id: item.id.clone(),
-                            out,
-                            curve: blocks::next_fade_curve(now),
-                        }
+                    (length > 0).then(|| Request::FadeCurve {
+                        id: item.id.clone(),
+                        out,
+                        curve: blocks::next_fade_curve(now),
                     })
                 }
             };

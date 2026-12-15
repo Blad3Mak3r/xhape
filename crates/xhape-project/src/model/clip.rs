@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::serde_util::is_zero;
 
-/// How the gain of a fade runs between silence and full level.
+/// How the gain of a fade runs between silence and full level (the level of the picture for a video clip).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FadeCurve {
@@ -17,6 +17,20 @@ pub enum FadeCurve {
     SCurve,
     /// The square of the line: quiet for longer, which sounds even for a fade out.
     Exponential,
+}
+
+impl FadeCurve {
+    /// The level of a fade `x` of the way up from silence (0 is silent, 1 is full): the same shape whether the clip
+    /// is rising or falling, because a fade out is read from its end. The mixer, the video layers and the timeline
+    /// all draw it from here.
+    pub fn shape(self, x: f32) -> f32 {
+        match self {
+            Self::Linear => x,
+            Self::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
+            Self::SCurve => 0.5 - 0.5 * (x * std::f32::consts::PI).cos(),
+            Self::Exponential => x * x,
+        }
+    }
 }
 
 /// How the gain moves from one envelope point to the next.
@@ -150,6 +164,12 @@ pub struct VideoClip {
     /// Frames the picture takes to fall to black, or to what is below it, at its end; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out: u64,
+    /// Shape of the fade in; absent is a straight line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in_curve: FadeCurve,
+    /// Shape of the fade out; absent is a straight line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out_curve: FadeCurve,
 }
 
 /// How a clip's video is sized into the composition, as a media server sizes a clip into its

@@ -140,17 +140,22 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
 }
 
 /// How much of `clip`, which lasts `length` frames of the timeline, shows at `position`: it rises
-/// from 0 on its first frame over its fade in and falls to 0 on its last frame over its fade out.
+/// from 0 on its first frame over its fade in and falls to 0 on its last frame over its fade out, each along its curve.
 pub fn opacity(clip: &xhape_project::VideoClip, position: u64, length: u64) -> f32 {
     let into = position.saturating_sub(clip.start);
-    let ramp = |frames: u64, fade: u64| {
+    let ramp = |frames: u64, fade: u64, curve: xhape_project::FadeCurve| {
         if fade == 0 {
             1.0
         } else {
-            (frames as f32 / fade as f32).min(1.0)
+            curve.shape((frames as f32 / fade as f32).min(1.0))
         }
     };
-    ramp(into, clip.fade_in) * ramp(length.saturating_sub(into + 1), clip.fade_out)
+    ramp(into, clip.fade_in, clip.fade_in_curve)
+        * ramp(
+            length.saturating_sub(into + 1),
+            clip.fade_out,
+            clip.fade_out_curve,
+        )
 }
 
 /// The clips of `timeline` that start within `ahead` frames after `position`, with the first frame
@@ -208,6 +213,8 @@ mod tests {
             fit: Default::default(),
             fade_in: 0,
             fade_out: 0,
+            fade_in_curve: Default::default(),
+            fade_out_curve: Default::default(),
         }
     }
 
@@ -283,6 +290,15 @@ mod tests {
         );
         // The last frame (29) is black, five frames before it half way.
         assert_eq!([at(29), at(24), at(19)], [0.0, 0.5, 1.0]);
+    }
+
+    #[test]
+    fn a_fade_should_follow_its_curve() {
+        let mut faded = clip("c", 10, Some(20));
+        faded.fade_in = 10;
+        faded.fade_in_curve = xhape_project::FadeCurve::Exponential;
+        // Half way up the fade the exponential curve is a quarter of the way, not a half.
+        assert_eq!(opacity(&faded, 15, 20), 0.25);
     }
 
     #[test]

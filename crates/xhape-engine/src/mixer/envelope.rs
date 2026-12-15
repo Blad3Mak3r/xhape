@@ -49,12 +49,7 @@ pub fn span(clip: &AudioClip, clock: &Clock, asset_samples: u64) -> Span {
 /// The gain of a fade `x` of the way up from silence (0 is silent, 1 is full): the same shape
 /// whether the clip is rising or falling, because a fade out is read from its end.
 pub fn fade_shape(curve: FadeCurve, x: f32) -> f32 {
-    match curve {
-        FadeCurve::Linear => x,
-        FadeCurve::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
-        FadeCurve::SCurve => 0.5 - 0.5 * (x * std::f32::consts::PI).cos(),
-        FadeCurve::Exponential => x * x,
-    }
+    curve.shape(x)
 }
 
 /// Samples a `Hold` segment takes to step to the next point (4 ms), so the step is never a click.
