@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Icon, TipBubble } from "widgets.slint";
+import { TipBubble, ContextMenu, MenuEntry, MenuKind } from "widgets.slint";
 import { VjParam } from "vj-inspector.slint";
 
 // The dock of the VJ screen (plan item V5c), as `src/vj/Dock.tsx` and `src/vj/styles/dock.css` draw it: the leaves
@@ -76,17 +76,17 @@ export global DockData {
     pure callback zone-of(length, length, length, length, bool) -> int;
 }
 
-// `.vj-dtab`: a tab of a strip. Pressed and moved it is dragged to another strip or an edge; its close key shows
-// when it is pointed at or chosen.
+// `.vj-dtab`: a tab of a strip. Pressed and moved it is dragged to another strip or an edge; a
+// right click opens its menu, which closes the panel.
 component DockTabView inherits Rectangle {
     in property <int> leaf;
     in property <int> index;
     in property <string> panel;
     in property <string> title;
     in property <bool> on;
-    private property <bool> hot: touch.has-hover || close.has-hover || drop.has-drag;
+    private property <bool> hot: touch.has-hover || drop.has-drag;
     max-width: 220px;
-    preferred-width: 12px + label.preferred-width + 4px + 20px + 4px;
+    preferred-width: 12px + label.preferred-width + 12px;
     background: root.on ? Theme.vj-panel : root.hot ? Theme.vj-ctl : transparent;
     accessible-role: tab;
     accessible-label: root.title;
@@ -108,11 +108,23 @@ component DockTabView inherits Rectangle {
         touch := TouchArea {
             mouse-cursor: MouseCursor.default;
             clicked => { DockData.tab-picked(root.leaf, root.index); }
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                    menu.open(self.mouse-x, self.mouse-y);
+                }
+            }
         }
+    }
+    menu := ContextMenu {
+        width: root.width;
+        height: root.height;
+        enabled: false;
+        entries: [{ kind: MenuKind.item, label: @tr("vj.dock.close" => "Close panel"), shortcut: "", checked: false, disabled: false, sub: [] }];
+        activated(row, sub) => { DockData.tab-closed(root.leaf, root.index); }
     }
     label := Text {
         x: 12px;
-        width: max(0px, root.width - 12px - 4px - 20px - 4px);
+        width: max(0px, root.width - 12px - 12px);
         height: root.height;
         text: root.title;
         color: root.on ? Theme.ink : touch.has-hover ? Theme.ink-dim : Theme.ink-faint;
@@ -120,29 +132,6 @@ component DockTabView inherits Rectangle {
         font-weight: root.on ? Theme.weight-semibold : Theme.weight-regular;
         vertical-alignment: center;
         overflow: elide;
-    }
-    Rectangle {
-        x: root.width - 4px - 20px;
-        y: (root.height - 20px) / 2;
-        width: 20px;
-        height: 20px;
-        background: close.has-hover ? Theme.vj-ctl-hi : transparent;
-        border-radius: Theme.radius-control;
-        opacity: root.on || root.hot ? 1 : 0;
-        Icon {
-            x: 5px;
-            y: 5px;
-            name: "close";
-            tint: close.has-hover ? Theme.ink : Theme.ink-faint;
-            width: 10px;
-            height: 10px;
-        }
-        close := TouchArea {
-            accessible-role: button;
-            accessible-label: @tr("vj.dock.close" => "Close panel") + ": " + root.title;
-            clicked => { DockData.tab-closed(root.leaf, root.index); }
-        }
-        Tooltip { TipBubble { text: @tr("vj.dock.close" => "Close panel"); } }
     }
     // `.vj-drop-mark`: where the dragged tab would be put.
     if drop.has-drag: Rectangle {
