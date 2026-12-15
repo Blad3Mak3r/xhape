@@ -210,8 +210,9 @@ impl Shell {
         let index = match step.id {
             StepId::Audio => 0,
             StepId::Midi => 1,
-            StepId::Ltc => 2,
-            StepId::Mtc => 3,
+            StepId::Fonts => 2,
+            StepId::Ltc => 3,
+            StepId::Mtc => 4,
         };
         let mut rows: Vec<StartupRow> = launcher.get_rows().iter().collect();
         if let Some(row) = rows.get_mut(index) {

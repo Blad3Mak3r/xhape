@@ -129,7 +129,7 @@ The public name is **Xhape**, written with that casing. The projected X (a heavy
 
 ### Launcher
 
-The 440x260 startup window is a scope screen warming up. Its ground is `screen` etched with a 40px graticule and a `grat-major` centre line; under it, two layers of soft radial fields in the signal colours (phosphor, phosphor-dim, amber, teal; never vermilion) drift and turn slowly (14s and 21s, alternating), and a 2px phosphor trace sweeps left to right every 2.4s while the checks run, fading out once they finish. This is the one sanctioned exception to the No Glow Rule: it lives only here, behind the content, and animates only transform and opacity. The readout keeps its recessed screen and a strong rule so it reads over the fields. Under reduced motion the fields stand still and the sweep is not drawn.
+The 480x320 startup window is the brand mark and nothing else: a flat `screen` ground, no graticule, fields or glow, the 120px projected X on the left and the 44px bold Xhape lettering (0.16em tracking) on its right, centred as one row, and one line of `ink-dim` text near the bottom naming the check that runs now ("Detecting audio devices", "Detecting MIDI ports", "Updating fonts cache", ...), then "Starting". A failed check does not stop the launch and is not shown; it goes to the log.
 
 ### About
 

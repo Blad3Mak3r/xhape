@@ -6436,52 +6436,24 @@ msgid "OSC v1 supports show operation, queries and state feedback. UDP subscript
 msgstr "OSC v1 permite operar el show, consultar y recibir estado. Las suscripciones UDP caducan a los 30 segundos; renuévalas para seguir recibiendo cambios."
 
 msgctxt "launcher.audio"
-msgid "Audio engine"
-msgstr "Motor de audio"
+msgid "Detecting audio devices"
+msgstr "Detectando dispositivos de audio"
 
 msgctxt "launcher.midi"
-msgid "MIDI ports"
-msgstr "Puertos MIDI"
+msgid "Detecting MIDI ports"
+msgstr "Detectando puertos MIDI"
+
+msgctxt "launcher.fonts"
+msgid "Updating fonts cache"
+msgstr "Actualizando la caché de fuentes"
 
 msgctxt "launcher.ltc"
-msgid "LTC"
-msgstr "LTC"
+msgid "Preparing LTC output"
+msgstr "Preparando la salida LTC"
 
 msgctxt "launcher.mtc"
-msgid "MTC"
-msgstr "MTC"
-
-msgctxt "launcher.state.waiting"
-msgid "Waiting"
-msgstr "En espera"
-
-msgctxt "launcher.state.running"
-msgid "Checking"
-msgstr "Comprobando"
-
-msgctxt "launcher.state.ready"
-msgid "Ready"
-msgstr "Listo"
-
-msgctxt "launcher.state.missing"
-msgid "Missing"
-msgstr "Ausente"
-
-msgctxt "launcher.state.fault"
-msgid "Fault"
-msgstr "Fallo"
-
-msgctxt "launcher.state.skipped"
-msgid "Skipped"
-msgstr "Omitido"
-
-msgctxt "launcher.found"
-msgid "Found {0}"
-msgstr "Encontrados {0}"
-
-msgctxt "launcher.none"
-msgid "None connected"
-msgstr "Ninguno conectado"
+msgid "Preparing MTC output"
+msgstr "Preparando la salida MTC"
 
 msgctxt "launcher.failed"
 msgid "Could not open the start window."
