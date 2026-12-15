@@ -391,6 +391,7 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
         }
         VjOp::ClipTrigger { clip, trigger } => vj.clip_mut(&clip)?.trigger = trigger,
         VjOp::ClipFit { clip, fit } => vj.clip_mut(&clip)?.fit = fit,
+        VjOp::LayerFit { layer, fit } => vj.layer_mut(&layer)?.fit = fit,
         VjOp::ClipScale { clip, value } => {
             vj.clip_mut(&clip)?.transform.scale = within(value, 0.0, MAX_SCALE)?;
         }

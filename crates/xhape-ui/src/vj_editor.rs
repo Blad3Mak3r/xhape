@@ -1632,6 +1632,10 @@ impl VjEditor {
                     }),
                     12 => self.show_in_media(&clip.id),
                     13 => self.reveal_media(&clip.id),
+                    14 => self.edit(VjOp::ClipFit {
+                        clip: clip.id,
+                        fit: None,
+                    }),
                     _ => {
                         let fit = [
                             VideoFit::Fit,
@@ -1642,7 +1646,10 @@ impl VjEditor {
                         .get(usize::from(index - 8))
                         .copied();
                         if let Some(fit) = fit {
-                            self.edit(VjOp::ClipFit { clip: clip.id, fit });
+                            self.edit(VjOp::ClipFit {
+                                clip: clip.id,
+                                fit: Some(fit),
+                            });
                         }
                     }
                 }
@@ -2063,10 +2070,11 @@ impl VjEditor {
                     (
                         found.trigger == Trigger::Piano,
                         match found.fit {
-                            VideoFit::Fit => 0,
-                            VideoFit::Fill => 1,
-                            VideoFit::Stretch => 2,
-                            VideoFit::None => 3,
+                            None => 0,
+                            Some(VideoFit::Fit) => 1,
+                            Some(VideoFit::Fill) => 2,
+                            Some(VideoFit::Stretch) => 3,
+                            Some(VideoFit::None) => 4,
                         },
                     )
                 });

@@ -760,7 +760,10 @@ impl GridPlay {
                     }
                     None => {
                         let (rate, frames) = probe(&clip.asset)?;
-                        (frame_at(head, tick, rate, frames, length)?, clip.fit)
+                        (
+                            frame_at(head, tick, rate, frames, length)?,
+                            clip.fit.unwrap_or(layer.fit),
+                        )
                     }
                 };
                 (opacity > 0.0).then(|| Layer {
@@ -1058,6 +1061,7 @@ mod tests {
             source_layer: None,
             mask_layer: None,
             route_only: false,
+            fit: Default::default(),
             transition: 0.0,
             transition_effect: Blend::Alpha,
             transition_mixer: None,
@@ -1330,6 +1334,17 @@ mod tests {
         let shown = play.layers(&vj, secs(2.0), &probe);
         let order: Vec<_> = shown.iter().map(|l| (l.track.as_str(), l.frame)).collect();
         assert_eq!(order, [("l2", 25), ("l1", 25)]);
+    }
+
+    #[test]
+    fn a_clip_should_take_its_layers_fit_unless_it_sets_its_own() {
+        let mut vj = grid();
+        vj.layers[0].fit = VideoFit::Fill;
+        let mut play = GridPlay::default();
+        play.launch(&vj, "a", secs(0.0));
+        assert_eq!(play.layers(&vj, secs(1.0), &probe)[0].fit, VideoFit::Fill);
+        vj.layers[0].clips[0].fit = Some(VideoFit::None);
+        assert_eq!(play.layers(&vj, secs(1.0), &probe)[0].fit, VideoFit::None);
     }
 
     #[test]

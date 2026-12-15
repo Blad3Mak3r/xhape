@@ -54,9 +54,9 @@ pub struct Clip {
     /// Places the clip jumps to, as fractions of its length; absent are all empty.
     #[serde(default, skip_serializing_if = "no_cues")]
     pub cues: [Option<f32>; CUES],
-    /// How the video is sized into the composition; absent is [`VideoFit::Fit`].
-    #[serde(default, skip_serializing_if = "is_fit")]
-    pub fit: VideoFit,
+    /// How the video is sized into the composition; absent inherits the layer's [`Layer::fit`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<VideoFit>,
     #[serde(flatten)]
     pub transform: Transform,
     /// Fractions cut from the left, top, right and bottom of the source.
@@ -75,10 +75,6 @@ pub struct Clip {
     /// The clip's dashboard, as the layer's; it goes wherever the clip is moved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dashboard: Vec<Knob>,
-}
-
-fn is_fit(fit: &VideoFit) -> bool {
-    *fit == VideoFit::Fit
 }
 
 fn default_duration() -> f32 {
@@ -275,7 +271,7 @@ pub(crate) fn new_clip(id: String, asset: String, generator: Option<Generator>) 
         tempo: Tempo::Free,
         region: Region::default(),
         cues: [None; CUES],
-        fit: VideoFit::Fit,
+        fit: None,
         transform: Transform::default(),
         crop: [0.0; 4],
         effects: Vec::new(),

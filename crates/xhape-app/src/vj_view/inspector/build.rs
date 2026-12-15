@@ -503,6 +503,15 @@ const FITS: [(VideoFit, &str); 4] = [
     (VideoFit::None, "none"),
 ];
 
+/// A clip's fit: its layer's first, then the four fits.
+const CLIP_FITS: [(Option<VideoFit>, &str); 5] = [
+    (None, "inherit"),
+    (Some(VideoFit::Fit), "fit"),
+    (Some(VideoFit::Fill), "fill"),
+    (Some(VideoFit::Stretch), "stretch"),
+    (Some(VideoFit::None), "none"),
+];
+
 fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     let id = clip.id.clone();
     let mut out = vec![
@@ -760,7 +769,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         out.push(segments(
             format!("{id}/fit"),
             "vj.clip.fit",
-            &keyed("vj.fit", &FITS),
+            &keyed("vj.fit", &CLIP_FITS),
             clip.fit,
             move |fit| VjOp::ClipFit {
                 clip: clip_id.clone(),
@@ -901,6 +910,17 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
         move |mask| VjOp::LayerMask {
             layer: layer_id.clone(),
             mask,
+        },
+    ));
+    let layer_id = id.clone();
+    out.push(segments(
+        format!("{id}/fit"),
+        "vj.layer.fit",
+        &keyed("vj.fit", &FITS),
+        layer.fit,
+        move |fit| VjOp::LayerFit {
+            layer: layer_id.clone(),
+            fit,
         },
     ));
     let layer_id = id.clone();

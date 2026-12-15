@@ -77,7 +77,7 @@ fn clip(id: &str) -> Clip {
         tempo: Default::default(),
         region: Default::default(),
         cues: Default::default(),
-        fit: VideoFit::Fill,
+        fit: Some(VideoFit::Fill),
         transform: xhape_project::vj::Transform {
             scale: 0.5,
             position: [0.1, 0.0],
@@ -104,6 +104,7 @@ fn layer(id: &str, clips: Vec<Clip>) -> Layer {
         source_layer: None,
         mask_layer: None,
         route_only: false,
+        fit: VideoFit::Fit,
         transition: 2.0,
         transition_effect: Default::default(),
         transition_mixer: None,

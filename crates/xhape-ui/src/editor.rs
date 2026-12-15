@@ -1193,7 +1193,8 @@ pub fn vj_slot_rows(can_paste: bool) -> Vec<Row> {
 }
 
 /// The right-click menu of a clip: cut (`Context(0)`), copy (1), paste (2), duplicate (3), rename (4), clear (5), the
-/// trigger style (6 normal, 7 piano) and how it is resized (8 to 11, in the order of the fits).
+/// trigger style (6 normal, 7 piano) and how it is resized (14 to inherit the layer's fit, 8 to 11 for the
+/// fits in order). `fit` is 0 for the layer's fit and 1 to 4 for the fits in order.
 ///
 /// A clip of a video also offers to show it in the media list (`Context(12)`) and, when its file is on the disk, to
 /// show that in its folder (`Context(13)`).
@@ -1211,6 +1212,7 @@ pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool, video: Option<bool>) 
         Row::item("vj.trigger.piano", None, Some(Run::Context(7))).ticked(piano),
         Row::rule(),
         Row::heading(Label::Key("vj.clip.resize")),
+        Row::item("vj.fit.inherit", None, Some(Run::Context(14))).ticked(fit == 0),
     ];
     for (at, key) in [
         "videoClip.fit.fit",
@@ -1222,7 +1224,8 @@ pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool, video: Option<bool>) 
     .enumerate()
     {
         rows.push(
-            Row::item(key, None, Some(Run::Context(8 + at as u8))).ticked(usize::from(fit) == at),
+            Row::item(key, None, Some(Run::Context(8 + at as u8)))
+                .ticked(usize::from(fit) == at + 1),
         );
     }
     if let Some(on_disk) = video {

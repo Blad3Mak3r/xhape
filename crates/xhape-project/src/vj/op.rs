@@ -375,8 +375,14 @@ pub enum VjOp {
         clip: String,
         trigger: Trigger,
     },
+    /// Sizes the clip into the composition; `None` makes it inherit its layer's fit.
     ClipFit {
         clip: String,
+        fit: Option<VideoFit>,
+    },
+    /// Sizes the layer's clips into the composition, unless a clip sets its own fit.
+    LayerFit {
+        layer: String,
         fit: VideoFit,
     },
     /// Draws the clip `value` times its fitted size (1 is 100%), up to [`MAX_SCALE`].
