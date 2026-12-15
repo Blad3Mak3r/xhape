@@ -191,6 +191,7 @@ fn ticked(label: String, checked: bool, disabled: bool) -> MenuEntry {
         shortcut: Default::default(),
         checked,
         disabled,
+        flag: Default::default(),
         sub: ModelRc::default(),
     }
 }

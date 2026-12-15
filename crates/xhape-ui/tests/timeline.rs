@@ -309,6 +309,7 @@ fn the_selection_should_nudge_and_the_options_should_open() {
         shortcut: SharedString::new(),
         checked,
         disabled: false,
+        flag: Default::default(),
         sub: ModelRc::default(),
     };
     data.set_snap_menu(ModelRc::new(VecModel::from(vec![

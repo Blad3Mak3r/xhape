@@ -1306,6 +1306,7 @@ pub fn entries(rows: &[Row], keys: &Keys, say: &dyn Fn(&str) -> String) -> Model
                 shortcut: shortcut(row).into(),
                 checked: row.checked,
                 disabled: row.is_off(),
+                flag: Default::default(),
                 sub: ModelRc::new(VecModel::from(
                     row.sub
                         .iter()

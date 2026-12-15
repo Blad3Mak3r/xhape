@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { KeyFocus } from "base.slint";
 import { Icon } from "icon.slint";
+import { Flag } from "flag.slint";
 
 export enum MenuKind { item, rule, heading, submenu }
 
@@ -21,6 +22,8 @@ export struct MenuEntry {
     shortcut: string,
     checked: bool,
     disabled: bool,
+    // A flag drawn before the label (a `ui/flags` name), for a list of languages; empty for none.
+    flag: string,
     sub: [MenuLeaf],
 }
 
@@ -41,6 +44,7 @@ component MenuRow inherits Rectangle {
     in property <bool> disabled;
     in property <bool> focused;
     in property <bool> preview-font;
+    in property <string> flag;
     callback pointed();
     callback chosen();
 
@@ -77,6 +81,10 @@ component MenuRow inherits Rectangle {
         Rectangle {
             width: 16px;
             if root.checked: Icon { name: "check"; tint: Theme.ink; }
+        }
+        if root.flag != "": Flag {
+            name: root.flag;
+            y: (parent.height - self.height) / 2;
         }
         Text {
             text: root.label;
@@ -252,6 +260,7 @@ export component MenuPanel inherits MenuFrame {
                     kind: entry.kind;
                     label: entry.label;
                     preview-font: root.preview-fonts;
+                    flag: entry.flag;
                     shortcut: entry.shortcut;
                     checked: entry.checked;
                     disabled: entry.disabled;
