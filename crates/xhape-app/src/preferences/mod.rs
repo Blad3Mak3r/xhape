@@ -44,6 +44,8 @@ pub struct Preferences {
     /// The MIDI port MIDI clock goes to, for a cue show and a VJ show alike; the show decides
     /// whether it is sent.
     pub midi_clock: Option<MtcOutput>,
+    /// Open the last project again when Xhape starts; absent is on.
+    pub reopen_last: Option<bool>,
     /// The folder Output > Snapshot saves into; absent is `Pictures/Xhape Snapshots`.
     pub snapshot_dir: Option<String>,
     /// A snapshot is also added to the project's media as an image clip.

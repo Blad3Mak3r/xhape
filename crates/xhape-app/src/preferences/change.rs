@@ -35,6 +35,9 @@ pub enum Change {
     SnapshotMedia {
         on: bool,
     },
+    ReopenLast {
+        on: bool,
+    },
     RecordingsDir {
         dir: Option<String>,
     },
@@ -104,6 +107,7 @@ impl Preferences {
                 self.snapshot_dir = dir.filter(|dir| !dir.trim().is_empty());
             }
             Change::SnapshotMedia { on } => self.snapshot_media = on,
+            Change::ReopenLast { on } => self.reopen_last = Some(on),
             Change::RecordingsDir { dir } => {
                 self.recordings_dir = dir.filter(|dir| !dir.trim().is_empty());
             }

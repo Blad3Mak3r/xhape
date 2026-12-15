@@ -3087,6 +3087,10 @@ msgctxt "prefs.add"
 msgid "Add snapshots to project"
 msgstr "Añadir capturas al proyecto"
 
+msgctxt "prefs.reopen"
+msgid "Open the last project on launch"
+msgstr "Abrir el último proyecto al iniciar"
+
 msgctxt "prefs.rec"
 msgid "Recordings"
 msgstr "Grabaciones"
@@ -4070,6 +4074,10 @@ msgstr "Cerrar"
 msgctxt "menu.media"
 msgid "Media…"
 msgstr "Medios…"
+
+msgctxt "launcher.opening"
+msgid "Opening “{0}”"
+msgstr "Abriendo «{0}»"
 
 msgctxt "launcher.starting"
 msgid "Starting"

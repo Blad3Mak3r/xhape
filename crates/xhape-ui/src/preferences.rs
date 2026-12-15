@@ -599,13 +599,16 @@ impl Data {
                     });
                 }
             }
-            _ => rows.push(select(
-                "language",
-                t("language"),
-                vec!["English".into(), "Español".into()],
-                Some(usize::from(matches!(p.locale, Some(Locale::Es)))),
-                Default::default(),
-            )),
+            _ => {
+                rows.push(toggle("reopen", t("reopen"), p.reopen_last.unwrap_or(true)));
+                rows.push(select(
+                    "language",
+                    t("language"),
+                    vec!["English".into(), "Español".into()],
+                    Some(usize::from(matches!(p.locale, Some(Locale::Es)))),
+                    Default::default(),
+                ));
+            }
         }
         for row in &mut rows {
             let help = match row.id.as_str() {
@@ -790,6 +793,7 @@ impl Data {
             "snap" => Change::SnapshotDir { dir: dir() },
             "rec" => Change::RecordingsDir { dir: dir() },
             "add" => Change::SnapshotMedia { on },
+            "reopen" => Change::ReopenLast { on },
             "frames" => {
                 let mut prefs = graphics::state().saved;
                 prefs.output_frame_latency = index as u32 + 1;
