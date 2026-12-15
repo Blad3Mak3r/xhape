@@ -1,4 +1,5 @@
 import { VerticalPane } from "scroll.slint";
+import { ConfirmDialog } from "dialogs.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { Button, ButtonVariant, IconButton, MenuEntry, Select, TextField } from "widgets.slint";
@@ -351,6 +352,12 @@ export component GraphWindow inherits BaseWindow {
     in property <image> preview;
     in property <string> preview-status;
     in property <float> zoom: 1;
+    // A question for the person (discard the draft, delete): the editor resumes when it is answered.
+    in property <bool> asking;
+    in property <string> ask-title;
+    in property <string> ask-body;
+    in property <string> ask-confirm;
+    callback ask-answer(bool);
     callback action(string);
     callback choice(string, int);
     callback typed(string, string);
@@ -811,5 +818,16 @@ export component GraphWindow inherits BaseWindow {
                 }
             }
         }
+    }
+
+    if root.asking: ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        z: 90;
+        title: root.ask-title;
+        body: root.ask-body;
+        confirm-label: root.ask-confirm;
+        confirmed => { root.ask-answer(true); }
+        cancelled => { root.ask-answer(false); }
     }
 }

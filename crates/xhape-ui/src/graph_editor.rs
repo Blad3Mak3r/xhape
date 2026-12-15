@@ -66,6 +66,15 @@ enum Pick {
     Macro(String),
 }
 
+/// What to do once the person has answered the question the window is showing.
+enum Resume {
+    Choice(String, i32),
+    Action(String),
+    Close,
+    DeleteMacro,
+    RemoveGraph,
+}
+
 enum Gesture {
     Pan,
     Move(Point),
@@ -104,6 +113,8 @@ pub struct GraphEditor {
     items: Rc<VecModel<GraphItem>>,
     visible_viewers: RefCell<Vec<(String, usize)>>,
     timer: Timer,
+    asking: RefCell<Option<Resume>>,
+    forced: Cell<bool>,
     generation: Cell<u64>,
     textured: Cell<bool>,
     viewer_cursor: Cell<usize>,
@@ -230,6 +241,8 @@ impl GraphEditor {
             items: Rc::default(),
             visible_viewers: RefCell::default(),
             timer: Timer::default(),
+            asking: RefCell::default(),
+            forced: Cell::default(),
             generation: Cell::default(),
             textured: Cell::new(true),
             viewer_cursor: Cell::default(),
@@ -275,6 +288,7 @@ impl GraphEditor {
         bind!(on_typed, |key, value| {
             |e: &Self, key: slint::SharedString, value: slint::SharedString| e.typed(&key, &value)
         });
+        bind!(on_ask_answer, |yes| |e: &Self, yes: bool| e.answer(yes));
         let weak = Rc::downgrade(self);
         self.window.on_canvas_size(move |w, h| {
             let Some(editor) = weak.upgrade() else { return };
@@ -335,7 +349,7 @@ impl GraphEditor {
     }
 
     fn prepare_close(&self) -> bool {
-        if !self.can_discard() {
+        if !self.guard(Resume::Close) {
             return false;
         }
         self.timer.stop();
@@ -473,6 +487,65 @@ impl GraphEditor {
         // Not held across the dialog: its message loop runs the window's callbacks, which edit the draft.
         let dirty = self.draft.borrow().dirty();
         !dirty || self.confirm("graph.unsaved", "graph.discardBody")
+    }
+
+    /// True when the draft can be left. Otherwise asks in the window and answers false: `answer` then runs `resume`
+    /// again with the question settled, so nothing waits inside a callback.
+    fn guard(&self, resume: Resume) -> bool {
+        if self.forced.get() || !self.draft.borrow().dirty() {
+            return true;
+        }
+        self.ask(
+            "graph.unsaved",
+            "graph.discardBody",
+            "graph.discard",
+            resume,
+        );
+        false
+    }
+
+    fn ask(&self, title: &str, body: &str, confirm: &str, resume: Resume) {
+        self.window.set_ask_title(self.say(title).into());
+        self.window.set_ask_body(self.say(body).into());
+        self.window.set_ask_confirm(self.say(confirm).into());
+        self.asking.replace(Some(resume));
+        self.window.set_asking(true);
+    }
+
+    fn answer(&self, yes: bool) {
+        self.window.set_asking(false);
+        let Some(resume) = self.asking.take() else {
+            return;
+        };
+        if !yes {
+            return;
+        }
+        match resume {
+            Resume::DeleteMacro => {
+                let id = self.macro_pick.borrow().clone();
+                if let Some(id) = id {
+                    self.mutate_macro(self.app.graph_macro_remove(&id, self.project.clone()));
+                }
+            }
+            Resume::RemoveGraph => self.remove(),
+            Resume::Choice(key, row) => {
+                self.forced.set(true);
+                self.choice(&key, row);
+                self.forced.set(false);
+            }
+            Resume::Action(key) => {
+                self.forced.set(true);
+                self.action(&key);
+                self.forced.set(false);
+            }
+            Resume::Close => {
+                self.forced.set(true);
+                if self.prepare_close() {
+                    let _ = self.window.hide();
+                }
+                self.forced.set(false);
+            }
+        }
     }
 
     /// Asks through a native dialog owned by this window, so that it opens in front of it and the
@@ -1045,11 +1118,13 @@ impl GraphEditor {
                         .as_ref()
                         .is_none_or(|current| current.id != patch.id)
                 };
-                if let Some(patch) = patch.filter(|patch| other(patch) && self.can_discard()) {
+                if let Some(patch) = patch
+                    .filter(|patch| other(patch) && self.guard(Resume::Choice(key.into(), row)))
+                {
                     self.open(patch, true);
                 }
             }
-            "preset" if self.can_discard() => {
+            "preset" if self.guard(Resume::Choice(key.into(), row)) => {
                 if let Some(preset) = self.presets.get(at) {
                     match graph::graph_copy_preset(&preset.id) {
                         Ok(mut patch) => {
@@ -1280,7 +1355,9 @@ impl GraphEditor {
             "align-left" | "align-top" => self.edit(CanvasEdit::Align {
                 vertical: key == "align-left",
             }),
-            "new-generator" | "new-effect" | "new-mixer" if self.can_discard() => {
+            "new-generator" | "new-effect" | "new-mixer"
+                if self.guard(Resume::Action(key.into())) =>
+            {
                 let kind = match key {
                     "new-effect" => PatchKind::Effect,
                     "new-mixer" => PatchKind::Mixer,
@@ -1395,10 +1472,13 @@ impl GraphEditor {
             }
             "delete-macro" => {
                 let id = self.macro_pick.borrow().clone();
-                if let Some(id) = id
-                    && self.confirm("graph.deleteMacro", "graph.deleteMacroBody")
-                {
-                    self.mutate_macro(self.app.graph_macro_remove(&id, self.project.clone()));
+                if id.is_some() {
+                    self.ask(
+                        "graph.deleteMacro",
+                        "graph.deleteMacroBody",
+                        "graph.deleteMacro",
+                        Resume::DeleteMacro,
+                    );
                 }
             }
             "shader" => {
@@ -1421,8 +1501,13 @@ impl GraphEditor {
             }),
             "save" => self.save(),
             "activate" => self.activate(),
-            "remove" => self.remove(),
-            "import" if self.can_discard() => {
+            "remove" => self.ask(
+                "graph.delete",
+                "graph.deleteBody",
+                "graph.delete",
+                Resume::RemoveGraph,
+            ),
+            "import" if self.guard(Resume::Action(key.into())) => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
                         self.say("graph.importFilter"),
@@ -1545,9 +1630,6 @@ impl GraphEditor {
         let Some(patch) = self.draft.borrow().saved.clone() else {
             return;
         };
-        if !self.confirm("graph.delete", "graph.deleteBody") {
-            return;
-        }
         match self
             .app
             .graph_remove(&patch.id, &patch, self.project.clone())
