@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use xhape_app::vj_view::inspector::{Focus, Tab as Inspected};
-use xhape_app::vj_view::library::{self, Dragged, Entry, Kind};
+use xhape_app::vj_view::library::{self, Dragged, Entry, Kind, Tab};
 use xhape_project::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use xhape_project::vj::EffectTarget;
 
@@ -77,10 +77,13 @@ impl VjEditor {
             |e, ()| e.import_media(),
         );
         self.on_library(
-            |d, f| d.on_item_clicked(f),
-            |e, at| {
+            |d, f| d.on_item_clicked(move |tab, at| f((tab, at))),
+            |e, (tab, at)| {
+                let Some(tab) = Tab::from_index(tab) else {
+                    return;
+                };
                 let mut view = e.library.borrow_mut();
-                match view.entry(at) {
+                match view.entry(tab, at) {
                     Some(Entry::Tile(tile)) => {
                         let asset = tile.asset.clone();
                         view.picked = if view.picked == asset { None } else { asset };
@@ -102,9 +105,12 @@ impl VjEditor {
             },
         );
         self.on_library(
-            |d, f| d.on_preset_clicked(move |at, chip| f((at, chip))),
-            |e, (at, chip)| {
-                let used = match e.library.borrow().entry(at) {
+            |d, f| d.on_preset_clicked(move |tab, at, chip| f((tab, at, chip))),
+            |e, (tab, at, chip)| {
+                let Some(tab) = Tab::from_index(tab) else {
+                    return;
+                };
+                let used = match e.library.borrow().entry(tab, at) {
                     Some(Entry::Card(card)) => usize::try_from(chip)
                         .ok()
                         .and_then(|chip| card.presets.get(chip))
@@ -117,9 +123,12 @@ impl VjEditor {
             },
         );
         self.on_library(
-            |d, f| d.on_item_activated(f),
-            |e, at| {
-                let kind = match e.library.borrow().entry(at) {
+            |d, f| d.on_item_activated(move |tab, at| f((tab, at))),
+            |e, (tab, at)| {
+                let Some(tab) = Tab::from_index(tab) else {
+                    return;
+                };
+                let kind = match e.library.borrow().entry(tab, at) {
                     Some(Entry::Card(card)) => card.kind.clone(),
                     _ => return,
                 };
@@ -127,9 +136,11 @@ impl VjEditor {
             },
         );
         self.on_library(
-            |d, f| d.on_width_changed(f),
-            |e, width| {
-                e.library.borrow_mut().set_width(width);
+            |d, f| d.on_width_changed(move |tab, width| f((tab, width))),
+            |e, (tab, width)| {
+                if let Some(tab) = Tab::from_index(tab) {
+                    e.library.borrow_mut().set_width(tab, width);
+                }
                 e.refresh();
             },
         );

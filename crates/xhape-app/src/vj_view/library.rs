@@ -93,6 +93,10 @@ pub struct Info {
     pub vector: bool,
     pub seconds: f64,
     pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    /// Frames per second; zero for a still.
+    pub rate: f64,
 }
 
 impl Info {
@@ -102,7 +106,28 @@ impl Info {
             vector: probe.vector,
             seconds: probe.seconds(),
             codec: probe.codec.clone(),
+            width: probe.width,
+            height: probe.height,
+            rate: if probe.rate_den == 0 {
+                0.0
+            } else {
+                f64::from(probe.rate_num) / f64::from(probe.rate_den)
+            },
         }
+    }
+
+    /// The size and the rate as one line: `1920×1080 · 29.97 fps`; a still has no rate, a file with no size says nothing.
+    pub fn detail(&self) -> String {
+        if self.width == 0 || self.height == 0 {
+            return String::new();
+        }
+        let size = format!("{}×{}", self.width, self.height);
+        if self.still || self.rate <= 0.0 {
+            return size;
+        }
+        let rate = format!("{:.2}", self.rate);
+        let rate = rate.trim_end_matches('0').trim_end_matches('.');
+        format!("{size} · {rate} fps")
     }
 }
 
@@ -144,6 +169,8 @@ pub struct Tile {
     pub picture: Picture,
     pub badge: Option<Badge>,
     pub codec: String,
+    /// The size and the rate, as [`Info::detail`] says them.
+    pub detail: String,
     pub state: Media,
     /// A clip of the grid plays it.
     pub using: bool,
@@ -228,6 +255,7 @@ pub fn media(
                     }
                 }),
                 codec: info.map(|info| info.codec.clone()).unwrap_or_default(),
+                detail: info.map(Info::detail).unwrap_or_default(),
                 state: state.media(&video.id),
                 using: on_air.contains(&video.id),
             })
@@ -310,6 +338,7 @@ pub fn generators(vj: &Vj) -> Vec<Entry> {
             picture: Picture::Generator(generator),
             badge: None,
             codec: String::new(),
+            detail: String::new(),
             state: Media::Ready,
             using: false,
         })
@@ -444,7 +473,9 @@ pub struct Flow {
 }
 
 const PAD: f32 = 12.0;
-const CAPTION_H: f32 = 22.0;
+/// Under a picture: the name and the codec, and (for a file that was read) the size and the rate.
+const NAME_H: f32 = 22.0;
+const CAPTION_H: f32 = 38.0;
 const CARD_H: f32 = 60.0;
 /// A preset key under a card, and the gap above it.
 const CHIP_H: f32 = 20.0;
@@ -472,7 +503,7 @@ fn grid_of(tab: Tab) -> Grid {
             section: 8.0,
         },
         Tab::Media | Tab::Generators => Grid {
-            min: 150.0,
+            min: 112.0,
             gap_x: 10.0,
             gap_y: 14.0,
             heading: (23.0, 14.0),
@@ -528,6 +559,7 @@ pub fn flow(entries: &[Entry], tab: Tab, width: f32) -> Flow {
         let h = match entry {
             Entry::Card(card) => CARD_H + card.presets.len() as f32 * (CHIP_H + CHIP_GAP),
             Entry::Preset(_) => CARD_H,
+            Entry::Tile(tile) if tile.detail.is_empty() => cell_w * 9.0 / 16.0 + NAME_H,
             _ => cell_w * 9.0 / 16.0 + CAPTION_H,
         };
         rects.push(Rect {
@@ -772,6 +804,9 @@ mod tests {
             vector: false,
             seconds: 61.2,
             codec: "h264".into(),
+            width: 1920,
+            height: 1080,
+            rate: 29.97,
         }
     }
 
@@ -1085,25 +1120,37 @@ mod tests {
     #[test]
     fn a_flow_should_fill_rows_and_give_a_heading_a_row_of_its_own() {
         let entries = generators(&Vj::default());
-        let wide = flow(&entries, Tab::Generators, 560.0);
+        let wide = flow(&entries, Tab::Generators, 420.0);
         assert_eq!(wide.rects.len(), entries.len());
-        // 536 pixels hold three columns of at least 150 with a gap of 10.
+        // 396 pixels hold three columns of at least 112 with a gap of 10.
         let first = wide.rects[1];
         let second = wide.rects[2];
         let fourth = wide.rects[4];
         assert_eq!(first.y, second.y);
         assert!(fourth.y > first.y && fourth.x == first.x);
-        let width = (536.0 - 20.0) / 3.0;
+        let width = (396.0 - 20.0) / 3.0;
         assert!((first.w - width).abs() < 0.01);
         assert!((first.h - (width * 9.0 / 16.0 + 22.0)).abs() < 0.01);
         let heading = wide.rects[0];
-        assert_eq!((heading.x, heading.w), (12.0, 536.0));
+        assert_eq!((heading.x, heading.w), (12.0, 396.0));
         let graphs = wide.rects[STANDARD.len() + 1];
-        assert_eq!(graphs.w, 536.0, "the second heading too");
+        assert_eq!(graphs.w, 396.0, "the second heading too");
         assert!(wide.height > graphs.y);
         let narrow = flow(&entries, Tab::Generators, 200.0);
         assert_eq!(narrow.rects[2].x, narrow.rects[1].x, "one column");
         assert!(narrow.height > wide.height);
+    }
+
+    #[test]
+    fn a_file_should_say_its_size_and_rate_in_one_line() {
+        assert_eq!(info(false).detail(), "1920×1080 · 29.97 fps");
+        let mut round = info(false);
+        round.rate = 30.0;
+        assert_eq!(round.detail(), "1920×1080 · 30 fps");
+        assert_eq!(info(true).detail(), "1920×1080");
+        let mut unread = info(false);
+        unread.width = 0;
+        assert_eq!(unread.detail(), "");
     }
 
     #[test]

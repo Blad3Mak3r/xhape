@@ -1568,7 +1568,8 @@ export global Words {
 
     // The words of the dock of the VJ screen: the layouts, the monitors and their gear.
     public pure function label-vj-dock(key: string) -> string {
-        if key == "vj.dock.elsewhere" { return @tr("vj.dock.elsewhere" => "Shown in another panel"); }
+        if key == "vj.library.expand" { return @tr("vj.library.expand" => "Open larger"); }
+        if key == "vj.library.shrink" { return @tr("vj.library.shrink" => "Back to the panel"); }
         if key == "vj.monitor.show" { return @tr("vj.monitor.show" => "Show"); }
         if key == "vj.monitor.follow" { return @tr("vj.monitor.follow" => "Follow selection"); }
         if key == "vj.monitor.screen" { return @tr("vj.monitor.screen" => "Screen"); }

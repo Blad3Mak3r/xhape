@@ -375,7 +375,7 @@ impl VjEditor {
             convert: RefCell::default(),
         });
         editor.view.borrow().attach(&editor.window);
-        editor.library.borrow().attach(&editor.window);
+        editor.library.borrow_mut().attach(&editor.window);
         editor.dock.borrow().attach(&editor.window);
         editor.changed();
         editor.wire();
@@ -1235,7 +1235,7 @@ impl VjEditor {
     fn draw_library(&self, state: &State, words: &Say<'_>) {
         let project = state.document.project();
         let mut view = self.library.borrow_mut();
-        let (infos, on_air) = if view.tab == library::Tab::Media {
+        let (infos, on_air) = if view.shows(library::Tab::Media) {
             let probes = self.app.video_probes();
             (
                 project
@@ -2341,7 +2341,6 @@ impl VjEditor {
         self.word_inspector();
         self.word_library();
         self.sync_presets();
-        self.word_dock();
     }
 
     /// Reads the keys and the size of the clips, then opens the output.

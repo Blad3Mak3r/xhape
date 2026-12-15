@@ -45,15 +45,28 @@ export struct LibItem {
     w: length,
     h: length,
     tip: string,
+    // A tile of a file: the size and the rate under its name.
+    detail: string,
+}
+
+// What a tab lists: its entries, the height of the whole list, what it says in its header and while it lists
+// nothing, and a list item the glue wants in view (its top, and a number that changes each time).
+export struct LibList {
+    items: [LibItem],
+    content-height: length,
+    note: string,
+    empty: string,
+    focus-y: length,
+    focus-serial: int,
 }
 
 export global LibraryData {
     // Shared by the grid and library sources. Escape must leave unrelated key handling alone.
     in-out property <bool> dragging;
-    in-out property <[LibItem]> items;
-    // The tab shown (0 media, 1 generators, 2 effects) and the height of the whole list.
-    in-out property <int> tab;
-    in-out property <length> content-height;
+    // The lists of the three tabs (0 media, 1 generators, 2 effects): each leaf of the dock shows the tab it holds.
+    in-out property <[LibList]> lists;
+    // The tab shown in the floating, larger library (-1 for none).
+    in-out property <int> expanded: -1;
     // The header of the Media tab: the search, the kinds and what the import key says.
     in-out property <[Segment]> kinds;
     in-out property <int> kind;
@@ -61,22 +74,21 @@ export global LibraryData {
     in-out property <string> search;
     in-out property <string> import-label;
     in-out property <string> import-tip;
-    // What the tab says in its header (the other tabs), and while it lists nothing.
-    in-out property <string> note;
-    in-out property <string> empty;
-    // A list item the glue wants in view: its top, and a number that changes each time.
-    in-out property <length> focus-y;
-    in-out property <int> focus-serial;
+    // The names of the three tabs, for the title of the larger copy.
+    in-out property <[string]> titles;
+    in-out property <string> expand-tip;
+    in-out property <string> shrink-tip;
     // The effect dropped on the inspector (the text its drag carried).
     callback effect-dropped(string);
     callback query-edited(string);
     callback kind-picked(int);
     callback import-clicked();
-    callback item-clicked(int);
-    callback item-activated(int);
+    // An entry of the tab (the first number), by its place in the list.
+    callback item-clicked(int, int);
+    callback item-activated(int, int);
     // A preset key under the card `item`, by its place in the card.
-    callback preset-clicked(int, int);
-    callback width-changed(length);
+    callback preset-clicked(int, int, int);
+    callback width-changed(int, length);
     // What a drag of an entry carries as text, and what a drop of it names: a clip, a file, a generator or an effect
     // (empty for anything else); `effect-of` only for an effect.
     pure callback transfer(string) -> data-transfer;
@@ -150,7 +162,8 @@ component ImportKey inherits Rectangle {
 // `.vj-generator-heading` and `.vj-fxs h3`: the title of a group.
 component Heading inherits Rectangle {
     in property <LibItem> item;
-    private property <bool> effects: LibraryData.tab == 2;
+    in property <int> tab;
+    private property <bool> effects: root.tab == 2;
     if !root.effects: Rectangle {
         y: parent.height - 1px;
         height: 1px;
@@ -174,7 +187,8 @@ component Heading inherits Rectangle {
 component Tile inherits Rectangle {
     in property <LibItem> item;
     in property <int> at;
-    private property <length> thumb-h: root.height - 22px;
+    in property <int> tab;
+    private property <length> thumb-h: root.height - (root.item.detail == "" ? 22px : 38px);
 
     Rectangle {
         x: 0px;
@@ -250,6 +264,18 @@ component Tile inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+    if root.item.detail != "": Text {
+        x: 0px;
+        y: root.thumb-h + 22px;
+        width: root.width;
+        height: 14px;
+        text: root.item.detail;
+        color: Theme.ink-faint;
+        font-family: Theme.font-measure;
+        font-size: 10.5px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
     if root.item.using: Rectangle {
         x: min(name.preferred-width, name.width) + 6px;
         y: root.thumb-h + 6px + 6px;
@@ -278,7 +304,7 @@ component Tile inherits Rectangle {
         data: LibraryData.transfer(root.item.payload);
         TouchArea {
             mouse-cursor: MouseCursor.grab;
-            clicked => { LibraryData.item-clicked(root.at); }
+            clicked => { LibraryData.item-clicked(root.tab, root.at); }
         }
     }
     if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
@@ -288,13 +314,14 @@ component Tile inherits Rectangle {
 component Card inherits Rectangle {
     in property <LibItem> item;
     in property <int> at;
+    in property <int> tab;
     background: touch.has-hover ? Theme.vj-ctl : Theme.vj-row;
     border-width: 1px;
     border-color: Theme.vj-line;
     border-radius: 2px;
     accessible-role: button;
     accessible-label: root.item.title;
-    accessible-action-default => { LibraryData.item-activated(root.at); }
+    accessible-action-default => { LibraryData.item-activated(root.tab, root.at); }
 
     title := Text {
         x: 8px;
@@ -358,7 +385,7 @@ component Card inherits Rectangle {
         data: LibraryData.transfer(root.item.payload);
         touch := TouchArea {
             mouse-cursor: MouseCursor.grab;
-            double-clicked => { LibraryData.item-activated(root.at); }
+            double-clicked => { LibraryData.item-activated(root.tab, root.at); }
         }
     }
     if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
@@ -395,13 +422,14 @@ component PresetKey inherits Rectangle {
 component PresetCard inherits Rectangle {
     in property <LibItem> item;
     in property <int> at;
+    in property <int> tab;
     background: touch.has-hover ? Theme.vj-ctl : Theme.vj-row;
     border-width: 1px;
     border-color: Theme.vj-line;
     border-radius: 2px;
     accessible-role: button;
     accessible-label: root.item.tip;
-    accessible-action-default => { LibraryData.item-clicked(root.at); }
+    accessible-action-default => { LibraryData.item-clicked(root.tab, root.at); }
     Text {
         x: 8px;
         y: 6px;
@@ -424,7 +452,7 @@ component PresetCard inherits Rectangle {
         font-size: 11.5px;
         vertical-alignment: top;
     }
-    touch := TouchArea { clicked => { LibraryData.item-clicked(root.at); } }
+    touch := TouchArea { clicked => { LibraryData.item-clicked(root.tab, root.at); } }
     if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
 }
 
@@ -432,11 +460,12 @@ component PresetCard inherits Rectangle {
 component ManageKey inherits Rectangle {
     in property <LibItem> item;
     in property <int> at;
+    in property <int> tab;
     background: touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
     border-radius: Theme.radius-control;
     accessible-role: button;
     accessible-label: root.item.title;
-    accessible-action-default => { LibraryData.item-clicked(root.at); }
+    accessible-action-default => { LibraryData.item-clicked(root.tab, root.at); }
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 10px;
@@ -455,21 +484,48 @@ component ManageKey inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    touch := TouchArea { clicked => { LibraryData.item-clicked(root.at); } }
+    touch := TouchArea { clicked => { LibraryData.item-clicked(root.tab, root.at); } }
+}
+
+// The key that opens the library larger, over the dock, and closes that copy again.
+component ExpandKey inherits Rectangle {
+    in property <int> tab;
+    in property <bool> floating;
+    width: 24px;
+    height: 24px;
+    background: touch.has-hover ? Theme.vj-ctl : transparent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.floating ? LibraryData.shrink-tip : LibraryData.expand-tip;
+    accessible-action-default => { root.toggle(); }
+    function toggle() {
+        LibraryData.expanded = root.floating || LibraryData.expanded == root.tab ? -1 : root.tab;
+    }
+    Icon {
+        x: 5px;
+        y: 5px;
+        name: root.floating ? "restore" : "maximize";
+        tint: touch.has-hover ? Theme.ink : Theme.ink-dim;
+        width: 14px;
+        height: 14px;
+    }
+    touch := TouchArea { clicked => { root.toggle(); } }
+    Tooltip { TipBubble { text: root.floating ? LibraryData.shrink-tip : LibraryData.expand-tip; } }
 }
 
 // The panel under the tabs: the header of the tab, and its list.
+// `tab` is the one it lists (0 media, 1 generators, 2 effects); `floating` is the larger copy that opens over the dock.
 export component LibraryBody inherits Rectangle {
+    in property <int> tab;
+    in property <bool> floating;
     clip: true;
-    private property <int> tab: LibraryData.tab;
-    private property <int> serial: LibraryData.focus-serial;
-    // A tab starts at its top, not where the one before was scrolled to.
-    changed tab => { flick.content-y = 0; }
+    private property <LibList> list: LibraryData.lists[root.tab];
+    private property <int> serial: root.list.focus-serial;
     changed serial => {
-        flick.content-y = -max(0px, min(LibraryData.focus-y - 12px, flick.content-height - flick.height));
+        flick.content-y = -max(0px, min(root.list.focus-y - 12px, flick.content-height - flick.height));
     }
-    changed width => { LibraryData.width-changed(self.width); }
-    init => { LibraryData.width-changed(self.width); }
+    changed width => { LibraryData.width-changed(root.tab, self.width); }
+    init => { LibraryData.width-changed(root.tab, self.width); }
 
     // `.vj-ph`: the head of the panel.
     Rectangle {
@@ -479,7 +535,7 @@ export component LibraryBody inherits Rectangle {
         height: Theme.vj-panel-head-h;
         background: Theme.vj-head;
         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
-        if LibraryData.tab == 0: HorizontalLayout {
+        if root.tab == 0: HorizontalLayout {
             padding-left: 12px;
             padding-right: 8px;
             padding-top: 2px;
@@ -494,18 +550,20 @@ export component LibraryBody inherits Rectangle {
                 picked(index) => { LibraryData.kind-picked(index); }
             }
             ImportKey { y: (parent.height - self.height) / 2; }
+            ExpandKey { tab: root.tab; floating: root.floating; y: (parent.height - self.height) / 2; }
         }
-        if LibraryData.tab != 0: Text {
+        if root.tab != 0: Text {
             x: 12px;
             y: 0px;
-            width: parent.width - 20px;
+            width: parent.width - 20px - 32px;
             height: parent.height;
-            text: LibraryData.note;
+            text: root.list.note;
             color: Theme.ink-faint;
             font-size: 12px;
             vertical-alignment: center;
             overflow: elide;
         }
+        if root.tab != 0: ExpandKey { x: parent.width - self.width - 8px; tab: root.tab; floating: root.floating; y: (parent.height - self.height) / 2; }
     }
     // `.vj-pb`: the list.
     Rectangle {
@@ -520,15 +578,15 @@ export component LibraryBody inherits Rectangle {
             width: parent.width;
             height: parent.height;
             interactive: false;
-            content-height: max(LibraryData.content-height, parent.height);
-            for item[i] in LibraryData.items: Rectangle {
+            content-height: max(root.list.content-height, parent.height);
+            for item[i] in root.list.items: Rectangle {
                 x: item.x;
                 y: item.y;
                 width: item.w;
                 height: item.h;
-                if item.kind == 0: Heading { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; }
-                if item.kind == 1: Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; }
-                if item.kind == 2: Card { x: 0px; y: 0px; width: parent.width; height: parent.height - item.presets.length * 24px; item: item; at: i; }
+                if item.kind == 0: Heading { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; tab: root.tab; }
+                if item.kind == 1: Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
+                if item.kind == 2: Card { x: 0px; y: 0px; width: parent.width; height: parent.height - item.presets.length * 24px; item: item; at: i; tab: root.tab; }
                 for preset[c] in item.presets: PresetKey {
                     x: 0px;
                     y: parent.height - (item.presets.length - c) * 24px + 4px;
@@ -536,20 +594,58 @@ export component LibraryBody inherits Rectangle {
                     height: 20px;
                     text: preset.name;
                     tip: preset.tip;
-                    clicked => { LibraryData.preset-clicked(i, c); }
+                    clicked => { LibraryData.preset-clicked(root.tab, i, c); }
                 }
-                if item.kind == 3: PresetCard { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; }
-                if item.kind == 4: ManageKey { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; }
+                if item.kind == 3: PresetCard { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
+                if item.kind == 4: ManageKey { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
             }
         }
-        if LibraryData.items.length == 0 && LibraryData.empty != "": Text {
+        if root.list.items.length == 0 && root.list.empty != "": Text {
             x: 16px;
             y: 12px;
             width: parent.width - 32px;
-            text: LibraryData.empty;
+            text: root.list.empty;
             color: Theme.ink-faint;
             font-size: 12px;
             wrap: word-wrap;
+        }
+    }
+}
+
+// The library opened larger, over the dock, as a floating panel at the bottom right of the window (`area`): it fades
+// while a file is dragged from it, so the grid under it shows where the file can go. It is nothing while none is open.
+export component LibraryFloat inherits Rectangle {
+    in property <length> bottom-gap;
+    // The window around it is not blocked: only the panel itself takes the pointer.
+    if LibraryData.expanded >= 0: Rectangle {
+        width: min(840px, root.width * 0.85);
+        height: min(520px, root.height * 0.56);
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - root.bottom-gap;
+        background: Theme.vj-panel;
+        border-width: 1px;
+        border-color: Theme.vj-line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 6px;
+        opacity: LibraryData.dragging ? 0.35 : 1;
+        VerticalLayout {
+            Rectangle {
+                height: Theme.vj-dock-tab-h;
+                background: Theme.vj-head;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
+                Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    text: LibraryData.titles[LibraryData.expanded];
+                    color: Theme.ink;
+                    font-size: 12px;
+                    font-weight: Theme.weight-semibold;
+                    vertical-alignment: center;
+                }
+            }
+            LibraryBody { vertical-stretch: 1; tab: LibraryData.expanded; floating: true; }
         }
     }
 }

@@ -16,7 +16,7 @@ export struct DockTabItem {
 }
 
 // A leaf of the dock: where it is, its tabs, and what its body shows (0 the deck, 1 an inspector, 2 the library,
-// 3 a monitor, 4 the library, which another leaf shows).
+// 3 a monitor, 5 nothing).
 export struct DockLeaf {
     x: length,
     y: length,
@@ -55,8 +55,6 @@ export global DockData {
     in-out property <[DockLeaf]> leaves;
     in-out property <[DockSash]> sashes;
     in-out property <[MonitorView]> monitors;
-    // What the library leaf that does not show the library says.
-    in-out property <string> elsewhere;
     // The size of the dock, said when it changes.
     callback area(length, length);
     callback tab-picked(int, int);

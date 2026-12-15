@@ -92,8 +92,9 @@ fn fill_dock(
                     row.rows = rows.clone();
                     layout::inspector_id(tab)
                 }
-                Some(Panel::Library(_)) => {
+                Some(Panel::Library(shown)) => {
                     row.kind = 2;
+                    row.tab = shown.index();
                     panels[*active].as_str()
                 }
                 _ => {
@@ -1008,36 +1009,51 @@ fn library(
     let mut view = LibraryView::default();
     view.attach(window);
     view.word(window, say);
-    view.set_width(660.0);
+    view.set_width(Tab::Media, 660.0);
+    view.set_width(Tab::Generators, 660.0);
+    view.set_width(Tab::Effects, 660.0);
     let data = window.global::<LibraryData>();
+    let list = |tab: usize| data.get_lists().row_data(tab).unwrap();
+    // Every tab that a leaf shows has a list of its own, so none says it is shown elsewhere.
+    view.show(&[Tab::Media, Tab::Generators, Tab::Effects]);
     view.draw(window, &state.project, &media, say);
-    assert_eq!(data.get_items().row_count(), before + 3);
-    assert_eq!(data.get_empty().as_str(), "");
-    let first = data.get_items().row_data(0).unwrap();
+    assert_eq!(list(0).items.row_count(), before + 3);
+    assert!(list(1).items.row_count() > 20);
+    assert!(list(2).items.row_count() > 10);
+    assert_eq!(list(0).empty.as_str(), "");
+    view.show(&[Tab::Media]);
+    let first = list(0).items.row_data(0).unwrap();
     assert_eq!(first.badge.as_str(), (say.plain)("vj.media.still"));
     shoot(1920, 1080, "v5a-media.png");
 
     // The search and the kind narrow the list; the words of an empty list say why.
     view.filter.query = "sun".into();
     view.draw(window, &state.project, &media, say);
-    assert_eq!(data.get_items().row_count(), 2);
+    assert_eq!(list(0).items.row_count(), 2);
     view.filter.kind = Kind::Video;
     view.draw(window, &state.project, &media, say);
-    assert_eq!(data.get_items().row_count(), 0);
-    assert_eq!(data.get_empty().as_str(), (say.plain)("vj.media.none"));
+    assert_eq!(list(0).items.row_count(), 0);
+    assert_eq!(list(0).empty.as_str(), (say.plain)("vj.media.none"));
     shoot(1920, 1080, "v5a-media-none.png");
     view.filter = Default::default();
     view.draw(window, &state.project, &media, say);
-    assert_eq!(data.get_items().row_count(), before + 3);
+    assert_eq!(list(0).items.row_count(), before + 3);
 
-    view.show(Tab::Generators);
+    view.show(&[Tab::Generators]);
     view.draw(window, &state.project, &media, say);
-    assert!(data.get_items().row_count() > 20);
-    assert_eq!(data.get_tab(), 1);
+    assert!(list(1).items.row_count() > 20);
     shoot(1920, 1080, "v5a-generators.png");
-    view.show(Tab::Effects);
+    // The larger copy opens over the dock, with its own title, and closes with the same key.
+    data.set_expanded(1);
+    view.show(&[Tab::Media, Tab::Generators]);
+    view.set_width(Tab::Generators, 800.0);
     view.draw(window, &state.project, &media, say);
-    assert!(data.get_content_height() > 600.0);
+    shoot(1920, 1080, "v5a-generators-expanded.png");
+    data.set_expanded(-1);
+    view.show(&[Tab::Generators]);
+    view.show(&[Tab::Effects]);
+    view.draw(window, &state.project, &media, say);
+    assert!(list(2).content_height > 600.0);
     shoot(1920, 1080, "v5a-effects.png");
     // The presets are keys under their effect, cards of their own, and the list ends in the key that manages them.
     // The scratch folder keeps the presets of the last run.
@@ -1068,7 +1084,7 @@ fn library(
             "Look",
         )
         .unwrap();
-    let rows = data.get_items().row_count();
+    let rows = list(2).items.row_count();
     let plain = MediaInputs {
         presets: &presets,
         ..MediaInputs {
@@ -1078,10 +1094,10 @@ fn library(
             presets: &[],
         }
     };
-    view.set_width(660.0);
+    view.set_width(Tab::Effects, 660.0);
     view.changed();
     view.draw(window, &state.project, &plain, say);
-    let items = data.get_items();
+    let items = list(2).items;
     let chips: usize = (0..items.row_count())
         .map(|at| items.row_data(at).unwrap().presets.row_count())
         .sum();
@@ -1100,10 +1116,10 @@ fn library(
     view.changed();
     view.draw(window, &state.project, &media, say);
     // A narrower panel puts fewer in a row, so it is taller.
-    let wide = data.get_content_height();
-    view.set_width(300.0);
+    let wide = list(2).content_height;
+    view.set_width(Tab::Effects, 300.0);
     view.draw(window, &state.project, &media, say);
-    assert!(data.get_content_height() > wide);
+    assert!(list(2).content_height > wide);
 
     // A file dragged to a cell is a clip there, one step of undo in the backend's answer.
     let asset = state.project.videos.last().unwrap().id.clone();

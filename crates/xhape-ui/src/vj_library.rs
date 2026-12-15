@@ -9,14 +9,14 @@ use std::rc::Rc;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use xhape_app::vj_view::cells::{self, Library, Media};
 use xhape_app::vj_view::library::{
-    self, Badge, Card, Entry, Filter, Flow, Info, Kind, Picture, PresetCard, Tab, Tile,
+    self, Badge, Card, Entry, Filter, Info, Kind, Picture, PresetCard, Tab, Tile,
 };
 use xhape_project::Project;
 use xhape_project::vj_presets::EffectPreset;
 
 use crate::live::Say;
 use crate::vj::{THUMB_AT, picture};
-use crate::{LibChip, LibItem, LibraryData, Segment, VjWindow};
+use crate::{LibChip, LibItem, LibList, LibraryData, Segment, VjWindow};
 
 /// What the media tab is drawn from besides the project.
 pub struct MediaInputs<'a> {
@@ -27,66 +27,101 @@ pub struct MediaInputs<'a> {
     pub presets: &'a [EffectPreset],
 }
 
+/// What one tab of the library keeps: its rows in the window, what they were made from and where they sit.
 #[derive(Default)]
-pub struct LibraryView {
+struct Pane {
     model: Rc<VecModel<LibItem>>,
     /// What each row of the model shows, as text: a row is written only when this differs.
     sigs: Vec<String>,
-    pub tab: Tab,
-    pub filter: Filter,
-    /// The file the user picked, or asked to see.
-    pub picked: Option<String>,
     /// The entries as last made, for the controls that name one by its place.
     entries: Vec<Entry>,
     /// The width of the list, which the entries are laid out in.
     width: f32,
     /// The project, the tab or the words changed since the entries were made.
     dirty: bool,
-    /// The tab and the kind written into the window.
-    shown: (i32, i32),
-    /// The sketches of the generators already drawn, by what a drag of them carries.
-    sketches: HashMap<String, slint::Image>,
+    /// A leaf (or the larger copy) shows it: only these are made.
+    shown: bool,
     /// The file the list is to scroll to, and the number the window was last told.
     focus: Option<String>,
     serial: i32,
+    /// What the window says of the list besides its rows.
+    list: LibList,
+}
+
+#[derive(Default)]
+pub struct LibraryView {
+    panes: [Pane; 3],
+    pub filter: Filter,
+    /// The file the user picked, or asked to see.
+    pub picked: Option<String>,
+    /// The kind written into the window.
+    shown_kind: i32,
+    /// The sketches of the generators already drawn, by what a drag of them carries.
+    sketches: HashMap<String, slint::Image>,
+}
+
+fn at(tab: Tab) -> usize {
+    tab.index() as usize
 }
 
 impl LibraryView {
-    pub fn attach(&self, window: &VjWindow) {
+    pub fn attach(&mut self, window: &VjWindow) {
+        let lists: Vec<LibList> = self
+            .panes
+            .iter_mut()
+            .map(|pane| {
+                pane.list.items = ModelRc::from(pane.model.clone());
+                pane.list.clone()
+            })
+            .collect();
         window
             .global::<LibraryData>()
-            .set_items(ModelRc::from(self.model.clone()));
+            .set_lists(ModelRc::new(VecModel::from(lists)));
     }
 
     /// The entries are made again on the next draw.
     pub fn changed(&mut self) {
-        self.dirty = true;
-    }
-
-    pub fn set_width(&mut self, width: f32) {
-        if (self.width - width).abs() > 0.5 {
-            self.width = width;
-            self.dirty = true;
+        for pane in &mut self.panes {
+            pane.dirty = true;
         }
     }
 
-    pub fn entry(&self, at: i32) -> Option<&Entry> {
-        self.entries.get(usize::try_from(at).ok()?)
+    pub fn set_width(&mut self, tab: Tab, width: f32) {
+        let pane = &mut self.panes[at(tab)];
+        if (pane.width - width).abs() > 0.5 {
+            pane.width = width;
+            pane.dirty = true;
+        }
     }
 
-    /// Shows the tab `tab`.
-    pub fn show(&mut self, tab: Tab) {
-        self.tab = tab;
-        self.dirty = true;
+    pub fn entry(&self, tab: Tab, at_: i32) -> Option<&Entry> {
+        self.panes[at(tab)].entries.get(usize::try_from(at_).ok()?)
     }
 
-    /// Shows the media list with the file `asset` picked and in view.
+    /// The tabs that something shows; only those are made.
+    pub fn show(&mut self, tabs: &[Tab]) {
+        for tab in [Tab::Media, Tab::Generators, Tab::Effects] {
+            let pane = &mut self.panes[at(tab)];
+            let shown = tabs.contains(&tab);
+            if shown && !pane.shown {
+                pane.dirty = true;
+            }
+            pane.shown = shown;
+        }
+    }
+
+    /// Whether a leaf (or the larger copy) lists the tab.
+    pub fn shows(&self, tab: Tab) -> bool {
+        self.panes[at(tab)].shown
+    }
+
+    /// Picks the file `asset` of the media list and puts it in view.
     pub fn reveal(&mut self, asset: &str) {
-        self.tab = Tab::Media;
         self.filter = Filter::default();
         self.picked = Some(asset.to_owned());
-        self.focus = Some(asset.to_owned());
-        self.dirty = true;
+        let pane = &mut self.panes[at(Tab::Media)];
+        pane.focus = Some(asset.to_owned());
+        pane.dirty = true;
     }
 
     /// Writes the words of the header; the language may have changed, so the entries are made again too.
@@ -95,6 +130,13 @@ impl LibraryView {
         data.set_search((say.plain)("vj.media.search").into());
         data.set_import_label((say.plain)("vj.media.import").into());
         data.set_import_tip((say.plain)("vj.media.importNote").into());
+        data.set_expand_tip((say.plain)("vj.library.expand").into());
+        data.set_shrink_tip((say.plain)("vj.library.shrink").into());
+        data.set_titles(ModelRc::new(VecModel::from(
+            ["vj.media", "vj.browser.generators", "vj.effects"]
+                .map(|key| slint::SharedString::from((say.plain)(key)))
+                .to_vec(),
+        )));
         data.set_kinds(ModelRc::new(VecModel::from(
             Kind::ALL
                 .iter()
@@ -105,11 +147,14 @@ impl LibraryView {
                 })
                 .collect::<Vec<_>>(),
         )));
-        self.sigs.clear();
-        self.dirty = true;
+        for pane in &mut self.panes {
+            pane.sigs.clear();
+            pane.dirty = true;
+        }
     }
 
-    /// Makes the entries of the tab shown, if anything they are drawn from changed, and writes the rows that differ.
+    /// Makes the entries of the tabs that are shown, if anything they are drawn from changed, and writes the rows
+    /// that differ.
     pub fn draw(
         &mut self,
         window: &VjWindow,
@@ -118,13 +163,30 @@ impl LibraryView {
         say: &Say<'_>,
     ) {
         let data = window.global::<LibraryData>();
-        if self.shown != (self.tab.index(), self.filter.kind.index()) {
-            self.shown = (self.tab.index(), self.filter.kind.index());
-            data.set_tab(self.tab.index());
-            data.set_kind(self.filter.kind.index());
+        if self.shown_kind != self.filter.kind.index() {
+            self.shown_kind = self.filter.kind.index();
+            data.set_kind(self.shown_kind);
         }
+        if data.get_query().as_str() != self.filter.query {
+            data.set_query(self.filter.query.as_str().into());
+        }
+        for tab in [Tab::Media, Tab::Generators, Tab::Effects] {
+            if self.panes[at(tab)].shown {
+                self.draw_tab(&data, tab, project, media, say);
+            }
+        }
+    }
+
+    fn draw_tab(
+        &mut self,
+        data: &LibraryData<'_>,
+        tab: Tab,
+        project: &Project,
+        media: &MediaInputs<'_>,
+        say: &Say<'_>,
+    ) {
         // The files change as they are read, and with what plays: they are looked at every time.
-        let entries = match self.tab {
+        let entries = match tab {
             Tab::Media => library::media(
                 &project.videos,
                 media.infos,
@@ -132,34 +194,55 @@ impl LibraryView {
                 media.on_air,
                 &self.filter,
             ),
-            _ if !self.dirty => return,
+            _ if !self.panes[at(tab)].dirty => return,
             Tab::Generators => library::generators(&project.vj),
             Tab::Effects => library::effects(&project.vj, media.presets),
         };
-        self.dirty = false;
-        let flow = library::flow(&entries, self.tab, self.width);
-        let old = std::mem::take(&mut self.sigs);
+        self.panes[at(tab)].dirty = false;
+        let flow = library::flow(&entries, tab, self.panes[at(tab)].width);
+        let old = std::mem::take(&mut self.panes[at(tab)].sigs);
         let picked = self.picked.clone();
         let rows: Vec<(String, Option<LibItem>)> = entries
             .iter()
             .zip(&flow.rects)
             .enumerate()
-            .map(|(at, (entry, rect))| {
-                let old = old.get(at).map(String::as_str);
+            .map(|(place, (entry, rect))| {
+                let old = old.get(place).map(String::as_str);
                 self.row(entry, rect, picked.as_deref(), media.state, say, old)
             })
             .collect();
-        self.write(rows);
-        let texts = Texts::of(self.tab, &self.filter, &entries, say);
-        self.entries = entries;
-        if (data.get_content_height() - flow.height).abs() > 0.5 {
-            data.set_content_height(flow.height);
+        let texts = Texts::of(tab, &self.filter, &entries, say);
+        let pane = &mut self.panes[at(tab)];
+        pane.write(rows);
+        pane.entries = entries;
+        let mut list = pane.list.clone();
+        list.content_height = flow.height;
+        list.note = texts.note.as_str().into();
+        list.empty = texts.empty.as_str().into();
+        if let Some(asset) = pane.focus.take() {
+            let place = pane.entries.iter().position(|entry| {
+                matches!(entry, Entry::Tile(tile) if tile.asset.as_deref() == Some(asset.as_str()))
+            });
+            if let Some(rect) = place.and_then(|place| flow.rects.get(place)) {
+                list.focus_y = rect.y;
+                pane.serial += 1;
+                list.focus_serial = pane.serial;
+            }
         }
-        texts.write(&data);
-        if data.get_query().as_str() != self.filter.query {
-            data.set_query(self.filter.query.as_str().into());
+        let changed = (list.content_height - pane.list.content_height).abs() > 0.5
+            || list.note != pane.list.note
+            || list.empty != pane.list.empty
+            || list.focus_serial != pane.list.focus_serial;
+        if changed {
+            pane.list = list.clone();
+            if let Some(lists) = data
+                .get_lists()
+                .as_any()
+                .downcast_ref::<VecModel<LibList>>()
+            {
+                lists.set_row_data(at(tab), list);
+            }
         }
-        self.scroll(&data, &flow);
     }
 
     /// The signature of an entry as drawn and, when it is to be written, the row; building the picture is the costly
@@ -232,9 +315,10 @@ impl LibraryView {
             Picture::Generator(_) => None,
         };
         let sig = format!(
-            "t|{}|{title}|{badge}|{state_text}|{}|{}|{sel}|{}|{}|{at}",
+            "t|{}|{title}|{badge}|{state_text}|{}|{}|{}|{sel}|{}|{}|{at}",
             tile.payload,
             tile.codec,
+            tile.detail,
             tile.using,
             tile.state as i32,
             strip.map_or(0, |s| std::sync::Arc::as_ptr(s) as usize),
@@ -268,6 +352,7 @@ impl LibraryView {
             kind: 1,
             title: title.as_str().into(),
             caption: tile.codec.as_str().into(),
+            detail: tile.detail.as_str().into(),
             badge: badge.as_str().into(),
             state_text: state_text.as_str().into(),
             state: tile.state as i32,
@@ -281,16 +366,18 @@ impl LibraryView {
         };
         (sig, Some(item))
     }
+}
 
+impl Pane {
     /// Writes the rows that differ (the others come as `None`), and takes away or adds the rest.
     fn write(&mut self, rows: Vec<(String, Option<LibItem>)>) {
         let count = self.model.row_count();
         let mut sigs = Vec::with_capacity(rows.len());
-        for (at, (sig, item)) in rows.into_iter().enumerate() {
+        for (place, (sig, item)) in rows.into_iter().enumerate() {
             sigs.push(sig);
             let Some(item) = item else { continue };
-            if at < count {
-                self.model.set_row_data(at, item);
+            if place < count {
+                self.model.set_row_data(place, item);
             } else {
                 self.model.push(item);
             }
@@ -299,21 +386,6 @@ impl LibraryView {
             self.model.remove(self.model.row_count() - 1);
         }
         self.sigs = sigs;
-    }
-
-    /// Asks the list to scroll to the file that was asked for.
-    fn scroll(&mut self, data: &LibraryData<'_>, flow: &Flow) {
-        let Some(asset) = self.focus.take() else {
-            return;
-        };
-        let at = self.entries.iter().position(|entry| {
-            matches!(entry, Entry::Tile(tile) if tile.asset.as_deref() == Some(asset.as_str()))
-        });
-        if let Some(rect) = at.and_then(|at| flow.rects.get(at)) {
-            data.set_focus_y(rect.y);
-            self.serial += 1;
-            data.set_focus_serial(self.serial);
-        }
     }
 }
 
@@ -338,6 +410,7 @@ fn blank(rect: &library::Rect) -> LibItem {
         w: rect.w,
         h: rect.h,
         tip: Default::default(),
+        detail: Default::default(),
     }
 }
 
@@ -435,15 +508,6 @@ impl Texts {
                 Tab::Media if entries.is_empty() => say("vj.media.none"),
                 _ => String::new(),
             },
-        }
-    }
-
-    fn write(&self, data: &LibraryData<'_>) {
-        if data.get_note().as_str() != self.note {
-            data.set_note(self.note.as_str().into());
-        }
-        if data.get_empty().as_str() != self.empty {
-            data.set_empty(self.empty.as_str().into());
         }
     }
 }

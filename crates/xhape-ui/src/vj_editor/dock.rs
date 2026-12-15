@@ -51,8 +51,8 @@ pub struct Dock {
 pub struct Shown {
     /// The tabs of the inspector, in the order of the leaves.
     pub inspectors: Vec<Inspected>,
-    /// The tab of the library, which the first leaf that shows it draws.
-    library: Option<Browsed>,
+    /// The tabs of the library that a leaf (or the larger copy over the dock) shows.
+    library: Vec<Browsed>,
     monitors: Vec<(String, MonitorKind)>,
 }
 
@@ -61,8 +61,7 @@ pub struct Shown {
 enum Kind {
     Deck,
     Inspector(Inspected),
-    Library,
-    Elsewhere,
+    Library(Browsed),
     Monitor,
     Empty,
 }
@@ -421,9 +420,7 @@ impl VjEditor {
                     .and_then(|id| Some((id, Panel::of(id, &state.current)?)))
                 {
                     Some((_, Panel::Inspector(tab))) => shown.inspectors.push(tab),
-                    Some((_, Panel::Library(tab))) => {
-                        shown.library.get_or_insert(tab);
-                    }
+                    Some((_, Panel::Library(tab))) => shown.library.push(tab),
                     Some((id, Panel::Monitor(kind))) => shown.monitors.push((id.clone(), kind)),
                     None => {}
                 }
@@ -438,12 +435,13 @@ impl VjEditor {
         }
         inspector.set_visible(&shown.inspectors);
         drop(inspector);
-        if let Some(tab) = shown.library {
-            let mut library = self.library.borrow_mut();
-            if library.tab != tab {
-                library.show(tab);
-            }
+        let expanded = self.window.global::<crate::LibraryData>().get_expanded();
+        if let Some(tab) = Browsed::from_index(expanded)
+            && !shown.library.contains(&tab)
+        {
+            shown.library.push(tab);
         }
+        self.library.borrow_mut().show(&shown.library);
         shown
     }
 
@@ -460,7 +458,6 @@ impl VjEditor {
         };
         let screens = mapping::screens(&self.state.borrow().document.project().output.screens);
         let inspector = self.inspector.borrow();
-        let mut library_taken = false;
         let mut monitor_at = 0;
         let mut rows = Vec::new();
         let mut groups = Vec::new();
@@ -474,11 +471,7 @@ impl VjEditor {
                         .and_then(|id| Panel::of(id, &state.current))
                     {
                         Some(Panel::Inspector(tab)) => Kind::Inspector(tab),
-                        Some(Panel::Library(_)) if !library_taken => {
-                            library_taken = true;
-                            Kind::Library
-                        }
-                        Some(Panel::Library(_)) => Kind::Elsewhere,
+                        Some(Panel::Library(tab)) => Kind::Library(tab),
                         Some(Panel::Monitor(_)) => Kind::Monitor,
                         None => Kind::Empty,
                     };
@@ -497,6 +490,7 @@ impl VjEditor {
             };
             let (tab, inspected, first) = match kind {
                 Kind::Inspector(tab) => (tab.index(), inspector.model(tab), inspector.range(tab).0),
+                Kind::Library(tab) => (tab.index(), ModelRc::default(), 0),
                 _ => (0, ModelRc::default(), 0),
             };
             let last = inspector_end(kind, &inspector);
@@ -509,9 +503,8 @@ impl VjEditor {
             let kind_number = match kind {
                 Kind::Deck => 0,
                 Kind::Inspector(_) => 1,
-                Kind::Library => 2,
+                Kind::Library(_) => 2,
                 Kind::Monitor => 3,
-                Kind::Elsewhere => 4,
                 Kind::Empty => 5,
             };
             let row = DockLeaf {
@@ -636,13 +629,6 @@ impl VjEditor {
         drop(inspector);
         drop(state);
         self.monitors.borrow_mut().sync(&wanted);
-    }
-
-    /// Writes the words the dock needs once the window knows its language.
-    pub(super) fn word_dock(&self) {
-        self.window
-            .global::<DockData>()
-            .set_elsewhere(self.say("vj.dock.elsewhere").into());
     }
 
     /// The panels that are open, in the order of the layout.
