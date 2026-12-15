@@ -847,6 +847,18 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_gain_previewed(move |i, position| {
+            if let Some(e) = weak.upgrade() {
+                e.preview_gain(i, position);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_gain_cancelled(move |_| {
+            if let Some(e) = weak.upgrade() {
+                e.reload_timeline();
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_gain_committed(move |i, position| {
             if let Some(e) = weak.upgrade() {
                 let track = usize::try_from(i)
@@ -2165,6 +2177,14 @@ impl CueEditor {
             return;
         }
         let project = self.state.borrow().document.project().clone();
+        let sound = match &request {
+            Request::TrackGain { track, db } => {
+                // The output follows the fader alone: rebuilding its clips would restart what plays.
+                let _ = self.app.output_set_track_gain(track, *db);
+                false
+            }
+            _ => self.state.borrow().info.is_some(),
+        };
         let slow = matches!(
             request,
             Request::Trim { .. }
@@ -2177,6 +2197,9 @@ impl CueEditor {
         if !slow {
             let answer = self.app.timeline_edit(project, request);
             self.edited(answer.map_err(|err| err.to_string()));
+            if sound {
+                self.send_clips();
+            }
             return;
         }
         self.editing.set(true);
@@ -2185,11 +2208,43 @@ impl CueEditor {
                 app.timeline_edit(project, request)
                     .map_err(|err| err.to_string())
             },
-            |editor, answer| {
+            move |editor, answer| {
                 editor.editing.set(false);
                 editor.edited(answer);
+                if sound {
+                    editor.send_clips();
+                }
             },
         );
+    }
+
+    /// Sends the clips the project has now to the running output, so an edit is heard at once.
+    fn send_clips(self: &Rc<Self>) {
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| app.output_set_clips(project).map_err(|err| err.to_string()),
+            |_, sent| {
+                if let Err(err) = sent {
+                    log::warn!("the edit was not sent to the output: {err}");
+                }
+            },
+        );
+    }
+
+    /// A fader of a track header is dragged: the header follows the pointer and the running output hears the level.
+    fn preview_gain(&self, index: i32, position: f32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let db = xhape_app::timeline_view::meter::fader_to_db(position);
+        let timeline = self.timeline.borrow();
+        let Some(track) = timeline.track_id(index) else {
+            return;
+        };
+        timeline.preview_gain(index, position, db);
+        if let Err(err) = self.app.output_set_track_gain(track, db) {
+            log::debug!("the fader was not sent to the output: {err}");
+        }
     }
 
     /// The backend answered an edit: the project is the document's next step, or the status line says why not.
