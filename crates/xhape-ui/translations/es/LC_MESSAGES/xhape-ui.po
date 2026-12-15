@@ -4219,6 +4219,10 @@ msgctxt "graph.discardBody"
 msgid "Discard the changes to this graph draft?"
 msgstr "¿Descartar los cambios de este borrador de grafo?"
 
+msgctxt "graph.discard"
+msgid "Discard"
+msgstr "Descartar"
+
 msgctxt "graph.unsaved"
 msgid "Draft changes"
 msgstr "Cambios en borrador"

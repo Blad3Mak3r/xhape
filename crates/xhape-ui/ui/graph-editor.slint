@@ -1,4 +1,5 @@
 import { VerticalPane } from "scroll.slint";
+import { ConfirmDialog } from "dialogs.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { Button, ButtonVariant, IconButton, MenuEntry, Select, TextField } from "widgets.slint";
@@ -62,8 +63,30 @@ component GraphLabel inherits GraphText {
     font-weight: Theme.weight-bold;
 }
 
-component GraphButton inherits Button { max-width: self.preferred-width; }
-component EditButton inherits GraphButton { height: 28px; }
+// A button centred on the cross axis of the row it sits in.
+component GraphButton inherits VerticalLayout {
+    in property <string> text;
+    in property <ButtonVariant> variant: ButtonVariant.neutral;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    in property <bool> preview-focus;
+    in property <length> button-height: Theme.control-h;
+    callback clicked();
+    alignment: center;
+    horizontal-stretch: 0;
+    max-width: self.preferred-width;
+    Button {
+        height: root.button-height;
+        text: root.text;
+        variant: root.variant;
+        enabled: root.enabled;
+        tooltip: root.tooltip;
+        preview-focus: root.preview-focus;
+        clicked => { root.clicked(); }
+    }
+}
+component EditButton inherits GraphButton { button-height: 28px; }
+component Mid inherits VerticalLayout { alignment: center; }
 component LibraryButton inherits Button { align-start: true; }
 component GraphRule inherits Rectangle { height: 1px; background: Theme.rule; }
 
@@ -329,6 +352,12 @@ export component GraphWindow inherits BaseWindow {
     in property <image> preview;
     in property <string> preview-status;
     in property <float> zoom: 1;
+    // A question for the person (discard the draft, delete): the editor resumes when it is answered.
+    in property <bool> asking;
+    in property <string> ask-title;
+    in property <string> ask-body;
+    in property <string> ask-confirm;
+    callback ask-answer(bool);
     callback action(string);
     callback choice(string, int);
     callback typed(string, string);
@@ -388,11 +417,13 @@ export component GraphWindow inherits BaseWindow {
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 10px;
-                TextField {
+                Mid {
                     width: clamp(root.width * 0.24, 120px, 320px);
-                    value: root.draft-name;
-                    placeholder: @tr("graph.name" => "Graph name");
-                    committed(value) => { root.typed("name", value); }
+                    TextField {
+                        value: root.draft-name;
+                        placeholder: @tr("graph.name" => "Graph name");
+                        committed(value) => { root.typed("name", value); }
+                    }
                 }
                 GraphText { text: root.draft-kind; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
@@ -413,15 +444,16 @@ export component GraphWindow inherits BaseWindow {
 
             Rectangle {
                 width: clamp(root.width * 0.2, 152px, 220px);
-                Flickable {
+                VerticalPane {
                     width: parent.width;
                     height: parent.height;
-                    content-width: self.width;
-                    content-height: library.preferred-height + 24px;
+                    // Wrapped text is measured on one line, so leave room for the lines it adds.
+                    content-height: library.preferred-height + 24px + 48px;
                     library := VerticalLayout {
                         x: 12px;
                         y: 12px;
-                        width: parent.width - 24px;
+                        width: parent.width - 24px - Theme.scrollbar-width;
+                        height: self.preferred-height;
                         spacing: 6px;
                         GraphLabel { text: @tr("graph.library" => "Project graphs"); }
                         for patch[index] in root.patch-rows: Rectangle {
@@ -450,7 +482,7 @@ export component GraphWindow inherits BaseWindow {
 
                         Rectangle { height: 10px; }
                         GraphLabel { text: @tr("graph.macros" => "Macros"); }
-                        if root.macro-rows.length == 0: GraphText { text: @tr("graph.macrosEmpty" => "No macros yet. Group nodes and save the subgraph as a macro."); wrap: word-wrap; }
+                        if root.macro-rows.length == 0: GraphText { text: @tr("graph.macrosEmpty" => "No macros yet. Group nodes and save the subgraph as a macro."); wrap: word-wrap; height: 64px; }
                         for macro[index] in root.macro-rows: HorizontalLayout {
                             spacing: 6px;
                             TextField {
@@ -549,10 +581,10 @@ export component GraphWindow inherits BaseWindow {
                         HorizontalLayout {
                             padding-left: 12px;
                             spacing: 2px;
-                            IconButton { icon: "zoom-out"; tooltip: @tr("timeline.zoomOut" => "Zoom out"); enabled: root.zoom > 0.1; clicked => { root.action("zoom-out"); } }
+                            Mid { IconButton { icon: "zoom-out"; tooltip: @tr("timeline.zoomOut" => "Zoom out"); enabled: root.zoom > 0.1; clicked => { root.action("zoom-out"); } } }
                             EditButton { width: 64px; text: root.zoom-readout; tooltip: @tr("graph.resetZoomTitle" => "Reset view (0)"); clicked => { root.action("reset"); } }
-                            IconButton { icon: "zoom-in"; tooltip: @tr("timeline.zoomIn" => "Zoom in"); enabled: root.zoom < 3; clicked => { root.action("zoom-in"); } }
-                            IconButton { icon: "zoom-fit"; tooltip: @tr("graph.fit" => "Fit graph to view"); clicked => { root.action("fit"); } }
+                            Mid { IconButton { icon: "zoom-in"; tooltip: @tr("timeline.zoomIn" => "Zoom in"); enabled: root.zoom < 3; clicked => { root.action("zoom-in"); } } }
+                            Mid { IconButton { icon: "zoom-fit"; tooltip: @tr("graph.fit" => "Fit graph to view"); clicked => { root.action("fit"); } } }
                             EditButton {
                                 text: @tr("graph.nodeViewers" => "Node viewers");
                                 tooltip: @tr("graph.thumbnailsHint" => "Show a small live picture on each node that makes an image");
@@ -633,11 +665,13 @@ export component GraphWindow inherits BaseWindow {
                 VerticalPane {
                     width: parent.width;
                     height: parent.height;
-                    content-height: inspect.preferred-height + 24px;
+                    // Wrapped text is measured on one line, so leave room for the lines it adds.
+                    content-height: inspect.preferred-height + 24px + 48px;
                     inspect := VerticalLayout {
                         x: 12px;
                         y: 12px;
-                        width: parent.width - 24px;
+                        width: parent.width - 24px - Theme.scrollbar-width;
+                        height: self.preferred-height;
                         spacing: 6px;
                         if root.generator: HorizontalLayout {
                             spacing: 8px;
@@ -647,7 +681,7 @@ export component GraphWindow inherits BaseWindow {
                         if root.generator: Rectangle { height: 8px; }
                         GraphLabel { text: @tr("graph.inspector" => "Inspector"); }
                         if root.selection-name != "": GraphLabel { text: root.selection-name; font-size: 15px; height: 23px; }
-                        if !root.has-selection: GraphText { text: @tr("graph.selectNode" => "Select a node to inspect it."); wrap: word-wrap; }
+                        if !root.has-selection: GraphText { text: @tr("graph.selectNode" => "Select a node to inspect it."); wrap: word-wrap; height: 40px; }
                         if root.selection-output: GraphText { text: @tr("graph.patchOutput" => "Graph output"); color: Theme.phosphor; height: 22px; }
                         if root.comment-selected: TextField { value: root.comment-text; placeholder: @tr("graph.comment" => "Graph comment"); committed(value) => { root.typed("comment", value); } }
                         if root.selected-group: TextField { value: root.group-name; placeholder: @tr("graph.groupName" => "Subgraph name"); committed(value) => { root.typed("group-name", value); } }
@@ -697,15 +731,17 @@ export component GraphWindow inherits BaseWindow {
                         HorizontalLayout {
                             spacing: 6px;
                             GraphButton { text: root.paused ? @tr("graph.previewResume" => "Resume") : @tr("graph.previewPause" => "Pause"); clicked => { root.action("pause"); } }
-                            if !root.generator: Select {
-                                options: root.sources;
-                                current: root.show-source ? 1 : 0;
-                                picked(row) => { root.choice("preview-source", row); }
+                            if !root.generator: Mid {
+                                Select {
+                                    options: root.sources;
+                                    current: root.show-source ? 1 : 0;
+                                    picked(row) => { root.choice("preview-source", row); }
+                                }
                             }
                             Rectangle { horizontal-stretch: 1; }
                         }
                         Rectangle {
-                            height: self.width * 9 / 16;
+                            height: (inspect.width) * 9 / 16;
                             background: Theme.screen;
                             border-width: 1px;
                             border-color: Theme.rule;
@@ -782,5 +818,16 @@ export component GraphWindow inherits BaseWindow {
                 }
             }
         }
+    }
+
+    if root.asking: ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        z: 90;
+        title: root.ask-title;
+        body: root.ask-body;
+        confirm-label: root.ask-confirm;
+        confirmed => { root.ask-answer(true); }
+        cancelled => { root.ask-answer(false); }
     }
 }
