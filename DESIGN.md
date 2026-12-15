@@ -129,7 +129,7 @@ The public name is **Xhape**, written with that casing. The projected X (a heavy
 
 ### Launcher
 
-The 480x320 startup window is the brand mark and nothing else: a flat `screen` ground, no graticule, fields or glow, the 112px projected X centred with the 30px bold Xhape lettering (0.16em tracking) under it, and one line of `ink-dim` text near the bottom naming the check that runs now ("Detecting audio devices", "Detecting MIDI ports", "Updating fonts cache", ...), then "Starting". A failed check does not stop the launch and is not shown; it goes to the log.
+The 480x320 startup window is the brand mark and nothing else: a flat `screen` ground, no graticule, fields or glow, the 120px projected X on the left and the 44px bold Xhape lettering (0.16em tracking) on its right, centred as one row, and one line of `ink-dim` text near the bottom naming the check that runs now ("Detecting audio devices", "Detecting MIDI ports", "Updating fonts cache", ...), then "Starting". A failed check does not stop the launch and is not shown; it goes to the log.
 
 ### About
 

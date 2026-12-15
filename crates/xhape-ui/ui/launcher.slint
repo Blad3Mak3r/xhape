@@ -56,22 +56,25 @@ export component LauncherWindow inherits BaseWindow {
             : @tr("launcher.starting" => "Starting")
     }
 
-    VerticalLayout {
+    // The projected X on the left and the wordmark on the right, centred as one block.
+    HorizontalLayout {
         alignment: center;
-        spacing: 22px;
+        spacing: 28px;
         Image {
             source: @image-url("xhape-symbol.svg");
-            height: 112px;
+            width: 120px;
+            height: 120px;
             image-fit: contain;
+            y: (parent.height - self.height) / 2;
             accessible-role: none;
         }
         Text {
             text: @tr("app.title" => "Xhape");
             color: Theme.ink;
-            font-size: 30px;
+            font-size: 44px;
             font-weight: Theme.weight-bold;
-            letter-spacing: 0.16 * 30px;
-            horizontal-alignment: center;
+            letter-spacing: 0.16 * 44px;
+            vertical-alignment: center;
         }
     }
     Text {
