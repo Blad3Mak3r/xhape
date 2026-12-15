@@ -473,13 +473,20 @@ impl GraphEditor {
         !self.draft.borrow().dirty() || self.confirm("graph.unsaved", "graph.discardBody")
     }
 
+    /// Asks through a native dialog owned by this window, so that it opens in front of it and the
+    /// window stays blocked until it is answered, instead of waiting behind it unnoticed.
     fn confirm(&self, title: &str, body: &str) -> bool {
+        use slint::winit_030::WinitWindowAccessor;
+        let dialog = rfd::MessageDialog::new()
+            .set_title(self.say(title))
+            .set_description(self.say(body))
+            .set_buttons(rfd::MessageButtons::OkCancel);
+        let answer = self
+            .window
+            .window()
+            .with_winit_window(|owner| dialog.clone().set_parent(owner).show());
         matches!(
-            rfd::MessageDialog::new()
-                .set_title(self.say(title))
-                .set_description(self.say(body))
-                .set_buttons(rfd::MessageButtons::OkCancel)
-                .show(),
+            answer.unwrap_or_else(|| dialog.show()),
             rfd::MessageDialogResult::Ok
         )
     }
