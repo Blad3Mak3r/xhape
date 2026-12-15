@@ -22,6 +22,66 @@ export component WorkBar inherits Rectangle {
 
 // What a pool slot shows; see `xhape_app::timeline_view::lanes::Slot`. `kind` is 0 audio, 1 video, 2 notes, 3 MIDI,
 // 4 OSC, 5 DMX, 6 voice. `w` 0 is as wide as the label.
+// One fade, in the pixels of a box of its own that starts `x` from the clip's left edge and is `w` wide: the line, the
+// columns that shade what it takes away (`area-w` wide each) and the diamonds on its ends.
+export struct FadeDraw {
+    x: length,
+    w: length,
+    line: string,
+    area: string,
+    area-w: length,
+    dots: string,
+}
+
+// The drawing of one fade over a clip: shade, a dark halo under a light line, and a diamond on each end.
+component FadeLayer {
+    in property <FadeDraw> slot;
+    in property <bool> shown;
+    if root.shown && root.slot.line != "": Rectangle {
+        x: root.slot.x;
+        width: root.slot.w;
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: root.slot.area;
+            stroke: #000000.with-alpha(0.38);
+            stroke-width: root.slot.area-w;
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: root.slot.line;
+            stroke: #000000.with-alpha(0.7);
+            stroke-width: 3.5px;
+            stroke-line-join: round;
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: root.slot.line;
+            stroke: Theme.ink;
+            stroke-width: 1.5px;
+            stroke-line-join: round;
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: root.slot.dots;
+            fill: Theme.ink;
+            stroke: #000000.with-alpha(0.7);
+            stroke-width: 1px;
+        }
+    }
+}
+
 export struct ClipSlot {
     shown: bool,
     kind: int,
@@ -40,12 +100,8 @@ export struct ClipSlot {
     state: int,
     // Over a clip, in the pixels of its box, as the commands of a `Path`: the fades, the envelope and its points, the
     // bands of an offline clip, and the left edge of the two fade handles.
-    fade-in-path: string,
-    fade-out-path: string,
-    // The part of the clip a fade takes away, shaded, and a dot where each fade starts and ends.
-    fade-area-path: string,
-    fade-area-width: length,
-    fade-dots-path: string,
+    fade-in: FadeDraw,
+    fade-out: FadeDraw,
     envelope-path: string,
     points-path: string,
     stripes-path: string,
@@ -328,65 +384,8 @@ component ClipBlock inherits Rectangle {
         stroke: Theme.signal.with-alpha(0.16);
         stroke-width: 8px;
     }
-    if !root.slot.lod && root.slot.fade-area-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.fade-area-path;
-        stroke: #000000.with-alpha(0.38);
-        stroke-width: root.slot.fade-area-width;
-    }
-    if !root.slot.lod && root.slot.fade-in-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.fade-in-path;
-        stroke: #000000.with-alpha(0.7);
-        stroke-width: 3.5px;
-        stroke-line-join: round;
-    }
-    if !root.slot.lod && root.slot.fade-out-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.fade-out-path;
-        stroke: #000000.with-alpha(0.7);
-        stroke-width: 3.5px;
-        stroke-line-join: round;
-    }
-    if !root.slot.lod && root.slot.fade-in-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.fade-in-path;
-        stroke: Theme.ink;
-        stroke-width: 1.5px;
-        stroke-line-join: round;
-    }
-    if !root.slot.lod && root.slot.fade-out-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.fade-out-path;
-        stroke: Theme.ink;
-        stroke-width: 1.5px;
-        stroke-line-join: round;
-    }
-    if !root.slot.lod && root.slot.fade-dots-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.fade-dots-path;
-        fill: Theme.ink;
-        stroke: #000000.with-alpha(0.7);
-        stroke-width: 1px;
-    }
+    FadeLayer { slot: root.slot.fade-in; shown: !root.slot.lod; width: parent.width; height: parent.height; }
+    FadeLayer { slot: root.slot.fade-out; shown: !root.slot.lod; width: parent.width; height: parent.height; }
     if !root.slot.lod && root.slot.envelope-path != "": Path {
         width: parent.width;
         height: parent.height;

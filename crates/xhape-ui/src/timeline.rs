@@ -35,7 +35,7 @@ use crate::editor;
 use xhape_project::Ripple;
 
 use crate::{
-    ClipSlot, EditorWindow, Ghost, HeaderRow, InspectorRow, LaneRow, MarkRow, TickMark,
+    ClipSlot, EditorWindow, FadeDraw, Ghost, HeaderRow, InspectorRow, LaneRow, MarkRow, TickMark,
     TimelineData,
 };
 use crate::{MenuEntry, MenuKind, TabItem};
@@ -129,58 +129,77 @@ fn path(line: &[(f64, f64)]) -> SharedString {
 /// Width of the columns the part a fade takes away is shaded with, and the most columns one fade gets.
 const SHADE_PX: f64 = 2.0;
 const SHADE_COLUMNS: f64 = 1200.0;
+/// Room around a fade's line for its stroke and the diamonds on its ends.
+const FADE_MARGIN: f64 = 6.0;
 
-/// The part of a clip box a fade takes away: above its line. It is drawn as stroked columns of [`shade_width`] pixels,
-/// because the GPU renderer does not fill a large concave shape right, and strokes it draws well.
-fn fade_area(line: &[(f64, f64)]) -> String {
+/// What is drawn for one fade, in the pixels of a box of its own: it starts `x` pixels from the clip's left edge and is
+/// `width` wide. The GPU renderer draws a path as big as a long clip out of place, so each fade gets only its own width.
+#[derive(Default)]
+struct FadeDrawing {
+    x: f64,
+    width: f64,
+    line: SharedString,
+    area: SharedString,
+    area_width: f64,
+    dots: SharedString,
+}
+
+fn fade_draw(line: &[(f64, f64)]) -> FadeDraw {
+    let drawing = fade_drawing(line);
+    FadeDraw {
+        x: len(drawing.x),
+        w: len(drawing.width),
+        line: drawing.line,
+        area: drawing.area,
+        area_w: len(drawing.area_width),
+        dots: drawing.dots,
+    }
+}
+
+fn fade_drawing(line: &[(f64, f64)]) -> FadeDrawing {
     let (Some(first), Some(last)) = (line.first(), line.last()) else {
-        return String::new();
+        return FadeDrawing::default();
     };
-    let step = shade_width(line);
-    let mut commands = String::new();
+    let x = first.0 - FADE_MARGIN;
+    let local: Vec<(f64, f64)> = line.iter().map(|&(px, py)| (px - x, py)).collect();
+    let (first, last) = (local[0], local[local.len() - 1]);
+    // The part a fade takes away is above its line: stroked columns, because the GPU renderer does not fill a large
+    // concave shape right and draws strokes well.
+    let step = SHADE_PX.max((last.0 - first.0) / SHADE_COLUMNS);
+    let mut area = String::new();
     let mut segment = 0;
-    let mut x = first.0 + step / 2.0 - 4.0;
-    while x < last.0 + 4.0 {
-        while segment + 2 < line.len() && line[segment + 1].0 < x {
+    let mut column = first.0 + step / 2.0;
+    while column < last.0 + 1.0 {
+        while segment + 2 < local.len() && local[segment + 1].0 < column {
             segment += 1;
         }
-        let ((x0, y0), (x1, y1)) = (line[segment], line[segment + 1]);
+        let ((x0, y0), (x1, y1)) = (local[segment], local[segment + 1]);
         let y = if x1 > x0 {
-            y0 + (y1 - y0) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0)
+            y0 + (y1 - y0) * ((column - x0) / (x1 - x0)).clamp(0.0, 1.0)
         } else {
             y0
         };
         if y > 0.5 {
-            let _ = write!(commands, "M {x:.1} 0 L {x:.1} {y:.1} ");
+            let _ = write!(area, "M {column:.1} 0 L {column:.1} {y:.1} ");
         }
-        x += step;
+        column += step;
     }
-    commands
-}
-
-/// The width of one column of the shade of the fade drawn by `line`.
-fn shade_width(line: &[(f64, f64)]) -> f64 {
-    let width = match (line.first(), line.last()) {
-        (Some(first), Some(last)) => last.0 - first.0,
-        _ => 0.0,
-    };
-    SHADE_PX.max(width / SHADE_COLUMNS)
-}
-
-/// A small diamond on each end of the lines of the fades.
-fn fade_dots(lines: [&[(f64, f64)]; 2]) -> SharedString {
-    let mut commands = String::new();
-    for line in lines {
-        for (x, y) in [line.first(), line.last()].into_iter().flatten() {
-            let _ = write!(
-                commands,
-                "M {:.1} {:.1} l 3.5 3.5 l -3.5 3.5 l -3.5 -3.5 z ",
-                x,
-                y - 3.5
-            );
-        }
+    let mut dots = String::new();
+    for (px, py) in [first, last] {
+        let _ = write!(
+            dots,
+            "M {px:.1} {:.1} l 3.5 3.5 l -3.5 3.5 l -3.5 -3.5 z ",
+            py - 3.5
+        );
     }
-    commands.into()
+    FadeDrawing {
+        x,
+        width: last.0 + FADE_MARGIN,
+        line: path(&local),
+        area: area.into(),
+        area_width: step,
+        dots: dots.into(),
+    }
 }
 
 /// The squares that mark envelope points, centred on `points`.
@@ -749,15 +768,8 @@ impl TimelineView {
                 }
                 commands.into()
             },
-            fade_in_path: path(&slot.fade_in),
-            fade_out_path: path(&slot.fade_out),
-            fade_area_path: {
-                let mut commands = fade_area(&slot.fade_in);
-                commands.push_str(&fade_area(&slot.fade_out));
-                commands.into()
-            },
-            fade_area_width: len(shade_width(&slot.fade_in).max(shade_width(&slot.fade_out))),
-            fade_dots_path: fade_dots([&slot.fade_in, &slot.fade_out]),
+            fade_in: fade_draw(&slot.fade_in),
+            fade_out: fade_draw(&slot.fade_out),
             envelope_path: path(&slot.envelope),
             points_path: squares(&slot.points),
             grips: slot.handles.is_some(),
