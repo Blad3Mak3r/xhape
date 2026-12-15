@@ -932,7 +932,8 @@ component TimelineControls inherits HorizontalLayout {
     Select {
         y: (parent.height - self.height) / 2;
         height: 24px;
-        width: 72px;
+        width: 96px;
+        list-width: 132px;
         options: root.ruler-options;
         current: root.ruler-mode;
         picked(i) => { root.ruler-picked(i); }
