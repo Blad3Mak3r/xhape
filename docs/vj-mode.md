@@ -98,7 +98,7 @@ renames the clip in place.
 
 **Right-click** a clip for its menu, in Resolume Arena's order: **Cut**, **Copy**, **Paste** (disabled while the clipboard
 is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal or Piano) and **Resize**
-(Fit, Fill, Stretch, No fit); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
+(Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
 file is online); and **Properties**, which shows the clip in the inspector. Right-click an empty cell for **Paste**.
 The clipboard holds the clip inside Xhape (not the system clipboard); a paste or a duplicate makes a new clip with its own
 effects, and the clip's dashboard follows them (`DropSource::Copy`, `duplicateClip` in the backend). **Duplicate** puts the
@@ -398,7 +398,7 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 A clip that does not play forwards at its own speed shows a badge on its cell. A video's sound follows the same
 playhead as its picture, backwards in reverse and silent while paused.
 
-Clips also have **Fit** (Fit, Fill, Stretch, Original), **Scale** (0 to 10, 1 is normal) and **Position**: drag the number
+Layers have a **Fit** (Fit, Fill, Stretch, Original) that sizes all their clips, and clips have their own **Fit** (Layer, Fit, Fill, Stretch, Original), where **Layer** (the default) takes the layer's. Clips also have **Scale** (0 to 10, 1 is normal) and **Position**: drag the number
 sideways to change it, Shift for fine steps, double click to reset.
 
 ## Modulation

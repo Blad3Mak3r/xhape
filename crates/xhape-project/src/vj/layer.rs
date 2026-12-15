@@ -61,6 +61,10 @@ pub struct Layer {
     /// Bypassed: the layer shows nothing and sounds nothing, though its clip keeps playing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub bypass: bool,
+    /// How the layer's video clips are sized into the composition unless a clip sets its own;
+    /// absent is [`VideoFit::Fit`].
+    #[serde(default, skip_serializing_if = "is_fit")]
+    pub fit: VideoFit,
     /// Soloed: while any layer is, only the soloed ones show.
     #[serde(default, skip_serializing_if = "is_false")]
     pub solo: bool,
@@ -111,6 +115,7 @@ impl Layer {
             transition_effect: Blend::Alpha,
             transition_mixer: None,
             transition_random: false,
+            fit: VideoFit::Fit,
             autopilot: Autopilot::Off,
             crossfade: None,
             bypass: false,
@@ -323,4 +328,8 @@ impl Trigger {
     pub(super) fn is_normal(&self) -> bool {
         *self == Self::Normal
     }
+}
+
+fn is_fit(fit: &VideoFit) -> bool {
+    *fit == VideoFit::Fit
 }

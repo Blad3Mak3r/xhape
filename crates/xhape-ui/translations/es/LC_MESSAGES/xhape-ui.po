@@ -7363,6 +7363,14 @@ msgctxt "vj.trigger.short.piano"
 msgid "P"
 msgstr "P"
 
+msgctxt "vj.fit.inherit"
+msgid "Layer"
+msgstr "Capa"
+
+msgctxt "vj.layer.fit"
+msgid "Fit"
+msgstr "Ajuste"
+
 msgctxt "vj.fit.fit"
 msgid "Fit"
 msgstr "Encajar"
