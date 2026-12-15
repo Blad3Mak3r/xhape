@@ -916,6 +916,28 @@ impl TimelineView {
         (x / self.px).round().max(0.0) as u64
     }
 
+    /// The frame under a content x of the ruler, pulled by the magnet onto the grid, clips, markers and, when the
+    /// playhead is not the thing being moved, itself. Alt turns the magnet over.
+    pub fn snapped_frame_at(&self, x: f64, alt: bool) -> u64 {
+        let raw = (x / self.px).round().max(0.0);
+        let targets = edit::targets(
+            &self.lanes,
+            &HashSet::new(),
+            None,
+            &self.mark_frames,
+            self.sources,
+        );
+        self.magnet().point(raw, &targets, alt).0.max(0.0) as u64
+    }
+
+    /// The hover line of the ruler, snapped as a seek there would be.
+    pub fn hover_snapped(&mut self, window: &EditorWindow, x: f64, alt: bool) -> u64 {
+        let frame = self.snapped_frame_at(x, alt);
+        self.hover = Some(frame as f64);
+        self.place_playhead(window);
+        frame
+    }
+
     pub fn hover(&mut self, window: &EditorWindow, x: f64) -> u64 {
         let frame = self.frame_at(x);
         self.hover = Some(frame as f64);
