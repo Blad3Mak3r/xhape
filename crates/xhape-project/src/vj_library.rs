@@ -27,7 +27,7 @@ struct FolderScan {
     offline: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum LibraryOp {
     List,
@@ -37,7 +37,7 @@ pub enum LibraryOp {
     Favorite { path: PathBuf },
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LibraryKind {
     All,
@@ -45,32 +45,33 @@ pub enum LibraryKind {
     Image,
 }
 
-#[derive(Serialize)]
+/// A linked folder, and whether it cannot be read now.
+#[derive(Debug, Clone, Serialize)]
 pub struct LibraryFolder {
-    path: PathBuf,
-    offline: bool,
+    pub path: PathBuf,
+    pub offline: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct LibraryScope {
-    path: PathBuf,
-    name: String,
+    pub path: PathBuf,
+    pub name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct LibraryItem {
-    path: PathBuf,
-    name: String,
-    still: bool,
-    favorite: bool,
-    offline: bool,
+    pub path: PathBuf,
+    pub name: String,
+    pub still: bool,
+    pub favorite: bool,
+    pub offline: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct LibraryView {
-    folders: Vec<LibraryFolder>,
-    scopes: Vec<LibraryScope>,
-    items: Vec<LibraryItem>,
+    pub folders: Vec<LibraryFolder>,
+    pub scopes: Vec<LibraryScope>,
+    pub items: Vec<LibraryItem>,
 }
 
 fn scan(path: &Path) -> std::io::Result<FolderScan> {

@@ -2027,6 +2027,11 @@ impl VjEditor {
                 at,
                 over,
             ),
+            library::Dragged::File(path) => {
+                // The file joins the show's media where it lands.
+                self.drop_library_file(path.clone(), layer, at);
+                return;
+            }
             _ => library::drop_op(dragged, layer, at, over),
         };
         if let Some(op) = op {

@@ -5,18 +5,21 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use xhape_app::timeline_view::tiles::Strip;
 use xhape_app::vj_view::cells::{self, Library, Media};
+use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::library::{
-    self, Badge, Card, Entry, Filter, Info, Kind, Picture, PresetCard, Tab, Tile,
+    self, Badge, Card, Entry, Filter, Group, Info, Kind, Picture, PresetCard, Tab, Tile,
 };
 use xhape_project::Project;
 use xhape_project::vj_presets::EffectPreset;
 
 use crate::live::Say;
 use crate::vj::{THUMB_AT, picture};
-use crate::{LibChip, LibItem, LibList, LibraryData, Segment, VjWindow};
+use crate::{LibChip, LibItem, LibList, LibraryData, MenuEntry, MenuKind, Segment, VjWindow};
 
 /// What the media tab is drawn from besides the project.
 pub struct MediaInputs<'a> {
@@ -58,6 +61,10 @@ pub struct LibraryView {
     shown_kind: i32,
     /// The sketches of the generators already drawn, by what a drag of them carries.
     sketches: HashMap<String, slint::Image>,
+    /// The linked folders: what the media tab lists when its source is the library.
+    pub folders: Folders,
+    /// What the header of the folders says, as last written.
+    shown_header: String,
 }
 
 fn at(tab: Tab) -> usize {
@@ -132,6 +139,20 @@ impl LibraryView {
         data.set_import_tip((say.plain)("vj.media.importNote").into());
         data.set_expand_tip((say.plain)("vj.library.expand").into());
         data.set_shrink_tip((say.plain)("vj.library.shrink").into());
+        data.set_sources(ModelRc::new(VecModel::from(
+            ["vj.library.library", "vj.library.project"]
+                .map(|key| Segment {
+                    text: (say.plain)(key).into(),
+                    icon: Default::default(),
+                    enabled: true,
+                })
+                .to_vec(),
+        )));
+        data.set_link_label((say.plain)("vj.library.link").into());
+        data.set_refresh_label((say.plain)("vj.library.refresh").into());
+        data.set_favorites_tip((say.plain)("vj.media.favorites").into());
+        data.set_scope_tip((say.plain)("vj.library.folder").into());
+        self.shown_header.clear();
         data.set_titles(ModelRc::new(VecModel::from(
             ["vj.media", "vj.browser.generators", "vj.effects"]
                 .map(|key| slint::SharedString::from((say.plain)(key)))
@@ -170,11 +191,47 @@ impl LibraryView {
         if data.get_query().as_str() != self.filter.query {
             data.set_query(self.filter.query.as_str().into());
         }
+        self.draw_header(&data, say);
         for tab in [Tab::Media, Tab::Generators, Tab::Effects] {
             if self.panes[at(tab)].shown {
                 self.draw_tab(&data, tab, project, media, say);
             }
         }
+    }
+
+    /// Writes the source of the media tab and what the folders can be narrowed to.
+    fn draw_header(&mut self, data: &LibraryData<'_>, say: &Say<'_>) {
+        let folders = &self.folders;
+        data.set_source(folders.source.index());
+        data.set_favorites(folders.favorites);
+        data.set_scanning(folders.scanning);
+        data.set_none_linked(folders.none_linked());
+        let scopes = folders.scopes();
+        let sig = format!("{}|{:?}", folders.scope_index(), scopes);
+        if sig == self.shown_header {
+            return;
+        }
+        self.shown_header = sig;
+        let choice = |label: &str, checked: bool| MenuEntry {
+            kind: MenuKind::Item,
+            label: label.into(),
+            shortcut: Default::default(),
+            checked,
+            disabled: false,
+            sub: ModelRc::default(),
+        };
+        let current = folders.scope_index();
+        let rows: Vec<MenuEntry> =
+            std::iter::once(choice(&(say.plain)("vj.library.allFolders"), current == 0))
+                .chain(
+                    scopes
+                        .iter()
+                        .enumerate()
+                        .map(|(at, (name, _))| choice(name, current == at + 1)),
+                )
+                .collect();
+        data.set_scopes(ModelRc::new(VecModel::from(rows)));
+        data.set_scope(current as i32);
     }
 
     fn draw_tab(
@@ -187,6 +244,9 @@ impl LibraryView {
     ) {
         // The files change as they are read, and with what plays: they are looked at every time.
         let entries = match tab {
+            Tab::Media if self.folders.source == Source::Library => {
+                self.folders.entries(!self.filter.is_empty())
+            }
             Tab::Media => library::media(
                 &project.videos,
                 media.infos,
@@ -211,7 +271,7 @@ impl LibraryView {
                 self.row(entry, rect, picked.as_deref(), media.state, say, old)
             })
             .collect();
-        let texts = Texts::of(tab, &self.filter, &entries, say);
+        let texts = Texts::of(tab, &self.filter, &entries, &self.folders, say);
         let pane = &mut self.panes[at(tab)];
         pane.write(rows);
         pane.entries = entries;
@@ -270,6 +330,7 @@ impl LibraryView {
                 (sig, item)
             }
             Entry::Tile(tile) => self.tile(tile, &at, rect, picked, state, say, old),
+            Entry::Group(group) => group_row(group, &at, rect, say, old),
             Entry::Card(card) => card_row(card, &at, rect, say, old),
             Entry::Preset(card) => preset_row(card, &at, rect, say, old),
             Entry::Manage => {
@@ -310,10 +371,12 @@ impl LibraryView {
             Media::Offline => (say.plain)("vj.state.offline"),
         };
         let sel = tile.asset.as_deref().is_some_and(|a| Some(a) == picked);
-        let strip = match &tile.picture {
-            Picture::Video(asset) => state.strips.get(asset),
+        let strip: Option<Arc<Strip>> = match &tile.picture {
+            Picture::Video(asset) => state.strips.get(asset).cloned(),
+            Picture::File(path) => self.folders.poster(path).cloned(),
             Picture::Generator(_) => None,
         };
+        let strip = strip.as_ref();
         let sig = format!(
             "t|{}|{title}|{badge}|{state_text}|{}|{}|{}|{sel}|{}|{}|{at}",
             tile.payload,
@@ -321,8 +384,9 @@ impl LibraryView {
             tile.detail,
             tile.using,
             tile.state as i32,
-            strip.map_or(0, |s| std::sync::Arc::as_ptr(s) as usize),
+            strip.map_or(0, |s| Arc::as_ptr(s) as usize),
         );
+        let sig = format!("{sig}|{:?}", tile.favorite);
         if old == Some(sig.as_str()) {
             return (sig, None);
         }
@@ -335,18 +399,18 @@ impl LibraryView {
                     Picture::Generator(generator) => {
                         picture(160, 90, &cells::swatch(generator).pixels(160, 90))
                     }
-                    Picture::Video(_) => slint::Image::default(),
+                    Picture::Video(_) | Picture::File(_) => slint::Image::default(),
                 })
                 .clone(),
-            Picture::Video(_) => strip
+            Picture::Video(_) | Picture::File(_) => strip
                 .and_then(|strip| cells::frame(strip, THUMB_AT))
                 .map(|(w, h, pixels)| picture(w, h, &pixels))
                 .unwrap_or_default(),
         };
-        let tip = if cover {
-            (say.plain)("vj.generators.note")
-        } else {
-            String::new()
+        let tip = match &tile.path {
+            _ if cover => (say.plain)("vj.generators.note"),
+            Some(path) => path.display().to_string(),
+            None => String::new(),
         };
         let item = LibItem {
             kind: 1,
@@ -362,6 +426,7 @@ impl LibraryView {
             sel,
             payload: tile.payload.as_str().into(),
             tip: tip.as_str().into(),
+            favorite: tile.favorite.map_or(-1, i32::from),
             ..blank(rect)
         };
         (sig, Some(item))
@@ -411,7 +476,46 @@ fn blank(rect: &library::Rect) -> LibItem {
         h: rect.h,
         tip: Default::default(),
         detail: Default::default(),
+        favorite: -1,
     }
+}
+
+/// The head of the files of one folder: its name, how many files it holds, whether they are folded away and, for a
+/// linked folder, whether it is offline and the key that unlinks it.
+fn group_row(
+    group: &Group,
+    at: &str,
+    rect: &library::Rect,
+    say: &Say<'_>,
+    old: Option<&str>,
+) -> (String, Option<LibItem>) {
+    let sig = format!(
+        "g|{}|{}|{}|{}|{}|{at}",
+        group.label, group.count, group.collapsed, group.root, group.offline
+    );
+    if old == Some(sig.as_str()) {
+        return (sig, None);
+    }
+    let path = group.path.display().to_string();
+    let item = LibItem {
+        kind: 6,
+        title: group.label.as_str().into(),
+        caption: group.count.to_string().into(),
+        // Folded away: 1; a linked folder: 2 more.
+        state: i32::from(group.collapsed) + if group.root { 2 } else { 0 },
+        state_text: if group.offline {
+            (say.plain)("vj.state.offline").into()
+        } else {
+            Default::default()
+        },
+        tip: if group.root {
+            (say.with)("vj.library.unlink", &path).into()
+        } else {
+            path.as_str().into()
+        },
+        ..blank(rect)
+    };
+    (sig, Some(item))
 }
 
 fn card_row(
@@ -495,8 +599,31 @@ struct Texts {
 }
 
 impl Texts {
-    fn of(tab: Tab, filter: &Filter, entries: &[Entry], say: &Say<'_>) -> Self {
+    fn of(tab: Tab, filter: &Filter, entries: &[Entry], folders: &Folders, say: &Say<'_>) -> Self {
         let say = say.plain;
+        if tab == Tab::Media && folders.source == Source::Library {
+            let tiles = entries
+                .iter()
+                .any(|entry| matches!(entry, Entry::Tile(_) | Entry::Group(_)));
+            return Self {
+                note: String::new(),
+                empty: if tiles {
+                    String::new()
+                } else if folders.scanning {
+                    say("vj.library.scanning")
+                } else if folders
+                    .view
+                    .as_ref()
+                    .is_some_and(|view| view.folders.is_empty())
+                {
+                    say("vj.library.empty")
+                } else if folders.view.is_some() {
+                    say("vj.media.none")
+                } else {
+                    String::new()
+                },
+            };
+        }
         Self {
             note: match tab {
                 Tab::Media => String::new(),

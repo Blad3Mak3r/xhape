@@ -174,7 +174,7 @@ impl VjEditor {
                         window.dispatch_event(slint::platform::WindowEvent::PointerExited);
                     }
                     WindowEvent::HoveredFile(path) => {
-                        if supported(path) {
+                        if supported(path) || path.is_dir() {
                             editor.file_drag.borrow_mut().hovering = true;
                             editor.show_file_hit(editor.file_hit(window));
                         }
@@ -183,8 +183,11 @@ impl VjEditor {
                         editor.clear_file_hover();
                     }
                     WindowEvent::DroppedFile(path) => {
+                        let linked = editor.link_dropped_folder(window, path);
                         editor.clear_file_hover();
-                        editor.queue_file(window, path.clone());
+                        if !linked {
+                            editor.queue_file(window, path.clone());
+                        }
                     }
                     _ => return EventResult::Propagate,
                 }
@@ -395,6 +398,29 @@ impl VjEditor {
         self.apply_files(pending);
     }
 
+    /// A file of a linked folder was dropped on the grid: it is imported and placed as a file dropped from the system.
+    pub(super) fn drop_library_file(self: &Rc<Self>, path: PathBuf, layer: &str, at: DropAt) {
+        self.apply_files(Pending {
+            destination: Destination::Grid {
+                layer: layer.to_owned(),
+                at,
+            },
+            paths: vec![path],
+        });
+    }
+
+    /// A folder dropped from the system on the library is linked to it; false when it was not dropped there.
+    fn link_dropped_folder(self: &Rc<Self>, window: &slint::Window, path: &Path) -> bool {
+        if !path.is_dir()
+            || !self.accepts_file_drop()
+            || !matches!(self.file_hit(window), Some(Target::Library))
+        {
+            return false;
+        }
+        self.link_folders(vec![path.to_path_buf()]);
+        true
+    }
+
     pub(super) fn add_media(self: &Rc<Self>, paths: &[PathBuf]) {
         self.enqueue_import(Pending {
             destination: Destination::Library,
@@ -517,6 +543,10 @@ mod tests {
         presets.set_asking(true);
         assert!(window.get_modal_open());
         presets.set_asking(false);
+        let library = window.global::<crate::LibraryData>();
+        library.set_unlinking(true);
+        assert!(window.get_modal_open());
+        library.set_unlinking(false);
         presets.set_removing(true);
         assert!(window.get_modal_open());
         presets.set_removing(false);

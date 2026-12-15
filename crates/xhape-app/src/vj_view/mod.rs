@@ -5,6 +5,7 @@
 pub mod advanced;
 pub mod bar;
 pub mod cells;
+pub mod folders;
 pub mod grid;
 pub mod inspector;
 pub mod layout;

@@ -7603,6 +7603,18 @@ msgctxt "vj.library.project"
 msgid "Project"
 msgstr "Proyecto"
 
+msgctxt "vj.library.unlinkTitle"
+msgid "Unlink folder"
+msgstr "Desvincular carpeta"
+
+msgctxt "vj.library.unlinkAction"
+msgid "Unlink"
+msgstr "Desvincular"
+
+msgctxt "vj.library.unlinkBody"
+msgid "{0} will be removed from the library. Its files stay on the disk."
+msgstr "{0} se quitará de la biblioteca. Sus archivos se quedan en el disco."
+
 msgctxt "vj.library.link"
 msgid "Link folder"
 msgstr "Vincular carpeta"

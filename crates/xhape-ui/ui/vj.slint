@@ -2931,7 +2931,7 @@ export component VjWindow inherits BaseWindow {
     changed menu-serial => { menu.open(min(VjMenu.at-x, root.width - 240px), min(VjMenu.at-y, root.height - VjData.menu.length * 30px - 12px)); }
     // The presets: the list, the question for a name and the confirmation. Closing the last of them gives the keys back.
     PresetDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
-    private property <bool> presets-open: PresetsData.managing || PresetsData.asking || PresetsData.removing;
+    private property <bool> presets-open: PresetsData.managing || PresetsData.asking || PresetsData.removing || LibraryData.unlinking;
     changed presets-open => { if !root.presets-open { root.focus-keys(); } }
     // The question an import of mappings asks.
     MapFileDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }

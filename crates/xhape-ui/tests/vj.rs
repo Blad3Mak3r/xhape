@@ -1039,6 +1039,88 @@ fn library(
     view.draw(window, &state.project, &media, say);
     assert_eq!(list(0).items.row_count(), before + 3);
 
+    // The linked folders: the scratch folder is linked, its pictures listed with a star and a poster, one is made a
+    // favourite and the list narrowed to the favourites; a dragged file names its path.
+    {
+        use xhape_app::vj_view::folders::Source;
+        use xhape_project::vj_library::{LibraryKind, LibraryOp};
+        let ask = |op: LibraryOp, favorites: bool| {
+            app.vj_media_library(op, "", LibraryKind::All, favorites, None, None)
+                .unwrap()
+        };
+        // The library is the computer's: start from none, as an earlier run left favourites in it.
+        let _ = std::fs::remove_file(
+            std::env::temp_dir().join("xhape-vj-test/data/vj-media-library.json"),
+        );
+        view.folders.source = Source::Library;
+        view.folders.finished(Some(ask(
+            LibraryOp::Link {
+                paths: vec![folder.clone()],
+            },
+            false,
+        )));
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        // The head of the linked folder (with the key that unlinks it) and its three pictures.
+        assert_eq!(list(0).items.row_count(), 4);
+        assert_eq!(list(0).items.row_data(0).unwrap().kind, 6);
+        assert_eq!(list(0).items.row_data(0).unwrap().state, 2);
+        let tile = list(0).items.row_data(1).unwrap();
+        assert_eq!((tile.kind, tile.favorite), (1, 0));
+        let path = xhape_app::vj_view::folders::Folders::file(view.entry(Tab::Media, 1))
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            lib::dragged(tile.payload.as_str()),
+            Some(Dragged::File(path.clone()))
+        );
+        let (meta, jpeg) = app.vj_library_poster(&path).unwrap();
+        let strip = xhape_ui::timeline::strip_of(&meta, &jpeg).unwrap();
+        view.folders.want(&path);
+        assert_eq!(view.folders.next_poster().as_deref(), Some(path.as_path()));
+        view.folders
+            .poster_read(&path, Some(std::sync::Arc::new(strip)));
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        shoot(1920, 1080, "v5-folders.png");
+        // Folding the head of the folder away leaves the head.
+        view.folders.toggle_group(&folder);
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        assert_eq!(list(0).items.row_count(), 1);
+        assert_eq!(list(0).items.row_data(0).unwrap().state, 3);
+        view.folders.toggle_group(&folder);
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        let starred = ask(LibraryOp::Favorite { path: path.clone() }, false);
+        view.folders.finished(Some(starred));
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        assert_eq!(list(0).items.row_data(1).unwrap().favorite, 1);
+        view.folders.favorites = true;
+        view.folders.finished(Some(ask(LibraryOp::List, true)));
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        assert_eq!(list(0).items.row_count(), 2, "the head and its favourite");
+        // Unlinking the folder leaves the empty list that says to link one.
+        view.folders.favorites = false;
+        view.folders.finished(Some(ask(
+            LibraryOp::Unlink {
+                path: folder.clone(),
+            },
+            false,
+        )));
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        assert_eq!(list(0).items.row_count(), 0);
+        assert_eq!(list(0).empty.as_str(), (say.plain)("vj.library.empty"));
+        shoot(1920, 1080, "v5-folders-empty.png");
+        view.folders.source = Source::Project;
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        assert_eq!(list(0).items.row_count(), before + 3);
+    }
+
     view.show(&[Tab::Generators]);
     view.draw(window, &state.project, &media, say);
     assert!(list(1).items.row_count() > 20);

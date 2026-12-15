@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { LibraryData } from "vj-library.slint";
 import { ConfirmDialog } from "dialogs.slint";
 import { Button, ButtonVariant, Icon, Legend, ModalFrame, TextField, TipBubble } from "widgets.slint";
 
@@ -227,6 +228,17 @@ component ListDialog inherits ModalFrame {
 export component PresetDialogs inherits Rectangle {
     if PresetsData.managing: ListDialog { x: 0px; y: 0px; width: root.width; height: root.height; }
     if PresetsData.asking: NameDialog { x: 0px; y: 0px; width: root.width; height: root.height; }
+    if LibraryData.unlinking: ConfirmDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        title: LibraryData.unlink-title;
+        body: LibraryData.unlink-body;
+        confirm-label: LibraryData.unlink-label;
+        confirmed => { LibraryData.unlink-confirmed(); }
+        cancelled => { LibraryData.unlink-cancelled(); }
+    }
     if PresetsData.removing: ConfirmDialog {
         x: 0px;
         y: 0px;
