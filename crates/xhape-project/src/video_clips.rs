@@ -87,6 +87,8 @@ pub fn apply(
                 fit: clip.fit,
                 fade_in: 0,
                 fade_out: clip.fade_out,
+                fade_in_curve: Default::default(),
+                fade_out_curve: Default::default(),
             };
             fit_fades(&mut edited, video_frames);
             fit_fades(&mut second, video_frames);
@@ -122,6 +124,8 @@ mod tests {
             fit: VideoFit::Fit,
             fade_in: 0,
             fade_out: 0,
+            fade_in_curve: Default::default(),
+            fade_out_curve: Default::default(),
         }
     }
 

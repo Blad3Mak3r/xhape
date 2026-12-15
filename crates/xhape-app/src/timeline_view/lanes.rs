@@ -325,6 +325,8 @@ impl Lanes {
                             offline: info.is_some_and(|v| v.offline),
                             fade_in: clip.fade_in,
                             fade_out: clip.fade_out,
+                            fade_in_curve: clip.fade_in_curve,
+                            fade_out_curve: clip.fade_out_curve,
                             ..Item::default()
                         });
                     }
@@ -682,12 +684,20 @@ impl Lanes {
             let (fade_in, fade_out) = blocks::fade_px(item.fade_in, item.fade_out, &g);
             if fade_in > 0.0 {
                 slot.fade_in = blocks::fade_line(item.fade_in_curve, Fade::In, fade_in, g.height);
+                // The start on the clip's left edge stays inside the box, so its stroke is not cut.
+                if let Some(first) = slot.fade_in.first_mut() {
+                    first.0 = first.0.max(0.5);
+                }
             }
             if fade_out > 0.0 {
                 slot.fade_out =
                     blocks::fade_line(item.fade_out_curve, Fade::Out, fade_out, g.height);
                 for point in &mut slot.fade_out {
                     point.0 += g.width - fade_out;
+                }
+                // The end on the clip's right edge stays inside the box, so its stroke is not cut.
+                if let Some(last) = slot.fade_out.last_mut() {
+                    last.0 = last.0.min(g.width - 0.5);
                 }
             }
             slot.handles = Some([
@@ -880,7 +890,7 @@ mod tests {
         // 100 frames at 2 px: the fade in is 40 px wide, the fade out starts 20 px before the end.
         assert_eq!(slot.fade_in.last().map(|p| p.0), Some(40.0));
         assert_eq!(slot.fade_out.first().map(|p| p.0), Some(180.0));
-        assert_eq!(slot.fade_out.last().map(|p| p.0), Some(200.0));
+        assert_eq!(slot.fade_out.last().map(|p| p.0), Some(199.5));
         assert_eq!(slot.points.len(), 2);
         assert_eq!(slot.envelope.first().map(|p| p.0), Some(0.0));
         assert_eq!(slot.envelope.last().map(|p| p.0), Some(200.0));

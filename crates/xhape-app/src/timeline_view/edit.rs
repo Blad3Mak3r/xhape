@@ -601,6 +601,12 @@ pub enum Request {
         out: bool,
         frame: u64,
     },
+    /// Sets the shape of the fade in (or the fade out) of an audio clip.
+    FadeCurve {
+        id: String,
+        out: bool,
+        curve: xhape_project::FadeCurve,
+    },
     /// A point on the volume envelope of a clip: `at` in thousandths of a frame of its audio file.
     EnvelopeAdd {
         id: String,
@@ -866,6 +872,20 @@ impl App {
                         index,
                         at,
                         gain_db,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::FadeCurve { id, out, curve } => self
+                .item_edit(
+                    project,
+                    ItemOp::SetFadeCurve {
+                        id,
+                        fade: if out {
+                            xhape_project::Fade::Out
+                        } else {
+                            xhape_project::Fade::In
+                        },
+                        curve,
                     },
                 )
                 .map(|edited| edited.state),

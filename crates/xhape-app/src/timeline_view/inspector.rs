@@ -187,6 +187,23 @@ pub struct Panel {
     start: u64,
 }
 
+/// The row that picks the shape of a fade; it waits for a fade to exist.
+fn fade_row(say: Say, key: &str, label: &str, curve: FadeCurve, length: u64) -> Row {
+    let at = FADE_CURVES
+        .iter()
+        .position(|(c, _)| *c == curve)
+        .unwrap_or(0);
+    let labels = FADE_CURVES.iter().map(|(_, k)| say(k, &[])).collect();
+    let row = Row::new(Shape::Choice, key, say(label, &[]))
+        .choose(labels, at)
+        .disabled(length == 0);
+    if length == 0 {
+        row.note(say("clip.fadeCurve.none", &[]))
+    } else {
+        row
+    }
+}
+
 const FADE_CURVES: [(FadeCurve, &str); 4] = [
     (FadeCurve::Linear, "fade.curve.linear"),
     (FadeCurve::EqualPower, "fade.curve.equalPower"),
@@ -479,21 +496,6 @@ impl Panel {
         let asset = project.assets.iter().find(|a| a.id == clip.asset);
         let file = asset.map_or(clip.asset.as_str(), |a| a.name.as_str());
         let (route, routes) = route_rows(project, track, live, say);
-        let fade = |key: &str, label: &str, curve: FadeCurve, length: u64| {
-            let at = FADE_CURVES
-                .iter()
-                .position(|(c, _)| *c == curve)
-                .unwrap_or(0);
-            let labels = FADE_CURVES.iter().map(|(_, k)| say(k, &[])).collect();
-            let row = Row::new(Shape::Choice, key, say(label, &[]))
-                .choose(labels, at)
-                .disabled(length == 0);
-            if length == 0 {
-                row.note(say("clip.fadeCurve.none", &[]))
-            } else {
-                row
-            }
-        };
         let mut rows = vec![
             Row::new(Shape::Title, "", say("clip.title", &[])),
             Row::new(Shape::Fact, "", say("clip.name", &[])).value(file),
@@ -510,13 +512,15 @@ impl Panel {
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
             Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
-            fade(
+            fade_row(
+                say,
                 "fade.in",
                 "clip.fadeInCurve",
                 clip.fade_in_curve,
                 clip.fade_in,
             ),
-            fade(
+            fade_row(
+                say,
                 "fade.out",
                 "clip.fadeOutCurve",
                 clip.fade_out_curve,
@@ -607,6 +611,20 @@ impl Panel {
             name_row(track, say),
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
+            fade_row(
+                say,
+                "fade.in",
+                "clip.fadeInCurve",
+                clip.fade_in_curve,
+                clip.fade_in,
+            ),
+            fade_row(
+                say,
+                "fade.out",
+                "clip.fadeOutCurve",
+                clip.fade_out_curve,
+                clip.fade_out,
+            ),
             Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
@@ -1084,18 +1102,20 @@ impl Panel {
                     color: TRACK_COLORS.get(index).map(|(_, hex)| (*hex).to_owned()),
                 })
             }
-            (Target::Clip { id, .. }, "fade.in" | "fade.out") => match FADE_CURVES.get(index) {
-                Some((curve, _)) => item(ItemOp::SetFadeCurve {
-                    id: id.clone(),
-                    fade: if key == "fade.in" {
-                        xhape_project::Fade::In
-                    } else {
-                        xhape_project::Fade::Out
-                    },
-                    curve: *curve,
-                }),
-                None => Outcome::Nothing,
-            },
+            (Target::Clip { id, .. } | Target::Video { id, .. }, "fade.in" | "fade.out") => {
+                match FADE_CURVES.get(index) {
+                    Some((curve, _)) => item(ItemOp::SetFadeCurve {
+                        id: id.clone(),
+                        fade: if key == "fade.in" {
+                            xhape_project::Fade::In
+                        } else {
+                            xhape_project::Fade::Out
+                        },
+                        curve: *curve,
+                    }),
+                    None => Outcome::Nothing,
+                }
+            }
             (Target::Video { id, .. }, "fit") => match VIDEO_FITS.get(index) {
                 Some((fit, _)) => Outcome::Edit(Request::VideoClip {
                     id: id.clone(),

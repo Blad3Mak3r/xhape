@@ -34,6 +34,8 @@ fn timeline(asset: &str) -> Timeline {
                 fit: Default::default(),
                 fade_in: 0,
                 fade_out: 0,
+                fade_in_curve: Default::default(),
+                fade_out_curve: Default::default(),
             }],
         },
     });

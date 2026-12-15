@@ -30,6 +30,8 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
                 fit: Default::default(),
                 fade_in: 0,
                 fade_out: 0,
+                fade_in_curve: Default::default(),
+                fade_out_curve: Default::default(),
             }],
         },
     });

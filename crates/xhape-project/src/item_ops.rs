@@ -10,7 +10,7 @@ use serde::Deserialize;
 use super::error::{ProjectError, Result};
 use super::model::{
     AudioAsset, AudioClip, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, EnvCurve, EnvPoint, FadeCurve,
-    MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind,
+    MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
 };
 use super::track_ops;
 
@@ -168,6 +168,25 @@ pub(crate) fn clip_mut<'a>(
         .ok_or_else(|| ProjectError::Invalid(format!("there is no clip {id}")))
 }
 
+fn video_clip_mut<'a>(
+    project: &'a mut Project,
+    active: &str,
+    id: &str,
+) -> Result<&'a mut VideoClip> {
+    project
+        .timelines
+        .iter_mut()
+        .filter(|timeline| timeline.id == active)
+        .flat_map(|timeline| &mut timeline.tracks)
+        .filter_map(|track| match &mut track.kind {
+            TrackKind::Video { clips } => Some(clips),
+            _ => None,
+        })
+        .flatten()
+        .find(|clip| clip.id == id)
+        .ok_or_else(|| ProjectError::Invalid(format!("there is no clip {id}")))
+}
+
 fn point_mut(clip: &mut AudioClip, index: usize) -> Result<&mut EnvPoint> {
     let count = clip.envelope.len();
     clip.envelope.get_mut(index).ok_or_else(|| {
@@ -201,10 +220,17 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
             clip_mut(project, active, &id)?.name = (!name.is_empty()).then_some(name);
         }
         ItemOp::SetFadeCurve { id, fade, curve } => {
-            let clip = clip_mut(project, active, &id)?;
+            let audio = clip_mut(project, active, &id).is_ok();
+            let (fade_in, fade_out) = if audio {
+                let clip = clip_mut(project, active, &id)?;
+                (&mut clip.fade_in_curve, &mut clip.fade_out_curve)
+            } else {
+                let clip = video_clip_mut(project, active, &id)?;
+                (&mut clip.fade_in_curve, &mut clip.fade_out_curve)
+            };
             match fade {
-                Fade::In => clip.fade_in_curve = curve,
-                Fade::Out => clip.fade_out_curve = curve,
+                Fade::In => *fade_in = curve,
+                Fade::Out => *fade_out = curve,
             }
         }
         ItemOp::AddEnvelopePoint { id, at, gain_db } => {
@@ -387,6 +413,30 @@ mod tests {
         assert_eq!(
             clip(&project).name.as_deref().map(str::len),
             Some(MAX_CLIP_NAME)
+        );
+    }
+
+    #[test]
+    fn set_fade_curve_should_reach_a_video_clip() {
+        let mut session = Session::default();
+        session
+            .update(crate::model::tests::video_project())
+            .unwrap();
+        let project = edit(
+            &mut session,
+            ItemOp::SetFadeCurve {
+                id: "cv".into(),
+                fade: Fade::Out,
+                curve: FadeCurve::SCurve,
+            },
+        )
+        .unwrap();
+        let TrackKind::Video { clips } = &project.timelines[0].tracks.last().unwrap().kind else {
+            panic!("the last track is video");
+        };
+        assert_eq!(
+            (clips[0].fade_in_curve, clips[0].fade_out_curve),
+            (FadeCurve::Linear, FadeCurve::SCurve)
         );
     }
 
