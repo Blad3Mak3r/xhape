@@ -42,6 +42,9 @@ export struct ClipSlot {
     // bands of an offline clip, and the left edge of the two fade handles.
     fade-in-path: string,
     fade-out-path: string,
+    // The part of the clip a fade takes away, shaded, and a dot where each fade starts and ends.
+    fade-area-path: string,
+    fade-dots-path: string,
     envelope-path: string,
     points-path: string,
     stripes-path: string,
@@ -324,6 +327,34 @@ component ClipBlock inherits Rectangle {
         stroke: Theme.signal.with-alpha(0.16);
         stroke-width: 8px;
     }
+    if !root.slot.lod && root.slot.fade-area-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.fade-area-path;
+        fill: #000000.with-alpha(0.38);
+    }
+    if !root.slot.lod && root.slot.fade-in-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.fade-in-path;
+        stroke: #000000.with-alpha(0.7);
+        stroke-width: 3.5px;
+        stroke-line-join: round;
+    }
+    if !root.slot.lod && root.slot.fade-out-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.fade-out-path;
+        stroke: #000000.with-alpha(0.7);
+        stroke-width: 3.5px;
+        stroke-line-join: round;
+    }
     if !root.slot.lod && root.slot.fade-in-path != "": Path {
         width: parent.width;
         height: parent.height;
@@ -331,7 +362,8 @@ component ClipBlock inherits Rectangle {
         viewbox-height: self.height / 1px;
         commands: root.slot.fade-in-path;
         stroke: Theme.ink;
-        stroke-width: 1px;
+        stroke-width: 1.5px;
+        stroke-line-join: round;
     }
     if !root.slot.lod && root.slot.fade-out-path != "": Path {
         width: parent.width;
@@ -340,6 +372,17 @@ component ClipBlock inherits Rectangle {
         viewbox-height: self.height / 1px;
         commands: root.slot.fade-out-path;
         stroke: Theme.ink;
+        stroke-width: 1.5px;
+        stroke-line-join: round;
+    }
+    if !root.slot.lod && root.slot.fade-dots-path != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: root.slot.fade-dots-path;
+        fill: Theme.ink;
+        stroke: #000000.with-alpha(0.7);
         stroke-width: 1px;
     }
     if !root.slot.lod && root.slot.envelope-path != "": Path {

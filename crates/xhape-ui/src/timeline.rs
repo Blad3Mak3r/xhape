@@ -126,6 +126,32 @@ fn path(line: &[(f64, f64)]) -> SharedString {
     commands.into()
 }
 
+/// The region of a clip box a fade takes away: above its line, closed along the box's top edge.
+fn fade_area(line: &[(f64, f64)], out: bool) -> String {
+    let (Some(first), Some(last)) = (line.first(), line.last()) else {
+        return String::new();
+    };
+    let mut commands = path(line).to_string();
+    let _ = write!(commands, "L {:.1} 0 z ", if out { last.0 } else { first.0 });
+    commands
+}
+
+/// A small diamond on each end of the lines of the fades.
+fn fade_dots(lines: [&[(f64, f64)]; 2]) -> SharedString {
+    let mut commands = String::new();
+    for line in lines {
+        for (x, y) in [line.first(), line.last()].into_iter().flatten() {
+            let _ = write!(
+                commands,
+                "M {:.1} {:.1} l 3.5 3.5 l -3.5 3.5 l -3.5 -3.5 z ",
+                x,
+                y - 3.5
+            );
+        }
+    }
+    commands.into()
+}
+
 /// The squares that mark envelope points, centred on `points`.
 fn squares(points: &[(f64, f64)]) -> SharedString {
     let half = blocks::POINT_PX / 2.0;
@@ -694,6 +720,12 @@ impl TimelineView {
             },
             fade_in_path: path(&slot.fade_in),
             fade_out_path: path(&slot.fade_out),
+            fade_area_path: {
+                let mut commands = fade_area(&slot.fade_in, false);
+                commands.push_str(&fade_area(&slot.fade_out, true));
+                commands.into()
+            },
+            fade_dots_path: fade_dots([&slot.fade_in, &slot.fade_out]),
             envelope_path: path(&slot.envelope),
             points_path: squares(&slot.points),
             grips: slot.handles.is_some(),
