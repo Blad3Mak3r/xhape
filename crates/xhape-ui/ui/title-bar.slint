@@ -24,18 +24,21 @@ export component TitleBar inherits Rectangle {
         padding-bottom: 2px;
         spacing: 12px;
         BrandMark { }
-        Text {
-            text: root.title;
-            color: Theme.ink-dim;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: root.version == "" ? 1 : 0;
-        }
-        if root.version != "": Text {
-            text: root.version;
-            color: Theme.ink-faint;
-            vertical-alignment: center;
+        HorizontalLayout {
             horizontal-stretch: 1;
+            alignment: start;
+            spacing: 10px;
+            Text {
+                text: root.title;
+                color: Theme.ink-dim;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.version != "": Text {
+                text: root.version;
+                color: Theme.ink-faint;
+                vertical-alignment: center;
+            }
         }
         HorizontalLayout {
             WindowButton { icon: "minimize"; label: @tr("window.minimize" => "Minimize"); clicked => { root.minimize(); } }
