@@ -72,7 +72,7 @@ export component Select inherits Rectangle {
     popup := PopupWindow {
         x: 0;
         y: root.height;
-        width: root.width;
+        width: max(root.width, panel.preferred-width);
         height: panel.preferred-height;
         close-policy: close-on-click-outside;
         panel := MenuPanel {
