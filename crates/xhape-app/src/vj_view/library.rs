@@ -226,6 +226,19 @@ pub enum Entry {
     Manage,
     /// A linked folder, in a row of its own over the files.
     Folder(Folder),
+    /// The head of the files of one folder, which folds them away.
+    Group(Group),
+}
+
+/// The files of one folder of the library, under a head that names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub path: PathBuf,
+    /// The root of the linked folder and the way down to this one, as the folder choice names it.
+    pub label: String,
+    /// How many files it holds, shown or not.
+    pub count: usize,
+    pub collapsed: bool,
 }
 
 /// A folder linked to the library.
@@ -505,6 +518,8 @@ const CHIP_GAP: f32 = 4.0;
 const MANAGE: (f32, f32) = (176.0, 26.0);
 /// A row of a linked folder.
 pub const FOLDER_H: f32 = 24.0;
+/// The head of the files of a folder.
+pub const GROUP_H: f32 = 26.0;
 
 struct Grid {
     min: f32,
@@ -559,6 +574,24 @@ pub fn flow(entries: &[Entry], tab: Tab, width: f32) -> Flow {
                 h: MANAGE.1,
             });
             y += 4.0 + MANAGE.1 + grid.gap_y;
+            continue;
+        }
+        if let Entry::Group(_) = entry {
+            if column > 0 {
+                y += row_h + grid.gap_y;
+                column = 0;
+                row_h = 0.0;
+            }
+            if !rects.is_empty() {
+                y += 6.0;
+            }
+            rects.push(Rect {
+                x: PAD,
+                y,
+                w: inner,
+                h: GROUP_H,
+            });
+            y += GROUP_H + 8.0;
             continue;
         }
         if let Entry::Folder(_) = entry {

@@ -1062,12 +1062,13 @@ fn library(
         )));
         view.changed();
         view.draw(window, &state.project, &media, say);
-        // The folder row and its three pictures.
-        assert_eq!(list(0).items.row_count(), 4);
+        // The folder row, the head of its files and its three pictures.
+        assert_eq!(list(0).items.row_count(), 5);
         assert_eq!(list(0).items.row_data(0).unwrap().kind, 5);
-        let tile = list(0).items.row_data(1).unwrap();
+        assert_eq!(list(0).items.row_data(1).unwrap().kind, 6);
+        let tile = list(0).items.row_data(2).unwrap();
         assert_eq!((tile.kind, tile.favorite), (1, 0));
-        let path = xhape_app::vj_view::folders::Folders::file(view.entry(Tab::Media, 1))
+        let path = xhape_app::vj_view::folders::Folders::file(view.entry(Tab::Media, 2))
             .unwrap()
             .to_owned();
         assert_eq!(
@@ -1083,16 +1084,29 @@ fn library(
         view.changed();
         view.draw(window, &state.project, &media, say);
         shoot(1920, 1080, "v5-folders.png");
+        // Folding the head of the folder away leaves the row of the folder and the head.
+        view.folders.toggle_group(&folder);
+        view.changed();
+        view.draw(window, &state.project, &media, say);
+        assert_eq!(list(0).items.row_count(), 2);
+        assert_eq!(list(0).items.row_data(1).unwrap().state, 1);
+        view.folders.toggle_group(&folder);
+        view.changed();
+        view.draw(window, &state.project, &media, say);
         let starred = ask(LibraryOp::Favorite { path: path.clone() }, false);
         view.folders.finished(Some(starred));
         view.changed();
         view.draw(window, &state.project, &media, say);
-        assert_eq!(list(0).items.row_data(1).unwrap().favorite, 1);
+        assert_eq!(list(0).items.row_data(2).unwrap().favorite, 1);
         view.folders.favorites = true;
         view.folders.finished(Some(ask(LibraryOp::List, true)));
         view.changed();
         view.draw(window, &state.project, &media, say);
-        assert_eq!(list(0).items.row_count(), 2, "the folder and its favourite");
+        assert_eq!(
+            list(0).items.row_count(),
+            3,
+            "the folder, its head and its favourite"
+        );
         // Unlinking the folder leaves the empty list that says to link one.
         view.folders.favorites = false;
         view.folders.finished(Some(ask(

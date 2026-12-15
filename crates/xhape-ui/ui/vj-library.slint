@@ -16,7 +16,8 @@ export struct LibChip {
 
 // An entry of a tab: a heading over a group, a tile (a picture over its name) or a card (an effect).
 export struct LibItem {
-    // 0 a heading, 1 a tile, 2 a card, 3 a preset, 4 the key of the presets, 5 a linked folder (its path is the title).
+    // 0 a heading, 1 a tile, 2 a card, 3 a preset, 4 the key of the presets, 5 a linked folder (its path is the title),
+    // 6 the head of the files of a folder (the caption is how many; `state` 1 when they are folded away).
     kind: int,
     title: string,
     // A tile: the codec of its file. A card: what the effect does.
@@ -420,6 +421,54 @@ component Tile inherits Rectangle {
     }
 }
 
+// The head of the files of one folder: a key that folds them away, with the folder's name and how many there are.
+component GroupRow inherits Rectangle {
+    in property <LibItem> item;
+    in property <int> at;
+    in property <int> tab;
+    background: touch.has-hover ? Theme.vj-ctl : transparent;
+    border-radius: 2px;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-expandable: true;
+    accessible-expanded: root.item.state == 0;
+    accessible-action-default => { LibraryData.item-clicked(root.tab, root.at); }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
+    Icon {
+        x: 2px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        name: root.item.state == 1 ? "chevron-right" : "chevron-down";
+        tint: Theme.ink-dim;
+    }
+    Text {
+        x: 22px;
+        width: max(0px, parent.width - 22px - count.preferred-width - 12px);
+        height: parent.height;
+        text: root.item.title;
+        color: Theme.ink;
+        font-size: 12px;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    count := Text {
+        x: parent.width - self.width - 4px;
+        height: parent.height;
+        text: root.item.caption;
+        color: Theme.ink-faint;
+        font-family: Theme.font-measure;
+        font-size: 10.5px;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { LibraryData.item-clicked(root.tab, root.at); }
+    }
+    if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
+}
+
 // `.vj-library-folders li`: a folder linked to the library, with the key that unlinks it.
 component FolderRow inherits Rectangle {
     in property <LibItem> item;
@@ -804,6 +853,7 @@ export component LibraryBody inherits Rectangle {
                 if item.kind == 0: Heading { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; tab: root.tab; }
                 // A file of a folder is made only while it is near the view: it reads its poster then.
                 if item.kind == 1 && (item.favorite < 0 || (item.y + item.h > -flick.content-y - 240px && item.y < -flick.content-y + flick.height + 240px)): Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
+                if item.kind == 6: GroupRow { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
                 if item.kind == 5: FolderRow { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
                 if item.kind == 2: Card { x: 0px; y: 0px; width: parent.width; height: parent.height - item.presets.length * 24px; item: item; at: i; tab: root.tab; }
                 for preset[c] in item.presets: PresetKey {

@@ -197,6 +197,13 @@ impl VjEditor {
                         drop(view);
                         e.refresh();
                     }
+                    Some(Entry::Group(group)) => {
+                        let path = group.path.clone();
+                        view.folders.toggle_group(&path);
+                        view.changed();
+                        drop(view);
+                        e.refresh();
+                    }
                     // A preset that is a card of its own adds its effects; the key lists them all.
                     Some(Entry::Preset(card)) => {
                         let id = card.id.clone();

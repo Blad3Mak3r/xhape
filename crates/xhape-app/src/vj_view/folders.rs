@@ -3,7 +3,7 @@
 //! (`App::vj_media_library`); this keeps what the window knows of it (the source shown, the folder and the
 //! favourites it narrows to, the last answer, the posters read) and turns it into entries. Nothing here knows Slint.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use xhape_project::vj_library::{LibraryItem, LibraryOp, LibraryView};
 
 use super::cells::Media;
 use super::inspector::Word;
-use super::library::{Badge, Dragged, Entry, Folder, Picture, Tile, payload};
+use super::library::{Badge, Dragged, Entry, Folder, Group, Picture, Tile, payload};
 use crate::timeline_view::tiles::Strip;
 
 /// Where the media tab takes its files from, in the order of its keys.
@@ -50,6 +50,8 @@ pub struct Folders {
     pub favorites: bool,
     /// The rows of the linked folders are shown over the files.
     pub open: bool,
+    /// The folders whose files are folded away.
+    pub collapsed: HashSet<PathBuf>,
     /// The folder whose unlinking waits for a yes.
     pub unlinking: Option<PathBuf>,
     /// The last answer of the backend; none until the first scan ends.
@@ -162,9 +164,38 @@ impl Folders {
                 offline: folder.offline,
             })
         });
-        folders
-            .chain(view.items.iter().map(|item| Entry::Tile(tile(item))))
-            .collect()
+        let mut groups: BTreeMap<&Path, Vec<&LibraryItem>> = BTreeMap::new();
+        for item in &view.items {
+            if let Some(parent) = item.path.parent() {
+                groups.entry(parent).or_default().push(item);
+            }
+        }
+        let mut out: Vec<Entry> = folders.collect();
+        for (path, items) in groups {
+            let collapsed = self.collapsed.contains(path);
+            let label = view
+                .scopes
+                .iter()
+                .find(|scope| scope.path == path)
+                .map_or_else(|| path.display().to_string(), |scope| scope.name.clone());
+            out.push(Entry::Group(Group {
+                path: path.to_path_buf(),
+                label,
+                count: items.len(),
+                collapsed,
+            }));
+            if !collapsed {
+                out.extend(items.into_iter().map(|item| Entry::Tile(tile(item))));
+            }
+        }
+        out
+    }
+
+    /// Folds the files of the folder away, or unfolds them.
+    pub fn toggle_group(&mut self, path: &Path) {
+        if !self.collapsed.remove(path) {
+            self.collapsed.insert(path.to_path_buf());
+        }
     }
 
     /// The file of the entry, for a click on its star.
@@ -283,37 +314,54 @@ mod tests {
     }
 
     #[test]
-    fn the_folders_come_before_their_files() {
+    fn the_files_come_in_groups_by_folder_after_the_linked_folders() {
         let mut folders = Folders::default();
         assert!(folders.entries().is_empty());
-        folders.finished(Some(view()));
+        let mut with_loops = view();
+        with_loops
+            .items
+            .push(item("/media/loops/beat.mp4", false, false, false));
+        folders.finished(Some(with_loops));
         let entries = folders.entries();
         assert!(
-            matches!(entries[0], Entry::Tile(_)),
-            "the folders are shut by default"
+            matches!(&entries[0], Entry::Group(g) if g.label == "media" && g.count == 2 && !g.collapsed),
+            "the linked folders are shut by default"
         );
         folders.open = true;
         let entries = folders.entries();
         assert!(
             matches!(&entries[0], Entry::Folder(f) if f.path == Path::new("/media") && !f.offline)
         );
-        let Entry::Tile(video) = &entries[1] else {
+        assert!(matches!(&entries[1], Entry::Group(g) if g.path == Path::new("/media")));
+        let Entry::Tile(video) = &entries[2] else {
             panic!("a tile")
         };
         assert_eq!(video.favorite, Some(true));
         assert_eq!(video.badge, None);
         assert_eq!(video.state, Media::Ready);
         assert_eq!(video.asset, None);
-        let Entry::Tile(still) = &entries[2] else {
+        let Entry::Tile(still) = &entries[3] else {
             panic!("a tile")
         };
         assert_eq!(still.badge, Some(Badge::Still));
         assert_eq!(still.state, Media::Offline);
+        assert!(
+            matches!(&entries[4], Entry::Group(g) if g.label == "media / loops" && g.count == 1)
+        );
+        assert!(matches!(&entries[5], Entry::Tile(_)));
         assert_eq!(
-            Folders::file(entries.get(1)),
+            Folders::file(entries.get(2)),
             Some(Path::new("/media/tunnel.mp4"))
         );
         assert_eq!(Folders::file(entries.first()), None);
+
+        // A folded group keeps its head and its count and loses its files.
+        folders.toggle_group(Path::new("/media"));
+        let entries = folders.entries();
+        assert!(matches!(&entries[1], Entry::Group(g) if g.collapsed && g.count == 2));
+        assert!(matches!(&entries[2], Entry::Group(_)));
+        folders.toggle_group(Path::new("/media"));
+        assert_eq!(folders.entries().len(), 6);
     }
 
     #[test]

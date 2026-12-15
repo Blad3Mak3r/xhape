@@ -12,7 +12,7 @@ use xhape_app::timeline_view::tiles::Strip;
 use xhape_app::vj_view::cells::{self, Library, Media};
 use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::library::{
-    self, Badge, Card, Entry, Filter, Folder, Info, Kind, Picture, PresetCard, Tab, Tile,
+    self, Badge, Card, Entry, Filter, Folder, Group, Info, Kind, Picture, PresetCard, Tab, Tile,
 };
 use xhape_project::Project;
 use xhape_project::vj_presets::EffectPreset;
@@ -331,6 +331,7 @@ impl LibraryView {
             }
             Entry::Tile(tile) => self.tile(tile, &at, rect, picked, state, say, old),
             Entry::Folder(folder) => folder_row(folder, &at, rect, say, old),
+            Entry::Group(group) => group_row(group, &at, rect, old),
             Entry::Card(card) => card_row(card, &at, rect, say, old),
             Entry::Preset(card) => preset_row(card, &at, rect, say, old),
             Entry::Manage => {
@@ -480,6 +481,28 @@ fn blank(rect: &library::Rect) -> LibItem {
     }
 }
 
+/// The head of the files of one folder: its name, how many files it holds and whether they are folded away.
+fn group_row(
+    group: &Group,
+    at: &str,
+    rect: &library::Rect,
+    old: Option<&str>,
+) -> (String, Option<LibItem>) {
+    let sig = format!("g|{}|{}|{}|{at}", group.label, group.count, group.collapsed);
+    if old == Some(sig.as_str()) {
+        return (sig, None);
+    }
+    let item = LibItem {
+        kind: 6,
+        title: group.label.as_str().into(),
+        caption: group.count.to_string().into(),
+        state: i32::from(group.collapsed),
+        tip: group.path.display().to_string().into(),
+        ..blank(rect)
+    };
+    (sig, Some(item))
+}
+
 /// A linked folder: its path, whether it is offline, and the key that unlinks it.
 fn folder_row(
     folder: &Folder,
@@ -592,7 +615,9 @@ impl Texts {
     fn of(tab: Tab, filter: &Filter, entries: &[Entry], folders: &Folders, say: &Say<'_>) -> Self {
         let say = say.plain;
         if tab == Tab::Media && folders.source == Source::Library {
-            let tiles = entries.iter().any(|entry| matches!(entry, Entry::Tile(_)));
+            let tiles = entries
+                .iter()
+                .any(|entry| matches!(entry, Entry::Tile(_) | Entry::Group(_)));
             return Self {
                 note: String::new(),
                 empty: if tiles {
