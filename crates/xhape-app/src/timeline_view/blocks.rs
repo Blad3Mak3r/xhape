@@ -56,9 +56,20 @@ pub fn fade_line(curve: FadeCurve, fade: Fade, width: f64, height: f64) -> Vec<(
             let along = step as f64 / FADE_STEPS as f64;
             let x = if fade == Fade::In { along } else { 1.0 - along };
             let gain = f64::from(fade_shape(curve, x as f32));
-            (along * width, (1.0 - gain) * height)
+            // The line stays half a pixel inside the box's top and bottom, so its 1 px stroke is not cut.
+            (along * width, (1.0 - gain) * (height - 1.0).max(0.0) + 0.5)
         })
         .collect()
+}
+
+/// The curve a double click on a fade handle sets after `curve`, in the order the inspector lists them.
+pub fn next_fade_curve(curve: FadeCurve) -> FadeCurve {
+    match curve {
+        FadeCurve::Linear => FadeCurve::EqualPower,
+        FadeCurve::EqualPower => FadeCurve::SCurve,
+        FadeCurve::SCurve => FadeCurve::Exponential,
+        FadeCurve::Exponential => FadeCurve::Linear,
+    }
 }
 
 /// The left edge of the square of a fade handle whose fade ends at `end` pixels: centred on it, inside the box.
@@ -310,12 +321,16 @@ mod tests {
     #[test]
     fn a_fade_in_should_rise_and_a_fade_out_fall_over_its_width() {
         let up = fade_line(FadeCurve::Linear, Fade::In, 80.0, 100.0);
-        assert_eq!(up.first(), Some(&(0.0, 100.0)));
-        assert_eq!(up.last(), Some(&(80.0, 0.0)));
+        // Both ends sit half a pixel inside the box, on its bottom and top edges.
+        assert_eq!(up.first(), Some(&(0.0, 99.5)));
+        assert_eq!(up.last(), Some(&(80.0, 0.5)));
         let down = fade_line(FadeCurve::EqualPower, Fade::Out, 80.0, 100.0);
-        assert!(down.first().unwrap().1 < 1e-6, "full at its start");
         assert!(
-            (down.last().unwrap().1 - 100.0).abs() < 1e-6,
+            (down.first().unwrap().1 - 0.5).abs() < 1e-6,
+            "full at its start"
+        );
+        assert!(
+            (down.last().unwrap().1 - 99.5).abs() < 1e-6,
             "silent at its end"
         );
     }
@@ -342,6 +357,18 @@ mod tests {
             0.0,
             "a tiny box keeps it at its edge"
         );
+    }
+
+    #[test]
+    fn the_fade_curves_should_cycle_through_all_four() {
+        let mut curve = FadeCurve::Linear;
+        let mut seen = vec![curve];
+        for _ in 0..3 {
+            curve = next_fade_curve(curve);
+            assert!(!seen.contains(&curve));
+            seen.push(curve);
+        }
+        assert_eq!(next_fade_curve(curve), FadeCurve::Linear);
     }
 
     #[test]

@@ -1818,7 +1818,22 @@ impl TimelineView {
                     id: self.lanes.lanes[l].items[i].id.clone(),
                     index,
                 }),
-                Handle::Fade(_) => None,
+                Handle::Fade(fade) => {
+                    let item = &self.lanes.lanes[l].items[i];
+                    let out = fade == Fade::Out;
+                    let (length, now) = if out {
+                        (item.fade_out, item.fade_out_curve)
+                    } else {
+                        (item.fade_in, item.fade_in_curve)
+                    };
+                    (self.lanes.lanes[l].kind == Kind::Audio && length > 0).then(|| {
+                        Request::FadeCurve {
+                            id: item.id.clone(),
+                            out,
+                            curve: blocks::next_fade_curve(now),
+                        }
+                    })
+                }
             };
         }
         let (id, part) = self.lanes.hit(self.px, cx, cy)?.item?;
