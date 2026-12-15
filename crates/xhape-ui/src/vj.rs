@@ -87,6 +87,7 @@ fn entry(kind: MenuKind, label: String) -> MenuEntry {
         shortcut: Default::default(),
         checked: false,
         disabled: false,
+        flag: Default::default(),
         sub: ModelRc::default(),
     }
 }

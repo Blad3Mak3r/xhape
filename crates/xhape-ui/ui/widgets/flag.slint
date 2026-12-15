@@ -1,0 +1,12 @@
+// A country flag (4:3) beside a language name. A new flag is a new `ui/flags/<code>.svg` and a line below.
+// Simplified from flag-icons (MIT, https://github.com/lipis/flag-icons).
+export component Flag inherits Image {
+    in property <string> name;
+    width: 20px;
+    height: 15px;
+    image-fit: contain;
+    source:
+        name == "gb" ? @image-url("../flags/gb.svg") :
+        name == "es" ? @image-url("../flags/es.svg") :
+        @image-url("../flags/gb.svg");
+}

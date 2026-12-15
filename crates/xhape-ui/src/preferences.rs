@@ -601,13 +601,22 @@ impl Data {
             }
             _ => {
                 rows.push(toggle("reopen", t("reopen"), p.reopen_last.unwrap_or(true)));
-                rows.push(select(
+                let mut row = select(
                     "language",
                     t("language"),
                     vec!["English".into(), "Español".into()],
                     Some(usize::from(matches!(p.locale, Some(Locale::Es)))),
                     Default::default(),
-                ));
+                );
+                // The flags go with the names, as they did in the web UI.
+                let flagged =
+                    [("English", "gb"), ("Español", "es")].map(|(label, flag)| MenuEntry {
+                        label: label.into(),
+                        flag: flag.into(),
+                        ..Default::default()
+                    });
+                row.options = ModelRc::from(flagged.as_slice());
+                rows.push(row);
             }
         }
         for row in &mut rows {
