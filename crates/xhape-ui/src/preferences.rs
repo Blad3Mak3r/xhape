@@ -599,13 +599,24 @@ impl Data {
                     });
                 }
             }
-            _ => rows.push(select(
-                "language",
-                t("language"),
-                vec!["English".into(), "Español".into()],
-                Some(usize::from(matches!(p.locale, Some(Locale::Es)))),
-                Default::default(),
-            )),
+            _ => {
+                let mut row = select(
+                    "language",
+                    t("language"),
+                    vec!["English".into(), "Español".into()],
+                    Some(usize::from(matches!(p.locale, Some(Locale::Es)))),
+                    Default::default(),
+                );
+                // The flags go with the names, as they did in the web UI.
+                let flagged =
+                    [("English", "gb"), ("Español", "es")].map(|(label, flag)| MenuEntry {
+                        label: label.into(),
+                        flag: flag.into(),
+                        ..Default::default()
+                    });
+                row.options = ModelRc::from(flagged.as_slice());
+                rows.push(row);
+            }
         }
         for row in &mut rows {
             let help = match row.id.as_str() {

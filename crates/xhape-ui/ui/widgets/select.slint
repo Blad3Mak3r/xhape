@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { FocusRing, KeyFocus } from "base.slint";
 import { Icon } from "icon.slint";
+import { Flag } from "flag.slint";
 import { MenuEntry, MenuKind, MenuPanel } from "menu.slint";
 
 // `.select`: a field that opens a list drawn with the app's own menu. `options` are menu rows (items, group
@@ -50,6 +51,10 @@ export component Select inherits Rectangle {
         padding-left: Theme.space-sm - Theme.rule-width;
         padding-right: Theme.space-s - Theme.rule-width;
         spacing: Theme.space-s;
+        if root.text == "" && root.current >= 0 && root.options[root.current].flag != "": Flag {
+            name: root.options[root.current].flag;
+            y: (parent.height - self.height) / 2;
+        }
         Text {
             text: root.text != "" ? root.text : root.current >= 0 ? root.options[root.current].label : root.placeholder;
             color: root.current >= 0 || root.text != "" ? Theme.ink : Theme.ink-dim;

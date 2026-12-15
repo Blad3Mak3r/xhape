@@ -317,6 +317,7 @@ fn inspector_row(row: &inspector::Row) -> InspectorRow {
         shortcut: SharedString::new(),
         checked: false,
         disabled: false,
+        flag: Default::default(),
         sub: ModelRc::default(),
     };
     InspectorRow {
@@ -2044,6 +2045,7 @@ impl TimelineView {
             shortcut: SharedString::new(),
             checked: false,
             disabled: false,
+            flag: Default::default(),
             sub: ModelRc::default(),
         };
         data.set_ruler_options(ModelRc::new(VecModel::from(vec![
@@ -2057,6 +2059,7 @@ impl TimelineView {
             shortcut: SharedString::new(),
             checked: false,
             disabled: false,
+            flag: Default::default(),
             sub: ModelRc::default(),
         };
         data.set_beats_options(ModelRc::new(VecModel::from(

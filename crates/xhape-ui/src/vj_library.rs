@@ -218,6 +218,7 @@ impl LibraryView {
             shortcut: Default::default(),
             checked,
             disabled: false,
+            flag: Default::default(),
             sub: ModelRc::default(),
         };
         let current = folders.scope_index();

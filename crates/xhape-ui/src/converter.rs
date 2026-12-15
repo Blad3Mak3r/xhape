@@ -59,6 +59,7 @@ pub(crate) fn size_entries(original: String) -> ModelRc<MenuEntry> {
         shortcut: Default::default(),
         checked: false,
         disabled: false,
+        flag: Default::default(),
         sub: ModelRc::default(),
     };
     let list: Vec<MenuEntry> = HEIGHTS
