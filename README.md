@@ -10,7 +10,7 @@ A native desktop application for live entertainment, built with Rust and Slint: 
 
 <p>
   <img alt="Status: early development" src="https://img.shields.io/badge/status-early%20development-83F300?style=flat-square&labelColor=101820">
-  <img alt="Version 0.8.0" src="https://img.shields.io/badge/version-0.8.0-BAFF42?style=flat-square&labelColor=101820">
+  <img alt="Version 0.8.1" src="https://img.shields.io/badge/version-0.8.1-BAFF42?style=flat-square&labelColor=101820">
   <img alt="Slint 1.19" src="https://img.shields.io/badge/Slint-1.19-2379F4?style=flat-square&labelColor=101820&logo=slint&logoColor=white">
   <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&labelColor=101820&logo=rust&logoColor=white">
   <img alt="Windows, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-8A9BA8?style=flat-square&labelColor=101820">
@@ -355,7 +355,7 @@ scripts/                       Build and asset-generation tools
 
 ## Status
 
-Xhape is in early development (`0.8.0`). The native Slint UI is under active development on this branch.
+Xhape is in early development (`0.8.1`). The native Slint UI is under active development on this branch.
 The following table describes the published product’s feature set, not a guarantee of native UI parity. Follow the
 [Slint migration plan](plans/slint-migration.md) for the implementation, parity review, packaging and switch-over status.
 
