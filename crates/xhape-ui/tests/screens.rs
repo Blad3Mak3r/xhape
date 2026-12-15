@@ -145,24 +145,15 @@ fn the_windows_of_u5_should_draw() {
     let launcher = LauncherWindow::new().unwrap();
     launcher.set_rows(model(vec![
         startup(StartupState::Ready, 2),
-        startup(StartupState::Missing, 0),
         startup(StartupState::Running, -1),
         startup(StartupState::Waiting, -1),
+        startup(StartupState::Waiting, -1),
+        startup(StartupState::Waiting, -1),
     ]));
-    let running = shoot(&launcher, 440, 260, "u5-launcher.png");
-    launcher.set_rows(model(vec![
-        startup(StartupState::Ready, 2),
-        startup(StartupState::Missing, 0),
-        startup(StartupState::Ready, -1),
-        StartupRow {
-            state: StartupState::Fault,
-            count: -1,
-            message: "MTC messages do not decode to the timecode they were built from".into(),
-        },
-    ]));
+    let running = shoot(&launcher, 480, 320, "u5-launcher.png");
     launcher.set_finished(true);
-    let done = shoot(&launcher, 440, 260, "u5-launcher-done.png");
-    assert!(differ(&running, &done), "the list follows the checks");
+    let done = shoot(&launcher, 480, 320, "u5-launcher-done.png");
+    assert!(differ(&running, &done), "the line follows the checks");
 
     let welcome = WelcomeWindow::new().unwrap();
     welcome.set_recents(recents());

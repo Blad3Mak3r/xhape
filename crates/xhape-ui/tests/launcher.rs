@@ -12,7 +12,7 @@ fn windows_should_build_and_show_on_the_testing_backend() {
     i_slint_backend_testing::init_no_event_loop();
 
     let launcher = LauncherWindow::new().unwrap();
-    assert_eq!(launcher.get_rows().row_count(), 4);
+    assert_eq!(launcher.get_rows().row_count(), 5);
     assert!(!launcher.get_finished());
     launcher.show().unwrap();
 

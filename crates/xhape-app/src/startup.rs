@@ -1,5 +1,5 @@
 //! The checks the launcher window runs before Xhape opens: the audio hosts, the MIDI system and
-//! the LTC and MTC encoders.
+//! fonts cache and the LTC and MTC encoders.
 //!
 //! Nothing here is kept: devices are opened when an output starts, and the encoders are built per
 //! show. What the launcher gets is the first enumeration, which wakes the audio and MIDI drivers up
@@ -20,6 +20,7 @@ use crate::{App, Event};
 pub enum StepId {
     Audio,
     Midi,
+    Fonts,
     Ltc,
     Mtc,
 }
@@ -85,6 +86,11 @@ fn run_step(id: StepId) -> Step {
             Ok(ports) => Step::found(id, ports.len()),
             Err(err) => Step::checked(id, Err(err.to_string())),
         },
+        StepId::Fonts => {
+            // Reads the system fonts into the cache the text blocks draw from.
+            xhape_text::catalog();
+            Step::new(id, StepState::Ready)
+        }
         StepId::Ltc => Step::checked(id, check_ltc()),
         StepId::Mtc => Step::checked(id, check_mtc()),
     }
@@ -133,16 +139,25 @@ fn check_mtc() -> Result<(), String> {
 impl App {
     /// Runs every check, announcing each as a `StartupStep` event, and returns the final steps.
     pub fn startup_run(&self) -> Vec<Step> {
-        [StepId::Audio, StepId::Midi, StepId::Ltc, StepId::Mtc]
-            .into_iter()
-            .map(|id| {
-                self.events
-                    .emit(Event::StartupStep(Step::new(id, StepState::Running)));
-                let step = run_step(id);
-                self.events.emit(Event::StartupStep(step.clone()));
-                step
-            })
-            .collect()
+        [
+            StepId::Audio,
+            StepId::Midi,
+            StepId::Fonts,
+            StepId::Ltc,
+            StepId::Mtc,
+        ]
+        .into_iter()
+        .map(|id| {
+            self.events
+                .emit(Event::StartupStep(Step::new(id, StepState::Running)));
+            let step = run_step(id);
+            if let Some(message) = &step.message {
+                log::warn!("startup check {id:?} failed: {message}");
+            }
+            self.events.emit(Event::StartupStep(step.clone()));
+            step
+        })
+        .collect()
     }
 }
 
