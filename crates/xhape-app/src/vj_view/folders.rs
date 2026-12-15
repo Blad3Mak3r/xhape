@@ -11,7 +11,7 @@ use xhape_project::vj_library::{LibraryItem, LibraryOp, LibraryView};
 
 use super::cells::Media;
 use super::inspector::Word;
-use super::library::{Badge, Dragged, Entry, Folder, Group, Picture, Tile, payload};
+use super::library::{Badge, Dragged, Entry, Group, Picture, Tile, payload};
 use crate::timeline_view::tiles::Strip;
 
 /// Where the media tab takes its files from, in the order of its keys.
@@ -48,8 +48,6 @@ pub struct Folders {
     /// The linked folder (or one inside it) the list is narrowed to.
     pub scope: Option<PathBuf>,
     pub favorites: bool,
-    /// The rows of the linked folders are shown over the files.
-    pub open: bool,
     /// The folders whose files are folded away.
     pub collapsed: HashSet<PathBuf>,
     /// The folder whose unlinking waits for a yes.
@@ -153,26 +151,28 @@ impl Folders {
     }
 
     /// The folders, then the files they hold that match what the backend was asked.
-    pub fn entries(&self) -> Vec<Entry> {
+    /// The heads of the folders with their files; `narrowed` says the search or the kind leave some out, in which
+    /// case a linked folder with no file left has no head.
+    pub fn entries(&self, narrowed: bool) -> Vec<Entry> {
         let Some(view) = &self.view else {
             return Vec::new();
         };
-        let shown = if self.open { &view.folders[..] } else { &[] };
-        let folders = shown.iter().map(|folder| {
-            Entry::Folder(Folder {
-                path: folder.path.clone(),
-                offline: folder.offline,
-            })
-        });
         let mut groups: BTreeMap<&Path, Vec<&LibraryItem>> = BTreeMap::new();
         for item in &view.items {
             if let Some(parent) = item.path.parent() {
                 groups.entry(parent).or_default().push(item);
             }
         }
-        let mut out: Vec<Entry> = folders.collect();
+        let mut out = Vec::new();
+        // A linked folder has its head even when it holds no file, so that it can be unlinked.
+        if !narrowed && !self.favorites && self.scope.is_none() {
+            for folder in &view.folders {
+                groups.entry(folder.path.as_path()).or_default();
+            }
+        }
         for (path, items) in groups {
             let collapsed = self.collapsed.contains(path);
+            let linked = view.folders.iter().find(|folder| folder.path == path);
             let label = view
                 .scopes
                 .iter()
@@ -183,6 +183,8 @@ impl Folders {
                 label,
                 count: items.len(),
                 collapsed,
+                root: linked.is_some(),
+                offline: linked.is_some_and(|folder| folder.offline),
             }));
             if !collapsed {
                 out.extend(items.into_iter().map(|item| Entry::Tile(tile(item))));
@@ -314,54 +316,61 @@ mod tests {
     }
 
     #[test]
-    fn the_files_come_in_groups_by_folder_after_the_linked_folders() {
+    fn the_files_come_in_groups_by_folder() {
         let mut folders = Folders::default();
-        assert!(folders.entries().is_empty());
+        assert!(folders.entries(false).is_empty());
         let mut with_loops = view();
         with_loops
             .items
             .push(item("/media/loops/beat.mp4", false, false, false));
         folders.finished(Some(with_loops));
-        let entries = folders.entries();
+        let entries = folders.entries(false);
         assert!(
-            matches!(&entries[0], Entry::Group(g) if g.label == "media" && g.count == 2 && !g.collapsed),
-            "the linked folders are shut by default"
+            matches!(&entries[0], Entry::Group(g) if g.label == "media" && g.count == 2 && !g.collapsed && g.root && !g.offline)
         );
-        folders.open = true;
-        let entries = folders.entries();
-        assert!(
-            matches!(&entries[0], Entry::Folder(f) if f.path == Path::new("/media") && !f.offline)
-        );
-        assert!(matches!(&entries[1], Entry::Group(g) if g.path == Path::new("/media")));
-        let Entry::Tile(video) = &entries[2] else {
+        let Entry::Tile(video) = &entries[1] else {
             panic!("a tile")
         };
         assert_eq!(video.favorite, Some(true));
         assert_eq!(video.badge, None);
         assert_eq!(video.state, Media::Ready);
         assert_eq!(video.asset, None);
-        let Entry::Tile(still) = &entries[3] else {
+        let Entry::Tile(still) = &entries[2] else {
             panic!("a tile")
         };
         assert_eq!(still.badge, Some(Badge::Still));
         assert_eq!(still.state, Media::Offline);
         assert!(
-            matches!(&entries[4], Entry::Group(g) if g.label == "media / loops" && g.count == 1)
+            matches!(&entries[3], Entry::Group(g) if g.label == "media / loops" && g.count == 1 && !g.root)
         );
-        assert!(matches!(&entries[5], Entry::Tile(_)));
+        assert!(matches!(&entries[4], Entry::Tile(_)));
         assert_eq!(
-            Folders::file(entries.get(2)),
+            Folders::file(entries.get(1)),
             Some(Path::new("/media/tunnel.mp4"))
         );
         assert_eq!(Folders::file(entries.first()), None);
 
         // A folded group keeps its head and its count and loses its files.
         folders.toggle_group(Path::new("/media"));
-        let entries = folders.entries();
-        assert!(matches!(&entries[1], Entry::Group(g) if g.collapsed && g.count == 2));
-        assert!(matches!(&entries[2], Entry::Group(_)));
+        let entries = folders.entries(false);
+        assert!(matches!(&entries[0], Entry::Group(g) if g.collapsed && g.count == 2));
+        assert!(matches!(&entries[1], Entry::Group(_)));
         folders.toggle_group(Path::new("/media"));
-        assert_eq!(folders.entries().len(), 6);
+        assert_eq!(folders.entries(false).len(), 5);
+    }
+
+    #[test]
+    fn a_linked_folder_with_no_file_keeps_its_head_until_the_list_is_narrowed() {
+        let mut folders = Folders::default();
+        let mut empty = view();
+        empty.items.clear();
+        empty.folders[0].offline = true;
+        folders.finished(Some(empty));
+        let entries = folders.entries(false);
+        assert!(matches!(&entries[..], [Entry::Group(g)] if g.count == 0 && g.root && g.offline));
+        assert!(folders.entries(true).is_empty());
+        folders.favorites = true;
+        assert!(folders.entries(false).is_empty());
     }
 
     #[test]

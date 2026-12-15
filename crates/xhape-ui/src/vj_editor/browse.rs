@@ -114,17 +114,6 @@ impl VjEditor {
             |e, ()| e.link_folder(),
         );
         self.on_library(
-            |d, f| d.on_folders_toggled(move || f(())),
-            |e, ()| {
-                {
-                    let mut view = e.library.borrow_mut();
-                    view.folders.open = !view.folders.open;
-                    view.changed();
-                }
-                e.refresh();
-            },
-        );
-        self.on_library(
             |d, f| d.on_refresh_clicked(move || f(())),
             |e, ()| e.folders_ask(LibraryOp::Refresh),
         );
@@ -145,7 +134,7 @@ impl VjEditor {
             |e, (tab, at)| {
                 let path =
                     Tab::from_index(tab).and_then(|tab| match e.library.borrow().entry(tab, at) {
-                        Some(Entry::Folder(folder)) => Some(folder.path.clone()),
+                        Some(Entry::Group(group)) if group.root => Some(group.path.clone()),
                         _ => None,
                     });
                 if let Some(path) = path {

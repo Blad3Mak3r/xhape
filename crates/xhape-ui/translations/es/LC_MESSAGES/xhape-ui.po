@@ -7603,10 +7603,6 @@ msgctxt "vj.library.project"
 msgid "Project"
 msgstr "Proyecto"
 
-msgctxt "vj.library.folders"
-msgid "Linked folders"
-msgstr "Carpetas vinculadas"
-
 msgctxt "vj.library.unlinkTitle"
 msgid "Unlink folder"
 msgstr "Desvincular carpeta"

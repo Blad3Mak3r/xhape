@@ -12,7 +12,7 @@ use xhape_app::timeline_view::tiles::Strip;
 use xhape_app::vj_view::cells::{self, Library, Media};
 use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::library::{
-    self, Badge, Card, Entry, Filter, Folder, Group, Info, Kind, Picture, PresetCard, Tab, Tile,
+    self, Badge, Card, Entry, Filter, Group, Info, Kind, Picture, PresetCard, Tab, Tile,
 };
 use xhape_project::Project;
 use xhape_project::vj_presets::EffectPreset;
@@ -152,7 +152,6 @@ impl LibraryView {
         data.set_refresh_label((say.plain)("vj.library.refresh").into());
         data.set_favorites_tip((say.plain)("vj.media.favorites").into());
         data.set_scope_tip((say.plain)("vj.library.folder").into());
-        data.set_folders_tip((say.plain)("vj.library.folders").into());
         self.shown_header.clear();
         data.set_titles(ModelRc::new(VecModel::from(
             ["vj.media", "vj.browser.generators", "vj.effects"]
@@ -206,7 +205,6 @@ impl LibraryView {
         data.set_source(folders.source.index());
         data.set_favorites(folders.favorites);
         data.set_scanning(folders.scanning);
-        data.set_folders_open(folders.open);
         data.set_none_linked(folders.none_linked());
         let scopes = folders.scopes();
         let sig = format!("{}|{:?}", folders.scope_index(), scopes);
@@ -246,7 +244,9 @@ impl LibraryView {
     ) {
         // The files change as they are read, and with what plays: they are looked at every time.
         let entries = match tab {
-            Tab::Media if self.folders.source == Source::Library => self.folders.entries(),
+            Tab::Media if self.folders.source == Source::Library => {
+                self.folders.entries(!self.filter.is_empty())
+            }
             Tab::Media => library::media(
                 &project.videos,
                 media.infos,
@@ -330,8 +330,7 @@ impl LibraryView {
                 (sig, item)
             }
             Entry::Tile(tile) => self.tile(tile, &at, rect, picked, state, say, old),
-            Entry::Folder(folder) => folder_row(folder, &at, rect, say, old),
-            Entry::Group(group) => group_row(group, &at, rect, old),
+            Entry::Group(group) => group_row(group, &at, rect, say, old),
             Entry::Card(card) => card_row(card, &at, rect, say, old),
             Entry::Preset(card) => preset_row(card, &at, rect, say, old),
             Entry::Manage => {
@@ -481,51 +480,39 @@ fn blank(rect: &library::Rect) -> LibItem {
     }
 }
 
-/// The head of the files of one folder: its name, how many files it holds and whether they are folded away.
+/// The head of the files of one folder: its name, how many files it holds, whether they are folded away and, for a
+/// linked folder, whether it is offline and the key that unlinks it.
 fn group_row(
     group: &Group,
-    at: &str,
-    rect: &library::Rect,
-    old: Option<&str>,
-) -> (String, Option<LibItem>) {
-    let sig = format!("g|{}|{}|{}|{at}", group.label, group.count, group.collapsed);
-    if old == Some(sig.as_str()) {
-        return (sig, None);
-    }
-    let item = LibItem {
-        kind: 6,
-        title: group.label.as_str().into(),
-        caption: group.count.to_string().into(),
-        state: i32::from(group.collapsed),
-        tip: group.path.display().to_string().into(),
-        ..blank(rect)
-    };
-    (sig, Some(item))
-}
-
-/// A linked folder: its path, whether it is offline, and the key that unlinks it.
-fn folder_row(
-    folder: &Folder,
     at: &str,
     rect: &library::Rect,
     say: &Say<'_>,
     old: Option<&str>,
 ) -> (String, Option<LibItem>) {
-    let path = folder.path.display().to_string();
-    let sig = format!("f|{path}|{}|{at}", folder.offline);
+    let sig = format!(
+        "g|{}|{}|{}|{}|{}|{at}",
+        group.label, group.count, group.collapsed, group.root, group.offline
+    );
     if old == Some(sig.as_str()) {
         return (sig, None);
     }
+    let path = group.path.display().to_string();
     let item = LibItem {
-        kind: 5,
-        title: path.as_str().into(),
-        state_text: if folder.offline {
+        kind: 6,
+        title: group.label.as_str().into(),
+        caption: group.count.to_string().into(),
+        // Folded away: 1; a linked folder: 2 more.
+        state: i32::from(group.collapsed) + if group.root { 2 } else { 0 },
+        state_text: if group.offline {
             (say.plain)("vj.state.offline").into()
         } else {
             Default::default()
         },
-        state: if folder.offline { 3 } else { 0 },
-        tip: (say.with)("vj.library.unlink", &path).into(),
+        tip: if group.root {
+            (say.with)("vj.library.unlink", &path).into()
+        } else {
+            path.as_str().into()
+        },
         ..blank(rect)
     };
     (sig, Some(item))

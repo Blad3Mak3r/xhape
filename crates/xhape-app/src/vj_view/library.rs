@@ -224,8 +224,6 @@ pub enum Entry {
     Preset(PresetCard),
     /// The key that opens the list of presets.
     Manage,
-    /// A linked folder, in a row of its own over the files.
-    Folder(Folder),
     /// The head of the files of one folder, which folds them away.
     Group(Group),
 }
@@ -239,13 +237,9 @@ pub struct Group {
     /// How many files it holds, shown or not.
     pub count: usize,
     pub collapsed: bool,
-}
-
-/// A folder linked to the library.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Folder {
-    pub path: PathBuf,
-    /// It cannot be read now.
+    /// It is a folder linked to the library (not one inside it), which can be unlinked.
+    pub root: bool,
+    /// A linked folder that cannot be read now.
     pub offline: bool,
 }
 
@@ -516,8 +510,6 @@ const CHIP_H: f32 = 20.0;
 const CHIP_GAP: f32 = 4.0;
 /// The key of the list of presets: its box, and the space around it.
 const MANAGE: (f32, f32) = (176.0, 26.0);
-/// A row of a linked folder.
-pub const FOLDER_H: f32 = 24.0;
 /// The head of the files of a folder.
 pub const GROUP_H: f32 = 26.0;
 
@@ -592,21 +584,6 @@ pub fn flow(entries: &[Entry], tab: Tab, width: f32) -> Flow {
                 h: GROUP_H,
             });
             y += GROUP_H + 8.0;
-            continue;
-        }
-        if let Entry::Folder(_) = entry {
-            if column > 0 {
-                y += row_h + grid.gap_y;
-                column = 0;
-                row_h = 0.0;
-            }
-            rects.push(Rect {
-                x: PAD,
-                y,
-                w: inner,
-                h: FOLDER_H,
-            });
-            y += FOLDER_H + 2.0;
             continue;
         }
         if let Entry::Heading(_) = entry {

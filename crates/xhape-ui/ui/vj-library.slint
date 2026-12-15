@@ -16,8 +16,9 @@ export struct LibChip {
 
 // An entry of a tab: a heading over a group, a tile (a picture over its name) or a card (an effect).
 export struct LibItem {
-    // 0 a heading, 1 a tile, 2 a card, 3 a preset, 4 the key of the presets, 5 a linked folder (its path is the title),
-    // 6 the head of the files of a folder (the caption is how many; `state` 1 when they are folded away).
+    // 0 a heading, 1 a tile, 2 a card, 3 a preset, 4 the key of the presets, 6 the head of the files of a folder (the
+    // caption is how many; `state` is 1 when they are folded away and 2 more when it is a linked folder, which
+    // can be unlinked; `state-text` says it is offline; the tip names its path or the key that unlinks it).
     kind: int,
     title: string,
     // A tile: the codec of its file. A card: what the effect does.
@@ -86,15 +87,13 @@ export global LibraryData {
     in-out property <int> scope;
     in-out property <bool> favorites;
     in-out property <bool> scanning;
-    // The rows of the linked folders are shown, and no folder is linked yet.
-    in-out property <bool> folders-open;
+    // No folder is linked yet.
     in-out property <bool> none-linked;
     // The unlink that waits for a yes (the dialog is drawn with the other confirmations of the screen).
     in-out property <bool> unlinking;
     in-out property <string> unlink-title;
     in-out property <string> unlink-body;
     in-out property <string> unlink-label;
-    in-out property <string> folders-tip;
     in-out property <string> link-label;
     in-out property <string> refresh-label;
     in-out property <string> favorites-tip;
@@ -112,7 +111,6 @@ export global LibraryData {
     callback scope-picked(int);
     callback favorites-toggled();
     callback link-clicked();
-    callback folders-toggled();
     callback unlink-confirmed();
     callback unlink-cancelled();
     callback refresh-clicked();
@@ -431,7 +429,9 @@ component GroupRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.item.title;
     accessible-expandable: true;
-    accessible-expanded: root.item.state == 0;
+    accessible-expanded: !root.collapsed;
+    private property <bool> collapsed: Math.mod(root.item.state, 2) == 1;
+    private property <bool> linked: root.item.state >= 2;
     accessible-action-default => { LibraryData.item-clicked(root.tab, root.at); }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
     Icon {
@@ -439,12 +439,12 @@ component GroupRow inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 14px;
         height: 14px;
-        name: root.item.state == 1 ? "chevron-right" : "chevron-down";
+        name: root.collapsed ? "chevron-right" : "chevron-down";
         tint: Theme.ink-dim;
     }
     Text {
         x: 22px;
-        width: max(0px, parent.width - 22px - count.preferred-width - 12px);
+        width: max(0px, parent.width - 22px - count.preferred-width - 12px - (root.linked ? 26px : 0px) - (offline.visible ? offline.preferred-width + 8px : 0px));
         height: parent.height;
         text: root.item.title;
         color: Theme.ink;
@@ -453,8 +453,18 @@ component GroupRow inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+    offline := Text {
+        visible: root.item.state-text != "";
+        x: count.x - self.preferred-width - 8px;
+        height: parent.height;
+        text: root.item.state-text;
+        color: Theme.signal;
+        font-size: 11px;
+        font-weight: Theme.weight-bold;
+        vertical-alignment: center;
+    }
     count := Text {
-        x: parent.width - self.width - 4px;
+        x: parent.width - self.width - (root.linked ? 30px : 4px);
         height: parent.height;
         text: root.item.caption;
         color: Theme.ink-faint;
@@ -466,44 +476,13 @@ component GroupRow inherits Rectangle {
         mouse-cursor: MouseCursor.pointer;
         clicked => { LibraryData.item-clicked(root.tab, root.at); }
     }
-    if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
-}
-
-// `.vj-library-folders li`: a folder linked to the library, with the key that unlinks it.
-component FolderRow inherits Rectangle {
-    in property <LibItem> item;
-    in property <int> at;
-    in property <int> tab;
-    background: Theme.vj-row;
-    border-radius: 2px;
-    Icon { x: 6px; y: (parent.height - self.height) / 2; width: 14px; height: 14px; name: "folder"; tint: Theme.ink-dim; }
-    path := Text {
-        x: 26px;
-        width: max(0px, parent.width - 26px - 28px - (tag.visible ? tag.preferred-width + 10px : 0px));
-        height: parent.height;
-        text: root.item.title;
-        color: Theme.ink-dim;
-        font-family: Theme.font-measure;
-        font-size: 11px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    tag := Text {
-        visible: root.item.state-text != "";
-        x: parent.width - 28px - self.preferred-width - 6px;
-        height: parent.height;
-        text: root.item.state-text;
-        color: Theme.signal;
-        font-size: 11px;
-        font-weight: Theme.weight-bold;
-        vertical-alignment: center;
-    }
-    Rectangle {
+    // A linked folder is unlinked from its own head.
+    if root.linked: Rectangle {
         x: parent.width - self.width - 2px;
         y: (parent.height - self.height) / 2;
         width: 22px;
         height: 20px;
-        background: unlink.has-hover ? Theme.vj-ctl : transparent;
+        background: unlink.has-hover ? Theme.vj-ctl-hi : transparent;
         border-radius: Theme.radius-control;
         accessible-role: button;
         accessible-label: root.item.tip;
@@ -512,6 +491,7 @@ component FolderRow inherits Rectangle {
         unlink := TouchArea { clicked => { LibraryData.unlink-clicked(root.tab, root.at); } }
         Tooltip { TipBubble { text: root.item.tip; } }
     }
+    if root.item.tip != "" && !root.linked: Tooltip { TipBubble { text: root.item.tip; } }
 }
 
 // `.vj-fxc`: an effect, by its name and what it does. A double click adds it.
@@ -810,13 +790,6 @@ export component LibraryBody inherits Rectangle {
             }
             if LibraryData.source == 0 && !LibraryData.none-linked: HeadKey {
                 y: (parent.height - self.height) / 2;
-                icon: "list";
-                tip: LibraryData.folders-tip;
-                on: LibraryData.folders-open;
-                clicked => { LibraryData.folders-toggled(); }
-            }
-            if LibraryData.source == 0 && !LibraryData.none-linked: HeadKey {
-                y: (parent.height - self.height) / 2;
                 icon: "folder";
                 label: LibraryData.link-label;
                 enabled: !LibraryData.scanning;
@@ -854,7 +827,6 @@ export component LibraryBody inherits Rectangle {
                 // A file of a folder is made only while it is near the view: it reads its poster then.
                 if item.kind == 1 && (item.favorite < 0 || (item.y + item.h > -flick.content-y - 240px && item.y < -flick.content-y + flick.height + 240px)): Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
                 if item.kind == 6: GroupRow { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
-                if item.kind == 5: FolderRow { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
                 if item.kind == 2: Card { x: 0px; y: 0px; width: parent.width; height: parent.height - item.presets.length * 24px; item: item; at: i; tab: root.tab; }
                 for preset[c] in item.presets: PresetKey {
                     x: 0px;
