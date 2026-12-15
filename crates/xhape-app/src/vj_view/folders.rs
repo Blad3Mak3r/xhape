@@ -50,6 +50,8 @@ pub struct Folders {
     pub favorites: bool,
     /// The rows of the linked folders are shown over the files.
     pub open: bool,
+    /// The folder whose unlinking waits for a yes.
+    pub unlinking: Option<PathBuf>,
     /// The last answer of the backend; none until the first scan ends.
     pub view: Option<LibraryView>,
     /// What was asked of the backend and waits its turn: they run one at a time, so that a list never reads the

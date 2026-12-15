@@ -149,8 +149,26 @@ impl VjEditor {
                         _ => None,
                     });
                 if let Some(path) = path {
+                    e.library.borrow_mut().folders.unlinking = Some(path);
+                    e.sync_unlinking();
+                }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_unlink_confirmed(move || f(())),
+            |e, ()| {
+                let path = e.library.borrow_mut().folders.unlinking.take();
+                e.sync_unlinking();
+                if let Some(path) = path {
                     e.folders_ask(LibraryOp::Unlink { path });
                 }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_unlink_cancelled(move || f(())),
+            |e, ()| {
+                e.library.borrow_mut().folders.unlinking = None;
+                e.sync_unlinking();
             },
         );
         self.on_library(
@@ -387,6 +405,21 @@ impl VjEditor {
                 }
             },
         );
+    }
+
+    /// Writes the question of an unlink that waits for a yes into the window.
+    fn sync_unlinking(&self) {
+        let path = self.library.borrow().folders.unlinking.clone();
+        let data = self.window.global::<LibraryData>();
+        if let Some(path) = &path {
+            data.set_unlink_title(self.say("vj.library.unlinkTitle").into());
+            data.set_unlink_label(self.say("vj.library.unlinkAction").into());
+            data.set_unlink_body(
+                self.say1("vj.library.unlinkBody", &path.display().to_string())
+                    .into(),
+            );
+        }
+        data.set_unlinking(path.is_some());
     }
 
     /// Links `paths` to the library and shows it.

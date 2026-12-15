@@ -88,6 +88,11 @@ export global LibraryData {
     // The rows of the linked folders are shown, and no folder is linked yet.
     in-out property <bool> folders-open;
     in-out property <bool> none-linked;
+    // The unlink that waits for a yes (the dialog is drawn with the other confirmations of the screen).
+    in-out property <bool> unlinking;
+    in-out property <string> unlink-title;
+    in-out property <string> unlink-body;
+    in-out property <string> unlink-label;
     in-out property <string> folders-tip;
     in-out property <string> link-label;
     in-out property <string> refresh-label;
@@ -107,6 +112,8 @@ export global LibraryData {
     callback favorites-toggled();
     callback link-clicked();
     callback folders-toggled();
+    callback unlink-confirmed();
+    callback unlink-cancelled();
     callback refresh-clicked();
     // The star of a file of a folder, the key that unlinks a folder and a tile that shows and wants its poster: the
     // tab and the place in its list.

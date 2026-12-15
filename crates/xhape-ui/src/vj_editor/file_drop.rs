@@ -543,6 +543,10 @@ mod tests {
         presets.set_asking(true);
         assert!(window.get_modal_open());
         presets.set_asking(false);
+        let library = window.global::<crate::LibraryData>();
+        library.set_unlinking(true);
+        assert!(window.get_modal_open());
+        library.set_unlinking(false);
         presets.set_removing(true);
         assert!(window.get_modal_open());
         presets.set_removing(false);
