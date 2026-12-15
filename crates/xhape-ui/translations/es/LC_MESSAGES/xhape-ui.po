@@ -8023,9 +8023,13 @@ msgctxt "vj.dock.equalTip"
 msgid "Double-click: equal sizes"
 msgstr "Doble clic: tamaños iguales"
 
-msgctxt "vj.dock.elsewhere"
-msgid "Shown in another panel"
-msgstr "Se muestra en otro panel"
+msgctxt "vj.library.expand"
+msgid "Open larger"
+msgstr "Abrir en grande"
+
+msgctxt "vj.library.shrink"
+msgid "Back to the panel"
+msgstr "Volver al panel"
 
 msgctxt "vj.monitor.equalWidths"
 msgid "Equal widths in this row"

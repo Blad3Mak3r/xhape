@@ -9,7 +9,7 @@ import { MaximizeButton, WindowButton } from "window-buttons.slint";
 import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble } from "widgets.slint";
 import { StatusBar, WorkBar } from "timeline.slint";
 import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
-import { LibraryBody, LibraryData } from "vj-library.slint";
+import { LibraryBody, LibraryData, LibraryFloat } from "vj-library.slint";
 import { DockData, DockDropMark, DockLeaf, DockSashView, DockStrip, MonitorView } from "vj-dock.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapFileData, MapFileDialogs } from "vj-mapfile.slint";
@@ -2710,22 +2710,13 @@ component DockLeafView inherits Rectangle {
             Rectangle {
                 vertical-stretch: 1;
                 if root.leaf.kind == 1: InspectorBox { x: 0px; y: 0px; width: parent.width; height: parent.height; tab: root.leaf.tab; rows: root.leaf.rows; first: root.leaf.first; }
-                if root.leaf.kind == 2: LibraryBody { x: 0px; y: 0px; width: parent.width; height: parent.height; }
+                if root.leaf.kind == 2: LibraryBody { x: 0px; y: 0px; width: parent.width; height: parent.height; tab: root.leaf.tab; }
                 if root.leaf.kind == 2 && VjData.external-library: Rectangle {
                     background: #b4e9661a;
                     border-color: Theme.phosphor;
                     border-width: 2px;
                 }
                 if root.leaf.kind == 3: MonitorBox { x: 0px; y: 0px; width: parent.width; height: parent.height; at: root.leaf.monitor; }
-                if root.leaf.kind == 4: Text {
-                    x: 12px;
-                    y: 10px;
-                    width: parent.width - 24px;
-                    text: DockData.elsewhere;
-                    color: Theme.ink-faint;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
             }
         }
     }
@@ -2832,6 +2823,10 @@ export component VjWindow inherits BaseWindow {
         height: root.height;
         enabled: false;
         capture-key-pressed(event) => {
+            if LibraryData.expanded >= 0 && event.text == Key.Escape && !LibraryData.dragging && !MediaData.visible && !AboutState.visible {
+                LibraryData.expanded = -1;
+                return accept;
+            }
             if MediaData.visible { if event.text == Key.Escape && !MediaData.busy { MediaData.visible = false; } return reject; }
             if AboutState.visible {
                 if event.text == Key.Escape { AboutState.visible = false; }
@@ -2921,6 +2916,7 @@ export component VjWindow inherits BaseWindow {
             }
         }
     }
+    LibraryFloat { x: 0px; y: 0px; width: root.width; height: root.height; z: 60; bottom-gap: Theme.statusbar-h + 8px; }
     // The menu of a layer or a deck, drawn where the pointer was.
     menu := ContextMenu {
         x: 0;
