@@ -346,6 +346,8 @@ component Head inherits HorizontalLayout {
 
 // The welcome window: start a show, open one, pick up what a crash left, or take a recent one again.
 export component WelcomeWindow inherits BaseWindow {
+    // The app version, shown in the title bar.
+    in property <string> version;
     in property <[RecentRow]> recents;
     in property <[RecoveryRow]> recoveries;
     in property <[TemplateRow]> templates;
@@ -392,6 +394,7 @@ export component WelcomeWindow inherits BaseWindow {
         width: root.width;
         height: root.height;
         TitleBar {
+            version: root.version;
             window-maximized: root.maximized;
             drag-window => { root.drag-window(); }
             minimize => { root.minimize(); }

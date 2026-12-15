@@ -4,6 +4,8 @@ import { MaximizeButton, WindowButton } from "window-buttons.slint";
 
 export component TitleBar inherits Rectangle {
     in property <string> title;
+    // Shown after the title, in a quieter tone. Empty on windows that do not show it.
+    in property <string> version;
     in property <bool> window-maximized;
     callback drag-window();
     callback minimize();
@@ -27,6 +29,12 @@ export component TitleBar inherits Rectangle {
             color: Theme.ink-dim;
             vertical-alignment: center;
             overflow: elide;
+            horizontal-stretch: root.version == "" ? 1 : 0;
+        }
+        if root.version != "": Text {
+            text: root.version;
+            color: Theme.ink-faint;
+            vertical-alignment: center;
             horizontal-stretch: 1;
         }
         HorizontalLayout {

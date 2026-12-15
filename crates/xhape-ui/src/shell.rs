@@ -398,6 +398,7 @@ impl Shell {
         let monitor = self.current_monitor();
         let welcome = WelcomeWindow::new().map_err(|err| err.to_string())?;
         crate::apply_theme!(welcome);
+        welcome.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         let shell = Rc::downgrade(self);
         // Each callback of the window is a method of the shell, found through a weak reference.
         macro_rules! forward {
