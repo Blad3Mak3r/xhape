@@ -157,7 +157,7 @@ fn fade_draw(line: &[(f64, f64)]) -> FadeDraw {
 }
 
 fn fade_drawing(line: &[(f64, f64)]) -> FadeDrawing {
-    let (Some(first), Some(last)) = (line.first(), line.last()) else {
+    let Some(first) = line.first() else {
         return FadeDrawing::default();
     };
     let x = first.0 - FADE_MARGIN;
