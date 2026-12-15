@@ -470,7 +470,9 @@ impl GraphEditor {
     }
 
     pub(crate) fn can_discard(&self) -> bool {
-        !self.draft.borrow().dirty() || self.confirm("graph.unsaved", "graph.discardBody")
+        // Not held across the dialog: its message loop runs the window's callbacks, which edit the draft.
+        let dirty = self.draft.borrow().dirty();
+        !dirty || self.confirm("graph.unsaved", "graph.discardBody")
     }
 
     /// Asks through a native dialog owned by this window, so that it opens in front of it and the
@@ -1036,14 +1038,14 @@ impl GraphEditor {
             }
             "patch" => {
                 let patch = self.patches.borrow().get(at).cloned();
-                if let Some(patch) = patch.filter(|patch| {
+                let other = |patch: &Patch| {
                     self.draft
                         .borrow()
                         .patch
                         .as_ref()
                         .is_none_or(|current| current.id != patch.id)
-                        && self.can_discard()
-                }) {
+                };
+                if let Some(patch) = patch.filter(|patch| other(patch) && self.can_discard()) {
                     self.open(patch, true);
                 }
             }
