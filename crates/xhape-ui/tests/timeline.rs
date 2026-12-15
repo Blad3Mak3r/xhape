@@ -1258,3 +1258,66 @@ fn microphone_meter_updates_without_replacing_the_take_controls() {
     );
     shoot(&window, 1366, 768, "r3-review.png");
 }
+
+/// The magnet pulls a dragged note onto the end of another one when the drag ends within its reach.
+#[test]
+fn a_dragged_note_should_snap_onto_another_one() {
+    use xhape_project::{Note, Track, TrackKind};
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-timeline-snap");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app
+        .project_new("Snap".into(), xhape_core::FrameRate::Fps25, None)
+        .unwrap();
+    let mut project = state.project.clone();
+    let note = |id: &str, at: u64| Note {
+        id: id.into(),
+        at,
+        length: Some(50),
+        text: id.into(),
+    };
+    project.timelines[0].tracks.push(Track {
+        audio_output: Default::default(),
+        id: "t1".into(),
+        name: "Notes".into(),
+        muted: false,
+        gain_db: None,
+        color: None,
+        kind: TrackKind::Notes {
+            notes: vec![note("n1", 100), note("n2", 400)],
+        },
+    });
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let say = |key: &str| {
+        window
+            .global::<Words>()
+            .invoke_label(key.into())
+            .to_string()
+    };
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.load(&window, &project, &state.active, &say);
+    view.bar(&window, &project, &state.active, false, &say);
+    let data = window.global::<TimelineData>();
+    view.resize(&window, f64::from(data.get_view_w()).max(1500.0), 600.0);
+    view.set_zoom(&window, 1.6, 0.0);
+    let y = view.lanes().lanes[0].y + 20.0;
+    // n1 spans 100..150; drag it so it starts at 253 (n2 ends at 450 / starts at 400): head at 253 is far; tail 303.
+    // Put the tail 3 frames from n2's start (400): start at 347.
+    let x0 = 100.0 * 1.6 + 10.0;
+    view.press(&window, x0, y, Mods::default());
+    view.pointer(&window, x0 + 248.0 * 1.6, y, false);
+    let request = view.release(&window).expect("moved");
+    let Request::Move { delta, .. } = request else {
+        panic!("a move")
+    };
+    assert_eq!(delta, 250, "snapped: tail 400 -> start 350");
+    // The ruler seeks and hovers through the same magnet; Alt turns it off.
+    assert_eq!(view.snapped_frame_at(398.0 * 1.6, false), 400);
+    assert_eq!(view.snapped_frame_at(398.0 * 1.6, true), 398);
+}

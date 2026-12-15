@@ -188,8 +188,8 @@ export global TimelineData {
     // A wheel or trackpad event over the lanes: the deltas, whether Ctrl or Shift were down and the pointer.
     callback wheel(length, length, bool, bool, length);
     callback scrolled-to(length, length);
-    callback seek-at(length);
-    callback hover-at(length);
+    callback seek-at(length, bool);
+    callback hover-at(length, bool);
     callback view-changed();
     // The pointer over the lanes: where (in the clip area), and Shift, Ctrl or Cmd, Alt.
     callback lane-pressed(length, length, bool, bool, bool);
@@ -1423,9 +1423,9 @@ export component TimelineScreen inherits Rectangle {
                         height: 34px;
                         mouse-cursor: MouseCursor.col-resize;
                         pointer-event(event) => {
-                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x); }
+                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x, event.modifiers.alt); }
+                            else if event.kind == PointerEventKind.move { if self.pressed { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x, event.modifiers.alt); } else { TimelineData.hover-at(self.mouse-x + TimelineData.scroll-x, event.modifiers.alt); } }
                         }
-                        moved => { if self.pressed { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x); } }
                     }
                     RailPointer {
                         y: 34px;

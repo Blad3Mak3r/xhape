@@ -659,16 +659,19 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
-        data.on_seek_at(move |x| {
+        data.on_seek_at(move |x, alt| {
             if let Some(e) = weak.upgrade() {
-                let frame = e.timeline.borrow().frame_at(f64::from(x));
+                let frame = e.timeline.borrow().snapped_frame_at(f64::from(x), alt);
                 e.seek_to_offset(frame);
             }
         });
         let weak = Rc::downgrade(self);
-        data.on_hover_at(move |x| {
+        data.on_hover_at(move |x, alt| {
             if let Some(e) = weak.upgrade() {
-                let frame = e.timeline.borrow_mut().hover(&e.window, f64::from(x));
+                let frame = e
+                    .timeline
+                    .borrow_mut()
+                    .hover_snapped(&e.window, f64::from(x), alt);
                 let (rate, start) = Self::rate_and_start(&e.state.borrow());
                 e.window
                     .global::<TimelineData>()
