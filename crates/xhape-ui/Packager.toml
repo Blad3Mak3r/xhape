@@ -92,6 +92,9 @@ depends = [
 
 [nsis]
 installMode = "currentUser"
+# The stock template with one change: installing over an older version updates it in place instead of
+# asking to uninstall it first. `/S` (silent) and `/P` (passive, used by the updater) skip every page.
+template = "packaging/installer.nsi"
 headerImage = "../../installer/nsis-header.bmp"
 sidebarImage = "../../installer/nsis-sidebar.bmp"
 installerIcon = "../../icons/icon.ico"

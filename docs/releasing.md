@@ -59,6 +59,8 @@ GitHub always resolves to the newest release, so it never calls the API. The ver
 because a push made with `GITHUB_TOKEN` does not trigger workflows, the `publish` job ends by dispatching `pages.yml`
 (`gh workflow run`) to redeploy the site. The updater uses the versioned files and their signatures.
 
+Running a newer installer over an installed Xhape updates it in place: it asks nothing about uninstalling (`crates/xhape-ui/packaging/installer.nsi`, the cargo-packager template with that one change). `/S` installs silently.
+
 The Windows installer's sidebar and header pictures are `installer/nsis-*.bmp`, drawn by `python3 branding/installer/nsis-images.py`.
 
 ## How each platform updates
