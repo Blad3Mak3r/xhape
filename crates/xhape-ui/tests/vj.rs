@@ -1048,7 +1048,12 @@ fn library(
             app.vj_media_library(op, "", LibraryKind::All, favorites, None, None)
                 .unwrap()
         };
+        // The library is the computer's: start from none, as an earlier run left favourites in it.
+        let _ = std::fs::remove_file(
+            std::env::temp_dir().join("xhape-vj-test/data/vj-media-library.json"),
+        );
         view.folders.source = Source::Library;
+        view.folders.open = true;
         view.folders.finished(Some(ask(
             LibraryOp::Link {
                 paths: vec![folder.clone()],
@@ -1100,6 +1105,7 @@ fn library(
         view.draw(window, &state.project, &media, say);
         assert_eq!(list(0).items.row_count(), 0);
         assert_eq!(list(0).empty.as_str(), (say.plain)("vj.library.empty"));
+        shoot(1920, 1080, "v5-folders-empty.png");
         view.folders.source = Source::Project;
         view.changed();
         view.draw(window, &state.project, &media, say);

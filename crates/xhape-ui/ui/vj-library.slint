@@ -85,6 +85,10 @@ export global LibraryData {
     in-out property <int> scope;
     in-out property <bool> favorites;
     in-out property <bool> scanning;
+    // The rows of the linked folders are shown, and no folder is linked yet.
+    in-out property <bool> folders-open;
+    in-out property <bool> none-linked;
+    in-out property <string> folders-tip;
     in-out property <string> link-label;
     in-out property <string> refresh-label;
     in-out property <string> favorites-tip;
@@ -102,6 +106,7 @@ export global LibraryData {
     callback scope-picked(int);
     callback favorites-toggled();
     callback link-clicked();
+    callback folders-toggled();
     callback refresh-clicked();
     // The star of a file of a folder, the key that unlinks a folder and a tile that shows and wants its poster: the
     // tab and the place in its list.
@@ -268,6 +273,14 @@ component Tile inherits Rectangle {
             source: root.item.image;
             image-fit: root.item.cover ? ImageFit.cover : ImageFit.contain;
         }
+        if root.item.image.width == 0 && !root.item.cover: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            name: "video";
+            tint: Theme.ink-faint;
+        }
         if root.item.state == 3: Rectangle {
             background: #000000b8;
         }
@@ -364,7 +377,7 @@ component Tile inherits Rectangle {
         height: root.height;
         allow-move: true;
         data: LibraryData.transfer(root.item.payload);
-        TouchArea {
+        hover := TouchArea {
             mouse-cursor: MouseCursor.grab;
             clicked => { LibraryData.item-clicked(root.tab, root.at); }
         }
@@ -372,6 +385,8 @@ component Tile inherits Rectangle {
     if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
     // `.vj-media-star`: marks the file of a folder as a favourite, over the corner of its picture.
     if root.item.favorite >= 0: Rectangle {
+        private property <bool> shown: root.item.favorite == 1 || hover.has-hover || star.has-hover;
+        opacity: self.shown ? 1 : 0;
         x: root.width - self.width - 4px;
         y: 4px;
         width: 22px;
@@ -391,7 +406,10 @@ component Tile inherits Rectangle {
             name: "star";
             tint: root.item.favorite == 1 ? Theme.amber : star.has-hover ? Theme.ink : Theme.ink-dim;
         }
-        star := TouchArea { clicked => { LibraryData.star-clicked(root.tab, root.at); } }
+        star := TouchArea {
+            enabled: parent.shown;
+            clicked => { LibraryData.star-clicked(root.tab, root.at); }
+        }
     }
 }
 
@@ -727,21 +745,28 @@ export component LibraryBody inherits Rectangle {
                 picked(index) => { LibraryData.scope-picked(index); }
             }
             if LibraryData.source == 0 && LibraryData.scopes.length <= 1: Rectangle { horizontal-stretch: 1; }
-            if LibraryData.source == 0: HeadKey {
+            if LibraryData.source == 0 && !LibraryData.none-linked: HeadKey {
                 y: (parent.height - self.height) / 2;
                 icon: "star";
                 tip: LibraryData.favorites-tip;
                 on: LibraryData.favorites;
                 clicked => { LibraryData.favorites-toggled(); }
             }
-            if LibraryData.source == 0: HeadKey {
+            if LibraryData.source == 0 && !LibraryData.none-linked: HeadKey {
+                y: (parent.height - self.height) / 2;
+                icon: "list";
+                tip: LibraryData.folders-tip;
+                on: LibraryData.folders-open;
+                clicked => { LibraryData.folders-toggled(); }
+            }
+            if LibraryData.source == 0 && !LibraryData.none-linked: HeadKey {
                 y: (parent.height - self.height) / 2;
                 icon: "folder";
                 label: LibraryData.link-label;
                 enabled: !LibraryData.scanning;
                 clicked => { LibraryData.link-clicked(); }
             }
-            if LibraryData.source == 0: HeadKey {
+            if LibraryData.source == 0 && !LibraryData.none-linked: HeadKey {
                 y: (parent.height - self.height) / 2;
                 icon: "refresh";
                 tip: LibraryData.refresh-label;
@@ -787,14 +812,26 @@ export component LibraryBody inherits Rectangle {
                 if item.kind == 4: ManageKey { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
             }
         }
-        if root.list.items.length == 0 && root.list.empty != "": Text {
+        if root.list.items.length == 0 && root.list.empty != "": VerticalLayout {
             x: 16px;
             y: 12px;
             width: parent.width - 32px;
-            text: root.list.empty;
-            color: Theme.ink-faint;
-            font-size: 12px;
-            wrap: word-wrap;
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: root.list.empty;
+                color: Theme.ink-faint;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            if root.tab == 0 && LibraryData.source == 0 && LibraryData.none-linked && !LibraryData.scanning: HorizontalLayout {
+                alignment: start;
+                HeadKey {
+                    icon: "folder";
+                    label: LibraryData.link-label;
+                    clicked => { LibraryData.link-clicked(); }
+                }
+            }
         }
     }
 }

@@ -48,6 +48,8 @@ pub struct Folders {
     /// The linked folder (or one inside it) the list is narrowed to.
     pub scope: Option<PathBuf>,
     pub favorites: bool,
+    /// The rows of the linked folders are shown over the files.
+    pub open: bool,
     /// The last answer of the backend; none until the first scan ends.
     pub view: Option<LibraryView>,
     /// What was asked of the backend and waits its turn: they run one at a time, so that a list never reads the
@@ -119,6 +121,13 @@ impl Folders {
         })
     }
 
+    /// A library that was read and has no folder linked.
+    pub fn none_linked(&self) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.folders.is_empty())
+    }
+
     /// The place of the scope in the choices (0 is all the folders).
     pub fn scope_index(&self) -> usize {
         self.scope.as_deref().map_or(0, |scope| {
@@ -144,7 +153,8 @@ impl Folders {
         let Some(view) = &self.view else {
             return Vec::new();
         };
-        let folders = view.folders.iter().map(|folder| {
+        let shown = if self.open { &view.folders[..] } else { &[] };
+        let folders = shown.iter().map(|folder| {
             Entry::Folder(Folder {
                 path: folder.path.clone(),
                 offline: folder.offline,
@@ -275,6 +285,12 @@ mod tests {
         let mut folders = Folders::default();
         assert!(folders.entries().is_empty());
         folders.finished(Some(view()));
+        let entries = folders.entries();
+        assert!(
+            matches!(entries[0], Entry::Tile(_)),
+            "the folders are shut by default"
+        );
+        folders.open = true;
         let entries = folders.entries();
         assert!(
             matches!(&entries[0], Entry::Folder(f) if f.path == Path::new("/media") && !f.offline)

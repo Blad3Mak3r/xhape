@@ -7603,6 +7603,10 @@ msgctxt "vj.library.project"
 msgid "Project"
 msgstr "Proyecto"
 
+msgctxt "vj.library.folders"
+msgid "Linked folders"
+msgstr "Carpetas vinculadas"
+
 msgctxt "vj.library.link"
 msgid "Link folder"
 msgstr "Vincular carpeta"

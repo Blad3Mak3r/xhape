@@ -152,6 +152,7 @@ impl LibraryView {
         data.set_refresh_label((say.plain)("vj.library.refresh").into());
         data.set_favorites_tip((say.plain)("vj.media.favorites").into());
         data.set_scope_tip((say.plain)("vj.library.folder").into());
+        data.set_folders_tip((say.plain)("vj.library.folders").into());
         self.shown_header.clear();
         data.set_titles(ModelRc::new(VecModel::from(
             ["vj.media", "vj.browser.generators", "vj.effects"]
@@ -205,6 +206,8 @@ impl LibraryView {
         data.set_source(folders.source.index());
         data.set_favorites(folders.favorites);
         data.set_scanning(folders.scanning);
+        data.set_folders_open(folders.open);
+        data.set_none_linked(folders.none_linked());
         let scopes = folders.scopes();
         let sig = format!("{}|{:?}", folders.scope_index(), scopes);
         if sig == self.shown_header {
@@ -404,10 +407,10 @@ impl LibraryView {
                 .map(|(w, h, pixels)| picture(w, h, &pixels))
                 .unwrap_or_default(),
         };
-        let tip = if cover {
-            (say.plain)("vj.generators.note")
-        } else {
-            String::new()
+        let tip = match &tile.path {
+            _ if cover => (say.plain)("vj.generators.note"),
+            Some(path) => path.display().to_string(),
+            None => String::new(),
         };
         let item = LibItem {
             kind: 1,
