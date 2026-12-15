@@ -17,6 +17,8 @@ export component Select inherits Rectangle {
     in property <string> text;
     in property <bool> keep-open;
     in property <bool> preview-fonts;
+    // The least width of the list, for options longer than the box (each row also has a tick slot and padding).
+    in property <length> list-width;
     callback picked(int);
     out property <bool> open: popup.is-open;
 
@@ -72,12 +74,12 @@ export component Select inherits Rectangle {
     popup := PopupWindow {
         x: 0;
         y: root.height;
-        width: max(root.width, panel.preferred-width);
+        width: max(root.width, root.list-width);
         height: panel.preferred-height;
         close-policy: close-on-click-outside;
         panel := MenuPanel {
             preview-fonts: root.preview-fonts;
-            min-inner-width: root.width;
+            min-inner-width: max(root.width, root.list-width);
             max-height: 360px;
             entries: root.options;
             cursor: root.current;
