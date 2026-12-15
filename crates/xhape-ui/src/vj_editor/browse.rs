@@ -7,10 +7,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use slint::ComponentHandle;
+use xhape_app::video::VideoThumbs;
+use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::inspector::{Focus, Tab as Inspected};
 use xhape_app::vj_view::library::{self, Dragged, Entry, Kind, Tab};
 use xhape_project::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use xhape_project::vj::EffectTarget;
+use xhape_project::vj_library::{LibraryKind, LibraryOp};
 
 use super::VjEditor;
 use crate::LibraryData;
@@ -60,6 +63,7 @@ impl VjEditor {
             |d, f| d.on_query_edited(move |text| f(text.to_string())),
             |e, text| {
                 e.library.borrow_mut().filter.query = text;
+                e.folders_narrowed();
                 e.refresh();
             },
         );
@@ -68,6 +72,7 @@ impl VjEditor {
             |e, index| {
                 if let Some(kind) = Kind::from_index(index) {
                     e.library.borrow_mut().filter.kind = kind;
+                    e.folders_narrowed();
                     e.refresh();
                 }
             },
@@ -75,6 +80,79 @@ impl VjEditor {
         self.on_library(
             |d, f| d.on_import_clicked(move || f(())),
             |e, ()| e.import_media(),
+        );
+        self.on_library(
+            |d, f| d.on_source_picked(f),
+            |e, index| {
+                if let Some(source) = Source::from_index(index) {
+                    e.show_source(source);
+                }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_scope_picked(f),
+            |e, index| {
+                let changed = usize::try_from(index)
+                    .is_ok_and(|index| e.library.borrow_mut().folders.pick_scope(index));
+                if changed {
+                    e.folders_ask(LibraryOp::List);
+                }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_favorites_toggled(move || f(())),
+            |e, ()| {
+                {
+                    let mut view = e.library.borrow_mut();
+                    view.folders.favorites = !view.folders.favorites;
+                }
+                e.folders_ask(LibraryOp::List);
+            },
+        );
+        self.on_library(
+            |d, f| d.on_link_clicked(move || f(())),
+            |e, ()| e.link_folder(),
+        );
+        self.on_library(
+            |d, f| d.on_refresh_clicked(move || f(())),
+            |e, ()| e.folders_ask(LibraryOp::Refresh),
+        );
+        self.on_library(
+            |d, f| d.on_star_clicked(move |tab, at| f((tab, at))),
+            |e, (tab, at)| {
+                let path = Tab::from_index(tab).and_then(|tab| {
+                    Folders::file(e.library.borrow().entry(tab, at)).map(ToOwned::to_owned)
+                });
+                if let Some(path) = path {
+                    e.folders_ask(LibraryOp::Favorite { path });
+                    e.folders_ask(LibraryOp::List);
+                }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_unlink_clicked(move |tab, at| f((tab, at))),
+            |e, (tab, at)| {
+                let path =
+                    Tab::from_index(tab).and_then(|tab| match e.library.borrow().entry(tab, at) {
+                        Some(Entry::Folder(folder)) => Some(folder.path.clone()),
+                        _ => None,
+                    });
+                if let Some(path) = path {
+                    e.folders_ask(LibraryOp::Unlink { path });
+                }
+            },
+        );
+        self.on_library(
+            |d, f| d.on_poster_wanted(move |tab, at| f((tab, at))),
+            |e, (tab, at)| {
+                let path = Tab::from_index(tab).and_then(|tab| {
+                    Folders::file(e.library.borrow().entry(tab, at)).map(ToOwned::to_owned)
+                });
+                if let Some(path) = path {
+                    e.library.borrow_mut().folders.want(&path);
+                    e.read_posters();
+                }
+            },
         );
         self.on_library(
             |d, f| d.on_item_clicked(move |tab, at| f((tab, at))),
@@ -213,6 +291,128 @@ impl VjEditor {
         )
     }
 
+    /// Chooses where the media tab takes its files from. The first time the library is shown it is scanned.
+    pub(super) fn show_source(self: &Rc<Self>, source: Source) {
+        let first = {
+            let mut view = self.library.borrow_mut();
+            view.folders.source = source;
+            view.changed();
+            source == Source::Library && !view.folders.loaded()
+        };
+        if first {
+            self.folders_ask(LibraryOp::Refresh);
+        } else {
+            self.refresh();
+        }
+    }
+
+    /// The search or the kind changed: the folders list what matches them.
+    fn folders_narrowed(self: &Rc<Self>) {
+        if self.library.borrow().folders.source == Source::Library {
+            self.folders_ask(LibraryOp::List);
+        }
+    }
+
+    /// Asks the library of folders for `op` and shows what it answers. The backend takes one at a time, each with the
+    /// search, the kind, the folder and the favourites the window has when its turn comes.
+    pub(super) fn folders_ask(self: &Rc<Self>, op: LibraryOp) {
+        self.library.borrow_mut().folders.queue(op);
+        self.folders_run();
+    }
+
+    fn folders_run(self: &Rc<Self>) {
+        let (op, query, kind, favorites, scope) = {
+            let mut view = self.library.borrow_mut();
+            let Some(op) = view.folders.start() else {
+                return;
+            };
+            let kind = match view.filter.kind {
+                Kind::All => LibraryKind::All,
+                Kind::Video => LibraryKind::Video,
+                Kind::Image => LibraryKind::Image,
+            };
+            (
+                op,
+                view.filter.query.clone(),
+                kind,
+                view.folders.favorites,
+                view.folders.scope.clone(),
+            )
+        };
+        // Old shows' favourites are carried into the library when it is rescanned.
+        let legacy = matches!(op, LibraryOp::Refresh)
+            .then(|| self.state.borrow().document.project().videos.clone());
+        self.library.borrow_mut().changed();
+        self.refresh();
+        self.background(
+            move |app| app.vj_media_library(op, &query, kind, favorites, scope.as_deref(), legacy),
+            |editor, answer| {
+                let view = match answer {
+                    Ok(view) => Some(view),
+                    Err(err) => {
+                        log::warn!("the media library did not answer: {err}");
+                        editor.data().set_message(err.to_string().into());
+                        None
+                    }
+                };
+                {
+                    let mut library = editor.library.borrow_mut();
+                    library.folders.finished(view);
+                    library.changed();
+                }
+                editor.refresh();
+                editor.folders_run();
+            },
+        );
+    }
+
+    /// Asks which folder to link to the library.
+    fn link_folder(self: &Rc<Self>) {
+        self.background(
+            |_| rfd::FileDialog::new().pick_folder(),
+            |editor, folder| {
+                if let Some(path) = folder {
+                    editor.link_folders(vec![path]);
+                }
+            },
+        );
+    }
+
+    /// Links `paths` to the library and shows it.
+    pub(super) fn link_folders(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        self.library.borrow_mut().folders.source = Source::Library;
+        self.folders_ask(LibraryOp::Link { paths });
+    }
+
+    /// Reads the posters the tiles in view asked for, a few at a time.
+    fn read_posters(self: &Rc<Self>) {
+        loop {
+            let Some(path) = self.library.borrow_mut().folders.next_poster() else {
+                return;
+            };
+            let name = path.clone();
+            self.background(
+                move |app| {
+                    app.vj_library_poster(&name)
+                        .ok()
+                        .and_then(|(meta, jpeg): (VideoThumbs, Vec<u8>)| {
+                            crate::timeline::strip_of(&meta, &jpeg)
+                        })
+                        .map(std::sync::Arc::new)
+                },
+                move |editor, strip| {
+                    {
+                        let mut library = editor.library.borrow_mut();
+                        library.folders.poster_read(&path, strip);
+                        library.changed();
+                    }
+                    editor.refresh();
+                    editor.read_posters();
+                },
+            );
+        }
+    }
+
     /// Asks which files to add to the media of the show, where nothing waits for it.
     pub(super) fn import_media(self: &Rc<Self>) {
         self.background(
@@ -237,6 +437,7 @@ impl VjEditor {
     pub(super) fn show_in_media(self: &Rc<Self>, clip: &str) {
         let asset = library::asset_of(&self.state.borrow().document.project().vj, clip);
         if let Some(asset) = asset {
+            self.library.borrow_mut().folders.source = Source::Project;
             self.library.borrow_mut().reveal(&asset);
             self.reveal_panel("files", true);
             self.refresh();

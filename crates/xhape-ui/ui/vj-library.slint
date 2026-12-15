@@ -1,6 +1,7 @@
 import { VerticalPane } from "scroll.slint";
 import { Theme } from "theme.slint";
-import { Icon, Segment, Segments, TipBubble } from "widgets.slint";
+import { Icon, Segment, Segments, Select, TipBubble } from "widgets.slint";
+import { MenuEntry } from "widgets/menu.slint";
 
 // The library panel of the VJ screen (plan item V5a): the show's media, the generators and the effects, as
 // `src/vj/BrowserPanels.tsx` and `src/vj/styles/media.css` draw them. What each tab lists, where each entry sits and
@@ -15,7 +16,7 @@ export struct LibChip {
 
 // An entry of a tab: a heading over a group, a tile (a picture over its name) or a card (an effect).
 export struct LibItem {
-    // 0 a heading, 1 a tile, 2 a card.
+    // 0 a heading, 1 a tile, 2 a card, 3 a preset, 4 the key of the presets, 5 a linked folder (its path is the title).
     kind: int,
     title: string,
     // A tile: the codec of its file. A card: what the effect does.
@@ -47,6 +48,8 @@ export struct LibItem {
     tip: string,
     // A tile of a file: the size and the rate under its name.
     detail: string,
+    // A tile of a file of a linked folder: 1 when it is a favourite, 0 when it is not; -1 for any other entry.
+    favorite: int,
 }
 
 // What a tab lists: its entries, the height of the whole list, what it says in its header and while it lists
@@ -74,6 +77,18 @@ export global LibraryData {
     in-out property <string> search;
     in-out property <string> import-label;
     in-out property <string> import-tip;
+    // The source of the media tab (0 the linked folders, 1 the show's own files) and the header of the folders:
+    // the folder the list is narrowed to, whether it keeps the favourites, and what a change of the backend is doing.
+    in-out property <int> source: 1;
+    in-out property <[Segment]> sources;
+    in-out property <[MenuEntry]> scopes;
+    in-out property <int> scope;
+    in-out property <bool> favorites;
+    in-out property <bool> scanning;
+    in-out property <string> link-label;
+    in-out property <string> refresh-label;
+    in-out property <string> favorites-tip;
+    in-out property <string> scope-tip;
     // The names of the three tabs, for the title of the larger copy.
     in-out property <[string]> titles;
     in-out property <string> expand-tip;
@@ -83,6 +98,16 @@ export global LibraryData {
     callback query-edited(string);
     callback kind-picked(int);
     callback import-clicked();
+    callback source-picked(int);
+    callback scope-picked(int);
+    callback favorites-toggled();
+    callback link-clicked();
+    callback refresh-clicked();
+    // The star of a file of a folder, the key that unlinks a folder and a tile that shows and wants its poster: the
+    // tab and the place in its list.
+    callback star-clicked(int, int);
+    callback unlink-clicked(int, int);
+    callback poster-wanted(int, int);
     // An entry of the tab (the first number), by its place in the list.
     callback item-clicked(int, int);
     callback item-activated(int, int);
@@ -159,6 +184,39 @@ component ImportKey inherits Rectangle {
     Tooltip { TipBubble { text: LibraryData.import-tip; } }
 }
 
+// `.vj-tb` of the folders: a key of the second row of the header, a picture and (when it has one) its words.
+component HeadKey inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 24px;
+    preferred-width: root.label == "" ? 24px : row.preferred-width + 12px;
+    background: root.on ? Theme.vj-ctl-hi : touch.has-hover && root.enabled ? Theme.vj-ctl : transparent;
+    border-radius: Theme.radius-control;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.tip != "" ? root.tip : root.label;
+    accessible-checkable: root.label == "";
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    row := HorizontalLayout {
+        padding-left: root.label == "" ? 5px : 6px;
+        padding-right: 6px;
+        spacing: 5px;
+        Icon { name: root.icon; tint: root.on ? Theme.phosphor : touch.has-hover ? Theme.ink : Theme.ink-dim; width: 14px; height: 14px; y: (parent.height - self.height) / 2; }
+        if root.label != "": Text { text: root.label; color: touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
 // `.vj-generator-heading` and `.vj-fxs h3`: the title of a group.
 component Heading inherits Rectangle {
     in property <LibItem> item;
@@ -189,6 +247,10 @@ component Tile inherits Rectangle {
     in property <int> at;
     in property <int> tab;
     private property <length> thumb-h: root.height - (root.item.detail == "" ? 22px : 38px);
+    // A file of a folder reads its poster when it shows, and again when the row is given another file.
+    private property <string> payload: root.item.payload;
+    init => { if root.item.favorite >= 0 { LibraryData.poster-wanted(root.tab, root.at); } }
+    changed payload => { if root.item.favorite >= 0 { LibraryData.poster-wanted(root.tab, root.at); } }
 
     Rectangle {
         x: 0px;
@@ -308,6 +370,74 @@ component Tile inherits Rectangle {
         }
     }
     if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }
+    // `.vj-media-star`: marks the file of a folder as a favourite, over the corner of its picture.
+    if root.item.favorite >= 0: Rectangle {
+        x: root.width - self.width - 4px;
+        y: 4px;
+        width: 22px;
+        height: 22px;
+        background: star.has-hover ? #000000c0 : #00000080;
+        border-radius: 2px;
+        accessible-role: button;
+        accessible-label: root.item.title;
+        accessible-checkable: true;
+        accessible-checked: root.item.favorite == 1;
+        accessible-action-default => { LibraryData.star-clicked(root.tab, root.at); }
+        Icon {
+            x: 4px;
+            y: 4px;
+            width: 14px;
+            height: 14px;
+            name: "star";
+            tint: root.item.favorite == 1 ? Theme.amber : star.has-hover ? Theme.ink : Theme.ink-dim;
+        }
+        star := TouchArea { clicked => { LibraryData.star-clicked(root.tab, root.at); } }
+    }
+}
+
+// `.vj-library-folders li`: a folder linked to the library, with the key that unlinks it.
+component FolderRow inherits Rectangle {
+    in property <LibItem> item;
+    in property <int> at;
+    in property <int> tab;
+    background: Theme.vj-row;
+    border-radius: 2px;
+    Icon { x: 6px; y: (parent.height - self.height) / 2; width: 14px; height: 14px; name: "folder"; tint: Theme.ink-dim; }
+    path := Text {
+        x: 26px;
+        width: max(0px, parent.width - 26px - 28px - (tag.visible ? tag.preferred-width + 10px : 0px));
+        height: parent.height;
+        text: root.item.title;
+        color: Theme.ink-dim;
+        font-family: Theme.font-measure;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    tag := Text {
+        visible: root.item.state-text != "";
+        x: parent.width - 28px - self.preferred-width - 6px;
+        height: parent.height;
+        text: root.item.state-text;
+        color: Theme.signal;
+        font-size: 11px;
+        font-weight: Theme.weight-bold;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: parent.width - self.width - 2px;
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 20px;
+        background: unlink.has-hover ? Theme.vj-ctl : transparent;
+        border-radius: Theme.radius-control;
+        accessible-role: button;
+        accessible-label: root.item.tip;
+        accessible-action-default => { LibraryData.unlink-clicked(root.tab, root.at); }
+        Icon { x: 4px; y: 3px; width: 14px; height: 14px; name: "close"; tint: unlink.has-hover ? Theme.ink : Theme.ink-dim; }
+        unlink := TouchArea { clicked => { LibraryData.unlink-clicked(root.tab, root.at); } }
+        Tooltip { TipBubble { text: root.item.tip; } }
+    }
 }
 
 // `.vj-fxc`: an effect, by its name and what it does. A double click adds it.
@@ -527,6 +657,9 @@ export component LibraryBody inherits Rectangle {
     changed width => { LibraryData.width-changed(root.tab, self.width); }
     init => { LibraryData.width-changed(root.tab, self.width); }
 
+    // The second row of the head of the media tab: where the files come from, and what the folders can do.
+    private property <length> sub-h: root.tab == 0 ? 32px : 0px;
+
     // `.vj-ph`: the head of the panel.
     Rectangle {
         x: 0px;
@@ -549,7 +682,7 @@ export component LibraryBody inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 picked(index) => { LibraryData.kind-picked(index); }
             }
-            ImportKey { y: (parent.height - self.height) / 2; }
+            if LibraryData.source == 1: ImportKey { y: (parent.height - self.height) / 2; }
             ExpandKey { tab: root.tab; floating: root.floating; y: (parent.height - self.height) / 2; }
         }
         if root.tab != 0: Text {
@@ -565,12 +698,64 @@ export component LibraryBody inherits Rectangle {
         }
         if root.tab != 0: ExpandKey { x: parent.width - self.width - 8px; tab: root.tab; floating: root.floating; y: (parent.height - self.height) / 2; }
     }
-    // `.vj-pb`: the list.
-    Rectangle {
+    if root.tab == 0: Rectangle {
         x: 0px;
         y: Theme.vj-panel-head-h;
         width: root.width;
-        height: root.height - Theme.vj-panel-head-h;
+        height: root.sub-h;
+        background: Theme.vj-head;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.vj-ground; }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 6px;
+            Segments {
+                options: LibraryData.sources;
+                current: LibraryData.source;
+                compact-width: true;
+                y: (parent.height - self.height) / 2;
+                picked(index) => { LibraryData.source-picked(index); }
+            }
+            if LibraryData.source == 0 && LibraryData.scopes.length > 1: Select {
+                y: (parent.height - self.height) / 2;
+                height: 26px;
+                horizontal-stretch: 1;
+                min-width: 96px;
+                options: LibraryData.scopes;
+                current: LibraryData.scope;
+                accessible-description: LibraryData.scope-tip;
+                picked(index) => { LibraryData.scope-picked(index); }
+            }
+            if LibraryData.source == 0 && LibraryData.scopes.length <= 1: Rectangle { horizontal-stretch: 1; }
+            if LibraryData.source == 0: HeadKey {
+                y: (parent.height - self.height) / 2;
+                icon: "star";
+                tip: LibraryData.favorites-tip;
+                on: LibraryData.favorites;
+                clicked => { LibraryData.favorites-toggled(); }
+            }
+            if LibraryData.source == 0: HeadKey {
+                y: (parent.height - self.height) / 2;
+                icon: "folder";
+                label: LibraryData.link-label;
+                enabled: !LibraryData.scanning;
+                clicked => { LibraryData.link-clicked(); }
+            }
+            if LibraryData.source == 0: HeadKey {
+                y: (parent.height - self.height) / 2;
+                icon: "refresh";
+                tip: LibraryData.refresh-label;
+                enabled: !LibraryData.scanning;
+                clicked => { LibraryData.refresh-clicked(); }
+            }
+        }
+    }
+    // `.vj-pb`: the list.
+    Rectangle {
+        x: 0px;
+        y: Theme.vj-panel-head-h + root.sub-h;
+        width: root.width;
+        height: root.height - Theme.vj-panel-head-h - root.sub-h;
         clip: true;
         flick := VerticalPane {
             x: 0px;
@@ -585,7 +770,9 @@ export component LibraryBody inherits Rectangle {
                 width: item.w;
                 height: item.h;
                 if item.kind == 0: Heading { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; tab: root.tab; }
-                if item.kind == 1: Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
+                // A file of a folder is made only while it is near the view: it reads its poster then.
+                if item.kind == 1 && (item.favorite < 0 || (item.y + item.h > -flick.content-y - 240px && item.y < -flick.content-y + flick.height + 240px)): Tile { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
+                if item.kind == 5: FolderRow { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
                 if item.kind == 2: Card { x: 0px; y: 0px; width: parent.width; height: parent.height - item.presets.length * 24px; item: item; at: i; tab: root.tab; }
                 for preset[c] in item.presets: PresetKey {
                     x: 0px;
