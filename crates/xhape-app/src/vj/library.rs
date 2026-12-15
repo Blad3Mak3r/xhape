@@ -70,6 +70,11 @@ impl App {
         Ok(library.view(query, kind, favorites, scope))
     }
 
+    /// The poster of a file of the library, as a JPEG with its description.
+    pub fn vj_library_poster(&self, path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
+        crate::video::files::poster_jpeg(path)
+    }
+
     /// The thumbnails of a hover over a file of the library, which refuses one that is not in it.
     pub fn vj_library_hover(&self, path: &Path, moving: bool) -> Result<VideoThumbs> {
         if !read(&self.vj_library_file())?.contains(path) {

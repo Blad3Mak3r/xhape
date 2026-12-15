@@ -797,6 +797,21 @@ pub fn hover_thumbs(path: &Path, moving: bool) -> Result<VideoThumbs> {
     })
 }
 
+/// The still picture of a file of the media library as a JPEG, with what describes it (see [`VideoThumbs`], whose
+/// `data` is empty), for a UI that decodes the picture itself.
+pub fn poster_jpeg(path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
+    let made = xhape_video::poster(path)
+        .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
+    let meta = VideoThumbs {
+        width: made.width,
+        height: made.height,
+        count: made.count,
+        seconds: made.seconds,
+        data: String::new(),
+    };
+    Ok((meta, made.jpeg))
+}
+
 /// What the timeline draws of a video's sound: its waveform, as for an audio file, and its tempo.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

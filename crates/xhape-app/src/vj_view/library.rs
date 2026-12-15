@@ -3,6 +3,7 @@
 //! carries and the edit a drop of it comes to. Nothing here knows Slint.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use xhape_project::VideoAsset;
 use xhape_project::graph::{PatchKind, effect_presets, generator_presets};
@@ -155,6 +156,8 @@ pub fn clock(seconds: f64) -> String {
 pub enum Picture {
     /// The thumbnails of the video of this asset.
     Video(String),
+    /// The poster of a file of a linked folder, which is not one of the show's media yet.
+    File(PathBuf),
     Generator(Generator),
 }
 
@@ -165,6 +168,10 @@ pub struct Tile {
     pub payload: String,
     /// The asset it is, for a file.
     pub asset: Option<String>,
+    /// The file it is, for one of a linked folder.
+    pub path: Option<PathBuf>,
+    /// Whether the file of a linked folder is a favourite; none for any other tile.
+    pub favorite: Option<bool>,
     pub name: Word,
     pub picture: Picture,
     pub badge: Option<Badge>,
@@ -217,6 +224,16 @@ pub enum Entry {
     Preset(PresetCard),
     /// The key that opens the list of presets.
     Manage,
+    /// A linked folder, in a row of its own over the files.
+    Folder(Folder),
+}
+
+/// A folder linked to the library.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Folder {
+    pub path: PathBuf,
+    /// It cannot be read now.
+    pub offline: bool,
 }
 
 /// The media of the show that match `filter`, in the order of the show. A kind other than all needs the file to have
@@ -243,6 +260,8 @@ pub fn media(
             Entry::Tile(Tile {
                 payload: payload(&Dragged::Asset(video.id.clone())),
                 asset: Some(video.id.clone()),
+                path: None,
+                favorite: None,
                 name: Word::raw(&video.name),
                 picture: Picture::Video(video.id.clone()),
                 badge: info.map(|info| {
@@ -334,6 +353,8 @@ pub fn generators(vj: &Vj) -> Vec<Entry> {
         Entry::Tile(Tile {
             payload: payload(&Dragged::Generator(generator.clone())),
             asset: None,
+            path: None,
+            favorite: None,
             name,
             picture: Picture::Generator(generator),
             badge: None,
@@ -482,6 +503,8 @@ const CHIP_H: f32 = 20.0;
 const CHIP_GAP: f32 = 4.0;
 /// The key of the list of presets: its box, and the space around it.
 const MANAGE: (f32, f32) = (176.0, 26.0);
+/// A row of a linked folder.
+pub const FOLDER_H: f32 = 24.0;
 
 struct Grid {
     min: f32,
@@ -536,6 +559,21 @@ pub fn flow(entries: &[Entry], tab: Tab, width: f32) -> Flow {
                 h: MANAGE.1,
             });
             y += 4.0 + MANAGE.1 + grid.gap_y;
+            continue;
+        }
+        if let Entry::Folder(_) = entry {
+            if column > 0 {
+                y += row_h + grid.gap_y;
+                column = 0;
+                row_h = 0.0;
+            }
+            rects.push(Rect {
+                x: PAD,
+                y,
+                w: inner,
+                h: FOLDER_H,
+            });
+            y += FOLDER_H + 2.0;
             continue;
         }
         if let Entry::Heading(_) = entry {
@@ -601,6 +639,8 @@ pub enum Dragged {
     Effect(String),
     /// A graph that makes an effect, by its patch.
     GraphEffect(String),
+    /// A file of a linked folder, which joins the show's media where it is dropped.
+    File(PathBuf),
 }
 
 /// What a drag of `dragged` carries as plain text.
@@ -614,6 +654,7 @@ pub fn payload(dragged: &Dragged) -> String {
         ),
         Dragged::Effect(kind) => format!("effect:{kind}"),
         Dragged::GraphEffect(patch) => format!("graph-effect:{patch}"),
+        Dragged::File(path) => format!("library-file:{}", path.display()),
     }
 }
 
@@ -631,6 +672,9 @@ pub fn dragged(text: &str) -> Option<Dragged> {
     }
     if let Some(kind) = named("effect:") {
         return Some(Dragged::Effect(kind.to_owned()));
+    }
+    if let Some(path) = named("library-file:") {
+        return Some(Dragged::File(PathBuf::from(path)));
     }
     named("graph-effect:").map(|patch| Dragged::GraphEffect(patch.to_owned()))
 }
@@ -677,6 +721,8 @@ pub fn drop_op(dragged: &Dragged, layer: &str, at: DropAt, over: Option<&str>) -
         Dragged::Generator(generator) => DropSource::Generator {
             generator: generator.clone(),
         },
+        // A file of a folder is imported first, which the window does (`App::project_drop_vj`).
+        Dragged::File(_) => return None,
         Dragged::Effect(_) | Dragged::GraphEffect(_) => {
             return match (at, over) {
                 (DropAt::Cell { .. }, Some(clip)) => {
