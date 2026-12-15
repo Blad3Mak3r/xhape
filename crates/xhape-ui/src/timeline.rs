@@ -126,14 +126,45 @@ fn path(line: &[(f64, f64)]) -> SharedString {
     commands.into()
 }
 
-/// The region of a clip box a fade takes away: above its line, closed along the box's top edge.
-fn fade_area(line: &[(f64, f64)], out: bool) -> String {
+/// Width of the columns the part a fade takes away is shaded with, and the most columns one fade gets.
+const SHADE_PX: f64 = 2.0;
+const SHADE_COLUMNS: f64 = 1200.0;
+
+/// The part of a clip box a fade takes away: above its line. It is drawn as stroked columns of [`shade_width`] pixels,
+/// because the GPU renderer does not fill a large concave shape right, and strokes it draws well.
+fn fade_area(line: &[(f64, f64)]) -> String {
     let (Some(first), Some(last)) = (line.first(), line.last()) else {
         return String::new();
     };
-    let mut commands = path(line).to_string();
-    let _ = write!(commands, "L {:.1} 0 z ", if out { last.0 } else { first.0 });
+    let step = shade_width(line);
+    let mut commands = String::new();
+    let mut segment = 0;
+    let mut x = first.0 + step / 2.0 - 4.0;
+    while x < last.0 + 4.0 {
+        while segment + 2 < line.len() && line[segment + 1].0 < x {
+            segment += 1;
+        }
+        let ((x0, y0), (x1, y1)) = (line[segment], line[segment + 1]);
+        let y = if x1 > x0 {
+            y0 + (y1 - y0) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0)
+        } else {
+            y0
+        };
+        if y > 0.5 {
+            let _ = write!(commands, "M {x:.1} 0 L {x:.1} {y:.1} ");
+        }
+        x += step;
+    }
     commands
+}
+
+/// The width of one column of the shade of the fade drawn by `line`.
+fn shade_width(line: &[(f64, f64)]) -> f64 {
+    let width = match (line.first(), line.last()) {
+        (Some(first), Some(last)) => last.0 - first.0,
+        _ => 0.0,
+    };
+    SHADE_PX.max(width / SHADE_COLUMNS)
 }
 
 /// A small diamond on each end of the lines of the fades.
@@ -721,10 +752,11 @@ impl TimelineView {
             fade_in_path: path(&slot.fade_in),
             fade_out_path: path(&slot.fade_out),
             fade_area_path: {
-                let mut commands = fade_area(&slot.fade_in, false);
-                commands.push_str(&fade_area(&slot.fade_out, true));
+                let mut commands = fade_area(&slot.fade_in);
+                commands.push_str(&fade_area(&slot.fade_out));
                 commands.into()
             },
+            fade_area_width: len(shade_width(&slot.fade_in).max(shade_width(&slot.fade_out))),
             fade_dots_path: fade_dots([&slot.fade_in, &slot.fade_out]),
             envelope_path: path(&slot.envelope),
             points_path: squares(&slot.points),

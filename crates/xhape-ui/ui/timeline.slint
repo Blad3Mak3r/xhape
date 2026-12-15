@@ -44,6 +44,7 @@ export struct ClipSlot {
     fade-out-path: string,
     // The part of the clip a fade takes away, shaded, and a dot where each fade starts and ends.
     fade-area-path: string,
+    fade-area-width: length,
     fade-dots-path: string,
     envelope-path: string,
     points-path: string,
@@ -333,7 +334,8 @@ component ClipBlock inherits Rectangle {
         viewbox-width: self.width / 1px;
         viewbox-height: self.height / 1px;
         commands: root.slot.fade-area-path;
-        fill: #000000.with-alpha(0.38);
+        stroke: #000000.with-alpha(0.38);
+        stroke-width: root.slot.fade-area-width;
     }
     if !root.slot.lod && root.slot.fade-in-path != "": Path {
         width: parent.width;
