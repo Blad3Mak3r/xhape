@@ -8,7 +8,8 @@ use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
 use xhape_project::generator::{
-    ChaserOrder, ChaserPattern, Generator, OutlinePosition, TextAlign, rgb,
+    ChaserOrder, ChaserPattern, Generator, OutlineMotion, OutlinePosition, OutlineScope, TextAlign,
+    rgb,
 };
 use xhape_project::mapping::Rect;
 
@@ -73,6 +74,17 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         // The slices it draws and the shape it draws them to.
         format!("{:?}", chosen(slices, moment.outlines).collect::<Vec<_>>()).hash(&mut hash);
         moment.size.hash(&mut hash);
+        if let Generator::Outline {
+            motion,
+            cycle,
+            scope,
+            ..
+        } = generator
+            && (*motion != OutlineMotion::Static || *scope != OutlineScope::Together)
+        {
+            // It moves: a new picture for every 1/1024 of a pass.
+            ((progress(*cycle, moment.beats) * 1024.0) as u64).hash(&mut hash);
+        }
     }
     if matches!(generator, Generator::Chaser { .. }) {
         // The slices lit, how brightly, and the shape they are drawn to: a hard strobe is the
@@ -205,6 +217,15 @@ fn chosen<'a>(ids: &'a [String], all: &'a [(String, Rect)]) -> impl Iterator<Ite
     all.iter()
         .filter(|(id, _)| ids.is_empty() || ids.contains(id))
         .map(|(_, rect)| rect)
+}
+
+/// How many passes of `cycle` beats `beats` make; 0 when the clock has no beats.
+fn progress(cycle: f32, beats: f64) -> f64 {
+    if beats.is_finite() {
+        beats.max(0.0) / f64::from(cycle)
+    } else {
+        0.0
+    }
 }
 
 /// The slices a chaser has lit at `moment` and how brightly (1 to 255), in the order it chases
@@ -369,8 +390,21 @@ struct Stroke {
     band: (f32, f32),
     radius: f32,
     fill: f32,
+    /// How much is drawn: the share of the perimeter, or of the slice for a sweep.
     length: f32,
-    offset: f32,
+    /// The parts of the perimeter drawn, as where each starts and how long it is, in fractions of
+    /// it, clockwise from the start; a part may start before 0 or past 1 and wraps.
+    arcs: Vec<(f32, f32)>,
+    /// A band that sweeps across the slice instead, if it does.
+    sweep: Option<Sweep>,
+}
+
+/// A band of an outline that sweeps across each slice.
+struct Sweep {
+    vertical: bool,
+    reverse: bool,
+    /// Where the band starts, as a fraction of the slice; it is `Stroke::length` long.
+    start: f32,
 }
 
 /// An outline's picture: the shape of the composition, with the line over a clear background.
@@ -385,10 +419,40 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         length,
         offset,
         position,
+        motion,
+        cycle,
+        scope,
         slices,
     } = generator
     else {
         unreachable!("only an outline is drawn here")
+    };
+    let passes = progress(*cycle, moment.beats);
+    let t = passes.fract() as f32;
+    let (offset, length) = (*offset, *length);
+    let (arcs, sweep) = match motion {
+        OutlineMotion::Static => (vec![(offset, length)], None),
+        OutlineMotion::Clockwise => (vec![(offset + t, length)], None),
+        OutlineMotion::Anticlockwise => (vec![(offset - t, length)], None),
+        OutlineMotion::Mirror => (
+            vec![(offset + t, length), (offset - t - length, length)],
+            None,
+        ),
+        sweeping => (
+            vec![(0.0, 1.0)],
+            Some(Sweep {
+                vertical: matches!(
+                    sweeping,
+                    OutlineMotion::TopToBottom | OutlineMotion::BottomToTop
+                ),
+                reverse: matches!(
+                    sweeping,
+                    OutlineMotion::RightToLeft | OutlineMotion::BottomToTop
+                ),
+                // It enters whole and leaves whole.
+                start: -length + t * (1.0 + length),
+            }),
+        ),
     };
     // The line's size is in pixels of the composition; the picture may be smaller.
     let scale = width as f32 / full_w as f32;
@@ -401,11 +465,17 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         },
         radius: radius * scale,
         fill: *fill,
-        length: *length,
-        offset: *offset,
+        length,
+        arcs,
+        sweep,
     };
     let mut alpha = vec![0u8; width as usize * height as usize];
-    for rect in chosen(slices, moment.outlines) {
+    let mut rects: Vec<&Rect> = chosen(slices, moment.outlines).collect();
+    if *scope == OutlineScope::Chase && !rects.is_empty() {
+        // One slice at a time, each for a pass.
+        rects = vec![rects[passes.floor() as usize % rects.len()]];
+    }
+    for rect in rects {
         stroke.draw(&mut alpha, (width, height), rect);
     }
     let [r, g, b] = rgb(colour).unwrap_or([255, 255, 255]);
@@ -435,7 +505,7 @@ impl Stroke {
         // How far the line and its smoothing reach out of the edge and into the slice.
         let out = self.band.1.max(0.0) + 1.0;
         let inn = (-self.band.0).max(0.0) + 1.0;
-        let cut = self.length < 1.0;
+        let cut = self.sweep.is_none() && self.length < 1.0;
         let perimeter = 2.0 * ((hx - r) * 2.0 + (hy - r) * 2.0) + 2.0 * PI * r;
         let clamp = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
         let (xa, xb) = (clamp((x0 - out).floor(), w), clamp((x1 + out).ceil(), w));
@@ -462,11 +532,30 @@ impl Stroke {
                     * (d - self.band.0 + 0.5).clamp(0.0, 1.0);
                 if cut && line > 0.0 {
                     let along = perimeter_at(u, v, (hx, hy), r) / perimeter;
-                    let past = (along - self.offset).rem_euclid(1.0) * perimeter;
-                    line *= (past + 0.5).clamp(0.0, 1.0)
-                        * (self.length * perimeter - past + 0.5).clamp(0.0, 1.0);
+                    line *= self
+                        .arcs
+                        .iter()
+                        .map(|&(start, length)| {
+                            let past = (along - start).rem_euclid(1.0) * perimeter;
+                            (past + 0.5).clamp(0.0, 1.0)
+                                * (length * perimeter - past + 0.5).clamp(0.0, 1.0)
+                        })
+                        .fold(0.0, f32::max);
                 }
-                let cover = line.max((0.5 - d).clamp(0.0, 1.0) * self.fill);
+                let mut cover = line.max((0.5 - d).clamp(0.0, 1.0) * self.fill);
+                if let Some(sweep) = &self.sweep {
+                    let (from, size, at) = if sweep.vertical {
+                        (y0, y1 - y0, py)
+                    } else {
+                        (x0, x1 - x0, px)
+                    };
+                    let mut c = (at - from) / size;
+                    if sweep.reverse {
+                        c = 1.0 - c;
+                    }
+                    cover *= ((c - sweep.start) * size + 0.5).clamp(0.0, 1.0)
+                        * ((sweep.start + self.length - c) * size + 0.5).clamp(0.0, 1.0);
+                }
                 let at = &mut alpha[y as usize * w as usize + x as usize];
                 *at = (*at).max((cover * 255.0).round() as u8);
                 x += 1;
@@ -817,6 +906,130 @@ mod tests {
         assert_eq!(alpha_at(&wrapped, 0, 45), 255, "wraps past the start");
         assert_eq!(alpha_at(&wrapped, 10, 0), 255);
         assert_eq!(alpha_at(&wrapped, 80, 89), 0);
+    }
+
+    /// An outline of `json` over `slices` when the grid has counted `beats`, at 160x90.
+    fn outlined_at(beats: f64, json: serde_json::Value, slices: &[(String, Rect)]) -> Frame {
+        let mut full = serde_json::json!({ "kind": "outline" });
+        full.as_object_mut()
+            .unwrap()
+            .extend(json.as_object().unwrap().clone());
+        let generator: Generator = serde_json::from_value(full).unwrap();
+        let moment = Moment {
+            outlines: slices,
+            beats,
+            ..at(0)
+        };
+        picture(&generator, index(&generator, moment).unwrap(), moment)
+    }
+
+    #[test]
+    fn a_moving_outline_should_run_round_the_slice_and_in_mirror() {
+        let run = |motion: &str, beats: f64| {
+            outlined_at(
+                beats,
+                serde_json::json!({ "motion": motion, "length": 0.25, "cycle": 4.0 }),
+                &whole(),
+            )
+        };
+        assert_eq!(alpha_at(&run("clockwise", 0.0), 10, 0), 255);
+        // Half a pass on: the bottom right, as an offset of 0.5.
+        assert_eq!(alpha_at(&run("clockwise", 2.0), 150, 89), 255);
+        assert_eq!(alpha_at(&run("clockwise", 2.0), 10, 0), 0);
+        assert_eq!(alpha_at(&run("anticlockwise", 1.0), 0, 45), 255);
+        assert_eq!(alpha_at(&run("anticlockwise", 0.0), 0, 45), 0);
+        // Mirror: the same part forwards and backwards from the start.
+        let mirror = run("mirror", 1.0);
+        assert_eq!(
+            alpha_at(&mirror, 150, 0),
+            255,
+            "one part at the end of the top"
+        );
+        assert_eq!(
+            alpha_at(&mirror, 100, 89),
+            255,
+            "the other along the bottom"
+        );
+        assert_eq!(alpha_at(&mirror, 10, 0), 0);
+        let (a, b) = (index_of("clockwise", 0.0), index_of("clockwise", 1.0));
+        assert_ne!(a, b, "a moving outline is a new picture");
+    }
+
+    fn index_of(motion: &str, beats: f64) -> Option<u64> {
+        let generator: Generator =
+            serde_json::from_value(serde_json::json!({ "kind": "outline", "motion": motion }))
+                .unwrap();
+        index(&generator, on_beat(beats))
+    }
+
+    #[test]
+    fn a_sweeping_outline_should_show_a_band_that_crosses_the_slice() {
+        let sweep = |motion: &str, beats: f64| {
+            outlined_at(
+                beats,
+                serde_json::json!({ "motion": motion, "length": 0.25, "cycle": 4.0, "fill": 1.0 }),
+                &whole(),
+            )
+        };
+        // Half way through a pass the band is at 0.375 to 0.625 of the slice.
+        let half = sweep("leftToRight", 2.0);
+        assert_eq!(alpha_at(&half, 80, 45), 255);
+        assert_eq!(alpha_at(&half, 20, 45), 0);
+        assert_eq!(alpha_at(&half, 140, 45), 0);
+        let back = sweep("rightToLeft", 0.8);
+        assert_eq!(alpha_at(&back, 150, 45), 255, "enters from the right");
+        let down = sweep("topToBottom", 2.0);
+        assert_eq!(alpha_at(&down, 80, 45), 255);
+        assert_eq!(alpha_at(&down, 80, 5), 0);
+        let up = sweep("bottomToTop", 2.0);
+        assert_eq!(alpha_at(&up, 80, 45), 255);
+        assert_eq!(alpha_at(&up, 80, 85), 0);
+    }
+
+    #[test]
+    fn an_outline_should_chase_one_slice_at_a_time() {
+        let two = vec![
+            (
+                "a".to_owned(),
+                Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                },
+            ),
+            (
+                "b".to_owned(),
+                Rect {
+                    x: 0.5,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                },
+            ),
+        ];
+        let chase = |beats: f64| {
+            outlined_at(
+                beats,
+                serde_json::json!({ "scope": "chase", "cycle": 4.0, "fill": 1.0 }),
+                &two,
+            )
+        };
+        assert_eq!(
+            (
+                alpha_at(&chase(1.0), 20, 45),
+                alpha_at(&chase(1.0), 140, 45)
+            ),
+            (255, 0)
+        );
+        assert_eq!(
+            (
+                alpha_at(&chase(5.0), 20, 45),
+                alpha_at(&chase(5.0), 140, 45)
+            ),
+            (0, 255)
+        );
+        assert_eq!(alpha_at(&chase(9.0), 20, 45), 255, "wraps to the first");
     }
 
     #[test]

@@ -75,7 +75,7 @@ pub(crate) fn validate_map(
 }
 
 /// Each number of a generator with the value it starts at and where a new modulation of it starts.
-const GENERATOR_STARTS: [(&str, f32, (f32, f32)); 19] = [
+const GENERATOR_STARTS: [(&str, f32, (f32, f32)); 20] = [
     ("rate", 8.0, (1.0, 15.0)),
     ("width", 0.5, (0.1, 0.9)),
     ("angle", 0.0, (0.0, 360.0)),
@@ -91,6 +91,7 @@ const GENERATOR_STARTS: [(&str, f32, (f32, f32)); 19] = [
     ("fill", 0.0, (0.0, 1.0)),
     ("length", 1.0, (0.1, 1.0)),
     ("offset", 0.0, (0.0, 1.0)),
+    ("cycle", 4.0, (1.0, 8.0)),
     ("beats", 1.0, (0.25, 4.0)),
     ("flash", 0.5, (0.1, 0.9)),
     ("fade", 0.0, (0.0, 1.0)),

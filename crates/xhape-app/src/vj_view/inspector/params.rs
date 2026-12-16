@@ -197,6 +197,21 @@ fn generator_specs(generator: &Generator) -> Vec<Spec> {
             number("length"),
             number("offset"),
             Some(choice("position", &["inside", "center", "outside"])),
+            Some(choice(
+                "motion",
+                &[
+                    "static",
+                    "clockwise",
+                    "anticlockwise",
+                    "mirror",
+                    "leftToRight",
+                    "rightToLeft",
+                    "topToBottom",
+                    "bottomToTop",
+                ],
+            )),
+            number("cycle"),
+            Some(choice("scope", &["together", "chase"])),
         ],
         "chaser" => vec![
             Some(colour("colour")),
