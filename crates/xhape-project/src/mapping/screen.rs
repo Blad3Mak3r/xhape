@@ -299,6 +299,7 @@ mod tests {
             hidden,
             soft_edge: SoftEdge::default(),
             test_card: TestCard::default(),
+            source: SliceSource::default(),
         };
         let screen = |id: &str, enabled: bool, slices: Vec<Slice>| VideoScreen {
             id: id.into(),
