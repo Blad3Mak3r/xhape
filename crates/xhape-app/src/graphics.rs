@@ -71,6 +71,9 @@ pub struct GraphicsPrefs {
     /// reads as 1. It applies to output windows opened after the change, with no restart.
     #[serde(deserialize_with = "frame_latency_or_default")]
     pub output_frame_latency: u32,
+    /// Whether decoded pictures stay in D3D12 textures instead of being copied to memory (Windows).
+    /// `XHAPE_D3D12_DECODE=1` or `=0` wins over it. It applies after a restart.
+    pub d3d12_decode: bool,
 }
 
 /// The values `output_frame_latency` accepts.
@@ -96,6 +99,7 @@ impl Default for GraphicsPrefs {
             dmabuf: Switch::Auto,
             output_backend: OutputBackend::Auto,
             output_frame_latency: 1,
+            d3d12_decode: true,
         }
     }
 }
@@ -127,6 +131,11 @@ impl Platform {
     /// Whether the DMA-BUF renderer of the webview can be chosen: only WebKitGTK has one.
     pub fn dmabuf_configurable(self) -> bool {
         self == Self::Linux
+    }
+
+    /// Whether decoded pictures can stay in D3D12 textures: only on Windows.
+    pub fn d3d12_decode_configurable(self) -> bool {
+        self == Self::Windows
     }
 
     /// The backends the video output can be told to use.
@@ -176,6 +185,7 @@ pub fn normalize(prefs: GraphicsPrefs, platform: Platform) -> GraphicsPrefs {
             OutputBackend::Auto
         },
         output_frame_latency: clamp_latency(prefs.output_frame_latency),
+        d3d12_decode: prefs.d3d12_decode || !platform.d3d12_decode_configurable(),
     }
 }
 
@@ -435,6 +445,7 @@ pub fn startup(
     };
     let prefs = normalize(saved, platform);
     let auto_enabled = platform != Platform::Linux || dmabuf_auto(detection()).enabled;
+    xhape_core::set_d3d12_decode_preference(prefs.d3d12_decode && !safe);
     let _ = EFFECTIVE.set(Effective {
         prefs,
         safe_mode: safe,
@@ -463,8 +474,20 @@ pub fn describe() -> String {
     } else {
         String::new()
     };
+    let d3d12 = if Platform::current().d3d12_decode_configurable() {
+        format!(
+            ", D3D12 decode {}",
+            if xhape_core::d3d12_decode_requested() {
+                "on"
+            } else {
+                "off"
+            }
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "graphics: acceleration {}, api {:?}{linux}{}",
+        "graphics: acceleration {}, api {:?}{linux}{d3d12}{}",
         if effective.prefs.hardware_acceleration {
             "on"
         } else {
@@ -492,6 +515,7 @@ pub struct GraphicsState {
     pub acceleration_configurable: bool,
     pub apis: Vec<GraphicsApi>,
     pub dmabuf_configurable: bool,
+    pub d3d12_decode_configurable: bool,
     /// The backends the video output can be told to use; `auto` alone means there is no choice.
     pub output_backends: Vec<OutputBackend>,
     /// The values the output frame latency can take.
@@ -519,6 +543,7 @@ fn state_for(
         acceleration_configurable: platform.acceleration_configurable(),
         apis: platform.apis().to_vec(),
         dmabuf_configurable: platform.dmabuf_configurable(),
+        d3d12_decode_configurable: platform.d3d12_decode_configurable(),
         output_backends: platform.output_backends().to_vec(),
         output_frame_latencies: OUTPUT_FRAME_LATENCIES.to_vec(),
         dmabuf_auto: linux.then(|| dmabuf_auto(detection)),
@@ -590,6 +615,19 @@ mod tests {
 
     fn reason(detection: &Detection) -> Option<DmabufReason> {
         dmabuf_auto(detection).reason
+    }
+
+    #[test]
+    fn d3d12_decode_should_be_on_by_default_and_only_configurable_on_windows() {
+        assert!(GraphicsPrefs::default().d3d12_decode);
+        let off = GraphicsPrefs {
+            d3d12_decode: false,
+            ..GraphicsPrefs::default()
+        };
+        assert!(!normalize(off, Platform::Windows).d3d12_decode);
+        assert!(normalize(off, Platform::Linux).d3d12_decode);
+        let old: GraphicsPrefs = serde_json::from_str(r#"{"api":"auto"}"#).unwrap();
+        assert!(old.d3d12_decode);
     }
 
     #[test]

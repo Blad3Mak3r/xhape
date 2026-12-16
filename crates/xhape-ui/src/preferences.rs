@@ -38,6 +38,7 @@ struct Data {
     inputs: Vec<Microphone>,
     ports: Vec<String>,
     latency: u32,
+    d3d12: bool,
     filter: String,
     voices: Vec<(String, String)>,
 }
@@ -534,6 +535,9 @@ impl Data {
                     });
                 }
                 rows.push(toggle("add", t("add"), p.snapshot_media));
+                if graphics::state().d3d12_decode_configurable {
+                    rows.push(toggle("d3d12", t("d3d12"), self.d3d12));
+                }
                 rows.push(select(
                     "frames",
                     t("frames"),
@@ -763,7 +767,9 @@ impl Data {
                 });
             }
         }
-        self.latency = graphics::state().saved.output_frame_latency;
+        let saved = graphics::state().saved;
+        self.latency = saved.output_frame_latency;
+        self.d3d12 = saved.d3d12_decode;
         Ok(())
     }
 
@@ -811,6 +817,12 @@ impl Data {
                 let mut prefs = graphics::state().saved;
                 prefs.output_frame_latency = index as u32 + 1;
                 self.latency = graphics::set(prefs)?.saved.output_frame_latency;
+                return Ok(());
+            }
+            "d3d12" => {
+                let mut prefs = graphics::state().saved;
+                prefs.d3d12_decode = on;
+                self.d3d12 = graphics::set(prefs)?.saved.d3d12_decode;
                 return Ok(());
             }
             "mic" if index == 0 => Change::ClearMicrophone,

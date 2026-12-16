@@ -3119,6 +3119,10 @@ msgctxt "prefs.rec"
 msgid "Recordings"
 msgstr "Grabaciones"
 
+msgctxt "prefs.d3d12"
+msgid "Keep decoded video on the GPU (restart to apply)"
+msgstr "Mantener el vídeo decodificado en la GPU (requiere reiniciar)"
+
 msgctxt "prefs.frames"
 msgid "Latency next time the output opens (frames)"
 msgstr "Latencia al volver a abrir la salida (fotogramas)"
