@@ -75,7 +75,7 @@ pub struct Quad {
     pub gamma: f32,
     /// The routed layer (the index of its [`Item::Route`]) the quad cuts instead of the
     /// composition, which is drawn without the composition's effects; a route that is not drawn
-    /// this frame leaves the composition in its place.
+    /// this frame shows nothing.
     pub source: Option<usize>,
 }
 
@@ -1180,10 +1180,13 @@ impl Screen {
         let program = first..data.len() as u32;
         let mut result: Vec<(Option<usize>, std::ops::Range<u32>)> = Vec::new();
         for quad in quads {
-            // Only a route that is drawn this frame is a source; else the composition is.
-            let source = quad
-                .source
-                .filter(|&index| self.routes.get(index).is_some_and(Option::is_some));
+            // A quad cutting a route that is not drawn this frame (its group is bypassed, say)
+            // shows nothing: the composition is not what it was asked to cut.
+            let source = match quad.source {
+                Some(index) if self.routes.get(index).is_some_and(Option::is_some) => Some(index),
+                Some(_) => continue,
+                None => None,
+            };
             let at = data.len() as u32;
             data.extend(vertices(quad));
             match result.last_mut() {

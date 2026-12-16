@@ -206,6 +206,12 @@ pub enum VjOp {
         group: String,
         on: bool,
     },
+    /// Moves the group, all its layers at once, a place up the grid (towards the top) or down:
+    /// past the one layer or the one whole group next to it.
+    MoveGroup {
+        group: String,
+        up: bool,
+    },
     /// Folds the group's header and layers on the grid, or unfolds them.
     GroupCollapse {
         group: String,

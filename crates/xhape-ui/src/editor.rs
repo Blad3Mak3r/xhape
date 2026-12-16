@@ -1242,8 +1242,9 @@ pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool, video: Option<bool>) 
     rows
 }
 
-/// The right-click menu of a group header: Rename (`Context(0)`), fold (1) and Ungroup (2).
-pub fn vj_group_rows(collapsed: bool) -> Vec<Row> {
+/// The right-click menu of a group header: Rename (`Context(0)`), fold (1), up (2), down (3) and Ungroup (4).
+/// Up and down are off where the group is already at the top or the bottom of the grid.
+pub fn vj_group_rows(collapsed: bool, top: bool, bottom: bool) -> Vec<Row> {
     vec![
         Row::item("vj.group.rename", None, Some(Run::Context(0))),
         Row::item(
@@ -1255,8 +1256,10 @@ pub fn vj_group_rows(collapsed: bool) -> Vec<Row> {
             None,
             Some(Run::Context(1)),
         ),
+        Row::item("vj.layer.up", None, Some(Run::Context(2))).off(top),
+        Row::item("vj.layer.down", None, Some(Run::Context(3))).off(bottom),
         Row::rule(),
-        Row::item("vj.group.ungroup", None, Some(Run::Context(2))),
+        Row::item("vj.group.ungroup", None, Some(Run::Context(4))),
     ]
 }
 

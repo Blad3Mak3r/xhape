@@ -892,13 +892,13 @@ mod tests {
         frames.extend(screen.capture_finish());
         let frame = frames.first().expect("the frame arrives");
         // Left: the composition (green). Right: the routed layer (red); the quad of a route that is
-        // not drawn (9) is the composition's and is drawn over it, so the layer is hidden again.
+        // not drawn (9) shows nothing, not the composition.
         assert_eq!(&frame.rgba[..4], [0, 255, 0, 255]);
-        assert_eq!(&frame.rgba[28..32], [0, 255, 0, 255]);
-        let quads = [half(0.0, None), half(0.5, Some(0))];
+        assert_eq!(&frame.rgba[28..32], [255, 0, 0, 255]);
+        let quads = [half(0.0, None), half(0.5, Some(9))];
         let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 2);
         frames.extend(screen.capture_finish());
-        assert_eq!(&frames[0].rgba[28..32], [255, 0, 0, 255]);
+        assert_eq!(&frames[0].rgba[28..32], [0, 0, 0, 255]);
     }
 
     #[test]

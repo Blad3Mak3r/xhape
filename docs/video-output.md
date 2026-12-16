@@ -88,6 +88,14 @@ Each stage shows its size in pixels: the picture in the size of the composition,
 display. Below the stages, the selected slice's rectangle (**X**, **Y**, **Width**,
 **Height**) and its corners can be typed in those pixels instead of dragged.
 
+A slice cuts the whole composition by default. In a VJ project, its **Source** menu in the properties can instead pick
+one **layer** or one **group** of the grid, and the slice then shows that alone: the layer's clips with its own effects,
+opacity and blend, or the layers of the group mixed as the group is. A layer or group source is taken before the
+composition's effects (feedback, trails, bloom and the composition's effect stack), which do not apply to it. Several
+slices can cut the same source, and the screen monitor of the editor shows each slice's own source. A slice whose layer
+or group is bypassed or held back by a solo shows nothing; one whose layer or group has been deleted goes back to the
+composition. Its rectangle (**Input**) is a part of the source picture, which is the size of the composition.
+
 A slice can be renamed, hidden without losing its place, or have its corners put back where its rectangle is
 (**Reset corners**). **Remove all slices** goes back to the whole picture. Every drag and typed value is one undo step.
 

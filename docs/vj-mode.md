@@ -220,7 +220,7 @@ Making and changing groups:
 - **Drag a layer** by its name onto a group's header to add it, or onto another layer to place it there (inside that layer's group, or out of any group when that layer has none). The layer menu has **Move to** and **Take out of the group** too.
 - **Ungroup** keeps the layers, in place. A group left with no layers (the last one dragged out, or removed) leaves a new empty layer in it, so it is never empty; an empty layer is added when there is room.
 - The **Group** tab of the inspector holds the name, the blend, Master and Video, and the group's [effect stack](vj-effects.md#where-an-effect-works).
-- Right-click a layer for its group items. A group can be renamed from its header.
+- Right-click a layer for its group items. Right-click a group's header to rename it, fold it, move it or ungroup it.
 
 How a group plays:
 
@@ -231,7 +231,9 @@ How a group plays:
 - **Global layers** can be in groups. A global layer keeps its clips when the deck changes and the group keeps its place, since groups belong to the show, not to a deck. A group's column launch skips global layers, as the composition's column launch does.
 - Groups use the crossfader through their layers as before; a group has no crossfader side of its own.
 
-Not in Xhape: groups do not nest, a group cannot be moved as a block (move its layers) and a group's fields cannot be modulated. Group column launch has no mapping target or OSC address; the cells launch it.
+A group moves as a block: right-click its header for **Move up** and **Move down**, which pass it over the one layer or the one whole group next to it. A group can also be the **Source** of a slice in the [Advanced Output](video-output.md#slices).
+
+Not in Xhape: groups do not nest and a group's fields cannot be modulated. Group column launch has no mapping target or OSC address; the cells launch it.
 
 ### Autopilot
 

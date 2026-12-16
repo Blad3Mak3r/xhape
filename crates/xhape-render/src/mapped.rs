@@ -45,8 +45,7 @@ pub fn map_screen(
 pub type SourcePicture<'a> = (Option<usize>, &'a [u8], (usize, usize));
 
 /// [`map_screen`] with a picture for each source a quad can cut (see [`Quad::source`]): each
-/// quad takes the picture listed under its own source, else the one listed under `None`, else
-/// shows nothing.
+/// quad takes the picture listed under its own source; one with none shows nothing.
 pub fn map_screen_from(
     pictures: &[SourcePicture<'_>],
     quads: &[Quad],
@@ -61,10 +60,7 @@ pub fn map_screen_from(
         return out;
     }
     for quad in quads {
-        let Some(&(_, src, (sw, sh))) = pictures
-            .iter()
-            .find(|(source, ..)| *source == quad.source)
-            .or_else(|| pictures.iter().find(|(source, ..)| source.is_none()))
+        let Some(&(_, src, (sw, sh))) = pictures.iter().find(|(source, ..)| *source == quad.source)
         else {
             continue;
         };
@@ -223,11 +219,11 @@ mod tests {
         let quads = [half(0.0, None), half(0.5, Some(3)), half(0.5, Some(9))];
         let out = map_screen_from(&pictures, &quads, &[], (8, 4));
         assert_eq!(&out[..4], [255, 0, 0, 255]);
-        // The routed picture is half transparent over black; a source with no picture
-        // takes the composition's.
-        assert_eq!(&out[28..32], [255, 0, 0, 255]);
-        let out = map_screen_from(&pictures, &quads[..2], &[], (8, 4));
+        // The routed picture is half transparent over black; a quad whose source has no picture
+        // shows nothing, so it leaves what was drawn.
         assert_eq!(&out[28..32], [0, 0, 128, 255]);
+        let out = map_screen_from(&pictures, &[half(0.5, Some(9))], &[], (8, 4));
+        assert_eq!(&out[28..32], [0, 0, 0, 255]);
     }
 
     #[test]
