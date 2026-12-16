@@ -341,7 +341,8 @@ pub(crate) fn items<'a>(
                     && look.opacity >= 1.0
                     && effects.is_identity();
                 items.push(Item::Group(Group {
-                    pictures: inner,
+                    route: None,
+pictures: inner,
                     graph_effects,
                     opacity: look.opacity,
                     blend: blend(look.blend),
@@ -562,7 +563,8 @@ pub(crate) fn routed_items<'a>(
         {
             grouped.reverse();
             shown_items.push(Item::Group(Group {
-                pictures: grouped,
+                route: None,
+pictures: grouped,
                 graph_effects: stack_effects(&look.effects, library, time, look.effects_wet),
                 opacity: look.opacity,
                 blend: blend(look.blend),

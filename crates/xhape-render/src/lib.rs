@@ -79,6 +79,9 @@ pub struct Quad {
     pub source: Option<usize>,
 }
 
+/// Routes a frame keeps: one for each layer, then one for each group (see [`Group::route`]).
+pub const ROUTES: usize = 2 * xhape_project::vj::MAX_LAYERS;
+
 /// Most quads drawn at once.
 pub const MAX_QUADS: usize = 64;
 /// Picture slots available on a screen without layer routing.
@@ -943,11 +946,16 @@ impl Screen {
         let mut steps = Vec::new();
         let mut uses_scratch = [false; MAX_DRAW_SLOTS + 2];
         uses_scratch[MAX_DRAW_SLOTS + 1] = post.graph_effects.is_some();
-        let mut active_routes = [false; xhape_project::vj::MAX_LAYERS];
+        let mut active_routes = [false; ROUTES];
         for item in items {
-            if let Item::Route { index, .. } = item
-                && let Some(active) = active_routes.get_mut(*index)
-            {
+            let (Item::Route { index, .. }
+            | Item::Group(Group {
+                route: Some(index), ..
+            })) = item
+            else {
+                continue;
+            };
+            if let Some(active) = active_routes.get_mut(*index) {
                 *active = true;
             }
         }
@@ -1152,6 +1160,9 @@ impl Screen {
                         uses_scratch[MAX_DRAW_SLOTS] = true;
                     }
                     steps.push(compose::Drawn::Group {
+                        route: group
+                            .route
+                            .and_then(|index| self.routes.get(index).and_then(Option::clone)),
                         pictures: staged,
                         range: first..data.len() as u32,
                         chain: group.graph_effects,

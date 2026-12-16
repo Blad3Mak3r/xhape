@@ -727,6 +727,7 @@ mod tests {
             ..picture
         };
         let items = [Item::Group(crate::Group {
+            route: None,
             graph_effects: None,
             pictures: vec![picture],
             opacity: 1.0,
@@ -898,6 +899,56 @@ mod tests {
         let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 2);
         frames.extend(screen.capture_finish());
         assert_eq!(&frames[0].rgba[28..32], [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_quad_with_a_group_source_cuts_the_group_with_its_own_opacity() {
+        let (red, green) = ([255, 0, 0, 255].repeat(4), [0, 255, 0, 255].repeat(4));
+        let picture = |id, pixels| crate::Picture {
+            id,
+            width: 2,
+            height: 2,
+            pixels,
+            place: [0.0, 0.0, 1.0, 1.0],
+            opacity: 1.0,
+            blend: crate::Blend::Alpha,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            projection: None,
+            nearest: false,
+        };
+        let route = crate::ROUTES - 1;
+        let items = [
+            Item::Group(crate::Group {
+                route: Some(route),
+                pictures: vec![picture(1, crate::Pixels::Rgba(&red))],
+                graph_effects: None,
+                opacity: 0.5,
+                blend: crate::Blend::Alpha,
+                mixer: None,
+                transition: None,
+                effects: Default::default(),
+            }),
+            Item::Picture(picture(2, crate::Pixels::Rgba(&green))),
+        ];
+        let quad = crate::Quad {
+            input: [0.0, 0.0, 1.0, 1.0],
+            corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            soft: [0.0; 4],
+            gamma: 1.0,
+            source: Some(route),
+        };
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU source test skipped");
+            return;
+        };
+        let mut frames = screen.capture_through(&items, (4, 4), &[quad], &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        let pixel = &frames[0].rgba[..4];
+        // Half red over black (188 once sRGB encoded); the green drawn over the group in the composition is not in it.
+        assert!(pixel[0].abs_diff(188) <= 3 && pixel[1] == 0, "{pixel:?}");
     }
 
     /// A frame drawn into a texture of the shared device holds the bytes a capture of it reads.

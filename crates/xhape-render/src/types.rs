@@ -190,6 +190,9 @@ pub struct GraphMedia<'a> {
 /// and opacity.
 #[derive(Debug, Clone)]
 pub struct Group<'a> {
+    /// Also keeps the group's picture, with its effects, in this route (see [`Item::Route`]) for a
+    /// quad to cut instead of the composition; the composition draws it all the same.
+    pub route: Option<usize>,
     /// The pictures, the first at the bottom.
     pub pictures: Vec<Picture<'a>>,
     pub graph_effects: Option<GraphEffects<'a>>,

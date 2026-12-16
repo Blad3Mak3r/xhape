@@ -159,6 +159,8 @@ pub(crate) enum Drawn<'a> {
     /// With the mixer graph that mixes it in place of its blend, if any.
     Picture(wgpu::BindGroup, Range<u32>, Option<crate::MixerSource<'a>>),
     Group {
+        /// Also keeps the group's picture here for a quad to cut.
+        route: Option<std::sync::Arc<RouteTexture>>,
         pictures: Vec<DrawnPicture<'a>>,
         range: Range<u32>,
         chain: Option<crate::GraphEffects<'a>>,

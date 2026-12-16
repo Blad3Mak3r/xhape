@@ -1463,6 +1463,7 @@ mod tests {
                     ),
                     "group" => (
                         Item::Group(Group {
+                            route: None,
                             pictures: vec![picture],
                             graph_effects: chain,
                             opacity: 1.0,
@@ -1785,6 +1786,7 @@ mod tests {
                 pictures.insert(0, solid(1, &red, None));
             }
             let group = Group {
+                route: None,
                 pictures,
                 graph_effects: None,
                 opacity: 1.0,
@@ -1837,6 +1839,7 @@ mod tests {
             progress: 1.0,
         };
         let group = Group {
+            route: None,
             pictures: vec![solid(1, &red, None), solid(2, &blue, Some(own))],
             graph_effects: None,
             opacity: 1.0,

@@ -597,6 +597,7 @@ impl Compose {
                             chain,
                             mixer,
                             transition,
+                            ..
                         } => (pictures, transition, Some((range, chain, mixer)), None),
                         Drawn::Route {
                             pictures,
@@ -739,11 +740,43 @@ impl Compose {
                             )
                         },
                     );
-                    (
-                        processed.map_or(&targets.inner_picture[inner], |image| &image.picture),
-                        range,
-                        own.as_ref(),
-                    )
+                    let picture =
+                        processed.map_or(&targets.inner_picture[inner], |image| &image.picture);
+                    if let Drawn::Group {
+                        route: Some(output),
+                        ..
+                    } = step
+                    {
+                        // The group alone, with its effects, blend and opacity over nothing: the
+                        // picture a quad cuts. The image not holding the mix is the clear backdrop.
+                        let clear = 1 - inner;
+                        clear_to(
+                            encoder,
+                            &targets.inner[clear].view,
+                            wgpu::Color::TRANSPARENT,
+                        );
+                        clear_to(encoder, output.view(), wgpu::Color::TRANSPARENT);
+                        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("group source"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: output.view(),
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Load,
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            })],
+                            ..Default::default()
+                        });
+                        pass.set_bind_group(1, &self.pictures_group, &[]);
+                        pass.set_vertex_buffer(0, vertices.slice(..));
+                        pass.set_bind_group(2, &targets.inner_picture[clear], &[]);
+                        pass.set_pipeline(&self.picture);
+                        pass.set_bind_group(0, picture, &[]);
+                        pass.draw(range.clone(), 0..1);
+                    }
+                    (picture, range, own.as_ref())
                 }
             };
             // The picture's own mixer, else the show's.
