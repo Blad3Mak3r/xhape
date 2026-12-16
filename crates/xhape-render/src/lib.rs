@@ -20,7 +20,7 @@ pub use capture::{Captured, monitor_texture};
 pub use composite::{composite, composite_items, composite_post};
 pub use effects::{Effects, Time};
 pub use graph::{time_generator, validate_graph, validate_graph_library};
-pub use mapped::map_screen;
+pub use mapped::{map_screen, map_screen_from};
 pub use post::{History, Post};
 pub use wgpu;
 mod graph;
@@ -73,7 +73,14 @@ pub struct Quad {
     pub soft: [f32; 4],
     /// The fade's curve: 1 fades the light evenly; more keeps it brighter longer, less darker.
     pub gamma: f32,
+    /// The routed layer (the index of its [`Item::Route`]) the quad cuts instead of the
+    /// composition, which is drawn without the composition's effects; a route that is not drawn
+    /// this frame shows nothing.
+    pub source: Option<usize>,
 }
+
+/// Routes a frame keeps: one for each layer, then one for each group (see [`Group::route`]).
+pub const ROUTES: usize = 2 * xhape_project::vj::MAX_LAYERS;
 
 /// Most quads drawn at once.
 pub const MAX_QUADS: usize = 64;
@@ -142,7 +149,8 @@ struct Uploaded {
 struct Staged<'a> {
     steps: Vec<compose::Drawn<'a>>,
     program: std::ops::Range<u32>,
-    result: std::ops::Range<u32>,
+    /// The vertices of the quads, one run for each stretch of quads with the same source.
+    result: Vec<(Option<usize>, std::ops::Range<u32>)>,
 }
 
 /// A window the GPU can draw on.
@@ -860,7 +868,7 @@ impl Screen {
             post,
             composition,
         );
-        self.present_pass(&mut encoder, &view, items, staged.result);
+        self.present_pass(&mut encoder, &view, items, &staged.result);
         if let Some(timer) = &mut self.gpu_timer {
             timer.end(&mut encoder);
         }
@@ -938,11 +946,16 @@ impl Screen {
         let mut steps = Vec::new();
         let mut uses_scratch = [false; MAX_DRAW_SLOTS + 2];
         uses_scratch[MAX_DRAW_SLOTS + 1] = post.graph_effects.is_some();
-        let mut active_routes = [false; xhape_project::vj::MAX_LAYERS];
+        let mut active_routes = [false; ROUTES];
         for item in items {
-            if let Item::Route { index, .. } = item
-                && let Some(active) = active_routes.get_mut(*index)
-            {
+            let (Item::Route { index, .. }
+            | Item::Group(Group {
+                route: Some(index), ..
+            })) = item
+            else {
+                continue;
+            };
+            if let Some(active) = active_routes.get_mut(*index) {
                 *active = true;
             }
         }
@@ -1147,6 +1160,9 @@ impl Screen {
                         uses_scratch[MAX_DRAW_SLOTS] = true;
                     }
                     steps.push(compose::Drawn::Group {
+                        route: group
+                            .route
+                            .and_then(|index| self.routes.get(index).and_then(Option::clone)),
                         pictures: staged,
                         range: first..data.len() as u32,
                         chain: group.graph_effects,
@@ -1162,9 +1178,22 @@ impl Screen {
         let first = data.len() as u32;
         data.extend(vertices(&whole[0]));
         let program = first..data.len() as u32;
-        let first = data.len() as u32;
-        data.extend(quads.iter().flat_map(vertices));
-        let result = first..data.len() as u32;
+        let mut result: Vec<(Option<usize>, std::ops::Range<u32>)> = Vec::new();
+        for quad in quads {
+            // A quad cutting a route that is not drawn this frame (its group is bypassed, say)
+            // shows nothing: the composition is not what it was asked to cut.
+            let source = match quad.source {
+                Some(index) if self.routes.get(index).is_some_and(Option::is_some) => Some(index),
+                Some(_) => continue,
+                None => None,
+            };
+            let at = data.len() as u32;
+            data.extend(vertices(quad));
+            match result.last_mut() {
+                Some((last, range)) if *last == source => range.end = data.len() as u32,
+                _ => result.push((source, at..data.len() as u32)),
+            }
+        }
         for (buffer, bank) in self
             .effects
             .iter()
@@ -1203,7 +1232,7 @@ impl Screen {
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         items: &[Item<'_>],
-        result: std::ops::Range<u32>,
+        result: &[(Option<usize>, std::ops::Range<u32>)],
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("picture"),
@@ -1224,8 +1253,13 @@ impl Screen {
         {
             pass.set_bind_group(1, &compose.window_group, &[]);
             pass.set_pipeline(&self.present);
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(result, 0..1);
+            for (source, range) in result {
+                let picture = source
+                    .and_then(|index| self.routes.get(index)?.as_ref())
+                    .map_or(group, |route| &route.picture);
+                pass.set_bind_group(0, picture, &[]);
+                pass.draw(range.clone(), 0..1);
+            }
         }
     }
 

@@ -259,6 +259,8 @@ fn record(
                     probes: &sources.probes,
                     // Its size and pace are its own: no other window's frame fits.
                     shared: None,
+                    // The recording is of the composition.
+                    slices: &Default::default(),
                 },
                 &mut drawn,
                 size,

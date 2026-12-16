@@ -61,6 +61,7 @@ fn context<'a>(screen: &'a VideoScreen, status: &'a VideoOutputStatus) -> Contex
             height: 720.0,
         },
         images: vec![("img".into(), "logo.png".into())],
+        vj: None,
     }
 }
 
@@ -364,5 +365,53 @@ fn the_logo_takes_the_images_of_the_media() {
     assert_eq!(
         found.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
         ["b", "d"]
+    );
+}
+
+#[test]
+fn a_slice_picks_the_picture_it_cuts_from_the_composition_and_the_layers_of_the_grid() {
+    use xhape_project::mapping::SliceSource;
+    let vj = xhape_project::vj::Vj {
+        layers: serde_json::from_value(serde_json::json!([
+            {"id": "l1", "clips": []},
+            {"id": "l2", "name": "Back", "clips": []},
+        ]))
+        .unwrap(),
+        ..Default::default()
+    };
+    let (screen, status) = (screen(), status());
+    let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
+    let ctx = Context {
+        vj: Some(&vj),
+        ..context(&screen, &status)
+    };
+    let rows = rows(&selection, &ctx);
+    let row = rows
+        .iter()
+        .find(|row| row.label == Word::Key("setup.video.source"))
+        .expect("a slice has a source");
+    let Body::Select { options, current } = &row.body else {
+        panic!("a dropdown");
+    };
+    // The composition first, then the layers from the top of the grid down.
+    assert_eq!(*current, Some(0));
+    assert_eq!(options[0], Word::Key("setup.video.sourceComposition"));
+    assert_eq!(options[1], Word::Raw("Back".into()));
+    let Outcome::Edit(Request::Mapping { op, .. }, _) = row.picked(2) else {
+        panic!("an edit");
+    };
+    assert_eq!(
+        op,
+        MappingOp::SetSource {
+            id: "a".into(),
+            source: SliceSource::Layer("l1".into())
+        }
+    );
+    // Without a grid, there is nothing to choose.
+    let plain = super::rows(&selection, &context(&screen, &status));
+    assert!(
+        plain
+            .iter()
+            .all(|row| row.label != Word::Key("setup.video.source"))
     );
 }

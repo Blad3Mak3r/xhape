@@ -234,6 +234,45 @@ pub(crate) fn layer_group(
     Ok(())
 }
 
+/// Moves `group` past the layer or the whole group next to it, up the grid or down; at the end
+/// of the grid it stays.
+pub(crate) fn move_group(vj: &mut Vj, group: &str, up: bool) -> Result<()> {
+    vj.group(group)
+        .ok_or_else(|| ProjectError::Invalid(format!("no group {group}")))?;
+    let own = |layer: &Layer| layer.group.as_deref() == Some(group);
+    let (Some(first), Some(last)) = (
+        vj.layers.iter().position(own),
+        vj.layers.iter().rposition(own),
+    ) else {
+        return Ok(());
+    };
+    let size = last - first + 1;
+    // The neighbour is one layer, or all the layers of the group it is in.
+    let same = |at: usize, with: usize| {
+        vj.layers[at].group.is_some() && vj.layers[at].group == vj.layers[with].group
+    };
+    if up {
+        let Some(next) = (last + 1 < vj.layers.len()).then_some(last + 1) else {
+            return Ok(());
+        };
+        let mut end = next;
+        while end + 1 < vj.layers.len() && same(end + 1, next) {
+            end += 1;
+        }
+        vj.layers[first..=end].rotate_left(size);
+    } else {
+        let Some(previous) = first.checked_sub(1) else {
+            return Ok(());
+        };
+        let mut start = previous;
+        while start > 0 && same(start - 1, previous) {
+            start -= 1;
+        }
+        vj.layers[start..=last].rotate_left(first - start);
+    }
+    Ok(())
+}
+
 /// Takes the group away, keeping its layers.
 pub(crate) fn ungroup(vj: &mut Vj, group: &str) -> Result<()> {
     vj.group(group)

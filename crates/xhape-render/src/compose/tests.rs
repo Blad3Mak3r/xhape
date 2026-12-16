@@ -408,6 +408,7 @@ fn a_composition_with_effects_should_draw_on_a_real_device() {
         &[Drawn::Picture(picture.clone(), 0..6, None)],
     );
     let group = [Drawn::Group {
+        route: None,
         pictures: vec![(picture.clone(), 0..6, None)],
         range: 6..12,
         chain: None,
@@ -423,6 +424,7 @@ fn a_composition_with_effects_should_draw_on_a_real_device() {
     let grey = [
         Drawn::Picture(picture.clone(), 18..24, None),
         Drawn::Group {
+            route: None,
             pictures: vec![(picture, 0..6, None)],
             range: 12..18,
             chain: None,

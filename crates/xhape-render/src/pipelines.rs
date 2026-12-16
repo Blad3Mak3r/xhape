@@ -123,5 +123,6 @@ pub(super) fn whole_quad() -> Quad {
         corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         soft: [0.0; 4],
         gamma: 1.0,
+        source: None,
     }
 }

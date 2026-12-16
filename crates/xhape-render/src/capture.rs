@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::{Item, Post, Screen, SharedGpu, compose};
+use crate::{Item, Post, Quad, Screen, SharedGpu, compose};
 
 /// What a frame is read back in: what the window's sRGB surface holds.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -163,6 +163,18 @@ impl Screen {
         post: &Post,
         tag: u64,
     ) -> Vec<Captured> {
+        self.capture_through(items, composition, &[], post, tag)
+    }
+
+    /// [`Self::capture`] with the picture cut and placed by `quads`, as an output window shows it.
+    pub fn capture_through(
+        &mut self,
+        items: &[Item<'_>],
+        composition: (u32, u32),
+        quads: &[Quad],
+        post: &Post,
+        tag: u64,
+    ) -> Vec<Captured> {
         if self.surface.is_some() {
             return Vec::new();
         }
@@ -180,7 +192,7 @@ impl Screen {
         let _ = self.device.poll(wgpu::PollType::Poll);
         done.extend(capture.harvest());
         if capture.slots.iter().any(|slot| slot.tag.is_none()) {
-            self.draw_into(&mut capture, items, composition, post, tag);
+            self.draw_into(&mut capture, items, composition, quads, post, tag);
         }
         self.capture = Some(capture);
         done
@@ -192,12 +204,21 @@ impl Screen {
         capture: &mut Capture,
         items: &[Item<'_>],
         composition: (u32, u32),
+        quads: &[Quad],
         post: &Post,
         tag: u64,
     ) {
         let size = capture.size;
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.encode_frame(&mut encoder, &capture.view, size, items, composition, post);
+        self.encode_frame(
+            &mut encoder,
+            &capture.view,
+            size,
+            items,
+            composition,
+            quads,
+            post,
+        );
         let Some(slot) = capture.slots.iter_mut().find(|slot| slot.tag.is_none()) else {
             return;
         };
@@ -251,7 +272,7 @@ impl Screen {
         });
         let size = (target.width(), target.height());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.encode_frame(&mut encoder, &view, size, items, composition, post);
+        self.encode_frame(&mut encoder, &view, size, items, composition, &[], post);
         self.queue.submit([encoder.finish()]);
         true
     }
@@ -280,6 +301,7 @@ impl Screen {
     }
 
     /// The passes that draw the composition into `view`, of `size` pixels.
+    #[allow(clippy::too_many_arguments)]
     fn encode_frame(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -287,10 +309,11 @@ impl Screen {
         size: (u32, u32),
         items: &[Item<'_>],
         composition: (u32, u32),
+        quads: &[Quad],
         post: &Post,
     ) {
         (self.config.width, self.config.height) = size;
-        let staged = self.stage(items, composition, &[], &[], post, encoder);
+        let staged = self.stage(items, composition, quads, &[], post, encoder);
         self.draw_composition(
             encoder,
             &staged.steps,
@@ -298,7 +321,7 @@ impl Screen {
             post,
             composition,
         );
-        self.present_pass(encoder, view, items, staged.result);
+        self.present_pass(encoder, view, items, &staged.result);
     }
 
     /// Waits for the frames still being read and answers them, oldest first. It blocks until the
@@ -704,6 +727,7 @@ mod tests {
             ..picture
         };
         let items = [Item::Group(crate::Group {
+            route: None,
             graph_effects: None,
             pictures: vec![picture],
             opacity: 1.0,
@@ -820,6 +844,111 @@ mod tests {
                 &cpu[at..at + 4]
             );
         }
+    }
+
+    #[test]
+    fn a_quad_with_a_routed_source_cuts_that_layer_without_the_composition_effects() {
+        let colour = |rgba: [u8; 4]| rgba.repeat(4);
+        let (red, green) = (colour([255, 0, 0, 255]), colour([0, 255, 0, 255]));
+        let picture = |id, pixels| crate::Picture {
+            id,
+            width: 2,
+            height: 2,
+            pixels,
+            place: [0.0, 0.0, 1.0, 1.0],
+            opacity: 1.0,
+            blend: crate::Blend::Alpha,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            projection: None,
+            nearest: false,
+        };
+        // The layer is red and routed; green is drawn over it in the composition.
+        let items = [
+            Item::Route {
+                index: 0,
+                pictures: vec![picture(1, crate::Pixels::Rgba(&red))],
+                mask: None,
+                opacity: 1.0,
+                transition: None,
+            },
+            Item::Picture(picture(2, crate::Pixels::Rgba(&green))),
+        ];
+        let half = |x: f32, source| crate::Quad {
+            input: [x, 0.0, 0.5, 1.0],
+            corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
+            soft: [0.0; 4],
+            gamma: 1.0,
+            source,
+        };
+        let quads = [half(0.0, None), half(0.5, Some(0)), half(0.5, Some(9))];
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU source test skipped");
+            return;
+        };
+        let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        let frame = frames.first().expect("the frame arrives");
+        // Left: the composition (green). Right: the routed layer (red); the quad of a route that is
+        // not drawn (9) shows nothing, not the composition.
+        assert_eq!(&frame.rgba[..4], [0, 255, 0, 255]);
+        assert_eq!(&frame.rgba[28..32], [255, 0, 0, 255]);
+        let quads = [half(0.0, None), half(0.5, Some(9))];
+        let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 2);
+        frames.extend(screen.capture_finish());
+        assert_eq!(&frames[0].rgba[28..32], [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_quad_with_a_group_source_cuts_the_group_with_its_own_opacity() {
+        let (red, green) = ([255, 0, 0, 255].repeat(4), [0, 255, 0, 255].repeat(4));
+        let picture = |id, pixels| crate::Picture {
+            id,
+            width: 2,
+            height: 2,
+            pixels,
+            place: [0.0, 0.0, 1.0, 1.0],
+            opacity: 1.0,
+            blend: crate::Blend::Alpha,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            projection: None,
+            nearest: false,
+        };
+        let route = crate::ROUTES - 1;
+        let items = [
+            Item::Group(crate::Group {
+                route: Some(route),
+                pictures: vec![picture(1, crate::Pixels::Rgba(&red))],
+                graph_effects: None,
+                opacity: 0.5,
+                blend: crate::Blend::Alpha,
+                mixer: None,
+                transition: None,
+                effects: Default::default(),
+            }),
+            Item::Picture(picture(2, crate::Pixels::Rgba(&green))),
+        ];
+        let quad = crate::Quad {
+            input: [0.0, 0.0, 1.0, 1.0],
+            corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            soft: [0.0; 4],
+            gamma: 1.0,
+            source: Some(route),
+        };
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU source test skipped");
+            return;
+        };
+        let mut frames = screen.capture_through(&items, (4, 4), &[quad], &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        let pixel = &frames[0].rgba[..4];
+        // Half red over black (188 once sRGB encoded); the green drawn over the group in the composition is not in it.
+        assert!(pixel[0].abs_diff(188) <= 3 && pixel[1] == 0, "{pixel:?}");
     }
 
     /// A frame drawn into a texture of the shared device holds the bytes a capture of it reads.

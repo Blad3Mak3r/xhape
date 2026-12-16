@@ -1620,6 +1620,9 @@ export global Words {
     // The words of the Advanced Output: the properties of a screen, a slice and a mask, and its hints.
     public pure function label-ao(key: string) -> string {
         if key == "setup.video.sliceName" { return @tr("setup.video.sliceName" => "Slice name"); }
+        if key == "setup.video.source" { return @tr("setup.video.source" => "Source"); }
+        if key == "setup.video.sourceHint" { return @tr("setup.video.sourceHint" => "The picture this slice cuts. A layer or a group is cut as it is drawn before the composition's effects."); }
+        if key == "setup.video.sourceComposition" { return @tr("setup.video.sourceComposition" => "Composition"); }
         if key == "setup.video.inputValues" { return @tr("setup.video.inputValues" => "Picture, in pixels"); }
         if key == "setup.video.field.x" { return @tr("setup.video.field.x" => "X"); }
         if key == "setup.video.field.y" { return @tr("setup.video.field.y" => "Y"); }
@@ -1914,6 +1917,7 @@ export global Words {
     // The messages that take two values.
     public pure function label2(key: string, one: string, two: string) -> string {
         if key == "tempo.bpm.invalid" { return @tr("tempo.bpm.invalid" => "The tempo must be between {0} and {1} BPM.", one, two); }
+        if key == "setup.video.sourceInGroup" { return @tr("setup.video.sourceInGroup" => "{0} · {1}", one, two); }
         if key == "dmx.channel.remove" { return @tr("dmx.channel.remove" => "Remove channel {0} of universe {1}", one, two); }
         if key == "status.tempoFound" { return @tr("status.tempoFound" => "{0}: {1} BPM", one, two); }
         if key == "voice.effective" { return @tr("voice.effective" => "Voice: {0} · From {1}", one, two); }

@@ -105,6 +105,34 @@ pub fn outline_inputs(screens: &[VideoScreen]) -> Vec<(String, Rect)> {
         .collect()
 }
 
+/// The layers and groups that the visible slices of enabled screens cut instead of the
+/// composition, each once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SliceSources {
+    pub layers: Vec<String>,
+    pub groups: Vec<String>,
+}
+
+pub fn slice_sources(screens: &[VideoScreen]) -> SliceSources {
+    let mut found = SliceSources::default();
+    let slices = screens
+        .iter()
+        .filter(|screen| screen.enabled)
+        .flat_map(|screen| &screen.slices)
+        .filter(|slice| !slice.hidden);
+    for slice in slices {
+        let (list, id) = match &slice.source {
+            SliceSource::Composition => continue,
+            SliceSource::Layer(id) => (&mut found.layers, id),
+            SliceSource::Group(id) => (&mut found.groups, id),
+        };
+        if !list.contains(id) {
+            list.push(id.clone());
+        }
+    }
+    found
+}
+
 fn with_main(screens: &mut Vec<VideoScreen>) {
     if !screens.iter().any(|screen| screen.id == MAIN_SCREEN) {
         screens.insert(0, VideoScreen::main());
@@ -290,6 +318,31 @@ mod tests {
     }
 
     #[test]
+    fn slice_sources_should_list_each_layer_and_group_of_visible_slices_once() {
+        let slice = |id: &str, hidden: bool, source: SliceSource| Slice {
+            id: id.into(),
+            name: id.into(),
+            input: Rect::FULL,
+            corners: FULL_CORNERS,
+            hidden,
+            soft_edge: SoftEdge::default(),
+            test_card: TestCard::default(),
+            source,
+        };
+        let mut screen = VideoScreen::main();
+        screen.slices = vec![
+            slice("a", false, SliceSource::Layer("l1".into())),
+            slice("b", false, SliceSource::Layer("l1".into())),
+            slice("c", false, SliceSource::Group("g1".into())),
+            slice("d", true, SliceSource::Layer("l2".into())),
+            slice("e", false, SliceSource::Composition),
+        ];
+        let found = slice_sources(&[screen]);
+        assert_eq!(found.layers, ["l1"]);
+        assert_eq!(found.groups, ["g1"]);
+    }
+
+    #[test]
     fn outlines_should_skip_hidden_slices_and_disabled_screens() {
         let slice = |id: &str, hidden: bool| Slice {
             id: id.into(),
@@ -299,6 +352,7 @@ mod tests {
             hidden,
             soft_edge: SoftEdge::default(),
             test_card: TestCard::default(),
+            source: SliceSource::default(),
         };
         let screen = |id: &str, enabled: bool, slices: Vec<Slice>| VideoScreen {
             id: id.into(),

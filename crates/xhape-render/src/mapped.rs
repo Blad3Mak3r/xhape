@@ -33,7 +33,21 @@ fn inside(points: &[[f32; 2]], p: [f32; 2]) -> bool {
 /// then hidden by `masks`, over black into `width` x `height` pixels of RGBA.
 pub fn map_screen(
     src: &[u8],
-    (sw, sh): (usize, usize),
+    size: (usize, usize),
+    quads: &[Quad],
+    masks: &[Mask],
+    out_size: (usize, usize),
+) -> Vec<u8> {
+    map_screen_from(&[(None, src, size)], quads, masks, out_size)
+}
+
+/// A picture to cut: the source it is for, its RGBA pixels and its width and height.
+pub type SourcePicture<'a> = (Option<usize>, &'a [u8], (usize, usize));
+
+/// [`map_screen`] with a picture for each source a quad can cut (see [`Quad::source`]): each
+/// quad takes the picture listed under its own source; one with none shows nothing.
+pub fn map_screen_from(
+    pictures: &[SourcePicture<'_>],
     quads: &[Quad],
     masks: &[Mask],
     (width, height): (usize, usize),
@@ -42,21 +56,28 @@ pub fn map_screen(
     for pixel in out.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
-    if src.len() < sw * sh * 4 || sw == 0 || sh == 0 || width == 0 || height == 0 {
+    if width == 0 || height == 0 {
         return out;
     }
-    let sample = |u: f32, v: f32| {
-        let (x, y) = (tap(u, sw), tap(v, sh));
-        let at = |px: usize, py: usize, c: usize| f32::from(src[(py * sw + px) * 4 + c]);
-        let mut rgb = [0.0; 3];
-        for (c, v) in rgb.iter_mut().enumerate() {
-            let top = at(x.a, y.a, c) * (1.0 - x.t) + at(x.b, y.a, c) * x.t;
-            let bottom = at(x.a, y.b, c) * (1.0 - x.t) + at(x.b, y.b, c) * x.t;
-            *v = top * (1.0 - y.t) + bottom * y.t;
-        }
-        rgb
-    };
     for quad in quads {
+        let Some(&(_, src, (sw, sh))) = pictures.iter().find(|(source, ..)| *source == quad.source)
+        else {
+            continue;
+        };
+        if src.len() < sw * sh * 4 || sw == 0 || sh == 0 {
+            continue;
+        }
+        let sample = |u: f32, v: f32| {
+            let (x, y) = (tap(u, sw), tap(v, sh));
+            let at = |px: usize, py: usize, c: usize| f32::from(src[(py * sw + px) * 4 + c]);
+            let mut rgb = [0.0; 4];
+            for (c, v) in rgb.iter_mut().enumerate() {
+                let top = at(x.a, y.a, c) * (1.0 - x.t) + at(x.b, y.a, c) * x.t;
+                let bottom = at(x.a, y.b, c) * (1.0 - x.t) + at(x.b, y.b, c) * x.t;
+                *v = top * (1.0 - y.t) + bottom * y.t;
+            }
+            rgb
+        };
         let v = vertices(quad);
         let soft = v[0].soft;
         for tri in [[v[0], v[1], v[2]], [v[3], v[4], v[5]]] {
@@ -119,10 +140,16 @@ pub fn map_screen(
                     if edge <= 0.0 {
                         continue;
                     }
-                    let shown = edge.powf(1.0 / quad.gamma.max(0.01));
                     let rgb = sample(u[0], u[1]);
+                    // A layer or group is transparent where it draws nothing.
+                    let cover = if quad.source.is_some() {
+                        rgb[3] / 255.0
+                    } else {
+                        1.0
+                    };
+                    let shown = edge.powf(1.0 / quad.gamma.max(0.01)) * cover;
                     let at = (y * width + x) * 4;
-                    for (k, value) in rgb.iter().enumerate() {
+                    for (k, value) in rgb.iter().take(3).enumerate() {
                         let below = f32::from(out[at + k]);
                         out[at + k] = (below * (1.0 - shown) + value * shown).round() as u8;
                     }
@@ -176,6 +203,27 @@ mod tests {
             .max()
             .unwrap();
         assert!(worst <= 1, "{worst}");
+    }
+
+    #[test]
+    fn a_quad_should_cut_the_picture_of_its_own_source() {
+        let (red, blue) = ([255, 0, 0, 255].repeat(4), [0, 0, 255, 128].repeat(4));
+        let half = |x: f32, source| Quad {
+            input: [0.0, 0.0, 1.0, 1.0],
+            corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
+            soft: [0.0; 4],
+            gamma: 1.0,
+            source,
+        };
+        let pictures = [(None, &red[..], (2, 2)), (Some(3), &blue[..], (2, 2))];
+        let quads = [half(0.0, None), half(0.5, Some(3)), half(0.5, Some(9))];
+        let out = map_screen_from(&pictures, &quads, &[], (8, 4));
+        assert_eq!(&out[..4], [255, 0, 0, 255]);
+        // The routed picture is half transparent over black; a quad whose source has no picture
+        // shows nothing, so it leaves what was drawn.
+        assert_eq!(&out[28..32], [0, 0, 128, 255]);
+        let out = map_screen_from(&pictures, &[half(0.5, Some(9))], &[], (8, 4));
+        assert_eq!(&out[28..32], [0, 0, 0, 255]);
     }
 
     #[test]

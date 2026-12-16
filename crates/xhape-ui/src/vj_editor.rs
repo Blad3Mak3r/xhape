@@ -1533,8 +1533,24 @@ impl VjEditor {
     fn open_layer_menu(self: &Rc<Self>, at: i32) {
         if let Some(collapsed) = self.with_group(at, |group| group.collapsed) {
             let mut state = self.state.borrow_mut();
+            // Where the group is among the layers: its layers are listed bottom first.
+            let (top, bottom) = {
+                let vj = &state.document.project().vj;
+                let id = self.group_id(at);
+                let places: Vec<usize> = vj
+                    .layers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, layer)| layer.group == id)
+                    .map(|(place, _)| place)
+                    .collect();
+                (
+                    places.last() == vj.layers.len().checked_sub(1).as_ref(),
+                    places.first() == Some(&0),
+                )
+            };
             state.context = Context::Group(usize::try_from(at).unwrap_or(0));
-            self.show_context(&mut state, editor::vj_group_rows(collapsed));
+            self.show_context(&mut state, editor::vj_group_rows(collapsed, top, bottom));
             return;
         }
         let Some(id) = self.layer_id(at) else { return };
@@ -1586,6 +1602,10 @@ impl VjEditor {
                     1 => self.edit(VjOp::GroupCollapse {
                         group,
                         on: !collapsed,
+                    }),
+                    2 | 3 => self.edit(VjOp::MoveGroup {
+                        group,
+                        up: index == 2,
                     }),
                     _ => self.edit(VjOp::Ungroup { group }),
                 }

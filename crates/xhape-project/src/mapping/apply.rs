@@ -64,6 +64,11 @@ pub enum MappingOp {
     CopyTestCard {
         id: String,
     },
+    /// Chooses the picture the slice cuts: the composition, or one layer or group.
+    SetSource {
+        id: String,
+        source: SliceSource,
+    },
     /// Takes every slice away: the output shows the whole picture again.
     Clear,
 }
@@ -130,7 +135,12 @@ pub fn apply(
                 hidden: false,
                 soft_edge: SoftEdge::default(),
                 test_card: TestCard::default(),
+                source: SliceSource::default(),
             });
+        }
+        MappingOp::SetSource { id, source } => {
+            let at = find(slices, &id)?;
+            slices[at].source = source;
         }
         MappingOp::Remove { id } => {
             let at = find(slices, &id)?;
@@ -400,6 +410,32 @@ mod tests {
         };
         assert!(apply(&mut slices, missing, String::new).is_err());
         assert!(validate(&slices).is_ok());
+    }
+
+    #[test]
+    fn a_slice_should_take_a_layer_or_group_as_its_source_and_keep_it_in_the_file() {
+        let mut slices = Vec::new();
+        apply(&mut slices, MappingOp::Add, || "a".into()).unwrap();
+        assert!(slices[0].source.is_composition());
+        let op = |source| MappingOp::SetSource {
+            id: "a".into(),
+            source,
+        };
+        apply(&mut slices, op(SliceSource::Group("g".into())), String::new).unwrap();
+        let json = serde_json::to_string(&slices[0]).unwrap();
+        let back: Slice = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.source, SliceSource::Group("g".into()));
+        assert!(
+            apply(
+                &mut slices,
+                MappingOp::SetSource {
+                    id: "x".into(),
+                    source: SliceSource::Composition
+                },
+                String::new
+            )
+            .is_err()
+        );
     }
 
     #[test]

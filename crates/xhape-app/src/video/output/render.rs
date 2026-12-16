@@ -88,6 +88,8 @@ pub(super) struct Render {
     pub(super) quads: Vec<Quad>,
     /// The slices of every enabled screen an outline generator draws.
     pub(super) outlines: Vec<(String, xhape_project::mapping::Rect)>,
+    /// The layers and groups the slices of every screen cut instead of the composition.
+    pub(super) slice_sources: xhape_project::mapping::SliceSources,
     pub(super) masks: Vec<Mask>,
     pub(super) seen: (u64, String),
     pub(super) reader: Option<PositionReader>,
@@ -180,6 +182,7 @@ impl Render {
                         deck: &self.deck,
                         probes: &self.probes,
                         shared: Some((&self.shared_frame, self.seen.0)),
+                        slices: &self.slice_sources,
                     },
                     &mut self.drawn,
                     self.card_size,
@@ -457,7 +460,9 @@ impl Render {
         self.screen_name.clone_from(&screen.name);
         self.enabled = screen.enabled;
         let shown = screen.slices.iter().filter(|slice| !slice.hidden);
-        self.quads = shown.clone().map(quad_of).collect();
+        self.slice_sources = xhape_project::mapping::slice_sources(&screens);
+        let vj = self.vj.as_deref();
+        self.quads = shown.clone().map(|slice| quad_of(slice, vj)).collect();
         let mut card_slices: Vec<CardSlice> = shown.map(card_slice).collect();
         if card_slices.is_empty() {
             // No slices: the card is of the whole picture, under the screen's name.

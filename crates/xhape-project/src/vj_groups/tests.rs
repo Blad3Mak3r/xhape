@@ -404,3 +404,45 @@ fn a_group_mapping_should_follow_its_place_when_the_group_changes() {
     assert!(!m.parked);
     assert_eq!(m.target, Target::GroupMaster { group: again });
 }
+
+#[test]
+fn a_group_moves_past_the_layer_or_the_whole_group_next_to_it() {
+    let mut project = show(6);
+    // l1 and l2 in a group, l4 and l5 in another one; l0 and l3 are alone.
+    run(
+        &mut project,
+        VjOp::GroupLayers {
+            layers: vec!["l1".into(), "l2".into()],
+        },
+    )
+    .unwrap();
+    run(
+        &mut project,
+        VjOp::GroupLayers {
+            layers: vec!["l4".into(), "l5".into()],
+        },
+    )
+    .unwrap();
+    let low = project.vj.layers[1].group.clone().unwrap();
+    let high = project.vj.layers[4].group.clone().unwrap();
+    assert_eq!(order(&project), ["l0", "l1*", "l2*", "l3", "l4*", "l5*"]);
+    let up = |group: &str, up| VjOp::MoveGroup {
+        group: group.into(),
+        up,
+    };
+    run(&mut project, up(&low, true)).unwrap();
+    assert_eq!(order(&project), ["l0", "l3", "l1*", "l2*", "l4*", "l5*"]);
+    // The next one is a whole group: it goes past both of its layers.
+    run(&mut project, up(&low, true)).unwrap();
+    assert_eq!(order(&project), ["l0", "l3", "l4*", "l5*", "l1*", "l2*"]);
+    // At the top it stays; down goes back the same way.
+    run(&mut project, up(&low, true)).unwrap();
+    assert_eq!(order(&project), ["l0", "l3", "l4*", "l5*", "l1*", "l2*"]);
+    run(&mut project, up(&low, false)).unwrap();
+    run(&mut project, up(&low, false)).unwrap();
+    run(&mut project, up(&low, false)).unwrap();
+    assert_eq!(order(&project), ["l1*", "l2*", "l0", "l3", "l4*", "l5*"]);
+    run(&mut project, up(&high, false)).unwrap();
+    assert_eq!(order(&project), ["l1*", "l2*", "l0", "l4*", "l5*", "l3"]);
+    assert!(run(&mut project, up("nope", true)).is_err());
+}

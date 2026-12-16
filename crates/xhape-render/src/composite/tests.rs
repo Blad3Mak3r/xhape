@@ -714,6 +714,7 @@ fn a_blend_at_half_opacity_should_fade_between_what_is_below_and_the_blend() {
 
 fn group<'a>(pictures: &[Picture<'a>], opacity: f32, blend: Blend) -> Item<'a> {
     Item::Group(crate::Group {
+        route: None,
         graph_effects: None,
         pictures: pictures.to_vec(),
         opacity,
@@ -851,6 +852,7 @@ fn a_group_should_draw_its_effects_on_the_mix_of_its_layers() {
         Time::default(),
     );
     let mirrored = Item::Group(crate::Group {
+        route: None,
         graph_effects: None,
         pictures: layers.to_vec(),
         opacity: 1.0,

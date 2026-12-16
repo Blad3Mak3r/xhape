@@ -54,6 +54,35 @@ pub struct Slice {
     /// How the output's test card is drawn on this slice.
     #[serde(default)]
     pub test_card: TestCard,
+    /// What the slice cuts: the whole composition or one layer or group of the grid.
+    #[serde(default, skip_serializing_if = "SliceSource::is_composition")]
+    pub source: SliceSource,
+}
+
+/// The picture a slice cuts its part from. A layer or a group is drawn alone, with its own
+/// effects but without the composition's, and a source that is gone counts as the composition.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
+pub enum SliceSource {
+    #[default]
+    Composition,
+    Layer(String),
+    Group(String),
+}
+
+impl SliceSource {
+    /// What a slice of `vj` can cut: the composition, then each group and each layer, from the top
+    /// of the grid down.
+    pub fn choices(vj: &crate::vj::Vj) -> Vec<Self> {
+        std::iter::once(Self::Composition)
+            .chain(vj.groups.iter().rev().map(|g| Self::Group(g.id.clone())))
+            .chain(vj.layers.iter().rev().map(|l| Self::Layer(l.id.clone())))
+            .collect()
+    }
+
+    pub fn is_composition(&self) -> bool {
+        *self == Self::Composition
+    }
 }
 
 /// How far in from each edge a slice fades to black, each a fraction (0 to 1) of its width or

@@ -39,6 +39,7 @@ struct View {
     picture: Size,
     display: Size,
     images: Vec<(String, String)>,
+    vj: xhape_project::vj::Vj,
 }
 
 impl View {
@@ -441,6 +442,7 @@ impl<E: Host> AdvancedOutput<E> {
                 height: dh as f32,
             },
             images: xhape_app::vj_view::advanced::images(&project.videos),
+            vj: project.vj.clone(),
             screens,
         })
     }
@@ -612,6 +614,7 @@ impl<E: Host> AdvancedOutput<E> {
                 picture: view.picture,
                 display: view.display,
                 images: view.images.clone(),
+                vj: Some(&view.vj),
             });
             let params: Vec<(VjParam, String)> = rows.iter().map(|row| param(row, &text)).collect();
             let sigs: Vec<String> = rows

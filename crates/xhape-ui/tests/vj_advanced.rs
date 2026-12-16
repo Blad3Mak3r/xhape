@@ -100,6 +100,7 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
     let mut count = 0;
     let mut check = |screen: &VideoScreen, status: &VideoOutputStatus, selection: &Selection| {
         let ctx = Context {
+            vj: None,
             screen,
             status: Some(status),
             picture: Size {

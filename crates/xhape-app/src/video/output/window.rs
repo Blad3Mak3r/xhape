@@ -184,6 +184,7 @@ impl VideoOutput {
             timeline: None,
             quads: Vec::new(),
             outlines: Vec::new(),
+            slice_sources: Default::default(),
             masks: Vec::new(),
             seen: (u64::MAX, String::new()),
             reader: None,

@@ -226,6 +226,10 @@ impl VideoOutputs {
                 usize::from(u16::from_le_bytes([frame[0], frame[1]])),
                 usize::from(u16::from_le_bytes([frame[2], frame[3]])),
             );
+            let vj = session
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .grid_shared();
             let quads: Vec<Quad> = if found.slices.is_empty() {
                 vec![xhape_render::fitted_quad(size, (ow, oh))]
             } else {
@@ -233,12 +237,42 @@ impl VideoOutputs {
                     .slices
                     .iter()
                     .filter(|slice| !slice.hidden)
-                    .map(quad_of)
+                    .map(|slice| quad_of(slice, vj.as_deref()))
                     .collect()
             };
-            xhape_render::map_screen(
-                &frame[4..],
-                (cw, ch),
+            // The picture of each layer or group a slice cuts, as drawn before the composition's
+            // effects; the rest cut the composition.
+            let mut cut: Vec<(usize, Vec<u8>)> = Vec::new();
+            for (slice, quad) in found.slices.iter().filter(|s| !s.hidden).zip(&quads) {
+                let Some(route) = quad.source else {
+                    continue;
+                };
+                if cut.iter().any(|(done, _)| *done == route) {
+                    continue;
+                }
+                let scope = match &slice.source {
+                    xhape_project::mapping::SliceSource::Layer(id) => Scope::Layer(id.clone()),
+                    xhape_project::mapping::SliceSource::Group(id) => Scope::Group(id.clone()),
+                    xhape_project::mapping::SliceSource::Composition => continue,
+                };
+                let picture = self.scoped(app, &scope)?;
+                if picture.len() > 4 {
+                    cut.push((route, picture));
+                }
+            }
+            let size_of = |frame: &[u8]| {
+                (
+                    usize::from(u16::from_le_bytes([frame[0], frame[1]])),
+                    usize::from(u16::from_le_bytes([frame[2], frame[3]])),
+                )
+            };
+            let mut pictures = vec![(None, &frame[4..], (cw, ch))];
+            pictures.extend(
+                cut.iter()
+                    .map(|(route, frame)| (Some(*route), &frame[4..], size_of(frame))),
+            );
+            xhape_render::map_screen_from(
+                &pictures,
                 &quads,
                 &masks_of(&found.masks),
                 (width as usize, height as usize),
