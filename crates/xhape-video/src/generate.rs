@@ -219,6 +219,14 @@ fn chosen<'a>(ids: &'a [String], all: &'a [(String, Rect)]) -> impl Iterator<Ite
         .map(|(_, rect)| rect)
 }
 
+/// Whether `motion` runs a part round the perimeter, not a band across the slice.
+fn sweep_free(motion: OutlineMotion) -> bool {
+    matches!(
+        motion,
+        OutlineMotion::Clockwise | OutlineMotion::Anticlockwise | OutlineMotion::Mirror
+    )
+}
+
 /// How many passes of `cycle` beats `beats` make; 0 when the clock has no beats.
 fn progress(cycle: f32, beats: f64) -> f64 {
     if beats.is_finite() {
@@ -429,7 +437,13 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     };
     let passes = progress(*cycle, moment.beats);
     let t = passes.fract() as f32;
-    let (offset, length) = (*offset, *length);
+    let offset = *offset;
+    // A whole line has no part to run: round the slice it is a quarter of it.
+    let length = if *length >= 1.0 && sweep_free(*motion) {
+        0.25
+    } else {
+        *length
+    };
     let (arcs, sweep) = match motion {
         OutlineMotion::Static => (vec![(offset, length)], None),
         OutlineMotion::Clockwise => (vec![(offset + t, length)], None),
@@ -960,6 +974,20 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "kind": "outline", "motion": motion }))
                 .unwrap();
         index(&generator, on_beat(beats))
+    }
+
+    #[test]
+    fn a_whole_line_should_still_run_round_the_slice() {
+        let run = |beats: f64| {
+            outlined_at(
+                beats,
+                serde_json::json!({ "motion": "clockwise" }),
+                &whole(),
+            )
+        };
+        assert_eq!(alpha_at(&run(0.0), 10, 0), 255);
+        assert_eq!(alpha_at(&run(0.0), 10, 89), 0, "only part of it is drawn");
+        assert_eq!(alpha_at(&run(2.0), 150, 89), 255);
     }
 
     #[test]

@@ -185,8 +185,8 @@ slices of screens that are off are skipped, and with no slices nothing is drawn.
 
 **Motion** animates the line over the beat clock of the grid, one pass every *Beats per pass*:
 
-- **Clockwise** and **Anticlockwise** run the drawn part (set **Length** below 1) round the perimeter of each slice,
-  starting from **Offset**.
+- **Clockwise** and **Anticlockwise** run the drawn part round the perimeter of each slice, starting from **Offset**.
+  A Length of 1 draws a quarter of the perimeter; set a smaller one for a shorter snake.
 - **Mirror** sends two drawn parts from the start point in opposite directions.
 - **Left to right**, **Right to left**, **Top to bottom** and **Bottom to top** sweep a band across each slice that
   shows the line (and fill) only inside it. **Length** is the band's share of the slice; it enters and leaves whole.
