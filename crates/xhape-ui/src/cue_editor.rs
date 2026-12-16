@@ -541,6 +541,22 @@ impl CueEditor {
         w.on_pause(self.forward(|e| e.pause()));
         w.on_stop(self.forward(|e| e.stop()));
         w.on_save_and_close(self.forward(|e| e.save_and_then()));
+        w.on_name_saved({
+            let weak = Rc::downgrade(self);
+            move |name| {
+                if let Some(e) = weak.upgrade() {
+                    e.name_saved(name.as_str());
+                }
+            }
+        });
+        w.on_name_cancelled({
+            let weak = Rc::downgrade(self);
+            move || {
+                if let Some(e) = weak.upgrade() {
+                    e.state.borrow_mut().then = None;
+                }
+            }
+        });
         w.on_discard_and_close(self.forward(|e| e.discard_and_then()));
         w.on_open_graph(self.forward(|e| e.with_shell(|s| s.open_graph())));
         w.on_open_advanced_output(self.forward(|e| e.open_advanced()));
@@ -3542,6 +3558,28 @@ impl CueEditor {
 
     /// Saves the show, asking where when it never was saved or `as_new`; `then` goes on afterwards.
     fn save(self: &Rc<Self>, as_new: bool, then: Option<Then>) {
+        if self.state.borrow().document.path().is_none() {
+            self.state.borrow_mut().then = then;
+            self.window.set_asking_name(true);
+            return;
+        }
+        self.write_save(as_new, then);
+    }
+
+    /// The name of a project that was never saved is answered: it is set, and the file is asked for.
+    fn name_saved(self: &Rc<Self>, name: &str) {
+        let then = self.state.borrow_mut().then.take();
+        if name.trim() != self.state.borrow().document.project().name {
+            let project = self.state.borrow().document.project().clone();
+            match self.app.project_rename(project, name) {
+                Ok(state) => self.edited(Ok(state)),
+                Err(err) => return log::warn!("the name was refused: {err}"),
+            }
+        }
+        self.write_save(false, then);
+    }
+
+    fn write_save(self: &Rc<Self>, as_new: bool, then: Option<Then>) {
         let (project, path) = {
             let state = self.state.borrow();
             (

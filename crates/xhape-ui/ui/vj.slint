@@ -4,7 +4,7 @@ import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
-import { UnsavedDialog } from "dialogs.slint";
+import { UnsavedDialog, SaveNameDialog } from "dialogs.slint";
 import { MaximizeButton, WindowButton } from "window-buttons.slint";
 import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble } from "widgets.slint";
 import { StatusBar, WorkBar } from "timeline.slint";
@@ -2770,6 +2770,8 @@ export component VjWindow inherits BaseWindow {
     out property <length> dock-tab-height: Theme.vj-dock-tab-h;
     callback close-editor();
     callback save-and-close();
+    callback name-saved(string);
+    callback name-cancelled();
     callback discard-and-close();
     callback about();
     callback minimize();
@@ -2786,7 +2788,8 @@ export component VjWindow inherits BaseWindow {
     in property <string> show-name;
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
-    out property <bool> modal-open: root.asking-unsaved || root.presets-open
+    in-out property <bool> asking-name;
+    out property <bool> modal-open: root.asking-unsaved || root.asking-name || root.presets-open
         || root.map-file-open || root.about-open;
     in property <[MenuTitle]> menus;
     title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
@@ -2803,7 +2806,7 @@ export component VjWindow inherits BaseWindow {
                 if event.text == Key.Escape { AboutState.visible = false; }
                 return accept;
             }
-            if root.asking-unsaved { return reject; }
+            if root.asking-unsaved || root.asking-name { return reject; }
             if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat) { return accept; }
             reject
         }
@@ -2942,6 +2945,11 @@ export component VjWindow inherits BaseWindow {
     ConvertDialogs { x: 0px; y: 0px; width: root.width; height: root.height; }
     changed convert-open => { if !root.convert-open { root.focus-keys(); } }
     private property <bool> convert-open: ConvertData.asking;
+    if root.asking-name: SaveNameDialog {
+        name: root.show-name;
+        saved(name) => { root.asking-name = false; root.name-saved(name); }
+        cancelled => { root.asking-name = false; root.name-cancelled(); root.focus-keys(); }
+    }
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
         save => { root.asking-unsaved = false; root.save-and-close(); }

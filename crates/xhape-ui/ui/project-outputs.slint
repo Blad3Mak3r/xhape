@@ -8,7 +8,9 @@ export global ProjectOutputs {
     in-out property <bool> available;
     in-out property <bool> active;
     in-out property <[ProjectRoute]> routes;
+    in-out property <string> project-name;
     callback change(ProjectRoute, bool);
+    callback rename(string);
 }
 
 component RouteLine inherits VerticalLayout {
@@ -66,6 +68,19 @@ component RouteLine inherits VerticalLayout {
 
 export component ProjectPanel inherits VerticalLayout {
     callback remove(ProjectRoute);
+    HorizontalLayout {
+        padding-bottom: Theme.space-sm;
+        spacing: Theme.space-sm;
+        Text { text: @tr("prefs.projectName" => "Project name"); color: Theme.ink; vertical-alignment: center; }
+        TextField {
+            horizontal-stretch: 1;
+            value: ProjectOutputs.project-name;
+            placeholder: @tr("prefs.projectName" => "Project name");
+            accessible-label: @tr("prefs.projectName" => "Project name");
+            committed(t) => { ProjectOutputs.rename(t); }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.rule; }
     for route in ProjectOutputs.routes: VerticalLayout {
         if route.kind == "heading": Text {
             height: 32px; text: route.name; color: Theme.phosphor;

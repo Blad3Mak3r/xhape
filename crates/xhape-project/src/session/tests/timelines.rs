@@ -70,6 +70,19 @@ fn timeline_operations_should_fail_without_a_document() {
 }
 
 #[test]
+fn rename_project_should_trim_the_name_and_refuse_an_empty_one() {
+    let (mut session, ..) = with_two_timelines();
+
+    let state = session.rename_project("  Tour ").unwrap();
+
+    assert_eq!(state.project.name, "Tour");
+    assert!(matches!(
+        session.rename_project(" "),
+        Err(ProjectError::Invalid(_))
+    ));
+}
+
+#[test]
 fn rename_timeline_should_trim_the_name() {
     let (mut session, first, _) = with_two_timelines();
 

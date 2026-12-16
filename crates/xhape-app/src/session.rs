@@ -244,6 +244,13 @@ impl App {
         })
     }
 
+    pub fn project_rename(&self, project: Project, name: &str) -> Result<ProjectState> {
+        self.run(|s| {
+            s.update(project)?;
+            s.rename_project(name)
+        })
+    }
+
     pub fn timeline_rename(&self, project: Project, id: &str, name: &str) -> Result<ProjectState> {
         self.run(|s| {
             s.update(project)?;
