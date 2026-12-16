@@ -612,3 +612,16 @@ fn a_look_only_preview_should_leave_the_sound_out() {
     };
     assert!(range.is_preview() && !range.is_look_only());
 }
+
+#[test]
+fn renaming_a_column_should_keep_at_most_the_column_name_limit() {
+    let (mut project, _) = vj_project();
+    let column = project.vj.shown_deck().unwrap().columns[0].id.clone();
+    let name = "x".repeat(crate::vj::apply::MAX_COLUMN_NAME + 10);
+    apply(&mut project, VjOp::RenameColumn { column, name }, ids()).unwrap();
+    let kept = project.vj.shown_deck().unwrap().columns[0].name.clone();
+    assert_eq!(
+        kept.unwrap().chars().count(),
+        crate::vj::apply::MAX_COLUMN_NAME
+    );
+}

@@ -1024,6 +1024,7 @@ component InlineName inherits Rectangle {
     border-radius: Theme.radius-control;
     accessible-role: text-input;
     accessible-label: root.label;
+    clip: true;
     init => { input.text = root.value; input.focus(); input.select-all(); }
     HorizontalLayout {
         padding-left: 4px;
@@ -2336,7 +2337,7 @@ component GridContent inherits Rectangle {
                 x: root.scroll-x + i * (root.cell-w + 4px);
                 y: 0px;
                 width: root.cell-w;
-                background: head-touch.has-hover ? Theme.vj-ctl : transparent;
+                background: head-touch.has-hover ? Theme.vj-ctl-hi : Theme.vj-ctl;
                 border-radius: 2px;
                 accessible-role: button;
                 accessible-label: @tr("vj.column.launch" => "Launch the column");
