@@ -1771,6 +1771,22 @@ msgctxt "setup.video.sliceName"
 msgid "Slice name"
 msgstr "Nombre del slice"
 
+msgctxt "setup.video.source"
+msgid "Source"
+msgstr "Fuente"
+
+msgctxt "setup.video.sourceHint"
+msgid "The picture this slice cuts. A layer or a group is cut as it is drawn before the composition's effects."
+msgstr "La imagen que corta este slice. Un layer o un grupo se corta tal como se dibuja, antes de los efectos de la composición."
+
+msgctxt "setup.video.sourceComposition"
+msgid "Composition"
+msgstr "Composición"
+
+msgctxt "setup.video.sourceInGroup"
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
 msgctxt "setup.video.hide"
 msgid "Hide"
 msgstr "Ocultar"

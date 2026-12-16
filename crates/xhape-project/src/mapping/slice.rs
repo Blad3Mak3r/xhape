@@ -71,6 +71,15 @@ pub enum SliceSource {
 }
 
 impl SliceSource {
+    /// What a slice of `vj` can cut: the composition, then each group and each layer, from the top
+    /// of the grid down.
+    pub fn choices(vj: &crate::vj::Vj) -> Vec<Self> {
+        std::iter::once(Self::Composition)
+            .chain(vj.groups.iter().rev().map(|g| Self::Group(g.id.clone())))
+            .chain(vj.layers.iter().rev().map(|l| Self::Layer(l.id.clone())))
+            .collect()
+    }
+
     pub fn is_composition(&self) -> bool {
         *self == Self::Composition
     }

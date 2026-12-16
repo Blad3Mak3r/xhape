@@ -251,7 +251,10 @@ fn a_layer_cut_by_a_slice_is_drawn_into_its_own_route() {
         source_route(Some(&vj), &SliceSource::Layer("l2".into())),
         Some(at)
     );
-    assert_eq!(source_route(Some(&vj), &SliceSource::Layer("gone".into())), None);
+    assert_eq!(
+        source_route(Some(&vj), &SliceSource::Layer("gone".into())),
+        None
+    );
     assert_eq!(source_route(Some(&vj), &SliceSource::Composition), None);
     assert_eq!(source_route(None, &SliceSource::Layer("l2".into())), None);
 }

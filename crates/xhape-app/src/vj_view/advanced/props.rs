@@ -7,8 +7,9 @@ use std::rc::Rc;
 use xhape_project::VideoAsset;
 use xhape_project::mapping::{
     Axis, CardMode, EdgeField, MAIN_SCREEN, MappingOp, Mask, MaskOp, Numbering, RectField, Scheme,
-    ScreenOp, Size, Slice, TestCard, VideoScreen,
+    ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
 };
+use xhape_project::vj::Vj;
 
 use super::select::{Kind, Selection};
 use super::words::{Arg, Word};
@@ -218,6 +219,8 @@ pub struct Context<'a> {
     pub picture: Size,
     pub display: Size,
     pub images: Vec<(String, String)>,
+    /// The grid, whose layers and groups a slice can cut.
+    pub vj: Option<&'a Vj>,
 }
 
 /// The images among the media of the show, by id and name, which a test card's logo can be.
@@ -337,6 +340,84 @@ fn head(rows: &mut Vec<Row>, key: &'static str) {
     rows.push(Row::new(k(key), Body::Head));
 }
 
+/// What a slice cuts: the composition, or a group or layer of the grid. A layer in a group says so.
+fn source_word(vj: &Vj, source: &SliceSource) -> Word {
+    let layer_word = |vj: &Vj, at: usize| {
+        vj.layers[at]
+            .name
+            .as_ref()
+            .map_or(Word::with("vj.layer.default", at + 1), |n| {
+                Word::Raw(n.clone())
+            })
+    };
+    let group_word = |vj: &Vj, at: usize| {
+        vj.groups[at]
+            .name
+            .as_ref()
+            .map_or(Word::with("vj.group.default", at + 1), |n| {
+                Word::Raw(n.clone())
+            })
+    };
+    match source {
+        SliceSource::Composition => k("setup.video.sourceComposition"),
+        SliceSource::Group(id) => vj
+            .groups
+            .iter()
+            .position(|g| g.id == *id)
+            .map_or(Word::Raw(id.clone()), |at| group_word(vj, at)),
+        SliceSource::Layer(id) => {
+            let Some(at) = vj.layers.iter().position(|l| l.id == *id) else {
+                return Word::Raw(id.clone());
+            };
+            let layer = layer_word(vj, at);
+            match vj.group_of(&vj.layers[at]) {
+                Some(group) => {
+                    let group = vj.groups.iter().position(|g| g.id == group.id);
+                    group.map_or(layer.clone(), |g| {
+                        Word::args(
+                            "setup.video.sourceInGroup",
+                            vec![
+                                Arg::Word(Box::new(layer.clone())),
+                                Arg::Word(Box::new(group_word(vj, g))),
+                            ],
+                        )
+                    })
+                }
+                None => layer,
+            }
+        }
+    }
+}
+
+/// The dropdown that chooses the picture a slice cuts. A source that is gone shows as missing and
+/// counts as the composition until another is chosen.
+fn source_row(rows: &mut Vec<Row>, screen: &str, slice: &Slice, vj: &Vj) {
+    let choices = SliceSource::choices(vj);
+    let mut options: Vec<Word> = choices.iter().map(|c| source_word(vj, c)).collect();
+    let mut current = choices.iter().position(|c| *c == slice.source);
+    if current.is_none() {
+        // Gone: it is shown as it is drawn, the whole composition.
+        current = Some(0);
+        options[0] = k("setup.video.sourceComposition");
+    }
+    let (sid, id) = (screen.to_owned(), slice.id.clone());
+    rows.push(
+        Row::new(k("setup.video.source"), Body::Select { options, current })
+            .hint(k("setup.video.sourceHint"))
+            .picking(move |at| {
+                choices.get(at).map_or(Outcome::Nothing, |source| {
+                    mapping(
+                        &sid,
+                        MappingOp::SetSource {
+                            id: id.clone(),
+                            source: source.clone(),
+                        },
+                    )
+                })
+            }),
+    );
+}
+
 fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_>) {
     let (sid, id) = (screen.to_owned(), slice.id.clone());
     rows.push(
@@ -396,6 +477,9 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
         None,
         Some((key(k("setup.video.removeSlice"), false, false), remove)),
     ]));
+    if let Some(vj) = ctx.vj {
+        source_row(rows, &sid, slice, vj);
+    }
     head(rows, "setup.video.inputValues");
     let input = slice.input;
     let fields = [
