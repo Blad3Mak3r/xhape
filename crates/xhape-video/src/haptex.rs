@@ -407,12 +407,12 @@ mod tests {
         }
     }
 
-    /// Writes `packets` as the frames of a HAP file of 64 x 32 pixels.
-    fn write_file(path: &std::path::Path, packets: &[Vec<u8>]) {
+    /// Writes `packets` as the frames of a HAP file of `size` pixels.
+    fn write_file(path: &std::path::Path, size: (u32, u32), packets: &[Vec<u8>]) {
         use ffmpeg_next::{Packet, format};
         let mut output = format::output_as(path, "mov").unwrap();
         let (_, time_base) =
-            crate::hap::video_encoder(&mut output, (64, 32), (25, 1), "hap_q", None).unwrap();
+            crate::hap::video_encoder(&mut output, size, (25, 1), "hap_q", None).unwrap();
         output.write_header().unwrap();
         let base = output.stream(0).map_or(time_base, |s| s.time_base());
         for (index, data) in packets.iter().enumerate() {
@@ -458,7 +458,7 @@ mod tests {
         body.extend(framed(0xB0 | FORMAT_BC4, &snappy_bytes(&alpha)));
         let q_alpha = framed(MULTIPLE_IMAGES, &body);
         let path = dir.path().join("qa.mov");
-        write_file(&path, &[q_alpha.clone(), q_alpha]);
+        write_file(&path, (64, 32), &[q_alpha.clone(), q_alpha]);
         let mut file = VideoFile::open_accelerated(&path).unwrap();
         assert_eq!(file.decoding(), Decoding::Texture("ycocg+alpha"));
         assert!(file.info().alpha);
@@ -496,10 +496,137 @@ mod tests {
         let texture: Vec<u8> = bc7.iter().copied().cycle().take(64 * 32).collect();
         let packet = framed(0xB0 | FORMAT_BC7, &snappy_bytes(&texture));
         let path = dir.path().join("r.mov");
-        write_file(&path, &[packet.clone(), packet]);
+        write_file(&path, (64, 32), &[packet.clone(), packet]);
         let mut file = VideoFile::open_accelerated(&path).unwrap();
         assert_eq!(file.decoding(), Decoding::Texture("bc7"));
         let frame = file.frame(1).unwrap();
         assert_eq!(&frame.rgba()[..4], &[201, 101, 21, 255]);
+    }
+
+    /// Writes three sample files (HAP Q, HAP Q Alpha, HAP R) of 1280 x 720 into the folder in
+    /// `XHAPE_SAMPLE_DIR`: `cargo test -p xhape-video write_sample_files -- --ignored`.
+    #[test]
+    #[ignore = "writes files for trying the codecs by hand"]
+    fn write_sample_files() {
+        use ffmpeg_next::{format, frame};
+        let dir = std::path::PathBuf::from(std::env::var("XHAPE_SAMPLE_DIR").unwrap());
+        let (w, h, frames) = (1280u32, 720u32, 75usize);
+        let (bw, bh) = ((w / 4) as usize, (h / 4) as usize);
+        // HAP Q through FFmpeg: a moving gradient with a bar.
+        let scratch = dir.join("q.mov");
+        let mut output = format::output_as(&scratch, "mov").unwrap();
+        let (mut encoder, time_base) =
+            crate::hap::video_encoder(&mut output, (w, h), (25, 1), "hap_q", Some(4)).unwrap();
+        output.write_header().unwrap();
+        let base = output.stream(0).map_or(time_base, |s| s.time_base());
+        let mut q_packets = Vec::new();
+        for n in 0..frames {
+            let mut picture = frame::Video::new(format::Pixel::RGBA, w, h);
+            let stride = picture.stride(0);
+            for (y, row) in picture
+                .data_mut(0)
+                .chunks_mut(stride)
+                .take(h as usize)
+                .enumerate()
+            {
+                for (x, px) in row
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .take(w as usize)
+                    .enumerate()
+                {
+                    let bar = (x + n * 16) % 320 < 40;
+                    *px = if bar {
+                        [255, 255, 255, 255]
+                    } else {
+                        [
+                            (x * 255 / w as usize) as u8,
+                            (y * 255 / h as usize) as u8,
+                            (128 + 127 * (n % 50) / 50) as u8,
+                            255,
+                        ]
+                    };
+                }
+            }
+            picture.set_pts(Some(n as i64));
+            encoder.send_frame(&picture).unwrap();
+            crate::hap::write_packets(&mut encoder, &mut output, time_base, base).unwrap();
+        }
+        encoder.send_eof().unwrap();
+        crate::hap::write_packets(&mut encoder, &mut output, time_base, base).unwrap();
+        output.write_trailer().unwrap();
+        let mut input = format::input(&scratch).unwrap();
+        for (_, packet) in input.packets() {
+            q_packets.push(packet.data().unwrap().to_vec());
+        }
+        assert_eq!(q_packets.len(), frames);
+
+        // HAP Q Alpha: the same colour blocks and a BC4 alpha with a soft moving disc.
+        let mut qa_packets = Vec::new();
+        for (n, packet) in q_packets.iter().enumerate() {
+            let (kind, blocks) = blocks(packet, w, h).unwrap().unwrap();
+            assert_eq!(kind, Texture::Ycocg);
+            let (cx, cy) = ((n * 17 % bw) as f32, bh as f32 / 2.0);
+            let alpha: Vec<u8> = (0..bw * bh)
+                .flat_map(|i| {
+                    let (x, y) = ((i % bw) as f32, (i / bw) as f32);
+                    let d = ((x - cx).powi(2) + ((y - cy) * 1.5).powi(2)).sqrt();
+                    flat_bc4((255.0 - (d * 3.0 - 150.0).clamp(0.0, 255.0)) as u8)
+                })
+                .collect();
+            let mut body = framed(0xB0 | FORMAT_YCOCG, &snappy_bytes(&blocks));
+            body.extend(framed(0xB0 | FORMAT_BC4, &snappy_bytes(&alpha)));
+            qa_packets.push(framed(MULTIPLE_IMAGES, &body));
+        }
+        write_file(&dir.join("hap_q_alpha.mov"), (w, h), &qa_packets);
+
+        // HAP R: BC7 mode 6 blocks, a flat colour each (a mosaic of 4 x 4 pixels), opaque.
+        let mut r_packets = Vec::new();
+        for n in 0..frames {
+            let texture: Vec<u8> = (0..bw * bh)
+                .flat_map(|i| {
+                    let (x, y) = ((i % bw) as u32, (i / bw) as u32);
+                    let mut block = [0u8; 16];
+                    let mut at = 0usize;
+                    let mut put = |value: u32, count: usize| {
+                        for bit in 0..count {
+                            block[at / 8] |= u8::from(value >> bit & 1 == 1) << (at % 8);
+                            at += 1;
+                        }
+                    };
+                    put(0b1000000, 7);
+                    let red = (x * 127 / bw as u32 + n as u32) % 128;
+                    for value in [red, red, y * 127 / bh as u32, y * 127 / bh as u32] {
+                        put(value, 7);
+                    }
+                    for value in [
+                        (64 + n as u32 * 2) % 128,
+                        (64 + n as u32 * 2) % 128,
+                        127,
+                        127,
+                    ] {
+                        put(value, 7);
+                    }
+                    put(1, 1);
+                    put(1, 1);
+                    block
+                })
+                .collect();
+            r_packets.push(framed(0xB0 | FORMAT_BC7, &snappy_bytes(&texture)));
+        }
+        write_file(&dir.join("hap_r.mov"), (w, h), &r_packets);
+        std::fs::rename(&scratch, dir.join("hap_q.mov")).unwrap();
+        for (name, texture) in [
+            ("hap_q", "ycocg"),
+            ("hap_q_alpha", "ycocg+alpha"),
+            ("hap_r", "bc7"),
+        ] {
+            let mut file =
+                crate::VideoFile::open_accelerated(&dir.join(format!("{name}.mov"))).unwrap();
+            assert_eq!(file.decoding(), crate::Decoding::Texture(texture), "{name}");
+            assert_eq!(file.info().frames, frames as u64, "{name}");
+            assert!(file.frame(40).unwrap().texture.is_some(), "{name}");
+        }
     }
 }
