@@ -35,6 +35,7 @@ mod projection;
 mod shared;
 mod timing;
 mod types;
+mod ycocg;
 mod yuv;
 
 pub use geometry::*;
@@ -135,9 +136,9 @@ struct Uploaded {
     width: u32,
     height: u32,
     nearest: bool,
-    /// Bytes of a block when the texture is BC1 (8, opaque whatever its blocks say, see
-    /// `Pixels::Bc1`) or BC3 (16); 0 for RGBA.
-    block: u32,
+    /// The format of the blocks when the texture is compressed (BC1 is opaque whatever its blocks
+    /// say, see `Pixels::Bc1`); `None` for RGBA.
+    block: Option<wgpu::TextureFormat>,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
@@ -227,6 +228,7 @@ pub struct Screen {
     wide_textures: bool,
     /// Turns YUV pictures into RGBA, made by the first.
     yuv: Option<yuv::Converter>,
+    ycocg: Option<ycocg::Converter>,
     /// The decoder textures this screen reads pictures from (see [`shared`]).
     shared: shared::Shared,
     /// The texture of each layer, from the bottom.
@@ -743,6 +745,7 @@ impl Screen {
             bc_textures,
             wide_textures,
             yuv: None,
+            ycocg: None,
             shared: Default::default(),
             pictures: (0..MAX_DRAW_SLOTS).map(|_| None).collect(),
             route_size: (0, 0),
@@ -1064,7 +1067,7 @@ impl Screen {
                                 picture: route.picture.clone(),
                             },
                             route_size,
-                            0,
+                            None,
                         )
                     } else if let Some(uploaded) = &self.pictures[at] {
                         (
@@ -1109,7 +1112,9 @@ impl Screen {
                     if processed.is_none() && source_effect.is_none() {
                         effects[at] = picture.effects.pack();
                         // The shader's fourth number: the picture is BC1, opaque whatever it says.
-                        effects[at][3] = f32::from(u8::from(block == 8));
+                        effects[at][3] = f32::from(u8::from(
+                            block == Some(wgpu::TextureFormat::Bc1RgbaUnormSrgb),
+                        ));
                     }
                     staged.push((binding, first..data.len() as u32, picture.mixer));
                 }
@@ -1347,7 +1352,7 @@ impl Screen {
             .pixels
             .blocks()
             .filter(|_| self.bc_textures && picture.graph_effects.is_none());
-        let block = compressed.map_or(0, |(_, bytes)| bytes);
+        let block = compressed.map(|(_, format)| format);
         let reuse = self.pictures[slot].take().filter(|p| {
             p.graph.is_none()
                 && (p.width, p.height, p.nearest, p.block)
@@ -1414,8 +1419,36 @@ impl Screen {
             });
             return true;
         }
+        // Scaled YCoCg blocks the GPU converts into the texture.
+        if let (Pixels::Ycocg(blocks) | Pixels::YcocgAlpha(blocks), true) = (
+            picture.pixels,
+            self.bc_textures && picture.graph_effects.is_none(),
+        ) {
+            let view = uploaded.texture.create_view(&Default::default());
+            self.stats.uploads += 1;
+            self.stats.upload_bytes += blocks.len() as u64;
+            self.ycocg
+                .get_or_insert_with(|| ycocg::Converter::new(&self.device))
+                .convert(
+                    (&self.device, &self.queue),
+                    encoder,
+                    slot,
+                    (&view, (picture.width, picture.height)),
+                    blocks,
+                    matches!(picture.pixels, Pixels::YcocgAlpha(_)),
+                );
+            self.pictures[slot] = Some(Uploaded {
+                id: picture.id,
+                ..uploaded
+            });
+            return true;
+        }
         let (data, bytes_per_row, rows) = match compressed {
-            Some((blocks, bytes)) => (blocks, picture.width / 4 * bytes, picture.height / 4),
+            Some((blocks, format)) => (
+                blocks,
+                picture.width / 4 * format.block_copy_size(None).unwrap_or(16),
+                picture.height / 4,
+            ),
             None => (
                 picture
                     .pixels
@@ -1453,7 +1486,7 @@ impl Screen {
         size: wgpu::Extent3d,
         nearest: bool,
         graph: Option<graph::PictureProgram>,
-        block: u32,
+        block: Option<wgpu::TextureFormat>,
     ) -> Uploaded {
         use wgpu::TextureUsages as U;
         let (format, usage) = if graph.is_some() {
@@ -1463,13 +1496,9 @@ impl Screen {
             )
         } else {
             (
-                match block {
-                    8 => wgpu::TextureFormat::Bc1RgbaUnormSrgb,
-                    16 => wgpu::TextureFormat::Bc3RgbaUnormSrgb,
-                    _ => wgpu::TextureFormat::Rgba8UnormSrgb,
-                },
-                // An RGBA texture is also drawn into, when its picture is YUV (see [`yuv`]).
-                if block == 0 {
+                block.unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb),
+                // An RGBA texture is also drawn into, when its picture is YUV or YCoCg (see [`yuv`]).
+                if block.is_none() {
                     U::TEXTURE_BINDING | U::COPY_DST | U::RENDER_ATTACHMENT
                 } else {
                     U::TEXTURE_BINDING | U::COPY_DST
@@ -1547,7 +1576,7 @@ impl Screen {
                     height: size.1,
                     depth_or_array_layers: 1,
                 };
-                self.picture_texture(extent, false, Some(graph), 0)
+                self.picture_texture(extent, false, Some(graph), None)
             }
         };
         let mut picture = picture;

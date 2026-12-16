@@ -11,6 +11,13 @@ pub enum Pixels<'a> {
     /// A BC3 (DXT5) texture, with its alpha: a quarter of the data of RGBA. Width and height are
     /// multiples of 4.
     Bc3(&'a [u8]),
+    /// A BC7 texture, with its alpha, as big as BC3. Width and height are multiples of 4.
+    Bc7(&'a [u8]),
+    /// Scaled YCoCg in a BC3 texture, opaque (see [`xhape_core::ycocg_len`]): one pass turns it
+    /// into colour on the GPU. Width and height are multiples of 4.
+    Ycocg(&'a [u8]),
+    /// [`Pixels::Ycocg`] followed by a BC4 texture with the alpha.
+    YcocgAlpha(&'a [u8]),
     /// Opaque luma and interleaved chroma planes (NV12 or P010, see [`xhape_core::yuv420_len`]),
     /// which the GPU converts to RGBA itself: half the data of RGBA to upload.
     Yuv(&'a [u8], xhape_core::Yuv420),
@@ -37,18 +44,31 @@ impl<'a> Pixels<'a> {
                     && height.is_multiple_of(4)
                     && data.len() == xhape_core::bc3_len(width, height)
             }
+            Self::Bc7(data) => {
+                width.is_multiple_of(4)
+                    && height.is_multiple_of(4)
+                    && data.len() == xhape_core::bc7_len(width, height)
+            }
+            Self::Ycocg(data) | Self::YcocgAlpha(data) => {
+                width.is_multiple_of(4)
+                    && height.is_multiple_of(4)
+                    && data.len()
+                        == xhape_core::ycocg_len(width, height, matches!(self, Self::YcocgAlpha(_)))
+            }
             Self::Yuv(data, format) => data.len() == xhape_core::yuv420_len(width, height, *format),
             Self::Shared(_) => true,
             Self::Routed(_) => false,
         }
     }
 
-    /// The blocks and the bytes of each, for a compressed texture.
-    pub(super) fn blocks(self) -> Option<(&'a [u8], u32)> {
+    /// The blocks and the format of the texture they are, for a compressed texture the GPU takes as
+    /// it is.
+    pub(super) fn blocks(self) -> Option<(&'a [u8], wgpu::TextureFormat)> {
         match self {
-            Self::Rgba(_) | Self::Yuv(..) | Self::Shared(_) | Self::Routed(_) => None,
-            Self::Bc1(data) => Some((data, 8)),
-            Self::Bc3(data) => Some((data, 16)),
+            Self::Bc1(data) => Some((data, wgpu::TextureFormat::Bc1RgbaUnormSrgb)),
+            Self::Bc3(data) => Some((data, wgpu::TextureFormat::Bc3RgbaUnormSrgb)),
+            Self::Bc7(data) => Some((data, wgpu::TextureFormat::Bc7RgbaUnormSrgb)),
+            _ => None,
         }
     }
 
@@ -65,6 +85,15 @@ impl<'a> Pixels<'a> {
             }
             Self::Bc3(data) => {
                 xhape_core::bc3_to_rgba_into(data, width, height, scratch);
+                scratch
+            }
+            Self::Bc7(data) => {
+                xhape_core::bc7_to_rgba_into(data, width, height, scratch);
+                scratch
+            }
+            Self::Ycocg(data) | Self::YcocgAlpha(data) => {
+                let alpha = matches!(self, Self::YcocgAlpha(_));
+                xhape_core::ycocg_to_rgba_into(data, width, height, alpha, scratch);
                 scratch
             }
             Self::Yuv(data, format) => {
@@ -102,6 +131,14 @@ impl<'a> Pixels<'a> {
             }
             Self::Bc3(data) => {
                 std::borrow::Cow::Owned(xhape_core::bc3_to_rgba(data, width, height))
+            }
+            Self::Bc7(data) => {
+                std::borrow::Cow::Owned(xhape_core::bc7_to_rgba(data, width, height))
+            }
+            Self::Ycocg(_) | Self::YcocgAlpha(_) => {
+                let mut out = Vec::new();
+                self.rgba_in(width, height, &mut out);
+                std::borrow::Cow::Owned(out)
             }
             Self::Yuv(data, format) => {
                 std::borrow::Cow::Owned(xhape_core::yuv420_to_rgba(data, width, height, format))

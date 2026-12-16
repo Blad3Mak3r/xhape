@@ -127,7 +127,8 @@ pub enum Decoding {
     Software,
     /// On the GPU, through FFmpeg's device of this name (`d3d11va`, `videotoolbox`, `vaapi`...).
     Hardware(&'static str),
-    /// On the GPU as a texture: the file is compressed as the GPU's own block format (`dxt1` or `dxt5`),
+    /// On the GPU as a texture: the file is compressed as the GPU's own block format (`dxt1`,
+    /// `dxt5`, `bc7`, `ycocg` or `ycocg+alpha`),
     /// so the CPU only undoes the file's light compression and the blocks are uploaded as they are.
     Texture(&'static str),
 }
@@ -185,17 +186,32 @@ pub enum Texture {
     Bc1,
     /// DXT5: with alpha, 16 bytes a block.
     Bc3,
+    /// BC7, with alpha, 16 bytes a block (HAP R).
+    Bc7,
+    /// Scaled YCoCg in a BC3 texture, opaque, 16 bytes a block (HAP Q): the GPU turns it into
+    /// colour.
+    Ycocg,
+    /// [`Texture::Ycocg`] followed by a BC4 texture with the alpha, 8 bytes a block (HAP Q Alpha).
+    YcocgAlpha,
     /// NV12 or P010, opaque: the luma plane then the interleaved chroma plane, rows without
     /// padding (see [`xhape_core::yuv420_len`]), and how the GPU turns them into colour.
     Yuv(xhape_core::Yuv420),
 }
 
 impl Texture {
-    /// Bytes of a texture of this kind, `width` and `height` being multiples of 4 for BC1 and BC3.
+    /// Whether the picture can be transparent.
+    pub(crate) fn alpha(self) -> bool {
+        matches!(self, Self::Bc3 | Self::Bc7 | Self::YcocgAlpha)
+    }
+
+    /// Bytes of a texture of this kind, `width` and `height` being multiples of 4 for the BC kinds.
     pub(crate) fn len(self, width: u32, height: u32) -> usize {
         match self {
             Self::Bc1 => xhape_core::bc1_len(width, height),
             Self::Bc3 => xhape_core::bc3_len(width, height),
+            Self::Bc7 => xhape_core::bc7_len(width, height),
+            Self::Ycocg => xhape_core::ycocg_len(width, height, false),
+            Self::YcocgAlpha => xhape_core::ycocg_len(width, height, true),
             Self::Yuv(format) => xhape_core::yuv420_len(width, height, format),
         }
     }
@@ -235,6 +251,15 @@ impl Frame {
             }
             Some((Texture::Bc3, blocks)) => {
                 Cow::Owned(xhape_core::bc3_to_rgba(blocks, self.width, self.height))
+            }
+            Some((Texture::Bc7, blocks)) => {
+                Cow::Owned(xhape_core::bc7_to_rgba(blocks, self.width, self.height))
+            }
+            Some((kind @ (Texture::Ycocg | Texture::YcocgAlpha), blocks)) => {
+                let mut out = Vec::new();
+                let alpha = *kind == Texture::YcocgAlpha;
+                xhape_core::ycocg_to_rgba_into(blocks, self.width, self.height, alpha, &mut out);
+                Cow::Owned(out)
             }
             Some((Texture::Yuv(format), planes)) => Cow::Owned(xhape_core::yuv420_to_rgba(
                 planes,
@@ -374,7 +399,7 @@ impl VideoFile {
             },
             has_audio,
             alpha: match texture {
-                Some(texture) => texture == Texture::Bc3,
+                Some(texture) => texture.alpha(),
                 None => alpha_decoder.is_some() || has_alpha(decoder.format()),
             },
         };
@@ -396,7 +421,10 @@ impl VideoFile {
             eof: false,
             decoding: match texture {
                 Some(Texture::Bc1) => Decoding::Texture("dxt1"),
-                // Only DXV and HAP are read as textures, which are BC1 or BC3.
+                Some(Texture::Bc7) => Decoding::Texture("bc7"),
+                Some(Texture::Ycocg) => Decoding::Texture("ycocg"),
+                Some(Texture::YcocgAlpha) => Decoding::Texture("ycocg+alpha"),
+                // Only DXV and HAP are read as textures, which are BC1, BC3, BC7 or YCoCg.
                 Some(_) => Decoding::Texture("dxt5"),
                 None => decoding,
             },
@@ -615,7 +643,7 @@ impl VideoFile {
             rgba: Arc::default(),
             texture: Some((texture, blocks)),
             shared: None,
-            alpha: texture == Texture::Bc3,
+            alpha: texture.alpha(),
         })
     }
 

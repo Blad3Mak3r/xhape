@@ -619,6 +619,123 @@ mod tests {
         }
     }
 
+    /// HAP Q (scaled YCoCg), HAP Q Alpha and HAP R (BC7) blocks are drawn on the GPU as the CPU
+    /// decodes them: YCoCg is converted by a pass of its own, BC7 is the GPU's own format.
+    #[test]
+    fn hap_textures_should_draw_as_the_cpu_decodes_them() {
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: capture test skipped");
+            return;
+        };
+        let (width, height) = (8u32, 8u32);
+        let white = [255u8; 8 * 8 * 4];
+        // YCoCg DXT5 blocks: luma 200 to 60 in the alpha block, and as RGB565 chroma end points
+        // around 128 with scale 1 (blue 0), so the conversion is nothing but additions.
+        let ycocg: Vec<u8> = (0..4u8)
+            .flat_map(|n| {
+                let word = |r: u16, g: u16| ((r >> 3) << 11) | ((g >> 2) << 5);
+                let (c0, c1) = (word(140 + n as u16, 120), word(116, 136 - n as u16));
+                let mut block = [200, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                block[2..8].copy_from_slice(&[0x88 + n, 0x1F, 0xC4, 0x51, 0x72, 0xA3]);
+                block[8..10].copy_from_slice(&c0.to_le_bytes());
+                block[10..12].copy_from_slice(&c1.to_le_bytes());
+                block[12..16].copy_from_slice(&[0x1B, 0xE4, 0x4E, 0xB1]);
+                block
+            })
+            .collect();
+        // The alpha: the two left blocks clear, the two right ones opaque.
+        let alpha: Vec<u8> = [0u8, 255, 0, 255]
+            .iter()
+            .flat_map(|v| [*v, *v, 0, 0, 0, 0, 0, 0])
+            .collect();
+        let with_alpha = [ycocg.clone(), alpha].concat();
+        // BC7 mode 6 blocks: every field a pattern, opaque alpha (127 and the P-bit make 255).
+        let bc7: Vec<u8> = (0..4u8)
+            .flat_map(|n| {
+                let mut block = [0u8; 16];
+                let mut at = 0usize;
+                let mut put = |value: u32, count: usize| {
+                    for i in 0..count {
+                        block[at / 8] |= u8::from(value >> i & 1 == 1) << (at % 8);
+                        at += 1;
+                    }
+                };
+                put(0b1000000, 7);
+                for value in [
+                    90 + u32::from(n) * 7,
+                    20,
+                    40,
+                    110 - u32::from(n) * 5,
+                    70,
+                    5,
+                    127,
+                    127,
+                ] {
+                    put(value, 7);
+                }
+                put(1, 1);
+                put(1, 1);
+                for i in 0..63 {
+                    put(u32::from((i * 5 + n as usize) % 7 > 2), 1);
+                }
+                block
+            })
+            .collect();
+        let cases: [(u64, crate::Pixels<'_>); 3] = [
+            (2, crate::Pixels::Ycocg(&ycocg)),
+            (3, crate::Pixels::YcocgAlpha(&with_alpha)),
+            (4, crate::Pixels::Bc7(&bc7)),
+        ];
+        for (id, pixels) in cases {
+            let picture = |id, pixels| {
+                Item::Picture(crate::Picture {
+                    id,
+                    width,
+                    height,
+                    pixels,
+                    place: [0.0, 0.0, 1.0, 1.0],
+                    opacity: 1.0,
+                    blend: crate::Blend::Alpha,
+                    mixer: None,
+                    effects: Default::default(),
+                    graph: None,
+                    graph_effects: None,
+                    projection: None,
+                    nearest: true,
+                })
+            };
+            let items = [picture(1, crate::Pixels::Rgba(&white)), picture(id, pixels)];
+            let mut frames = screen.capture(&items, (width, height), &Post::default(), 2);
+            frames.extend(screen.capture_finish());
+            assert!(screen.errors().lock().unwrap().is_none());
+            let frame = frames.last().expect("the frame arrives");
+            let cpu = pixels.rgba(width, height);
+            assert_eq!(frame.rgba.len(), cpu.len());
+            for (i, px) in frame.rgba.chunks_exact(4).enumerate() {
+                // Over white: where the picture is clear what is below shows.
+                let clear = cpu[i * 4 + 3] == 0;
+                let want: Vec<u8> = if clear {
+                    vec![255; 3]
+                } else {
+                    cpu[i * 4..i * 4 + 3].to_vec()
+                };
+                for c in 0..3 {
+                    assert!(
+                        px[c].abs_diff(want[c]) <= 3,
+                        "picture {id} pixel {i} channel {c}: GPU {}, CPU {}",
+                        px[c],
+                        want[c]
+                    );
+                }
+            }
+        }
+        eprintln!("BC textures: {}", screen.bc_textures);
+        assert!(
+            !screen.bc_textures || screen.ycocg.is_some(),
+            "the GPU converted the YCoCg blocks"
+        );
+    }
+
     /// Two YUV pictures with other matrices and ranges in one frame are converted in the frame's
     /// encoder and submitted once: each keeps its own parameters.
     #[test]
