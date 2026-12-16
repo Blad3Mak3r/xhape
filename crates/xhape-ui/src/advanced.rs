@@ -587,6 +587,7 @@ impl<E: Host> AdvancedOutput<E> {
         data.set_grid_on(tools.grid);
         data.set_snap_on(tools.snap);
         data.set_guides_on(tools.guides);
+        data.set_linked_on(tools.linked);
         data.set_grid_w(tools.grid_width.to_string().into());
         data.set_grid_h(tools.grid_height.to_string().into());
         data.set_snap_d(tools.snap_distance.to_string().into());

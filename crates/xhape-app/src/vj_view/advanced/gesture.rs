@@ -39,6 +39,7 @@ impl Gesture {
         viewport: (f32, f32),
         pointer: Point,
         handle: Option<(Point, Point)>,
+        linked: bool,
     ) -> Self {
         let targets = selection
             .surfaces
@@ -55,6 +56,7 @@ impl Gesture {
                     "kind": kind,
                     "id": surface.id,
                     "points": (!selection.points.is_empty()).then_some(&selection.points),
+                    "linked": linked,
                 })
             })
             .collect();

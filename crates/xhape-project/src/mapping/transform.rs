@@ -27,6 +27,10 @@ struct Target {
     kind: Kind,
     id: String,
     points: Option<Vec<usize>>,
+    /// A slice corner moved alone drags the two corners that share its edges along their axis, so the quad keeps
+    /// its sides straight.
+    #[serde(default)]
+    linked: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -165,6 +169,10 @@ impl<'a> Shape<'a> {
                 0.0
             },
         })
+    }
+
+    fn linked(&self) -> bool {
+        self.target.linked && self.target.kind == Kind::SliceOutput && self.original.len() == 4
     }
 
     fn geometry_edit(self, points: Vec<Point>) -> Result<MappingGeometryEdit> {
@@ -702,6 +710,14 @@ pub fn preview_mapping_transform(
                     Gesture::Rotate { .. } => rotate(before, anchor, *viewport, rotation),
                 };
             }
+            if let (true, Gesture::Move { .. }, [index]) =
+                (shape.linked(), gesture, shape.selected.as_slice())
+            {
+                // Corners run clockwise from the top left: `^ 1` shares the horizontal edge, `3 - i` the vertical.
+                let delta = difference(to, from);
+                after[index ^ 1].y = shape.original[index ^ 1].y + delta.y;
+                after[3 - index].x = shape.original[3 - index].x + delta.x;
+            }
             after
         })
         .collect();
@@ -839,6 +855,36 @@ mod tests {
         );
         assert_eq!(screen.slices[0].corners[0], FULL_CORNERS[0]);
         assert!((screen.slices[0].corners[2].x - 1.1).abs() < 0.0001);
+    }
+
+    #[test]
+    fn a_linked_corner_drags_the_corners_on_its_edges() {
+        let screen = screen();
+        let go = |linked: bool| {
+            let transform = serde_json::from_value(json!({
+                "targets": [{"kind": "sliceOutput", "id": "slice", "points": [2], "linked": linked}],
+                "gesture": {"kind": "move", "from": {"x": 1.0, "y": 1.0}, "to": {"x": 0.9, "y": 0.8}},
+                "viewport": {"width": 100, "height": 100},
+            }))
+            .unwrap();
+            let MappingGeometryEdit::SliceOutput { corners, .. } =
+                preview_mapping_transform(&screen, &transform)
+                    .unwrap()
+                    .edits
+                    .remove(0)
+            else {
+                unreachable!()
+            };
+            corners
+        };
+        let free = go(false);
+        assert_eq!(free[3], FULL_CORNERS[3]);
+        assert_eq!(free[1], FULL_CORNERS[1]);
+        let linked = go(true);
+        assert!((linked[3].y - 0.8).abs() < 1e-5 && linked[3].x == 0.0);
+        assert!((linked[1].x - 0.9).abs() < 1e-5 && linked[1].y == 0.0);
+        assert_eq!(linked[0], FULL_CORNERS[0]);
+        assert_eq!(linked[2], free[2]);
     }
 
     #[test]

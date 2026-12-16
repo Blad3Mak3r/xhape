@@ -678,7 +678,9 @@ the screen's properties, and it is part of the show, so it is undone like any ot
 **Grid** shows a pixel grid on the stage. Set its cell width (**X**) and height (**Y**) in composition pixels in
 **Input selection** or screen pixels in **Output transformation**. **Snap** aligns to the grid and to visible shapes.
 It works even when the grid and guides are hidden. **Snap distance** controls how close you must drag in interface
-pixels. **Guides** shows the active alignment lines. Hold **Alt** while dragging to toggle snapping for that drag.
+pixels. **Guides** shows the active alignment lines. **Linked points** (on by default) makes a slice corner dragged alone pull the two corners that share its edges along
+the same axis: move the bottom-right corner up and the bottom-left rises with it, move it sideways and the top-right
+follows, so the slice stays a rectangle. Turn it off to move one corner freely. Hold **Alt** while dragging to toggle snapping for that drag.
 These settings are saved on this computer.
 
 Click a shape or point to select it. **Shift-click** adds or removes shapes from the selection, or points within one

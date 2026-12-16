@@ -351,6 +351,7 @@ impl Advanced {
             viewport,
             at,
             handle,
+            self.tools.linked,
         ));
         true
     }

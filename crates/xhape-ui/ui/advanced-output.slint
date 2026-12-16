@@ -87,6 +87,7 @@ export global AoData {
     in property <bool> grid-on;
     in property <bool> snap-on;
     in property <bool> guides-on;
+    in property <bool> linked-on;
     in property <string> grid-w;
     in property <string> grid-h;
     in property <string> snap-d;
@@ -97,7 +98,7 @@ export global AoData {
     callback mode-picked(int);
     callback composition-typed(int, string);
     callback pattern-flipped();
-    // A switch of the tools: 0 grid, 1 snap, 2 guides.
+    // A switch of the tools: 0 grid, 1 snap, 2 guides, 3 linked points.
     callback tool-flipped(int);
     callback tool-typed(int, string);
     callback screen-added();
@@ -524,7 +525,7 @@ component Middle inherits Rectangle {
                 Rectangle {
                     y: (parent.height - self.height) / 2;
                     height: 28px;
-                    width: 2px + 3 * 24px + 2 * 2px + 2px;
+                    width: 2px + 4 * 24px + 3 * 2px + 2px;
                     background: Theme.vj-well;
                     border-radius: Theme.radius-control;
                     switches := HorizontalLayout {
@@ -548,6 +549,12 @@ component Middle inherits Rectangle {
                             on: AoData.guides-on;
                             tip: @tr("vj.ao.guides" => "Guides");
                             flipped => { AoData.tool-flipped(2); }
+                        }
+                        AoToggle {
+                            icon: "linked";
+                            on: AoData.linked-on;
+                            tip: @tr("vj.ao.linked" => "Linked points");
+                            flipped => { AoData.tool-flipped(3); }
                         }
                     }
                 }
