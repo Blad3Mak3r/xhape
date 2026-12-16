@@ -343,7 +343,7 @@ impl Advanced {
         if shift && !grip {
             return true;
         }
-        self.gesture = Some(Gesture::begin(
+        let mut gesture = Gesture::begin(
             &screen,
             self.stage,
             &self.selection,
@@ -351,8 +351,9 @@ impl Advanced {
             viewport,
             at,
             handle,
-            self.tools.linked,
-        ));
+        );
+        gesture.linked = self.tools.linked;
+        self.gesture = Some(gesture);
         true
     }
 
