@@ -686,6 +686,9 @@ fn frame_pixels(frame: &xhape_video::Frame) -> Pixels<'_> {
     match &frame.texture {
         Some((xhape_video::Texture::Bc1, blocks)) => Pixels::Bc1(blocks),
         Some((xhape_video::Texture::Bc3, blocks)) => Pixels::Bc3(blocks),
+        Some((xhape_video::Texture::Bc7, blocks)) => Pixels::Bc7(blocks),
+        Some((xhape_video::Texture::Ycocg, blocks)) => Pixels::Ycocg(blocks),
+        Some((xhape_video::Texture::YcocgAlpha, blocks)) => Pixels::YcocgAlpha(blocks),
         Some((xhape_video::Texture::Yuv(format), planes)) => Pixels::Yuv(planes, *format),
         None => Pixels::Rgba(&frame.rgba),
     }
