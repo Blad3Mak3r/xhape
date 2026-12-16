@@ -65,6 +65,11 @@ mod tests {
         assert_eq!(rgba.len(), 64);
         // 7 bits and the P-bit make 8: (100 << 1) | 1, (50 << 1) | 1, (10 << 1) | 1, (127 << 1) | 1.
         assert_eq!(&rgba[..4], &[201, 101, 21, 255]);
-        assert!(rgba.chunks_exact(4).all(|px| px == [201, 101, 21, 255]));
+        assert!(
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| px == &[201, 101, 21, 255])
+        );
     }
 }

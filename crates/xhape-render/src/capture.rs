@@ -711,7 +711,7 @@ mod tests {
             let frame = frames.last().expect("the frame arrives");
             let cpu = pixels.rgba(width, height);
             assert_eq!(frame.rgba.len(), cpu.len());
-            for (i, px) in frame.rgba.chunks_exact(4).enumerate() {
+            for (i, px) in frame.rgba.as_chunks::<4>().0.iter().enumerate() {
                 // Over white: where the picture is clear what is below shows.
                 let clear = cpu[i * 4 + 3] == 0;
                 let want: Vec<u8> = if clear {

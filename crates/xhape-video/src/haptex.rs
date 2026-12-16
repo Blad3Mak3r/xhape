@@ -383,7 +383,7 @@ mod tests {
             let mut picture = frame::Video::new(format::Pixel::RGBA, 64, 32);
             let stride = picture.stride(0);
             for (y, row) in picture.data_mut(0).chunks_mut(stride).take(32).enumerate() {
-                for (x, px) in row.chunks_exact_mut(4).take(64).enumerate() {
+                for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().take(64).enumerate() {
                     let at = (x + y + index * 9) as u8;
                     px.copy_from_slice(&[at.wrapping_mul(4), (y * 8) as u8, 255 - at, 255]);
                 }
