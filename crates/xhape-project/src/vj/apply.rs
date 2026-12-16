@@ -140,6 +140,7 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
         VjOp::LayerAutopilot { layer, mode } => vj.layer_mut(&layer)?.autopilot = mode,
         VjOp::LayerBypass { layer, on } => vj.layer_mut(&layer)?.bypass = on,
         VjOp::LayerSolo { layer, on } => vj.layer_mut(&layer)?.solo = on,
+        VjOp::LayerColor { layer, color } => vj.layer_mut(&layer)?.color = color,
         VjOp::LayerCollapse { layer, on } => vj.layer_mut(&layer)?.collapsed = on,
         VjOp::GroupLayers { layers } => crate::vj_groups::group_layers(vj, &layers, new_id())?,
         VjOp::LayerGroup { layer, group, to } => {

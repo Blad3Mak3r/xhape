@@ -469,6 +469,11 @@ impl VjView {
             group_row: false,
             count: Default::default(),
             in_group: row.group.is_some(),
+            tint: row
+                .color
+                .map(|[r, g, b]| slint::Color::from_rgb_u8(r, g, b))
+                .unwrap_or_default(),
+            has_tint: row.color.is_some(),
             transition_mode: row_of(&self.transition_rows, &row.transition_pick),
             image: row
                 .clip_id
@@ -516,6 +521,8 @@ impl VjView {
             }
             .into(),
             in_group: false,
+            tint: Default::default(),
+            has_tint: false,
             transition_mode: -1,
             image: Default::default(),
         }

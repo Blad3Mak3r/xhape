@@ -151,6 +151,11 @@ pub enum VjOp {
         layer: String,
         on: bool,
     },
+    /// Colours the layer's header, or clears the colour with `None`.
+    LayerColor {
+        layer: String,
+        color: Option<LayerColor>,
+    },
     /// Folds the layer's row on the grid, or unfolds it.
     LayerCollapse {
         layer: String,

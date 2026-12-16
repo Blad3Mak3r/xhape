@@ -97,7 +97,7 @@ Use sample media you can redistribute and match the pixel density when adding a 
 | `outputs-*.jpg` | Two projector windows side by side. |
 | `mapping-*.jpg` | Preferences > Outputs > Video with a slice selected. |
 | `vj-test-card.webp` | VJ LED slice test output. A WebP copy of `docs/screenshots/test-card-led.png`. |
-| `vj-workspace.webp` | The VJ workspace playing *Club night*, resized to 1920 × 1200 and converted to WebP. |
+| `vj-workspace.webp` | The VJ workspace playing *Club night*, rendered at 1920 × 1080 at the interface's own size (no scaling) and converted to WebP. |
 
 ## Preview locally
 

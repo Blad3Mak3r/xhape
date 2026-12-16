@@ -279,3 +279,20 @@ fn autopilot_should_pick_next_previous_and_random_skipping_empty_cells() {
     assert_eq!(Autopilot::Next.pick(&[false, false], None, 0), None);
     assert_eq!(Autopilot::Next.pick(&[], None, 0), None);
 }
+
+#[test]
+fn a_layer_takes_a_colour_and_loses_it() {
+    let (mut project, mut new_id) = vj_project();
+    let layer = project.vj.layers[0].id.clone();
+    let op = |color| VjOp::LayerColor {
+        layer: layer.clone(),
+        color,
+    };
+    run(&mut project, op(Some(LayerColor::Teal)), &mut new_id);
+    assert_eq!(project.vj.layers[0].color, Some(LayerColor::Teal));
+    let json = serde_json::to_string(&project.vj.layers[0]).unwrap();
+    assert!(json.contains(r#""color":"teal""#));
+    run(&mut project, op(None), &mut new_id);
+    let json = serde_json::to_string(&project.vj.layers[0]).unwrap();
+    assert!(!json.contains("color"));
+}
