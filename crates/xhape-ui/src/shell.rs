@@ -177,6 +177,15 @@ impl Shell {
         show(&launcher)?;
         windowing::place(&launcher, None, WindowPresentation::Above);
         self.windows.borrow_mut().launcher = Some(launcher);
+        // Known at once, so the launcher can say what it is about to open.
+        self.background(
+            |app| app.launch_target().map(|(_, name)| name),
+            |shell, name| {
+                if let (Some(name), Some(launcher)) = (name, &shell.windows.borrow().launcher) {
+                    launcher.set_opening(name.into());
+                }
+            },
+        );
         let app = Arc::clone(&self.app);
         self.background(
             move |_| {

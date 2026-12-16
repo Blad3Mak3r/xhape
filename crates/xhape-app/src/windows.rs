@@ -103,6 +103,11 @@ fn editor_url(path: Option<&Path>, mode: ProjectMode, template: Option<&str>) ->
     }
 }
 
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+}
+
 /// The kind of show in `path`. The normal project open still reports an unreadable or malformed
 /// file to the editor.
 fn opening_mode(path: &Path) -> ProjectMode {
@@ -141,10 +146,39 @@ impl App {
         if recoveries.is_ok_and(|entries| !entries.is_empty()) {
             return Ok(AfterLauncher::Welcome);
         }
-        Ok(match self.pending_open().path() {
-            Some(path) => AfterLauncher::Editor(editor_url(Some(&path), opening_mode(&path), None)),
+        Ok(match self.launch_target() {
+            Some((path, _)) => {
+                let url = editor_url(Some(&path), opening_mode(&path), None);
+                self.pending_open().set(path);
+                AfterLauncher::Editor(url)
+            }
             None => AfterLauncher::Welcome,
         })
+    }
+
+    /// The project Xhape opens by itself at launch and its name: the file the system asked for, or
+    /// else the project used last when the preference is on. `None` when recovery records are
+    /// waiting (the welcome window offers them) or nothing readable is there.
+    pub fn launch_target(&self) -> Option<(PathBuf, String)> {
+        let recoveries = xhape_project::recovery::list(self.recovery_dir());
+        if recoveries.is_ok_and(|entries| !entries.is_empty()) {
+            return None;
+        }
+        if let Some(path) = self.pending_open().path() {
+            let name =
+                xhape_project::read_meta(&path).map_or_else(|_| file_stem(&path), |m| m.name);
+            return Some((path, name));
+        }
+        let wanted = self
+            .preferences_get()
+            .map_or(true, |prefs| prefs.reopen_last.unwrap_or(true));
+        if !wanted {
+            return None;
+        }
+        self.recents_list()
+            .into_iter()
+            .next()
+            .and_then(|show| show.meta.map(|meta| (show.path, meta.name)))
     }
 
     /// Readies the open of the editor, which opens `path` (or the pending file when `use_pending`)
@@ -299,5 +333,31 @@ mod tests {
         assert_eq!(pending.path(), Some(show.clone()));
         assert_eq!(pending.take(), Some(show));
         assert_eq!(pending.path(), None);
+    }
+
+    #[test]
+    fn launch_target_should_reopen_the_last_project_unless_the_preference_is_off() {
+        use crate::preferences::Change;
+        use xhape_project::FrameRate;
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(crate::Paths {
+            data: dir.path().to_path_buf(),
+            logs: dir.path().to_path_buf(),
+            cache: dir.path().to_path_buf(),
+        });
+        assert_eq!(app.launch_target(), None);
+        let project = app
+            .project_new("Tour".into(), FrameRate::Fps25, None)
+            .unwrap()
+            .project;
+        let path = dir.path().join("tour.xhape");
+        app.project_save(project, path.clone()).unwrap();
+
+        assert_eq!(app.launch_target(), Some((path, "Tour".to_owned())));
+
+        app.preferences_change(Change::ReopenLast { on: false })
+            .unwrap();
+        assert_eq!(app.launch_target(), None);
     }
 }

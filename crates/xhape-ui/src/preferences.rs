@@ -600,6 +600,7 @@ impl Data {
                 }
             }
             _ => {
+                rows.push(toggle("reopen", t("reopen"), p.reopen_last.unwrap_or(true)));
                 let mut row = select(
                     "language",
                     t("language"),
@@ -801,6 +802,7 @@ impl Data {
             "snap" => Change::SnapshotDir { dir: dir() },
             "rec" => Change::RecordingsDir { dir: dir() },
             "add" => Change::SnapshotMedia { on },
+            "reopen" => Change::ReopenLast { on },
             "frames" => {
                 let mut prefs = graphics::state().saved;
                 prefs.output_frame_latency = index as u32 + 1;

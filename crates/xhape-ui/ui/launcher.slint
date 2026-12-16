@@ -21,6 +21,8 @@ export component LauncherWindow inherits BaseWindow {
     ];
     // Every check is done: nothing is left to name but the hand-over.
     in property <bool> finished;
+    // The name of the project Xhape is about to open by itself; empty when it opens the welcome window.
+    in property <string> opening;
     title: @tr("app.title" => "Xhape");
     background: Theme.screen;
     no-frame: true;
@@ -47,7 +49,8 @@ export component LauncherWindow inherits BaseWindow {
     }
     // The first check that has not answered yet; once all have, the hand-over.
     pure function current() -> string {
-        root.finished ? @tr("launcher.starting" => "Starting")
+        root.opening != "" ? @tr("launcher.opening" => "Opening “{0}”", root.opening)
+            : root.finished ? @tr("launcher.starting" => "Starting")
             : root.open(0) ? root.step-label(0)
             : root.open(1) ? root.step-label(1)
             : root.open(2) ? root.step-label(2)
