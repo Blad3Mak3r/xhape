@@ -11,7 +11,7 @@ pub fn bc3_len(width: u32, height: u32) -> usize {
 }
 
 /// The 16 alpha values of a block, row by row: two end points and 3-bit indexes into them.
-fn alphas(block: &[u8]) -> [u8; 16] {
+pub(crate) fn alphas(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
     let mut out = [0; 16];
     for (half, bits) in block[2..8].as_chunks::<3>().0.iter().enumerate() {
