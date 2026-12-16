@@ -10,6 +10,8 @@ pub(crate) struct GridSources<'a> {
     /// The last frame the output windows made, shared among them; `None` evaluates every time.
     /// With the session revision the grid was copied at.
     pub shared: Option<(&'a SharedFrame, u64)>,
+    /// The layers and groups slices cut instead of the composition: drawn into their own routes.
+    pub slices: &'a xhape_project::mapping::SliceSources,
 }
 
 /// How long a frame evaluated for one window is reused by the others: windows on the same refresh
@@ -151,7 +153,7 @@ fn evaluate(
     GridFrame {
         shown,
         looks,
-        routes: route_looks(&play, drawn),
+        routes: route_looks_for(&play, drawn, sources.slices),
         time: xhape_render::Time {
             seconds: clock.seconds,
             beats,
@@ -164,6 +166,10 @@ fn evaluate(
 #[derive(Clone)]
 pub(crate) struct RouteLook {
     id: String,
+    /// A slice cuts this layer: it is drawn into a route of its own.
+    sliced: bool,
+    /// The route that keeps the picture of the layer's group, when a slice cuts the group.
+    group_route: Option<usize>,
     source: Option<String>,
     mask: Option<String>,
     route_only: bool,
@@ -180,11 +186,51 @@ pub(super) fn route_looks(
     play: &xhape_video::GridPlay,
     vj: &xhape_project::vj::Vj,
 ) -> Vec<RouteLook> {
-    if !vj
-        .layers
-        .iter()
-        .any(|layer| layer.route_only || layer.source_layer.is_some() || layer.mask_layer.is_some())
-    {
+    route_looks_for(play, vj, &Default::default())
+}
+
+/// The route a slice cutting the layer `id` reads: its place from the top of the grid.
+pub(crate) fn layer_route(vj: &xhape_project::vj::Vj, id: &str) -> Option<usize> {
+    vj.layers.iter().rev().position(|layer| layer.id == id)
+}
+
+/// The route a slice cutting the group `id` reads: after the layers' routes, in the groups' order.
+pub(crate) fn group_route(vj: &xhape_project::vj::Vj, id: &str) -> Option<usize> {
+    let at = vj.groups.iter().position(|group| group.id == id)?;
+    Some(xhape_render::MAX_LAYERS + at)
+}
+
+/// The route a slice cuts instead of the composition, when it still exists.
+pub(crate) fn source_route(
+    vj: Option<&xhape_project::vj::Vj>,
+    source: &xhape_project::mapping::SliceSource,
+) -> Option<usize> {
+    use xhape_project::mapping::SliceSource;
+    match (vj?, source) {
+        (_, SliceSource::Composition) => None,
+        (vj, SliceSource::Layer(id)) => layer_route(vj, id),
+        (vj, SliceSource::Group(id)) => group_route(vj, id),
+    }
+}
+
+pub(super) fn route_looks_for(
+    play: &xhape_video::GridPlay,
+    vj: &xhape_project::vj::Vj,
+    slices: &xhape_project::mapping::SliceSources,
+) -> Vec<RouteLook> {
+    let sliced = |layer: &xhape_project::vj::Layer| {
+        slices.layers.contains(&layer.id)
+            || layer
+                .group
+                .as_ref()
+                .is_some_and(|group| slices.groups.contains(group))
+    };
+    if !vj.layers.iter().any(|layer| {
+        layer.route_only
+            || layer.source_layer.is_some()
+            || layer.mask_layer.is_some()
+            || sliced(layer)
+    }) {
         return Vec::new();
     }
     vj.layers
@@ -192,6 +238,12 @@ pub(super) fn route_looks(
         .rev()
         .map(|layer| RouteLook {
             id: layer.id.clone(),
+            sliced: slices.layers.contains(&layer.id),
+            group_route: layer
+                .group
+                .as_ref()
+                .filter(|group| slices.groups.contains(group))
+                .and_then(|group| group_route(vj, group)),
             source: layer.source_layer.clone(),
             mask: layer.mask_layer.clone(),
             route_only: layer.route_only,
@@ -235,9 +287,13 @@ pub(super) fn masks_of(masks: &[xhape_project::mapping::Mask]) -> Vec<Mask> {
         .collect()
 }
 
-pub(super) fn quad_of(slice: &xhape_project::mapping::Slice) -> Quad {
+pub(super) fn quad_of(
+    slice: &xhape_project::mapping::Slice,
+    vj: Option<&xhape_project::vj::Vj>,
+) -> Quad {
     let r = &slice.input;
     Quad {
+        source: source_route(vj, &slice.source),
         input: [r.x, r.y, r.width, r.height],
         corners: slice.corners.map(|p| [p.x, p.y]),
         soft: [
@@ -342,7 +398,7 @@ pub(crate) fn items<'a>(
                     && effects.is_identity();
                 items.push(Item::Group(Group {
                     route: None,
-pictures: inner,
+                    pictures: inner,
                     graph_effects,
                     opacity: look.opacity,
                     blend: blend(look.blend),
@@ -424,6 +480,7 @@ pub(crate) fn routed_items<'a>(
         let mask = route.mask.as_deref().and_then(route_index);
         let needed = source.is_some()
             || mask.is_some()
+            || route.sliced
             || routes.iter().any(|other| {
                 other.source.as_deref() == Some(&route.id)
                     || other.mask.as_deref() == Some(&route.id)
@@ -563,8 +620,8 @@ pub(crate) fn routed_items<'a>(
         {
             grouped.reverse();
             shown_items.push(Item::Group(Group {
-                route: None,
-pictures: grouped,
+                route: run[0].group_route,
+                pictures: grouped,
                 graph_effects: stack_effects(&look.effects, library, time, look.effects_wet),
                 opacity: look.opacity,
                 blend: blend(look.blend),

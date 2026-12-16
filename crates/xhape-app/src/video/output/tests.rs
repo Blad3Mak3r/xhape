@@ -208,6 +208,55 @@ fn a_route_only_layer_feeds_an_empty_layer_below_it() {
 }
 
 #[test]
+fn a_layer_cut_by_a_slice_is_drawn_into_its_own_route() {
+    let mut vj = grid();
+    for layer in &mut vj.layers {
+        (layer.bypass, layer.crossfade, layer.opacity, layer.master) = (false, None, 1.0, 1.0);
+        layer.transition = 0.0;
+        layer.blend = Blend::Alpha;
+    }
+    let tick = Tick::default();
+    let mut play = GridPlay::default();
+    play.launch(&vj, "c", tick);
+    let shown = shown(&vj, &play, tick);
+    let looks = looks_of(&play, &vj, tick);
+    // Nothing is cut by a slice: the plain path, with no routes.
+    assert!(route_looks(&play, &vj).is_empty());
+    let slices = xhape_project::mapping::SliceSources {
+        layers: vec!["l2".into()],
+        groups: Vec::new(),
+    };
+    let routes = route_looks_for(&play, &vj, &slices);
+    assert_eq!(routes.len(), vj.layers.len());
+    let drawn = routed_items(
+        &shown,
+        &[],
+        &looks,
+        &routes,
+        None,
+        (1920, 1080),
+        (Default::default(), false),
+        None,
+    );
+    let at = layer_route(&vj, "l2").unwrap();
+    assert!(
+        drawn
+            .iter()
+            .any(|item| matches!(item, Item::Route { index, .. } if *index == at)),
+        "the layer a slice cuts has a route"
+    );
+    // The slice's quad reads that route; a layer that is gone, or the composition, reads none.
+    use xhape_project::mapping::SliceSource;
+    assert_eq!(
+        source_route(Some(&vj), &SliceSource::Layer("l2".into())),
+        Some(at)
+    );
+    assert_eq!(source_route(Some(&vj), &SliceSource::Layer("gone".into())), None);
+    assert_eq!(source_route(Some(&vj), &SliceSource::Composition), None);
+    assert_eq!(source_route(None, &SliceSource::Layer("l2".into())), None);
+}
+
+#[test]
 fn a_routed_transition_draws_the_arriving_clip_over_the_leaving_clip() {
     let mut vj = grid();
     for layer in &mut vj.layers {

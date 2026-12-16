@@ -233,7 +233,7 @@ impl VideoOutputs {
                     .slices
                     .iter()
                     .filter(|slice| !slice.hidden)
-                    .map(quad_of)
+                    .map(|slice| quad_of(slice, None))
                     .collect()
             };
             xhape_render::map_screen(
