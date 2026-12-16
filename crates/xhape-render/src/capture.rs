@@ -301,6 +301,7 @@ impl Screen {
     }
 
     /// The passes that draw the composition into `view`, of `size` pixels.
+    #[allow(clippy::too_many_arguments)]
     fn encode_frame(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
