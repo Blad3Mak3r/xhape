@@ -13,6 +13,7 @@ xhape-capture = { path = "../xhape-capture" }
 xhape-svg = { path = "../xhape-svg" }
 thiserror = "2.0.21"
 jpeg-encoder = "0.7"
+snap = "1.1"
 ffmpeg-next = { version = "9.1.0", default-features = false, features = ["format", "codec", "software-scaling", "software-resampling"] }
 
 [target.'cfg(windows)'.dependencies]

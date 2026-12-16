@@ -12,6 +12,7 @@ mod dxv;
 mod generate;
 mod grid;
 mod hap;
+mod haptex;
 mod layers;
 mod mapping;
 mod player;
