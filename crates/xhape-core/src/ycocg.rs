@@ -20,7 +20,7 @@ pub fn ycocg_len(width: u32, height: u32, alpha: bool) -> usize {
 pub fn ycocg_to_rgba_into(blocks: &[u8], width: u32, height: u32, alpha: bool, out: &mut Vec<u8>) {
     let colour = bc3_len(width, height).min(blocks.len());
     bc3_to_rgba_into(&blocks[..colour], width, height, out);
-    for px in out.chunks_exact_mut(4) {
+    for px in out.as_chunks_mut::<4>().0 {
         let (luma, scale) = (i32::from(px[3]), (i32::from(px[2]) >> 3) + 1);
         let co = (i32::from(px[0]) - 128) / scale;
         let cg = (i32::from(px[1]) - 128) / scale;
