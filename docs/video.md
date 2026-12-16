@@ -54,8 +54,12 @@ closes it when none does. See [Live input](vj-generators.md#live-input-liveinput
   recordings, `Frame::rgba()` decodes them on the CPU (`xhape-core`'s `bc1.rs` and `bc3.rs`, byte for byte as FFmpeg
   does). YCG6 and YG10 go through FFmpeg as before.
   HAP and HAP Alpha (DXT1 and DXT5, also in chunks) take the same way (`haptex.rs`, after FFmpeg's `hapdec` and the HAP
-  specification): the CPU undoes Snappy and the blocks are uploaded as they are. HAP Q, HAP Q Alpha and HAP R go through
-  FFmpeg as before.
+  specification): the CPU undoes Snappy and the blocks are uploaded as they are. So do HAP Q (scaled YCoCg in a BC3
+  texture), HAP Q Alpha (that and a BC4 alpha texture, in a multiple-images section) and HAP R (BC7). One pass on the
+  GPU turns the YCoCg blocks into the picture's RGBA texture (`xhape-render`'s `ycocg.rs`); BC7 is the GPU's own format.
+  On the CPU (`Frame::rgba()`, a GPU without BC textures) `xhape-core`'s `ycocg.rs` is FFmpeg's `dxt5ys` bit for bit and
+  `bc7.rs` decodes BC7. FFmpeg cannot read HAP Q Alpha or HAP R at all, so a file in those variants plays only here;
+  the HAP float variants (BC6) and alpha-only HAP still go through FFmpeg.
 - **`VideoPlayer`**: one `VideoFile` on a thread of its own. The caller requests the frame the clock is at and
   reads the newest decoded one; only the newest request is decoded, so a slow decode drops frames instead of
   lagging behind the clock. The thread never logs: it counts decoded, skipped and failed requests in atomics
@@ -125,7 +129,7 @@ done, `project_replace_video` (`Session::replace_video`) makes it a new asset in
 old one and moves every clip of every timeline onto it, keeping their place, trim, fit and fades: one step of undo,
 which brings the old file back. A save keeps only the asset in use.
 
-HAP and HAP Alpha are read as textures (see `VideoFile`): a 4K frame is uploaded as 4 MB (8 MB with alpha) of blocks instead of 33 MB of RGBA. HAP Q, HAP Q Alpha and HAP R still come from FFmpeg as RGBA.
+HAP, HAP Alpha, HAP Q, HAP Q Alpha and HAP R are read as textures (see `VideoFile`): a 4K frame is uploaded as 4 MB (HAP), 8 MB (HAP Alpha, HAP Q, HAP R) or 12 MB (HAP Q Alpha) of blocks instead of 33 MB of RGBA. The log names the path as `gpu texture` followed by `dxt1`, `dxt5`, `ycocg`, `ycocg+alpha` or `bc7`.
 
 ## Recording the composition
 
