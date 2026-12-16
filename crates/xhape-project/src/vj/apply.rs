@@ -282,6 +282,12 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
         }
         VjOp::RenameColumn { column, name } => {
             let (deck, at) = vj.column_index(&column)?;
+            // A column name sits in a narrow header, so it is cut to a shorter limit than other names.
+            let name = name
+                .trim()
+                .chars()
+                .take(MAX_COLUMN_NAME)
+                .collect::<String>();
             vj.decks[deck].columns[at].name = typed_name(&name)?;
         }
         VjOp::PlaceVideo {
@@ -896,6 +902,9 @@ fn graph_generator<'a>(
         _ => Ok(None),
     }
 }
+
+/// The most characters a column name keeps.
+pub const MAX_COLUMN_NAME: usize = 24;
 
 /// A typed name, or `None` for an empty one (the default name).
 fn typed_name(name: &str) -> Result<Option<String>> {
