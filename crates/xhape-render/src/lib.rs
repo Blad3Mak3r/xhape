@@ -73,6 +73,10 @@ pub struct Quad {
     pub soft: [f32; 4],
     /// The fade's curve: 1 fades the light evenly; more keeps it brighter longer, less darker.
     pub gamma: f32,
+    /// The routed layer (the index of its [`Item::Route`]) the quad cuts instead of the
+    /// composition, which is drawn without the composition's effects; a route that is not drawn
+    /// this frame leaves the composition in its place.
+    pub source: Option<usize>,
 }
 
 /// Most quads drawn at once.
@@ -142,7 +146,8 @@ struct Uploaded {
 struct Staged<'a> {
     steps: Vec<compose::Drawn<'a>>,
     program: std::ops::Range<u32>,
-    result: std::ops::Range<u32>,
+    /// The vertices of the quads, one run for each stretch of quads with the same source.
+    result: Vec<(Option<usize>, std::ops::Range<u32>)>,
 }
 
 /// A window the GPU can draw on.
@@ -860,7 +865,7 @@ impl Screen {
             post,
             composition,
         );
-        self.present_pass(&mut encoder, &view, items, staged.result);
+        self.present_pass(&mut encoder, &view, items, &staged.result);
         if let Some(timer) = &mut self.gpu_timer {
             timer.end(&mut encoder);
         }
@@ -1162,9 +1167,19 @@ impl Screen {
         let first = data.len() as u32;
         data.extend(vertices(&whole[0]));
         let program = first..data.len() as u32;
-        let first = data.len() as u32;
-        data.extend(quads.iter().flat_map(vertices));
-        let result = first..data.len() as u32;
+        let mut result: Vec<(Option<usize>, std::ops::Range<u32>)> = Vec::new();
+        for quad in quads {
+            // Only a route that is drawn this frame is a source; else the composition is.
+            let source = quad
+                .source
+                .filter(|&index| self.routes.get(index).is_some_and(Option::is_some));
+            let at = data.len() as u32;
+            data.extend(vertices(quad));
+            match result.last_mut() {
+                Some((last, range)) if *last == source => range.end = data.len() as u32,
+                _ => result.push((source, at..data.len() as u32)),
+            }
+        }
         for (buffer, bank) in self
             .effects
             .iter()
@@ -1203,7 +1218,7 @@ impl Screen {
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         items: &[Item<'_>],
-        result: std::ops::Range<u32>,
+        result: &[(Option<usize>, std::ops::Range<u32>)],
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("picture"),
@@ -1224,8 +1239,13 @@ impl Screen {
         {
             pass.set_bind_group(1, &compose.window_group, &[]);
             pass.set_pipeline(&self.present);
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(result, 0..1);
+            for (source, range) in result {
+                let picture = source
+                    .and_then(|index| self.routes.get(index)?.as_ref())
+                    .map_or(group, |route| &route.picture);
+                pass.set_bind_group(0, picture, &[]);
+                pass.draw(range.clone(), 0..1);
+            }
         }
     }
 

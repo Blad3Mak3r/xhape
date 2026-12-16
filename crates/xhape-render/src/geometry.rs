@@ -20,6 +20,7 @@ pub fn fitted_quad(picture: (u32, u32), window: (u32, u32)) -> Quad {
         corners: [[left, top], [right, top], [right, bottom], [left, bottom]],
         soft: [0.0; 4],
         gamma: 1.0,
+        source: None,
     }
 }
 

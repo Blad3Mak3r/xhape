@@ -83,6 +83,7 @@ fn a_trapezoid_should_weigh_its_wide_side_more() {
         corners: [[0.25, 0.0], [0.75, 0.0], [1.0, 1.0], [0.0, 1.0]],
         soft: [0.0; 4],
         gamma: 1.0,
+        source: None,
     };
     let v = vertices(&quad);
     // The narrow top is far away: its corners (0, 1) weigh less than the bottom's (2, 3).
