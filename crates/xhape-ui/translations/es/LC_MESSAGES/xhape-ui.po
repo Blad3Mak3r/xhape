@@ -2867,6 +2867,10 @@ msgctxt "prefs.name"
 msgid "Name"
 msgstr "Nombre"
 
+msgctxt "dialog.saveName.title"
+msgid "Save project"
+msgstr "Guardar proyecto"
+
 msgctxt "prefs.projectName"
 msgid "Project name"
 msgstr "Nombre del proyecto"

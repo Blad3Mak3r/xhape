@@ -1,4 +1,5 @@
-import { Button, ButtonVariant, ModalDialog } from "widgets.slint";
+import { Button, ButtonVariant, ModalDialog, ModalFrame, TextField } from "widgets.slint";
+import { Theme } from "theme.slint";
 
 // `ConfirmDialog`: asks before something irreversible. Cancel comes first, so Enter never confirms by accident.
 // Put it last in the window, shown with `if`.
@@ -25,4 +26,45 @@ export component UnsavedDialog inherits ModalDialog {
     Button { text: root.save-label; variant: ButtonVariant.primary; enabled: !root.save-disabled; clicked => { root.save(); } }
     Button { text: @tr("dialog.discard" => "Don't save"); clicked => { root.discard(); } }
     Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { root.cancelled(); } }
+}
+
+// `SaveNameDialog`: asks for the name of a project that was never saved, before the file is chosen. Enter saves,
+// Escape cancels; a name with nothing in it cannot be saved.
+export component SaveNameDialog inherits ModalFrame {
+    in property <string> name;
+    private property <string> draft: root.name;
+    callback saved(string);
+    callback cancelled();
+    title: @tr("dialog.saveName.title" => "Save project");
+    dialog-width: 400px;
+    dismissed => { root.cancelled(); }
+    Timer {
+        interval: 40ms;
+        running: true;
+        triggered => { field.focus-all(); if field.has-focus { self.running = false; } }
+    }
+    Text {
+        text: root.title;
+        color: Theme.ink;
+        font-size: Theme.text-title;
+        font-weight: Theme.weight-bold;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-md; }
+    Text { text: @tr("prefs.projectName" => "Project name"); color: Theme.ink-dim; }
+    Rectangle { height: Theme.space-s; }
+    field := TextField {
+        value: root.name;
+        accessible-label: @tr("prefs.projectName" => "Project name");
+        typed(text) => { root.draft = text; }
+        entered(text) => { if text.character-count > 0 { root.saved(text); } }
+        escaped => { root.cancelled(); }
+    }
+    Rectangle { height: 16px; }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: start;
+        Button { text: @tr("dialog.save" => "Save"); variant: ButtonVariant.primary; enabled: root.draft != ""; clicked => { root.saved(root.draft); } }
+        Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { root.cancelled(); } }
+    }
 }
