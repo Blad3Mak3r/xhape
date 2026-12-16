@@ -223,7 +223,7 @@ fn chosen<'a>(ids: &'a [String], all: &'a [(String, Rect)]) -> impl Iterator<Ite
 fn sweep_free(motion: OutlineMotion) -> bool {
     matches!(
         motion,
-        OutlineMotion::Clockwise | OutlineMotion::Anticlockwise | OutlineMotion::Mirror
+        OutlineMotion::Clockwise | OutlineMotion::Anticlockwise
     )
 }
 
@@ -403,11 +403,12 @@ struct Stroke {
     /// The parts of the perimeter drawn, as where each starts and how long it is, in fractions of
     /// it, clockwise from the start; a part may start before 0 or past 1 and wraps.
     arcs: Vec<(f32, f32)>,
-    /// A band that sweeps across the slice instead, if it does.
-    sweep: Option<Sweep>,
+    /// The bands that sweep across the slice instead, if they do.
+    sweeps: Vec<Sweep>,
 }
 
 /// A band of an outline that sweeps across each slice.
+#[derive(Clone, Copy)]
 struct Sweep {
     vertical: bool,
     reverse: bool,
@@ -428,6 +429,7 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         offset,
         position,
         motion,
+        mirror,
         cycle,
         scope,
         slices,
@@ -444,17 +446,13 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     } else {
         *length
     };
-    let (arcs, sweep) = match motion {
-        OutlineMotion::Static => (vec![(offset, length)], None),
-        OutlineMotion::Clockwise => (vec![(offset + t, length)], None),
-        OutlineMotion::Anticlockwise => (vec![(offset - t, length)], None),
-        OutlineMotion::Mirror => (
-            vec![(offset + t, length), (offset - t - length, length)],
-            None,
-        ),
+    let (mut arcs, mut sweeps) = match motion {
+        OutlineMotion::Static => (vec![(offset, length)], vec![]),
+        OutlineMotion::Clockwise => (vec![(offset + t, length)], vec![]),
+        OutlineMotion::Anticlockwise => (vec![(offset - t, length)], vec![]),
         sweeping => (
             vec![(0.0, 1.0)],
-            Some(Sweep {
+            vec![Sweep {
                 vertical: matches!(
                     sweeping,
                     OutlineMotion::TopToBottom | OutlineMotion::BottomToTop
@@ -465,9 +463,23 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
                 ),
                 // It enters whole and leaves whole.
                 start: -length + t * (1.0 + length),
-            }),
+            }],
         ),
     };
+    if *mirror {
+        // The same motion reflected: round the other way from the start point, or in from the
+        // opposite side.
+        if let Some(&(start, long)) = arcs.first().filter(|_| sweeps.is_empty()) {
+            arcs.push((offset - (start - offset) - long, long));
+        }
+        if let Some(sweep) = sweeps.first() {
+            let flipped = Sweep {
+                reverse: !sweep.reverse,
+                ..*sweep
+            };
+            sweeps.push(flipped);
+        }
+    }
     // The line's size is in pixels of the composition; the picture may be smaller.
     let scale = width as f32 / full_w as f32;
     let line = line_width * scale;
@@ -481,7 +493,7 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         fill: *fill,
         length,
         arcs,
-        sweep,
+        sweeps,
     };
     let mut alpha = vec![0u8; width as usize * height as usize];
     let mut rects: Vec<&Rect> = chosen(slices, moment.outlines).collect();
@@ -519,7 +531,7 @@ impl Stroke {
         // How far the line and its smoothing reach out of the edge and into the slice.
         let out = self.band.1.max(0.0) + 1.0;
         let inn = (-self.band.0).max(0.0) + 1.0;
-        let cut = self.sweep.is_none() && self.length < 1.0;
+        let cut = self.sweeps.is_empty() && self.length < 1.0;
         let perimeter = 2.0 * ((hx - r) * 2.0 + (hy - r) * 2.0) + 2.0 * PI * r;
         let clamp = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
         let (xa, xb) = (clamp((x0 - out).floor(), w), clamp((x1 + out).ceil(), w));
@@ -557,18 +569,24 @@ impl Stroke {
                         .fold(0.0, f32::max);
                 }
                 let mut cover = line.max((0.5 - d).clamp(0.0, 1.0) * self.fill);
-                if let Some(sweep) = &self.sweep {
-                    let (from, size, at) = if sweep.vertical {
-                        (y0, y1 - y0, py)
-                    } else {
-                        (x0, x1 - x0, px)
-                    };
-                    let mut c = (at - from) / size;
-                    if sweep.reverse {
-                        c = 1.0 - c;
-                    }
-                    cover *= ((c - sweep.start) * size + 0.5).clamp(0.0, 1.0)
-                        * ((sweep.start + self.length - c) * size + 0.5).clamp(0.0, 1.0);
+                if !self.sweeps.is_empty() {
+                    cover *= self
+                        .sweeps
+                        .iter()
+                        .map(|sweep| {
+                            let (from, size, at) = if sweep.vertical {
+                                (y0, y1 - y0, py)
+                            } else {
+                                (x0, x1 - x0, px)
+                            };
+                            let mut c = (at - from) / size;
+                            if sweep.reverse {
+                                c = 1.0 - c;
+                            }
+                            ((c - sweep.start) * size + 0.5).clamp(0.0, 1.0)
+                                * ((sweep.start + self.length - c) * size + 0.5).clamp(0.0, 1.0)
+                        })
+                        .fold(0.0, f32::max);
                 }
                 let at = &mut alpha[y as usize * w as usize + x as usize];
                 *at = (*at).max((cover * 255.0).round() as u8);
@@ -952,19 +970,30 @@ mod tests {
         assert_eq!(alpha_at(&run("clockwise", 2.0), 10, 0), 0);
         assert_eq!(alpha_at(&run("anticlockwise", 1.0), 0, 45), 255);
         assert_eq!(alpha_at(&run("anticlockwise", 0.0), 0, 45), 0);
-        // Mirror: the same part forwards and backwards from the start.
-        let mirror = run("mirror", 1.0);
+        // Mirror adds the part going the other way from the start.
+        let mirrored = outlined_at(
+            1.0,
+            serde_json::json!({ "motion": "clockwise", "mirror": true, "length": 0.25 }),
+            &whole(),
+        );
         assert_eq!(
-            alpha_at(&mirror, 150, 0),
+            alpha_at(&mirrored, 150, 0),
             255,
             "one part at the end of the top"
         );
         assert_eq!(
-            alpha_at(&mirror, 100, 89),
+            alpha_at(&mirrored, 100, 89),
             255,
             "the other along the bottom"
         );
-        assert_eq!(alpha_at(&mirror, 10, 0), 0);
+        assert_eq!(alpha_at(&mirrored, 10, 0), 0);
+        let swept = outlined_at(
+            0.8,
+            serde_json::json!({ "motion": "leftToRight", "mirror": true, "length": 0.25, "fill": 1.0 }),
+            &whole(),
+        );
+        assert_eq!(alpha_at(&swept, 10, 45), 255, "in from the left");
+        assert_eq!(alpha_at(&swept, 150, 45), 255, "and from the right");
         let (a, b) = (index_of("clockwise", 0.0), index_of("clockwise", 1.0));
         assert_ne!(a, b, "a moving outline is a new picture");
     }

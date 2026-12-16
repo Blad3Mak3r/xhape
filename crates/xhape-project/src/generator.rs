@@ -170,8 +170,6 @@ pub enum OutlineMotion {
     /// The drawn part runs clockwise round each slice.
     Clockwise,
     Anticlockwise,
-    /// Two drawn parts leave the start point in opposite directions.
-    Mirror,
     /// A band of the line sweeps across each slice.
     LeftToRight,
     RightToLeft,
@@ -320,7 +318,7 @@ pub enum Generator {
     /// are the ids to outline, all the visible ones when empty. `line_width` and `radius` are in
     /// composition pixels, `fill` the opacity of the slice's inside, `length` the fraction of each
     /// perimeter drawn and `offset` where along it the drawn part starts, clockwise from the top
-    /// left corner. `motion` moves it over the beats of the grid: round the slice, in mirror, or
+    /// left corner. `motion` moves it over the beats of the grid: round the slice or
     /// as a band sweeping across it (`length` is then the band's share of the slice), one pass
     /// every `cycle` beats; `scope` runs it on every slice together or on one slice after another.
     #[serde(rename_all = "camelCase")]
@@ -341,6 +339,9 @@ pub enum Generator {
         position: OutlinePosition,
         #[serde(default)]
         motion: OutlineMotion,
+        /// Also draws the motion mirrored: the other way round the slice, or from the other side.
+        #[serde(default)]
+        mirror: bool,
         #[serde(default = "cycle")]
         cycle: f32,
         #[serde(default)]
@@ -1060,6 +1061,7 @@ mod tests {
                 offset: 0.0,
                 position: OutlinePosition::Inside,
                 motion: OutlineMotion::Static,
+                mirror: false,
                 cycle: 4.0,
                 scope: OutlineScope::Together,
                 slices: Vec::new(),

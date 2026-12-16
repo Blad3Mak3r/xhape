@@ -9127,7 +9127,7 @@ msgctxt "vj.gen.motion.anticlockwise"
 msgid "Anticlockwise"
 msgstr "Antihorario"
 
-msgctxt "vj.gen.motion.mirror"
+msgctxt "vj.gen.mirror"
 msgid "Mirror"
 msgstr "Espejo"
 
