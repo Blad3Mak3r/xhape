@@ -41,11 +41,25 @@ impl PartialEq for dyn SharedPicture {
 
 impl Eq for dyn SharedPicture {}
 
-/// Whether `XHAPE_D3D12_DECODE=1` asks for pictures to stay in D3D12 textures (Windows only; off by
-/// default), read once. The decoder and the screens both follow it.
+static D3D12_PREFERENCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Sets what the saved preference says about keeping pictures in D3D12 textures. Call it at
+/// startup, before the first [`d3d12_decode_requested`]; a later call changes nothing.
+pub fn set_d3d12_decode_preference(on: bool) {
+    let _ = D3D12_PREFERENCE.set(on);
+}
+
+/// Whether pictures stay in D3D12 textures instead of being copied to memory (Windows only), read
+/// once. `XHAPE_D3D12_DECODE=1` or `=0` wins; otherwise the saved preference, which is on by
+/// default. The decoder and the screens both follow it.
 pub fn d3d12_decode_requested() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        cfg!(windows) && std::env::var_os("XHAPE_D3D12_DECODE").is_some_and(|value| value == "1")
+        cfg!(windows)
+            && match std::env::var("XHAPE_D3D12_DECODE").as_deref() {
+                Ok("1") => true,
+                Ok("0") => false,
+                _ => D3D12_PREFERENCE.get().copied().unwrap_or(true),
+            }
     })
 }

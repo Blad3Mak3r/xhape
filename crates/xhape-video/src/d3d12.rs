@@ -1,4 +1,4 @@
-//! Decoding with D3D12VA into textures other devices can open (Windows, `XHAPE_D3D12_DECODE=1`): a
+//! Decoding with D3D12VA into textures other devices can open (Windows, on by default, see `XHAPE_D3D12_DECODE`): a
 //! decoded frame stays in the GPU as a [`SharedPicture`] instead of being copied to memory.
 //!
 //! FFmpeg's header (`hwcontext_d3d12va.h`) is not bound by `ffmpeg-sys-next`, so the three structs

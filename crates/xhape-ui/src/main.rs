@@ -14,6 +14,11 @@ use xhape_ui::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The saved graphics choices, read before any thread or window exists. Nothing here starts a webview.
+    let _ = xhape_app::graphics::startup(
+        std::env::args_os().skip(1),
+        std::env::var_os("XHAPE_SAFE_GRAPHICS"),
+    );
     let paths = Paths::system().ok_or("the system has no data folder for Xhape")?;
     let app = Arc::new(App::new(paths));
     let windowing = Arc::new(SlintWindowing::new());

@@ -44,7 +44,7 @@ static D3D12_CLIP_FALLBACKS: AtomicU64 = AtomicU64::new(0);
 static D3D12_FRAME_FALLBACKS: AtomicU64 = AtomicU64::new(0);
 static D3D12_SCREEN_COPIES: AtomicU64 = AtomicU64::new(0);
 
-/// What the D3D12VA decoding (`XHAPE_D3D12_DECODE=1`, Windows) has done, for the app to log: this
+/// What the D3D12VA decoding (D3D12 decoding on Windows) has done, for the app to log: this
 /// crate never logs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct D3d12Stats {
@@ -77,7 +77,7 @@ pub fn d3d12_stats() -> D3d12Stats {
     }
 }
 
-/// Whether D3D12VA decoding was asked for (`XHAPE_D3D12_DECODE=1`, Windows only).
+/// Whether D3D12VA decoding is on (Windows only; see `XHAPE_D3D12_DECODE`).
 fn d3d12_requested() -> bool {
     xhape_core::d3d12_decode_requested()
 }
