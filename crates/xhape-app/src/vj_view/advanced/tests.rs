@@ -86,6 +86,7 @@ fn shift_adds_and_removes_without_a_drag() {
 #[test]
 fn a_corner_of_a_slice_drags_alone_and_the_scale_handle_keeps_the_opposite_corner() {
     let mut ao = Advanced::default();
+    ao.tools.linked = false;
     let screens = screens();
     ao.set_stage(Stage::Output);
     ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
@@ -100,6 +101,25 @@ fn a_corner_of_a_slice_drags_alone_and_the_scale_handle_keeps_the_opposite_corne
     let c = moved.slices[0].corners;
     assert!(
         c[2].x > 0.6 && c[0].x < 1e-4 && c[1].x - 0.5 < 1e-4,
+        "{c:?}"
+    );
+}
+
+#[test]
+fn a_linked_corner_takes_the_corners_on_its_edges_along() {
+    let mut ao = Advanced::default();
+    let screens = screens();
+    ao.set_stage(Stage::Output);
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    ao.release(SIZE, pt(0.25, 0.25), false);
+    ao.press(&screens, SIZE, pt(0.5, 0.5 - 2.0 / 450.0), VIEW, false);
+    assert!(ao.drag(&screens, SIZE, pt(0.7, 0.6), false));
+    let commit = ao.release(SIZE, pt(0.7, 0.6), false).unwrap();
+    let mut moved = screens[0].clone();
+    apply_mapping_transform(&mut moved, &commit.transform).unwrap();
+    let c = moved.slices[0].corners;
+    assert!(
+        (c[1].x - c[2].x).abs() < 1e-4 && (c[3].y - c[2].y).abs() < 1e-4,
         "{c:?}"
     );
 }
