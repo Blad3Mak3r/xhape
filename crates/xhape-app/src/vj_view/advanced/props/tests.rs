@@ -371,12 +371,14 @@ fn the_logo_takes_the_images_of_the_media() {
 #[test]
 fn a_slice_picks_the_picture_it_cuts_from_the_composition_and_the_layers_of_the_grid() {
     use xhape_project::mapping::SliceSource;
-    let mut vj = xhape_project::vj::Vj::default();
-    vj.layers = serde_json::from_value(serde_json::json!([
-        {"id": "l1", "clips": []},
-        {"id": "l2", "name": "Back", "clips": []},
-    ]))
-    .unwrap();
+    let vj = xhape_project::vj::Vj {
+        layers: serde_json::from_value(serde_json::json!([
+            {"id": "l1", "clips": []},
+            {"id": "l2", "name": "Back", "clips": []},
+        ]))
+        .unwrap(),
+        ..Default::default()
+    };
     let (screen, status) = (screen(), status());
     let selection = Selection::default().pick_surface(&Surface::slice("a"), false, false);
     let ctx = Context {

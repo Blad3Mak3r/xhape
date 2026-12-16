@@ -20,7 +20,7 @@ pub use capture::{Captured, monitor_texture};
 pub use composite::{composite, composite_items, composite_post};
 pub use effects::{Effects, Time};
 pub use graph::{time_generator, validate_graph, validate_graph_library};
-pub use mapped::map_screen;
+pub use mapped::{map_screen, map_screen_from};
 pub use post::{History, Post};
 pub use wgpu;
 mod graph;
