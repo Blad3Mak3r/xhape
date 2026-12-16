@@ -13,7 +13,7 @@ use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::Target;
 
 use super::modulation::{self, Range, beat_label};
-use super::{Choice, Control, Number, Row, Word};
+use super::{Choice, Control, Number, Row, Setter, Word};
 
 /// A number a setting takes.
 pub(super) struct NumSpec {
@@ -197,6 +197,21 @@ fn generator_specs(generator: &Generator) -> Vec<Spec> {
             number("length"),
             number("offset"),
             Some(choice("position", &["inside", "center", "outside"])),
+            Some(choice(
+                "motion",
+                &[
+                    "static",
+                    "clockwise",
+                    "anticlockwise",
+                    "leftToRight",
+                    "rightToLeft",
+                    "topToBottom",
+                    "bottomToTop",
+                ],
+            )),
+            Some(Spec::Flag("mirror".into())),
+            number("cycle"),
+            Some(choice("scope", &["together", "chase"])),
         ],
         "chaser" => vec![
             Some(colour("colour")),
@@ -573,22 +588,35 @@ fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String
             }
             Spec::Choice { key, options } => {
                 let current = options.iter().position(|o| *o == text(key)).unwrap_or(0);
-                let words = options.iter().map(|o| owner.option(key, o)).collect();
+                let words: Vec<_> = options.iter().map(|o| owner.option(key, o)).collect();
                 let (settings, make, name, options) =
                     (settings.clone(), make.clone(), key.clone(), options.clone());
-                out.push(Row::new(
-                    row_id,
-                    owner.label(key),
+                let pick: Setter<usize> = Rc::new(move |at| {
+                    let mut next = (*settings).clone();
+                    next.insert(name.clone(), Value::from(options.get(at)?.as_str()));
+                    make(next)
+                });
+                // Segments that many would not fit the inspector's width: a dropdown.
+                let control = if words.len() > 6 {
+                    Control::Select {
+                        options: words
+                            .into_iter()
+                            .map(|word| Choice {
+                                word,
+                                heading: false,
+                            })
+                            .collect(),
+                        current: Some(current),
+                        pick,
+                    }
+                } else {
                     Control::Segments {
                         options: words,
                         current,
-                        pick: Rc::new(move |at| {
-                            let mut next = (*settings).clone();
-                            next.insert(name.clone(), Value::from(options.get(at)?.as_str()));
-                            make(next)
-                        }),
-                    },
-                ));
+                        pick,
+                    }
+                };
+                out.push(Row::new(row_id, owner.label(key), control));
             }
             Spec::Colour(key) => {
                 let (settings, make, name) = (settings.clone(), make.clone(), key.clone());

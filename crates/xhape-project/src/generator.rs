@@ -20,6 +20,8 @@ const TEXT_POSITION: (f32, f32) = (-1.0, 2.0);
 const TEXT_SPACE: (f32, f32) = (-0.5, 2.0);
 /// The width of an outline's line, in composition pixels.
 const OUTLINE_WIDTH: (f32, f32) = (1.0, 200.0);
+/// How many beats one pass of an outline's motion takes.
+pub const OUTLINE_CYCLE: (f32, f32) = (0.25, 64.0);
 /// The widest an outline's corner radius is, in composition pixels.
 const OUTLINE_RADIUS: f32 = 500.0;
 
@@ -91,7 +93,7 @@ impl LiveRate {
 /// The numbers of a generator that a modulation can move: its name, its range and the step a
 /// modulated value is rounded to. Rounding keeps a text block's picture the same while the value
 /// moves less than a step, which saves drawing it again; a step is about a pixel of the picture.
-pub const NUMBERS: [(&str, f32, f32, f32); 19] = [
+pub const NUMBERS: [(&str, f32, f32, f32); 20] = [
     ("rate", 0.01, MAX_RATE, 0.01),
     ("width", 0.01, 1.0, 0.01),
     ("angle", -360.0, 360.0, 0.1),
@@ -107,6 +109,7 @@ pub const NUMBERS: [(&str, f32, f32, f32); 19] = [
     ("fill", 0.0, 1.0, 1.0 / 255.0),
     ("length", 0.0, 1.0, 0.001),
     ("offset", 0.0, 1.0, 0.001),
+    ("cycle", OUTLINE_CYCLE.0, OUTLINE_CYCLE.1, 0.01),
     ("beats", CHASER_BEATS.0, CHASER_BEATS.1, 0.01),
     ("flash", 0.01, 1.0, 0.01),
     ("fade", 0.0, 1.0, 0.01),
@@ -155,6 +158,33 @@ pub enum OutlinePosition {
     Inside,
     Center,
     Outside,
+}
+
+/// How an outline moves over time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutlineMotion {
+    /// Nothing moves: the line is drawn where `offset` puts it.
+    #[default]
+    Static,
+    /// The drawn part runs clockwise round each slice.
+    Clockwise,
+    Anticlockwise,
+    /// A band of the line sweeps across each slice.
+    LeftToRight,
+    RightToLeft,
+    TopToBottom,
+    BottomToTop,
+}
+
+/// Whether the slices of an outline move together or one after another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutlineScope {
+    #[default]
+    Together,
+    /// Only one slice is drawn at a time, each for one pass of the motion.
+    Chase,
 }
 
 /// The order a chaser visits its slices in.
@@ -288,7 +318,9 @@ pub enum Generator {
     /// are the ids to outline, all the visible ones when empty. `line_width` and `radius` are in
     /// composition pixels, `fill` the opacity of the slice's inside, `length` the fraction of each
     /// perimeter drawn and `offset` where along it the drawn part starts, clockwise from the top
-    /// left corner.
+    /// left corner. `motion` moves it over the beats of the grid: round the slice or
+    /// as a band sweeping across it (`length` is then the band's share of the slice), one pass
+    /// every `cycle` beats; `scope` runs it on every slice together or on one slice after another.
     #[serde(rename_all = "camelCase")]
     Outline {
         #[serde(default = "white")]
@@ -305,6 +337,15 @@ pub enum Generator {
         offset: f32,
         #[serde(default)]
         position: OutlinePosition,
+        #[serde(default)]
+        motion: OutlineMotion,
+        /// Also draws the motion mirrored: the other way round the slice, or from the other side.
+        #[serde(default)]
+        mirror: bool,
+        #[serde(default = "cycle")]
+        cycle: f32,
+        #[serde(default)]
+        scope: OutlineScope,
         #[serde(default)]
         slices: Vec<String>,
     },
@@ -333,6 +374,10 @@ pub enum Generator {
         #[serde(default)]
         slices: Vec<String>,
     },
+}
+
+fn cycle() -> f32 {
+    4.0
 }
 
 fn outline_width() -> f32 {
@@ -397,7 +442,7 @@ impl Generator {
                 "tracking",
                 "leading",
             ],
-            Self::Outline { .. } => &["lineWidth", "radius", "fill", "length", "offset"],
+            Self::Outline { .. } => &["lineWidth", "radius", "fill", "length", "offset", "cycle"],
             Self::Chaser { .. } => &["beats", "flash", "fade", "echoes"],
             Self::Solid { .. } | Self::Bars | Self::LiveInput { .. } | Self::Graph { .. } => &[],
         }
@@ -420,6 +465,7 @@ impl Generator {
             (Self::Outline { fill, .. }, "fill") => Some(fill),
             (Self::Outline { length, .. }, "length") => Some(length),
             (Self::Outline { offset, .. }, "offset") => Some(offset),
+            (Self::Outline { cycle, .. }, "cycle") => Some(cycle),
             (Self::Chaser { beats, .. }, "beats") => Some(beats),
             (Self::Chaser { flash, .. }, "flash") => Some(flash),
             (Self::Chaser { fade, .. }, "fade") => Some(fade),
@@ -524,8 +570,10 @@ impl Generator {
                 fill,
                 length,
                 offset,
+                cycle,
                 ..
             } => {
+                into(cycle, OUTLINE_CYCLE.0, OUTLINE_CYCLE.1);
                 into(line_width, OUTLINE_WIDTH.0, OUTLINE_WIDTH.1);
                 into(radius, 0.0, OUTLINE_RADIUS);
                 into(fill, 0.0, 1.0);
@@ -625,9 +673,11 @@ impl Generator {
                 fill,
                 length,
                 offset,
+                cycle,
                 ..
             } => {
-                (OUTLINE_WIDTH.0..=OUTLINE_WIDTH.1).contains(&line_width)
+                (OUTLINE_CYCLE.0..=OUTLINE_CYCLE.1).contains(&cycle)
+                    && (OUTLINE_WIDTH.0..=OUTLINE_WIDTH.1).contains(&line_width)
                     && (0.0..=OUTLINE_RADIUS).contains(&radius)
                     && [fill, length, offset]
                         .iter()
@@ -652,7 +702,7 @@ impl Generator {
             Ok(())
         } else {
             Err(ProjectError::Invalid(format!(
-                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, and a fill, length and offset of 0 to 1, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes",
+                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes",
                 TEXT_SIZE.0,
                 TEXT_SIZE.1,
                 TEXT_POSITION.0,
@@ -1010,6 +1060,10 @@ mod tests {
                 length: 1.0,
                 offset: 0.0,
                 position: OutlinePosition::Inside,
+                motion: OutlineMotion::Static,
+                mirror: false,
+                cycle: 4.0,
+                scope: OutlineScope::Together,
                 slices: Vec::new(),
             }
         );

@@ -178,9 +178,24 @@ slices of screens that are off are skipped, and with no slices nothing is drawn.
 | Length | 0 to 1 | 1 | The fraction of each slice's perimeter drawn. Below 1 the line is a **snake**. |
 | Offset | 0 to 1 | 0 | Where along the perimeter the drawn part starts, clockwise from the top left corner; it wraps round. |
 | Position | Inside, Center, Outside | Inside | Where the line sits against the edge of the slice. |
+| Motion | Static, Clockwise, Anticlockwise, Left to right, Right to left, Top to bottom, Bottom to top | Static | How the line moves with the beats of the grid. See below. |
+| Mirror | on / off | off | Also draws the motion mirrored. |
+| Beats per pass | 0.25 to 64 | 4 | How many beats one pass of the motion takes. |
+| Slices mode | Together, Chase by slice | Together | Whether every slice moves at once, or one slice at a time. |
 | Slices | the project's slices | all | The slices to outline, grouped by screen. None chosen draws all of them. |
 
-Modulate **Offset** with a sawtooth LFO to make the snake chase round each slice. Where slices overlap, the stronger of
+**Motion** animates the line over the beat clock of the grid, one pass every *Beats per pass*:
+
+- **Clockwise** and **Anticlockwise** run the drawn part round the perimeter of each slice, starting from **Offset**.
+  A Length of 1 draws a quarter of the perimeter; set a smaller one for a shorter snake.
+- **Left to right**, **Right to left**, **Top to bottom** and **Bottom to top** sweep a band across each slice that
+  shows the line (and fill) only inside it. **Length** is the band's share of the slice; it enters and leaves whole.
+- **Mirror** adds the motion reflected: a second part going the other way round from the start point, or a second
+  band coming in from the opposite side.
+- **Chase by slice** draws one slice at a time, each for one pass of the motion, in the order the slices are listed;
+  with *Static* it just lights them in turn.
+
+Without a beat clock the motion stays at its start. Modulate **Offset** with a sawtooth LFO for other movements. Where slices overlap, the stronger of
 their pixels shows. A static outline is drawn once, not on every frame. Slices are made in the Advanced Output.
 
 ## Chaser · `chaser`
@@ -282,7 +297,7 @@ numbers that can be modulated:
 | Color Bars | none |
 | Noise | Rate |
 | Text Block | Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
-| Outline | Width, Radius, Fill, Length, Offset |
+| Outline | Width, Radius, Fill, Length, Offset, Beats per pass |
 | Chaser | Beats, Flash, Fade, Echoes |
 
 Colours, the text itself, the font, style, alignment, Lines, Line and Advance cannot be modulated. A modulated value

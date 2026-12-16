@@ -9155,6 +9155,58 @@ msgctxt "vj.generator.chaser"
 msgid "Chaser"
 msgstr "Chaser"
 
+msgctxt "vj.gen.motion"
+msgid "Motion"
+msgstr "Movimiento"
+
+msgctxt "vj.gen.motion.static"
+msgid "Static"
+msgstr "Estático"
+
+msgctxt "vj.gen.motion.clockwise"
+msgid "Clockwise"
+msgstr "Horario"
+
+msgctxt "vj.gen.motion.anticlockwise"
+msgid "Anticlockwise"
+msgstr "Antihorario"
+
+msgctxt "vj.gen.mirror"
+msgid "Mirror"
+msgstr "Espejo"
+
+msgctxt "vj.gen.motion.leftToRight"
+msgid "Left to right"
+msgstr "Izquierda a derecha"
+
+msgctxt "vj.gen.motion.rightToLeft"
+msgid "Right to left"
+msgstr "Derecha a izquierda"
+
+msgctxt "vj.gen.motion.topToBottom"
+msgid "Top to bottom"
+msgstr "Arriba a abajo"
+
+msgctxt "vj.gen.motion.bottomToTop"
+msgid "Bottom to top"
+msgstr "Abajo a arriba"
+
+msgctxt "vj.gen.cycle"
+msgid "Beats per pass"
+msgstr "Tiempos por pasada"
+
+msgctxt "vj.gen.scope"
+msgid "Slices"
+msgstr "Slices"
+
+msgctxt "vj.gen.scope.together"
+msgid "Together"
+msgstr "Juntos"
+
+msgctxt "vj.gen.scope.chase"
+msgid "Chase by slice"
+msgstr "Chase por slice"
+
 msgctxt "vj.gen.beats"
 msgid "Beats per step"
 msgstr "Tiempos por paso"
