@@ -137,8 +137,9 @@ fn chunks(data: &[u8], out: &mut [u8]) -> Result<(), VideoError> {
     }
     // Each chunk is decoded to its own part of `out`, in order.
     let (mut input, mut output) = (head.rest, &mut *out);
-    for (&compressor, size) in compressors.iter().zip(sizes.chunks_exact(4)) {
-        let length = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize;
+    let (sizes, _) = sizes.as_chunks::<4>();
+    for (&compressor, &size) in compressors.iter().zip(sizes) {
+        let length = u32::from_le_bytes(size) as usize;
         let (chunk, tail) = input
             .split_at_checked(length)
             .ok_or_else(|| invalid("a chunk is cut short"))?;
