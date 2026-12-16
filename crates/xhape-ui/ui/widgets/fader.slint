@@ -132,7 +132,7 @@ export component LayerFader inherits Rectangle {
     private property <length> run: (root.horizontal ? root.width : root.height) - 14px;
     private property <length> fill: root.run * clamp(root.value, 0, 1) + 7px;
 
-    min-height: root.horizontal ? 24px : 48px;
+    min-height: root.horizontal ? 16px : 48px;
     min-width: root.horizontal ? 48px : 24px;
     background: Theme.vj-well;
     border-radius: Theme.radius-control;
