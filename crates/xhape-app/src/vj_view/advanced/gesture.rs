@@ -24,6 +24,8 @@ pub struct Gesture {
     /// From where the hand took hold to where the drag's own point is: the handle is not under the pointer's centre.
     offset: Point,
     anchor: Option<Point>,
+    /// A lone slice corner takes the corners on its edges along (the tools' switch).
+    pub linked: bool,
     /// The pointer has gone far enough for this to be a drag and not a click.
     pub moved: bool,
 }
@@ -70,6 +72,7 @@ impl Gesture {
                 y: from.y - pointer.y,
             },
             anchor: handle.map(|(_, anchor)| anchor),
+            linked: false,
             moved: false,
         }
     }
@@ -121,7 +124,10 @@ impl Gesture {
             })
         });
         serde_json::from_value(json!({
-            "targets": self.targets,
+            "targets": self.targets.iter().cloned().map(|mut t| {
+                t["linked"] = json!(self.linked);
+                t
+            }).collect::<Vec<_>>(),
             "gesture": gesture,
             "viewport": { "width": self.viewport.0, "height": self.viewport.1 },
             "snap": snap,

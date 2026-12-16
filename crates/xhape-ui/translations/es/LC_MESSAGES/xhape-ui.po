@@ -11179,6 +11179,10 @@ msgctxt "vj.ao.snap"
 msgid "Snap"
 msgstr "Imán"
 
+msgctxt "vj.ao.linked"
+msgid "Linked points"
+msgstr "Puntos vinculados"
+
 msgctxt "vj.ao.guides"
 msgid "Guides"
 msgstr "Guías"
