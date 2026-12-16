@@ -2867,6 +2867,10 @@ msgctxt "prefs.name"
 msgid "Name"
 msgstr "Nombre"
 
+msgctxt "prefs.projectName"
+msgid "Project name"
+msgstr "Nombre del proyecto"
+
 msgctxt "prefs.addRoute"
 msgid "Add"
 msgstr "Añadir"

@@ -129,6 +129,15 @@ pub(crate) trait Host: Sized + 'static {
         );
     }
 
+    fn rename_project(self: &Rc<Self>, name: &str) -> Result<(), String> {
+        if !self.accepts_project_input() {
+            return Err(self.native_stop_message());
+        }
+        let project = self.project().clone();
+        let answer = self.backend().project_rename(project, name);
+        self.apply_output(answer)
+    }
+
     fn composition(self: &Rc<Self>, text: &str) -> Result<(), String> {
         if !self.accepts_project_input()
             || xhape_app::transport::is_playing(self.backend().output())

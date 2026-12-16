@@ -19,6 +19,7 @@ const PAGES: [&str; 8] = [
 
 #[derive(Default, Clone)]
 struct Data {
+    project_name: String,
     prefs: Preferences,
     snapshot_folder: String,
     recordings_folder: String,
@@ -116,6 +117,8 @@ impl Data {
             .unwrap_or("project");
         w.global::<crate::ProjectOutputs>()
             .set_active(page == "project");
+        w.global::<crate::ProjectOutputs>()
+            .set_project_name(self.project_name.as_str().into());
         let p = &self.prefs;
         let t = |key: &str| label(w, key);
         let pages = PAGES.map(t);
@@ -731,6 +734,7 @@ impl Data {
             .collect();
         let driver = self.prefs.driver.clone();
         if let Some(doc) = app.project_document().map_err(|e| e.to_string())? {
+            self.project_name = doc.project.name.clone();
             self.read_outputs(doc.project.output);
         }
         let audio = app.devices_list_audio(driver.as_deref());
@@ -1123,6 +1127,8 @@ pub fn create(
             w.invoke_done();
         }
     });
+    let rename_owner = editor.clone();
+    let rename_vj = vj.clone();
     output.on_change(move |row, remove| {
         let Some(w) = weak.upgrade() else { return };
         if w.get_busy() {
@@ -1164,6 +1170,31 @@ pub fn create(
                 w.set_notice(err.into());
             }
         }
+    });
+    let rename_data = data.clone();
+    let rename_weak = w.as_weak();
+    let rename_backend = app.clone();
+    output.on_rename(move |name| {
+        let Some(w) = rename_weak.upgrade() else {
+            return;
+        };
+        let result = if let Some(cue) = rename_owner.as_ref().and_then(|e| e.upgrade()) {
+            cue.rename_project(&name)
+        } else if let Some(vj) = rename_vj.as_ref().and_then(|e| e.upgrade()) {
+            vj.rename_project(&name)
+        } else {
+            return;
+        };
+        let mut state = rename_data.lock().unwrap();
+        if let Ok(Some(doc)) = rename_backend.project_document() {
+            state.project_name = doc.project.name;
+        }
+        state.draw(&w);
+        w.set_failed(result.is_err());
+        w.set_notice(match result {
+            Ok(()) => label(&w, "saveProject"),
+            Err(err) => err.into(),
+        });
     });
     let shared = data.clone();
     let weak = w.as_weak();

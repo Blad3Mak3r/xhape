@@ -43,6 +43,18 @@ impl Session {
         })
     }
 
+    /// Renames the project; the name titles the window and names its exports.
+    pub fn rename_project(&mut self, name: &str) -> Result<ProjectState> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ProjectError::Invalid("a project needs a name".into()));
+        }
+        self.change(|project, _| {
+            project.name = name.to_owned();
+            Ok(())
+        })
+    }
+
     pub fn rename_timeline(&mut self, id: &str, name: &str) -> Result<ProjectState> {
         let name = name.trim();
         if name.is_empty() {
