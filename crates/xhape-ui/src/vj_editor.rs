@@ -34,6 +34,7 @@ use xhape_app::vj_view::presets::Presets;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
+use xhape_project::vj::LayerColor;
 use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger};
 use xhape_project::vj_layout::ClipSize;
 use xhape_project::vj_presets::TemplateInfo;
@@ -1340,6 +1341,7 @@ impl VjEditor {
             bypass: layer.bypass,
             solo: layer.solo,
             collapsed: layer.collapsed,
+            color: layer.color,
             side: match layer.crossfade {
                 None => 0,
                 Some(Side::A) => 1,
@@ -1719,6 +1721,10 @@ impl VjEditor {
                             6 => Autopilot::Previous,
                             _ => Autopilot::Random,
                         },
+                    }),
+                    9..=17 => self.edit(VjOp::LayerColor {
+                        layer: id,
+                        color: LayerColor::ALL.get(usize::from(index) - 10).copied(),
                     }),
                     _ => self.edit(VjOp::RemoveLayer { layer: id }),
                 }

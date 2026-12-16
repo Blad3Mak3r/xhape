@@ -7059,6 +7059,46 @@ msgctxt "vj.layer.down"
 msgid "Move down"
 msgstr "Bajar"
 
+msgctxt "vj.layer.color"
+msgid "Color"
+msgstr "Color"
+
+msgctxt "vj.color.none"
+msgid "None"
+msgstr "Ninguno"
+
+msgctxt "vj.color.red"
+msgid "Red"
+msgstr "Rojo"
+
+msgctxt "vj.color.orange"
+msgid "Orange"
+msgstr "Naranja"
+
+msgctxt "vj.color.yellow"
+msgid "Yellow"
+msgstr "Amarillo"
+
+msgctxt "vj.color.green"
+msgid "Green"
+msgstr "Verde"
+
+msgctxt "vj.color.teal"
+msgid "Teal"
+msgstr "Turquesa"
+
+msgctxt "vj.color.blue"
+msgid "Blue"
+msgstr "Azul"
+
+msgctxt "vj.color.purple"
+msgid "Purple"
+msgstr "Morado"
+
+msgctxt "vj.color.pink"
+msgid "Pink"
+msgstr "Rosa"
+
 msgctxt "vj.layer.remove"
 msgid "Remove layer"
 msgstr "Quitar capa"

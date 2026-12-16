@@ -74,6 +74,9 @@ pub struct Layer {
     /// The id of the group the layer is in; the layers of a group are next to each other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The colour of the layer's header on the grid (Resolume's layer colour); absent is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<LayerColor>,
     /// Moves and sizes everything this layer shows in composition space.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub transform: Transform,
@@ -122,6 +125,7 @@ impl Layer {
             solo: false,
             collapsed: false,
             group: None,
+            color: None,
             transform: Transform::default(),
             effects: Vec::new(),
             effects_wet: 1.0,
@@ -332,4 +336,60 @@ impl Trigger {
 
 fn is_fit(fit: &VideoFit) -> bool {
     *fit == VideoFit::Fit
+}
+
+/// The colours a layer's header can take, as the picker lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LayerColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+}
+
+impl LayerColor {
+    /// Every colour, in the order the picker lists them.
+    pub const ALL: [LayerColor; 8] = [
+        Self::Red,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Teal,
+        Self::Blue,
+        Self::Purple,
+        Self::Pink,
+    ];
+
+    /// The colour as `[r, g, b]`.
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Self::Red => [0xd9, 0x4a, 0x4a],
+            Self::Orange => [0xe0, 0x8a, 0x3c],
+            Self::Yellow => [0xd8, 0xc2, 0x40],
+            Self::Green => [0x4f, 0xb8, 0x62],
+            Self::Teal => [0x3a, 0xb5, 0xb0],
+            Self::Blue => [0x4a, 0x84, 0xe0],
+            Self::Purple => [0x8f, 0x62, 0xd8],
+            Self::Pink => [0xd8, 0x62, 0xa8],
+        }
+    }
+
+    /// The key of the name the picker shows: `red`, `orange`, ...
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Teal => "teal",
+            Self::Blue => "blue",
+            Self::Purple => "purple",
+            Self::Pink => "pink",
+        }
+    }
 }

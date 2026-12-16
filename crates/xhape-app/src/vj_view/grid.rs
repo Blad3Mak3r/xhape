@@ -469,6 +469,8 @@ pub struct LayerRow {
     pub transition_pick: Pick,
     /// The group the layer is in.
     pub group: Option<String>,
+    /// The colour of the header, as `[r, g, b]`.
+    pub color: Option<[u8; 3]>,
     /// The clip on air, and how far its layer's transition is while one runs.
     pub clip: Option<ClipLabel>,
     /// The id of that clip, for its picture.
@@ -518,6 +520,7 @@ pub fn layers(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<LayerRow>
                 pick: Pick::of(layer),
                 transition_pick: Pick::of_transition(layer),
                 group: layer.group.clone(),
+                color: layer.color.map(|c| c.rgb()),
                 clip,
                 clip_id,
                 playing: air.is_some(),

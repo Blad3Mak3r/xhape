@@ -1072,6 +1072,7 @@ mod tests {
             solo: false,
             collapsed: false,
             group: None,
+            color: None,
             transform: Default::default(),
             effects: Vec::new(),
             effects_wet: 1.0,

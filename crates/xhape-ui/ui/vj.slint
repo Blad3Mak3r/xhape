@@ -75,6 +75,9 @@ export struct VjLayer {
     count: string,
     // The layer is in a group: its header is inset beside the group's rail.
     in-group: bool,
+    // The colour of the header (Resolume's layer colour), when `has-tint`.
+    tint: color,
+    has-tint: bool,
     // The row of `VjData.transitions` that is on.
     transition-mode: int,
     // The picture of the clip on air: its cell's.
@@ -1477,6 +1480,8 @@ component LayerHeader inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.layer.name;
 
+    if root.layer.has-tint: Rectangle { x: root.inset; width: parent.width - root.inset; background: root.layer.tint.with-alpha(0.22); }
+    if root.layer.has-tint: Rectangle { x: parent.width - 3px; width: 3px; background: root.layer.tint; }
     if root.layer.playing: Rectangle { x: root.inset; width: 2px; background: Theme.signal; }
     if root.layer.in-group: Rectangle { x: 0; width: 4px; background: Theme.vj-group-ink; }
     // `.vj-bs`: folded it is in the row, open it is over the blend.

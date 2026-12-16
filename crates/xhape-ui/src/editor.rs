@@ -771,6 +771,7 @@ pub struct VjLayerMenu {
     /// 0 neither, 1 A, 2 B.
     pub side: u8,
     pub autopilot: u8,
+    pub color: Option<xhape_project::vj::LayerColor>,
 }
 
 /// The menus of the bar for a VJ show, as `src/vj/menus.ts` lists them. The rows whose screens come later (the
@@ -1282,6 +1283,31 @@ pub fn vj_layer_rows(layer: &VjLayerMenu, count: usize) -> Vec<Row> {
         ),
         Row::item("vj.layer.up", None, Some(Run::Context(2))).off(layer.at + 1 == count),
         Row::item("vj.layer.down", None, Some(Run::Context(3))).off(layer.at == 0),
+        Row::submenu("vj.layer.color", {
+            let mut leaves = vec![
+                Row::item("vj.color.none", None, Some(Run::Context(9)))
+                    .ticked(layer.color.is_none()),
+            ];
+            leaves.extend(
+                [
+                    "vj.color.red",
+                    "vj.color.orange",
+                    "vj.color.yellow",
+                    "vj.color.green",
+                    "vj.color.teal",
+                    "vj.color.blue",
+                    "vj.color.purple",
+                    "vj.color.pink",
+                ]
+                .into_iter()
+                .zip(xhape_project::vj::LayerColor::ALL)
+                .zip(10u8..)
+                .map(|((key, color), n)| {
+                    Row::item(key, None, Some(Run::Context(n))).ticked(layer.color == Some(color))
+                }),
+            );
+            leaves
+        }),
         Row::rule(),
         Row::heading(Label::Key("vj.layer.autopilot")),
         mode("vj.autopilot.off", 0),
