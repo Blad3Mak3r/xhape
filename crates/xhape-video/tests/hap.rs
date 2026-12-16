@@ -143,3 +143,31 @@ fn a_copy_scaled_down_should_have_the_smaller_size_and_the_same_frames() {
     let info = VideoFile::open(&dst).unwrap().info().clone();
     assert_eq!((info.width, info.height, info.frames), (36, 20, 50));
 }
+
+#[test]
+fn a_hap_copy_should_be_read_as_textures_and_match_ffmpeg() {
+    if !hap_available() {
+        return;
+    }
+    // HAP (DXT1) and HAP Alpha (DXT5).
+    for (name, texture) in [("gray25.mp4", "dxt1"), ("alpha25.webm", "dxt5")] {
+        let (_dir, dst, _) = convert(name);
+        let mut reference = VideoFile::open(&dst).unwrap();
+        let mut direct = VideoFile::open_accelerated(&dst).unwrap();
+        assert_eq!(
+            direct.decoding(),
+            xhape_video::Decoding::Texture(texture),
+            "{name}"
+        );
+        let last = direct.info().frames - 1;
+        for index in [last, 0, last / 2, 1] {
+            let want = reference.frame(index).unwrap();
+            let got = direct.frame(index).unwrap();
+            assert!(
+                got.rgba.is_empty() && got.texture.is_some(),
+                "{name} {index}"
+            );
+            assert_eq!(got.rgba(), &want.rgba[..], "{name} frame {index}");
+        }
+    }
+}

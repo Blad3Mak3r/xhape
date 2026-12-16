@@ -53,6 +53,9 @@ closes it when none does. See [Live input](vj-generators.md#live-input-liveinput
   (`Frame::texture`, `Decoding::Texture`). Without BC texture support, and for the monitors' CPU fallback, thumbnails and
   recordings, `Frame::rgba()` decodes them on the CPU (`xhape-core`'s `bc1.rs` and `bc3.rs`, byte for byte as FFmpeg
   does). YCG6 and YG10 go through FFmpeg as before.
+  HAP and HAP Alpha (DXT1 and DXT5, also in chunks) take the same way (`haptex.rs`, after FFmpeg's `hapdec` and the HAP
+  specification): the CPU undoes Snappy and the blocks are uploaded as they are. HAP Q, HAP Q Alpha and HAP R go through
+  FFmpeg as before.
 - **`VideoPlayer`**: one `VideoFile` on a thread of its own. The caller requests the frame the clock is at and
   reads the newest decoded one; only the newest request is decoded, so a slow decode drops frames instead of
   lagging behind the clock. The thread never logs: it counts decoded, skipped and failed requests in atomics
@@ -122,7 +125,7 @@ done, `project_replace_video` (`Session::replace_video`) makes it a new asset in
 old one and moves every clip of every timeline onto it, keeping their place, trim, fit and fades: one step of undo,
 which brings the old file back. A save keeps only the asset in use.
 
-FFmpeg's HAP decoder still hands over RGBA, so the frames are uploaded to the graphics card as for any codec.
+HAP and HAP Alpha are read as textures (see `VideoFile`): a 4K frame is uploaded as 4 MB (8 MB with alpha) of blocks instead of 33 MB of RGBA. HAP Q, HAP Q Alpha and HAP R still come from FFmpeg as RGBA.
 
 ## Recording the composition
 

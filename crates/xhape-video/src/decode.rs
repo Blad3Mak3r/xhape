@@ -154,6 +154,8 @@ pub enum VideoError {
     Cancelled,
     #[error("a DXV packet is invalid: {0}")]
     Dxv(&'static str),
+    #[error("a HAP packet is invalid: {0}")]
+    Hap(&'static str),
     #[error("frame {index} is past the end of the video ({frames} frames)")]
     PastEnd { index: u64, frames: u64 },
 }
@@ -271,7 +273,7 @@ pub struct VideoFile {
     decoding: Decoding,
     /// The decoder holds a GPU device, even when FFmpeg went on on the CPU without it.
     gpu: bool,
-    /// DXV DXT1 or DXT5 read straight from the packets, as BC1 or BC3 blocks (see [`crate::dxv`]).
+    /// DXV or HAP, DXT1 or DXT5, read straight from the packets, as BC1 or BC3 blocks (see [`crate::dxv`], [`crate::haptex`]).
     direct: bool,
     /// Like `ahead`, for `direct`: the packet of a frame past the one asked for.
     ahead_packet: Option<(u64, Vec<u8>)>,
@@ -339,9 +341,10 @@ impl VideoFile {
                 _ => None,
             })
             .flatten();
-        let texture = if accelerate && parameters.id() == codec::Id::DXV {
+        let texture = if accelerate && matches!(parameters.id(), codec::Id::DXV | codec::Id::HAP) {
             let (width, height) = parameters_size(&parameters);
-            first_packet_texture(&mut input, index, start_pts, width, height)?
+            let hap = parameters.id() == codec::Id::HAP;
+            first_packet_texture(&mut input, index, start_pts, (width, height), hap)?
         } else {
             None
         };
@@ -393,7 +396,7 @@ impl VideoFile {
             eof: false,
             decoding: match texture {
                 Some(Texture::Bc1) => Decoding::Texture("dxt1"),
-                // `texture_kind` only finds DXV, which is BC1 or BC3.
+                // Only DXV and HAP are read as textures, which are BC1 or BC3.
                 Some(_) => Decoding::Texture("dxt5"),
                 None => decoding,
             },
@@ -603,7 +606,7 @@ impl VideoFile {
     /// The frame at `index` out of `packet`, as the blocks in it.
     fn texture(&self, index: u64, packet: &[u8]) -> Result<Frame, VideoError> {
         let (width, height) = (self.info.width, self.info.height);
-        let (texture, blocks) = crate::dxv::blocks(packet, width, height)
+        let (texture, blocks) = texture_blocks(packet, width, height, self.info.codec == "hap")
             .unwrap_or(Err(VideoError::Dxv("the packet is not DXT1 or DXT5")))?;
         Ok(Frame {
             index,
@@ -932,20 +935,34 @@ fn parameters_size(parameters: &codec::Parameters) -> (u32, u32) {
     (raw.width.unsigned_abs(), raw.height.unsigned_abs())
 }
 
-/// The kind of texture of the stream's first packet when it is DXV that [`crate::dxv`] reads. The
+/// The blocks of a DXV packet ([`crate::dxv`]) or, with `hap`, of a HAP one ([`crate::haptex`]).
+fn texture_blocks(
+    packet: &[u8],
+    width: u32,
+    height: u32,
+    hap: bool,
+) -> Option<Result<crate::dxv::Blocks, VideoError>> {
+    if hap {
+        crate::haptex::blocks(packet, width, height)
+    } else {
+        crate::dxv::blocks(packet, width, height)
+    }
+}
+
+/// The kind of texture of the stream's first packet when it is DXV or HAP that [`texture_blocks`] reads. The
 /// file is put back at its start after.
 fn first_packet_texture(
     input: &mut Input,
     stream: usize,
     start_pts: i64,
-    width: u32,
-    height: u32,
+    (width, height): (u32, u32),
+    hap: bool,
 ) -> Result<Option<Texture>, VideoError> {
     let found = input
         .packets()
         .find(|(s, _)| s.index() == stream)
         .and_then(|(_, packet)| {
-            crate::dxv::blocks(packet.data()?, width, height)?
+            texture_blocks(packet.data()?, width, height, hap)?
                 .ok()
                 .map(|(texture, _)| texture)
         });
