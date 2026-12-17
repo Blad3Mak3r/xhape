@@ -209,6 +209,7 @@ fn check_transport(clip: &Clip) -> Result<()> {
     let tempo = match clip.tempo {
         Tempo::Free => true,
         Tempo::Beats { beats } => TEMPO_BEATS.contains(&beats),
+        Tempo::Sync { centi_bpm } => (MIN_BPM..=MAX_BPM).contains(&(f64::from(centi_bpm) / 100.0)),
     };
     let cues = clip
         .cues

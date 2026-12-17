@@ -33,7 +33,7 @@ impl Vj {
         self.layers
             .iter()
             .flat_map(|layer| &layer.clips)
-            .any(|clip| matches!(clip.tempo, crate::vj::Tempo::Beats { .. }))
+            .any(|clip| clip.tempo.follows_tempo())
     }
 
     /// Whether any modulation of the grid listens to the sound.

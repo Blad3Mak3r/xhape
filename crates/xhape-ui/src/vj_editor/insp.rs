@@ -268,7 +268,60 @@ impl VjEditor {
             Do::ImportMappings => self.import_mappings(),
             Do::ExportMappings => self.export_mappings(),
             Do::ConvertHap(asset) => self.open_convert(Some(asset.clone())),
+            Do::DetectBpm(asset) => self.detect_bpm(asset),
         }
+    }
+
+    /// Finds the tempo of the sound of a video and sets it as its source BPM, as an edit (one step of undo).
+    fn detect_bpm(self: &Rc<Self>, id: &str) {
+        use crate::Words;
+        use slint::ComponentHandle;
+        let Some(asset) = self
+            .state
+            .borrow()
+            .document
+            .project()
+            .videos
+            .iter()
+            .find(|video| video.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        self.data()
+            .set_message(self.say1("status.tempoLooking", &asset.name).into());
+        self.background(
+            move |app| {
+                let bpm = app.video_detect_bpm(&asset).map_err(|e| e.to_string());
+                (asset, bpm)
+            },
+            |editor, (asset, bpm)| match bpm {
+                Ok(Some(bpm)) => {
+                    let found = (bpm * 100.0).round() / 100.0;
+                    editor.edit(VjOp::SetVideoBpm {
+                        asset: asset.id.clone(),
+                        value: found.to_string(),
+                    });
+                    let text = editor
+                        .window
+                        .global::<Words>()
+                        .invoke_label2(
+                            "status.tempoFound".into(),
+                            asset.name.as_str().into(),
+                            found.to_string().into(),
+                        )
+                        .to_string();
+                    editor.data().set_message(text.into());
+                }
+                Ok(None) => {
+                    let text = editor.say1("status.tempoNone", &asset.name);
+                    editor.data().set_message(text.into());
+                }
+                Err(err) => editor
+                    .data()
+                    .set_message(format!("{}: {err}", asset.name).into()),
+            },
+        );
     }
 
     /// A slider was moved (or let go) to `at` along its range.

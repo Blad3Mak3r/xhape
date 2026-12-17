@@ -4023,6 +4023,10 @@ msgctxt "status.tempoFound"
 msgid "{0}: {1} BPM"
 msgstr "{0}: {1} BPM"
 
+msgctxt "status.tempoLooking"
+msgid "{0}: listening for the tempo…"
+msgstr "{0}: escuchando el tempo…"
+
 msgctxt "status.tempoNone"
 msgid "{0}: no steady tempo found"
 msgstr "{0}: no se encontró un tempo estable"
@@ -7303,6 +7307,10 @@ msgctxt "vj.clip.sourceBpmHint"
 msgid "Original tempo of this video. Remembered for this file on this computer; leave empty to clear."
 msgstr "Tempo original de este vídeo. Se recuerda para este archivo en este ordenador; deja el campo vacío para borrarlo."
 
+msgctxt "vj.clip.detectBpm"
+msgid "Detect from its sound"
+msgstr "Detectar desde su sonido"
+
 msgctxt "vj.clip.name"
 msgid "Name"
 msgstr "Nombre"
@@ -8366,6 +8374,14 @@ msgstr "Volver a la velocidad normal"
 msgctxt "vj.transport.tempo"
 msgid "Tempo"
 msgstr "Tempo"
+
+msgctxt "vj.transport.sync"
+msgid "Sync"
+msgstr "Sync"
+
+msgctxt "vj.transport.tempoHint"
+msgid "Free: plays at its speed. Sync: follows the show BPM, using the video's Source BPM. A number: one pass lasts that many beats."
+msgstr "Libre: va a su velocidad. Sync: sigue el BPM del show usando el BPM original del vídeo. Un número: una pasada dura esos tiempos."
 
 msgctxt "vj.transport.free"
 msgid "Free"

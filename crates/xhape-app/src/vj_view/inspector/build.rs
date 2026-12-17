@@ -48,6 +48,14 @@ fn empty(key: &str) -> Vec<Row> {
     vec![Row::note("empty", Word::key(key))]
 }
 
+/// What the tempo row of a clip picks.
+#[derive(Clone, Copy, PartialEq)]
+enum Pace {
+    Free,
+    Sync,
+    Beats(u32),
+}
+
 fn section(id: &str, key: &str) -> Row {
     Row::section(id, Word::key(key), Head::default())
 }
@@ -603,34 +611,47 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     }
     out.push(speed);
     let clip_id = id.clone();
-    let tempos: Vec<Option<u32>> = std::iter::once(None)
-        .chain(TEMPO_BEATS.iter().map(|b| Some(*b)))
+    // A generator or a picture has no tempo of its own to follow.
+    let picks: Vec<Pace> = [Pace::Free]
+        .into_iter()
+        .chain((!timed).then_some(Pace::Sync))
+        .chain(TEMPO_BEATS.iter().map(|b| Pace::Beats(*b)))
         .collect();
     let current = match clip.tempo {
-        Tempo::Free => None,
-        Tempo::Beats { beats } => Some(beats),
+        Tempo::Free => Pace::Free,
+        Tempo::Sync { .. } => Pace::Sync,
+        Tempo::Beats { beats } => Pace::Beats(beats),
     };
-    out.push(segments(
-        format!("{id}/tempo"),
-        "vj.transport.tempo",
-        &tempos
-            .iter()
-            .map(|t| {
-                (
-                    *t,
-                    t.map_or_else(
-                        || Word::key("vj.transport.free"),
-                        |b| Word::raw(b.to_string()),
-                    ),
-                )
-            })
-            .collect::<Vec<_>>(),
-        current,
-        move |beats| VjOp::ClipTempo {
-            clip: clip_id.clone(),
-            tempo: beats.map_or(Tempo::Free, |beats| Tempo::Beats { beats }),
-        },
-    ));
+    out.push(
+        segments(
+            format!("{id}/tempo"),
+            "vj.transport.tempo",
+            &picks
+                .iter()
+                .map(|pace| {
+                    (
+                        *pace,
+                        match pace {
+                            Pace::Free => Word::key("vj.transport.free"),
+                            Pace::Sync => Word::key("vj.transport.sync"),
+                            Pace::Beats(b) => Word::raw(b.to_string()),
+                        },
+                    )
+                })
+                .collect::<Vec<_>>(),
+            current,
+            move |pace| VjOp::ClipTempo {
+                clip: clip_id.clone(),
+                tempo: match pace {
+                    Pace::Free => Tempo::Free,
+                    // The backend fills in the video's tempo.
+                    Pace::Sync => Tempo::Sync { centi_bpm: 0 },
+                    Pace::Beats(beats) => Tempo::Beats { beats },
+                },
+            },
+        )
+        .hint(Word::key("vj.transport.tempoHint")),
+    );
     // The region as two numbers, in percent of the clip's length.
     let region = |end: bool| {
         let clip_id = id.clone();
@@ -737,6 +758,34 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             name,
         },
     ));
+    if clip.generator.is_none()
+        && !still
+        && let Some(video) = video
+    {
+        let asset = video.id.clone();
+        out.push(
+            text_row(
+                format!("{id}/sourceBpm"),
+                "vj.clip.sourceBpm",
+                video.bpm.map(|bpm| bpm.to_string()).unwrap_or_default(),
+                Word::raw("—"),
+                move |value| VjOp::SetVideoBpm {
+                    asset: asset.clone(),
+                    value,
+                },
+            )
+            .hint(Word::key("vj.clip.sourceBpmHint")),
+        );
+        out.push(Row::new(
+            format!("{id}/sourceBpmDetect"),
+            Word::key("vj.clip.sourceBpm"),
+            Control::Buttons(vec![Button::icon(
+                "wave",
+                "vj.clip.detectBpm",
+                Do::DetectBpm(video.id.clone()),
+            )]),
+        ));
+    }
     let clip_id = id.clone();
     out.push(segments(
         format!("{id}/trigger"),

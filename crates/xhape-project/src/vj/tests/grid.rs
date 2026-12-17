@@ -625,3 +625,36 @@ fn renaming_a_column_should_keep_at_most_the_column_name_limit() {
         crate::vj::apply::MAX_COLUMN_NAME
     );
 }
+
+#[test]
+fn a_clip_should_sync_to_the_tempo_of_its_video() {
+    let (mut project, mut new_id) = vj_project();
+    let layer = project.vj.layers[0].id.clone();
+    let column = project.vj.decks[0].columns[0].id.clone();
+    place(&mut project, &layer, &column, &mut new_id);
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    let sync = || VjOp::ClipTempo {
+        clip: clip.clone(),
+        tempo: Tempo::Sync { centi_bpm: 0 },
+    };
+    // Without a tempo of its own there is nothing to follow.
+    assert!(apply(&mut project, sync(), &mut new_id).is_err());
+    let bpm = |value: &str| VjOp::SetVideoBpm {
+        asset: "v1".into(),
+        value: value.into(),
+    };
+    run(&mut project, bpm("127.5"), &mut new_id);
+    run(&mut project, sync(), &mut new_id);
+    assert_eq!(
+        project.vj.layers[0].clips[0].tempo,
+        Tempo::Sync { centi_bpm: 12_750 }
+    );
+    // A new tempo of the video is followed, and clearing it frees the clip.
+    run(&mut project, bpm("100"), &mut new_id);
+    assert_eq!(
+        project.vj.layers[0].clips[0].tempo,
+        Tempo::Sync { centi_bpm: 10_000 }
+    );
+    run(&mut project, bpm(""), &mut new_id);
+    assert_eq!(project.vj.layers[0].clips[0].tempo, Tempo::Free);
+}

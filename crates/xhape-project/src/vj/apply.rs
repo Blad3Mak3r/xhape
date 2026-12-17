@@ -203,6 +203,14 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
                 .find(|video| video.id == asset)
                 .ok_or_else(|| ProjectError::Invalid(format!("no video {asset}")))?
                 .bpm = bpm;
+            // A clip synced to the video follows its new tempo, or goes free without one.
+            for clip in vj.layers.iter_mut().flat_map(|layer| &mut layer.clips) {
+                if clip.asset == asset && matches!(clip.tempo, Tempo::Sync { .. }) {
+                    clip.tempo = bpm.map_or(Tempo::Free, |bpm| Tempo::Sync {
+                        centi_bpm: (bpm * 100.0).round() as u32,
+                    });
+                }
+            }
         }
         VjOp::SetBpm { bpm } => set_bpm(&mut project.timelines, |_| bpm)?,
         VjOp::NudgeBpm { by } => set_bpm(&mut project.timelines, |now| now + by)?,
@@ -347,12 +355,30 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
         }
         VjOp::ClipDirection { clip, direction } => vj.clip_mut(&clip)?.direction = direction,
         VjOp::ClipTempo { clip, tempo } => {
-            vj.clip_mut(&clip)?.tempo = match tempo {
+            let tempo = match tempo {
                 Tempo::Free => Tempo::Free,
                 Tempo::Beats { beats } => Tempo::Beats {
                     beats: nearest_beats(beats),
                 },
+                // The source tempo is the video's, whatever the caller sent.
+                Tempo::Sync { .. } => {
+                    let asset = &vj.clip_mut(&clip)?.asset;
+                    let bpm = project
+                        .videos
+                        .iter()
+                        .find(|video| video.id == *asset)
+                        .and_then(|video| video.bpm)
+                        .ok_or_else(|| {
+                            ProjectError::Invalid(
+                                "set the source BPM of the video before syncing to it".into(),
+                            )
+                        })?;
+                    Tempo::Sync {
+                        centi_bpm: (bpm * 100.0).round() as u32,
+                    }
+                }
             };
+            vj.clip_mut(&clip)?.tempo = tempo;
         }
         VjOp::ClipRegion { clip, start, end } => {
             vj.clip_mut(&clip)?.region = Region::tidy(start, end)?;

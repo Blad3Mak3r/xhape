@@ -124,6 +124,8 @@ fn motion(clip: &Clip) -> String {
     }
     if let Tempo::Beats { beats } = clip.tempo {
         parts.push(format!("{beats}♩"));
+    } else if matches!(clip.tempo, Tempo::Sync { .. }) {
+        parts.push("♩".to_owned());
     } else if (clip.speed - 1.0).abs() > f32::EPSILON {
         parts.push(format!("×{}", (clip.speed * 100.0).round() / 100.0));
     }

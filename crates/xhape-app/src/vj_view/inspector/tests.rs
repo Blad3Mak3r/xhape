@@ -221,6 +221,64 @@ fn the_speed_and_the_tempo_should_edit_the_clip() {
 }
 
 #[test]
+fn a_video_clip_should_set_and_detect_its_source_bpm() {
+    let mut project = show();
+    project.videos.push(xhape_project::VideoAsset {
+        id: "v1".into(),
+        name: "loop.mp4".into(),
+        file: "video/loop.mp4".into(),
+        link: None,
+        bpm: Some(126.5),
+        favorite: false,
+    });
+    let layer = project.vj.layers[0].id.clone();
+    let column = project.vj.decks[0].columns[0].id.clone();
+    put(
+        &mut project,
+        VjOp::PlaceVideo {
+            asset: "v1".into(),
+            layer,
+            column,
+        },
+    );
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let Some(VjOp::SetVideoBpm { asset, value }) = find(&rows, "/sourceBpm").text("128,5".into())
+    else {
+        panic!("a source bpm");
+    };
+    assert_eq!((asset.as_str(), value.as_str()), ("v1", "128,5"));
+    let Control::Text { value, .. } = &find(&rows, "/sourceBpm").control else {
+        panic!("a text box");
+    };
+    assert_eq!(value, "126.5");
+    assert_eq!(
+        find(&rows, "/sourceBpmDetect").press(0, false),
+        Do::DetectBpm("v1".into())
+    );
+    // Free, Sync, then the beats: a video can follow the show's tempo.
+    assert!(matches!(
+        find(&rows, "/tempo").pick(1),
+        Some(VjOp::ClipTempo {
+            tempo: xhape_project::vj::Tempo::Sync { .. },
+            ..
+        })
+    ));
+    // A generator has no sound to listen to.
+    let (project, _, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    assert!(!rows.iter().any(|row| row.id.ends_with("/sourceBpm")));
+}
+
+#[test]
 fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
     let (mut project, layer, _) = strobe();
     let state = State {
