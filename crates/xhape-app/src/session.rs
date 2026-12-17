@@ -140,17 +140,32 @@ impl App {
         self.project_open_at(path, None)
     }
 
+    /// As [`Self::project_open`], but the values of the file this version cannot read fall back to their defaults
+    /// (the error that asks for this says when they can).
+    pub fn project_open_repaired(&self, path: PathBuf) -> Result<ProjectState> {
+        self.project_open_with(path, None, true)
+    }
+
     pub fn project_open_at(
         &self,
         path: PathBuf,
         expected: Option<&ProjectRevision>,
+    ) -> Result<ProjectState> {
+        self.project_open_with(path, expected, false)
+    }
+
+    fn project_open_with(
+        &self,
+        path: PathBuf,
+        expected: Option<&ProjectRevision>,
+        repair: bool,
     ) -> Result<ProjectState> {
         self.project_ensure_editable()?;
         let _voice = self.voice_transition()?;
         let opened = path.clone();
         let voice_directory = self.paths.data.join("generated-voice");
         let state = self.replace_project(expected, move |s| {
-            let project = s.open_prepared(&path, |next, project| {
+            let (project, reset) = s.open_prepared_with(&path, repair, |next, project| {
                 for generation in project
                     .timelines
                     .iter()
@@ -168,6 +183,12 @@ impl App {
                 }
                 Ok(())
             })?;
+            for at in &reset {
+                log::warn!(
+                    "{} had an incompatible value at {at}: its default is used",
+                    path.display()
+                );
+            }
             Ok(ProjectState {
                 project,
                 active: s.active(),

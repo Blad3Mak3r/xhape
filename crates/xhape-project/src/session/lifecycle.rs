@@ -229,9 +229,21 @@ impl Session {
         path: &Path,
         prepare: impl FnOnce(&mut Self, &Project) -> Result<()>,
     ) -> Result<Project> {
+        self.open_prepared_with(path, false, prepare)
+            .map(|(project, _)| project)
+    }
+
+    /// As [`Self::open_prepared`]; with `repair`, the values of the file this version cannot read fall back to their
+    /// defaults. The paths of those values are the second of the answer.
+    pub fn open_prepared_with(
+        &mut self,
+        path: &Path,
+        repair: bool,
+        prepare: impl FnOnce(&mut Self, &Project) -> Result<()>,
+    ) -> Result<(Project, Vec<String>)> {
         self.ensure_editable()?;
         let path = std::path::absolute(path)?;
-        let (mut project, _archive) = archive::open(&path)?;
+        let (mut project, _archive, reset) = archive::open_with(&path, repair)?;
         // A file that moved with the project is found again; the rest stays offline.
         media::resolve(&mut project, &path);
         let mut next = Self {
@@ -245,7 +257,7 @@ impl Session {
         };
         prepare(&mut next, &project)?;
         *self = next;
-        Ok(project)
+        Ok((project, reset))
     }
 
     /// Validates and remembers the latest state of the project being edited.
