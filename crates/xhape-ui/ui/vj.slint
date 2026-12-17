@@ -1029,11 +1029,16 @@ component InlineName inherits Rectangle {
     accessible-label: root.label;
     clip: true;
     init => { input.text = root.value; input.focus(); input.select-all(); }
-    HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
+    // The text is as wide as it is and the Flickable moves it, so the caret stays in sight while a long name is typed.
+    scroller := Flickable {
+        x: 4px;
+        width: parent.width - 8px;
+        height: parent.height;
+        interactive: false;
         input := TextInput {
             accessible-role: none;
+            width: max(scroller.width, self.preferred-width + 2px);
+            height: scroller.height;
             color: Theme.ink;
             font-size: root.font-size;
             vertical-alignment: center;
@@ -1046,8 +1051,53 @@ component InlineName inherits Rectangle {
                 reject
             }
             changed has-focus => { if !self.has-focus { root.finished(); } }
+            cursor-position-changed(position) => {
+                if position.x + scroller.content-x < 0px { scroller.content-x = -position.x; }
+                else if position.x + scroller.content-x > scroller.width - 2px { scroller.content-x = scroller.width - position.x - 2px; }
+            }
         }
     }
+}
+
+// A name that is longer than its room ends in an ellipsis; while `hovered` it slides to its end and back (bounce)
+// so the whole name can be read. Put the touch area that says `hovered` inside, as a child.
+component MarqueeText inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.ink;
+    in property <length> font-size: 12.5px;
+    in property <int> font-weight: Theme.weight-regular;
+    in property <bool> hovered;
+    private property <length> hidden: max(0px, full.preferred-width - root.width);
+    private property <bool> sliding: root.hovered && root.hidden > 0px;
+    preferred-width: full.preferred-width;
+    min-width: 0px;
+    clip: true;
+    full := Text {
+        visible: false;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        wrap: no-wrap;
+    }
+    label := Text {
+        x: root.sliding ? -root.hidden : 0px;
+        width: root.sliding ? full.preferred-width : root.width;
+        height: root.height;
+        text: root.text;
+        color: root.ink;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        overflow: root.sliding ? TextOverflow.clip : TextOverflow.elide;
+        animate x {
+            duration: (root.hidden / 1px) * 30ms + 400ms;
+            iteration-count: -1;
+            direction: alternate;
+            easing: ease-in-out;
+        }
+    }
+    @children
 }
 
 // `.vj-deck`: a tab of the decks strip: the name and the number of columns. A double click renames it in place and
@@ -1072,13 +1122,12 @@ component DeckTab inherits Rectangle {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 8px;
-        if !root.renaming: Text {
+        if !root.renaming: MarqueeText {
             text: root.deck.name;
-            color: root.deck.on ? Theme.ink : Theme.ink-dim;
+            ink: root.deck.on ? Theme.ink : Theme.ink-dim;
             font-size: 12.5px;
             font-weight: root.deck.on ? Theme.weight-semibold : Theme.weight-regular;
-            vertical-alignment: center;
-            overflow: elide;
+            hovered: touch.has-hover;
         }
         if root.renaming: InlineName {
             width: 90px;
@@ -1340,13 +1389,12 @@ component LayerName inherits Rectangle {
             font-size: 10.5px;
             vertical-alignment: center;
         }
-        if !root.renaming: Text {
+        if !root.renaming: MarqueeText {
             text: root.layer.name;
-            color: Theme.ink;
+            ink: Theme.ink;
             font-size: 12.5px;
             font-weight: Theme.weight-semibold;
-            vertical-alignment: center;
-            overflow: elide;
+            hovered: layer-touch.has-hover;
             horizontal-stretch: 0;
             max-width: 110px;
             // The name takes the clicks of the header's own area, so it passes them on: select and the menu.
@@ -1360,7 +1408,7 @@ component LayerName inherits Rectangle {
                 data: LibraryData.transfer("layer:" + root.layer.id);
                 drag-image: @image-url("icons/move.svg");
                 changed dragging => { LibraryData.dragging = self.dragging; }
-                TouchArea {
+                layer-touch := TouchArea {
                     mouse-cursor: MouseCursor.grab;
                     pointer-event(event) => {
                         if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
@@ -1713,16 +1761,15 @@ component GroupName inherits Rectangle {
             font-size: 10.5px;
             vertical-alignment: center;
         }
-        if !root.renaming: Text {
+        if !root.renaming: MarqueeText {
             text: root.layer.name;
-            color: Theme.ink;
+            ink: Theme.ink;
             font-size: 12.5px;
             font-weight: Theme.weight-semibold;
-            vertical-alignment: center;
-            overflow: elide;
+            hovered: group-touch.has-hover;
             horizontal-stretch: 1;
             // The name takes the clicks of the header's own area, so it passes them on: select and the menu.
-            TouchArea {
+            group-touch := TouchArea {
                 pointer-event(event) => {
                     if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { VjData.layer-selected(root.at); }
                     if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
@@ -2038,12 +2085,11 @@ component GridCell inherits Rectangle {
             padding-left: 6px;
             padding-right: 6px;
             spacing: 6px;
-            Text {
+            MarqueeText {
                 text: root.cell.name;
-                color: root.cell.live ? VjTone.on-signal : Theme.ink-dim;
+                ink: root.cell.live ? VjTone.on-signal : Theme.ink-dim;
                 font-size: 11px;
-                vertical-alignment: center;
-                overflow: elide;
+                hovered: strip-touch.has-hover;
                 horizontal-stretch: 1;
             }
             Text {
@@ -2354,7 +2400,7 @@ component GridContent inherits Rectangle {
                     padding-right: 8px;
                     spacing: 8px;
                     Text { text: column.number; color: column.live ? Theme.signal : Theme.ink-faint; font-family: Theme.font-measure; font-size: 11px; vertical-alignment: center; }
-                    if VjData.renaming-column != i: Text { text: column.name; color: column.live ? Theme.ink : head-touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    if VjData.renaming-column != i: MarqueeText { text: column.name; ink: column.live ? Theme.ink : head-touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; hovered: head-touch.has-hover; horizontal-stretch: 1; }
                     if VjData.renaming-column == i: InlineName {
                         horizontal-stretch: 1;
                         font-size: 12px;
