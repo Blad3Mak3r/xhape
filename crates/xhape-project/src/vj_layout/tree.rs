@@ -15,11 +15,11 @@ pub(super) fn is_monitor(panel: &str) -> bool {
 /// The least size, in px, a panel is usable at.
 pub fn panel_min_size(panel: &str) -> (u32, u32) {
     match panel {
-        _ if is_monitor(panel) => (200, 150),
-        "mappings" => (300, 200),
-        "dashboard" => (260, 140),
-        "files" | "generators" | "effects" => (240, 180),
-        _ => (260, 180),
+        _ if is_monitor(panel) => (220, 160),
+        "mappings" => (320, 200),
+        "dashboard" => (280, 160),
+        "files" | "generators" | "effects" => (260, 180),
+        _ => (280, 180),
     }
 }
 

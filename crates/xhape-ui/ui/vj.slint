@@ -2742,6 +2742,7 @@ component DockLeafView inherits Rectangle {
     in property <DockLeaf> leaf;
     in property <bool> wide;
     private property <int> zone: 0;
+    private property <bool> ok: true;
     private property <bool> tabbed: root.leaf.tabs.length > 0;
     drop := DropArea {
         x: 0px;
@@ -2751,9 +2752,10 @@ component DockLeafView inherits Rectangle {
         can-drop(event) => {
             if DockData.panel-of(event.data) == "" { return DragAction.none; }
             root.zone = root.tabbed && event.position.y < Theme.vj-dock-tab-h ? 0 : DockData.zone-of(root.width, root.height, event.position.x, event.position.y, root.tabbed);
+            root.ok = DockData.drop-fits(root.at, root.zone, DockData.panel-of(event.data));
             DragAction.move
         }
-        dropped(event) => { DockData.body-dropped(root.at, root.zone, DockData.panel-of(event.data)); return DragAction.move; }
+        dropped(event) => { if !root.ok { return DragAction.none; } DockData.body-dropped(root.at, root.zone, DockData.panel-of(event.data)); return DragAction.move; }
     }
     if !root.tabbed: DeckPanel { x: 0px; y: 0px; width: root.width; height: root.height; wide: root.wide; }
     if root.tabbed: Panel {
@@ -2776,7 +2778,7 @@ component DockLeafView inherits Rectangle {
             }
         }
     }
-    if drop.has-drag: DockDropMark { zone: root.zone; across: root.width; down: root.height; }
+    if drop.has-drag: DockDropMark { zone: root.zone; ok: root.ok; across: root.width; down: root.height; }
 }
 
 // `.vj-stats`: the compact reading at the right of the status bar: frames per second, GPU, CPU and memory.
