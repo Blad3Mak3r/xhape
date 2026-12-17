@@ -4023,6 +4023,10 @@ msgctxt "status.tempoFound"
 msgid "{0}: {1} BPM"
 msgstr "{0}: {1} BPM"
 
+msgctxt "status.tempoLooking"
+msgid "{0}: listening for the tempo…"
+msgstr "{0}: escuchando el tempo…"
+
 msgctxt "status.tempoNone"
 msgid "{0}: no steady tempo found"
 msgstr "{0}: no se encontró un tempo estable"
@@ -7302,6 +7306,10 @@ msgstr "BPM original"
 msgctxt "vj.clip.sourceBpmHint"
 msgid "Original tempo of this video. Remembered for this file on this computer; leave empty to clear."
 msgstr "Tempo original de este vídeo. Se recuerda para este archivo en este ordenador; deja el campo vacío para borrarlo."
+
+msgctxt "vj.clip.detectBpm"
+msgid "Detect from its sound"
+msgstr "Detectar desde su sonido"
 
 msgctxt "vj.clip.name"
 msgid "Name"

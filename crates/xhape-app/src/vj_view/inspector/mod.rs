@@ -226,6 +226,8 @@ pub enum Do {
     ExportMappings,
     /// Opens the window that converts the video of the clip to HAP.
     ConvertHap(String),
+    /// Finds the tempo of the sound of a video (by asset id) and records it as its source BPM.
+    DetectBpm(String),
     /// Lists only the mappings of this kind of source.
     Filter(Filter),
 }

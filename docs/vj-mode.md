@@ -324,7 +324,7 @@ The Advanced Output canvas shows the cards over the picture while they are on, s
 
 ## The BPM bar
 
-The clip inspector can record a video's **Source BPM** (20–400). It is saved in the project on the video asset, so clips using that asset share it. Xhape also remembers it on this computer by the linked file path when the video is imported into another project. Leave it empty to clear it. This records the original tempo; it does not change playback speed.
+The clip inspector can record a video's **Source BPM** (20–400), typed or found with the **Detect from its sound** button, which listens to the video's audio track (it says so when the video has no sound or no steady pulse; it never changes a value you typed). A detection is one step of undo. It is saved in the project on the video asset, so clips using that asset share it. Xhape also remembers it on this computer by the linked file path when the video is imported into another project. Leave it empty to clear it. This records the original tempo; it does not change playback speed.
 
 The composition bar under the grid holds the show's tempo, which the clips' beat-based pacing, the effects set to Beats
 and the modulations all follow.

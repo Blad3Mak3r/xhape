@@ -737,6 +737,34 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             name,
         },
     ));
+    if clip.generator.is_none()
+        && !still
+        && let Some(video) = video
+    {
+        let asset = video.id.clone();
+        out.push(
+            text_row(
+                format!("{id}/sourceBpm"),
+                "vj.clip.sourceBpm",
+                video.bpm.map(|bpm| bpm.to_string()).unwrap_or_default(),
+                Word::raw("—"),
+                move |value| VjOp::SetVideoBpm {
+                    asset: asset.clone(),
+                    value,
+                },
+            )
+            .hint(Word::key("vj.clip.sourceBpmHint")),
+        );
+        out.push(Row::new(
+            format!("{id}/sourceBpmDetect"),
+            Word::key("vj.clip.sourceBpm"),
+            Control::Buttons(vec![Button::icon(
+                "wave",
+                "vj.clip.detectBpm",
+                Do::DetectBpm(video.id.clone()),
+            )]),
+        ));
+    }
     let clip_id = id.clone();
     out.push(segments(
         format!("{id}/trigger"),

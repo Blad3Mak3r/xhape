@@ -8,7 +8,7 @@ use crate::{App, SharedSession};
 use xhape_audio::{
     AudioError, Decoded, PEAKS_PER_SECOND, SharedAudio, decode_with, detect_bpm, peaks,
 };
-use xhape_project::{AudioAsset, AudioStamp, Preview};
+use xhape_project::{AudioAsset, AudioStamp, Preview, VideoAsset};
 
 /// The decoded audio of `asset`, decoding it the first time and remembering it afterwards.
 pub fn load(
@@ -92,6 +92,23 @@ impl App {
         drop(stage);
         let _tempo = Stage::start(self, &asset.id, "tempo");
         Ok(detect_bpm(&decoded))
+    }
+
+    /// The tempo of the sound of a video in BPM, or `None` when it has no sound or the sound
+    /// shows no steady pulse. Like [`audio_detect_bpm`](Self::audio_detect_bpm) it decodes the
+    /// file just for this and keeps nothing; it reads the whole sound, so call it off the UI thread.
+    pub fn video_detect_bpm(&self, asset: &VideoAsset) -> Result<Option<f64>, AudioError> {
+        let path = self
+            .video_probes()
+            .file(&self.session, asset)
+            .map_err(|err| AudioError::Decode(err.to_string()))?;
+        let Some(wav) =
+            xhape_video::audio_wav(&path).map_err(|err| AudioError::Decode(err.to_string()))?
+        else {
+            return Ok(None);
+        };
+        let _tempo = Stage::start(self, &asset.id, "tempo");
+        Ok(detect_bpm(&xhape_audio::decode(wav, Some("wav"))?))
     }
 }
 

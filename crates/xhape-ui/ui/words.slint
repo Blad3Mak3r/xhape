@@ -1082,6 +1082,8 @@ export global Words {
         if key == "vj.clip.showInMedia" { return @tr("vj.clip.showInMedia" => "Show in media browser"); }
         if key == "vj.clip.properties" { return @tr("vj.clip.properties" => "Properties"); }
         if key == "vj.clip.sourceBpm" { return @tr("vj.clip.sourceBpm" => "Source BPM"); }
+        if key == "vj.clip.sourceBpmHint" { return @tr("vj.clip.sourceBpmHint" => "Original tempo of this video. Remembered for this file on this computer; leave empty to clear."); }
+        if key == "vj.clip.detectBpm" { return @tr("vj.clip.detectBpm" => "Detect from its sound"); }
         if key == "vj.clip.name" { return @tr("vj.clip.name" => "Name"); }
         if key == "vj.clip.select" { return @tr("vj.clip.select" => "Select the clip without launching it"); }
         if key == "vj.clip.trigger" { return @tr("vj.clip.trigger" => "Trigger"); }
@@ -1860,6 +1862,7 @@ export global Words {
         if key == "convert.done" { return @tr("convert.done" => "Copy written: {0}", value); }
         if key == "vj.convert.running" { return @tr("vj.convert.running" => "Converting {0}…", value); }
         if key == "status.convertedHap" { return @tr("status.convertedHap" => "Converted {0} to HAP", value); }
+        if key == "status.tempoLooking" { return @tr("status.tempoLooking" => "{0}: listening for the tempo…", value); }
         if key == "status.tempoNone" { return @tr("status.tempoNone" => "{0}: no steady tempo found", value); }
         if key == "track.color.set" { return @tr("track.color.set" => "Colour {0}", value); }
         if key == "videoClip.hap.converting" { return @tr("videoClip.hap.converting" => "Converting to HAP: {0}%", value); }
