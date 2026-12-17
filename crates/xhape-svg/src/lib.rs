@@ -4,6 +4,9 @@
 
 use std::path::Path;
 
+mod outlines;
+pub use outlines::{Outline, OutlineOut, Outlines, read_outlines, write_outlines};
+
 use resvg::{tiny_skia, usvg};
 
 /// Why an SVG could not be read.
