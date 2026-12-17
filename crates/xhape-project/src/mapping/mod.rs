@@ -39,7 +39,7 @@ pub const MAX_SLICES: usize = 64;
 pub const MAX_SCREENS: usize = 8;
 /// Most masks a screen has, and most points of one.
 pub const MAX_MASKS: usize = 8;
-pub const MAX_MASK_POINTS: usize = 32;
+pub const MAX_MASK_POINTS: usize = 64;
 /// The id of the screen every project has.
 pub const MAIN_SCREEN: &str = "main";
 /// Longest slice name, in characters.

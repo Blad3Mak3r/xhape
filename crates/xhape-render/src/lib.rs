@@ -102,7 +102,7 @@ pub struct Mask {
 
 /// Most masks drawn at once, and most points of one.
 pub const MAX_MASKS: usize = 8;
-pub const MAX_MASK_POINTS: usize = 32;
+pub const MAX_MASK_POINTS: usize = 64;
 /// The masks' uniform: a header, one line of 4 numbers per mask and two points per line.
 const MASKS_SIZE: u64 = 16 + 16 * MAX_MASKS as u64 + 8 * (MAX_MASKS * MAX_MASK_POINTS) as u64;
 /// One bank of effects: [`effects::FX_FLOATS`] floats for each picture or group.

@@ -11367,9 +11367,13 @@ msgctxt "setup.video.shape.rectangle"
 msgid "Rectangle"
 msgstr "Rectángulo"
 
+msgctxt "setup.video.shape.circle"
+msgid "Circle"
+msgstr "Círculo"
+
 msgctxt "setup.video.shape.ellipse"
-msgid "Circle / ellipse"
-msgstr "Círculo / elipse"
+msgid "Ellipse"
+msgstr "Elipse"
 
 msgctxt "setup.video.shape.triangle"
 msgid "Triangle"

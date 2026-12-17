@@ -322,7 +322,7 @@ pub fn rows(selection: &Selection, ctx: &Context<'_>) -> Vec<Row> {
         Some(item) => {
             if let Some(found) = screen.masks.iter().find(|m| m.id == item.id) {
                 let point = selection.points.last().copied().unwrap_or(0);
-                mask_rows(&mut rows, &screen.id, found, point);
+                mask_rows(&mut rows, &screen.id, found, point, ctx.display);
             }
         }
         None if selection.surfaces.len() > 1 => {
@@ -618,8 +618,9 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
 }
 
 /// The ready-made shapes of a mask, with the key of the word for each.
-const MASK_SHAPES: [(MaskShape, &str); 8] = [
+const MASK_SHAPES: [(MaskShape, &str); 9] = [
     (MaskShape::Rectangle, "setup.video.shape.rectangle"),
+    (MaskShape::Circle, "setup.video.shape.circle"),
     (MaskShape::Ellipse, "setup.video.shape.ellipse"),
     (MaskShape::Triangle, "setup.video.shape.triangle"),
     (MaskShape::Diamond, "setup.video.shape.diamond"),
@@ -629,7 +630,7 @@ const MASK_SHAPES: [(MaskShape, &str); 8] = [
     (MaskShape::Star, "setup.video.shape.star"),
 ];
 
-fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
+fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, display: Size) {
     let (sid, id) = (screen.to_owned(), mask_.id.clone());
     let last = mask_.points.len().saturating_sub(1);
     let at = point.min(last);
@@ -693,6 +694,7 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
                         MaskOp::SetShape {
                             id: id.clone(),
                             shape: *shape,
+                            size: display,
                         },
                         After::Nothing,
                     )
