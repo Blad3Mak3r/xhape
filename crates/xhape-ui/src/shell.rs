@@ -22,13 +22,13 @@ use xhape_app::update::UpdateError;
 use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
-use crate::cue_editor::{CueEditor, load_document};
+use crate::cue_editor::{CueEditor, OpenFailure, load_document, open_document};
 use crate::graph_editor::GraphEditor;
 use crate::vj_editor::VjEditor;
 use crate::windowing::WindowPresentation;
 use crate::{
-    AboutState, LauncherWindow, StartupRow, StartupState, UpdateStep, UpdateView, WelcomeWindow,
-    Words, gpu, language, links, welcome, windowing,
+    AboutState, LauncherWindow, OpenErrorWindow, StartupRow, StartupState, UpdateStep, UpdateView,
+    WelcomeWindow, Words, gpu, language, links, welcome, windowing,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -120,6 +120,7 @@ struct Windows {
     vj: Option<Rc<VjEditor>>,
     launcher: Option<LauncherWindow>,
     welcome: Option<WelcomeWindow>,
+    open_error: Option<OpenErrorWindow>,
     converter: Option<Rc<crate::converter::Converter>>,
     editor: Option<Rc<CueEditor>>,
     graph: Option<Rc<GraphEditor>>,
@@ -281,7 +282,7 @@ impl Shell {
                             .as_deref()
                             .and_then(|p| xhape_project::read_meta(p).ok())
                             .map_or(ProjectMode::default(), |meta| meta.mode);
-                        Ok((load_document(app, path, mode, None, &untitled)?, ()))
+                        Ok((open_document(app, path, mode, None, &untitled, false)?, ()))
                     },
                     |shell, ()| shell.hide_launcher(),
                     Self::welcome_after_launcher,
@@ -375,29 +376,106 @@ impl Shell {
     /// Opens the editor on the document `work` loads; `shown` runs when it is up and `failed` when it is not.
     fn edit_with<T: Send + 'static>(
         self: &Rc<Self>,
-        work: impl FnOnce(&App) -> Result<(Document, T), String> + Send + 'static,
+        work: impl FnOnce(&App) -> Result<(Document, T), OpenFailure> + Send + 'static,
         shown: impl FnOnce(&Rc<Self>, T) + Send + 'static,
         failed: impl FnOnce(&Rc<Self>) + Send + 'static,
     ) {
         self.background(work, |shell, loaded| {
             let opened = loaded.and_then(|(document, extra)| {
-                shell.show_editor(document)?;
+                shell.show_editor(document).map_err(OpenFailure::from)?;
                 Ok(extra)
             });
             match opened {
                 Ok(extra) => shown(shell, extra),
-                Err(err) => {
-                    log::error!("the editor did not open: {err}");
-                    // The person asked for this window, so say why it did not come.
-                    rfd::MessageDialog::new()
-                        .set_level(rfd::MessageLevel::Error)
-                        .set_title(shell.say("dialog.error.title"))
-                        .set_description(err.as_str())
-                        .show();
+                Err(failure) => {
+                    log::error!("the editor did not open: {}", failure.message);
+                    // Windows that were up stay up (the launcher gives way to the welcome window), and the answer
+                    // comes in a window of its own: a native dialog would wait under the launcher and hold the UI.
                     failed(shell);
+                    shell.show_open_error(failure);
                 }
             }
         });
+    }
+
+    /// Says that a show did not open, in a window over the rest. When the file can open with its incompatible
+    /// values reset to their defaults, the window offers it.
+    fn show_open_error(self: &Rc<Self>, failure: OpenFailure) {
+        let window = match OpenErrorWindow::new() {
+            Ok(window) => window,
+            Err(err) => {
+                log::error!("the error window did not open: {err}");
+                return;
+            }
+        };
+        crate::apply_theme!(window);
+        let name = failure
+            .path
+            .as_deref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        window.set_name(name.into());
+        window.set_message(failure.message.as_str().into());
+        let retry = failure.path.filter(|_| failure.resettable);
+        window.set_can_reset(retry.is_some());
+        let weak = Rc::downgrade(self);
+        window.on_dismiss({
+            let weak = weak.clone();
+            move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.close_open_error();
+                }
+            }
+        });
+        window.window().on_close_requested({
+            let weak = weak.clone();
+            move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.close_open_error();
+                }
+                slint::CloseRequestResponse::KeepWindowShown
+            }
+        });
+        window.on_reset(move || {
+            if let Some(shell) = weak.upgrade() {
+                shell.close_open_error();
+                if let Some(path) = retry.clone() {
+                    shell.open_repaired(path);
+                }
+            }
+        });
+        if let Err(err) = show(&window) {
+            log::error!("the error window did not show: {err}");
+            return;
+        }
+        if let Some(old) = self.windows.borrow_mut().open_error.replace(window) {
+            hide(&old);
+        }
+    }
+
+    fn close_open_error(&self) {
+        if let Some(window) = self.windows.borrow_mut().open_error.take() {
+            hide(&window);
+        }
+    }
+
+    /// Opens the editor on `path` with the values it cannot read reset to their defaults.
+    fn open_repaired(self: &Rc<Self>, path: PathBuf) {
+        self.set_welcome_busy(true);
+        let untitled = self.say("project.untitled");
+        self.edit_with(
+            move |app| {
+                app.window_editor_open(Some(path.clone()), false, None, None)?;
+                let mode = xhape_project::read_meta(&path)
+                    .map_or(ProjectMode::default(), |meta| meta.mode);
+                Ok((
+                    open_document(app, Some(path), mode, None, &untitled, true)?,
+                    (),
+                ))
+            },
+            |shell, ()| shell.hide_welcome(),
+            |shell| shell.set_welcome_busy(false),
+        );
     }
 
     fn show_welcome(self: &Rc<Self>) -> Result<(), String> {
@@ -633,7 +711,7 @@ impl Shell {
                     None => mode.unwrap_or_default(),
                 };
                 Ok((
-                    load_document(app, path, mode, template.as_deref(), &untitled)?,
+                    open_document(app, path, mode, template.as_deref(), &untitled, false)?,
                     (),
                 ))
             },

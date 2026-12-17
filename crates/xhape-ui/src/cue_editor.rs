@@ -154,6 +154,38 @@ pub fn load_document(
     template: Option<&str>,
     untitled: &str,
 ) -> Result<Document, String> {
+    open_document(app, path, mode, template, untitled, false).map_err(|failure| failure.message)
+}
+
+/// Why a document did not open, and whether opening it with the values this version cannot read reset to their
+/// defaults would work.
+#[derive(Debug)]
+pub struct OpenFailure {
+    pub message: String,
+    pub resettable: bool,
+    /// The file that did not open.
+    pub path: Option<PathBuf>,
+}
+
+impl From<String> for OpenFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            resettable: false,
+            path: None,
+        }
+    }
+}
+
+/// As [`load_document`]; with `repair`, the values of the file that cannot be read fall back to their defaults.
+pub fn open_document(
+    app: &App,
+    path: Option<PathBuf>,
+    mode: ProjectMode,
+    template: Option<&str>,
+    untitled: &str,
+    repair: bool,
+) -> Result<Document, OpenFailure> {
     if let Some(found) = app.project_document().map_err(|err| err.to_string())? {
         return Ok(Document::restore(
             found.project,
@@ -163,11 +195,22 @@ pub fn load_document(
         ));
     }
     let state = match (&path, template) {
+        (Some(path), _) if repair => app.project_open_repaired(path.clone()),
         (Some(path), _) => app.project_open(path.clone()),
         (None, Some(id)) => app.vj_template_new(id, untitled),
         (None, None) => app.project_new(untitled.to_owned(), FrameRate::Fps25, Some(mode)),
     }
-    .map_err(|err| err.to_string())?;
+    .map_err(|err| OpenFailure {
+        path: path.clone(),
+        resettable: matches!(
+            err,
+            xhape_project::ProjectError::Value {
+                resettable: true,
+                ..
+            }
+        ),
+        message: err.to_string(),
+    })?;
     Ok(Document::load(state.project, path, state.active))
 }
 
