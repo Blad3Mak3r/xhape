@@ -11270,3 +11270,19 @@ msgstr "Rueda para acercar o alejar · Arrastra con el botón central para despl
 msgctxt "vj.ao.rotateHandle"
 msgid "Selection rotation handle"
 msgstr "Tirador de rotación"
+
+msgctxt "openError.title"
+msgid "The show could not be opened"
+msgstr "No se pudo abrir el proyecto"
+
+msgctxt "openError.reset.body"
+msgid "Its incompatible values can be reset to their defaults so that the show opens. They are kept as they are in the file until you save."
+msgstr "Sus valores incompatibles se pueden restablecer a los valores por defecto para que el proyecto se abra. El archivo no cambia hasta que guardes."
+
+msgctxt "openError.close"
+msgid "Close"
+msgstr "Cerrar"
+
+msgctxt "openError.reset"
+msgid "Reset values and open"
+msgstr "Restablecer valores y abrir"

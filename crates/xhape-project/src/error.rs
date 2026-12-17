@@ -11,6 +11,14 @@ pub enum ProjectError {
     Zip(#[from] zip::result::ZipError),
     #[error("invalid project.json: {0}")]
     Json(#[from] serde_json::Error),
+    /// A value of `project.json` this version cannot read. `resettable` says that taking the values like it out
+    /// (so each falls back to its default) lets the project open.
+    #[error("incompatible value at {path}: {reason}")]
+    Value {
+        path: String,
+        reason: String,
+        resettable: bool,
+    },
     #[error("archive has no project.json")]
     MissingProjectJson,
     #[error("project format version {found} is newer than the supported version {supported}")]

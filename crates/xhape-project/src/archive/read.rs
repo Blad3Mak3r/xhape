@@ -17,6 +17,15 @@ use xhape_core::FrameRate;
 
 /// Opens a `.xhape`, validating `project.json`, the archive entry names and the presence of every asset.
 pub fn open(path: &Path) -> Result<(Project, ProjectArchive)> {
+    open_with(path, false).map(|(project, archive, _)| (project, archive))
+}
+
+/// Opens a `.xhape`; with `repair`, a value this version cannot read is taken out so it falls back to its default.
+/// The last of the answer lists where each one was (`vj.layers[0].opacity`); a value with no default still fails.
+pub(crate) fn open_with(
+    path: &Path,
+    repair: bool,
+) -> Result<(Project, ProjectArchive, Vec<String>)> {
     let mut archive = open_archive(path)?;
 
     for index in 0..archive.len() {
@@ -46,12 +55,10 @@ pub fn open(path: &Path) -> Result<(Project, ProjectArchive)> {
         });
     }
 
-    let project: Project = if crate::vj_file::is_vj_file(&value) {
-        serde_json::from_value::<crate::vj_file::VjFile>(value)?.into_project()
-    } else {
+    if !crate::vj_file::is_vj_file(&value) {
         migrate::upgrade(&mut value, &file_date(path));
-        serde_json::from_value(value)?
-    };
+    }
+    let (project, reset) = parse(value, repair)?;
     project.validate()?;
     // Linked media is not in the archive, and missing media never stops a project from opening.
     for file in project
@@ -70,7 +77,82 @@ pub fn open(path: &Path) -> Result<(Project, ProjectArchive)> {
         by_name(&mut archive, file)?;
     }
 
-    Ok((project, ProjectArchive { archive }))
+    Ok((project, ProjectArchive { archive }, reset))
+}
+
+/// Why a value could not be read, and where it is.
+struct Unreadable {
+    at: serde_path_to_error::Path,
+    reason: String,
+}
+
+fn read_project(value: &serde_json::Value) -> std::result::Result<Project, Unreadable> {
+    let value = value.clone();
+    let read = if crate::vj_file::is_vj_file(&value) {
+        serde_path_to_error::deserialize::<_, crate::vj_file::VjFile>(value)
+            .map(crate::vj_file::VjFile::into_project)
+    } else {
+        serde_path_to_error::deserialize::<_, Project>(value)
+    };
+    read.map_err(|err| Unreadable {
+        at: err.path().clone(),
+        reason: err.inner().to_string(),
+    })
+}
+
+/// Takes out the field that `bad` points at, so that it reads as its default. False when it is not a field of an
+/// object, or when what is wrong is that a field is missing.
+fn take_out(value: &mut serde_json::Value, bad: &Unreadable) -> bool {
+    use serde_path_to_error::Segment;
+    if bad.reason.starts_with("missing field") {
+        return false;
+    }
+    let segments: Vec<_> = bad.at.iter().collect();
+    let Some((Segment::Map { key }, parents)) = segments.split_last().map(|(l, p)| (*l, p)) else {
+        return false;
+    };
+    let mut at = value;
+    for segment in parents {
+        let next = match segment {
+            Segment::Seq { index } => at.get_mut(*index),
+            Segment::Map { key } | Segment::Enum { variant: key } => at.get_mut(key.as_str()),
+            Segment::Unknown => None,
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        at = next;
+    }
+    at.as_object_mut()
+        .is_some_and(|object| object.remove(key.as_str()).is_some())
+}
+
+/// Reads the project; with `repair`, a value it cannot read is taken out until it can (or one has no default).
+fn parse(mut value: serde_json::Value, repair: bool) -> Result<(Project, Vec<String>)> {
+    // More than this is not a project with a few bad values, but one that is not this format.
+    const LIMIT: usize = 64;
+    let mut reset = Vec::new();
+    loop {
+        let bad = match read_project(&value) {
+            Ok(project) => return Ok((project, reset)),
+            Err(bad) => bad,
+        };
+        if repair && reset.len() < LIMIT && take_out(&mut value, &bad) {
+            reset.push(bad.at.to_string());
+            continue;
+        }
+        let resettable = !repair && repairable(value.clone());
+        return Err(ProjectError::Value {
+            path: bad.at.to_string(),
+            reason: bad.reason,
+            resettable,
+        });
+    }
+}
+
+/// Whether taking out the values that cannot be read lets `value` open.
+fn repairable(value: serde_json::Value) -> bool {
+    parse(value, true).is_ok()
 }
 
 /// When the file was last written, for a project that does not say when it was made.
@@ -240,6 +322,58 @@ mod tests {
         assert!(matches!(
             open(&path),
             Err(ProjectError::MissingAsset(file)) if file == "video/intro.mp4"
+        ));
+    }
+
+    fn broken_show(dir: &TempDir, field: &str, value: serde_json::Value) -> std::path::PathBuf {
+        let path = dir.path().join("broken.xhape");
+        let mut json = serde_json::to_value(sample_project()).unwrap();
+        json[field] = value;
+        let bytes = serde_json::to_vec(&json).unwrap();
+        zip_with(
+            &path,
+            &[("project.json", &bytes), ("audio/click.wav", AUDIO_BYTES)],
+        );
+        path
+    }
+
+    #[test]
+    fn open_should_name_a_value_it_cannot_read_and_say_it_can_be_reset() {
+        let dir = TempDir::new().unwrap();
+        let path = broken_show(&dir, "autosave", serde_json::json!("broken"));
+        match open(&path) {
+            Err(ProjectError::Value {
+                path, resettable, ..
+            }) => {
+                assert_eq!(path, "autosave");
+                assert!(resettable);
+            }
+            other => panic!(
+                "expected an incompatible value, got {:?}",
+                other.map(|_| ())
+            ),
+        }
+    }
+
+    #[test]
+    fn open_with_repair_should_fall_back_to_the_default_of_a_value() {
+        let dir = TempDir::new().unwrap();
+        let path = broken_show(&dir, "autosave", serde_json::json!("broken"));
+        let (project, _, reset) = open_with(&path, true).unwrap();
+        assert_eq!(project.autosave, crate::model::Autosave::default());
+        assert_eq!(reset, ["autosave"]);
+    }
+
+    #[test]
+    fn open_with_repair_should_fail_for_a_value_that_has_no_default() {
+        let dir = TempDir::new().unwrap();
+        let path = broken_show(&dir, "name", serde_json::json!(5));
+        assert!(matches!(
+            open_with(&path, true),
+            Err(ProjectError::Value {
+                resettable: false,
+                ..
+            })
         ));
     }
 

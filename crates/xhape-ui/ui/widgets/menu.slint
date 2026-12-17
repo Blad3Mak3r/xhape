@@ -177,6 +177,8 @@ export component MenuPanel inherits MenuFrame {
     in property <[MenuEntry]> entries;
     in property <bool> preview-fonts;
     in-out property <int> cursor: -1;
+    // The row that is the chosen option of a select list: it gets the tick without its entry saying `checked`.
+    in property <int> ticked: -1;
     // Which submenu is open, as a row of `entries`; -1 for none.
     in-out property <int> open-sub: -1;
     private property <bool> sub-by-key;
@@ -249,12 +251,13 @@ export component MenuPanel inherits MenuFrame {
                 // Keeps the row the keys moved to in view when the list scrolls.
                 private property <bool> current: i == root.cursor;
                 height: row.height;
-                changed current => {
-                    if self.current {
-                        if self.y + flick.content-y < 0 { flick.content-y = -self.y; }
-                        else if self.y + self.height + flick.content-y > flick.height - 2 * Theme.space-s { flick.content-y = -(self.y + self.height - flick.height + 2 * Theme.space-s); }
-                    }
+                function reveal() {
+                    if self.y + flick.content-y < 0 { flick.content-y = -self.y; }
+                    else if self.y + self.height + flick.content-y > flick.height - 2 * Theme.space-s { flick.content-y = -(self.y + self.height - flick.height + 2 * Theme.space-s); }
                 }
+                changed current => { if self.current { self.reveal(); } }
+                // A list that opens on the chosen option (a select) starts with that row in view.
+                init => { if self.current { self.reveal(); } }
                 row := MenuRow {
                     width: parent.width;
                     kind: entry.kind;
@@ -262,7 +265,7 @@ export component MenuPanel inherits MenuFrame {
                     preview-font: root.preview-fonts;
                     flag: entry.flag;
                     shortcut: entry.shortcut;
-                    checked: entry.checked;
+                    checked: entry.checked || i == root.ticked;
                     disabled: entry.disabled;
                     focused: i == root.cursor;
                     pointed => {

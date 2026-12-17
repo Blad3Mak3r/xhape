@@ -1,0 +1,35 @@
+import { BaseWindow } from "base-window.slint";
+import { Button, ButtonVariant, ModalDialog } from "widgets.slint";
+
+// What says a show could not be opened. It is a window of its own, so it shows over the launcher and the welcome
+// window, and nothing waits on it. `can-reset` is set when the backend can open the show by putting the default in
+// place of the values this version cannot read.
+export component OpenErrorWindow inherits BaseWindow {
+    in property <string> name;
+    in property <string> message;
+    in property <bool> can-reset;
+    callback reset();
+    callback dismiss();
+    title: @tr("openError.title" => "The show could not be opened");
+    always-on-top: true;
+    preferred-width: 560px;
+    preferred-height: 300px;
+    min-width: 420px;
+    min-height: 240px;
+
+    ModalDialog {
+        title: @tr("openError.title" => "The show could not be opened");
+        detail: root.name;
+        body: root.can-reset
+            ? root.message + "\n\n" + @tr("openError.reset.body" => "Its incompatible values can be reset to their defaults so that the show opens. They are kept as they are in the file until you save.")
+            : root.message;
+        dialog-width: 520px;
+        dismissed => { root.dismiss(); }
+        Button { text: @tr("openError.close" => "Close"); clicked => { root.dismiss(); } }
+        if root.can-reset: Button {
+            text: @tr("openError.reset" => "Reset values and open");
+            variant: ButtonVariant.primary;
+            clicked => { root.reset(); }
+        }
+    }
+}
