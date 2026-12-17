@@ -1121,7 +1121,7 @@ pub fn create(
         .set_font_measure(measure.as_str().into());
     let data = Arc::new(Mutex::new(Data::default()));
     let output = w.global::<crate::ProjectOutputs>();
-    output.set_available(editor.is_some());
+    output.set_available(editor.is_some() || vj.is_some());
     let owner = editor.clone();
     let backend = app.clone();
     let weak = w.as_weak();
