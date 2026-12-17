@@ -248,14 +248,14 @@ fn resize_validates_and_renormalises() {
 
 #[test]
 fn min_sizes() {
-    assert_eq!(panel_min_size("mappings"), (300, 200));
-    assert_eq!(panel_min_size("monitor:x"), (200, 150));
+    assert_eq!(panel_min_size("mappings"), (320, 200));
+    assert_eq!(panel_min_size("monitor:x"), (220, 160));
     assert_eq!(min_size(&Node::Deck), (480, 260));
-    assert_eq!(min_size(&tabs(&["mappings", "dashboard"])), (300, 200));
+    assert_eq!(min_size(&tabs(&["mappings", "dashboard"])), (320, 200));
     let row = split(Dir::Row, vec![(Node::Deck, 0.5), (tabs(&["files"]), 0.5)]);
-    assert_eq!(min_size(&row), (480 + 4 + 240, 260));
+    assert_eq!(min_size(&row), (480 + 4 + 260, 260));
     let col = split(Dir::Column, vec![(row, 0.5), (tabs(&["clip"]), 0.5)]);
-    assert_eq!(min_size(&col), (724, 260 + 4 + 180));
+    assert_eq!(min_size(&col), (744, 260 + 4 + 180));
 }
 
 #[test]

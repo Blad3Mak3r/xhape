@@ -7,7 +7,9 @@
 use xhape_project::Project;
 use xhape_project::mapping::{self, VideoScreen};
 use xhape_project::vj::Vj;
-use xhape_project::vj_layout::{DECK, Dir, Layout, MonitorKind, Node, State, Target, Zone};
+use xhape_project::vj_layout::{
+    DECK, Dir, Layout, MonitorKind, Node, State, Target, Zone, min_size,
+};
 
 use super::inspector::{Tab as Inspected, Word};
 use super::library::Tab as Browsed;
@@ -572,6 +574,23 @@ pub fn drop_on_tab(layout: &Layout, panel: &str, group: &str, index: usize) -> O
     }
 }
 
+/// Whether dropping the tab of `panel` on the body of `node` in `zone` is allowed in a dock of `w` by `h` px: the
+/// layout takes it, and every panel keeps its minimum size afterwards.
+pub fn drop_fits(layout: &Layout, panel: &str, node: &str, zone: Zone, w: f32, h: f32) -> bool {
+    let mut after = layout.clone();
+    let target = Target {
+        node: node.to_owned(),
+        zone,
+    };
+    if after.move_panel(panel, &target).is_err() {
+        return false;
+    }
+    let (least_w, least_h) = min_size(&after.root);
+    // Rearranging a layout that is already too tight for the dock is not made worse by it.
+    let (now_w, now_h) = min_size(&layout.root);
+    (least_w as f32 <= w || least_w <= now_w) && (least_h as f32 <= h || least_h <= now_h)
+}
+
 /// What dropping the tab of `panel` on the body of `node` (a group or the deck) in `zone` does.
 pub fn drop_on_body(panel: &str, node: &str, zone: Zone) -> Op {
     Op::Move {
@@ -874,6 +893,27 @@ mod tests {
             "the deck is over the inspectors"
         );
         assert!(leaf(&plan, "files").rect.x > inspectors.rect.x);
+    }
+
+    #[test]
+    fn a_drop_that_would_squeeze_a_panel_under_its_minimum_should_be_refused() {
+        let state = state_of("monitors");
+        let layout = &state.current;
+        let panel = open_panels(layout).into_iter().next().unwrap();
+        let (group, ..) = tab_groups(layout)
+            .into_iter()
+            .find(|(_, panels, _)| !panels.contains(&panel))
+            .unwrap();
+        let (least_w, least_h) = Plan::least(&state);
+        let (w, h) = (least_w + 2000.0, least_h + 2000.0);
+        assert!(drop_fits(layout, &panel, &group, Zone::Right, w, h));
+        let tight = tab_groups(layout).into_iter().any(|(node, ..)| {
+            [Zone::Left, Zone::Right, Zone::Top, Zone::Bottom]
+                .into_iter()
+                .any(|zone| !drop_fits(layout, &panel, &node, zone, least_w, least_h))
+        });
+        assert!(tight, "a dock with no room left refuses some split");
+        assert!(!drop_fits(layout, &panel, DECK, Zone::Center, w, h));
     }
 
     #[test]

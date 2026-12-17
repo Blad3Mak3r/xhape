@@ -135,6 +135,26 @@ impl VjEditor {
         data.on_zone_of(|w, h, x, y, centre| {
             layout::zone_index(layout::zone_at(w, h, x, y, centre))
         });
+        let weak = Rc::downgrade(self);
+        data.on_drop_fits(move |leaf, zone, panel| {
+            let Some(editor) = weak.upgrade() else {
+                return true;
+            };
+            let target = editor.dock_group(leaf).map(|(group, _)| group);
+            let zone = layout::zone_from_index(zone);
+            let dock = editor.dock.borrow();
+            match (target, zone, dock.state.as_ref()) {
+                (Some(node), Some(zone), Some(state)) => layout::drop_fits(
+                    &state.current,
+                    &panel,
+                    &node,
+                    zone,
+                    dock.size.0,
+                    dock.size.1,
+                ),
+                _ => true,
+            }
+        });
         self.on_dock(
             |d, f| d.on_area(move |w, h| f((w, h))),
             |e, (w, h)| {

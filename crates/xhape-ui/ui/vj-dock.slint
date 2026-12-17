@@ -71,6 +71,8 @@ export global DockData {
     callback gear(int);
     pure callback panel-transfer(string) -> data-transfer;
     pure callback panel-of(data-transfer) -> string;
+    // Whether dropping the panel (text) in a zone (0 the middle) of a leaf is allowed: the panels keep their size.
+    pure callback drop-fits(int, int, string) -> bool;
     pure callback zone-of(length, length, length, length, bool) -> int;
 }
 
@@ -83,6 +85,8 @@ component DockTabView inherits Rectangle {
     in property <string> title;
     in property <bool> on;
     private property <bool> hot: touch.has-hover || drop.has-drag;
+    // The dragged tab cannot go here: the marks are red.
+    private property <bool> refused: false;
     max-width: 220px;
     preferred-width: 12px + label.preferred-width + 12px;
     background: root.on ? Theme.vj-panel : root.hot ? Theme.vj-ctl : transparent;
@@ -136,15 +140,19 @@ component DockTabView inherits Rectangle {
         x: 0px;
         width: 2px;
         height: root.height;
-        background: Theme.phosphor;
+        background: root.refused ? Theme.signal : Theme.phosphor;
     }
     drop := DropArea {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
-        can-drop(event) => { DockData.panel-of(event.data) != "" ? DragAction.move : DragAction.none }
-        dropped(event) => { DockData.tab-dropped(root.leaf, root.index, DockData.panel-of(event.data)); return DragAction.move; }
+        can-drop(event) => {
+            if DockData.panel-of(event.data) == "" { return DragAction.none; }
+            root.refused = !DockData.drop-fits(root.leaf, 0, DockData.panel-of(event.data));
+            DragAction.move
+        }
+        dropped(event) => { if root.refused { return DragAction.none; } DockData.tab-dropped(root.leaf, root.index, DockData.panel-of(event.data)); return DragAction.move; }
     }
 }
 
@@ -206,6 +214,8 @@ export component DockSashView inherits Rectangle {
 // `.vj-drop`: where a dragged tab would land: the half of the target it takes, or all of it for the middle.
 export component DockDropMark inherits Rectangle {
     in property <int> zone;
+    // Whether the tab can be dropped here; if not, the mark is red.
+    in property <bool> ok: true;
     // The size of the target.
     in property <length> across;
     in property <length> down;
@@ -213,8 +223,8 @@ export component DockDropMark inherits Rectangle {
     y: root.zone == 4 ? root.down / 2 : 0px;
     width: root.zone == 1 || root.zone == 2 ? root.across / 2 : root.across;
     height: root.zone == 3 || root.zone == 4 ? root.down / 2 : root.down;
-    background: #b4e96624;
+    background: root.ok ? #b4e96624 : #ff624724;
     border-width: 2px;
-    border-color: Theme.phosphor;
+    border-color: root.ok ? Theme.phosphor : Theme.signal;
     z: 30;
 }
