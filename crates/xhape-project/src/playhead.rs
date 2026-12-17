@@ -66,6 +66,11 @@ impl Motion {
             Tempo::Free => Some(f64::from(self.region.span()) * length / f64::from(self.speed)),
             Tempo::Beats { beats } if bpm > 0.0 => Some(f64::from(beats) * 60.0 / bpm),
             Tempo::Beats { .. } => None,
+            Tempo::Sync { centi_bpm } if bpm > 0.0 => Some(
+                f64::from(self.region.span()) * length * (f64::from(centi_bpm) / 100.0)
+                    / (f64::from(self.speed) * bpm),
+            ),
+            Tempo::Sync { .. } => None,
         }
     }
 
@@ -76,6 +81,11 @@ impl Motion {
         match self.tempo {
             Tempo::Free => sign * f64::from(self.speed) / (f64::from(self.region.span()) * length),
             Tempo::Beats { beats } => sign * bpm / 60.0 / f64::from(beats),
+            Tempo::Sync { centi_bpm } => {
+                sign * f64::from(self.speed) * bpm
+                    / (f64::from(centi_bpm) / 100.0)
+                    / (f64::from(self.region.span()) * length)
+            }
         }
     }
 
@@ -157,6 +167,12 @@ impl Playhead {
                 self.u + seconds * self.motion.rate(length, 0.0)
             }
             Tempo::Beats { beats } => self.u + (tick.beats - self.beats) * sign / f64::from(beats),
+            Tempo::Sync { centi_bpm } => {
+                let per_beat = 60.0 * f64::from(self.motion.speed)
+                    / (f64::from(centi_bpm) / 100.0)
+                    / (f64::from(self.motion.region.span()) * length);
+                self.u + (tick.beats - self.beats) * sign * per_beat
+            }
         }
     }
 
@@ -658,5 +674,25 @@ mod tests {
         assert!(!head.pass_ended(beat(1.9, 3.8), LENGTH));
         assert!(head.pass_ended(beat(2.0, 4.0), LENGTH));
         assert!(!head.pass_ended(beat(100.0, 3.0), LENGTH), "beats held");
+    }
+
+    #[test]
+    fn a_synced_clip_should_play_at_its_pace_at_the_source_tempo_and_follow_the_show() {
+        // A 10 s video of 120 BPM: 20 beats long.
+        let sync = Motion {
+            tempo: Tempo::Sync { centi_bpm: 12_000 },
+            ..motion()
+        };
+        let head = Playhead::launch(sync, beat(0.0, 0.0));
+        // At 120 BPM five beats are 2.5 s: a quarter of the clip.
+        near(head.at(beat(2.5, 5.0), LENGTH), 0.25);
+        assert_eq!(sync.pass_seconds(LENGTH, 120.0), Some(10.0));
+        // At 240 BPM it plays twice as fast; the speed counts as a multiplier.
+        assert_eq!(sync.pass_seconds(LENGTH, 240.0), Some(5.0));
+        let double = Motion { speed: 2.0, ..sync };
+        assert_eq!(double.pass_seconds(LENGTH, 120.0), Some(5.0));
+        near(Some(sync.rate(LENGTH, 240.0)), 0.2);
+        // The beats decide, so a change of tempo does not jump.
+        near(head.at(beat(3.0, 10.0), LENGTH), 0.5);
     }
 }

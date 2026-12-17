@@ -391,7 +391,7 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). |
 | **Direction** | Forward, Reverse, Pause | Which way it plays. |
 | **Speed** | 0.05 to 8, 1 is normal | How fast it plays while the tempo is Free. Reset with the 1x button. |
-| **Tempo** | Free, or 1, 2, 4, 8, 16, 32, 64, 128 beats | With a number of beats, one pass lasts exactly that many beats of the show's tempo, whatever the speed. |
+| **Tempo** | Free, Sync, or 1, 2, 4, 8, 16, 32, 64, 128 beats | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. A number of beats makes one pass last exactly that many beats of the show's tempo, whatever the speed. Generators and pictures have no Sync. |
 | **Region** | in and out points | The part of the clip that plays and repeats. Drag the two handles on the strip. |
 | **Cues** | 8 | Marks on the clip. Click one to jump to it (launching the clip there if it is not playing). Click an empty one to set it at the playhead; Alt-click or the x clears it. **Shift+1** to **Shift+8** jump the selected clip to its cues. |
 | **Scrub** | | Click or drag on the strip to move the playhead. |

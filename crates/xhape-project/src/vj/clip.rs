@@ -151,11 +151,30 @@ pub enum Tempo {
     /// Exactly this many beats of the composition's tempo, one of [`TEMPO_BEATS`]; the speed does
     /// not count.
     Beats { beats: u32 },
+    /// Follows the composition's tempo as the video's own beats do: it plays at its natural pace
+    /// when the composition runs at `centi_bpm` (hundredths of a BPM, the source tempo of the
+    /// video), and faster or slower in proportion to the composition's tempo. The speed still
+    /// counts, as a multiplier. The source tempo is copied from the video when this is chosen and
+    /// whenever the video's tempo is set (see `VjOp::SetVideoBpm`).
+    Sync { centi_bpm: u32 },
 }
 
 impl Tempo {
     fn is_free(&self) -> bool {
         *self == Self::Free
+    }
+
+    /// Whether the clip's pace follows the composition's tempo.
+    pub fn follows_tempo(&self) -> bool {
+        !self.is_free()
+    }
+
+    /// The source tempo of a [`Tempo::Sync`] clip, in BPM.
+    pub fn source_bpm(&self) -> Option<f64> {
+        match self {
+            Self::Sync { centi_bpm } => Some(f64::from(*centi_bpm) / 100.0),
+            _ => None,
+        }
     }
 }
 

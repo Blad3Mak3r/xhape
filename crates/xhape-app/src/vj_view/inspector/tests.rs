@@ -260,6 +260,14 @@ fn a_video_clip_should_set_and_detect_its_source_bpm() {
         find(&rows, "/sourceBpmDetect").press(0, false),
         Do::DetectBpm("v1".into())
     );
+    // Free, Sync, then the beats: a video can follow the show's tempo.
+    assert!(matches!(
+        find(&rows, "/tempo").pick(1),
+        Some(VjOp::ClipTempo {
+            tempo: xhape_project::vj::Tempo::Sync { .. },
+            ..
+        })
+    ));
     // A generator has no sound to listen to.
     let (project, _, clip) = strobe();
     let focus = Focus {

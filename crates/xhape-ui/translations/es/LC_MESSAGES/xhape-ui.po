@@ -8375,6 +8375,14 @@ msgctxt "vj.transport.tempo"
 msgid "Tempo"
 msgstr "Tempo"
 
+msgctxt "vj.transport.sync"
+msgid "Sync"
+msgstr "Sync"
+
+msgctxt "vj.transport.tempoHint"
+msgid "Free: plays at its speed. Sync: follows the show BPM, using the video's Source BPM. A number: one pass lasts that many beats."
+msgstr "Libre: va a su velocidad. Sync: sigue el BPM del show usando el BPM original del vídeo. Un número: una pasada dura esos tiempos."
+
 msgctxt "vj.transport.free"
 msgid "Free"
 msgstr "Libre"
