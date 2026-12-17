@@ -88,6 +88,7 @@ export component Select inherits Rectangle {
             max-height: 360px;
             entries: root.options;
             cursor: root.current;
+            ticked: root.current;
             activated(row, sub) => { if !root.keep-open { popup.close(); } root.picked(row); }
             dismissed => { popup.close(); }
             init => { self.grab(); }

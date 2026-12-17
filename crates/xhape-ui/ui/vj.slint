@@ -543,6 +543,7 @@ component QuantizeSelect inherits Rectangle {
             min-inner-width: root.width;
             entries: root.options;
             cursor: VjData.quantum;
+            ticked: VjData.quantum;
             activated(row, sub) => { popup.close(); VjData.quantum-picked(row); }
             dismissed => { popup.close(); }
             init => { self.grab(); }
@@ -1258,6 +1259,7 @@ component BlendSelect inherits Rectangle {
             max-height: 360px;
             entries: root.entries;
             cursor: root.current;
+            ticked: root.current;
             activated(row, sub) => { popup.close(); root.picked(row); }
             dismissed => { popup.close(); }
             init => { self.grab(); }
