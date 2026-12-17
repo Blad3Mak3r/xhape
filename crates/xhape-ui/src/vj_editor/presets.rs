@@ -154,6 +154,10 @@ impl VjEditor {
             // The File menu lists the templates, so its rows are made again.
             state.menu_state = None;
         }
+        if let Some(layout) = &outcome.layout {
+            // A saved layout joins the Layouts menu: the dock keeps what the backend answered and the menus are remade.
+            self.dock_take(layout.clone());
+        }
         self.library.borrow_mut().changed();
         if let Some((key, name)) = &outcome.saved {
             self.data().set_message(self.say1(key, name).into());

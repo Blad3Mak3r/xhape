@@ -714,14 +714,14 @@ impl VjEditor {
         );
         self.on(
             |d, f| d.on_menu_chosen(move |row, sub| f((row, sub))),
-            |e, (row, _)| {
+            |e, (row, sub)| {
                 let context = e.state.borrow().context;
                 let run = {
                     let state = e.state.borrow();
                     state
                         .context_rows
                         .first()
-                        .and_then(|menu| editor::run_of(std::slice::from_ref(menu), 0, row, -1))
+                        .and_then(|menu| editor::run_of(std::slice::from_ref(menu), 0, row, sub))
                 };
                 if let Some(Run::Context(index)) = run {
                     e.context_row(context, index);
@@ -1740,7 +1740,9 @@ impl VjEditor {
                     }),
                     9..=17 => self.edit(VjOp::LayerColor {
                         layer: id,
-                        color: LayerColor::ALL.get(usize::from(index) - 10).copied(),
+                        color: usize::from(index)
+                            .checked_sub(10)
+                            .and_then(|at| LayerColor::ALL.get(at).copied()),
                     }),
                     _ => self.edit(VjOp::RemoveLayer { layer: id }),
                 }
