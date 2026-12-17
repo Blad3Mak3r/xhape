@@ -154,6 +154,8 @@ should not light. **Add mask** puts a square on the screen stage:
 
 - Drag its points to shape it, or drag inside it to move it whole.
 - **Add point** puts a new point after the selected one; **Remove point** takes the selected one away, down to three.
+- **Shape** redraws the mask as a ready-made one inside the box around its points: rectangle, circle / ellipse (32 points), triangle, diamond, pentagon, hexagon, octagon or star. Then drag its points to adjust it.
+- **Fill the screen** (in the mask's menu) stretches the mask's box to the whole screen, so a circle becomes the ellipse that touches the four sides; a circle proper needs a screen of that shape or a few points moved.
 - **Invert** blacks out everything but the shape, to keep the picture inside it.
 - **Hide** turns the mask off without losing it. **Delete mask** removes it.
 

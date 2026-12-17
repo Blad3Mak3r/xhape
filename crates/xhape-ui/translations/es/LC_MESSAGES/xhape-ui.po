@@ -11350,3 +11350,47 @@ msgstr "Slices guardados como SVG."
 msgctxt "vj.ao.svgImported"
 msgid "Slices imported from SVG."
 msgstr "Slices importados desde SVG."
+
+msgctxt "setup.video.maskShape"
+msgid "Shape"
+msgstr "Forma"
+
+msgctxt "setup.video.maskShapeHint"
+msgid "Redraws the mask as this shape inside the box around its points. Use Fill the screen to stretch it."
+msgstr "Redibuja la máscara con esta forma dentro de la caja que rodean sus puntos. Usa Llenar la pantalla para estirarla."
+
+msgctxt "setup.video.fillMask"
+msgid "Fill the screen"
+msgstr "Llenar la pantalla"
+
+msgctxt "setup.video.shape.rectangle"
+msgid "Rectangle"
+msgstr "Rectángulo"
+
+msgctxt "setup.video.shape.ellipse"
+msgid "Circle / ellipse"
+msgstr "Círculo / elipse"
+
+msgctxt "setup.video.shape.triangle"
+msgid "Triangle"
+msgstr "Triángulo"
+
+msgctxt "setup.video.shape.diamond"
+msgid "Diamond"
+msgstr "Rombo"
+
+msgctxt "setup.video.shape.pentagon"
+msgid "Pentagon"
+msgstr "Pentágono"
+
+msgctxt "setup.video.shape.hexagon"
+msgid "Hexagon"
+msgstr "Hexágono"
+
+msgctxt "setup.video.shape.octagon"
+msgid "Octagon"
+msgstr "Octógono"
+
+msgctxt "setup.video.shape.star"
+msgid "Star"
+msgstr "Estrella"

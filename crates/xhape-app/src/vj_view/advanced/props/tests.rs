@@ -179,13 +179,13 @@ fn a_mask_keeps_three_points_and_adding_one_picks_the_next() {
     let Body::Menu { items, .. } = &actions.body else {
         unreachable!()
     };
-    // Hide, Add point, Remove point, a rule, Delete mask.
-    assert_eq!(items.len(), 5);
+    // Hide, Add point, Remove point, Fill the screen, a rule, Delete mask.
+    assert_eq!(items.len(), 6);
     assert!(
         items[2].as_ref().unwrap().disabled,
         "three points are the least"
     );
-    assert!(items[3].is_none());
+    assert!(items[4].is_none());
     let Outcome::Edit(Request::Mask { op, .. }, after) = actions.pressed(1) else {
         panic!("not an edit");
     };
