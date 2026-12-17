@@ -344,6 +344,8 @@ component VjKey inherits Rectangle {
             y: (parent.height - self.height) / 2;
         }
         label := Text {
+            visible: root.text != "";
+            width: root.text == "" ? 0px : self.preferred-width;
             text: root.accent ? root.text.to-uppercase() : root.text;
             color: root.live ? VjTone.on-signal
                 : root.on || (root.accent && root.down) ? VjTone.on-amber
@@ -586,7 +588,7 @@ component Tempo inherits HorizontalLayout {
     HorizontalLayout {
         spacing: 2px;
         VjKey {
-            text: "|◀";
+            icon: "skip-back";
             map-kind: "bpmNudgeDown";
             tip: @tr("vj.beat.nudgeBack" => "Hold to run the beats slower");
             on-press: true;
@@ -594,7 +596,7 @@ component Tempo inherits HorizontalLayout {
             released => { VjData.nudge(0); }
         }
         VjKey {
-            text: "▶|";
+            icon: "skip-forward";
             map-kind: "bpmNudgeUp";
             tip: @tr("vj.beat.nudgeForward" => "Hold to run the beats faster");
             on-press: true;
