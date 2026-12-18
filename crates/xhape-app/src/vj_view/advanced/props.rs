@@ -675,6 +675,23 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
             }
         }),
     );
+    rows.push(
+        Row::new(k("setup.video.smoothMask"), Body::Flag(mask_.smooth))
+            .hint(k("setup.video.smoothMaskHint"))
+            .flipping({
+                let (sid, id) = (sid.clone(), id.clone());
+                move |smooth| {
+                    mask(
+                        &sid,
+                        MaskOp::SetSmooth {
+                            id: id.clone(),
+                            smooth,
+                        },
+                        After::Nothing,
+                    )
+                }
+            }),
+    );
     let shapes = MASK_SHAPES;
     rows.push(
         Row::new(

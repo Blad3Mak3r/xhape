@@ -502,7 +502,7 @@ impl<E: Host> AdvancedOutput<E> {
                     .shapes
                     .iter()
                     .map(|s| AoShape {
-                        commands: path(&s.points, true, aspect).into(),
+                        commands: path(&s.outline, true, aspect).into(),
                         selected: s.selected,
                         hidden: s.hidden,
                         mask: s.surface.kind == xhape_app::vj_view::advanced::Kind::Mask,
