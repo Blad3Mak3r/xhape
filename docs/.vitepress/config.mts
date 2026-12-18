@@ -9,6 +9,7 @@ export default defineConfig({
   lang: "en-US",
   base: "/docs/",
   cleanUrls: true,
+  sitemap: { hostname: "https://xhape.app/docs/" },
   appearance: "force-dark", // dark only, as DESIGN.md requires
   vite: { build: { cssTarget: ["chrome111", "safari16"] } }, // lowers native CSS nesting for older browsers
   srcExclude: ["releasing.md", "landing-page.md", "superpowers/**", "README.md"],

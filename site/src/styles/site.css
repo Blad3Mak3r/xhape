@@ -288,6 +288,13 @@ h3 { font-size: 1.0625rem; font-weight: 750; margin-block-end: 12px; }
   max-width: 68ch; margin: 0 0 24px; color: var(--ink-dim); font-size: 1.0625rem;
   &:last-child { margin-block-end: 0; }
 }
+/* FAQ: native disclosure rows between 1px rules */
+.faq {
+  max-width: 68ch;
+  details { border-block-start: 1px solid var(--rule); padding-block: 14px; &:last-child { border-block-end: 1px solid var(--rule); } }
+  summary { cursor: pointer; color: var(--ink); font-weight: 650; }
+  p { margin: 10px 0 0; }
+}
 .split {
   display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr); align-items: start;
   .vj-section > & { align-items: center; }

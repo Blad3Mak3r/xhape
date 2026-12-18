@@ -1,0 +1,35 @@
+# Xhape
+
+> Xhape is a desktop app for Windows and Linux that combines show control and live visuals. In CUE mode you build timelines of audio, video, notes, MIDI, OSC and DMX cues and generate LTC and MTC timecode as the master clock. In VJ mode you launch and mix visual clips in layers, with effects, generators and projection mapping. It is free and open source (GPL-3.0-or-later). Project files use the .xhape extension.
+
+Key facts:
+- Xhape is the master clock: it generates LTC (through an audio interface) and MTC (through a MIDI port). It does not chase an external timecode yet.
+- It can be remote controlled with MIDI controllers and OSC to start, stop and move its own clock.
+- Video plays on several screens with slices, soft edges and masks; DMX lighting tracks go out over Art-Net and sACN.
+- Platforms: Windows (installer) and Linux (AppImage, DEB, RPM). macOS builds are not available yet.
+- Interface languages: English and Spanish.
+
+## Website
+- [Home](https://xhape.app/): what Xhape does, CUE and VJ modes, outputs, specifications.
+- [Download](https://xhape.app/downloads/): installers for Windows and Linux.
+- [Privacy policy](https://xhape.app/privacy/): local data and network connections.
+
+## Documentation
+- [Docs home](https://xhape.app/docs/): guides and reference.
+- [Editing the timeline](https://xhape.app/docs/timeline-editing)
+- [Setlists and show operation](https://xhape.app/docs/setlists)
+- [Video and projection mapping](https://xhape.app/docs/video-output)
+- [DMX lighting](https://xhape.app/docs/dmx-lighting)
+- [Remote control (MIDI and OSC)](https://xhape.app/docs/remote-control)
+- [OSC API](https://xhape.app/docs/osc-api)
+- [Timecode signals (LTC and MTC)](https://xhape.app/docs/timecode-signals)
+- [Per-track audio outputs](https://xhape.app/docs/audio-routing)
+- [VJ mode](https://xhape.app/docs/vj-mode)
+- [VJ effects](https://xhape.app/docs/vj-effects)
+- [VJ generators](https://xhape.app/docs/vj-generators)
+- [VJ blend modes](https://xhape.app/docs/vj-blend-modes)
+- [Project file format](https://xhape.app/docs/project-format)
+
+## Source
+- [GitHub repository](https://github.com/Blad3Mak3r/xhape)
+- [Latest release](https://github.com/Blad3Mak3r/xhape/releases/latest)
