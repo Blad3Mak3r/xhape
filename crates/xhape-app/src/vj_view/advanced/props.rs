@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use xhape_project::VideoAsset;
 use xhape_project::mapping::{
-    Axis, CardMode, EdgeField, MAIN_SCREEN, MappingOp, Mask, MaskOp, Numbering, RectField, Scheme,
-    ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
+    Axis, CardMode, EdgeField, MAIN_SCREEN, MappingOp, Mask, MaskOp, MaskShape, Numbering,
+    RectField, Scheme, ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
 };
 use xhape_project::vj::Vj;
 
@@ -322,7 +322,7 @@ pub fn rows(selection: &Selection, ctx: &Context<'_>) -> Vec<Row> {
         Some(item) => {
             if let Some(found) = screen.masks.iter().find(|m| m.id == item.id) {
                 let point = selection.points.last().copied().unwrap_or(0);
-                mask_rows(&mut rows, &screen.id, found, point);
+                mask_rows(&mut rows, &screen.id, found, point, ctx.display);
             }
         }
         None if selection.surfaces.len() > 1 => {
@@ -617,7 +617,20 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
     }
 }
 
-fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
+/// The ready-made shapes of a mask, with the key of the word for each.
+const MASK_SHAPES: [(MaskShape, &str); 9] = [
+    (MaskShape::Rectangle, "setup.video.shape.rectangle"),
+    (MaskShape::Circle, "setup.video.shape.circle"),
+    (MaskShape::Ellipse, "setup.video.shape.ellipse"),
+    (MaskShape::Triangle, "setup.video.shape.triangle"),
+    (MaskShape::Diamond, "setup.video.shape.diamond"),
+    (MaskShape::Pentagon, "setup.video.shape.pentagon"),
+    (MaskShape::Hexagon, "setup.video.shape.hexagon"),
+    (MaskShape::Octagon, "setup.video.shape.octagon"),
+    (MaskShape::Star, "setup.video.shape.star"),
+];
+
+fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, display: Size) {
     let (sid, id) = (screen.to_owned(), mask_.id.clone());
     let last = mask_.points.len().saturating_sub(1);
     let at = point.min(last);
@@ -662,6 +675,33 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
             }
         }),
     );
+    let shapes = MASK_SHAPES;
+    rows.push(
+        Row::new(
+            k("setup.video.maskShape"),
+            Body::Select {
+                options: shapes.iter().map(|(_, name)| k(name)).collect(),
+                current: None,
+            },
+        )
+        .hint(k("setup.video.maskShapeHint"))
+        .picking({
+            let (sid, id) = (sid.clone(), id.clone());
+            move |at| {
+                shapes.get(at).map_or(Outcome::Nothing, |(shape, _)| {
+                    mask(
+                        &sid,
+                        MaskOp::SetShape {
+                            id: id.clone(),
+                            shape: *shape,
+                            size: display,
+                        },
+                        After::Nothing,
+                    )
+                })
+            }
+        }),
+    );
     rows.push(menu(vec![
         Some((
             key(k("setup.video.hide"), mask_.hidden, false),
@@ -692,6 +732,10 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize) {
                 },
                 After::Points(vec![point.saturating_sub(1)]),
             ),
+        )),
+        Some((
+            key(k("setup.video.fillMask"), false, false),
+            op(MaskOp::Fill { id: id.clone() }, After::Nothing),
         )),
         None,
         Some((

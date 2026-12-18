@@ -46,7 +46,7 @@ fn vs(
 struct Masks {
     size: vec4f,
     info: array<vec4u, 8>,
-    points: array<vec4f, 128>,
+    points: array<vec4f, 256>,
 };
 @group(1) @binding(0) var<uniform> masks: Masks;
 

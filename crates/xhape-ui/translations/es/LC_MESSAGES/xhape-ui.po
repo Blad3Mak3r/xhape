@@ -11286,3 +11286,115 @@ msgstr "Cerrar"
 msgctxt "openError.reset"
 msgid "Reset values and open"
 msgstr "Restablecer valores y abrir"
+
+msgctxt "vj.ao.presets"
+msgid "Preset"
+msgstr "Preset"
+
+msgctxt "vj.ao.presetSave"
+msgid "Save…"
+msgstr "Guardar…"
+
+msgctxt "vj.ao.presetSaveTip"
+msgid "Saves the composition size, screens, slices and masks to a preset file."
+msgstr "Guarda el tamaño de la composición, las pantallas, los slices y las máscaras en un archivo de preset."
+
+msgctxt "vj.ao.presetLoad"
+msgid "Load…"
+msgstr "Cargar…"
+
+msgctxt "vj.ao.presetLoadTip"
+msgid "Replaces the whole video output with a preset file."
+msgstr "Sustituye toda la salida de vídeo por la de un archivo de preset."
+
+msgctxt "vj.ao.svg"
+msgid "Slices as SVG"
+msgstr "Slices en SVG"
+
+msgctxt "vj.ao.svgExport"
+msgid "Export…"
+msgstr "Exportar…"
+
+msgctxt "vj.ao.svgExportTip"
+msgid "Draws the slices of this screen in an SVG file to edit in a vector editor: the shapes of the group “output” are where they go on the screen, those of “input” the part of the picture they cut."
+msgstr "Dibuja los slices de esta pantalla en un archivo SVG para editarlo en un editor vectorial: las formas del grupo «output» son donde van en la pantalla y las de «input», la parte de la imagen que recortan."
+
+msgctxt "vj.ao.svgImport"
+msgid "Import…"
+msgstr "Importar…"
+
+msgctxt "vj.ao.svgImportTip"
+msgid "Replaces the slices of this screen with the shapes of an SVG file."
+msgstr "Sustituye los slices de esta pantalla por las formas de un archivo SVG."
+
+msgctxt "vj.ao.svgFormat"
+msgid "SVG drawing"
+msgstr "Dibujo SVG"
+
+msgctxt "vj.ao.svgImportTitle"
+msgid "Import slices from SVG"
+msgstr "Importar slices desde SVG"
+
+msgctxt "vj.ao.svgReplace"
+msgid "Replace the slices of this screen with the shapes of the drawing? Each shape becomes a slice. You can undo it."
+msgstr "¿Sustituir los slices de esta pantalla por las formas del dibujo? Cada forma se convierte en un slice. Puedes deshacerlo."
+
+msgctxt "vj.ao.svgApply"
+msgid "Replace slices"
+msgstr "Sustituir slices"
+
+msgctxt "vj.ao.svgExported"
+msgid "Slices saved as SVG."
+msgstr "Slices guardados como SVG."
+
+msgctxt "vj.ao.svgImported"
+msgid "Slices imported from SVG."
+msgstr "Slices importados desde SVG."
+
+msgctxt "setup.video.maskShape"
+msgid "Shape"
+msgstr "Forma"
+
+msgctxt "setup.video.maskShapeHint"
+msgid "Redraws the mask as this shape inside the box around its points. Use Fill the screen to stretch it."
+msgstr "Redibuja la máscara con esta forma dentro de la caja que rodean sus puntos. Usa Llenar la pantalla para estirarla."
+
+msgctxt "setup.video.fillMask"
+msgid "Fill the screen"
+msgstr "Llenar la pantalla"
+
+msgctxt "setup.video.shape.rectangle"
+msgid "Rectangle"
+msgstr "Rectángulo"
+
+msgctxt "setup.video.shape.circle"
+msgid "Circle"
+msgstr "Círculo"
+
+msgctxt "setup.video.shape.ellipse"
+msgid "Ellipse"
+msgstr "Elipse"
+
+msgctxt "setup.video.shape.triangle"
+msgid "Triangle"
+msgstr "Triángulo"
+
+msgctxt "setup.video.shape.diamond"
+msgid "Diamond"
+msgstr "Rombo"
+
+msgctxt "setup.video.shape.pentagon"
+msgid "Pentagon"
+msgstr "Pentágono"
+
+msgctxt "setup.video.shape.hexagon"
+msgid "Hexagon"
+msgstr "Hexágono"
+
+msgctxt "setup.video.shape.octagon"
+msgid "Octagon"
+msgstr "Octógono"
+
+msgctxt "setup.video.shape.star"
+msgid "Star"
+msgstr "Estrella"

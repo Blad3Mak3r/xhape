@@ -73,6 +73,25 @@ slices, masks and test-card settings. Use **Import video output…** in another 
 undoable step. A test-card logo is stored as a reference to a project image. If the target project lacks that image,
 choose a logo there after importing. Check the saved display assignments when moving the preset to a different rig.
 
+The **Advanced Output** window has the same preset in its second bar: **Preset > Save…** and **Load…**.
+
+## Slices as SVG
+
+In the Advanced Output, **Slices as SVG > Export…** draws the slices of the selected screen in an `.svg` file, so you can
+edit them in a vector editor, and **Import…** replaces the slices of that screen with the shapes of an SVG file, in one
+undoable step.
+
+The drawing has the size of the composition and two groups, named after the slice (a repeated name gets a number):
+
+- the group `output` holds a polygon per slice: its four corners on the screen;
+- the group `input` holds a rectangle per slice: the part of the composition it cuts.
+
+On import, each shape of four vertices places a slice by its corners (top left, top right, bottom right, bottom left,
+whatever order they are drawn in), and any other shape (a circle, a triangle) by the box around it. A shape in the group
+`input` with the same id as an `output` one chooses the part of the picture it cuts; with no such shape, or with shapes
+outside both groups, the slice cuts the whole composition. Rectangles and polygons keep their transforms. A drawing has at
+most 64 shapes. Soft edges, test cards and sources are not in the file: imported slices start with the defaults.
+
 ## Slices
 
 ![The mapping editor: a slice of the picture on the left, placed on the screen on the right, and a mask](./screenshots/mapping-1560.jpg)
@@ -135,10 +154,12 @@ should not light. **Add mask** puts a square on the screen stage:
 
 - Drag its points to shape it, or drag inside it to move it whole.
 - **Add point** puts a new point after the selected one; **Remove point** takes the selected one away, down to three.
+- **Shape** redraws the mask as a ready-made one inside the box around its points: rectangle, circle, ellipse, triangle, diamond, pentagon, hexagon, octagon or star. Then drag its points to adjust it.
+- **Fill the screen** (in the mask's menu) stretches the mask's box to the whole screen, so an ellipse touches the four sides. A **Circle** is measured in the screen's pixels, so it is round on any screen: it is the widest one that fits the mask's box, centred in it. Choose **Fill the screen** and then **Circle** for the largest circle the screen holds. Circles and ellipses use 64 points.
 - **Invert** blacks out everything but the shape, to keep the picture inside it.
 - **Hide** turns the mask off without losing it. **Delete mask** removes it.
 
-A screen has up to 8 masks of up to 32 points.
+A screen has up to 8 masks of up to 64 points.
 
 ## Converting to HAP
 

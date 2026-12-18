@@ -51,10 +51,78 @@ pub enum MaskOp {
         id: String,
         invert: bool,
     },
+    /// Redraws the mask as a ready-made shape in the box around its points.
+    SetShape {
+        id: String,
+        shape: MaskShape,
+        /// The screen's size in pixels, which a circle is measured in.
+        size: Size,
+    },
+    /// Stretches the mask's box to the whole screen.
+    Fill {
+        id: String,
+    },
     SetHidden {
         id: String,
         hidden: bool,
     },
+}
+
+/// A ready-made outline for a mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskShape {
+    Rectangle,
+    /// Fills the box, so it is a circle only when the box is square on the screen.
+    Ellipse,
+    /// A true circle: the widest one that fits the box, in the screen's pixels, at its middle.
+    Circle,
+    Triangle,
+    Diamond,
+    Pentagon,
+    Hexagon,
+    Octagon,
+    Star,
+}
+
+/// Points in the unit square, in order.
+fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
+    // `n` points on the ellipse that fills the square, the first at the top.
+    let ring = |n: usize| -> Vec<(f32, f32)> {
+        (0..n)
+            .map(|i| {
+                let t = std::f32::consts::TAU * i as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
+                (0.5 + 0.5 * t.cos(), 0.5 + 0.5 * t.sin())
+            })
+            .collect()
+    };
+    match shape {
+        MaskShape::Rectangle => vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        MaskShape::Ellipse | MaskShape::Circle => ring(MAX_MASK_POINTS),
+        MaskShape::Triangle => vec![(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        MaskShape::Diamond => vec![(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)],
+        MaskShape::Pentagon => ring(5),
+        MaskShape::Hexagon => ring(6),
+        MaskShape::Octagon => ring(8),
+        MaskShape::Star => ring(10)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                let k = if i % 2 == 0 { 1.0 } else { 0.4 };
+                (0.5 + (x - 0.5) * k, 0.5 + (y - 0.5) * k)
+            })
+            .collect(),
+    }
+}
+
+/// The box around `points`: left, top, width, height, never thinner than a few percent.
+fn bounding_box(points: &[Point]) -> (f32, f32, f32, f32) {
+    let (x0, y0, x1, y1) = points.iter().fold(
+        (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
+        |(x0, y0, x1, y1), p| (x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y)),
+    );
+    let (w, h) = ((x1 - x0).max(0.05), (y1 - y0).max(0.05));
+    (x0.min(1.0 - w).max(0.0), y0.min(1.0 - h).max(0.0), w, h)
 }
 
 /// Applies `op` to a screen's `masks`; `new_id` names a new mask. The caller validates the result.
@@ -137,6 +205,36 @@ pub fn edit_masks(
             let at = find(masks, &id)?;
             masks[at].invert = invert;
         }
+        MaskOp::SetShape { id, shape, size } => {
+            let at = find(masks, &id)?;
+            let (mut x, mut y, mut w, mut h) = bounding_box(&masks[at].points);
+            if shape == MaskShape::Circle && size.width >= 1.0 && size.height >= 1.0 {
+                // The same number of pixels each way, centred on the box.
+                let side = (w * size.width).min(h * size.height);
+                let (cw, ch) = (side / size.width, side / size.height);
+                (x, y) = (x + (w - cw) / 2.0, y + (h - ch) / 2.0);
+                (w, h) = (cw, ch);
+            }
+            masks[at].points = shape_points(shape)
+                .into_iter()
+                .map(|(u, v)| {
+                    inside(Point {
+                        x: x + u * w,
+                        y: y + v * h,
+                    })
+                })
+                .collect();
+        }
+        MaskOp::Fill { id } => {
+            let at = find(masks, &id)?;
+            let (x, y, w, h) = bounding_box(&masks[at].points);
+            for p in &mut masks[at].points {
+                *p = inside(Point {
+                    x: (p.x - x) / w,
+                    y: (p.y - y) / h,
+                });
+            }
+        }
         MaskOp::SetHidden { id, hidden } => {
             let at = find(masks, &id)?;
             masks[at].hidden = hidden;
@@ -166,7 +264,7 @@ pub(super) fn validate_masks(masks: &[Mask]) -> Result<()> {
         if !(3..=MAX_MASK_POINTS).contains(&mask.points.len())
             || !mask.points.iter().all(|p| on_screen(p.x) && on_screen(p.y))
         {
-            return invalid("a mask needs 3 to 32 points on the screen");
+            return invalid("a mask needs 3 to 64 points on the screen");
         }
     }
     Ok(())
@@ -216,6 +314,76 @@ mod tests {
             index: 0,
         };
         assert!(edit_masks(&mut masks, last, String::new).is_err());
+        assert!(validate_masks(&masks).is_ok());
+    }
+
+    const SCREEN: Size = Size {
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    #[test]
+    fn a_circle_should_be_as_wide_as_it_is_high_in_pixels() {
+        let mut masks = Vec::new();
+        edit_masks(&mut masks, MaskOp::Add, || "m".into()).unwrap();
+        let id = String::from("m");
+        edit_masks(&mut masks, MaskOp::Fill { id: id.clone() }, String::new).unwrap();
+        let circle = MaskOp::SetShape {
+            id,
+            shape: MaskShape::Circle,
+            size: SCREEN,
+        };
+        edit_masks(&mut masks, circle, String::new).unwrap();
+        let points = &masks[0].points;
+        let xs = points.iter().map(|p| p.x * 1920.0);
+        let ys = points.iter().map(|p| p.y * 1080.0);
+        let span = |v: Vec<f32>| {
+            v.iter().cloned().fold(f32::MIN, f32::max) - v.iter().cloned().fold(f32::MAX, f32::min)
+        };
+        let (w, h) = (span(xs.collect()), span(ys.collect()));
+        assert!(
+            (w - 1080.0).abs() < 1.0 && (h - 1080.0).abs() < 1.0,
+            "{w} x {h}"
+        );
+        let middle = points.iter().map(|p| p.x).sum::<f32>() / points.len() as f32;
+        assert!((middle - 0.5).abs() < 1e-3);
+        assert!(validate_masks(&masks).is_ok());
+    }
+
+    #[test]
+    fn a_shape_should_fill_the_box_of_the_mask_and_fill_should_stretch_it() {
+        let mut masks = Vec::new();
+        edit_masks(&mut masks, MaskOp::Add, || "m".into()).unwrap();
+        for shape in [
+            MaskShape::Rectangle,
+            MaskShape::Ellipse,
+            MaskShape::Circle,
+            MaskShape::Triangle,
+            MaskShape::Diamond,
+            MaskShape::Pentagon,
+            MaskShape::Hexagon,
+            MaskShape::Octagon,
+            MaskShape::Star,
+        ] {
+            let op = MaskOp::SetShape {
+                id: "m".into(),
+                shape,
+                size: SCREEN,
+            };
+            edit_masks(&mut masks, op, String::new).unwrap();
+            assert!(validate_masks(&masks).is_ok(), "{shape:?}");
+        }
+        let ellipse = MaskOp::SetShape {
+            id: "m".into(),
+            shape: MaskShape::Ellipse,
+            size: SCREEN,
+        };
+        edit_masks(&mut masks, ellipse, String::new).unwrap();
+        assert_eq!(masks[0].points.len(), MAX_MASK_POINTS);
+        let fill = MaskOp::Fill { id: "m".into() };
+        edit_masks(&mut masks, fill, String::new).unwrap();
+        let top = masks[0].points[0];
+        assert!((top.x - 0.5).abs() < 1e-4 && top.y.abs() < 1e-4);
         assert!(validate_masks(&masks).is_ok());
     }
 }

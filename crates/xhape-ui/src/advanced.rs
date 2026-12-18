@@ -4,6 +4,8 @@
 //! backend's (`xhape_project::mapping`). This writes the answer into `ui/advanced-output.slint` and forwards what the
 //! user did as an edit of the show, which enters the undo history of the editor like any other.
 
+mod files;
+
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -736,6 +738,7 @@ impl<E: Host> AdvancedOutput<E> {
                 ao.draw();
             },
         );
+        self.install_files();
         self.on(
             |d, f| d.on_pattern_flipped(move || f(())),
             |ao, ()| {

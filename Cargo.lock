@@ -7992,6 +7992,7 @@ dependencies = [
  "xhape-link",
  "xhape-project",
  "xhape-render",
+ "xhape-svg",
  "xhape-text",
  "xhape-video",
  "xhape-voice",

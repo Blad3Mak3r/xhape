@@ -98,6 +98,8 @@ export global AoData {
     callback mode-picked(int);
     callback composition-typed(int, string);
     callback pattern-flipped();
+    // The files: 0 save a preset, 1 load one, 2 export the screen's slices as SVG, 3 import them.
+    callback file-asked(int);
     // A switch of the tools: 0 grid, 1 snap, 2 guides, 3 linked points.
     callback tool-flipped(int);
     callback tool-typed(int, string);
@@ -776,6 +778,61 @@ export component AdvancedOutputWindow inherits BaseWindow {
                     variant: AoData.pattern ? ButtonVariant.primary : ButtonVariant.neutral;
                     tooltip: @tr("vj.ao.patternNote" => "Shows a test card on the screens where there is no picture, to line the slices up with.");
                     clicked => { AoData.pattern-flipped(); }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 0;
+            height: 36px;
+            background: Theme.vj-head;
+            Rectangle {
+                x: 0;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.vj-line;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: @tr("vj.ao.presets" => "Preset");
+                    color: Theme.ink-faint;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("vj.ao.presetSave" => "Save…");
+                    tooltip: @tr("vj.ao.presetSaveTip" => "Saves the composition size, screens, slices and masks to a preset file.");
+                    clicked => { AoData.file-asked(0); }
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("vj.ao.presetLoad" => "Load…");
+                    tooltip: @tr("vj.ao.presetLoadTip" => "Replaces the whole video output with a preset file.");
+                    clicked => { AoData.file-asked(1); }
+                }
+                Rectangle { width: 12px; }
+                Text {
+                    text: @tr("vj.ao.svg" => "Slices as SVG");
+                    color: Theme.ink-faint;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("vj.ao.svgExport" => "Export…");
+                    tooltip: @tr("vj.ao.svgExportTip" => "Draws the slices of this screen in an SVG file to edit in a vector editor: the shapes of the group “output” are where they go on the screen, those of “input” the part of the picture they cut.");
+                    clicked => { AoData.file-asked(2); }
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("vj.ao.svgImport" => "Import…");
+                    tooltip: @tr("vj.ao.svgImportTip" => "Replaces the slices of this screen with the shapes of an SVG file.");
+                    clicked => { AoData.file-asked(3); }
                 }
             }
         }
