@@ -13,6 +13,7 @@ const base = import.meta.env.BASE_URL;
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Xhape — Show control and live visuals</title>
 <meta name="description" content="Build shows on a timeline, run cues to LTC or MTC, and mix visuals live in VJ mode. Xhape is a desktop app for Windows and Linux.">
+<link rel="canonical" href="https://xhape.app/">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#090b0b">
 <meta property="og:type" content="website">
@@ -28,6 +29,109 @@ const base = import.meta.env.BASE_URL;
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href={base + "img/xhape-symbol.svg"} type="image/svg+xml">
 <link rel="preload" href={base + "fonts/archivo-latin-wdth-normal.woff2"} as="font" type="font/woff2" crossorigin>
+
+<script type="application/ld+json" set:html={JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://xhape.app/#org",
+      "name": "Xhape",
+      "url": "https://xhape.app/",
+      "logo": "https://xhape.app/img/xhape-symbol.svg",
+      "sameAs": [
+        "https://github.com/Blad3Mak3r/xhape"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://xhape.app/#website",
+      "url": "https://xhape.app/",
+      "name": "Xhape",
+      "inLanguage": [
+        "en",
+        "es"
+      ],
+      "publisher": {
+        "@id": "https://xhape.app/#org"
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://xhape.app/#app",
+      "name": "Xhape",
+      "url": "https://xhape.app/",
+      "description": "Desktop app for show control and live visuals: timecode timelines with LTC and MTC output, cues, and VJ clip mixing.",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Windows, Linux",
+      "downloadUrl": "https://xhape.app/downloads/",
+      "softwareVersion": version,
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "image": "https://xhape.app/img/og-image.png",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "EUR"
+      },
+      "publisher": {
+        "@id": "https://xhape.app/#org"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Xhape?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Xhape is a desktop app for Windows and Linux that joins show control and live visuals. CUE mode builds timelines of audio, video, notes, MIDI, OSC and DMX cues against one timecode clock. VJ mode launches and mixes visual clips in layers."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Xhape generate LTC and MTC timecode?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Xhape is the master clock: it generates LTC through an audio interface and MTC through a MIDI port. Chasing an external timecode is not built yet."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which platforms does Xhape run on?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Windows (installer) and Linux (AppImage, DEB and RPM). macOS release builds are not available yet."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I control Xhape from a MIDI controller or OSC?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. MIDI and OSC remote control can start, stop and move the Xhape clock, and pads light up to show state."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Xhape free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Xhape is open source, licensed under the GNU General Public License v3.0 or later, and its source is on GitHub."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What can Xhape do in VJ mode?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "VJ mode launches clips from a grid, mixes them in layers with effects, generators and blend modes, and maps the result onto several outputs with slices, soft edges and masks."
+          }
+        }
+      ]
+    }
+  ]
+})}></script>
 
 <script>import "../scripts/site.js";</script>
 </head>
@@ -325,6 +429,18 @@ const base = import.meta.env.BASE_URL;
         <li data-i18n="sn5">macOS release builds</li>
       </ul>
     </div>
+  </div>
+</section>
+
+<section id="faq" class="wrap" aria-labelledby="h-faq">
+  <h2 id="h-faq">Frequently asked questions</h2>
+  <div class="faq prose">
+    <details><summary>What is Xhape?</summary><p>Xhape is a desktop app for Windows and Linux that joins show control and live visuals. CUE mode builds timelines of audio, video, notes, MIDI, OSC and DMX cues against one timecode clock. VJ mode launches and mixes visual clips in layers.</p></details>
+    <details><summary>Does Xhape generate LTC and MTC timecode?</summary><p>Yes. Xhape is the master clock: it generates LTC through an audio interface and MTC through a MIDI port. Chasing an external timecode is not built yet.</p></details>
+    <details><summary>Which platforms does Xhape run on?</summary><p>Windows (installer) and Linux (AppImage, DEB and RPM). macOS release builds are not available yet.</p></details>
+    <details><summary>Can I control Xhape from a MIDI controller or OSC?</summary><p>Yes. MIDI and OSC remote control can start, stop and move the Xhape clock, and pads light up to show state.</p></details>
+    <details><summary>Is Xhape free?</summary><p>Xhape is open source, licensed under the GNU General Public License v3.0 or later, and its source is on GitHub.</p></details>
+    <details><summary>What can Xhape do in VJ mode?</summary><p>VJ mode launches clips from a grid, mixes them in layers with effects, generators and blend modes, and maps the result onto several outputs with slices, soft edges and masks.</p></details>
   </div>
 </section>
 

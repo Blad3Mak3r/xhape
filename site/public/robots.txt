@@ -1,0 +1,6 @@
+# Xhape welcomes search engines and AI crawlers: the site is public documentation of an open-source app.
+User-agent: *
+Allow: /
+
+Sitemap: https://xhape.app/sitemap.xml
+Sitemap: https://xhape.app/docs/sitemap.xml
