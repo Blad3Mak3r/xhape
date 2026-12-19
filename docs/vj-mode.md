@@ -593,6 +593,15 @@ numbers it moves, set each link's **0** and **100** values, **~** to modulate it
   [Remote control](remote-control.md#osc)).
 - The dashboards are saved with the layers and clips, and with a template (without the links to clips).
 
+## Colour fields
+
+Every colour setting of the Inspector (a Solid colour, a Strobe, a Tint and so on) shows its colour in a swatch beside a hex field. Type the hex, or press the swatch to open the palette:
+
+- **Pick from screen** freezes a picture of the screen under the window. Move the pointer, which becomes a dropper with a loupe and the colour under it, and click to take that pixel. **Esc** cancels. It sees everything on that screen, including the Output.
+- The **grid** gives greys and twelve hues in four tones: a click applies one.
+- The **square** sets saturation (across) and brightness (down) of the current hue.
+- The **spectrum** moves through every hue (across) and fades to white (down) while you drag.
+
 ## Composition effects
 
 The composition has an effect stack of its own, in the **Composition** tab of the inspector. It applies to the final mix

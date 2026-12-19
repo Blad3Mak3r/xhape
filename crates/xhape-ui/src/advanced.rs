@@ -1060,6 +1060,19 @@ impl<E: Host> AdvancedOutput<E> {
                 ao.run_row(row, &|r| r.written(&text));
             }
         });
+        let window = self.window.as_weak();
+        data.on_eyedrop(move |row| {
+            if let Some(window) = window.upgrade() {
+                let weak = window.as_weak();
+                crate::eyedropper::start(window.window(), move |hex| {
+                    if let Some(window) = weak.upgrade() {
+                        window
+                            .global::<InspectorData>()
+                            .invoke_written(row, hex.into());
+                    }
+                });
+            }
+        });
         let weak = Rc::downgrade(self);
         data.on_typed(move |row, _, text| {
             if let Some(ao) = weak.upgrade() {

@@ -6,6 +6,7 @@ mod converter;
 pub mod cue_editor;
 pub mod editor;
 pub mod events;
+mod eyedropper;
 pub mod gpu;
 mod graph_editor;
 pub mod language;

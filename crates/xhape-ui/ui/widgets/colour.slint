@@ -1,0 +1,170 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// A colour swatch that opens a palette: a grid of ready colours and a square (saturation across, brightness
+// down) with a hue bar. A pick says the colour as `#rrggbb`; the hex field beside it stays for typing.
+export component ColourPicker inherits Rectangle {
+    in property <color> value;
+    callback picked(string);
+    // The dropper was pressed: the screen is to be picked from.
+    callback dropper();
+    // What is being dragged, so `value` coming back does not move the hue the user holds.
+    private property <bool> dragging;
+    private property <float> hue;
+    private property <float> sat;
+    private property <float> val;
+    private property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+
+    function pair(n: int) -> string {
+        return root.digits[floor(n / 16)] + root.digits[mod(n, 16)];
+    }
+    function say(c: color) {
+        root.picked("#" + root.pair(c.red) + root.pair(c.green) + root.pair(c.blue));
+    }
+    function sync() {
+        if root.dragging { return; }
+        let hsv = root.value.to-hsv();
+        // A grey has no hue of its own: keep the one shown.
+        if hsv.saturation > 0.001 && hsv.value > 0.001 { root.hue = hsv.hue; }
+        root.sat = hsv.saturation;
+        root.val = hsv.value;
+    }
+    changed value => { root.sync(); }
+    init => { root.sync(); }
+
+    width: 28px;
+    height: 22px;
+    background: root.value;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: popup.is-open ? Theme.phosphor : Theme.rule-strong;
+    accessible-role: button;
+    accessible-action-default => { popup.show(); }
+    TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: 204px;
+        height: body.preferred-height;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.rule-strong;
+            border-radius: Theme.radius-control;
+        }
+        body := VerticalLayout {
+            padding: 8px;
+            spacing: 8px;
+            drop := Rectangle {
+                height: 22px;
+                border-radius: Theme.radius-control;
+                border-width: 1px;
+                border-color: dtouch.has-hover ? Theme.phosphor : Theme.rule-strong;
+                accessible-role: button;
+                accessible-label: @tr("colour.dropper" => "Pick from screen");
+                HorizontalLayout {
+                    padding-left: 8px;
+                    spacing: 6px;
+                    alignment: start;
+                    Icon { name: "dropper"; tint: Theme.ink; y: (parent.height - self.height) / 2; }
+                    Text {
+                        text: @tr("colour.dropper" => "Pick from screen");
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                    }
+                }
+                dtouch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { popup.close(); root.dropper(); }
+                }
+            }
+            // Greys, then three tones of twelve hues.
+            VerticalLayout {
+                spacing: 2px;
+                for tone[t] in [0, 1, 2, 3]: HorizontalLayout {
+                    spacing: 2px;
+                    for step[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
+                        height: 12px;
+                        background: tone == 0 ? Colors.hsv(0, 0, step / 11)
+                            : Colors.hsv(step * 30, tone == 1 ? 0.45 : 0.9, tone == 3 ? 0.55 : tone == 1 ? 1 : 0.95);
+                        border-radius: 2px;
+                        border-width: 1px;
+                        border-color: self.background == root.value ? Theme.ink : transparent;
+                        TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { root.say(parent.background); }
+                        }
+                    }
+                }
+            }
+            // Saturation across, brightness down, over the hue chosen below.
+            square := Rectangle {
+                height: 96px;
+                background: Colors.hsv(root.hue, 1, 1);
+                border-radius: 2px;
+                clip: true;
+                Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+                Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+                Rectangle {
+                    x: root.sat * (parent.width - self.width);
+                    y: (1 - root.val) * (parent.height - self.height);
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    border-width: 2px;
+                    border-color: #ffffff;
+                }
+                TouchArea {
+                    mouse-cursor: MouseCursor.crosshair;
+                    function pick() {
+                        root.sat = clamp(self.mouse-x / self.width, 0, 1);
+                        root.val = clamp(1 - self.mouse-y / self.height, 0, 1);
+                        root.say(Colors.hsv(root.hue, root.sat, root.val));
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
+                        if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
+                    }
+                    moved => { if root.dragging { self.pick(); } }
+                }
+            }
+            // The whole spectrum: hue across, fading to white downward; dragging moves both.
+            spectrum := Rectangle {
+                height: 44px;
+                border-radius: 2px;
+                clip: true;
+                background: @linear-gradient(90deg, Colors.hsv(0, 1, 1) 0%, Colors.hsv(60, 1, 1) 16.6%, Colors.hsv(120, 1, 1) 33.3%,
+                    Colors.hsv(180, 1, 1) 50%, Colors.hsv(240, 1, 1) 66.6%, Colors.hsv(300, 1, 1) 83.3%, Colors.hsv(359, 1, 1) 100%);
+                Rectangle { background: @linear-gradient(180deg, #ffffff00 0%, #ffffff 100%); }
+                Rectangle {
+                    x: root.hue / 359 * (parent.width - self.width);
+                    y: (1 - root.sat) * (parent.height - self.height);
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    border-width: 2px;
+                    border-color: #ffffff;
+                }
+                TouchArea {
+                    mouse-cursor: MouseCursor.crosshair;
+                    function pick() {
+                        root.hue = clamp(self.mouse-x / self.width, 0, 1) * 359;
+                        root.sat = clamp(1 - self.mouse-y / self.height, 0, 1);
+                        if root.val < 0.05 { root.val = 1; }
+                        root.say(Colors.hsv(root.hue, root.sat, root.val));
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
+                        if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
+                    }
+                    moved => { if root.dragging { self.pick(); } }
+                }
+            }
+        }
+    }
+}

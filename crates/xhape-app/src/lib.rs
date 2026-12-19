@@ -2,6 +2,7 @@
 //! platform paths. It knows no toolkit; its methods block, and the caller chooses the thread.
 
 pub mod analysis;
+pub use xhape_screen as screen;
 pub mod audio;
 pub mod control;
 pub mod cues;

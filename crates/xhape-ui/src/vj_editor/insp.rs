@@ -134,6 +134,20 @@ impl VjEditor {
             },
         );
         self.on_inspector(
+            |d, f| d.on_eyedrop(f),
+            |e, row| {
+                use slint::ComponentHandle;
+                let weak = e.window.as_weak();
+                crate::eyedropper::start(e.window.window(), move |hex| {
+                    if let Some(window) = weak.upgrade() {
+                        window
+                            .global::<InspectorData>()
+                            .invoke_written(row, hex.into());
+                    }
+                });
+            },
+        );
+        self.on_inspector(
             |d, f| d.on_pressed(move |row, button, alt| f((row, button, alt))),
             |e, (row, button, alt)| {
                 let act = usize::try_from(button)

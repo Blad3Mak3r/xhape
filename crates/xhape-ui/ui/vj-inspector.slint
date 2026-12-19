@@ -2,7 +2,7 @@ import { VerticalPane } from "scroll.slint";
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Button, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { Button, ColourPicker, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -84,6 +84,8 @@ export global InspectorData {
     callback picked(int, int);
     callback flipped(int, bool);
     callback written(int, string);
+    // The dropper of the colour of a row was pressed.
+    callback eyedrop(int);
     callback pressed(int, int, bool);
     callback folded(int);
     in-out property <string> transport-clip;
@@ -732,14 +734,11 @@ component ParamRow inherits Rectangle {
         if root.p.kind == 5: HorizontalLayout {
             spacing: 8px;
             horizontal-stretch: 1;
-            Rectangle {
+            ColourPicker {
                 y: (parent.height - self.height) / 2;
-                width: 28px;
-                height: 22px;
-                background: root.p.swatch;
-                border-radius: Theme.radius-control;
-                border-width: 1px;
-                border-color: Theme.rule-strong;
+                value: root.p.swatch;
+                picked(hex) => { InspectorData.written(root.at, hex); }
+                dropper => { InspectorData.eyedrop(root.at); }
             }
             TextField {
                 y: (parent.height - self.height) / 2;
