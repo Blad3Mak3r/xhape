@@ -134,7 +134,7 @@ export global LibraryData {
 
 // `.vj-input` of the header: the search of the media, which narrows the list as it is typed.
 component SearchBox inherits Rectangle {
-    height: 28px;
+    height: Theme.vj-panel-head-control-h;
     background: Theme.vj-well;
     border-width: Theme.rule-width;
     border-color: input.has-focus ? Theme.phosphor : Theme.vj-line;
@@ -725,11 +725,10 @@ export component LibraryBody inherits Rectangle {
         if root.tab == 0: HorizontalLayout {
             padding-left: 12px;
             padding-right: 8px;
-            padding-top: 2px;
-            padding-bottom: 2px;
             spacing: 8px;
             SearchBox { horizontal-stretch: 1; min-width: 80px; y: (parent.height - self.height) / 2; }
             Segments {
+                height: Theme.vj-panel-head-control-h;
                 options: LibraryData.kinds;
                 current: LibraryData.kind;
                 compact-width: true;
