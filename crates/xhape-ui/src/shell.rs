@@ -170,6 +170,7 @@ impl Shell {
     pub fn start(&self) -> Result<(), PlatformError> {
         let launcher = LauncherWindow::new()?;
         crate::apply_theme!(launcher);
+        launcher.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         // Once a component exists; the language is read where it blocks nothing.
         self.background(
             |app| app.preferences_get().ok().and_then(|prefs| prefs.locale),
