@@ -23,6 +23,8 @@ export component LauncherWindow inherits BaseWindow {
     in property <bool> finished;
     // The name of the project Xhape is about to open by itself; empty when it opens the welcome window.
     in property <string> opening;
+    // The app version, drawn small in the bottom right corner.
+    in property <string> version;
     title: @tr("app.title" => "Xhape");
     background: Theme.screen;
     no-frame: true;
@@ -89,5 +91,18 @@ export component LauncherWindow inherits BaseWindow {
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: text;
+    }
+    Text {
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - 10px;
+        width: 120px;
+        height: 16px;
+        text: root.version;
+        color: #ffffff;
+        opacity: 0.45;
+        font-size: Theme.text-legend;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        accessible-role: none;
     }
 }
