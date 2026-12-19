@@ -39,7 +39,7 @@ done
 cargo +stable --version
 rustup run stable rustc --version
 if ! pkg-config --print-errors --exists \
-    alsa jack libpipewire-0.3 libspa-0.2 dbus-1 gtk+-3.0 xkbcommon xkbcommon-x11 wayland-client \
+    alsa jack libpipewire-0.3 libspa-0.2 gbm egl dbus-1 gtk+-3.0 xkbcommon xkbcommon-x11 wayland-client \
     librsvg-2.0 openssl libavformat libavcodec libavutil libswscale libswresample libavdevice; then
     echo 'Missing development libraries. Run bash scripts/setup-linux.sh first.' >&2
     exit 1
