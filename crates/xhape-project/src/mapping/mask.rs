@@ -18,6 +18,46 @@ pub struct Mask {
     pub invert: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// The outline is a smooth closed curve through the points instead of straight lines, so a circle
+    /// is four points.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub smooth: bool,
+}
+
+impl Mask {
+    /// The outline to draw and to cut with: the points themselves, or, when `smooth`, a curve through them
+    /// flattened into at most [`MAX_MASK_POINTS`] points. Each point's handles lie along the line between its
+    /// neighbours, so four points on a circle or an ellipse give that circle or ellipse.
+    pub fn outline(&self) -> Vec<Point> {
+        let n = self.points.len();
+        if !self.smooth || n < 3 {
+            return self.points.clone();
+        }
+        // 0.5523 is the handle of a quarter circle; the neighbours of a point span two quarters.
+        let handle = 0.552_284_8 / 2.0;
+        let steps = (MAX_MASK_POINTS / n).clamp(1, 16);
+        let tangent = |i: usize| {
+            let (a, b) = (self.points[(i + n - 1) % n], self.points[(i + 1) % n]);
+            ((b.x - a.x) * handle, (b.y - a.y) * handle)
+        };
+        let mut outline = Vec::with_capacity(n * steps);
+        for i in 0..n {
+            let (a, b) = (self.points[i], self.points[(i + 1) % n]);
+            let (ta, tb) = (tangent(i), tangent((i + 1) % n));
+            let c1 = (a.x + ta.0, a.y + ta.1);
+            let c2 = (b.x - tb.0, b.y - tb.1);
+            for s in 0..steps {
+                let t = s as f32 / steps as f32;
+                let u = 1.0 - t;
+                let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                outline.push(Point {
+                    x: w0 * a.x + w1 * c1.0 + w2 * c2.0 + w3 * b.x,
+                    y: w0 * a.y + w1 * c1.1 + w2 * c2.1 + w3 * b.y,
+                });
+            }
+        }
+        outline
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -50,6 +90,11 @@ pub enum MaskOp {
     SetInvert {
         id: String,
         invert: bool,
+    },
+    /// Straight lines between the points, or a smooth curve through them.
+    SetSmooth {
+        id: String,
+        smooth: bool,
     },
     /// Redraws the mask as a ready-made shape in the box around its points.
     SetShape {
@@ -98,7 +143,8 @@ fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
     };
     match shape {
         MaskShape::Rectangle => vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
-        MaskShape::Ellipse | MaskShape::Circle => ring(MAX_MASK_POINTS),
+        // Four points, drawn smooth (see `Mask::outline`).
+        MaskShape::Ellipse | MaskShape::Circle => ring(4),
         MaskShape::Triangle => vec![(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)],
         MaskShape::Diamond => vec![(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)],
         MaskShape::Pentagon => ring(5),
@@ -161,6 +207,7 @@ pub fn edit_masks(
                 ],
                 invert: false,
                 hidden: false,
+                smooth: false,
             });
         }
         MaskOp::Remove { id } => {
@@ -205,6 +252,10 @@ pub fn edit_masks(
             let at = find(masks, &id)?;
             masks[at].invert = invert;
         }
+        MaskOp::SetSmooth { id, smooth } => {
+            let at = find(masks, &id)?;
+            masks[at].smooth = smooth;
+        }
         MaskOp::SetShape { id, shape, size } => {
             let at = find(masks, &id)?;
             let (mut x, mut y, mut w, mut h) = bounding_box(&masks[at].points);
@@ -224,6 +275,7 @@ pub fn edit_masks(
                     })
                 })
                 .collect();
+            masks[at].smooth = matches!(shape, MaskShape::Circle | MaskShape::Ellipse);
         }
         MaskOp::Fill { id } => {
             let at = find(masks, &id)?;
@@ -334,7 +386,9 @@ mod tests {
             size: SCREEN,
         };
         edit_masks(&mut masks, circle, String::new).unwrap();
-        let points = &masks[0].points;
+        assert_eq!(masks[0].points.len(), 4, "a circle is four points");
+        assert!(masks[0].smooth);
+        let points = &masks[0].outline();
         let xs = points.iter().map(|p| p.x * 1920.0);
         let ys = points.iter().map(|p| p.y * 1080.0);
         let span = |v: Vec<f32>| {
@@ -379,11 +433,35 @@ mod tests {
             size: SCREEN,
         };
         edit_masks(&mut masks, ellipse, String::new).unwrap();
-        assert_eq!(masks[0].points.len(), MAX_MASK_POINTS);
+        assert_eq!(masks[0].points.len(), 4);
+        assert!(masks[0].outline().len() <= MAX_MASK_POINTS);
         let fill = MaskOp::Fill { id: "m".into() };
         edit_masks(&mut masks, fill, String::new).unwrap();
         let top = masks[0].points[0];
         assert!((top.x - 0.5).abs() < 1e-4 && top.y.abs() < 1e-4);
         assert!(validate_masks(&masks).is_ok());
+    }
+
+    #[test]
+    fn a_smooth_outline_should_round_the_points_and_stay_within_the_limit() {
+        let mut masks = Vec::new();
+        edit_masks(&mut masks, MaskOp::Add, || "m".into()).unwrap();
+        // Four points of a square are the same square until it is made smooth.
+        assert_eq!(masks[0].outline(), masks[0].points);
+        let smooth = MaskOp::SetSmooth {
+            id: "m".into(),
+            smooth: true,
+        };
+        edit_masks(&mut masks, smooth, String::new).unwrap();
+        let outline = masks[0].outline();
+        assert_eq!(outline.len(), MAX_MASK_POINTS);
+        // Four points of a square make the circle through them.
+        assert!(outline.contains(&masks[0].points[0]));
+        let radius = 0.1_f32 * 2.0_f32.sqrt();
+        assert!(
+            outline
+                .iter()
+                .all(|p| ((p.x - 0.5).hypot(p.y - 0.5) - radius).abs() < 1e-3)
+        );
     }
 }

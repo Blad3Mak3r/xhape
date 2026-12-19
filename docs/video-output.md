@@ -155,11 +155,12 @@ should not light. **Add mask** puts a square on the screen stage:
 - Drag its points to shape it, or drag inside it to move it whole.
 - **Add point** puts a new point after the selected one; **Remove point** takes the selected one away, down to three.
 - **Shape** redraws the mask as a ready-made one inside the box around its points: rectangle, circle, ellipse, triangle, diamond, pentagon, hexagon, octagon or star. Then drag its points to adjust it.
-- **Fill the screen** (in the mask's menu) stretches the mask's box to the whole screen, so an ellipse touches the four sides. A **Circle** is measured in the screen's pixels, so it is round on any screen: it is the widest one that fits the mask's box, centred in it. Choose **Fill the screen** and then **Circle** for the largest circle the screen holds. Circles and ellipses use 64 points.
+- **Fill the screen** (in the mask's menu) stretches the mask's box to the whole screen, so an ellipse touches the four sides. A **Circle** is measured in the screen's pixels, so it is round on any screen: it is the widest one that fits the mask's box, centred in it. Choose **Fill the screen** and then **Circle** for the largest circle the screen holds. A circle or an ellipse is just four points drawn as a smooth curve, so it is as easy to reshape as a rectangle: drag a point and the curve follows.
+- **Smooth** draws a curve through the mask's points instead of straight lines, for any mask. Turn it off to get corners again.
 - **Invert** blacks out everything but the shape, to keep the picture inside it.
 - **Hide** turns the mask off without losing it. **Delete mask** removes it.
 
-A screen has up to 8 masks of up to 64 points.
+A screen has up to 8 masks of up to 64 points. Older projects keep their circles as many-point polygons.
 
 ## Converting to HAP
 

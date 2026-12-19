@@ -281,7 +281,7 @@ pub(super) fn masks_of(masks: &[xhape_project::mapping::Mask]) -> Vec<Mask> {
         .iter()
         .filter(|mask| !mask.hidden)
         .map(|mask| Mask {
-            points: mask.points.iter().map(|p| [p.x, p.y]).collect(),
+            points: mask.outline().iter().map(|p| [p.x, p.y]).collect(),
             invert: mask.invert,
         })
         .collect()

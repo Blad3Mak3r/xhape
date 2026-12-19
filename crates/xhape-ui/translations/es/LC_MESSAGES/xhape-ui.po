@@ -1827,6 +1827,14 @@ msgctxt "setup.video.maskPoint"
 msgid "{0}, point {1}"
 msgstr "{0}, punto {1}"
 
+msgctxt "setup.video.smoothMask"
+msgid "Smooth"
+msgstr "Suave"
+
+msgctxt "setup.video.smoothMaskHint"
+msgid "Draws a curve through the points instead of straight lines: a circle needs only four."
+msgstr "Dibuja una curva por los puntos en vez de líneas rectas: un círculo solo necesita cuatro."
+
 msgctxt "setup.video.maskNote"
 msgid "A mask blacks out its shape on this screen, over every slice; inverted, it blacks out everything but its shape. Add point puts one after the selected point."
 msgstr "Una máscara tapa en negro su forma en esta salida, por encima de todos los slices; invertida, tapa todo menos su forma. Añadir punto pone uno tras el punto seleccionado."

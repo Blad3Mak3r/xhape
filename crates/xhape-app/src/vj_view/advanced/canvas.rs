@@ -34,6 +34,8 @@ pub struct Shape {
     pub surface: Surface,
     pub name: String,
     pub points: Vec<Point>,
+    /// What is drawn and picked: the points, or the curve through them of a smooth mask.
+    pub outline: Vec<Point>,
     pub selected: bool,
     pub hidden: bool,
     pub invert: bool,
@@ -223,6 +225,7 @@ impl Canvas {
                     surface: Surface::slice(&slice.id),
                     name: slice.name.clone(),
                     points: slice.corners.to_vec(),
+                    outline: slice.corners.to_vec(),
                     selected: on(&Surface::slice(&slice.id)),
                     hidden: slice.hidden,
                     invert: false,
@@ -233,6 +236,7 @@ impl Canvas {
                     surface: Surface::mask(&mask.id),
                     name: mask.name.clone(),
                     points: mask.points.clone(),
+                    outline: mask.outline(),
                     selected: on(&Surface::mask(&mask.id)),
                     hidden: mask.hidden,
                     invert: mask.invert,
@@ -360,7 +364,7 @@ impl Canvas {
         }
         // The masks are drawn after the slices, so they are above them; the last of each is on top.
         for shape in self.shapes.iter().rev() {
-            if in_polygon(&shape.points, at) {
+            if in_polygon(&shape.outline, at) {
                 return Hit::Surface(shape.surface.clone());
             }
         }
@@ -405,6 +409,7 @@ mod tests {
             points: vec![pt(0.4, 0.4), pt(0.9, 0.4), pt(0.9, 0.9), pt(0.4, 0.9)],
             invert: false,
             hidden: false,
+            smooth: false,
         });
         screen
     }
