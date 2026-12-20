@@ -1135,3 +1135,31 @@ fn reverse_or_fast_play_of_a_forward_only_video_should_carry_a_warning() {
         "a video that decodes freely has no warning"
     );
 }
+
+#[test]
+fn a_new_master_made_from_an_effect_colour_should_be_a_valid_project() {
+    let (mut project, _, clip) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Clip(clip.clone()),
+            kind: "tint".into(),
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let row = rows
+        .iter()
+        .find(|row| row.id.ends_with("/colour") && !row.id.contains("generator"))
+        .expect("the tint's colour");
+    let ops = row.colour_edits("@new", "m1").unwrap();
+    assert_eq!(ops.len(), 2, "{ops:?}");
+    for op in ops {
+        put(&mut project, op);
+        project.validate().unwrap_or_else(|e| panic!("{e}"));
+    }
+    assert_eq!(project.vj.master_colours.len(), 1);
+}

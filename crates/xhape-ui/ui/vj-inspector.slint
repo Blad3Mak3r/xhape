@@ -754,6 +754,25 @@ component ParamRow inherits Rectangle {
                 rename(name) => { InspectorData.written(root.at, "@rename:" + name); }
                 remove => { InspectorData.written(root.at, "@remove"); }
             }
+            // The master the colour follows, so a link can be seen without opening the palette.
+            if root.p.master-id != "": Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 22px;
+                width: min(96px, link-name.preferred-width + 30px);
+                border-radius: Theme.radius-control;
+                border-width: 1px;
+                border-color: Theme.phosphor;
+                Icon { name: "linked"; tint: Theme.phosphor; width: 12px; height: 12px; x: 6px; y: (parent.height - self.height) / 2; }
+                link-name := Text {
+                    x: 22px;
+                    width: parent.width - 26px;
+                    text: root.p.master-name;
+                    color: Theme.phosphor;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+            }
             TextField {
                 y: (parent.height - self.height) / 2;
                 height: 26px;

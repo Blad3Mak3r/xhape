@@ -79,3 +79,34 @@ fn a_master_should_have_a_name_a_colour_and_a_room() {
             .is_err()
     );
 }
+
+#[test]
+fn an_effect_should_follow_a_master_too() {
+    let (mut project, mut new_id) = vj_project();
+    let add = VjOp::MasterColourAdd {
+        id: "m1".into(),
+        name: "Brand".into(),
+        colour: "#ff0000".into(),
+    };
+    run(&mut project, add, &mut new_id);
+    let op = VjOp::AddEffect {
+        target: EffectTarget::Layer("g1".into()),
+        kind: "tint".into(),
+    };
+    run(&mut project, op, &mut new_id);
+    let effect = project.vj.layers[0].effects[0].id.clone();
+    let kind: EffectKind = serde_json::from_value(
+        serde_json::json!({"effect": "tint", "colour": "@master:m1", "amount": 0.5}),
+    )
+    .unwrap();
+    run(
+        &mut project,
+        VjOp::EffectParams { effect, kind },
+        &mut new_id,
+    );
+    let drawn = resolved(&project.vj);
+    assert!(matches!(
+        &drawn.layers[0].effects[0].kind,
+        EffectKind::Tint { colour, .. } if colour == "#ff0000"
+    ));
+}
