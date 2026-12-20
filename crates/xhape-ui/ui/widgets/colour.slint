@@ -10,9 +10,10 @@ export struct MasterChoice {
     colour: color,
 }
 
-// A colour swatch that opens a palette: a grid of ready colours and a square (saturation across, brightness
-// down) with a hue bar. A pick says the colour as `#rrggbb`; the hex field beside it stays for typing.
-export component ColourPicker inherits Rectangle {
+// The palette of a colour, drawn in the panel under its row: the dropper, the master colours, a grid of ready
+// colours, a square (saturation across, brightness down) and the whole spectrum. A pick says the colour as
+// `#rrggbb`; the hex field of the row stays for typing.
+export component ColourPalette inherits VerticalLayout {
     in property <color> value;
     callback picked(string);
     // The dropper was pressed: the screen is to be picked from.
@@ -52,193 +53,164 @@ export component ColourPicker inherits Rectangle {
     changed value => { root.sync(); }
     init => { root.sync(); }
 
-    width: 28px;
-    height: 22px;
-    background: root.value;
-    border-radius: Theme.radius-control;
-    border-width: 1px;
-    border-color: popup.is-open ? Theme.phosphor : Theme.rule-strong;
-    accessible-role: button;
-    accessible-action-default => { popup.show(); }
-    TouchArea {
-        mouse-cursor: MouseCursor.pointer;
-        clicked => { popup.show(); }
-    }
-
-    popup := PopupWindow {
-        x: 0;
-        y: root.height + 4px;
-        width: 204px;
-        height: body.preferred-height;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            background: Theme.panel;
-            border-width: 1px;
-            border-color: Theme.rule-strong;
-            border-radius: Theme.radius-control;
+    padding-top: 4px;
+    padding-bottom: 8px;
+    spacing: 8px;
+    drop := Rectangle {
+        height: 22px;
+        border-radius: Theme.radius-control;
+        border-width: 1px;
+        border-color: dtouch.has-hover ? Theme.phosphor : Theme.rule-strong;
+        accessible-role: button;
+        accessible-label: @tr("colour.dropper" => "Pick from the window");
+        HorizontalLayout {
+            padding-left: 8px;
+            spacing: 6px;
+            alignment: start;
+            Icon { name: "dropper"; tint: Theme.ink; y: (parent.height - self.height) / 2; }
+            Text {
+                text: @tr("colour.dropper" => "Pick from the window");
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
         }
-        body := VerticalLayout {
-            padding: 8px;
-            spacing: 8px;
-            drop := Rectangle {
-                height: 22px;
-                border-radius: Theme.radius-control;
-                border-width: 1px;
-                border-color: dtouch.has-hover ? Theme.phosphor : Theme.rule-strong;
+        dtouch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.dropper(); }
+        }
+    }
+    if root.can-link: VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: @tr("colour.master" => "Master colour");
+            color: Theme.ink-dim;
+        }
+        for line[l] in [0, 1, 2]: HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            for slot[i] in [0, 1, 2, 3, 4, 5, 6, 7]: Rectangle {
+                private property <int> at: l * 8 + i;
+                // The last chip of the list adds a master.
+                visible: self.at <= root.masters.length && self.at < 16;
+                width: self.visible ? 18px : 0px;
+                height: self.visible ? 18px : 0px;
+                background: self.at < root.masters.length ? root.masters[self.at].colour : transparent;
+                border-radius: 3px;
+                border-width: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? 2px : 1px;
+                border-color: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? Theme.phosphor : Theme.rule-strong;
                 accessible-role: button;
-                accessible-label: @tr("colour.dropper" => "Pick from the window");
-                HorizontalLayout {
-                    padding-left: 8px;
-                    spacing: 6px;
-                    alignment: start;
-                    Icon { name: "dropper"; tint: Theme.ink; y: (parent.height - self.height) / 2; }
-                    Text {
-                        text: @tr("colour.dropper" => "Pick from the window");
-                        color: Theme.ink;
-                        vertical-alignment: center;
-                    }
-                }
-                dtouch := TouchArea {
+                accessible-label: self.at < root.masters.length ? root.masters[self.at].name : @tr("colour.master.new" => "New master colour");
+                if self.at == root.masters.length: Icon { name: "plus"; tint: Theme.ink-dim; }
+                TouchArea {
                     mouse-cursor: MouseCursor.pointer;
-                    clicked => { popup.close(); root.dropper(); }
-                }
-            }
-            if root.can-link: VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: @tr("colour.master" => "Master colour");
-                    color: Theme.ink-dim;
-                }
-                for line[l] in [0, 1, 2]: HorizontalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    for slot[i] in [0, 1, 2, 3, 4, 5, 6, 7]: Rectangle {
-                        private property <int> at: l * 8 + i;
-                        // The last chip of the list adds a master.
-                        visible: self.at <= root.masters.length && self.at < 16;
-                        width: self.visible ? 18px : 0px;
-                        height: self.visible ? 18px : 0px;
-                        background: self.at < root.masters.length ? root.masters[self.at].colour : transparent;
-                        border-radius: 3px;
-                        border-width: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? 2px : 1px;
-                        border-color: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? Theme.phosphor : Theme.rule-strong;
-                        accessible-role: button;
-                        accessible-label: self.at < root.masters.length ? root.masters[self.at].name : @tr("colour.master.new" => "New master colour");
-                        if self.at == root.masters.length: Icon { name: "plus"; tint: Theme.ink-dim; }
-                        TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => {
-                                if parent.at < root.masters.length {
-                                    root.link(root.masters[parent.at].id);
-                                    popup.close();
-                                } else {
-                                    root.new-master();
-                                    popup.close();
-                                }
-                            }
-                        }
-                    }
-                }
-                if root.master-id != "": HorizontalLayout {
-                    spacing: 4px;
-                    TextField {
-                        height: 24px;
-                        value: root.master-name;
-                        horizontal-stretch: 1;
-                        committed(text) => { root.rename(text); }
-                    }
-                    Button {
-                        text: @tr("colour.master.unlink" => "Unlink");
-                        clicked => { popup.close(); root.unlink(); }
-                    }
-                    Button {
-                        text: @tr("colour.master.remove" => "Remove");
-                        clicked => { popup.close(); root.remove(); }
-                    }
-                }
-            }
-            // Greys, then three tones of twelve hues.
-            VerticalLayout {
-                spacing: 2px;
-                for tone[t] in [0, 1, 2, 3]: HorizontalLayout {
-                    spacing: 2px;
-                    for step[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
-                        height: 12px;
-                        background: tone == 0 ? Colors.hsv(0, 0, step / 11)
-                            : Colors.hsv(step * 30, tone == 1 ? 0.45 : 0.9, tone == 3 ? 0.55 : tone == 1 ? 1 : 0.95);
-                        border-radius: 2px;
-                        border-width: 1px;
-                        border-color: self.background == root.value ? Theme.ink : transparent;
-                        TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => { root.say(parent.background); }
+                    clicked => {
+                        if parent.at < root.masters.length {
+                            root.link(root.masters[parent.at].id);
+                        } else {
+                            root.new-master();
                         }
                     }
                 }
             }
-            // Saturation across, brightness down, over the hue chosen below.
-            square := Rectangle {
-                height: 96px;
-                background: Colors.hsv(root.hue, 1, 1);
+        }
+        if root.master-id != "": HorizontalLayout {
+            spacing: 4px;
+            TextField {
+                height: 24px;
+                value: root.master-name;
+                horizontal-stretch: 1;
+                committed(text) => { root.rename(text); }
+            }
+            Button {
+                text: @tr("colour.master.unlink" => "Unlink");
+                clicked => { root.unlink(); }
+            }
+            Button {
+                text: @tr("colour.master.remove" => "Remove");
+                clicked => { root.remove(); }
+            }
+        }
+    }
+    // Greys, then three tones of twelve hues.
+    VerticalLayout {
+        spacing: 2px;
+        for tone[t] in [0, 1, 2, 3]: HorizontalLayout {
+            spacing: 2px;
+            for step[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
+                height: 12px;
+                background: tone == 0 ? Colors.hsv(0, 0, step / 11)
+                    : Colors.hsv(step * 30, tone == 1 ? 0.45 : 0.9, tone == 3 ? 0.55 : tone == 1 ? 1 : 0.95);
                 border-radius: 2px;
-                clip: true;
-                Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
-                Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
-                Rectangle {
-                    x: root.sat * (parent.width - self.width);
-                    y: (1 - root.val) * (parent.height - self.height);
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 5px;
-                    border-width: 2px;
-                    border-color: #ffffff;
-                }
+                border-width: 1px;
+                border-color: self.background == root.value ? Theme.ink : transparent;
                 TouchArea {
-                    mouse-cursor: MouseCursor.crosshair;
-                    function pick() {
-                        root.sat = clamp(self.mouse-x / self.width, 0, 1);
-                        root.val = clamp(1 - self.mouse-y / self.height, 0, 1);
-                        root.say(Colors.hsv(root.hue, root.sat, root.val));
-                    }
-                    pointer-event(event) => {
-                        if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
-                        if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
-                    }
-                    moved => { if root.dragging { self.pick(); } }
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.say(parent.background); }
                 }
             }
-            // The whole spectrum: hue across, fading to white downward; dragging moves both.
-            spectrum := Rectangle {
-                height: 44px;
-                border-radius: 2px;
-                clip: true;
-                background: @linear-gradient(90deg, Colors.hsv(0, 1, 1) 0%, Colors.hsv(60, 1, 1) 16.6%, Colors.hsv(120, 1, 1) 33.3%,
-                    Colors.hsv(180, 1, 1) 50%, Colors.hsv(240, 1, 1) 66.6%, Colors.hsv(300, 1, 1) 83.3%, Colors.hsv(359, 1, 1) 100%);
-                Rectangle { background: @linear-gradient(180deg, #ffffff00 0%, #ffffff 100%); }
-                Rectangle {
-                    x: root.hue / 359 * (parent.width - self.width);
-                    y: (1 - root.sat) * (parent.height - self.height);
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 5px;
-                    border-width: 2px;
-                    border-color: #ffffff;
-                }
-                TouchArea {
-                    mouse-cursor: MouseCursor.crosshair;
-                    function pick() {
-                        root.hue = clamp(self.mouse-x / self.width, 0, 1) * 359;
-                        root.sat = clamp(1 - self.mouse-y / self.height, 0, 1);
-                        if root.val < 0.05 { root.val = 1; }
-                        root.say(Colors.hsv(root.hue, root.sat, root.val));
-                    }
-                    pointer-event(event) => {
-                        if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
-                        if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
-                    }
-                    moved => { if root.dragging { self.pick(); } }
-                }
+        }
+    }
+    // Saturation across, brightness down, over the hue chosen below.
+    square := Rectangle {
+        height: 96px;
+        background: Colors.hsv(root.hue, 1, 1);
+        border-radius: 2px;
+        clip: true;
+        Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+        Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+        Rectangle {
+            x: root.sat * (parent.width - self.width);
+            y: (1 - root.val) * (parent.height - self.height);
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            border-width: 2px;
+            border-color: #ffffff;
+        }
+        TouchArea {
+            mouse-cursor: MouseCursor.crosshair;
+            function pick() {
+                root.sat = clamp(self.mouse-x / self.width, 0, 1);
+                root.val = clamp(1 - self.mouse-y / self.height, 0, 1);
+                root.say(Colors.hsv(root.hue, root.sat, root.val));
             }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
+                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
+            }
+            moved => { if root.dragging { self.pick(); } }
+        }
+    }
+    // The whole spectrum: hue across, fading to white downward; dragging moves both.
+    spectrum := Rectangle {
+        height: 44px;
+        border-radius: 2px;
+        clip: true;
+        background: @linear-gradient(90deg, Colors.hsv(0, 1, 1) 0%, Colors.hsv(60, 1, 1) 16.6%, Colors.hsv(120, 1, 1) 33.3%,
+            Colors.hsv(180, 1, 1) 50%, Colors.hsv(240, 1, 1) 66.6%, Colors.hsv(300, 1, 1) 83.3%, Colors.hsv(359, 1, 1) 100%);
+        Rectangle { background: @linear-gradient(180deg, #ffffff00 0%, #ffffff 100%); }
+        Rectangle {
+            x: root.hue / 359 * (parent.width - self.width);
+            y: (1 - root.sat) * (parent.height - self.height);
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            border-width: 2px;
+            border-color: #ffffff;
+        }
+        TouchArea {
+            mouse-cursor: MouseCursor.crosshair;
+            function pick() {
+                root.hue = clamp(self.mouse-x / self.width, 0, 1) * 359;
+                root.sat = clamp(1 - self.mouse-y / self.height, 0, 1);
+                if root.val < 0.05 { root.val = 1; }
+                root.say(Colors.hsv(root.hue, root.sat, root.val));
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
+                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
+            }
+            moved => { if root.dragging { self.pick(); } }
         }
     }
 }

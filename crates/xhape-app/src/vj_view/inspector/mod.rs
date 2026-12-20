@@ -500,6 +500,8 @@ pub enum Control {
         masters: Rc<Vec<MasterColour>>,
         /// Whether the field can follow a master (the colour of a master itself cannot).
         can_link: bool,
+        /// Whether its palette is open under the row.
+        open: bool,
     },
     Flag {
         on: bool,
@@ -702,9 +704,10 @@ impl Row {
         }
     }
 
-    /// What the name of an effect asks for: folding it.
+    /// What the name of an effect asks for: folding it. A colour's swatch opens its palette.
     pub fn fold(&self) -> Do {
         match &self.control {
+            Control::Colour { .. } => Do::Open(colour::key(&self.id)),
             Control::Head(Head {
                 fold: Some((id, _)),
                 ..

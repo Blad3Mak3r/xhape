@@ -1213,9 +1213,9 @@ fn a_master_colour_should_open_six_faders_a_mapping_can_drive() {
         tab: Tab::Composition,
         ..State::default()
     };
-    let key = "masters/m1/colour/faders";
+    let key = "masters/m1/colour/palette";
     let closed = of(&project, &state, &Focus::default());
-    find(&closed, key);
+    assert!(!closed.iter().any(|row| row.id == key));
     assert!(!closed.iter().any(|row| row.id.contains("/fader/")));
     state.open.insert(key.into());
     let rows = of(&project, &state, &Focus::default());
@@ -1250,7 +1250,6 @@ fn a_colour_that_follows_a_master_should_say_to_map_the_master() {
         layer: None,
     };
     let rows = of(&project, &State::default(), &focus);
-    assert!(rows.iter().any(|r| r.id.ends_with("/colour/faders")));
     let row = rows
         .iter()
         .find(|row| row.id.ends_with("/colour") && !row.id.contains("generator"))
@@ -1259,7 +1258,14 @@ fn a_colour_that_follows_a_master_should_say_to_map_the_master() {
     for op in row.colour_edits("@new", "m1").unwrap() {
         put(&mut project, op);
     }
-    let rows = of(&project, &State::default(), &focus);
+    let mut state = State::default();
+    state.open.insert(format!("{tint}/palette"));
+    let rows = of(&project, &state, &focus);
+    assert!(rows.iter().any(|r| r.id == format!("{tint}/palette")));
     assert!(rows.iter().any(|r| r.id == format!("{tint}/via-master")));
-    assert!(!rows.iter().any(|r| r.id == format!("{tint}/faders")));
+    assert!(
+        !rows
+            .iter()
+            .any(|r| r.id.starts_with(&format!("{tint}/fader/")))
+    );
 }

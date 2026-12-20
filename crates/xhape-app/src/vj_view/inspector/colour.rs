@@ -1,49 +1,63 @@
-//! The faders of a colour: under a colour row, a button opens a fader for each channel (red, green, blue, hue,
-//! saturation and value), each of which a mapping can drive. A colour that follows a master has no faders of its own:
+//! A colour in the panel: its swatch opens, under its row, the palette and a fader for each channel (red, green, blue,
+//! hue, saturation and value), each of which a mapping can drive. A colour that follows a master has no faders of its own:
 //! a note says to map the master. What a fader moves, and how, is the backend's (`xhape_project::vj_mapping`).
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use xhape_project::vj::{MasterColour, followed};
 use xhape_project::vj_mapping::{Channel, ColourOwner, Target, channel_of, with_channel};
 
-use super::{Button, Control, Do, Number, Row, Setter, Word};
+use super::{Control, Number, Row, Setter, Word};
 
 /// What a channel is called, for the label of its fader and its tag.
 fn word(channel: Channel) -> Word {
     Word::key(format!("vj.colour.{}", channel.name()))
 }
 
-/// The id of the button that opens the faders of the colour row `id`.
+/// The key that opens the palette (and the faders) of the colour row `id`.
 pub(super) fn key(id: &str) -> String {
-    format!("{id}/faders")
+    format!("{id}/palette")
 }
 
-/// The rows under the colour row `id` whose colour is `hex` (`#rrggbb`) and set by `set`: the button, and the faders
-/// when it is open. `master` is the name of the master the colour follows, if it does.
-pub(super) fn rows(
+/// A colour row and, when its swatch has opened it, its palette and its faders. `value` is the colour as the field
+/// holds it (`#rrggbb` or a reference to a master) and `set` writes it; `masters` and `can_link` say what it can
+/// follow. A colour that follows a master has no faders of its own: a note says to map the master.
+pub(super) fn colour_rows(
     id: &str,
+    label: Word,
     owner: &ColourOwner,
-    hex: &str,
-    master: Option<&str>,
+    value: &str,
     set: &Setter<String>,
+    masters: Option<&Rc<Vec<MasterColour>>>,
     open: &HashSet<String>,
 ) -> Vec<Row> {
-    if let Some(name) = master {
-        return vec![
-            Row::note(
-                format!("{id}/via-master"),
-                Word::with("vj.colour.viaMaster", name),
-            )
-            .deep(),
-        ];
-    }
     let shown = open.contains(&key(id));
-    let button = Button::text("", Word::key("vj.colour.faders"), Do::Fold(key(id))).on(shown);
-    let mut out = vec![Row::new(key(id), Word::raw(""), Control::Buttons(vec![button])).deep()];
+    let control = |value: &str| Control::Colour {
+        masters: masters.map_or_else(Rc::default, Rc::clone),
+        can_link: masters.is_some(),
+        value: value.to_owned(),
+        set: Rc::clone(set),
+        open: shown,
+    };
+    let mut out = vec![Row::new(id, label, control(value))];
     if !shown {
         return out;
     }
+    out.push(Row::new(key(id), Word::raw(""), control(value)).deep());
+    let followed = followed(value)
+        .and_then(|master| masters.and_then(|all| all.iter().find(|m| m.id == master)));
+    if let Some(master) = followed {
+        out.push(
+            Row::note(
+                format!("{id}/via-master"),
+                Word::with("vj.colour.viaMaster", &master.name),
+            )
+            .deep(),
+        );
+        return out;
+    }
+    let hex = value;
     for channel in Channel::ALL {
         let set = Rc::clone(set);
         let current = hex.to_owned();

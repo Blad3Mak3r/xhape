@@ -2,7 +2,7 @@ import { VerticalPane } from "scroll.slint";
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Button, ColourPicker, MasterChoice, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { Button, ColourPalette, MasterChoice, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -41,7 +41,8 @@ export struct VjButton {
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
 // fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
 // actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
-// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector, 15 the transport strip.
+// 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector, 15 the transport strip, 16 the
+// palette of the colour above it.
 export struct VjParam {
     kind: int,
     label: string,
@@ -545,9 +546,21 @@ component ParamRow inherits Rectangle {
         : root.p.kind == 1 ? note.preferred-height + 8px
         : root.p.kind == 15 ? (InspectorData.transport-has-audio ? 76px : 44px)
         : root.p.kind == 12 ? 116px
+        : root.p.kind == 16 ? palette-measure.preferred-height + 12px
         : root.p.kind == 13 ? (root.bank-start ? (root.width >= 368px ? 104px : 204px) : 0px)
         : max(30px, name-measure.preferred-height + 8px);
     // The label wraps in its column as `.vj-f`'s does, so a long one takes more lines and the row grows with it.
+    // The palette the row would draw, to size the row by.
+    palette-measure := VerticalLayout {
+        visible: false;
+        width: 0px;
+        spacing: 8px;
+        Rectangle { height: 22px; }
+        if root.p.kind == 16 && root.p.can-link: Rectangle { height: 28px + 22px * (root.p.masters.length > 15 ? 3 : root.p.masters.length > 7 ? 2 : 1) + (root.p.master-id != "" ? 28px : 0px); }
+        Rectangle { height: 54px; }
+        Rectangle { height: 96px; }
+        Rectangle { height: 44px; }
+    }
     name-measure := Text {
         x: 0;
         y: 0;
@@ -739,20 +752,22 @@ component ParamRow inherits Rectangle {
         if root.p.kind == 5: HorizontalLayout {
             spacing: 8px;
             horizontal-stretch: 1;
-            ColourPicker {
+            // The swatch opens the palette of the colour in the panel, under this row.
+            Rectangle {
                 y: (parent.height - self.height) / 2;
-                value: root.p.swatch;
-                picked(hex) => { InspectorData.written(root.at, hex); }
-                dropper => { InspectorData.eyedrop(root.at); }
-                can-link: root.p.can-link;
-                masters: root.p.masters;
-                master-id: root.p.master-id;
-                master-name: root.p.master-name;
-                link(id) => { InspectorData.written(root.at, "@master:" + id); }
-                new-master => { InspectorData.written(root.at, "@new"); }
-                unlink => { InspectorData.written(root.at, "@unlink"); }
-                rename(name) => { InspectorData.written(root.at, "@rename:" + name); }
-                remove => { InspectorData.written(root.at, "@remove"); }
+                width: 28px;
+                height: 22px;
+                background: root.p.swatch;
+                border-radius: Theme.radius-control;
+                border-width: 1px;
+                border-color: root.p.on ? Theme.phosphor : Theme.rule-strong;
+                accessible-role: button;
+                accessible-label: @tr("colour.palette" => "Colour palette");
+                accessible-action-default => { InspectorData.folded(root.at); }
+                TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { InspectorData.folded(root.at); }
+                }
             }
             // The master the colour follows, so a link can be seen without opening the palette.
             if root.p.master-id != "": Rectangle {
@@ -781,6 +796,20 @@ component ParamRow inherits Rectangle {
                 horizontal-stretch: 1;
                 committed(text) => { InspectorData.written(root.at, text); }
             }
+        }
+        if root.p.kind == 16: ColourPalette {
+            value: root.p.swatch;
+            picked(hex) => { InspectorData.written(root.at, hex); }
+            dropper => { InspectorData.eyedrop(root.at); }
+            can-link: root.p.can-link;
+            masters: root.p.masters;
+            master-id: root.p.master-id;
+            master-name: root.p.master-name;
+            link(id) => { InspectorData.written(root.at, "@master:" + id); }
+            new-master => { InspectorData.written(root.at, "@new"); }
+            unlink => { InspectorData.written(root.at, "@unlink"); }
+            rename(name) => { InspectorData.written(root.at, "@rename:" + name); }
+            remove => { InspectorData.written(root.at, "@remove"); }
         }
         if root.p.kind == 6: HorizontalLayout {
             horizontal-stretch: 1;

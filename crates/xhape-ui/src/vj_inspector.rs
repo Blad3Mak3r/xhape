@@ -273,9 +273,11 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             value,
             masters,
             can_link,
+            open,
             ..
         } => {
-            param.kind = 5;
+            param.kind = if row.id.ends_with("/palette") { 16 } else { 5 };
+            param.on = *open;
             let master = xhape_project::vj::followed(value)
                 .and_then(|id| masters.iter().find(|master| master.id == id));
             // A field that follows a master shows the master's colour.

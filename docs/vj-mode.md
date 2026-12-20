@@ -595,7 +595,7 @@ numbers it moves, set each link's **0** and **100** values, **~** to modulate it
 
 ## Colour fields
 
-Every colour setting of the Inspector (a Solid colour, a Strobe, a Tint and so on) shows its colour in a swatch beside a hex field. Type the hex, or press the swatch to open the palette:
+Every colour setting of the Inspector (a Solid colour, a Strobe, a Tint and so on) shows its colour in a swatch beside a hex field. Type the hex, or press the swatch to open its palette in the panel, under the row:
 
 - **Pick from the window** freezes a picture of the Xhape window. Move the pointer, which becomes a dropper with a loupe and the colour under it, and click to take that pixel. **Esc** cancels. Only what the window draws can be picked: other applications and the Output window are not in it.
 - The **grid** gives greys and twelve hues in four tones: a click applies one.
@@ -616,7 +616,7 @@ In the palette of a colour field, the **Master colour** row lists the masters:
 
 #### Colour faders
 
-Every colour field, and every master, has a **Faders** button under it that opens six faders: **Red**, **Green**, **Blue**, **Hue**, **Saturation** and **Value**. Each one can be mapped to MIDI, OSC, DMX or a key like any other fader, and moving one changes only its channel of the colour. A field that follows a master has no faders of its own: it says to map the master, whose faders move every field that follows it. Hue is the turn of the colour wheel, so a grey (no saturation) has no hue to move until saturation is raised; colours are stored as `#rrggbb`, so a slow move at very low saturation steps in 8-bit colours.
+Press the swatch of a colour field, or of a master, to open its palette in the panel, under the row (there is no popup): the screen dropper, the master colours, the grid of ready colours, the saturation and brightness square and the whole spectrum, and under them six faders: **Red**, **Green**, **Blue**, **Hue**, **Saturation** and **Value**. Each one can be mapped to MIDI, OSC, DMX or a key like any other fader, and moving one changes only its channel of the colour. A field that follows a master has no faders of its own: it says to map the master, whose faders move every field that follows it. Hue is the turn of the colour wheel, so a grey (no saturation) has no hue to move until saturation is raised; colours are stored as `#rrggbb`, so a slow move at very low saturation steps in 8-bit colours.
 
 ## Composition effects
 

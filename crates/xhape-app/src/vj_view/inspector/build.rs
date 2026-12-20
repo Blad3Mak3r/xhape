@@ -1199,24 +1199,15 @@ fn masters(vj: &Vj, open: &std::collections::HashSet<String>) -> Vec<Row> {
                 colour,
             })
         });
-        out.push(Row::new(
-            format!("{id}/colour"),
-            Word::key("vj.master.colour"),
-            Control::Colour {
-                value: master.colour.clone(),
-                set: set.clone(),
-                masters: Rc::default(),
-                can_link: false,
-            },
-        ));
-        out.extend(colour::rows(
+        out.extend(colour::colour_rows(
             &format!("{id}/colour"),
+            Word::key("vj.master.colour"),
             &ColourOwner::Master {
                 master: master.id.clone(),
             },
             &master.colour,
-            None,
             &set,
+            None,
             open,
         ));
     }

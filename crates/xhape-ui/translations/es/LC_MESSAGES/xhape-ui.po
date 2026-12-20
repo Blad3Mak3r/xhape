@@ -11486,3 +11486,7 @@ msgstr "Se mapea desde el color maestro {0}"
 msgctxt "vj.map.target.colour"
 msgid "Colour fader"
 msgstr "Fader de color"
+
+msgctxt "colour.palette"
+msgid "Colour palette"
+msgstr "Paleta de color"

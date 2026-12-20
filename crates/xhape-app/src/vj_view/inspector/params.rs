@@ -653,28 +653,13 @@ fn rows(
                     next.insert(name.clone(), Value::from(colour));
                     make(next)
                 });
-                let row_id = format!("{id}/{key}");
-                let followed = xhape_project::vj::followed(&value)
-                    .and_then(|master| masters.iter().find(|m| m.id == master));
-                let hex = followed
-                    .map_or(value.as_str(), |m| m.colour.as_str())
-                    .to_owned();
-                out.push(Row::new(
-                    row_id.clone(),
+                out.extend(colour::colour_rows(
+                    &format!("{id}/{key}"),
                     owner.label(key),
-                    Control::Colour {
-                        masters: masters.clone(),
-                        can_link: true,
-                        value,
-                        set: set.clone(),
-                    },
-                ));
-                out.extend(colour::rows(
-                    &row_id,
                     &owner.colour_owner(key),
-                    &hex,
-                    followed.map(|m| m.name.as_str()),
+                    &value,
                     &set,
+                    Some(masters),
                     open,
                 ));
             }
