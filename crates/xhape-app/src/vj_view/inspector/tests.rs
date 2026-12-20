@@ -1163,3 +1163,37 @@ fn a_new_master_made_from_an_effect_colour_should_be_a_valid_project() {
     }
     assert_eq!(project.vj.master_colours.len(), 1);
 }
+
+#[test]
+fn the_composition_panel_should_list_the_master_colours_and_add_one() {
+    let mut project = show();
+    let state = State {
+        tab: Tab::Composition,
+        ..State::default()
+    };
+    let rows = of(&project, &state, &Focus::default());
+    let Control::Buttons(buttons) = &find(&rows, "masters/new").control else {
+        panic!("a button");
+    };
+    let Do::Edit(op) = buttons[0].act.clone() else {
+        panic!("it adds a master");
+    };
+    put(&mut project, op);
+    project.validate().unwrap();
+    let rows = of(&project, &state, &Focus::default());
+    let Control::Colour {
+        value, can_link, ..
+    } = &find(&rows, "/colour").control
+    else {
+        panic!("the colour of the master");
+    };
+    assert_eq!(value, "#ffffff");
+    assert!(!can_link, "a master does not follow another");
+    let ops = find(&rows, "/colour").colour_edits("#102030", "x").unwrap();
+    assert!(matches!(&ops[..], [VjOp::MasterColourSet { colour, .. }] if colour == "#102030"));
+    // A second one takes the next free id.
+    let Control::Buttons(buttons) = &find(&rows, "masters/new").control else {
+        panic!("a button");
+    };
+    assert!(matches!(&buttons[0].act, Do::Edit(VjOp::MasterColourAdd { id, .. }) if id == "m2"));
+}

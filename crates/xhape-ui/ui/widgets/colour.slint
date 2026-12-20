@@ -129,11 +129,11 @@ export component ColourPicker inherits Rectangle {
                             mouse-cursor: MouseCursor.pointer;
                             clicked => {
                                 if parent.at < root.masters.length {
-                                    popup.close();
                                     root.link(root.masters[parent.at].id);
-                                } else {
                                     popup.close();
+                                } else {
                                     root.new-master();
+                                    popup.close();
                                 }
                             }
                         }

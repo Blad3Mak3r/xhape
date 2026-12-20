@@ -497,6 +497,8 @@ pub enum Control {
         set: Setter<String>,
         /// The master colours of the grid, to follow one.
         masters: Rc<Vec<MasterColour>>,
+        /// Whether the field can follow a master (the colour of a master itself cannot).
+        can_link: bool,
     },
     Flag {
         on: bool,
@@ -636,6 +638,7 @@ impl Row {
             value,
             set,
             masters,
+            ..
         } = &self.control
         else {
             return None;

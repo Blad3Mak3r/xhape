@@ -1156,11 +1156,88 @@ fn group_rows(vj: &Vj, group: &Group, state: &State) -> Vec<Row> {
     out
 }
 
+/// The master colours of the grid: each with its name and colour, and a button that adds one. The fields of effects
+/// and generators follow them from their palette.
+fn masters(vj: &Vj) -> Vec<Row> {
+    let mut out = vec![section("masters", "vj.inspector.masters")];
+    for master in &vj.master_colours {
+        let id = format!("masters/{}", master.id);
+        let remove = Button::icon(
+            "close",
+            "vj.master.remove",
+            Do::Edit(VjOp::MasterColourRemove {
+                id: master.id.clone(),
+            }),
+        );
+        out.push(
+            Row::head(
+                id.clone(),
+                Word::raw(&master.name),
+                Head {
+                    buttons: vec![remove],
+                    ..Head::default()
+                },
+            )
+            .deep(),
+        );
+        let name_of = master.id.clone();
+        out.push(text_row(
+            format!("{id}/name"),
+            "vj.master.name",
+            master.name.clone(),
+            Word::key("vj.master.name"),
+            move |name| VjOp::MasterColourRename {
+                id: name_of.clone(),
+                name,
+            },
+        ));
+        let colour_of = master.id.clone();
+        out.push(Row::new(
+            format!("{id}/colour"),
+            Word::key("vj.master.colour"),
+            Control::Colour {
+                value: master.colour.clone(),
+                set: Rc::new(move |colour| {
+                    Some(VjOp::MasterColourSet {
+                        id: colour_of.clone(),
+                        colour,
+                    })
+                }),
+                masters: Rc::default(),
+                can_link: false,
+            },
+        ));
+    }
+    // The first number no master has, so that the id stays the same until a master is added.
+    let free = (1..)
+        .map(|n| format!("m{n}"))
+        .find(|id| vj.master(id).is_none())
+        .unwrap_or_default();
+    out.push(Row::new(
+        "masters/new",
+        Word::raw(""),
+        Control::Buttons(vec![
+            Button::text(
+                "",
+                Word::key("vj.master.add"),
+                Do::Edit(VjOp::MasterColourAdd {
+                    id: free,
+                    name: format!("Master {}", vj.master_colours.len() + 1),
+                    colour: "#ffffff".into(),
+                }),
+            )
+            .disabled(vj.master_colours.len() >= xhape_project::vj::MAX_MASTERS),
+        ]),
+    ));
+    out
+}
+
 fn composition(vj: &Vj, state: &State) -> Vec<Row> {
     let mut out = vec![Row::note(
         "composition/note",
         Word::key("vj.composition.note"),
     )];
+    out.extend(masters(vj));
     out.extend(stack(
         vj,
         &EffectTarget::Composition,

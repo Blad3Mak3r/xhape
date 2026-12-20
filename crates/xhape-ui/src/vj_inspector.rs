@@ -269,7 +269,12 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             }
             sig.push_str(&format!("{current:?}"));
         }
-        Control::Colour { value, masters, .. } => {
+        Control::Colour {
+            value,
+            masters,
+            can_link,
+            ..
+        } => {
             param.kind = 5;
             let master = xhape_project::vj::followed(value)
                 .and_then(|id| masters.iter().find(|master| master.id == id));
@@ -277,7 +282,7 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             let shown = master.map_or(value.as_str(), |master| master.colour.as_str());
             param.text = shown.into();
             param.swatch = colour(shown);
-            param.can_link = true;
+            param.can_link = *can_link;
             param.master_id = master.map(|m| m.id.as_str()).unwrap_or_default().into();
             param.master_name = master.map(|m| m.name.as_str()).unwrap_or_default().into();
             param.masters = ModelRc::new(VecModel::from(

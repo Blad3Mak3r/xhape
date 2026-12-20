@@ -637,6 +637,7 @@ fn rows(
                     owner.label(key),
                     Control::Colour {
                         masters: masters.clone(),
+                        can_link: true,
                         value: text(key),
                         set: Rc::new(move |colour| {
                             let mut next = (*settings).clone();
