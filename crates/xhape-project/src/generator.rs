@@ -609,7 +609,11 @@ impl Generator {
         {
             return Err(crate::graph::invalid("invalid generator graph"));
         }
-        if let Some(bad) = self.colours().into_iter().find(|c| rgb(c).is_none()) {
+        if let Some(bad) = self
+            .colours()
+            .into_iter()
+            .find(|c| !crate::vj::is_colour(c))
+        {
             return Err(ProjectError::Invalid(format!(
                 "a generator colour must look like #rrggbb: {bad}"
             )));

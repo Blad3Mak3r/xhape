@@ -11,6 +11,7 @@ pub(crate) fn validate<'a>(
 ) -> Result<()> {
     let vj = &project.vj;
     vj.graphs.validate()?;
+    super::masters::validate(vj)?;
     match project.mode {
         ProjectMode::Vj
             if vj.layers.is_empty()

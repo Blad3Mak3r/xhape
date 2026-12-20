@@ -1,5 +1,14 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { TextField } from "fields.slint";
+import { Button } from "button.slint";
+
+// A master colour a colour field can follow.
+export struct MasterChoice {
+    id: string,
+    name: string,
+    colour: color,
+}
 
 // A colour swatch that opens a palette: a grid of ready colours and a square (saturation across, brightness
 // down) with a hue bar. A pick says the colour as `#rrggbb`; the hex field beside it stays for typing.
@@ -8,6 +17,17 @@ export component ColourPicker inherits Rectangle {
     callback picked(string);
     // The dropper was pressed: the screen is to be picked from.
     callback dropper();
+    // Master colours: where a field can follow one (`can-link`), the ones there are and the one followed.
+    in property <bool> can-link;
+    in property <[MasterChoice]> masters;
+    in property <string> master-id;
+    in property <string> master-name;
+    // A master is followed; a new one of the current colour is followed; the master is let go; it is renamed.
+    callback link(string);
+    callback new-master();
+    callback unlink();
+    callback rename(string);
+    callback remove();
     // What is being dragged, so `value` coming back does not move the hue the user holds.
     private property <bool> dragging;
     private property <float> hue;
@@ -81,6 +101,60 @@ export component ColourPicker inherits Rectangle {
                 dtouch := TouchArea {
                     mouse-cursor: MouseCursor.pointer;
                     clicked => { popup.close(); root.dropper(); }
+                }
+            }
+            if root.can-link: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: @tr("colour.master" => "Master colour");
+                    color: Theme.ink-dim;
+                }
+                for line[l] in [0, 1, 2]: HorizontalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    for slot[i] in [0, 1, 2, 3, 4, 5, 6, 7]: Rectangle {
+                        private property <int> at: l * 8 + i;
+                        // The last chip of the list adds a master.
+                        visible: self.at <= root.masters.length && self.at < 16;
+                        width: self.visible ? 18px : 0px;
+                        height: self.visible ? 18px : 0px;
+                        background: self.at < root.masters.length ? root.masters[self.at].colour : transparent;
+                        border-radius: 3px;
+                        border-width: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? 2px : 1px;
+                        border-color: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? Theme.phosphor : Theme.rule-strong;
+                        accessible-role: button;
+                        accessible-label: self.at < root.masters.length ? root.masters[self.at].name : @tr("colour.master.new" => "New master colour");
+                        if self.at == root.masters.length: Icon { name: "plus"; tint: Theme.ink-dim; }
+                        TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => {
+                                if parent.at < root.masters.length {
+                                    popup.close();
+                                    root.link(root.masters[parent.at].id);
+                                } else {
+                                    popup.close();
+                                    root.new-master();
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.master-id != "": HorizontalLayout {
+                    spacing: 4px;
+                    TextField {
+                        height: 24px;
+                        value: root.master-name;
+                        horizontal-stretch: 1;
+                        committed(text) => { root.rename(text); }
+                    }
+                    Button {
+                        text: @tr("colour.master.unlink" => "Unlink");
+                        clicked => { popup.close(); root.unlink(); }
+                    }
+                    Button {
+                        text: @tr("colour.master.remove" => "Remove");
+                        clicked => { popup.close(); root.remove(); }
+                    }
                 }
             }
             // Greys, then three tones of twelve hues.

@@ -4,7 +4,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::*;
-use crate::generator::rgb;
 use crate::{ProjectError, Result};
 
 /// A setting of an effect: its key in the file, and what it takes.
@@ -98,7 +97,7 @@ impl ParamSpec {
                 }
             }
             Self::Colour { .. } => {
-                if !value.as_str().is_some_and(|v| rgb(v).is_some()) {
+                if !value.as_str().is_some_and(crate::vj::is_colour) {
                     return bad("must look like #rrggbb");
                 }
             }

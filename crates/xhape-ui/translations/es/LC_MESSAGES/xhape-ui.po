@@ -11414,3 +11414,19 @@ msgstr "Elegir de la ventana"
 msgctxt "colour.dropper.hint"
 msgid "Click to pick a colour · Esc to cancel"
 msgstr "Clic para elegir un color · Esc para cancelar"
+
+msgctxt "colour.master"
+msgid "Master colour"
+msgstr "Color maestro"
+
+msgctxt "colour.master.new"
+msgid "New master colour"
+msgstr "Nuevo color maestro"
+
+msgctxt "colour.master.unlink"
+msgid "Unlink"
+msgstr "Desenlazar"
+
+msgctxt "colour.master.remove"
+msgid "Remove"
+msgstr "Quitar"

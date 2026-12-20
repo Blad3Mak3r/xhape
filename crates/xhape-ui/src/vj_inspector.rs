@@ -19,7 +19,10 @@ use xhape_project::Project;
 use xhape_project::vj_mapping::Target;
 
 use crate::live::Say;
-use crate::{InspectorData, MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam, VjWindow};
+use crate::{
+    InspectorData, MasterChoice, MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam,
+    VjWindow,
+};
 
 /// A number being scrubbed by its handle: which, and what it was when the hand took hold of it.
 #[derive(Debug, Clone)]
@@ -183,6 +186,10 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         text: Default::default(),
         placeholder: Default::default(),
         swatch: slint::Color::default(),
+        masters: ModelRc::default(),
+        can_link: false,
+        master_id: Default::default(),
+        master_name: Default::default(),
         on: false,
         fold: -1,
         count: Default::default(),
@@ -262,11 +269,31 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             }
             sig.push_str(&format!("{current:?}"));
         }
-        Control::Colour { value, .. } => {
+        Control::Colour { value, masters, .. } => {
             param.kind = 5;
-            param.text = value.as_str().into();
-            param.swatch = colour(value);
+            let master = xhape_project::vj::followed(value)
+                .and_then(|id| masters.iter().find(|master| master.id == id));
+            // A field that follows a master shows the master's colour.
+            let shown = master.map_or(value.as_str(), |master| master.colour.as_str());
+            param.text = shown.into();
+            param.swatch = colour(shown);
+            param.can_link = true;
+            param.master_id = master.map(|m| m.id.as_str()).unwrap_or_default().into();
+            param.master_name = master.map(|m| m.name.as_str()).unwrap_or_default().into();
+            param.masters = ModelRc::new(VecModel::from(
+                masters
+                    .iter()
+                    .map(|master| MasterChoice {
+                        id: master.id.as_str().into(),
+                        name: master.name.as_str().into(),
+                        colour: colour(&master.colour),
+                    })
+                    .collect::<Vec<_>>(),
+            ));
             sig.push_str(value);
+            for master in masters.iter() {
+                sig.push_str(&format!("{}{}{}", master.id, master.name, master.colour));
+            }
         }
         Control::Flag { on, .. } => {
             param.kind = 6;

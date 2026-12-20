@@ -2,6 +2,7 @@
 //! and the settings of each. The kinds, their category and settings are the backend's catalogue; the limit and
 //! the order are its too.
 
+use std::rc::Rc;
 use xhape_project::vj::{Effect, EffectKind, EffectTarget, MAX_EFFECTS, Vj, VjOp};
 use xhape_project::vj_effects::{CATEGORIES, catalog};
 use xhape_project::vj_mapping::Target;
@@ -252,7 +253,11 @@ fn effect_head_and_settings(
         },
     )];
     if !folded {
-        out.extend(effect_rows(effect, &state.open));
+        out.extend(effect_rows(
+            effect,
+            &Rc::new(vj.master_colours.clone()),
+            &state.open,
+        ));
     }
     out
 }

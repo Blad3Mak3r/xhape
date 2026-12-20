@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value};
 use xhape_project::generator;
-use xhape_project::vj::{Clip, Effect, Generator, ModTarget, Modulation, Vj, VjOp};
+use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::Target;
 
@@ -417,7 +417,11 @@ pub(super) fn units_of(vj: &Vj, target: &Target) -> Option<(f64, String, usize)>
 }
 
 /// The settings of an effect, as rows.
-pub(super) fn effect_rows(effect: &Effect, open: &HashSet<String>) -> Vec<Row> {
+pub(super) fn effect_rows(
+    effect: &Effect,
+    masters: &Rc<Vec<MasterColour>>,
+    open: &HashSet<String>,
+) -> Vec<Row> {
     let name = effect.kind.name();
     let Some(spec) = xhape_project::vj_effects::catalog()
         .iter()
@@ -426,24 +430,32 @@ pub(super) fn effect_rows(effect: &Effect, open: &HashSet<String>) -> Vec<Row> {
         return Vec::new();
     };
     let specs: Vec<Spec> = spec.params.iter().map(Spec::from).collect();
-    rows(&Owner::Effect(effect), &specs, spec.animated, open)
+    rows(&Owner::Effect(effect), &specs, spec.animated, masters, open)
 }
 
 /// The settings of a generator clip, as rows.
 pub(super) fn generator_rows(
     clip: &Clip,
     generator: &Generator,
+    masters: &Rc<Vec<MasterColour>>,
     open: &HashSet<String>,
 ) -> Vec<Row> {
     rows(
         &Owner::Generator(clip, generator),
         &generator_specs(generator),
         false,
+        masters,
         open,
     )
 }
 
-fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String>) -> Vec<Row> {
+fn rows(
+    owner: &Owner<'_>,
+    specs: &[Spec],
+    animated: bool,
+    masters: &Rc<Vec<MasterColour>>,
+    open: &HashSet<String>,
+) -> Vec<Row> {
     let settings = Rc::new(owner.settings());
     let make = owner.maker();
     let id = owner.id();
@@ -624,6 +636,7 @@ fn rows(owner: &Owner<'_>, specs: &[Spec], animated: bool, open: &HashSet<String
                     row_id,
                     owner.label(key),
                     Control::Colour {
+                        masters: masters.clone(),
                         value: text(key),
                         set: Rc::new(move |colour| {
                             let mut next = (*settings).clone();

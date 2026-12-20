@@ -11,6 +11,13 @@ use super::VjEditor;
 use crate::InspectorData;
 use crate::vj_inspector::Scrub;
 
+/// A number that differs from one call to the next, to name what the user creates.
+fn unique() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos())
+}
+
 impl VjEditor {
     fn on_inspector<A: 'static>(
         self: &Rc<Self>,
@@ -122,6 +129,19 @@ impl VjEditor {
         self.on_inspector(
             |d, f| d.on_written(move |row, text| f((row, text))),
             |e, (row, text)| {
+                let colour = e.inspector.borrow().row(row).and_then(|r| {
+                    let id = format!("m{:x}", unique());
+                    r.colour_edits(text.as_str(), &id)
+                });
+                if let Some(ops) = colour {
+                    if ops.is_empty() {
+                        e.redraw_inspector();
+                    }
+                    for op in ops {
+                        e.edit(op);
+                    }
+                    return;
+                }
                 let op = e
                     .inspector
                     .borrow()

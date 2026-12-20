@@ -128,6 +128,53 @@ fn a_generator_clip_should_list_its_settings_from_its_kind() {
 }
 
 #[test]
+fn a_colour_row_should_link_to_a_master_and_edit_it_while_linked() {
+    let (mut project, _, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let colour_row = |project: &xhape_project::Project| {
+        let rows = of(project, &State::default(), &focus);
+        find(&rows, "/generator/colour").clone()
+    };
+    // Not linked: a colour edits the field, and `@new` makes a master of it and follows it.
+    let plain = colour_row(&project);
+    let ops = plain.colour_edits("@new", "m9").unwrap();
+    assert!(
+        matches!(&ops[0], VjOp::MasterColourAdd { id, colour, .. } if id == "m9" && colour == "#ffffff")
+    );
+    assert!(
+        matches!(&ops[1], VjOp::ClipGenerator { generator: Generator::Strobe { colour, .. }, .. } if colour == "@master:m9")
+    );
+    // Linked: a typed colour sets the master, and `@unlink` keeps its colour in the field.
+    project
+        .vj
+        .master_colours
+        .push(xhape_project::vj::MasterColour {
+            id: "m9".into(),
+            name: "Brand".into(),
+            colour: "#102030".into(),
+        });
+    let Some(Generator::Strobe { colour, .. }) = project.vj.layers[0].clips[0].generator.as_mut()
+    else {
+        panic!("a strobe");
+    };
+    *colour = "@master:m9".into();
+    let linked = colour_row(&project);
+    let ops = linked.colour_edits("#445566", "x").unwrap();
+    assert!(
+        matches!(&ops[..], [VjOp::MasterColourSet { id, colour }] if id == "m9" && colour == "#445566")
+    );
+    let ops = linked.colour_edits("@unlink", "x").unwrap();
+    assert!(
+        matches!(&ops[..], [VjOp::ClipGenerator { generator: Generator::Strobe { colour, .. }, .. }] if colour == "#102030")
+    );
+    let ops = linked.colour_edits("@rename:Logo", "x").unwrap();
+    assert!(matches!(&ops[..], [VjOp::MasterColourRename { name, .. }] if name == "Logo"));
+}
+
+#[test]
 fn the_clip_panel_should_list_its_transport_and_transform() {
     let (project, _, clip) = strobe();
     let focus = Focus {
