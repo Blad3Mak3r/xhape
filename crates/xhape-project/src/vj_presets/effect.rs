@@ -83,6 +83,8 @@ impl EffectPreset {
     /// The preset of one effect, or of the whole stack of a clip, a layer, a group or the
     /// composition.
     pub fn of_effect(vj: &Vj, effect: &str, id: String, name: &str) -> Result<Self> {
+        // A preset leaves the show, which another show does not know the master colours of: it holds their colours.
+        let vj = &*crate::vj::resolved(vj);
         let found = stacks(vj)
             .flatten()
             .find(|e| e.id == effect)
@@ -91,6 +93,7 @@ impl EffectPreset {
     }
 
     pub fn of_stack(vj: &Vj, target: &EffectTarget, id: String, name: &str) -> Result<Self> {
+        let vj = &*crate::vj::resolved(vj);
         let effects = stack(vj, target)?.iter().map(PresetEffect::of).collect();
         Self::new(id, name, effects)
     }
@@ -251,6 +254,55 @@ mod tests {
             preset,
         };
         assert!(crate::vj::apply(&mut project, wrong, counter()).is_err());
+    }
+
+    #[test]
+    fn a_preset_should_hold_the_colour_of_a_master_its_effect_follows() {
+        let mut project = show();
+        project.vj.master_colours.push(crate::vj::MasterColour {
+            id: "m1".into(),
+            name: "Brand".into(),
+            colour: "#ff0000".into(),
+        });
+        let layer = project.vj.layers[0].id.clone();
+        let target = EffectTarget::Layer(layer);
+        let from = add_effect(&mut project, target.clone(), "tint");
+        tint(&mut project, &from, "@master:m1", 0.9);
+        let single = EffectPreset::of_effect(&project.vj, &from, "p".into(), "Red").unwrap();
+        let whole = EffectPreset::of_stack(&project.vj, &target, "s".into(), "Stack").unwrap();
+        // The effect keeps following the master.
+        assert_eq!(settings(&project, &from)["colour"], "@master:m1");
+        // Another show has no such master: both presets are red there.
+        let mut other = show();
+        let layer = other.vj.layers[0].id.clone();
+        let target = EffectTarget::Layer(layer);
+        let to = add_effect(&mut other, target.clone(), "tint");
+        run(
+            &mut other,
+            VjOp::ApplyEffectPreset {
+                effect: to.clone(),
+                preset: single,
+            },
+        );
+        assert_eq!(settings(&other, &to)["colour"], "#ff0000");
+        run(
+            &mut other,
+            VjOp::AddEffectPreset {
+                target: target.clone(),
+                preset: whole,
+            },
+        );
+        let added: Vec<String> = stack(&other.vj, &target)
+            .unwrap()
+            .iter()
+            .map(|e| e.id.clone())
+            .collect();
+        assert!(
+            added
+                .iter()
+                .all(|id| settings(&other, id)["colour"] != "@master:m1")
+        );
+        assert_eq!(settings(&other, added.last().unwrap())["colour"], "#ff0000");
     }
 
     #[test]
