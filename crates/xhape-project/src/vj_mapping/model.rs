@@ -1,3 +1,4 @@
+use super::colour::{Channel, ColourOwner};
 use super::*;
 use crate::graph::ExposedInput;
 
@@ -345,6 +346,11 @@ pub enum Target {
         clip: String,
         knob: usize,
     },
+    /// A channel of a colour, 0 to 1 (see [`ColourOwner`]).
+    Colour {
+        owner: ColourOwner,
+        channel: Channel,
+    },
 }
 
 /// How a target is driven.
@@ -382,7 +388,8 @@ impl Target {
             | Self::GroupMixer { .. }
             | Self::Dashboard { .. }
             | Self::LayerDashboard { .. }
-            | Self::ClipDashboard { .. } => Class::Continuous,
+            | Self::ClipDashboard { .. }
+            | Self::Colour { .. } => Class::Continuous,
             _ => Class::Action,
         }
     }
@@ -431,6 +438,7 @@ impl Target {
             Self::Dashboard { knob } => *knob < KNOBS,
             Self::LayerDashboard { layer: id, knob } => *knob < KNOBS && layer(id),
             Self::ClipDashboard { clip, knob } => *knob < KNOBS && vj.find_clip(clip).is_some(),
+            Self::Colour { owner, .. } => owner.exists(vj),
             _ => true,
         }
     }
@@ -451,7 +459,8 @@ impl Target {
             | Self::CompositionMaster
             | Self::Dashboard { .. }
             | Self::LayerDashboard { .. }
-            | Self::ClipDashboard { .. } => Some((0.0, 1.0)),
+            | Self::ClipDashboard { .. }
+            | Self::Colour { .. } => Some((0.0, 1.0)),
             Self::LayerTransition { .. } => Some((0.0, MAX_TRANSITION)),
             Self::Bpm => Some((MIN_BPM as f32, MAX_BPM as f32)),
             Self::ClipSpeed { .. } => Some((MIN_SPEED, MAX_SPEED)),

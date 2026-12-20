@@ -11,6 +11,7 @@ pub fn linkable(target: &Target) -> bool {
                 | Target::Dashboard { .. }
                 | Target::LayerDashboard { .. }
                 | Target::ClipDashboard { .. }
+                | Target::Colour { .. }
         )
 }
 

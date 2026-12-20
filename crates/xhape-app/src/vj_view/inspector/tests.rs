@@ -1197,3 +1197,69 @@ fn the_composition_panel_should_list_the_master_colours_and_add_one() {
     };
     assert!(matches!(&buttons[0].act, Do::Edit(VjOp::MasterColourAdd { id, .. }) if id == "m2"));
 }
+
+#[test]
+fn a_master_colour_should_open_six_faders_a_mapping_can_drive() {
+    let mut project = show();
+    put(
+        &mut project,
+        VjOp::MasterColourAdd {
+            id: "m1".into(),
+            name: "Wash".into(),
+            colour: "#ff0000".into(),
+        },
+    );
+    let mut state = State {
+        tab: Tab::Composition,
+        ..State::default()
+    };
+    let key = "masters/m1/colour/faders";
+    let closed = of(&project, &state, &Focus::default());
+    find(&closed, key);
+    assert!(!closed.iter().any(|row| row.id.contains("/fader/")));
+    state.open.insert(key.into());
+    let rows = of(&project, &state, &Focus::default());
+    let targets: Vec<_> = rows
+        .iter()
+        .filter(|row| row.id.starts_with("masters/m1/colour/fader/"))
+        .filter_map(|row| match &row.control {
+            Control::Numbers(numbers) => numbers[0].map.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(targets.len(), 6);
+    assert!(targets.iter().all(|t| matches!(
+        t,
+        Target::Colour { owner: xhape_project::vj_mapping::ColourOwner::Master { master }, .. }
+            if master == "m1"
+    )));
+}
+
+#[test]
+fn a_colour_that_follows_a_master_should_say_to_map_the_master() {
+    let (mut project, _, clip) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Clip(clip.clone()),
+            kind: "tint".into(),
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    assert!(rows.iter().any(|r| r.id.ends_with("/colour/faders")));
+    let row = rows
+        .iter()
+        .find(|row| row.id.ends_with("/colour") && !row.id.contains("generator"))
+        .expect("the tint's colour");
+    let tint = row.id.clone();
+    for op in row.colour_edits("@new", "m1").unwrap() {
+        put(&mut project, op);
+    }
+    let rows = of(&project, &State::default(), &focus);
+    assert!(rows.iter().any(|r| r.id == format!("{tint}/via-master")));
+    assert!(!rows.iter().any(|r| r.id == format!("{tint}/faders")));
+}

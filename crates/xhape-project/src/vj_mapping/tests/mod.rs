@@ -3,6 +3,7 @@ use crate::vj::{Autopilot, Layer, VjOp};
 use crate::{Project, ProjectMode};
 use xhape_core::FrameRate;
 
+mod colour;
 mod edit;
 mod follow;
 mod osc;

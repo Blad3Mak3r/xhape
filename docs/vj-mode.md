@@ -614,6 +614,10 @@ In the palette of a colour field, the **Master colour** row lists the masters:
 - Press **+** to make a new master of the field's colour; the field follows it.
 - **Unlink** lets the field go and keeps the colour it had. **Remove** deletes the master and leaves its colour in every field that followed it.
 
+#### Colour faders
+
+Every colour field, and every master, has a **Faders** button under it that opens six faders: **Red**, **Green**, **Blue**, **Hue**, **Saturation** and **Value**. Each one can be mapped to MIDI, OSC, DMX or a key like any other fader, and moving one changes only its channel of the colour. A field that follows a master has no faders of its own: it says to map the master, whose faders move every field that follows it. Hue is the turn of the colour wheel, so a grey (no saturation) has no hue to move until saturation is raised; colours are stored as `#rrggbb`, so a slow move at very low saturation steps in 8-bit colours.
+
 ## Composition effects
 
 The composition has an effect stack of its own, in the **Composition** tab of the inspector. It applies to the final mix

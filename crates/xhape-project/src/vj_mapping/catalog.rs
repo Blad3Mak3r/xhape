@@ -83,6 +83,13 @@ pub fn target_kinds() -> Vec<TargetKind> {
             unit,
         ),
         (Target::ClipDashboard { clip: s(), knob: 0 }, unit),
+        (
+            Target::Colour {
+                owner: super::ColourOwner::Master { master: s() },
+                channel: super::Channel::Red,
+            },
+            unit,
+        ),
     ];
     samples
         .into_iter()

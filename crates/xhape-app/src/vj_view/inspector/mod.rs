@@ -11,6 +11,7 @@ use xhape_project::vj::{MasterColour, Scope, VjOp, followed, reference};
 use xhape_project::vj_mapping::Target;
 
 mod build;
+mod colour;
 mod dashboard;
 mod effects;
 mod live;

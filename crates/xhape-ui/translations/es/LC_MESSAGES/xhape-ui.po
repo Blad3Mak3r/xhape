@@ -11450,3 +11450,39 @@ msgstr "Color"
 msgctxt "vj.master.remove"
 msgid "Remove master colour"
 msgstr "Quitar color maestro"
+
+msgctxt "vj.colour.faders"
+msgid "Faders"
+msgstr "Faders"
+
+msgctxt "vj.colour.red"
+msgid "Red"
+msgstr "Rojo"
+
+msgctxt "vj.colour.green"
+msgid "Green"
+msgstr "Verde"
+
+msgctxt "vj.colour.blue"
+msgid "Blue"
+msgstr "Azul"
+
+msgctxt "vj.colour.hue"
+msgid "Hue"
+msgstr "Tono"
+
+msgctxt "vj.colour.saturation"
+msgid "Saturation"
+msgstr "Saturación"
+
+msgctxt "vj.colour.value"
+msgid "Value"
+msgstr "Valor"
+
+msgctxt "vj.colour.viaMaster"
+msgid "Mapped through the master colour {0}"
+msgstr "Se mapea desde el color maestro {0}"
+
+msgctxt "vj.map.target.colour"
+msgid "Colour fader"
+msgstr "Fader de color"

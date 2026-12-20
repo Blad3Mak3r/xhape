@@ -26,12 +26,14 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 mod catalog;
+mod colour;
 mod edit;
 mod model;
 mod osc;
 mod react;
 
 pub use self::catalog::{TargetKind, target_kinds};
+pub use self::colour::{Channel, ColourOwner, channel_of, with_channel};
 pub(crate) use self::edit::{
     add_mapping, check_knob, drive, drive_knob, finite, link_knob, rebind, remove_mapping,
     rename_knob, set_mapping, set_mapping_fine, set_mapping_follow, set_mapping_lights, validate,

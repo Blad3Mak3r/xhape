@@ -226,6 +226,7 @@ pub fn value_op(vj: &Vj, target: &Target, value: f32) -> Option<VjOp> {
             knob: *knob,
             value,
         },
+        Target::Colour { owner, channel } => super::colour::value_op(vj, owner, *channel, value)?,
         _ => return None,
     })
 }

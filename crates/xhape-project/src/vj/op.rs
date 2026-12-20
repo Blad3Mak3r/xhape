@@ -658,6 +658,7 @@ impl VjOp {
                 | Self::RemoveColumn { .. }
                 | Self::RemoveClip { .. }
                 | Self::RemoveEffect { .. }
+                | Self::MasterColourRemove { .. }
                 | Self::PlaceVideo { .. }
                 | Self::PlaceGenerator { .. }
                 | Self::MoveClip { .. }
