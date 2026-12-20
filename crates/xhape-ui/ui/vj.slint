@@ -1,5 +1,6 @@
 import { ScrollBar } from "scroll.slint";
 import { MediaDialog, MediaData } from "media.slint";
+import { EyedropperLayer } from "eyedropper.slint";
 import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
@@ -3023,4 +3024,5 @@ export component VjWindow inherits BaseWindow {
         height: root.height;
         z: 100;
     }
+    EyedropperLayer { width: root.width; height: root.height; z: 110; }
 }

@@ -138,7 +138,7 @@ impl VjEditor {
             |e, row| {
                 use slint::ComponentHandle;
                 let weak = e.window.as_weak();
-                crate::eyedropper::start(e.window.window(), move |hex| {
+                crate::eyedropper::start(&e.window, move |hex| {
                     if let Some(window) = weak.upgrade() {
                         window
                             .global::<InspectorData>()
