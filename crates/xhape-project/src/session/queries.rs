@@ -49,7 +49,8 @@ impl Session {
         if project.mode != crate::ProjectMode::Vj {
             return None;
         }
-        let grid = Arc::new(project.vj.clone());
+        // What is drawn holds the colours the masters stand for.
+        let grid = Arc::new(crate::vj::resolved(&project.vj).into_owned());
         self.shared_grid = Some((key, Arc::clone(&grid)));
         Some(grid)
     }

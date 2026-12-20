@@ -5,6 +5,7 @@ mod clip;
 mod effects;
 mod grid;
 mod layer;
+mod masters;
 mod mixers;
 mod modulation;
 

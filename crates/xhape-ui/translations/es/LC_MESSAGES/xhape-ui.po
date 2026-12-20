@@ -11414,3 +11414,39 @@ msgstr "Elegir de la ventana"
 msgctxt "colour.dropper.hint"
 msgid "Click to pick a colour · Esc to cancel"
 msgstr "Clic para elegir un color · Esc para cancelar"
+
+msgctxt "colour.master"
+msgid "Master colour"
+msgstr "Color maestro"
+
+msgctxt "colour.master.new"
+msgid "New master colour"
+msgstr "Nuevo color maestro"
+
+msgctxt "colour.master.unlink"
+msgid "Unlink"
+msgstr "Desenlazar"
+
+msgctxt "colour.master.remove"
+msgid "Remove"
+msgstr "Quitar"
+
+msgctxt "vj.inspector.masters"
+msgid "Master colours"
+msgstr "Colores maestros"
+
+msgctxt "vj.master.add"
+msgid "Add master colour"
+msgstr "Añadir color maestro"
+
+msgctxt "vj.master.name"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "vj.master.colour"
+msgid "Colour"
+msgstr "Color"
+
+msgctxt "vj.master.remove"
+msgid "Remove master colour"
+msgstr "Quitar color maestro"

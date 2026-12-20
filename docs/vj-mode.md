@@ -602,6 +602,18 @@ Every colour setting of the Inspector (a Solid colour, a Strobe, a Tint and so o
 - The **square** sets saturation (across) and brightness (down) of the current hue.
 - The **spectrum** moves through every hue (across) and fades to white (down) while you drag.
 
+### Master colours
+
+A master colour is a named colour of the show that any colour field of an effect or a generator can follow, so one change recolours them all: a lighting desk needs one RGB, a MIDI device one colour to send.
+
+The masters are made and edited in the **Composition** tab of the Inspector, under **Master colours**: **Add master colour** makes one (up to 16), each has its own **Name** and **Colour**, and the **×** of its head removes it, leaving its colour in every field that followed it.
+
+In the palette of a colour field, the **Master colour** row lists the masters:
+
+- Press a master to make the field **follow** it. The field then shows the master's colour and a chip with the master's name, and picking or typing a colour in it changes the master, and with it every field that follows it.
+- Press **+** to make a new master of the field's colour; the field follows it.
+- **Unlink** lets the field go and keeps the colour it had. **Remove** deletes the master and leaves its colour in every field that followed it.
+
 ## Composition effects
 
 The composition has an effect stack of its own, in the **Composition** tab of the inspector. It applies to the final mix

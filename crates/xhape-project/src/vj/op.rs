@@ -151,6 +151,25 @@ pub enum VjOp {
         layer: String,
         on: bool,
     },
+    /// Adds a master colour (`#rrggbb`) that colour fields can follow.
+    MasterColourAdd {
+        id: String,
+        name: String,
+        colour: String,
+    },
+    /// Changes the colour of a master, and with it every field that follows it.
+    MasterColourSet {
+        id: String,
+        colour: String,
+    },
+    MasterColourRename {
+        id: String,
+        name: String,
+    },
+    /// Removes a master; the fields that followed it keep its colour.
+    MasterColourRemove {
+        id: String,
+    },
     /// Colours the layer's header, or clears the colour with `None`.
     LayerColor {
         layer: String,

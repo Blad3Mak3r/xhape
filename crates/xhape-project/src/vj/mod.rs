@@ -33,6 +33,7 @@ mod apply;
 mod clip;
 mod grid;
 mod layer;
+mod masters;
 mod op;
 mod transform;
 mod validate;
@@ -47,6 +48,7 @@ pub use self::clip::{
 use self::grid::*;
 pub use self::grid::{ClockSource, Column, Deck, Vj, tapped_bpm};
 pub use self::layer::{Autopilot, Blend, Layer, LayerColor, LayerMixer, Side, Trigger};
+pub use self::masters::{MAX_MASTERS, MasterColour, followed, is_colour, reference, resolved};
 pub use self::op::{DropAt, DropSource, Level, VjOp};
 pub use self::transform::{CropEdge, Transform, TransformField};
 pub(crate) use self::validate::{check_name, validate};

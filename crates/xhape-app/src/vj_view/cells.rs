@@ -69,6 +69,9 @@ impl Cells {
 
 /// The cells of the deck shown, laid out by the rows the headers have.
 pub fn cells(vj: &Vj, videos: &[VideoAsset], rows: &[Row]) -> Cells {
+    // A clip that follows a master colour is pictured in the master's colour.
+    let resolved = xhape_project::vj::resolved(vj);
+    let vj = &*resolved;
     let deck = vj
         .decks
         .iter()

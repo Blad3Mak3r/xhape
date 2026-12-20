@@ -44,6 +44,9 @@ pub struct Vj {
     /// absent is the controller's preset (see [`crate::vj_feedback`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lights: Option<crate::vj_feedback::Lights>,
+    /// The master colours that colour fields can follow (see [`masters`](super::masters)); absent is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub master_colours: Vec<MasterColour>,
     /// The OSC destinations (`host:port`) the grid's state is echoed to, on the addresses that
     /// control it (see [`crate::vj_osc_feedback`]); absent is none, and nothing is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -142,6 +145,7 @@ impl Default for Vj {
             mappings: Vec::new(),
             dashboard: Vec::new(),
             lights: None,
+            master_colours: Vec::new(),
             osc_feedback: Vec::new(),
         }
     }

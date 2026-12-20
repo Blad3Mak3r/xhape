@@ -138,6 +138,8 @@ pub(super) fn preview_grid(
     vj: &xhape_project::vj::Vj,
     clip: &str,
 ) -> Option<xhape_project::vj::Vj> {
+    // The preview draws the colours the master colours stand for, as the output does.
+    let vj = &*xhape_project::vj::resolved(vj);
     let (layer, _) = vj.find_clip(clip)?;
     let mut layer = layer.clone();
     layer.clips.retain(|c| c.id == clip);
@@ -562,5 +564,48 @@ impl VideoOutputs {
             false,
             Some((&mut preview.gpu, "", false, textured)),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use xhape_project::vj::{Generator, MasterColour, Vj, VjOp, reference};
+    use xhape_project::{Project, ProjectMode};
+
+    use super::preview_grid;
+
+    #[test]
+    fn the_preview_should_draw_the_colour_of_the_master_a_clip_follows() {
+        let mut project = Project::new("Show", xhape_core::FrameRate::Fps25);
+        project.mode = ProjectMode::Vj;
+        let mut n = 0;
+        let mut ids = || {
+            n += 1;
+            format!("g{n}")
+        };
+        project.vj = Vj::starting(&mut ids);
+        project.vj.master_colours.push(MasterColour {
+            id: "m1".into(),
+            name: "Brand".into(),
+            colour: "#ff0000".into(),
+        });
+        let (layer, column) = (
+            project.vj.layers[0].id.clone(),
+            project.vj.decks[0].columns[0].id.clone(),
+        );
+        let place = VjOp::PlaceGenerator {
+            generator: Generator::Solid {
+                colour: reference("m1"),
+            },
+            layer,
+            column,
+        };
+        xhape_project::vj::apply(&mut project, place, &mut ids).unwrap();
+        let clip = project.vj.layers[0].clips[0].id.clone();
+        let cut = preview_grid(&project.vj, &clip).expect("the clip's grid");
+        assert!(matches!(
+            &cut.layers[0].clips[0].generator,
+            Some(Generator::Solid { colour }) if colour == "#ff0000"
+        ));
     }
 }

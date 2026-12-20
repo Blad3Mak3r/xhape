@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use xhape_project::vj::{Scope, VjOp};
+use xhape_project::vj::{MasterColour, Scope, VjOp, followed, reference};
 use xhape_project::vj_mapping::Target;
 
 mod build;
@@ -495,6 +495,10 @@ pub enum Control {
     Colour {
         value: String,
         set: Setter<String>,
+        /// The master colours of the grid, to follow one.
+        masters: Rc<Vec<MasterColour>>,
+        /// Whether the field can follow a master (the colour of a master itself cannot).
+        can_link: bool,
     },
     Flag {
         on: bool,
@@ -623,6 +627,59 @@ impl Row {
             Control::Colour { set, .. } | Control::Text { set, .. } => set(text),
             _ => None,
         }
+    }
+
+    /// What a colour field's text comes to. Besides a colour it can say `@master:<id>` (follow that master),
+    /// `@new` (a new master of the colour, which the field follows, named with `id`), `@unlink` (keep the colour
+    /// of the master followed), `@remove` (remove the master followed, which leaves its colour in every field) and `@rename:<name>` (rename the master followed). A colour typed in a field that
+    /// follows a master sets the master. `None` for a row that is not a colour.
+    pub fn colour_edits(&self, text: &str, id: &str) -> Option<Vec<VjOp>> {
+        let Control::Colour {
+            value,
+            set,
+            masters,
+            ..
+        } = &self.control
+        else {
+            return None;
+        };
+        let master = followed(value).filter(|id| masters.iter().any(|m| m.id == *id));
+        let current = master
+            .and_then(|id| masters.iter().find(|m| m.id == id))
+            .map_or(value.as_str(), |m| m.colour.as_str());
+        let ops = if text == "@new" {
+            let add = VjOp::MasterColourAdd {
+                id: id.to_owned(),
+                name: format!("Master {}", masters.len() + 1),
+                colour: current.to_owned(),
+            };
+            set(reference(id)).map(|link| vec![add, link])
+        } else if text == "@unlink" {
+            set(current.to_owned()).map(|op| vec![op])
+        } else if text == "@remove" {
+            master.map(|master| {
+                vec![VjOp::MasterColourRemove {
+                    id: master.to_owned(),
+                }]
+            })
+        } else if let Some(name) = text.strip_prefix("@rename:") {
+            master.map(|master| {
+                vec![VjOp::MasterColourRename {
+                    id: master.to_owned(),
+                    name: name.to_owned(),
+                }]
+            })
+        } else if followed(text).is_some() {
+            set(text.to_owned()).map(|op| vec![op])
+        } else if let Some(master) = master {
+            Some(vec![VjOp::MasterColourSet {
+                id: master.to_owned(),
+                colour: text.to_owned(),
+            }])
+        } else {
+            set(text.to_owned()).map(|op| vec![op])
+        };
+        Some(ops.unwrap_or_default())
     }
 
     /// What button `at` asks for; with `alt`, what an Alt-click does.
