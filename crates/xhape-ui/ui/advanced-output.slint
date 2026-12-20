@@ -1,3 +1,4 @@
+import { EyedropperLayer } from "eyedropper.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { TitleBar } from "title-bar.slint";
@@ -862,4 +863,5 @@ export component AdvancedOutputWindow inherits BaseWindow {
             }
         }
     }
+    EyedropperLayer { width: root.width; height: root.height; z: 110; }
 }

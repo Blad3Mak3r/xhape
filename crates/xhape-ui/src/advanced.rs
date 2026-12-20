@@ -1064,7 +1064,7 @@ impl<E: Host> AdvancedOutput<E> {
         data.on_eyedrop(move |row| {
             if let Some(window) = window.upgrade() {
                 let weak = window.as_weak();
-                crate::eyedropper::start(window.window(), move |hex| {
+                crate::eyedropper::start(&window, move |hex| {
                     if let Some(window) = weak.upgrade() {
                         window
                             .global::<InspectorData>()

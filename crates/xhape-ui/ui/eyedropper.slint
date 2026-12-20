@@ -1,110 +1,114 @@
 import { Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 
-// The colour dropper: a still picture of the screen over the whole screen, a loupe and the colour under the
-// pointer. The pointer is drawn as a dropper whose tip is the pixel; a click picks it and Escape cancels.
-export component EyedropperWindow inherits Window {
-    in property <image> shot;
-    in property <int> shot-w;
-    in property <int> shot-h;
+// The colour dropper: while `active`, a still picture of the window covers it, with a loupe and the colour under
+// the pointer. The glue (`src/eyedropper.rs`) takes the picture and says what a pick means.
+export global Dropper {
+    in-out property <bool> active;
+    in-out property <image> shot;
+    in-out property <int> shot-w;
+    in-out property <int> shot-h;
     // The colour of a pixel of the picture, and as `#rrggbb`.
     pure callback colour-at(int, int) -> color;
     pure callback hex-at(int, int) -> string;
     callback picked(int, int);
     callback cancelled();
-    no-frame: true;
-    always-on-top: true;
-    background: #000000;
-    default-font-family: Theme.font-ui;
-    default-font-size: 12px;
+}
 
-    private property <int> px: clamp(floor(touch.mouse-x / root.width * root.shot-w), 0, root.shot-w - 1);
-    private property <int> py: clamp(floor(touch.mouse-y / root.height * root.shot-h), 0, root.shot-h - 1);
-    private property <length> loupe: 117px;
-    private property <length> lx: touch.mouse-x + 28px + root.loupe > root.width ? touch.mouse-x - 28px - root.loupe : touch.mouse-x + 28px;
-    private property <length> ly: touch.mouse-y + 8px + root.loupe + 30px > root.height ? touch.mouse-y - 38px - root.loupe : touch.mouse-y + 8px;
-
-    Image {
-        width: 100%;
-        height: 100%;
-        source: root.shot;
-        image-fit: fill;
-    }
-    Rectangle {
-        x: root.lx;
-        y: root.ly;
-        width: root.loupe;
-        height: root.loupe;
-        border-radius: root.loupe / 2;
-        border-width: 3px;
-        border-color: #ffffff;
-        clip: true;
+// Put it last in a window, so it covers the rest.
+export component EyedropperLayer inherits Rectangle {
+    if Dropper.active: layer := Rectangle {
+        out property <int> px: clamp(floor(touch.mouse-x / self.width * Dropper.shot-w), 0, Dropper.shot-w - 1);
+        out property <int> py: clamp(floor(touch.mouse-y / self.height * Dropper.shot-h), 0, Dropper.shot-h - 1);
+        out property <length> loupe: 117px;
+        out property <length> lx: touch.mouse-x + 28px + self.loupe > self.width ? touch.mouse-x - 28px - self.loupe : touch.mouse-x + 28px;
+        out property <length> ly: touch.mouse-y + 8px + self.loupe + 30px > self.height ? touch.mouse-y - 38px - self.loupe : touch.mouse-y + 8px;
+        width: parent.width;
+        height: parent.height;
         background: #000000;
+
         Image {
             width: 100%;
             height: 100%;
-            source: root.shot;
+            source: Dropper.shot;
             image-fit: fill;
-            image-rendering: pixelated;
-            source-clip-x: clamp(root.px - 6, 0, root.shot-w - 13);
-            source-clip-y: clamp(root.py - 6, 0, root.shot-h - 13);
-            source-clip-width: 13;
-            source-clip-height: 13;
         }
         Rectangle {
-            x: (parent.width - 9px) / 2;
-            y: (parent.height - 9px) / 2;
-            width: 9px;
-            height: 9px;
-            border-width: 1px;
-            border-color: #000000;
-        }
-    }
-    Rectangle {
-        x: root.lx;
-        y: root.ly + root.loupe + 6px;
-        width: root.loupe;
-        height: 24px;
-        background: #000000d0;
-        border-radius: 4px;
-        HorizontalLayout {
-            padding: 4px;
-            spacing: 6px;
+            x: parent.lx;
+            y: parent.ly;
+            width: parent.loupe;
+            height: parent.loupe;
+            border-radius: parent.loupe / 2;
+            border-width: 3px;
+            border-color: #ffffff;
+            clip: true;
+            background: #000000;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: Dropper.shot;
+                image-fit: fill;
+                image-rendering: pixelated;
+                source-clip-x: clamp(layer.px - 6, 0, Dropper.shot-w - 13);
+                source-clip-y: clamp(layer.py - 6, 0, Dropper.shot-h - 13);
+                source-clip-width: 13;
+                source-clip-height: 13;
+            }
             Rectangle {
-                width: 28px;
-                background: root.colour-at(root.px, root.py);
-                border-radius: 2px;
+                x: (parent.width - 9px) / 2;
+                y: (parent.height - 9px) / 2;
+                width: 9px;
+                height: 9px;
                 border-width: 1px;
-                border-color: #ffffff;
-            }
-            Text {
-                text: root.hex-at(root.px, root.py);
-                color: #ffffff;
-                font-family: Theme.font-measure;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
+                border-color: #000000;
             }
         }
-    }
-    Text {
-        x: 16px;
-        y: root.height - 32px;
-        text: @tr("colour.dropper.hint" => "Click to pick a colour · Esc to cancel");
-        color: #ffffff;
-        font-weight: 600;
-    }
-    // The pointer: a dropper with its tip on the pixel, over a dark one so it reads on any picture.
-    Icon { name: "dropper"; tint: #000000; width: 28px; height: 28px; x: touch.mouse-x - 1px; y: touch.mouse-y - 27px; }
-    Icon { name: "dropper"; tint: #ffffff; width: 24px; height: 24px; x: touch.mouse-x; y: touch.mouse-y - 24px; }
-    touch := TouchArea {
-        mouse-cursor: MouseCursor.none;
-        clicked => { root.picked(root.px, root.py); }
-    }
-    FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape { root.cancelled(); return accept; }
-            reject
+        Rectangle {
+            x: parent.lx;
+            y: parent.ly + parent.loupe + 6px;
+            width: parent.loupe;
+            height: 24px;
+            background: #000000d0;
+            border-radius: 4px;
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 6px;
+                Rectangle {
+                    width: 28px;
+                    background: Dropper.colour-at(layer.px, layer.py);
+                    border-radius: 2px;
+                    border-width: 1px;
+                    border-color: #ffffff;
+                }
+                Text {
+                    text: Dropper.hex-at(layer.px, layer.py);
+                    color: #ffffff;
+                    font-family: Theme.font-measure;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        Text {
+            x: 16px;
+            y: parent.height - 32px;
+            text: @tr("colour.dropper.hint" => "Click to pick a colour · Esc to cancel");
+            color: #ffffff;
+            font-weight: 600;
+        }
+        // The pointer: a dropper with its tip on the pixel, over a dark one so it reads on any picture.
+        Icon { name: "dropper"; tint: #000000; width: 28px; height: 28px; x: touch.mouse-x - 1px; y: touch.mouse-y - 27px; }
+        Icon { name: "dropper"; tint: #ffffff; width: 24px; height: 24px; x: touch.mouse-x; y: touch.mouse-y - 24px; }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.none;
+            clicked => { Dropper.picked(parent.px, parent.py); }
+        }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { Dropper.cancelled(); return accept; }
+                reject
+            }
         }
     }
 }

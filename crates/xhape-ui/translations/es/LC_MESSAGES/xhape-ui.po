@@ -11408,8 +11408,8 @@ msgid "Star"
 msgstr "Estrella"
 
 msgctxt "colour.dropper"
-msgid "Pick from screen"
-msgstr "Elegir de la pantalla"
+msgid "Pick from the window"
+msgstr "Elegir de la ventana"
 
 msgctxt "colour.dropper.hint"
 msgid "Click to pick a colour · Esc to cancel"

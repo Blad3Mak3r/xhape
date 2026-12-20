@@ -66,14 +66,14 @@ export component ColourPicker inherits Rectangle {
                 border-width: 1px;
                 border-color: dtouch.has-hover ? Theme.phosphor : Theme.rule-strong;
                 accessible-role: button;
-                accessible-label: @tr("colour.dropper" => "Pick from screen");
+                accessible-label: @tr("colour.dropper" => "Pick from the window");
                 HorizontalLayout {
                     padding-left: 8px;
                     spacing: 6px;
                     alignment: start;
                     Icon { name: "dropper"; tint: Theme.ink; y: (parent.height - self.height) / 2; }
                     Text {
-                        text: @tr("colour.dropper" => "Pick from screen");
+                        text: @tr("colour.dropper" => "Pick from the window");
                         color: Theme.ink;
                         vertical-alignment: center;
                     }

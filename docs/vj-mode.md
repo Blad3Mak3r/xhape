@@ -597,7 +597,7 @@ numbers it moves, set each link's **0** and **100** values, **~** to modulate it
 
 Every colour setting of the Inspector (a Solid colour, a Strobe, a Tint and so on) shows its colour in a swatch beside a hex field. Type the hex, or press the swatch to open the palette:
 
-- **Pick from screen** freezes a picture of the screen under the window. Move the pointer, which becomes a dropper with a loupe and the colour under it, and click to take that pixel. **Esc** cancels. It sees everything on that screen, including the Output.
+- **Pick from the window** freezes a picture of the Xhape window. Move the pointer, which becomes a dropper with a loupe and the colour under it, and click to take that pixel. **Esc** cancels. Only what the window draws can be picked: other applications and the Output window are not in it.
 - The **grid** gives greys and twelve hues in four tones: a click applies one.
 - The **square** sets saturation (across) and brightness (down) of the current hue.
 - The **spectrum** moves through every hue (across) and fades to white (down) while you drag.
