@@ -120,8 +120,6 @@ pub(super) fn masks_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout
 pub(super) fn whole_quad() -> Quad {
     Quad {
         input: [0.0, 0.0, 1.0, 1.0],
-        rotation: 0.0,
-        aspect: 1.0,
         corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         soft: [0.0; 4],
         gamma: 1.0,

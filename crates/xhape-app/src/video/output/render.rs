@@ -87,7 +87,7 @@ pub(super) struct Render {
     pub(super) timeline: Option<Timeline>,
     pub(super) quads: Vec<Quad>,
     /// The slices of every enabled screen an outline generator draws.
-    pub(super) outlines: Vec<xhape_project::mapping::OutlineInput>,
+    pub(super) outlines: Vec<(String, xhape_project::mapping::Rect)>,
     /// The layers and groups the slices of every screen cut instead of the composition.
     pub(super) slice_sources: xhape_project::mapping::SliceSources,
     pub(super) masks: Vec<Mask>,
@@ -466,12 +466,7 @@ impl Render {
         let shown = screen.slices.iter().filter(|slice| !slice.hidden);
         self.slice_sources = xhape_project::mapping::slice_sources(&screens);
         let vj = self.vj.as_deref();
-        let picture = composition_size(&self.session, &self.probes);
-        let aspect = picture.0 as f32 / picture.1.max(1) as f32;
-        self.quads = shown
-            .clone()
-            .map(|slice| quad_of(slice, vj, aspect))
-            .collect();
+        self.quads = shown.clone().map(|slice| quad_of(slice, vj)).collect();
         let mut card_slices: Vec<CardSlice> = shown.map(card_slice).collect();
         if card_slices.is_empty() {
             // No slices: the card is of the whole picture, under the screen's name.
@@ -484,7 +479,7 @@ impl Render {
         }
         drop(session);
         with_logos(&mut card_slices, &self.session, self.probes.cache());
-        let size = picture;
+        let size = composition_size(&self.session, &self.probes);
         if (size, &card_slices) != (self.card_size, &self.card_slices) {
             self.card_size = size;
             self.card_slices = card_slices;

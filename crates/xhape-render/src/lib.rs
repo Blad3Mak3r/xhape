@@ -66,10 +66,6 @@ pub enum RenderError {
 pub struct Quad {
     /// `[x, y, width, height]` of the picture, each 0 to 1, from its top left corner.
     pub input: [f32; 4],
-    /// Degrees the rectangle is turned clockwise about its middle, in a picture `aspect` times as wide as it is
-    /// high (the pixels, so a quarter turn is a quarter turn); 0 is upright.
-    pub rotation: f32,
-    pub aspect: f32,
     /// Where the rectangle's top left, top right, bottom right and bottom left corners go, as
     /// `[x, y]` from 0 to 1 of the window's width and height, from its top left corner.
     pub corners: [[f32; 2]; 4],

@@ -17,8 +17,6 @@ pub fn fitted_quad(picture: (u32, u32), window: (u32, u32)) -> Quad {
     let (left, top, right, bottom) = (x / ww, y / wh, (x + w) / ww, (y + h) / wh);
     Quad {
         input: [0.0, 0.0, 1.0, 1.0],
-        rotation: 0.0,
-        aspect: 1.0,
         corners: [[left, top], [right, top], [right, bottom], [left, bottom]],
         soft: [0.0; 4],
         gamma: 1.0,
@@ -32,21 +30,7 @@ pub fn fitted_quad(picture: (u32, u32), window: (u32, u32)) -> Quad {
 /// folding it along the diagonal the triangles share.
 pub fn vertices(quad: &Quad) -> [Vertex; 6] {
     let [x, y, w, h] = quad.input;
-    let uv = if quad.rotation == 0.0 {
-        [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
-    } else {
-        // The corners turned about the middle in pixels: a width counts `aspect` times a height.
-        let (sin, cos) = quad.rotation.to_radians().sin_cos();
-        let aspect = quad.aspect.max(f32::EPSILON);
-        let (mx, my) = (x + w / 2.0, y + h / 2.0);
-        [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(|[cx, cy]| {
-            let (px, py) = (cx * w * aspect, cy * h);
-            [
-                mx + (px * cos - py * sin) / aspect,
-                my + px * sin + py * cos,
-            ]
-        })
-    };
+    let uv = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
     let local = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
     let p = quad
         .corners

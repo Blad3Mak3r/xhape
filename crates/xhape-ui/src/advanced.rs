@@ -486,27 +486,14 @@ impl<E: Host> AdvancedOutput<E> {
                 canvas
                     .blocks
                     .iter()
-                    .map(|b| {
-                        let corners = b.rect.turned_corners(b.rotation, aspect);
-                        AoBlock {
-                            x: if b.rotation == 0.0 {
-                                b.rect.x
-                            } else {
-                                corners[0].x
-                            },
-                            y: if b.rotation == 0.0 {
-                                b.rect.y
-                            } else {
-                                corners[0].y
-                            },
-                            w: b.rect.width,
-                            h: b.rect.height,
-                            rotation: b.rotation,
-                            commands: path(&corners, true, aspect).into(),
-                            name: b.name.as_str().into(),
-                            selected: b.selected,
-                            hidden: b.hidden,
-                        }
+                    .map(|b| AoBlock {
+                        x: b.rect.x,
+                        y: b.rect.y,
+                        w: b.rect.width,
+                        h: b.rect.height,
+                        name: b.name.as_str().into(),
+                        selected: b.selected,
+                        hidden: b.hidden,
                     })
                     .collect::<Vec<_>>(),
             );

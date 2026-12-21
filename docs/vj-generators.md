@@ -166,8 +166,7 @@ A text block with no text (or only blanks) draws nothing.
 
 The outline of the slices of the [Advanced Output](video-output.md), over a transparent background, as Resolume's Slice
 Outline and Slice Snake. It is drawn at each slice's **input**, the part of the composition the slice takes, so once
-the composition goes through the mapping the line lands on the edges of each slice at the output. A slice whose input is
-turned is outlined turned, its corners, the start of the line and a sweep's direction all following it. Hidden slices and the
+the composition goes through the mapping the line lands on the edges of each slice at the output. Hidden slices and the
 slices of screens that are off are skipped, and with no slices nothing is drawn.
 
 | Setting | Range | Default | Does |
@@ -203,7 +202,7 @@ their pixels shows. A static outline is drawn once, not on every frame. Slices a
 
 A beat-synced strobe that runs across the slices of the [Advanced Output](video-output.md), over a transparent
 background, as Hybrid Constructs' Chaser for Resolume. Each step lights one slice, filled with the colour at the
-slice's **input** (the part of the composition it takes, turned when it is), then the next. It follows the beat clock of the grid, so a
+slice's **input** (the part of the composition it takes), then the next. It follows the beat clock of the grid, so a
 tap or [Ableton Link](vj-mode.md#ableton-link) tempo change moves it. Hidden slices and the slices of screens that are off are
 skipped, and with no slices nothing is drawn.
 

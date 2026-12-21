@@ -20,9 +20,6 @@ pub enum MappingOp {
     SetInput {
         id: String,
         input: Rect,
-        /// The turn in degrees; left as it is when absent.
-        #[serde(default)]
-        rotation: Option<f32>,
     },
     SetCorners {
         id: String,
@@ -134,7 +131,6 @@ pub fn apply(
                 id: new_id(),
                 name: format!("Slice {number}"),
                 input: Rect::FULL,
-                rotation: 0.0,
                 corners: FULL_CORNERS,
                 hidden: false,
                 soft_edge: SoftEdge::default(),
@@ -154,20 +150,8 @@ pub fn apply(
             let at = find(slices, &id)?;
             slices[at].name = name.trim().to_owned();
         }
-        MappingOp::SetInput {
-            id,
-            input,
-            rotation,
-        } => {
+        MappingOp::SetInput { id, input } => {
             let at = find(slices, &id)?;
-            if let Some(rotation) = rotation {
-                let degrees = finite_or(rotation, 0.0);
-                slices[at].rotation = if degrees == 0.0 {
-                    0.0
-                } else {
-                    (degrees + 180.0).rem_euclid(360.0) - 180.0
-                };
-            }
             slices[at].input = clamp_rect(input);
         }
         MappingOp::SetCorners { id, corners } => {
@@ -335,7 +319,6 @@ mod tests {
             MappingOp::SetInput {
                 id: "s1".into(),
                 input,
-                rotation: None,
             },
             String::new,
         )
@@ -359,7 +342,6 @@ mod tests {
             MappingOp::SetInput {
                 id: "s1".into(),
                 input,
-                rotation: None,
             },
             String::new,
         )

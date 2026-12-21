@@ -10,7 +10,7 @@ use xhape_project::playhead::Tick;
 
 use xhape_project::generator::{Generator, LiveRate, LiveSize};
 use xhape_project::graph::{Library, NodeMedia, Patch};
-use xhape_project::mapping::OutlineInput;
+use xhape_project::mapping::Rect;
 use xhape_project::vj::Vj;
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
@@ -399,7 +399,7 @@ impl VideoDeck {
         shown: Vec<Layer>,
         size: (u32, u32),
         graphs: &xhape_project::graph::Library,
-        outlines: &[OutlineInput],
+        outlines: &[(String, Rect)],
     ) -> Vec<Shown> {
         self.generated
             .retain(|key, _| shown.iter().any(|layer| belongs(key, &layer.clip)));
@@ -675,7 +675,7 @@ impl VideoDeck {
         play: &GridPlay,
         now: Tick,
         size: (u32, u32),
-        outlines: &[OutlineInput],
+        outlines: &[(String, Rect)],
     ) -> Vec<Shown> {
         let mut playing = play.clips(vj, now.time);
         let media = media_assets(&vj.graphs, &play.graph_clips(vj, now.time));
