@@ -168,7 +168,7 @@ pub fn apply(
                     (degrees + 180.0).rem_euclid(360.0) - 180.0
                 };
             }
-            slices[at].input = clamp_rect(input, slices[at].rotation != 0.0);
+            slices[at].input = clamp_rect(input);
         }
         MappingOp::SetCorners { id, corners } => {
             let at = find(slices, &id)?;
@@ -197,7 +197,7 @@ pub fn apply(
                     r.height = fraction(&text, size.height)?.clamp(MIN_SIDE, 1.0 - r.y)
                 }
             }
-            slices[at].input = clamp_rect(r, slices[at].rotation != 0.0);
+            slices[at].input = clamp_rect(r);
         }
         MappingOp::SetCornerValue {
             id,
@@ -292,22 +292,12 @@ pub fn apply(
 }
 
 /// Keeps a rectangle inside the composition and at least [`MIN_SIDE`] on each side.
-/// `rect` inside the picture; a turned one only has to keep its middle there.
-fn clamp_rect(rect: Rect, turned: bool) -> Rect {
+fn clamp_rect(rect: Rect) -> Rect {
     let width = finite_or(rect.width, 1.0).clamp(MIN_SIDE, 1.0);
     let height = finite_or(rect.height, 1.0).clamp(MIN_SIDE, 1.0);
-    let (x, y) = (finite_or(rect.x, 0.0), finite_or(rect.y, 0.0));
-    if turned {
-        return Rect {
-            x: (x + width / 2.0).clamp(0.0, 1.0) - width / 2.0,
-            y: (y + height / 2.0).clamp(0.0, 1.0) - height / 2.0,
-            width,
-            height,
-        };
-    }
     Rect {
-        x: x.clamp(0.0, 1.0 - width),
-        y: y.clamp(0.0, 1.0 - height),
+        x: finite_or(rect.x, 0.0).clamp(0.0, 1.0 - width),
+        y: finite_or(rect.y, 0.0).clamp(0.0, 1.0 - height),
         width,
         height,
     }

@@ -484,7 +484,7 @@ impl Render {
         }
         drop(session);
         with_logos(&mut card_slices, &self.session, self.probes.cache());
-        let size = composition_size(&self.session, &self.probes);
+        let size = picture;
         if (size, &card_slices) != (self.card_size, &self.card_slices) {
             self.card_size = size;
             self.card_slices = card_slices;

@@ -112,6 +112,13 @@ fn invalid(why: &str) -> ProjectError {
     ProjectError::Invalid(format!("video mapping transform: {why}"))
 }
 
+fn rect_corners(rect: Rect) -> [Point; 4] {
+    FULL_CORNERS.map(|p| Point {
+        x: rect.x + p.x * rect.width,
+        y: rect.y + p.y * rect.height,
+    })
+}
+
 /// The corners of a slice's input, turned as it is, in a picture of `viewport` pixels.
 fn input_corners(slice: &Slice, viewport: Size) -> [Point; 4] {
     slice
@@ -132,6 +139,42 @@ fn center(points: &[Point]) -> Point {
         x: (min.x + max.x) / 2.0,
         y: (min.y + max.y) / 2.0,
     }
+}
+
+/// The upright rectangle and the turn of four input corners (clockwise from the top left) in a picture of `viewport`
+/// pixels: the sides are the lengths of two edges and the middle is where the corners average to.
+fn input_rect(points: &[Point], viewport: Size) -> (Rect, f32) {
+    let pixels = |from: Point, to: Point| {
+        (
+            f64::from(to.x - from.x) * f64::from(viewport.width),
+            f64::from(to.y - from.y) * f64::from(viewport.height),
+        )
+    };
+    let (x, y) = pixels(points[0], points[1]);
+    let rotation = y.atan2(x).to_degrees() as f32;
+    if rotation.abs() < 1e-3 {
+        let rect = Rect {
+            x: points[0].x,
+            y: points[0].y,
+            width: (points[2].x - points[0].x).max(MIN_SIDE),
+            height: (points[2].y - points[0].y).max(MIN_SIDE),
+        };
+        return (rect, 0.0);
+    }
+    let (dx, dy) = pixels(points[0], points[3]);
+    let width = ((x.hypot(y) / f64::from(viewport.width)) as f32).max(MIN_SIDE);
+    let height = ((dx.hypot(dy) / f64::from(viewport.height)) as f32).max(MIN_SIDE);
+    let middle = Point {
+        x: points.iter().map(|p| p.x).sum::<f32>() / 4.0,
+        y: points.iter().map(|p| p.y).sum::<f32>() / 4.0,
+    };
+    let rect = Rect {
+        x: middle.x - width / 2.0,
+        y: middle.y - height / 2.0,
+        width,
+        height,
+    };
+    (rect, rotation)
 }
 
 impl<'a> Shape<'a> {
@@ -196,46 +239,11 @@ impl<'a> Shape<'a> {
         let id = self.target.id.clone();
         Ok(match self.target.kind {
             Kind::SliceInput => {
-                let pixels = |from: Point, to: Point| {
-                    (
-                        f64::from(to.x - from.x) * f64::from(self.viewport.width),
-                        f64::from(to.y - from.y) * f64::from(self.viewport.height),
-                    )
-                };
-                let (x, y) = pixels(points[0], points[1]);
-                let rotation = y.atan2(x).to_degrees() as f32;
-                if rotation.abs() < 1e-3 {
-                    MappingGeometryEdit::SliceInput {
-                        id,
-                        input: Rect {
-                            x: points[0].x,
-                            y: points[0].y,
-                            width: (points[2].x - points[0].x).max(MIN_SIDE),
-                            height: (points[2].y - points[0].y).max(MIN_SIDE),
-                        },
-                        rotation: 0.0,
-                    }
-                } else {
-                    // The sides are the lengths of two edges and the middle is where the corners average to.
-                    let (dx, dy) = pixels(points[0], points[3]);
-                    let width =
-                        ((x.hypot(y) / f64::from(self.viewport.width)) as f32).max(MIN_SIDE);
-                    let height =
-                        ((dx.hypot(dy) / f64::from(self.viewport.height)) as f32).max(MIN_SIDE);
-                    let middle = Point {
-                        x: points.iter().map(|p| p.x).sum::<f32>() / 4.0,
-                        y: points.iter().map(|p| p.y).sum::<f32>() / 4.0,
-                    };
-                    MappingGeometryEdit::SliceInput {
-                        id,
-                        input: Rect {
-                            x: middle.x - width / 2.0,
-                            y: middle.y - height / 2.0,
-                            width,
-                            height,
-                        },
-                        rotation,
-                    }
+                let (input, rotation) = input_rect(&points, self.viewport);
+                MappingGeometryEdit::SliceInput {
+                    id,
+                    input,
+                    rotation,
                 }
             }
             Kind::SliceOutput => MappingGeometryEdit::SliceOutput {
@@ -837,6 +845,15 @@ pub fn preview_mapping_transform(
                 .y
                 .min(limit(before.y, point.y, -shape.reach, 1.0 + shape.reach));
         }
+        if input && shape.turned {
+            // The upright rectangle stays inside the picture as well, as every build reads it.
+            let (before, _) = input_rect(&shape.original, *viewport);
+            let (after, _) = input_rect(after, *viewport);
+            for (from, to) in rect_corners(before).into_iter().zip(rect_corners(after)) {
+                fraction.x = fraction.x.min(limit(from.x, to.x, 0.0, 1.0));
+                fraction.y = fraction.y.min(limit(from.y, to.y, 0.0, 1.0));
+            }
+        }
         if input && !shape.turned && !matches!(gesture, Gesture::Rotate { .. }) {
             let before = difference(shape.original[2], shape.original[0]);
             let size = difference(after[2], after[0]);
@@ -1148,6 +1165,15 @@ mod tests {
         let slice = &screen.slices[0];
         assert!((slice.rotation - 90.0).abs() < 0.01);
         assert!((slice.input.x + slice.input.width / 2.0 - 0.6).abs() < 1e-3);
+        // The upright rectangle stays inside too: the turned one could go 0.075 further, the upright one cannot.
+        let mut pushed = screen.clone();
+        run(
+            &mut pushed,
+            json!({"kind": "move", "from": {"x": 0.0, "y": 0.0}, "to": {"x": 0.3, "y": 0.0}}),
+        );
+        let r = pushed.slices[0].input;
+        assert!(r.x + r.width <= 1.0 + 1e-4, "{r:?}");
+        assert!(validate(&pushed.slices).is_ok());
         // Turning it back to upright goes back to the plain rectangle.
         run(
             &mut screen,

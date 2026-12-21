@@ -69,7 +69,8 @@ pub struct Slice {
     /// The part of the composition it shows.
     pub input: Rect,
     /// Degrees the part is turned clockwise about its middle, as the composition is drawn in pixels (0 is upright).
-    /// A turned part may reach past the picture as a rectangle: it is its corners that stay inside.
+    /// The upright rectangle stays inside the picture (so a build without rotation still opens the file), and the
+    /// editor keeps the turned corners inside too.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: f32,
     /// Where that part's top left, top right, bottom right and bottom left corners go on the
@@ -175,18 +176,7 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
         if !slice.rotation.is_finite() {
             return invalid("a slice's rotation is not a number");
         }
-        if slice.rotation != 0.0 {
-            // Its corners are kept inside by the editing; the rectangle itself may hang over before it is turned.
-            if !(inside(r.x + r.width / 2.0)
-                && inside(r.y + r.height / 2.0)
-                && r.width >= MIN_SIDE
-                && r.height >= MIN_SIDE
-                && r.width <= 1.0
-                && r.height <= 1.0)
-            {
-                return invalid("a slice's rectangle is outside the picture");
-            }
-        } else if !(inside(r.x)
+        if !(inside(r.x)
             && inside(r.y)
             && r.width >= MIN_SIDE
             && r.height >= MIN_SIDE
