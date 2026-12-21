@@ -338,15 +338,35 @@ export component ContextMenu inherits Rectangle {
         }
     }
     @children
+    // The popup holds the menu and, beside it, its open submenu as a sibling panel: a submenu in a popup of its own
+    // takes the keyboard and the pointer from this one, so it could not be left or closed until a row was chosen.
     popup := PopupWindow {
         x: root.at-x;
         y: root.at-y;
+        width: panel.width + 232px;
+        height: max(panel.height, panel.submenu-offset-y + panel.submenu-rows.length * 30px + 16px);
         close-policy: close-on-click-outside;
-        MenuPanel {
+        panel := MenuPanel {
+            hosted-submenus: true;
+            x: 0px;
+            y: 0px;
+            width: max(self.min-width, min(self.preferred-width, self.max-width));
+            height: self.preferred-height;
             entries: root.entries;
             activated(row, sub) => { popup.close(); root.activated(row, sub); }
             dismissed => { popup.close(); }
             init => { self.grab(); }
+        }
+        if panel.open-sub >= 0: SubPanel {
+            width: 232px;
+            height: self.preferred-height;
+            x: panel.width - 2px;
+            y: panel.submenu-offset-y;
+            rows: panel.submenu-rows;
+            grabs: panel.open-sub;
+            initial-cursor: panel.submenu-initial;
+            chosen(leaf) => { panel.choose-submenu(leaf); }
+            left => { panel.leave-submenu(); }
         }
     }
 }
