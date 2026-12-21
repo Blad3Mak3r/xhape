@@ -27,6 +27,10 @@ export struct AoBlock {
     y: float,
     w: float,
     h: float,
+    // Degrees, clockwise about the middle; a turned one is drawn as the commands of a path (see `AoShape`) and its
+    // name sits at its top left corner, which is `x` and `y`.
+    rotation: float,
+    commands: string,
     name: string,
     selected: bool,
     hidden: bool,
@@ -339,6 +343,7 @@ component Canvas inherits Rectangle {
         y: block.y * root.height;
         width: block.w * root.width;
         height: block.h * root.height;
+        visible: block.rotation == 0;
         background: block.selected ? #b4e96624 : #b6b0a61f;
         border-width: 1px;
         border-color: block.selected ? Theme.phosphor : Theme.ink-dim;
@@ -352,6 +357,33 @@ component Canvas inherits Rectangle {
             font-size: 10px;
             overflow: elide;
         }
+    }
+    for block in AoData.blocks: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: block.rotation != 0;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000 * AoData.aspect;
+        viewbox-height: 1000;
+        commands: block.commands;
+        fill: block.selected ? #b4e96624 : #b6b0a61f;
+        stroke: block.selected ? Theme.phosphor : Theme.ink-dim;
+        stroke-width: 1px;
+        opacity: block.hidden ? 0.4 : 1;
+    }
+    for block in AoData.blocks: Text {
+        visible: block.rotation != 0;
+        x: block.x * root.width + 4px;
+        y: block.y * root.height + 2px;
+        width: 80px;
+        text: block.name;
+        color: Theme.ink;
+        font-size: 10px;
+        overflow: elide;
+        opacity: block.hidden ? 0.4 : 1;
     }
     for shape in AoData.shapes: Path {
         x: 0;
@@ -517,7 +549,7 @@ component Middle inherits Rectangle {
                     options: [
                         { text: @tr("vj.ao.move" => "Move"), icon: "move", enabled: true },
                         { text: @tr("vj.ao.scale" => "Scale"), icon: "scale", enabled: true },
-                        { text: @tr("vj.ao.rotate" => "Rotate"), icon: "rotate", enabled: AoData.stage == 1 },
+                        { text: @tr("vj.ao.rotate" => "Rotate"), icon: "rotate", enabled: true },
                     ];
                     current: AoData.mode;
                     compact-width: true;

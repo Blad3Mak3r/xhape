@@ -84,7 +84,7 @@ pub(crate) fn grid_frame(
     sources: &GridSources<'_>,
     drawn: &mut Option<xhape_project::vj::Vj>,
     size: (u32, u32),
-    outlines: &[(String, xhape_project::mapping::Rect)],
+    outlines: &[xhape_project::mapping::OutlineInput],
     dt: f32,
 ) -> Arc<GridFrame> {
     // Held while evaluating, so a window that comes meanwhile waits for this frame and uses it.
@@ -121,7 +121,7 @@ fn evaluate(
     sources: &GridSources<'_>,
     drawn: &mut Option<xhape_project::vj::Vj>,
     size: (u32, u32),
-    outlines: &[(String, xhape_project::mapping::Rect)],
+    outlines: &[xhape_project::mapping::OutlineInput],
     dt: f32,
 ) -> GridFrame {
     let (play, now, clock) = tick_grid(sources.grid, sources.probes, vj, bpm);
@@ -290,11 +290,14 @@ pub(super) fn masks_of(masks: &[xhape_project::mapping::Mask]) -> Vec<Mask> {
 pub(super) fn quad_of(
     slice: &xhape_project::mapping::Slice,
     vj: Option<&xhape_project::vj::Vj>,
+    aspect: f32,
 ) -> Quad {
     let r = &slice.input;
     Quad {
         source: source_route(vj, &slice.source),
         input: [r.x, r.y, r.width, r.height],
+        rotation: slice.rotation,
+        aspect,
         corners: slice.corners.map(|p| [p.x, p.y]),
         soft: [
             slice.soft_edge.left,
@@ -318,7 +321,7 @@ pub(super) fn looks_of(
 }
 
 /// The slices an outline generator draws: the visible ones of the enabled screens.
-pub(crate) fn outlines(session: &SharedSession) -> Vec<(String, xhape_project::mapping::Rect)> {
+pub(crate) fn outlines(session: &SharedSession) -> Vec<xhape_project::mapping::OutlineInput> {
     let screens = session
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

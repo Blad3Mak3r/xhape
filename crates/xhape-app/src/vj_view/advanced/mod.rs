@@ -127,9 +127,6 @@ impl Advanced {
     pub fn set_stage(&mut self, stage: Stage) {
         self.cancel();
         self.stage = stage;
-        if stage == Stage::Input && self.mode == Mode::Rotate {
-            self.mode = Mode::Move;
-        }
         if stage == Stage::Input {
             self.selection.surfaces.retain(|s| s.kind == Kind::Slice);
         }
@@ -137,9 +134,7 @@ impl Advanced {
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
-        if !(mode == Mode::Rotate && self.stage == Stage::Input) {
-            self.mode = mode;
-        }
+        self.mode = mode;
     }
 
     /// A click in the tree: `surface` of screen `screen`, or the screen alone.

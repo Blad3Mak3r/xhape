@@ -148,10 +148,8 @@ fn the_stages_keep_what_belongs_to_them() {
     ao.set_mode(Mode::Rotate);
     assert_eq!(ao.mode, Mode::Rotate);
     ao.set_stage(Stage::Input);
-    assert_eq!(ao.mode, Mode::Move, "the input stage cannot rotate");
+    assert_eq!(ao.mode, Mode::Rotate, "the input stage rotates too");
     assert!(ao.selection.surfaces.is_empty(), "a mask is not in it");
-    ao.set_mode(Mode::Rotate);
-    assert_eq!(ao.mode, Mode::Move);
     // Picking a mask in the tree goes to the stage that has it.
     ao.select("main", Some(Surface::mask("m")), false);
     assert_eq!(ao.stage, Stage::Output);
