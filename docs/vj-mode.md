@@ -716,8 +716,8 @@ selected; in **Input selection** it turns the part of the composition the slice 
 upright on the screen. The turned part keeps its corners inside the composition, and so does the same part upright. With **Snap** on, rotating a
 whole slice or shape also snaps its edges to steps of 15 degrees (horizontal, vertical and the diagonals in
 between), besides the grid and the other shapes. Exporting the slices to SVG writes a turned input as its turned
-shape, and importing one reads the box round it; the Outline generator and the test card still use the part before it
-is turned.
+shape, and importing one reads the box round it. The Outline and Chaser generators follow the turned part; the test
+card still uses the part before it is turned.
 Press **Esc** on the stage to cancel the active drag or clear the selection.
 
 ## Clip size

@@ -87,7 +87,7 @@ pub(super) struct Render {
     pub(super) timeline: Option<Timeline>,
     pub(super) quads: Vec<Quad>,
     /// The slices of every enabled screen an outline generator draws.
-    pub(super) outlines: Vec<(String, xhape_project::mapping::Rect)>,
+    pub(super) outlines: Vec<xhape_project::mapping::OutlineInput>,
     /// The layers and groups the slices of every screen cut instead of the composition.
     pub(super) slice_sources: xhape_project::mapping::SliceSources,
     pub(super) masks: Vec<Mask>,

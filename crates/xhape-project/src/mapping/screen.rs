@@ -93,15 +93,37 @@ pub fn screens(screens: &[VideoScreen]) -> Vec<VideoScreen> {
     all
 }
 
-/// The slices an outline generator can draw: each visible slice of an enabled screen, as its id
-/// and its input (the part of the composition it takes).
-pub fn outline_inputs(screens: &[VideoScreen]) -> Vec<(String, Rect)> {
+/// A slice as the outline and chaser generators draw it: its id, its input (the part of the
+/// composition it takes) and the degrees that part is turned clockwise about its middle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineInput {
+    pub id: String,
+    pub input: Rect,
+    pub rotation: f32,
+}
+
+impl From<(String, Rect)> for OutlineInput {
+    fn from((id, input): (String, Rect)) -> Self {
+        Self {
+            id,
+            input,
+            rotation: 0.0,
+        }
+    }
+}
+
+/// The slices an outline generator can draw: each visible slice of an enabled screen.
+pub fn outline_inputs(screens: &[VideoScreen]) -> Vec<OutlineInput> {
     screens
         .iter()
         .filter(|screen| screen.enabled)
         .flat_map(|screen| &screen.slices)
         .filter(|slice| !slice.hidden)
-        .map(|slice| (slice.id.clone(), slice.input))
+        .map(|slice| OutlineInput {
+            id: slice.id.clone(),
+            input: slice.input,
+            rotation: slice.rotation,
+        })
         .collect()
 }
 
@@ -371,7 +393,7 @@ mod tests {
         ];
         let ids: Vec<_> = outline_inputs(&list)
             .into_iter()
-            .map(|(id, _)| id)
+            .map(|slice| slice.id)
             .collect();
         assert_eq!(ids, ["s1"]);
     }
