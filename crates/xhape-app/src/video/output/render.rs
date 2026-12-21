@@ -466,7 +466,12 @@ impl Render {
         let shown = screen.slices.iter().filter(|slice| !slice.hidden);
         self.slice_sources = xhape_project::mapping::slice_sources(&screens);
         let vj = self.vj.as_deref();
-        self.quads = shown.clone().map(|slice| quad_of(slice, vj)).collect();
+        let picture = composition_size(&self.session, &self.probes);
+        let aspect = picture.0 as f32 / picture.1.max(1) as f32;
+        self.quads = shown
+            .clone()
+            .map(|slice| quad_of(slice, vj, aspect))
+            .collect();
         let mut card_slices: Vec<CardSlice> = shown.map(card_slice).collect();
         if card_slices.is_empty() {
             // No slices: the card is of the whole picture, under the screen's name.

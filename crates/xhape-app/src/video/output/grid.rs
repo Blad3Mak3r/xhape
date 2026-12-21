@@ -290,11 +290,14 @@ pub(super) fn masks_of(masks: &[xhape_project::mapping::Mask]) -> Vec<Mask> {
 pub(super) fn quad_of(
     slice: &xhape_project::mapping::Slice,
     vj: Option<&xhape_project::vj::Vj>,
+    aspect: f32,
 ) -> Quad {
     let r = &slice.input;
     Quad {
         source: source_route(vj, &slice.source),
         input: [r.x, r.y, r.width, r.height],
+        rotation: slice.rotation,
+        aspect,
         corners: slice.corners.map(|p| [p.x, p.y]),
         soft: [
             slice.soft_edge.left,

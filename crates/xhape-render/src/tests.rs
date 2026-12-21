@@ -76,10 +76,32 @@ fn a_rectangle_should_have_no_perspective() {
 }
 
 #[test]
+fn a_turned_input_should_sample_the_picture_turned_about_its_middle_in_pixels() {
+    // A quarter turn of a 2:1 picture's whole rectangle: its top left corner goes where its top right was.
+    let quad = Quad {
+        input: [0.25, 0.25, 0.5, 0.5],
+        rotation: 90.0,
+        aspect: 2.0,
+        corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        soft: [0.0; 4],
+        gamma: 1.0,
+        source: None,
+    };
+    let v = vertices(&quad);
+    let uv = |i: usize| [v[i].uvq[0] / v[i].uvq[2], v[i].uvq[1] / v[i].uvq[2]];
+    // 0.5 x 0.5 of 2:1 is 1 x 0.5 units; turned it is 0.5 x 1 (0.25 x 1 of the picture) about (0.5, 0.5).
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5;
+    assert!(near(uv(0), [0.625, 0.0]), "{:?}", uv(0));
+    assert!(near(uv(2), [0.375, 1.0]), "{:?}", uv(2));
+}
+
+#[test]
 fn a_trapezoid_should_weigh_its_wide_side_more() {
     // The top edge is half as wide as the bottom: the picture is seen leaning away.
     let quad = Quad {
         input: [0.0, 0.0, 1.0, 1.0],
+        rotation: 0.0,
+        aspect: 1.0,
         corners: [[0.25, 0.0], [0.75, 0.0], [1.0, 1.0], [0.0, 1.0]],
         soft: [0.0; 4],
         gamma: 1.0,

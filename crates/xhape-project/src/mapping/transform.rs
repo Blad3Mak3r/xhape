@@ -63,9 +63,19 @@ struct Snap {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MappingGeometryEdit {
-    SliceInput { id: String, input: Rect },
-    SliceOutput { id: String, corners: [Point; 4] },
-    Mask { id: String, points: Vec<Point> },
+    SliceInput {
+        id: String,
+        input: Rect,
+        rotation: f32,
+    },
+    SliceOutput {
+        id: String,
+        corners: [Point; 4],
+    },
+    Mask {
+        id: String,
+        points: Vec<Point>,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -93,17 +103,20 @@ struct Shape<'a> {
     selected: Vec<usize>,
     // Input rectangles and masks stay inside the image. Slice output can extend beyond it.
     reach: f32,
+    /// An input rectangle that is not upright, whose corners are not its two opposite ones.
+    turned: bool,
+    viewport: Size,
 }
 
 fn invalid(why: &str) -> ProjectError {
     ProjectError::Invalid(format!("video mapping transform: {why}"))
 }
 
-fn rect_corners(rect: Rect) -> [Point; 4] {
-    FULL_CORNERS.map(|p| Point {
-        x: rect.x + p.x * rect.width,
-        y: rect.y + p.y * rect.height,
-    })
+/// The corners of a slice's input, turned as it is, in a picture of `viewport` pixels.
+fn input_corners(slice: &Slice, viewport: Size) -> [Point; 4] {
+    slice
+        .input
+        .turned_corners(slice.rotation, viewport.width / viewport.height)
 }
 
 fn center(points: &[Point]) -> Point {
@@ -122,7 +135,8 @@ fn center(points: &[Point]) -> Point {
 }
 
 impl<'a> Shape<'a> {
-    fn read(screen: &VideoScreen, target: &'a Target) -> Result<Self> {
+    fn read(screen: &VideoScreen, target: &'a Target, viewport: Size) -> Result<Self> {
+        let mut turned = false;
         let original = match target.kind {
             Kind::SliceInput | Kind::SliceOutput => {
                 let slice = screen
@@ -131,7 +145,8 @@ impl<'a> Shape<'a> {
                     .find(|s| s.id == target.id)
                     .ok_or_else(|| invalid("unknown slice"))?;
                 if target.kind == Kind::SliceInput {
-                    rect_corners(slice.input).to_vec()
+                    turned = slice.rotation != 0.0;
+                    input_corners(slice, viewport).to_vec()
                 } else {
                     slice.corners.to_vec()
                 }
@@ -168,6 +183,8 @@ impl<'a> Shape<'a> {
             } else {
                 0.0
             },
+            turned,
+            viewport,
         })
     }
 
@@ -178,15 +195,49 @@ impl<'a> Shape<'a> {
     fn geometry_edit(self, points: Vec<Point>) -> Result<MappingGeometryEdit> {
         let id = self.target.id.clone();
         Ok(match self.target.kind {
-            Kind::SliceInput => MappingGeometryEdit::SliceInput {
-                id,
-                input: Rect {
-                    x: points[0].x,
-                    y: points[0].y,
-                    width: (points[2].x - points[0].x).max(MIN_SIDE),
-                    height: (points[2].y - points[0].y).max(MIN_SIDE),
-                },
-            },
+            Kind::SliceInput => {
+                let pixels = |from: Point, to: Point| {
+                    (
+                        f64::from(to.x - from.x) * f64::from(self.viewport.width),
+                        f64::from(to.y - from.y) * f64::from(self.viewport.height),
+                    )
+                };
+                let (x, y) = pixels(points[0], points[1]);
+                let rotation = y.atan2(x).to_degrees() as f32;
+                if rotation.abs() < 1e-3 {
+                    MappingGeometryEdit::SliceInput {
+                        id,
+                        input: Rect {
+                            x: points[0].x,
+                            y: points[0].y,
+                            width: (points[2].x - points[0].x).max(MIN_SIDE),
+                            height: (points[2].y - points[0].y).max(MIN_SIDE),
+                        },
+                        rotation: 0.0,
+                    }
+                } else {
+                    // The sides are the lengths of two edges and the middle is where the corners average to.
+                    let (dx, dy) = pixels(points[0], points[3]);
+                    let width =
+                        ((x.hypot(y) / f64::from(self.viewport.width)) as f32).max(MIN_SIDE);
+                    let height =
+                        ((dx.hypot(dy) / f64::from(self.viewport.height)) as f32).max(MIN_SIDE);
+                    let middle = Point {
+                        x: points.iter().map(|p| p.x).sum::<f32>() / 4.0,
+                        y: points.iter().map(|p| p.y).sum::<f32>() / 4.0,
+                    };
+                    MappingGeometryEdit::SliceInput {
+                        id,
+                        input: Rect {
+                            x: middle.x - width / 2.0,
+                            y: middle.y - height / 2.0,
+                            width,
+                            height,
+                        },
+                        rotation,
+                    }
+                }
+            }
             Kind::SliceOutput => MappingGeometryEdit::SliceOutput {
                 id,
                 corners: points
@@ -202,6 +253,7 @@ fn stationary_geometry(
     screen: &VideoScreen,
     targets: &[Shape<'_>],
     input: bool,
+    viewport: Size,
 ) -> (Vec<Point>, Vec<Segment>) {
     let mut points = FULL_CORNERS.to_vec();
     points.push(center(&FULL_CORNERS));
@@ -235,7 +287,7 @@ fn stationary_geometry(
     };
     for slice in screen.slices.iter().filter(|s| !s.hidden) {
         if input {
-            add(Kind::SliceInput, &slice.id, &rect_corners(slice.input));
+            add(Kind::SliceInput, &slice.id, &input_corners(slice, viewport));
         } else {
             add(Kind::SliceOutput, &slice.id, &slice.corners);
         }
@@ -604,9 +656,6 @@ pub fn preview_mapping_transform(
     {
         return Err(invalid("invalid pointer, viewport or snapping settings"));
     }
-    if input && matches!(gesture, Gesture::Rotate { .. }) {
-        return Err(invalid("input rectangles cannot rotate"));
-    }
     let mut shapes = Vec::with_capacity(targets.len());
     for (index, target) in targets.iter().enumerate() {
         if input != (target.kind == Kind::SliceInput)
@@ -616,7 +665,7 @@ pub fn preview_mapping_transform(
         {
             return Err(invalid("repeated target or mixed stages"));
         }
-        shapes.push(Shape::read(screen, target)?);
+        shapes.push(Shape::read(screen, target, *viewport)?);
     }
     let selected: Vec<_> = shapes
         .iter()
@@ -630,7 +679,7 @@ pub fn preview_mapping_transform(
         }
     });
     let (stationary, stationary_segments) = if snap.as_ref().is_some_and(|s| s.geometry) {
-        stationary_geometry(screen, &shapes, input)
+        stationary_geometry(screen, &shapes, input, *viewport)
     } else {
         (Vec::new(), Vec::new())
     };
@@ -788,7 +837,7 @@ pub fn preview_mapping_transform(
                 .y
                 .min(limit(before.y, point.y, -shape.reach, 1.0 + shape.reach));
         }
-        if input {
+        if input && !shape.turned && !matches!(gesture, Gesture::Rotate { .. }) {
             let before = difference(shape.original[2], shape.original[0]);
             let size = difference(after[2], after[0]);
             fraction.x = fraction.x.min(limit(before.x, size.x, MIN_SIDE, 1.0));
@@ -835,10 +884,18 @@ pub fn apply_mapping_transform(
     let preview = preview_mapping_transform(screen, transform)?;
     for edit in preview.edits {
         match edit {
-            MappingGeometryEdit::SliceInput { id, input } => {
+            MappingGeometryEdit::SliceInput {
+                id,
+                input,
+                rotation,
+            } => {
                 apply(
                     &mut screen.slices,
-                    MappingOp::SetInput { id, input },
+                    MappingOp::SetInput {
+                        id,
+                        input,
+                        rotation: Some(rotation),
+                    },
                     String::new,
                 )?;
             }
@@ -1052,6 +1109,56 @@ mod tests {
         assert!((edge(None) - 14.2).abs() < 0.01);
         assert!((edge(Some(4.0)) - 15.0).abs() < 0.01);
         assert!((edge(Some(0.1)) - 14.2).abs() < 0.01);
+    }
+
+    #[test]
+    fn an_input_rectangle_can_be_rotated_moved_and_scaled_and_stays_a_rectangle() {
+        let mut screen = screen();
+        let run = |screen: &mut VideoScreen, gesture: serde_json::Value| {
+            let transform = serde_json::from_value(json!({
+                "targets": [{"kind": "sliceInput", "id": "slice"}],
+                "gesture": gesture,
+                "viewport": {"width": 200, "height": 100},
+                "snap": null,
+            }))
+            .unwrap();
+            apply_mapping_transform(screen, &transform).unwrap();
+        };
+        screen.slices[0].input = Rect {
+            x: 0.25,
+            y: 0.25,
+            width: 0.5,
+            height: 0.5,
+        };
+        // A quarter turn about the middle: 0.5 x 0.5 of a 200 x 100 picture is 100 x 50 pixels, then 50 x 100.
+        run(
+            &mut screen,
+            json!({"kind": "rotate", "from": {"x": 0.75, "y": 0.5}, "to": {"x": 0.5, "y": 0.75},
+                   "anchor": {"x": 0.5, "y": 0.5}}),
+        );
+        let slice = &screen.slices[0];
+        assert!((slice.rotation - 90.0).abs() < 0.01, "{}", slice.rotation);
+        assert!((slice.input.width - 0.5).abs() < 1e-3 && (slice.input.height - 0.5).abs() < 1e-3);
+        assert!(validate(&screen.slices).is_ok());
+        // Moving it keeps the turn.
+        run(
+            &mut screen,
+            json!({"kind": "move", "from": {"x": 0.0, "y": 0.0}, "to": {"x": 0.1, "y": 0.0}}),
+        );
+        let slice = &screen.slices[0];
+        assert!((slice.rotation - 90.0).abs() < 0.01);
+        assert!((slice.input.x + slice.input.width / 2.0 - 0.6).abs() < 1e-3);
+        // Turning it back to upright goes back to the plain rectangle.
+        run(
+            &mut screen,
+            json!({"kind": "rotate", "from": {"x": 0.6, "y": 0.75}, "to": {"x": 0.85, "y": 0.5},
+                   "anchor": {"x": 0.6, "y": 0.5}}),
+        );
+        assert!(
+            screen.slices[0].rotation.abs() < 0.01,
+            "{}",
+            screen.slices[0].rotation
+        );
     }
 
     #[test]

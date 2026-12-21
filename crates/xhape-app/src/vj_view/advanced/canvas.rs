@@ -24,6 +24,8 @@ pub struct Block {
     pub id: String,
     pub name: String,
     pub rect: Rect,
+    /// Degrees it is turned clockwise about its middle (in pixels).
+    pub rotation: f32,
     pub selected: bool,
     pub hidden: bool,
 }
@@ -134,10 +136,6 @@ pub fn in_polygon(points: &[Point], p: Point) -> bool {
     inside
 }
 
-fn in_rect(rect: Rect, p: Point) -> bool {
-    p.x >= rect.x && p.x <= rect.x + rect.width && p.y >= rect.y && p.y <= rect.y + rect.height
-}
-
 /// Where the handles of the box lie, as fractions of it: the corners, then the middles of the edges.
 const BOX_PLACES: [(f32, f32); 8] = [
     (0.0, 0.0),
@@ -203,16 +201,13 @@ impl Canvas {
                         },
                         name: String::new(),
                     });
-                    bounds.push(Point { x: r.x, y: r.y });
-                    bounds.push(Point {
-                        x: r.x + r.width,
-                        y: r.y + r.height,
-                    });
+                    bounds.extend(r.turned_corners(slice.rotation, size.0 / size.1.max(1.0)));
                 }
                 canvas.blocks.push(Block {
                     id: slice.id.clone(),
                     name: slice.name.clone(),
                     rect: slice.input,
+                    rotation: slice.rotation,
                     selected,
                     hidden: slice.hidden,
                 });
@@ -307,7 +302,7 @@ impl Canvas {
                         .push(grip(Handle::Scale(index), place(fraction), SCALE_SIDE));
                 }
             }
-            if mode == Mode::Rotate && stage == Stage::Output {
+            if mode == Mode::Rotate {
                 for (index, &fraction) in BOX_PLACES[..4].iter().enumerate() {
                     canvas.grips.push(grip(
                         Handle::Rotate(index),
@@ -369,7 +364,10 @@ impl Canvas {
             }
         }
         for block in self.blocks.iter().rev() {
-            if in_rect(block.rect, at) {
+            let corners = block
+                .rect
+                .turned_corners(block.rotation, viewport.0 / viewport.1.max(1.0));
+            if in_polygon(&corners, at) {
                 return Hit::Surface(Surface::slice(&block.id));
             }
         }
@@ -557,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn the_input_stage_has_scale_handles_in_move_and_no_rings() {
+    fn the_input_stage_has_scale_handles_in_move_and_rings_in_rotate() {
         let canvas = of(Stage::Input, &alone());
         assert_eq!(canvas.grips.len(), 8);
         assert!(
@@ -568,12 +566,12 @@ mod tests {
         );
         assert!(canvas.bounds.is_some());
         let canvas = in_mode(Stage::Input, &alone(), Mode::Rotate);
-        assert!(
-            canvas
-                .grips
-                .iter()
-                .all(|g| !matches!(g.handle, Handle::Rotate(_)))
-        );
+        let rings = canvas
+            .grips
+            .iter()
+            .filter(|g| matches!(g.handle, Handle::Rotate(_)))
+            .count();
+        assert_eq!(rings, 4, "the input stage rotates too");
         // The rectangle's body, and the diamond at its middle.
         assert_eq!(
             canvas.hit(pt(0.3, 0.3), VIEW),

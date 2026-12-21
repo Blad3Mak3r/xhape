@@ -140,9 +140,20 @@ impl Gesture {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Edit {
-    SliceInput { id: String, input: Rect },
-    SliceOutput { id: String, corners: [Point; 4] },
-    Mask { id: String, points: Vec<Point> },
+    SliceInput {
+        id: String,
+        input: Rect,
+        #[serde(default)]
+        rotation: f32,
+    },
+    SliceOutput {
+        id: String,
+        corners: [Point; 4],
+    },
+    Mask {
+        id: String,
+        points: Vec<Point>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -178,9 +189,14 @@ impl Draft {
         let mut screen = screen.clone();
         for edit in &self.edits {
             match edit {
-                Edit::SliceInput { id, input } => {
+                Edit::SliceInput {
+                    id,
+                    input,
+                    rotation,
+                } => {
                     if let Some(slice) = screen.slices.iter_mut().find(|s| s.id == *id) {
                         slice.input = *input;
+                        slice.rotation = *rotation;
                     }
                 }
                 Edit::SliceOutput { id, corners } => {

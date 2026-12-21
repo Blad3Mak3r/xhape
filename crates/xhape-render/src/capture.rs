@@ -995,6 +995,8 @@ mod tests {
         ];
         let half = |x: f32, source| crate::Quad {
             input: [x, 0.0, 0.5, 1.0],
+            rotation: 0.0,
+            aspect: 1.0,
             corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
             soft: [0.0; 4],
             gamma: 1.0,
@@ -1052,6 +1054,8 @@ mod tests {
         ];
         let quad = crate::Quad {
             input: [0.0, 0.0, 1.0, 1.0],
+            rotation: 0.0,
+            aspect: 1.0,
             corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             soft: [0.0; 4],
             gamma: 1.0,

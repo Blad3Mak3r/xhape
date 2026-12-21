@@ -210,6 +210,8 @@ mod tests {
         let (red, blue) = ([255, 0, 0, 255].repeat(4), [0, 0, 255, 128].repeat(4));
         let half = |x: f32, source| Quad {
             input: [0.0, 0.0, 1.0, 1.0],
+            rotation: 0.0,
+            aspect: 1.0,
             corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
             soft: [0.0; 4],
             gamma: 1.0,

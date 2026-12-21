@@ -20,6 +20,9 @@ pub enum MappingOp {
     SetInput {
         id: String,
         input: Rect,
+        /// The turn in degrees; left as it is when absent.
+        #[serde(default)]
+        rotation: Option<f32>,
     },
     SetCorners {
         id: String,
@@ -131,6 +134,7 @@ pub fn apply(
                 id: new_id(),
                 name: format!("Slice {number}"),
                 input: Rect::FULL,
+                rotation: 0.0,
                 corners: FULL_CORNERS,
                 hidden: false,
                 soft_edge: SoftEdge::default(),
@@ -150,9 +154,21 @@ pub fn apply(
             let at = find(slices, &id)?;
             slices[at].name = name.trim().to_owned();
         }
-        MappingOp::SetInput { id, input } => {
+        MappingOp::SetInput {
+            id,
+            input,
+            rotation,
+        } => {
             let at = find(slices, &id)?;
-            slices[at].input = clamp_rect(input);
+            if let Some(rotation) = rotation {
+                let degrees = finite_or(rotation, 0.0);
+                slices[at].rotation = if degrees == 0.0 {
+                    0.0
+                } else {
+                    (degrees + 180.0).rem_euclid(360.0) - 180.0
+                };
+            }
+            slices[at].input = clamp_rect(input, slices[at].rotation != 0.0);
         }
         MappingOp::SetCorners { id, corners } => {
             let at = find(slices, &id)?;
@@ -181,7 +197,7 @@ pub fn apply(
                     r.height = fraction(&text, size.height)?.clamp(MIN_SIDE, 1.0 - r.y)
                 }
             }
-            slices[at].input = clamp_rect(r);
+            slices[at].input = clamp_rect(r, slices[at].rotation != 0.0);
         }
         MappingOp::SetCornerValue {
             id,
@@ -276,12 +292,22 @@ pub fn apply(
 }
 
 /// Keeps a rectangle inside the composition and at least [`MIN_SIDE`] on each side.
-fn clamp_rect(rect: Rect) -> Rect {
+/// `rect` inside the picture; a turned one only has to keep its middle there.
+fn clamp_rect(rect: Rect, turned: bool) -> Rect {
     let width = finite_or(rect.width, 1.0).clamp(MIN_SIDE, 1.0);
     let height = finite_or(rect.height, 1.0).clamp(MIN_SIDE, 1.0);
+    let (x, y) = (finite_or(rect.x, 0.0), finite_or(rect.y, 0.0));
+    if turned {
+        return Rect {
+            x: (x + width / 2.0).clamp(0.0, 1.0) - width / 2.0,
+            y: (y + height / 2.0).clamp(0.0, 1.0) - height / 2.0,
+            width,
+            height,
+        };
+    }
     Rect {
-        x: finite_or(rect.x, 0.0).clamp(0.0, 1.0 - width),
-        y: finite_or(rect.y, 0.0).clamp(0.0, 1.0 - height),
+        x: x.clamp(0.0, 1.0 - width),
+        y: y.clamp(0.0, 1.0 - height),
         width,
         height,
     }
@@ -319,6 +345,7 @@ mod tests {
             MappingOp::SetInput {
                 id: "s1".into(),
                 input,
+                rotation: None,
             },
             String::new,
         )
@@ -342,6 +369,7 @@ mod tests {
             MappingOp::SetInput {
                 id: "s1".into(),
                 input,
+                rotation: None,
             },
             String::new,
         )

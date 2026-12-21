@@ -57,10 +57,13 @@ pub fn slices_to_svg(screen: &VideoScreen, size: (u32, u32)) -> String {
         .map(|(slice, name)| {
             let r = slice.input;
             let (x0, y0, x1, y1) = (r.x * w, r.y * h, (r.x + r.width) * w, (r.y + r.height) * h);
-            OutlineOut {
-                id: name,
-                points: vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+            let mut points = vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+            if slice.rotation != 0.0 {
+                // A turned part is drawn turned (reading it back takes the box round it).
+                let corners = r.turned_corners(slice.rotation, w / h);
+                points = corners.iter().map(|p| (p.x * w, p.y * h)).collect();
             }
+            OutlineOut { id: name, points }
         })
         .collect();
     xhape_svg::write_outlines(size, &[("output", output), ("input", input)])
@@ -98,6 +101,7 @@ pub fn slices_from_svg(data: &[u8], mut new_id: impl FnMut() -> String) -> Resul
                 name
             },
             input,
+            rotation: 0.0,
             corners: corners(&shape.points, (w, h)),
             hidden: false,
             soft_edge: SoftEdge::default(),
@@ -202,6 +206,7 @@ mod tests {
             id: name.into(),
             name: name.into(),
             input,
+            rotation: 0.0,
             corners,
             hidden: false,
             soft_edge: SoftEdge::default(),

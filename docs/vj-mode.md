@@ -711,10 +711,13 @@ These settings are saved on this computer.
 Click a shape or point to select it. **Shift-click** adds or removes shapes from the selection, or points within one
 shape. Drag a corner of the selection box to scale the selection, or its top handle to rotate it in **Output
 transformation**. You can also use the **Move**, **Scale** and **Rotate** tools to drag a selected shape or point.
-Rotating works only in **Output transformation**, because a slice's input is always an upright rectangle of the
-composition; the **Rotate** tool is greyed out in **Input selection**. With **Snap** on, rotating a whole slice or
-shape also snaps its edges to steps of 15 degrees (horizontal, vertical and the diagonals in between), besides the
-grid and the other shapes.
+**Rotate** works in both stages. In **Output transformation** it turns the slice's corners about the middle of what is
+selected; in **Input selection** it turns the part of the composition the slice cuts, which the slice then shows
+upright on the screen. The turned part must keep its corners inside the composition. With **Snap** on, rotating a
+whole slice or shape also snaps its edges to steps of 15 degrees (horizontal, vertical and the diagonals in
+between), besides the grid and the other shapes. Exporting the slices to SVG writes a turned input as its turned
+shape, and importing one reads the box round it; the Outline generator and the test card still use the part before it
+is turned.
 Press **Esc** on the stage to cancel the active drag or clear the selection.
 
 ## Clip size

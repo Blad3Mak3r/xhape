@@ -237,7 +237,9 @@ impl VideoOutputs {
                     .slices
                     .iter()
                     .filter(|slice| !slice.hidden)
-                    .map(|slice| quad_of(slice, vj.as_deref()))
+                    .map(|slice| {
+                        quad_of(slice, vj.as_deref(), size.0 as f32 / size.1.max(1) as f32)
+                    })
                     .collect()
             };
             // The picture of each layer or group a slice cuts, as drawn before the composition's

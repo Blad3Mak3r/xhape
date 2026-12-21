@@ -28,6 +28,31 @@ impl Rect {
     };
 }
 
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+impl Rect {
+    /// The corners of the rectangle turned `rotation` degrees about its middle in a picture `aspect` times as wide as
+    /// it is high, clockwise from the top left.
+    pub fn turned_corners(self, rotation: f32, aspect: f32) -> [Point; 4] {
+        let (sin, cos) = f64::from(rotation).to_radians().sin_cos();
+        let aspect = f64::from(aspect.max(f32::EPSILON));
+        let middle = Point {
+            x: self.x + self.width / 2.0,
+            y: self.y + self.height / 2.0,
+        };
+        FULL_CORNERS.map(|corner| {
+            let x = f64::from(corner.x - 0.5) * f64::from(self.width) * aspect;
+            let y = f64::from(corner.y - 0.5) * f64::from(self.height);
+            Point {
+                x: middle.x + ((x * cos - y * sin) / aspect) as f32,
+                y: middle.y + (x * sin + y * cos) as f32,
+            }
+        })
+    }
+}
+
 /// The corners of the whole screen: top left, top right, bottom right, bottom left.
 pub const FULL_CORNERS: [Point; 4] = [
     Point { x: 0.0, y: 0.0 },
@@ -43,6 +68,10 @@ pub struct Slice {
     pub name: String,
     /// The part of the composition it shows.
     pub input: Rect,
+    /// Degrees the part is turned clockwise about its middle, as the composition is drawn in pixels (0 is upright).
+    /// A turned part may reach past the picture as a rectangle: it is its corners that stay inside.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f32,
     /// Where that part's top left, top right, bottom right and bottom left corners go on the
     /// output.
     pub corners: [Point; 4],
@@ -143,7 +172,21 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
         }
         let r = slice.input;
         let inside = |v: f32| (0.0..=1.0).contains(&v);
-        if !(inside(r.x)
+        if !slice.rotation.is_finite() {
+            return invalid("a slice's rotation is not a number");
+        }
+        if slice.rotation != 0.0 {
+            // Its corners are kept inside by the editing; the rectangle itself may hang over before it is turned.
+            if !(inside(r.x + r.width / 2.0)
+                && inside(r.y + r.height / 2.0)
+                && r.width >= MIN_SIDE
+                && r.height >= MIN_SIDE
+                && r.width <= 1.0
+                && r.height <= 1.0)
+            {
+                return invalid("a slice's rectangle is outside the picture");
+            }
+        } else if !(inside(r.x)
             && inside(r.y)
             && r.width >= MIN_SIDE
             && r.height >= MIN_SIDE
