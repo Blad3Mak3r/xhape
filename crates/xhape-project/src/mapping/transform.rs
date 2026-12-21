@@ -369,6 +369,9 @@ fn rotate(point: Point, anchor: Point, viewport: Size, angle: f64) -> Point {
     )
 }
 
+/// The degrees of the steps a rotation snaps to.
+const ROTATION_STEP: f64 = 15.0;
+
 fn shortest_angle(angle: f64) -> f64 {
     let pi = std::f64::consts::PI;
     (angle + pi).rem_euclid(2.0 * pi) - pi
@@ -444,6 +447,44 @@ fn snap_rotation(
         }
     }
     best
+}
+
+/// The turn that puts what is rotated at a whole step of `ROTATION_STEP`: an edge of the selection when it has two
+/// points or more (so a slice already tilted snaps its edges to the horizontal, the vertical and the diagonals).
+/// A lone vertex has no orientation and keeps to the shapes and the grid. Only when the farthest point travels at
+/// most `tolerance` pixels.
+fn snap_rotation_angle(
+    selected: &[Point],
+    anchor: Point,
+    viewport: Size,
+    angle: f64,
+    tolerance: f32,
+) -> Option<f64> {
+    let pixels = |from: Point, to: Point| {
+        let offset = difference(to, from);
+        (
+            f64::from(offset.x) * f64::from(viewport.width),
+            f64::from(offset.y) * f64::from(viewport.height),
+        )
+    };
+    let [first, second, ..] = selected else {
+        return None;
+    };
+    let (x, y) = pixels(*first, *second);
+    let radius = selected
+        .iter()
+        .map(|point| {
+            let (x, y) = pixels(anchor, *point);
+            x.hypot(y)
+        })
+        .fold(0.0, f64::max);
+    if radius <= f64::EPSILON {
+        return None;
+    }
+    let step = ROTATION_STEP.to_radians();
+    let current = y.atan2(x) + angle;
+    let delta = shortest_angle((current / step).round() * step - current);
+    (2.0 * radius * (delta / 2.0).sin().abs() <= f64::from(tolerance)).then_some(delta)
 }
 
 fn snap_rotation_segment(
@@ -647,7 +688,20 @@ pub fn preview_mapping_transform(
                 rotation,
                 snap.tolerance,
             );
-            if let Some((correction, segment)) = segment
+            let step = snap_rotation_angle(&selected, anchor, *viewport, rotation, snap.tolerance);
+            let nearest = |other: Option<f64>| {
+                step.is_some_and(|step| other.is_none_or(|delta| step.abs() < delta.abs()))
+            };
+            if nearest(
+                segment
+                    .as_ref()
+                    .map(|(c, _)| *c)
+                    .into_iter()
+                    .chain(axis.as_ref().map(|(c, _)| *c))
+                    .min_by(|a, b| a.abs().total_cmp(&b.abs())),
+            ) {
+                rotation = shortest_angle(rotation + step.unwrap_or_default());
+            } else if let Some((correction, segment)) = segment
                 && axis
                     .as_ref()
                     .is_none_or(|(delta, _)| correction.abs() < delta.abs())
@@ -964,6 +1018,40 @@ mod tests {
         assert!((point.x - 0.55).abs() < 0.0001);
         let radius = |point: Point| ((point.x - 0.5) * 200.0).hypot((point.y - 0.5) * 100.0);
         assert!((radius(point) - radius(Point { x: 0.4, y: 0.4 })).abs() < 0.0001);
+    }
+
+    #[test]
+    fn rotating_a_slice_snaps_its_edge_to_a_step_of_fifteen_degrees() {
+        let mut screen = screen();
+        screen.slices[0].corners = [
+            Point { x: 0.4, y: 0.4 },
+            Point { x: 0.6, y: 0.4 },
+            Point { x: 0.6, y: 0.6 },
+            Point { x: 0.4, y: 0.6 },
+        ];
+        let target = json!([{"kind": "sliceOutput", "id": "slice", "points": [0, 1, 2, 3]}]);
+        // The pointer turns the slice 14.2 degrees about its centre, at 100 x 100 pixels.
+        let turned = 14.2_f64.to_radians();
+        let to = json!({"x": 0.5 + 0.1 * turned.cos(), "y": 0.5 + 0.1 * turned.sin()});
+        let edge = |snap: Option<f64>| {
+            let mut screen = screen.clone();
+            let transform = serde_json::from_value(json!({
+                "targets": target,
+                "gesture": {"kind": "rotate", "from": {"x": 0.6, "y": 0.5}, "to": to,
+                            "anchor": {"x": 0.5, "y": 0.5}},
+                "viewport": {"width": 100, "height": 100},
+                "snap": snap.map(|tolerance| json!({"tolerance": tolerance})),
+            }))
+            .unwrap();
+            apply_mapping_transform(&mut screen, &transform).unwrap();
+            let [a, b, ..] = screen.slices[0].corners;
+            f64::from(b.y - a.y)
+                .atan2(f64::from(b.x - a.x))
+                .to_degrees()
+        };
+        assert!((edge(None) - 14.2).abs() < 0.01);
+        assert!((edge(Some(4.0)) - 15.0).abs() < 0.01);
+        assert!((edge(Some(0.1)) - 14.2).abs() < 0.01);
     }
 
     #[test]
