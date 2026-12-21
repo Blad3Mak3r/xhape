@@ -8,9 +8,10 @@ use xhape_project::vj::{
     MAX_SCALE, MAX_SPEED, MAX_TRANSITION, MIN_SPEED, ModTarget, Playback, Scope, TEMPO_BEATS,
     Tempo, Transform, TransformField, Trigger, Vj, VjOp,
 };
-use xhape_project::vj_mapping::Target;
+use xhape_project::vj_mapping::{ColourOwner, Target};
 use xhape_project::{MediaKind, VideoAsset, VideoFit, media_kind};
 
+use super::colour;
 use super::dashboard;
 use super::effects::stack;
 use super::modulation::{self, Range};
@@ -1158,7 +1159,7 @@ fn group_rows(vj: &Vj, group: &Group, state: &State) -> Vec<Row> {
 
 /// The master colours of the grid: each with its name and colour, and a button that adds one. The fields of effects
 /// and generators follow them from their palette.
-fn masters(vj: &Vj) -> Vec<Row> {
+fn masters(vj: &Vj, open: &std::collections::HashSet<String>) -> Vec<Row> {
     let mut out = vec![section("masters", "vj.inspector.masters")];
     for master in &vj.master_colours {
         let id = format!("masters/{}", master.id);
@@ -1192,20 +1193,22 @@ fn masters(vj: &Vj) -> Vec<Row> {
             },
         ));
         let colour_of = master.id.clone();
-        out.push(Row::new(
-            format!("{id}/colour"),
+        let set: super::Setter<String> = Rc::new(move |colour| {
+            Some(VjOp::MasterColourSet {
+                id: colour_of.clone(),
+                colour,
+            })
+        });
+        out.extend(colour::colour_rows(
+            &format!("{id}/colour"),
             Word::key("vj.master.colour"),
-            Control::Colour {
-                value: master.colour.clone(),
-                set: Rc::new(move |colour| {
-                    Some(VjOp::MasterColourSet {
-                        id: colour_of.clone(),
-                        colour,
-                    })
-                }),
-                masters: Rc::default(),
-                can_link: false,
+            &ColourOwner::Master {
+                master: master.id.clone(),
             },
+            &master.colour,
+            &set,
+            None,
+            open,
         ));
     }
     // The first number no master has, so that the id stays the same until a master is added.
@@ -1237,7 +1240,7 @@ fn composition(vj: &Vj, state: &State) -> Vec<Row> {
         "composition/note",
         Word::key("vj.composition.note"),
     )];
-    out.extend(masters(vj));
+    out.extend(masters(vj, &state.open));
     out.extend(stack(
         vj,
         &EffectTarget::Composition,

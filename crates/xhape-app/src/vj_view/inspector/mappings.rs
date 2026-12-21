@@ -8,7 +8,9 @@ use std::rc::Rc;
 use xhape_project::VideoAsset;
 use xhape_project::vj::{Vj, VjOp};
 use xhape_project::vj_feedback::Lights;
-use xhape_project::vj_mapping::{ButtonMode, Class, Follow, Knob, Mapping, Source, Target};
+use xhape_project::vj_mapping::{
+    ButtonMode, Channel, Class, ColourOwner, Follow, Knob, Mapping, Source, Target,
+};
 
 use super::build::{clip_word, layer_word};
 use super::effects;
@@ -180,6 +182,26 @@ pub fn target_word(vj: &Vj, videos: &[VideoAsset], target: &Target) -> Word {
                 _ => of(name, what()),
             }
         }
+        Target::Colour { owner, channel } => {
+            let place = match owner {
+                ColourOwner::Master { master } => vj
+                    .master(master)
+                    .map_or_else(missing, |master| Word::raw(&master.name)),
+                ColourOwner::Effect { effect, param } => {
+                    let name = vj
+                        .find_effect(effect)
+                        .map_or_else(missing, |found| effects::name(vj, found));
+                    of(
+                        name,
+                        Word::first(&[format!("vj.effect.param.{param}")], param),
+                    )
+                }
+                ColourOwner::Generator { clip: id, name } => {
+                    of(clip(id), Word::first(&[format!("vj.gen.{name}")], name))
+                }
+            };
+            of(place, Word::key(format!("vj.colour.{}", channel.name())))
+        }
         Target::Dashboard { knob } => knob_word(&vj.dashboard, *knob),
         Target::LayerDashboard { layer, knob } => {
             let knobs = vj
@@ -251,6 +273,11 @@ pub(super) fn units(vj: &Vj, target: &Target) -> (f64, String, usize) {
         | Target::Dashboard { .. }
         | Target::LayerDashboard { .. }
         | Target::ClipDashboard { .. } => (100.0, "%".into(), 0),
+        Target::Colour { channel, .. } => match channel {
+            Channel::Red | Channel::Green | Channel::Blue => (255.0, String::new(), 0),
+            Channel::Hue => (360.0, "°".into(), 0),
+            Channel::Saturation | Channel::Value => (100.0, "%".into(), 0),
+        },
         Target::LayerTransition { .. } => (1.0, "s".into(), 1),
         Target::Bpm => (1.0, "BPM".into(), 0),
         Target::ClipSpeed { .. } => (1.0, "×".into(), 2),

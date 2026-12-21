@@ -1033,6 +1033,13 @@ export global Words {
         if key == "vj.inspector.transform" { return @tr("vj.inspector.transform" => "Transform"); }
         if key == "vj.inspector.masters" { return @tr("vj.inspector.masters" => "Master colours"); }
         if key == "vj.master.add" { return @tr("vj.master.add" => "Add master colour"); }
+        if key == "vj.colour.faders" { return @tr("vj.colour.faders" => "Faders"); }
+        if key == "vj.colour.red" { return @tr("vj.colour.red" => "Red"); }
+        if key == "vj.colour.green" { return @tr("vj.colour.green" => "Green"); }
+        if key == "vj.colour.blue" { return @tr("vj.colour.blue" => "Blue"); }
+        if key == "vj.colour.hue" { return @tr("vj.colour.hue" => "Hue"); }
+        if key == "vj.colour.saturation" { return @tr("vj.colour.saturation" => "Saturation"); }
+        if key == "vj.colour.value" { return @tr("vj.colour.value" => "Value"); }
         if key == "vj.master.name" { return @tr("vj.master.name" => "Name"); }
         if key == "vj.master.colour" { return @tr("vj.master.colour" => "Colour"); }
         if key == "vj.master.remove" { return @tr("vj.master.remove" => "Remove master colour"); }
@@ -1450,6 +1457,7 @@ export global Words {
     }
 
     public pure function label-vj-inspector-3(key: string) -> string {
+        if key == "vj.map.target.colour" { return @tr("vj.map.target.colour" => "Colour fader"); }
         if key == "vj.map.target.dashboard" { return @tr("vj.map.target.dashboard" => "Dashboard knob"); }
         if key == "vj.map.target.layerDashboard" { return @tr("vj.map.target.layerDashboard" => "Layer dashboard knob"); }
         if key == "vj.map.target.clipDashboard" { return @tr("vj.map.target.clipDashboard" => "Clip dashboard knob"); }
@@ -1903,6 +1911,7 @@ export global Words {
         if key == "status.snapshotSaved" { return @tr("status.snapshotSaved" => "Snapshot saved: {0}", value); }
         if key == "status.recordSaved" { return @tr("status.recordSaved" => "Recording saved: {0}", value); }
         if key == "status.opened" { return @tr("status.opened" => "Opened {0}", value); }
+        if key == "vj.colour.viaMaster" { return @tr("vj.colour.viaMaster" => "Mapped through the master colour {0}", value); }
         if key == "vj.layer.default" { return @tr("vj.layer.default" => "Layer {0}", value); }
         if key == "vj.group.default" { return @tr("vj.group.default" => "Group {0}", value); }
         if key == "vj.group.layers" { return @tr("vj.group.layers" => "{0} layers", value); }

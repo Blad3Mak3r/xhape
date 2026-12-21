@@ -10,8 +10,9 @@ use serde_json::{Map, Value};
 use xhape_project::generator;
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
-use xhape_project::vj_mapping::Target;
+use xhape_project::vj_mapping::{ColourOwner, Target};
 
+use super::colour;
 use super::modulation::{self, Range, beat_label};
 use super::{Choice, Control, Number, Row, Setter, Word};
 
@@ -288,6 +289,20 @@ impl Owner<'_> {
                     })
                 })
             }
+        }
+    }
+
+    /// The colour setting `key` of the owner, as a mapping names it.
+    fn colour_owner(&self, key: &str) -> ColourOwner {
+        match self {
+            Self::Effect(effect) => ColourOwner::Effect {
+                effect: effect.id.clone(),
+                param: key.into(),
+            },
+            Self::Generator(clip, _) => ColourOwner::Generator {
+                clip: clip.id.clone(),
+                name: key.into(),
+            },
         }
     }
 
@@ -632,19 +647,20 @@ fn rows(
             }
             Spec::Colour(key) => {
                 let (settings, make, name) = (settings.clone(), make.clone(), key.clone());
-                out.push(Row::new(
-                    row_id,
+                let value = text(key);
+                let set: Setter<String> = Rc::new(move |colour| {
+                    let mut next = (*settings).clone();
+                    next.insert(name.clone(), Value::from(colour));
+                    make(next)
+                });
+                out.extend(colour::colour_rows(
+                    &format!("{id}/{key}"),
                     owner.label(key),
-                    Control::Colour {
-                        masters: masters.clone(),
-                        can_link: true,
-                        value: text(key),
-                        set: Rc::new(move |colour| {
-                            let mut next = (*settings).clone();
-                            next.insert(name.clone(), Value::from(colour));
-                            make(next)
-                        }),
-                    },
+                    &owner.colour_owner(key),
+                    &value,
+                    &set,
+                    Some(masters),
+                    open,
                 ));
             }
             Spec::Flag(key) => {
