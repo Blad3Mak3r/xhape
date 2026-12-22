@@ -1564,11 +1564,14 @@ impl VjEditor {
         let live = op.is_live();
         match self.app.vj_edit(Some(project), op) {
             Ok(state) => {
-                let document = &mut self.state.borrow_mut().document;
-                if live {
-                    document.apply_live(state.project, state.active);
-                } else {
-                    document.apply(state.project, state.active);
+                {
+                    // Let go before `after_edit`, which borrows the state again.
+                    let document = &mut self.state.borrow_mut().document;
+                    if live {
+                        document.apply_live(state.project, state.active);
+                    } else {
+                        document.apply(state.project, state.active);
+                    }
                 }
                 self.after_edit();
             }
