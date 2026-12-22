@@ -119,7 +119,8 @@ impl Running {
         let events = context.events.clone();
         let mut back = DeviceLane::default();
         running.spawn_lane("xhape-device", move || {
-            let lost = reader.position().device_lost;
+            // A prepared show is not reopened under the operator: they leave it and prepare again.
+            let lost = reader.position().device_lost && reader.show().is_none();
             if back.back(lost, Instant::now(), || device.is_present()) {
                 log::info!("audio device is back");
                 events.emit(Event::OutputDeviceBack);

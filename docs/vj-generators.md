@@ -232,6 +232,7 @@ flashes, with no echoes, nothing is drawn.
 
 The picture of a camera or a capture card, like a source in Resolume. The clip stores the device by **name**, so the
 project finds it again on the same machine, and the picture is stretched to the composition like any generator.
+Pick the device in the clip inspector, from the cameras the computer lists; if it lists none, type the name.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |

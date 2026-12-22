@@ -117,6 +117,8 @@ composition. Its rectangle (**Input**) is a part of the source picture, which is
 
 A slice can be renamed, hidden without losing its place, or have its corners put back where its rectangle is
 (**Reset corners**). **Remove all slices** goes back to the whole picture. Every drag and typed value is one undo step.
+Advanced Output has its own undo history: its undo and redo shortcuts step through the changes made in that window,
+and undo in the main window leaves them alone.
 
 The mapping is kept in fractions of the picture and the screen, so it keeps its shape when the show moves to a display
 with another resolution.

@@ -75,11 +75,11 @@ impl App {
         crate::video::files::poster_jpeg(path)
     }
 
-    /// The thumbnails of a hover over a file of the library, which refuses one that is not in it.
-    pub fn vj_library_hover(&self, path: &Path, moving: bool) -> Result<VideoThumbs> {
+    /// The preview of a hover over a file of the library, which refuses one that is not in it.
+    pub fn vj_library_hover(&self, path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
         if !read(&self.vj_library_file())?.contains(path) {
             return Err(ProjectError::Invalid("media is not in the library".into()));
         }
-        crate::video::files::hover_thumbs(path, moving)
+        crate::video::files::hover_jpeg(path)
     }
 }

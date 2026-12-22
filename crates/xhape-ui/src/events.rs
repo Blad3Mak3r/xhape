@@ -89,6 +89,14 @@ pub fn bridge(app: &Arc<App>) {
             let source = source.clone();
             crate::shell::on_vj(move |editor| editor.map_refused(source));
         }
+        Event::OutputDeviceBack => {
+            crate::shell::on_editor(|editor| editor.device_back());
+            crate::shell::on_vj(|editor| editor.device_back());
+        }
+        Event::RecoveryError => {
+            crate::shell::on_editor(|editor| editor.autosave_failed());
+            crate::shell::on_vj(|editor| editor.autosave_failed());
+        }
         _ => {}
     });
 }

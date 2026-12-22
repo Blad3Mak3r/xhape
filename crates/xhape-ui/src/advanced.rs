@@ -100,7 +100,13 @@ pub(crate) trait Host: Sized + 'static {
     fn project(&self) -> std::cell::Ref<'_, xhape_project::Project>;
     fn accepts_project_input(&self) -> bool;
     fn shortcut(&self, combo: &str) -> Option<String>;
-    fn step_history(self: &Rc<Self>, undo: bool);
+    /// Undoes or redoes a step of the Advanced Output window's own history.
+    fn step_output_history(self: &Rc<Self>, undo: bool);
+    /// Takes the answer to an Advanced Output command as a step of that history.
+    fn apply_mapping(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<ProjectState>,
+    ) -> Result<(), String>;
     fn apply_output(
         self: &Rc<Self>,
         answer: xhape_project::Result<ProjectState>,
@@ -124,7 +130,7 @@ pub(crate) trait Host: Sized + 'static {
                 }
                 let project = editor.project().clone();
                 let answer = op.and_then(|op| editor.backend().video_screen_edit(project, op));
-                if let Err(message) = editor.apply_output(answer) {
+                if let Err(message) = editor.apply_mapping(answer) {
                     editor.output_error(message);
                 }
             },
@@ -1153,7 +1159,7 @@ impl<E: Host> AdvancedOutput<E> {
             inner.ao.cancel();
             inner.ao.selection.points.clear();
         }
-        editor.step_history(undo);
+        editor.step_output_history(undo);
         true
     }
 
@@ -1206,7 +1212,7 @@ impl<E: Host> AdvancedOutput<E> {
             return;
         }
         let project = editor.project().clone();
-        let answered = editor.apply_output(ask(&self.app, project));
+        let answered = editor.apply_mapping(ask(&self.app, project));
         let mut inner = self.inner.borrow_mut();
         match answered {
             Ok(()) => {
@@ -1257,7 +1263,7 @@ impl<E: Host> AdvancedOutput<E> {
                 let Some(ao) = ao else {
                     return;
                 };
-                if let Err(err) = editor.apply_output(answer) {
+                if let Err(err) = editor.apply_mapping(answer) {
                     ao.inner.borrow_mut().message = err;
                     return ao.draw();
                 }

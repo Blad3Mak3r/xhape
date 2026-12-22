@@ -153,7 +153,7 @@ impl<E: Host> AdvancedOutput<E> {
         let Some(answer) = answer else { return };
         let ao = editor.slot().borrow().clone();
         let Some(ao) = ao else { return };
-        let result = editor.apply_output(answer);
+        let result = editor.apply_mapping(answer);
         ao.inner.borrow_mut().message = match result {
             Ok(()) => done,
             Err(err) => {

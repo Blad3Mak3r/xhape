@@ -8,15 +8,25 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use xhape_app::video::VideoThumbs;
+use xhape_app::vj_view::cells::Media;
 use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::inspector::{Focus, Tab as Inspected};
-use xhape_app::vj_view::library::{self, Dragged, Entry, Kind, Tab};
+use xhape_app::vj_view::library::{self, Badge, Dragged, Entry, Kind, Picture, Tab};
 use xhape_project::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use xhape_project::vj::EffectTarget;
 use xhape_project::vj_library::{LibraryKind, LibraryOp};
 
 use super::VjEditor;
 use crate::LibraryData;
+
+/// How long the pointer rests on a video before its preview is decoded.
+const HOVER_REST: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// What a preview is read from.
+enum Hovered {
+    File(PathBuf),
+    Asset(String),
+}
 
 impl VjEditor {
     fn on_library<A: 'static>(
@@ -171,6 +181,10 @@ impl VjEditor {
                     e.read_posters();
                 }
             },
+        );
+        self.on_library(
+            |d, f| d.on_hovered(move |tab, at, on| f((tab, at, on))),
+            |e, (tab, at, on)| e.hover_media(tab, at, on),
         );
         self.on_library(
             |d, f| d.on_item_clicked(move |tab, at| f((tab, at))),
@@ -416,6 +430,72 @@ impl VjEditor {
             );
         }
         data.set_unlinking(path.is_some());
+    }
+
+    /// Plays the start of the video under the pointer, once it has rested there.
+    fn hover_media(self: &Rc<Self>, tab: i32, at: i32, on: bool) {
+        let target = Tab::from_index(tab).filter(|_| on).and_then(|tab| {
+            match self.library.borrow().entry(tab, at) {
+                // Pictures stay still; a file that is not ready has nothing to play.
+                Some(Entry::Tile(tile))
+                    if tile.state == Media::Ready
+                        && !matches!(tile.badge, Some(Badge::Still | Badge::Vector)) =>
+                {
+                    match (&tile.picture, &tile.asset) {
+                        (Picture::File(path), _) => {
+                            Some((tile.payload.clone(), Hovered::File(path.clone())))
+                        }
+                        (Picture::Video(_), Some(asset)) => {
+                            Some((tile.payload.clone(), Hovered::Asset(asset.clone())))
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        });
+        let payload = target.as_ref().map(|(payload, _)| payload.clone());
+        self.hover_want.replace(payload);
+        self.window
+            .global::<LibraryData>()
+            .set_preview_payload(Default::default());
+        let Some((payload, target)) = target else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        slint::Timer::single_shot(HOVER_REST, move || {
+            let Some(editor) = weak.upgrade() else {
+                return;
+            };
+            if editor.hover_want.borrow().as_ref() != Some(&payload) {
+                return;
+            }
+            editor.background(
+                move |app| {
+                    match target {
+                        Hovered::File(path) => app.vj_library_hover(&path),
+                        Hovered::Asset(asset) => app.vj_media_hover(&asset),
+                    }
+                    .ok()
+                    .and_then(|(meta, jpeg)| crate::timeline::strip_of(&meta, &jpeg))
+                },
+                move |editor, strip| {
+                    let Some(strip) = strip else { return };
+                    if editor.hover_want.borrow().as_ref() != Some(&payload) {
+                        return;
+                    }
+                    let data = editor.window.global::<LibraryData>();
+                    data.set_preview(crate::vj::picture(
+                        strip.tile_w * strip.count,
+                        strip.tile_h,
+                        &strip.rgba,
+                    ));
+                    data.set_preview_frames(strip.count as i32);
+                    data.set_preview_frame((strip.seconds * 1000.0).max(40.0) as i64);
+                    data.set_preview_payload(payload.into());
+                },
+            );
+        });
     }
 
     /// Links `paths` to the library and shows it.

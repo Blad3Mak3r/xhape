@@ -28,6 +28,11 @@ pub enum OutputChange {
         before: Option<Composition>,
         after: Option<Composition>,
     },
+    /// Screens and composition at once, as a preset or a file of slices changes them.
+    Mapping {
+        before: (Vec<VideoScreen>, Option<Composition>),
+        after: (Vec<VideoScreen>, Option<Composition>),
+    },
     /// A video or image added to the project's media, at `index` of `Project::videos`.
     Media { asset: VideoAsset, index: usize },
 }
@@ -146,7 +151,47 @@ fn rebase(project: &mut Project, change: &OutputChange, forward: bool) -> bool {
             }
             changed
         }
+        OutputChange::Mapping { before, after } => {
+            let (screens, composition) = if forward { after } else { before };
+            let changed =
+                project.output.screens != *screens || project.output.composition != *composition;
+            if changed {
+                project.output.screens = screens.clone();
+                project.output.composition = *composition;
+            }
+            changed
+        }
     }
+}
+
+/// The Advanced Output step that turns `before` into `after`, or `None` when more than the mapping
+/// or one added media entry changed.
+fn output_change(before: &Project, after: &Project) -> Option<OutputChange> {
+    let (old, new) = (&before.output, &after.output);
+    let change = match (
+        old.screens != new.screens,
+        old.composition != new.composition,
+    ) {
+        (true, true) => OutputChange::Mapping {
+            before: (old.screens.clone(), old.composition),
+            after: (new.screens.clone(), new.composition),
+        },
+        (true, false) => OutputChange::Screens {
+            before: old.screens.clone(),
+            after: new.screens.clone(),
+        },
+        (false, true) => OutputChange::Composition {
+            before: old.composition,
+            after: new.composition,
+        },
+        (false, false) => OutputChange::Media {
+            asset: after.videos.get(before.videos.len())?.clone(),
+            index: before.videos.len(),
+        },
+    };
+    let mut rebased = before.clone();
+    rebase(&mut rebased, &change, true);
+    (rebased == *after).then_some(change)
 }
 
 /// A media entry can disappear only when all live and historical project states still work
@@ -322,6 +367,7 @@ impl Document {
         let relevant = |change: &OutputChange| match change {
             OutputChange::Screens { .. } => same_screens,
             OutputChange::Composition { .. } => same_composition,
+            OutputChange::Mapping { .. } => same_screens && same_composition,
             OutputChange::Media { asset, .. } => {
                 unchanged_output_media(&asset.id, &before, &self.project)
             }
@@ -476,12 +522,25 @@ impl Document {
         self.saved = Some(saved);
     }
 
+    /// The backend's answer to an Advanced Output command: a step of that window's history when only
+    /// the mapping or the media changed, else an ordinary edit.
+    pub fn output_apply(&mut self, project: Project, active: String) {
+        match output_change(&self.project, &project) {
+            Some(change) => {
+                self.active = active;
+                self.output_edit(change);
+            }
+            None => self.apply(project, active),
+        }
+    }
+
     /// An Advanced Output edit of the mapping or the media: a history of its own, so the main
     /// editor's undo does not take it back, and the other way round.
     pub fn output_edit(&mut self, change: OutputChange) {
         let noop = match &change {
             OutputChange::Screens { before, after } => before == after,
             OutputChange::Composition { before, after } => before == after,
+            OutputChange::Mapping { before, after } => before == after,
             OutputChange::Media { .. } => false,
         };
         if noop || !self.apply_output_step(&change, true) {
@@ -695,6 +754,26 @@ mod tests {
         doc.output_undo();
         assert!(doc.project().output.screens.is_empty());
         assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn an_advanced_output_answer_goes_to_its_own_history() {
+        let clean = two_timelines();
+        let mut doc = Document::new(clean.clone());
+        let mut answer = clean.clone();
+        answer.output.screens = screens("Screen 1");
+        answer.output.composition = Some(Composition {
+            width: 1280,
+            height: 720,
+        });
+        doc.output_apply(answer.clone(), TL.into());
+        assert!(doc.can_output_undo() && !doc.can_undo());
+        doc.output_undo();
+        assert_eq!(doc.project().output, clean.output);
+
+        // More than the mapping changed: an ordinary step.
+        doc.output_apply(with_gain(&answer, -3.0), TL.into());
+        assert!(doc.can_undo());
     }
 
     #[test]

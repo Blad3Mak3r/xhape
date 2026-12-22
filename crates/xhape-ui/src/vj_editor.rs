@@ -34,6 +34,7 @@ use xhape_app::vj_view::presets::Presets;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
+use xhape_project::generator::Generator;
 use xhape_project::vj::LayerColor;
 use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger};
 use xhape_project::vj_layout::ClipSize;
@@ -191,6 +192,10 @@ pub struct VjEditor {
     mapfile: RefCell<Option<xhape_app::vj_view::mapfile::Pending>>,
     /// The window that converts videos to HAP.
     convert: RefCell<convert::Window>,
+    /// The Live input clip the cameras were last listed for.
+    cameras_for: RefCell<Option<String>>,
+    /// The payload of the media tile under the pointer, while its preview is wanted.
+    hover_want: RefCell<Option<String>>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -238,8 +243,14 @@ impl Host for VjEditor {
     fn accepts_project_input(&self) -> bool {
         self.accepts_project_input()
     }
-    fn step_history(self: &Rc<Self>, undo: bool) {
-        self.step_history(undo)
+    fn step_output_history(self: &Rc<Self>, undo: bool) {
+        self.step_document(|document| {
+            if undo {
+                document.output_undo();
+            } else {
+                document.output_redo();
+            }
+        });
     }
     fn background<T: Send + 'static>(
         &self,
@@ -258,6 +269,20 @@ impl Host for VjEditor {
                 .borrow_mut()
                 .document
                 .apply(state.project, state.active);
+            self.after_edit();
+        }
+        Ok(())
+    }
+    fn apply_mapping(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<xhape_project::ProjectState>,
+    ) -> Result<(), String> {
+        let state = answer.map_err(|e| e.to_string())?;
+        if self.project().meta.id == state.project.meta.id {
+            self.state
+                .borrow_mut()
+                .document
+                .output_apply(state.project, state.active);
             self.after_edit();
         }
         Ok(())
@@ -299,6 +324,38 @@ impl VjEditor {
                 editor.refresh();
             },
         );
+    }
+
+    /// The programme's device can be opened again: the output reopens and the clock stays where it was.
+    pub(crate) fn device_back(self: &Rc<Self>) {
+        let at = self
+            .feed
+            .position
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map(|position| position.frame);
+        let project = self.state.borrow().document.project().clone();
+        let feed = Arc::clone(&self.feed);
+        self.state.borrow_mut().info = None;
+        self.background(
+            move |app| {
+                let info = open_output(app, &project, &feed)?;
+                if let Some(frame) = at {
+                    app.send_transport(Command::Seek(frame))
+                        .map_err(|err| err.to_string())?;
+                }
+                Ok::<_, String>(info)
+            },
+            |editor, opened| {
+                editor.state.borrow_mut().info =
+                    opened.map_err(|err| log::warn!("audio output: {err}")).ok();
+                editor.refresh();
+            },
+        );
+    }
+
+    pub(crate) fn autosave_failed(&self) {
+        self.data().set_message(self.say("autosave.failed").into());
     }
 
     pub(crate) fn update_keys(&self, mut actions: Vec<xhape_project::keymap::ActionView>) {
@@ -371,6 +428,8 @@ impl VjEditor {
             dock: RefCell::default(),
             monitors: RefCell::new(monitors),
             advanced: RefCell::default(),
+            cameras_for: RefCell::default(),
+            hover_want: RefCell::default(),
             map: RefCell::default(),
             mapfile: RefCell::default(),
             convert: RefCell::default(),
@@ -1094,7 +1153,31 @@ impl VjEditor {
     }
 
     /// Puts the document, what the grid plays and the clock into the window.
+    /// Lists the cameras, off the UI thread, each time a Live input clip is selected.
+    fn look_for_cameras(&self) {
+        let selected = {
+            let state = self.state.borrow();
+            let vj = &state.document.project().vj;
+            state.selection.clip.clone().filter(|id| {
+                vj.find_clip(id).is_some_and(|(_, clip)| {
+                    matches!(clip.generator, Some(Generator::LiveInput { .. }))
+                })
+            })
+        };
+        if *self.cameras_for.borrow() == selected {
+            return;
+        }
+        self.cameras_for.replace(selected.clone());
+        if selected.is_some() {
+            self.background(App::vj_capture_devices, |editor, cameras| {
+                editor.inspector.borrow_mut().set_cameras(cameras);
+                editor.refresh();
+            });
+        }
+    }
+
     fn refresh(&self) {
+        self.look_for_cameras();
         let say = |key: &str| self.say(key);
         let with = |key: &str, value: &str| self.say1(key, value);
         let words = Say {
@@ -2497,13 +2580,19 @@ impl VjEditor {
     // ---- The document ----
 
     fn step_history(self: &Rc<Self>, undo: bool) {
+        self.step_document(|document| {
+            if undo {
+                document.undo();
+            } else {
+                document.redo();
+            }
+        });
+    }
+
+    fn step_document(self: &Rc<Self>, step: impl FnOnce(&mut Document)) {
         let project = {
             let mut state = self.state.borrow_mut();
-            if undo {
-                state.document.undo();
-            } else {
-                state.document.redo();
-            }
+            step(&mut state.document);
             state.document.project().clone()
         };
         self.after_edit();

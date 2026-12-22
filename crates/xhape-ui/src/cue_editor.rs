@@ -346,8 +346,14 @@ impl Host for CueEditor {
     fn accepts_project_input(&self) -> bool {
         self.accepts_project_input() && !self.editing.get() && !self.state.borrow().show_locked
     }
-    fn step_history(self: &Rc<Self>, undo: bool) {
-        self.step_history(undo)
+    fn step_output_history(self: &Rc<Self>, undo: bool) {
+        self.step_document(|document| {
+            if undo {
+                document.output_undo();
+            } else {
+                document.output_redo();
+            }
+        });
     }
     fn background<T: Send + 'static>(
         &self,
@@ -363,6 +369,21 @@ impl Host for CueEditor {
         let state = answer.map_err(|e| e.to_string())?;
         if self.project().meta.id == state.project.meta.id {
             self.edited(Ok(state));
+        }
+        Ok(())
+    }
+    fn apply_mapping(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<xhape_project::ProjectState>,
+    ) -> Result<(), String> {
+        let state = answer.map_err(|e| e.to_string())?;
+        if self.project().meta.id == state.project.meta.id {
+            self.state
+                .borrow_mut()
+                .document
+                .output_apply(state.project, state.active);
+            self.reload_timeline();
+            self.after_edit_state();
         }
         Ok(())
     }
@@ -3389,6 +3410,21 @@ impl CueEditor {
         }
     }
 
+    /// The programme's device can be opened again: the output reopens and the playhead stays where it was.
+    pub(crate) fn device_back(self: &Rc<Self>) {
+        let at = self.state.borrow().position.map(|position| position.frame);
+        // With no output, Play tries again should this attempt fail.
+        self.state.borrow_mut().info = None;
+        match at {
+            Some(frame) => self.reopen_output_then(Command::Seek(frame)),
+            None => self.reopen_output(),
+        }
+    }
+
+    pub(crate) fn autosave_failed(&self) {
+        self.tell("autosave.failed");
+    }
+
     /// The dispatcher released the old output. Keep local edits and change only the active timeline.
     pub(crate) fn timeline_advanced(self: &Rc<Self>, project: &str, active: String) {
         {
@@ -3501,16 +3537,22 @@ impl CueEditor {
     // ---- The document ----
 
     fn step_history(self: &Rc<Self>, undo: bool) {
+        self.step_document(|document| {
+            if undo {
+                document.undo();
+            } else {
+                document.redo();
+            }
+        });
+    }
+
+    fn step_document(self: &Rc<Self>, step: impl FnOnce(&mut Document)) {
         let project = {
             let mut state = self.state.borrow_mut();
             if state.show_locked {
                 return;
             }
-            if undo {
-                state.document.undo();
-            } else {
-                state.document.redo();
-            }
+            step(&mut state.document);
             state.document.project().clone()
         };
         self.reload_timeline();

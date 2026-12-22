@@ -833,6 +833,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             generator,
             &Rc::new(vj.master_colours.clone()),
             &state.open,
+            &state.cameras,
         );
         if !settings.is_empty() {
             out.push(section(

@@ -44,6 +44,8 @@ pub(super) enum Spec {
         options: Vec<String>,
     },
     Colour(String),
+    /// The `device` of a Live input, picked among the cameras the system lists, as `(name, label)`.
+    Camera(Vec<(String, String)>),
     Flag(String),
     Text(String),
     Font(String),
@@ -55,6 +57,7 @@ impl Spec {
             Self::Number(number) => &number.key,
             Self::Snap { key, .. } | Self::Choice { key, .. } => key,
             Self::Colour(key) | Self::Flag(key) | Self::Text(key) | Self::Font(key) => key,
+            Self::Camera(_) => "device",
         }
     }
 }
@@ -146,7 +149,7 @@ fn choice(key: &str, options: &[&str]) -> Spec {
 }
 
 /// The settings of a generator, by its kind.
-fn generator_specs(generator: &Generator) -> Vec<Spec> {
+fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<Spec> {
     let colour = |key: &str| Spec::Colour(key.into());
     let number = |name: &str| generator_number(name);
     let kind = serde_json::to_value(generator)
@@ -229,7 +232,12 @@ fn generator_specs(generator: &Generator) -> Vec<Spec> {
             Some(choice("order", &["list", "leftToRight", "topToBottom"])),
         ],
         "liveInput" => vec![
-            Some(Spec::Text("device".into())),
+            Some(if cameras.is_empty() {
+                // Nothing to pick from: the name can still be typed.
+                Spec::Text("device".into())
+            } else {
+                Spec::Camera(cameras.to_vec())
+            }),
             Some(choice(
                 "size",
                 &["auto", "1280x720", "1920x1080", "3840x2160"],
@@ -454,10 +462,11 @@ pub(super) fn generator_rows(
     generator: &Generator,
     masters: &Rc<Vec<MasterColour>>,
     open: &HashSet<String>,
+    cameras: &[(String, String)],
 ) -> Vec<Row> {
     rows(
         &Owner::Generator(clip, generator),
-        &generator_specs(generator),
+        &generator_specs(generator, cameras),
         false,
         masters,
         open,
@@ -734,6 +743,45 @@ fn rows(
                                     next.insert("style".into(), Value::from(fallback.as_str()));
                                 }
                             }
+                            make(next)
+                        }),
+                    },
+                ));
+            }
+            Spec::Camera(cameras) => {
+                let current_value = text("device");
+                let mut devices = cameras.clone();
+                // Keep a camera that is not plugged in (or none yet) visible without changing the project.
+                let current = devices
+                    .iter()
+                    .position(|(name, _)| *name == current_value)
+                    .unwrap_or_else(|| {
+                        let label = if current_value.is_empty() {
+                            "—".into()
+                        } else {
+                            current_value.clone()
+                        };
+                        devices.insert(0, (current_value.clone(), label));
+                        0
+                    });
+                let choices = devices
+                    .iter()
+                    .map(|(_, label)| Choice {
+                        word: Word::raw(label),
+                        heading: false,
+                    })
+                    .collect();
+                let (settings, make) = (settings.clone(), make.clone());
+                out.push(Row::new(
+                    row_id,
+                    owner.label("device"),
+                    Control::Select {
+                        options: choices,
+                        current: Some(current),
+                        pick: Rc::new(move |at| {
+                            let (name, _) = devices.get(at)?;
+                            let mut next = (*settings).clone();
+                            next.insert("device".into(), Value::from(name.as_str()));
                             make(next)
                         }),
                     },
