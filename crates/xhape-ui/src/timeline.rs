@@ -1404,7 +1404,7 @@ impl TimelineView {
         }
         let hit = self.lanes.hit(self.px, cx, cy).and_then(|hit| hit.item);
         let Some((id, part)) = hit else {
-            let base = if mods.shift || mods.ctrl {
+            let base = if (mods.shift || mods.ctrl) && self.selected_kind() != Some(Kind::Voice) {
                 self.selected.clone()
             } else {
                 self.set_selection(window, Vec::new());
@@ -1456,7 +1456,7 @@ impl TimelineView {
             return;
         }
         let mut click = Click::None;
-        if pick && mods.ctrl {
+        if pick && mods.ctrl && self.selected_kind() != Some(Kind::Voice) {
             if self.picked.contains(&id) {
                 click = Click::Toggle;
             } else {
@@ -1467,9 +1467,6 @@ impl TimelineView {
             click = Click::Collapse;
         } else {
             self.set_selection(window, vec![id.clone()]);
-        }
-        if !pick {
-            return;
         }
         let group = self.selected.len() >= 2 && self.picked.contains(&id);
         let ids = if group {
@@ -1656,6 +1653,8 @@ impl TimelineView {
                 // The box the item fills in its lane: a clip nearly all of it, a tag its strip.
                 let (top, h) = if lane.kind.is_clip() {
                     (6.0, lane.h - 12.0)
+                } else if lane.kind == Kind::Voice {
+                    (10.0, lane.h - 20.0)
                 } else {
                     (8.0, 20.0)
                 };
@@ -1684,11 +1683,7 @@ impl TimelineView {
                 ..
             } => {
                 if by != 0 {
-                    return Some(Request::Move {
-                        ids: drag.ids,
-                        delta: by,
-                        ripple: self.ripple,
-                    });
+                    return Some(self.lanes.move_request(drag.ids, by, self.ripple));
                 }
                 match click {
                     Click::Collapse => self.set_selection(window, vec![id]),

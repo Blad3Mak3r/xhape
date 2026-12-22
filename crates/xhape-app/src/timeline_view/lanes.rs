@@ -100,6 +100,8 @@ pub struct Item {
     /// The id of the clip, note, event or order in the project.
     pub id: String,
     pub start: f64,
+    /// The order's frame can be the end of its audio, independently of the visible start.
+    pub voice_anchor: Option<u64>,
     pub len: f64,
     pub label: String,
     /// The second part of the label: a tempo, the picture size, an address.
@@ -272,6 +274,7 @@ impl Lanes {
                         items.push(Item {
                             id: clip.id.clone(),
                             start: clip.start as f64,
+                            voice_anchor: None,
                             len,
                             label: clip.name.clone().unwrap_or(name),
                             detail,
@@ -414,6 +417,7 @@ impl Lanes {
                             VoiceStatus::Stale => (3, "voice.status.stale"),
                         };
                         item.state = state;
+                        item.voice_anchor = Some(order.at);
                         item.detail = (words.say)(key);
                         if let Some(view) = view {
                             if view.before_origin {
@@ -1062,6 +1066,14 @@ mod tests {
                 &Words {
                     say: &str::to_owned,
                 },
+            );
+            // Dragging the visible start to zero moves the end anchor to frame 25.
+            assert_eq!(
+                lanes.move_request(vec!["order".into()], -75, xhape_project::Ripple::Off),
+                super::super::edit::Request::Operator(xhape_project::OperatorOp::MoveOrder {
+                    id: "order".into(),
+                    at: 25,
+                })
             );
             for px in [0.4, 4.] {
                 let slot = lanes.slot(&lanes.lanes[0], 0, &view(px, 0.), &media);
