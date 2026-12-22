@@ -93,6 +93,16 @@ pub fn bridge(app: &Arc<App>) {
             crate::shell::on_editor(|editor| editor.device_back());
             crate::shell::on_vj(|editor| editor.device_back());
         }
+        Event::TransportFailed(error) => {
+            let (cue, vj) = (error.clone(), error.clone());
+            crate::shell::on_editor(move |editor| editor.transport_failed(&cue));
+            crate::shell::on_vj(move |editor| editor.transport_failed(&vj));
+        }
+        Event::PanicFailed(what) => {
+            let (cue, vj) = (what.clone(), what.clone());
+            crate::shell::on_editor(move |editor| editor.panic_failed(&cue));
+            crate::shell::on_vj(move |editor| editor.panic_failed(&vj));
+        }
         Event::RecoveryError => {
             crate::shell::on_editor(|editor| editor.autosave_failed());
             crate::shell::on_vj(|editor| editor.autosave_failed());

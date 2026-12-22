@@ -647,6 +647,14 @@ msgctxt "panic.sent"
 msgid "MIDI panic sent (ports: {0})"
 msgstr "Pánico MIDI enviado (puertos: {0})"
 
+msgctxt "transport.failed"
+msgid "The transport did not do it: {0}"
+msgstr "El transporte no ha respondido: {0}"
+
+msgctxt "prefs.oscNetwork"
+msgid "OSC from other devices on the network"
+msgstr "OSC desde otros dispositivos de la red"
+
 msgctxt "panic.failed"
 msgid "MIDI panic could not reach: {0}"
 msgstr "El pánico MIDI no llegó a: {0}"

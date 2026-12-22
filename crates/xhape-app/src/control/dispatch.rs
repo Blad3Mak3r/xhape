@@ -102,6 +102,7 @@ impl Dispatcher {
                 };
                 if let Err(e) = self.app.show_action(action) {
                     log::warn!("show control failed: {e}");
+                    self.failed(e.to_string());
                 }
             }
             ControlAction::Play => self.transport(Command::Play, true),
@@ -130,13 +131,26 @@ impl Dispatcher {
             }
             ControlAction::Panic => {
                 self.transport(Command::Stop, false);
-                if let Err(err) = self.app.panic_from_open_project() {
-                    log::warn!("remote control: panic failed: {err}");
+                match self.app.panic_from_open_project() {
+                    Ok(report) if report.failed.is_empty() => {}
+                    Ok(report) => self
+                        .app
+                        .events()
+                        .emit(Event::PanicFailed(report.failed.join(", "))),
+                    Err(err) => {
+                        log::warn!("remote control: panic failed: {err}");
+                        self.app.events().emit(Event::PanicFailed(err));
+                    }
                 }
             }
             ControlAction::ViewEdit => self.tell(WindowAction::ViewEdit),
             ControlAction::ViewLive => self.tell(WindowAction::ViewLive),
         }
+    }
+
+    /// The operator is at the window or at the controller: the window says what was not done.
+    fn failed(&self, error: String) {
+        self.app.events().emit(Event::TransportFailed(error));
     }
 
     fn tell(&self, action: WindowAction) {
@@ -150,7 +164,10 @@ impl Dispatcher {
             Ok(()) => {}
             Err(OutputError::NotRunning) if open => self.tell(WindowAction::Play),
             Err(OutputError::NotRunning) => log::debug!("remote control: no output is open"),
-            Err(err) => log::warn!("remote control: {command:?} failed: {err}"),
+            Err(err) => {
+                log::warn!("remote control: {command:?} failed: {err}");
+                self.failed(err.to_string());
+            }
         }
     }
 

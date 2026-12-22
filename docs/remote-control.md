@@ -24,7 +24,8 @@ the page shows ("Missing"), never an error.
 | Edit view, Live view | Switches the view, as Ctrl+1 / Ctrl+2. Refused while the show plays, and while the show is locked (Edit only). |
 | MIDI panic | Stops the transport, then sends All Sound Off, Reset All Controllers and All Notes Off on all 16 channels of every MIDI port the project uses (its MIDI tracks and MTC outputs). It works with no output open and is never refused by the show lock. The window has it as the press-and-hold button of the Live bar, Transport > MIDI panic and **Ctrl+Shift+P** (Cmd+Shift+P on macOS). |
 
-Cue, step and seek actions need an output open (it is the transport's). Without one they are ignored and logged.
+Cue, step and seek actions need an output open (it is the transport's). Without one they are ignored and logged. When
+Play, Stop, GO or the MIDI panic fails, from the window or from a remote control, the status line says why.
 
 ## MIDI
 
@@ -179,10 +180,10 @@ step. The format is in [project-format.md](project-format.md#mappings-file-xhape
 
 - `xhape-engine/src/control.rs` decodes MIDI and OSC, maps them to a `ControlAction` and finds the frame of a cue action. It
   is pure and tested without hardware. `control_in.rs` holds the MIDI input port and the UDP socket.
+- `crates/xhape-app/src/control/midi.rs` watches the MIDI port on `xhape-control-midi` and reopens it.
 - `crates/xhape-app/src/control/` keeps the preferences, opens the inputs when the app starts or the preferences change, and runs
   the `xhape-control` thread that executes the actions. The inputs live as long as the app, not as long as an output: the
   output is closed and reopened on every timeline change.
-- `crates/xhape-app/src/control/midi.rs` watches the MIDI port on `xhape-control-midi` and reopens it.
 - What only the window can do (open the output to play, switch the view) is sent to it as the `control-action` event; a
   timeline change reuses `timeline-advanced`. While learning, the next trigger is sent as `control-learned` and not run.
 - Commands: `control_get`, `control_set`, `control_learn`.
