@@ -36,7 +36,9 @@ second and works again when it is back, with nothing to touch; so does one whose
 
 ## OSC
 
-Enable it and pick a UDP port (default **9000**). The addresses are fixed:
+Enable it and pick a UDP port (default **9000**). OSC has no password, so Xhape hears only this computer until you turn on
+**OSC from other devices on the network**, which a tablet or a Stream Deck on another machine needs: anyone on that
+network can then run the show. An installation that already listened to the network keeps doing it. The addresses are fixed:
 
 | Address | Argument |
 | --- | --- |

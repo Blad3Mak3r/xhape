@@ -2,7 +2,7 @@
 
 Addresses start with `/xhape/`. Enable OSC in Preferences > Remote control. UDP uses the existing port (9000 by default).
 TCP is independently enabled on the same numeric port. The listen address is installation-local,
-defaults to `0.0.0.0`, and can be set to `127.0.0.1` for local-only operation. No project stores
+defaults to `127.0.0.1`, this computer only, and is `0.0.0.0` with **OSC from other devices on the network** on. No project stores
 network listener settings. This is a trusted local show-control network interface, without login.
 
 Existing `/xhape/play`, `/xhape/pause`, `/xhape/toggle`, `/xhape/stop`, cue and marker navigation (`/xhape/marker/next`, `/xhape/marker/prev`), timeline

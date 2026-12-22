@@ -83,12 +83,25 @@ pub struct OscPrefs {
     pub port: u16,
 }
 
+impl OscPrefs {
+    /// Whether other devices of the network can reach it: OSC has no password, so this is a choice.
+    pub fn from_network(&self) -> bool {
+        self.bind_address
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| !address.is_loopback())
+    }
+
+    pub fn set_from_network(&mut self, on: bool) {
+        self.bind_address = if on { "0.0.0.0" } else { "127.0.0.1" }.into();
+    }
+}
+
 impl Default for OscPrefs {
     fn default() -> Self {
         Self {
             enabled: false,
             port: DEFAULT_OSC_PORT,
-            bind_address: "0.0.0.0".into(),
+            bind_address: "127.0.0.1".into(),
             tcp_enabled: true,
         }
     }
