@@ -47,14 +47,17 @@ run the workflow again to build on top of them.
 
 | File | For |
 | --- | --- |
-| `Xhape_<version>_x64-setup.exe` | Windows installer (NSIS). |
-| `Xhape_<version>_amd64.deb`, `Xhape-<version>-1.x86_64.rpm` | Linux packages. |
-| `Xhape_<version>_amd64.AppImage` | Linux, portable. |
+| `Xhape-Windows-x64-setup.exe` | Windows installer (NSIS). |
+| `Xhape-Linux-amd64.deb`, `Xhape-Linux-x86_64.rpm` | Linux packages. |
+| `Xhape-Linux-x86_64.AppImage` | Linux, portable. |
 | `*.sig` | Signatures of the files the updater downloads. |
 | `latest.json` | What the app reads: the newest version and, per platform, the file to download and its signature. |
 
-Every release also contains copies named `Xhape-Windows-x64-setup.exe`, `Xhape-Linux-x86_64.AppImage`,
-`Xhape-Linux-amd64.deb` and `Xhape-Linux-x86_64.rpm`. The website links to these names under `releases/latest/download/`, which
+The workflow checks all seven files before upload and checks the draft's filenames again afterwards.
+If a reused draft contains extra assets, remove those extras from the draft and rerun the workflow.
+
+The updater pins each download to `releases/download/vX.Y.Z/` so it matches the signature in that manifest.
+The website links to the same filenames under `releases/latest/download/`, which
 GitHub always resolves to the newest release, so it never calls the API. The version it shows is the root `package.json` one;
 because a push made with `GITHUB_TOKEN` does not trigger workflows, the `publish` job ends by dispatching `pages.yml`
 (`gh workflow run`) to redeploy the site. The updater uses the versioned files and their signatures.
@@ -106,8 +109,8 @@ entry it does not know (a deb, an rpm) makes it refuse the whole file. `node scr
 
 ```sh
 node scripts/latest-json.mjs --version 0.8.0 --notes "What changed" \
-  --platform linux-x86_64=<url>,Xhape_0.8.0_amd64.AppImage.sig,appimage \
-  --platform windows-x86_64=<url>,Xhape_0.8.0_x64-setup.exe.sig,nsis > latest.json
+  --platform linux-x86_64=https://github.com/Blad3Mak3r/xhape/releases/download/v0.8.0/Xhape-Linux-x86_64.AppImage,Xhape-Linux-x86_64.AppImage.sig,appimage \
+  --platform windows-x86_64=https://github.com/Blad3Mak3r/xhape/releases/download/v0.8.0/Xhape-Windows-x64-setup.exe,Xhape-Windows-x64-setup.exe.sig,nsis > latest.json
 ```
 
 The `.sig` files come from `cargo packager signer sign <file> -k <private key>` (or the `CARGO_PACKAGER_SIGN_PRIVATE_KEY`

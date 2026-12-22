@@ -133,9 +133,7 @@ jobs:
         working-directory: crates/xhape-ui
         run: cargo packager --release --formats nsis --config Packager.toml
 
-      # The installers keep the names of earlier releases, plus fixed names the website links to
-      # (releases/latest/download/<fixed name>). The updater installs the NSIS and AppImage ones, so
-      # those are signed with the same minisign key the installed copies carry.
+      # The website and updater share filenames. Only the updater pins downloads to a tag.
       - name: Name and sign the installers
         shell: bash
         env:
@@ -150,22 +148,16 @@ jobs:
             cp "${found[0]}" "$out/$2"
           }
           if [ "$RUNNER_OS" = Windows ]; then
-            pick exe "Xhape_${VERSION}_x64-setup.exe"
-            cp "$out/Xhape_${VERSION}_x64-setup.exe" "$out/Xhape-Windows-x64-setup.exe"
-            sign=("$out/Xhape_${VERSION}_x64-setup.exe")
+            sign=Xhape-Windows-x64-setup.exe
+            pick exe "$sign"
           else
-            pick AppImage "Xhape_${VERSION}_amd64.AppImage"
-            pick deb "Xhape_${VERSION}_amd64.deb"
-            pick rpm "Xhape-${VERSION}-1.x86_64.rpm"
-            cp "$out/Xhape_${VERSION}_amd64.AppImage" "$out/Xhape-Linux-x86_64.AppImage"
-            cp "$out/Xhape_${VERSION}_amd64.deb" "$out/Xhape-Linux-amd64.deb"
-            cp "$out/Xhape-${VERSION}-1.x86_64.rpm" "$out/Xhape-Linux-x86_64.rpm"
-            sign=("$out/Xhape_${VERSION}_amd64.AppImage")
+            sign=Xhape-Linux-x86_64.AppImage
+            pick AppImage "$sign"
+            pick deb Xhape-Linux-amd64.deb
+            pick rpm Xhape-Linux-x86_64.rpm
           fi
-          for file in "${sign[@]}"; do
-            cargo packager signer sign "$file"
-            test -s "$file.sig"
-          done
+          cargo packager signer sign "$out/$sign"
+          test -s "$out/$sign.sig"
           ls -l "$out"
 
       - uses: actions/upload-artifact@v4
@@ -202,14 +194,27 @@ jobs:
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           cd release-files
           node ../scripts/latest-json.mjs --version "$VERSION" --notes "Xhape $TAG" \
-            --platform "linux-x86_64=${base}/Xhape_${VERSION}_amd64.AppImage,Xhape_${VERSION}_amd64.AppImage.sig,appimage" \
-            --platform "windows-x86_64=${base}/Xhape_${VERSION}_x64-setup.exe,Xhape_${VERSION}_x64-setup.exe.sig,nsis" > latest.json
+            --platform "linux-x86_64=${base}/Xhape-Linux-x86_64.AppImage,Xhape-Linux-x86_64.AppImage.sig,appimage" \
+            --platform "windows-x86_64=${base}/Xhape-Windows-x64-setup.exe,Xhape-Windows-x64-setup.exe.sig,nsis" > latest.json
           cat latest.json
           ls -l
 
-      # The Release stays a draft until `publish`; a repeated run reuses it and replaces its files.
-      - name: Create the draft Release and upload the files
+      - name: Validate files, upload and check the draft Release
+        shell: bash
         run: |
+          expected=(
+            Xhape-Windows-x64-setup.exe{,.sig}
+            Xhape-Linux-x86_64.AppImage{,.sig}
+            Xhape-Linux-amd64.deb
+            Xhape-Linux-x86_64.rpm
+            latest.json
+          )
+          printf '%s\n' "${expected[@]}" | sort > expected.txt
+          find release-files -mindepth 1 -printf '%P\n' | sort | diff -u expected.txt -
+          for file in "${expected[@]}"; do
+            test -s "release-files/$file" || { echo "::error::Empty asset: $file"; exit 1; }
+          done
+
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             prerelease=()
             if [ "${{ inputs.prerelease }}" = true ]; then prerelease=(--prerelease); fi
@@ -217,6 +222,8 @@ jobs:
               --generate-notes "${prerelease[@]}"
           fi
           gh release upload "$TAG" --clobber release-files/*
+          # --clobber leaves unrelated assets on a reused draft. Block publication if any remain.
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort | diff -u expected.txt -
 
   publish:
     name: Publish v${{ inputs.version }}
