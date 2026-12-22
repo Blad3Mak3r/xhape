@@ -881,6 +881,28 @@ fn show_journal_keeps_each_loop_interval_and_devamp_finishes_the_turn() {
 }
 
 #[test]
+fn a_failed_message_should_not_stop_a_show_but_a_lost_stream_should() {
+    let (mut renderer, tx, shared) = programme_renderer(2, vec![0, 1], None, ClipSet::default());
+    let entry = show_entry("one", 8192, 9000, xhape_project::Transition::Wait);
+    shared.show_plan.set(show_plan(vec![entry])).unwrap();
+    tx.send(Message::Show(crate::show::ShowCommand::Go))
+        .unwrap();
+    let mut buffer = [0.0f32; 200];
+    renderer.render(&mut buffer, 0);
+    shared.cue_failed();
+    shared.mtc_failed();
+    renderer.render(&mut buffer, 0);
+    let status = || shared.load().show.unwrap().status;
+    assert_eq!(status(), crate::show::ShowStatus::Playing);
+    assert_eq!(renderer.transport.position_samples(), 200);
+
+    shared.stream_failed(cpal::ErrorKind::DeviceNotAvailable, None);
+    renderer.render(&mut buffer, 0);
+    assert_eq!(status(), crate::show::ShowStatus::Blocked);
+    assert_eq!(renderer.transport.position_samples(), 200);
+}
+
+#[test]
 fn show_waits_at_an_exact_sample_and_duplicate_go_does_not_skip_entries() {
     let (mut renderer, tx, shared) = programme_renderer(2, vec![0, 1], None, ClipSet::default());
     let mut entry = show_entry("wait", 8192, 9000, xhape_project::Transition::Wait);

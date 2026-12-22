@@ -75,7 +75,8 @@ lifetime and changes when its observed state changes; it is not a project revisi
 The state includes entry/timeline identity, current and next entry, transport position and frame
 rate, show status, the available GO action, loop turn, pending devamp, current/next cue,
 running cues, audio route health and operational track levels. `go: "none"` means a GO button
-should be disabled; `blocked` requires operator attention.
+should be disabled; `blocked` requires operator attention. `sendsFailed` is true once a MIDI, OSC or DMX message of the
+prepared show could not be sent; the show goes on.
 
 UDP leases expire after 30 seconds; renew with a new request ID before then. A reply port can
 only redirect feedback to another port on the sender's IP. TCP subscriptions last until

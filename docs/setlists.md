@@ -112,8 +112,9 @@ Secondary audio interfaces follow the master's published position with the exist
 resampling cursor. Independent hardware clocks are not phase locked. MTC and MIDI/OSC remain
 worker-thread outputs and cannot promise hard real-time delivery from a desktop OS. A bounded
 render journal preserves every loop interval for cue workers, including several turns within
-one audio callback. Overflow or output failure blocks the run rather than silently dropping
-required events. Device recovery never resumes the show automatically; stop, leave and prepare
+one audio callback. Its overflow, or the failure of an audio stream, blocks the run rather than silently
+dropping required events. A MIDI (MTC included), OSC or DMX message that cannot be sent does not: the run goes on
+and the head of Live warns until the show is prepared again. Device recovery never resumes the show automatically; stop, leave and prepare
 again after fixing the route.
 
 ## Validation

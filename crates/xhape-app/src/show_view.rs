@@ -54,6 +54,8 @@ pub struct Header {
     pub waiting: bool,
     /// The show cannot go on until the outputs are checked: the status is drawn in the warning tone.
     pub blocked: bool,
+    /// What went wrong without stopping the show, else empty.
+    pub warning: String,
 }
 
 /// One entry of the running order.
@@ -159,6 +161,11 @@ pub fn panel(state: &ShowState, say: &Say) -> Panel {
         cancel_devamp: tick.devamp_pending,
         waiting: tick.status == ShowStatus::Waiting,
         blocked: tick.status == ShowStatus::Blocked,
+        warning: if state.sends_failed {
+            (say.plain)("show.sendsFailed")
+        } else {
+            String::new()
+        },
     };
     let order = state
         .running_order
@@ -670,6 +677,7 @@ mod tests {
             cues: Vec::new(),
             duration_frames: None,
             duration_text: None,
+            sends_failed: false,
         }
     }
 
@@ -691,6 +699,16 @@ mod tests {
             Some("show.leaveToEdit")
         );
         assert_eq!(view_lock_reason(false, false, false), None);
+    }
+
+    #[test]
+    fn a_message_that_could_not_be_sent_should_warn_without_blocking_the_show() {
+        let mut state = state(TransportState::Playing);
+        assert_eq!(panel(&state, &say()).header.warning, "");
+        state.sends_failed = true;
+        let header = panel(&state, &say()).header;
+        assert_eq!(header.warning, "show.sendsFailed");
+        assert!(!header.blocked);
     }
 
     #[test]

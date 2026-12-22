@@ -6463,6 +6463,10 @@ msgctxt "show.status.completed"
 msgid "Show completed"
 msgstr "Show terminado"
 
+msgctxt "show.sendsFailed"
+msgid "Some MIDI, OSC or DMX messages did not go out · check those outputs"
+msgstr "Algunos mensajes MIDI, OSC o DMX no han salido · revisa esas salidas"
+
 msgctxt "show.status.blocked"
 msgid "Blocked · stop and check outputs"
 msgstr "Bloqueado · detén y revisa las salidas"

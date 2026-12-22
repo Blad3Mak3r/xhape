@@ -201,12 +201,16 @@ impl SharedClock {
     /// A MIDI message could not be sent.
     pub(super) fn mtc_failed(&self) {
         self.faults[2].fetch_add(1, Ordering::Relaxed);
-        self.show_fault.store(true, Ordering::Release);
     }
 
-    /// A message of a cue track could not be sent.
+    /// A message of a cue track could not be sent. Like an MTC one, it does not stop a prepared show:
+    /// the operator is warned, because losing a light is better than losing the music and the timecode.
     pub(crate) fn cue_failed(&self) {
         self.faults[3].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The journal of a prepared show overflowed: what it should fire is not known any more.
+    pub(super) fn show_journal_failed(&self) {
         self.show_fault.store(true, Ordering::Release);
     }
 

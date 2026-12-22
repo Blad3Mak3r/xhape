@@ -98,6 +98,7 @@ impl ShowView {
             data.set_go_enabled(head.go_enabled);
             data.set_cancel_devamp(head.cancel_devamp);
             data.set_blocked(head.blocked);
+            data.set_warning(head.warning.as_str().into());
             data.set_waiting(head.waiting);
             data.set_notes(panel.notes.as_str().into());
             data.set_caption(panel.caption.as_str().into());
