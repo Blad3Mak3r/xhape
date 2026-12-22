@@ -213,6 +213,14 @@ fn the_clip_panel_should_list_its_transport_and_transform() {
         panic!("a trigger");
     };
     assert_eq!(trigger, xhape_project::vj::Trigger::Piano);
+    assert!(matches!(
+        find(&rows, "/transition").text("2".into()),
+        Some(VjOp::ClipTransition { value, .. }) if value == "2"
+    ));
+    assert!(matches!(
+        find(&rows, "/timecode").text("1:00:00:00".into()),
+        Some(VjOp::ClipTimecode { value, .. }) if value == "1:00:00:00"
+    ));
     let Do::SetCue { index, .. } = find(&rows, "/cues").press(2, false) else {
         panic!("an empty cue is set where the playhead is");
     };

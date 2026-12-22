@@ -405,6 +405,20 @@ pub enum VjOp {
         clip: String,
         trigger: Trigger,
     },
+    ClipIgnoreColumn {
+        clip: String,
+        on: bool,
+    },
+    /// The clip's own transition, in seconds as typed; empty goes back to the layer's.
+    ClipTransition {
+        clip: String,
+        value: String,
+    },
+    /// The timecode that launches the clip, as typed at the show's frame rate; empty is none.
+    ClipTimecode {
+        clip: String,
+        value: String,
+    },
     /// Sizes the clip into the composition; `None` makes it inherit its layer's fit.
     ClipFit {
         clip: String,
@@ -625,20 +639,6 @@ impl VjOp {
         )
     }
 
-    /// Whether the op never changes what is heard, so a preview of it leaves the audio mix alone:
-    /// only the picture follows (`GridPlay::sound_level` reads the volumes, masters, crossfader
-    /// sides, bypasses and solos, none of which these touch).
-    pub fn is_look_only(&self) -> bool {
-        matches!(
-            self,
-            Self::LayerOpacity { .. }
-                | Self::GroupOpacity { .. }
-                | Self::LayerMixer { .. }
-                | Self::GroupMixer { .. }
-                | Self::ClipScale { .. }
-                | Self::ClipPosition { .. }
-                | Self::ClipTransform { .. }
-                | Self::LayerTransform { .. }
     /// Whether the op plays the show rather than edits it: the deck shown, what is bypassed or
     /// soloed, the tempo and Link. It is saved with the project but is no step of the undo history.
     pub fn is_live(&self) -> bool {
@@ -657,6 +657,20 @@ impl VjOp {
         )
     }
 
+    /// Whether the op never changes what is heard, so a preview of it leaves the audio mix alone:
+    /// only the picture follows (`GridPlay::sound_level` reads the volumes, masters, crossfader
+    /// sides, bypasses and solos, none of which these touch).
+    pub fn is_look_only(&self) -> bool {
+        matches!(
+            self,
+            Self::LayerOpacity { .. }
+                | Self::GroupOpacity { .. }
+                | Self::LayerMixer { .. }
+                | Self::GroupMixer { .. }
+                | Self::ClipScale { .. }
+                | Self::ClipPosition { .. }
+                | Self::ClipTransform { .. }
+                | Self::LayerTransform { .. }
                 | Self::ClipCrop { .. }
                 | Self::ClipGenerator { .. }
                 | Self::EffectParams { .. }

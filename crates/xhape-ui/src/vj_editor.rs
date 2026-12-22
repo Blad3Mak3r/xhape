@@ -1757,12 +1757,12 @@ impl VjEditor {
                             .set_renaming_cell(i32::try_from(cell).unwrap_or(-1));
                     }
                     5 => self.run(Run::ClearClip),
-                    6 | 7 => self.edit(VjOp::ClipTrigger {
+                    6 | 7 | 15 => self.edit(VjOp::ClipTrigger {
                         clip: clip.id,
-                        trigger: if index == 6 {
-                            Trigger::Normal
-                        } else {
-                            Trigger::Piano
+                        trigger: match index {
+                            6 => Trigger::Normal,
+                            7 => Trigger::Piano,
+                            _ => Trigger::Toggle,
                         },
                     }),
                     12 => self.show_in_media(&clip.id),
@@ -2212,9 +2212,9 @@ impl VjEditor {
             Some(clip) => {
                 state.context = Context::Clip(row, column);
                 let found = state.document.project().vj.find_clip(&clip.id);
-                let (piano, fit) = found.map_or((false, 0), |(_, found)| {
+                let (trigger, fit) = found.map_or((Trigger::Normal, 0), |(_, found)| {
                     (
-                        found.trigger == Trigger::Piano,
+                        found.trigger,
                         match found.fit {
                             None => 0,
                             Some(VideoFit::Fit) => 1,
@@ -2226,7 +2226,7 @@ impl VjEditor {
                 });
                 let video =
                     browse::on_disk(state.document.project(), &state.library.offline, &clip.id);
-                editor::vj_clip_rows(piano, fit, can_paste, video)
+                editor::vj_clip_rows(trigger, fit, can_paste, video)
             }
         };
         self.show_context(&mut state, rows);
