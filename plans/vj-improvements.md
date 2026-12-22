@@ -56,7 +56,7 @@ not reopen that approach.
 | F10 | DMX output and pixel mapping (Art-Net out). | Art-Net is an input for mapping only. | Large. | open |
 | F11 | Clip triggering from timecode (LTC/MTC). | Timecode in is display only; `vj.clock` is stored and never read. | A clip has a launch timecode, followed from the internal clock, LTC or MTC (`xhape-app/src/vj/timecode.rs`). A jump does not launch the clips it skipped. | done |
 | F12 | Media browser search, favourites and preview on hover. | Filter All/Video/Image only (`src/vj/BrowserPanels.tsx`). | Search by name and filter by type and favorites together. Favorites are saved with the project. Hover or Tab focus previews media silently in the browser. | done (#251) |
-| F13 | Image sequences as clips. | Not supported. | | open |
+| F13 | Image sequences as clips. | Not supported. | **File > Import image sequence** writes the numbered pictures as a HAP video beside them, at the show's frame rate, and adds it to the media. | done |
 | F14 | Nested groups, moving a group, modulating a group. | Not supported (`docs/vj-mode.md:187`). | | open |
 | F15 | Random play direction for a clip. | Forward, reverse, pause. | **Random slices**: the region in eight slices, each once a pass, in an order that repeats at every launch. | done |
 | F16 | Controller preset library. | APC40 / APC mini colours only. | | open |

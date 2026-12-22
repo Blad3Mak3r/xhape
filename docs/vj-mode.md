@@ -55,6 +55,11 @@ BMP, TIFF, GIF, SVG). The **Media** panel's button only adds the files to the pr
 thumbnails and loading bar in the panel) and places them on no clip; **Ctrl+I** and the layer menu's import also put
 each file in the layer's first empty cell.
 
+**File > Import image sequence…** makes a clip of numbered pictures (`shot_0001.png`, `shot_0002.png`…): pick any of them
+and Xhape writes the whole sequence as one HAP video beside the pictures, one picture a frame at the frame rate of the
+show, with transparency when the first picture has it, and adds the video to the media. A missing number is skipped. The
+original pictures are not changed and the show no longer needs them. It takes PNG, JPEG, WebP, BMP and TIFF.
+
 The **Library** tab in the Media panel browses folders shared by all VJ projects on this computer. Use **Link folder**
 or drop folders from the file explorer onto the Library tab's contents to include them and their subfolders. The library
 shows its scanning status when it opens, links folders, or looks for new or moved files with **Refresh**.

@@ -59,6 +59,42 @@ fn a_hap_copy_should_hold_the_same_frames_at_the_same_rate() {
 }
 
 #[test]
+fn an_image_sequence_should_become_a_video_of_one_picture_a_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let picture = |name: &str| dir.path().join(name);
+    for name in ["shot_9.png", "shot_10.png", "shot_0011.png", "other_1.png"] {
+        std::fs::copy(fixture("still.png"), picture(name)).unwrap();
+    }
+    std::fs::copy(fixture("still.jpg"), picture("shot_12.jpg")).unwrap();
+    let pictures = xhape_video::image_sequence(&picture("shot_10.png")).unwrap();
+    assert_eq!(
+        pictures,
+        ["shot_9.png", "shot_10.png", "shot_0011.png"].map(picture)
+    );
+    assert_eq!(
+        xhape_video::sequence_name(&pictures[0]).as_deref(),
+        Some("shot")
+    );
+    assert!(xhape_video::image_sequence(&picture("other_1.png")).is_none());
+    if !hap_available() {
+        return;
+    }
+    let dst = picture("shot.mov");
+    let rate = xhape_video::Rate::new(30_000, 1_001);
+    xhape_video::convert_sequence_to_hap(
+        &pictures,
+        rate,
+        &dst,
+        &mut |_, _| (),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let mut copy = VideoFile::open(&dst).unwrap();
+    assert_eq!((copy.info().frames, copy.info().rate), (3, rate));
+    assert!(copy.frame(2).unwrap().rgba()[0].abs_diff(0x80) <= 3);
+}
+
+#[test]
 fn a_transparent_video_should_become_hap_alpha() {
     if !hap_available() {
         return;

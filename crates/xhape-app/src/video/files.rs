@@ -607,19 +607,55 @@ impl App {
     /// of the welcome screen). The progress goes out as [`Event::VideoConvertProgress`] with the
     /// path as `asset`.
     pub fn video_convert_file(&self, src: &Path, max_height: Option<u32>) -> Result<PathBuf> {
-        if CONVERTING.swap(true, Ordering::SeqCst) {
-            return Err(ProjectError::Invalid("a video is being converted".into()));
-        }
-        CANCEL.store(false, Ordering::SeqCst);
         let name = src.file_stem().map_or_else(
             || "video".into(),
             |stem| stem.to_string_lossy().into_owned(),
         );
+        self.convert_beside(src, &name, |dst, progress| {
+            xhape_video::convert_to_hap_scaled(src, dst, max_height, progress, &CANCEL)
+        })
+    }
+
+    /// Writes the image sequence `picture` is one of as a HAP video beside its pictures, one a frame at `rate`, and
+    /// answers with where it is. The progress goes out as [`Event::VideoConvertProgress`] with the path of
+    /// `picture` as `asset`.
+    pub fn video_convert_sequence(
+        &self,
+        picture: &Path,
+        rate: xhape_project::FrameRate,
+    ) -> Result<PathBuf> {
+        let (Some(pictures), Some(name)) = (
+            xhape_video::image_sequence(picture),
+            xhape_video::sequence_name(picture),
+        ) else {
+            return Err(ProjectError::Invalid("media.error.sequence".into()));
+        };
+        let (num, den) = rate.fraction();
+        let rate = xhape_video::Rate::new(num as u32, den as u32);
+        self.convert_beside(picture, &name, |dst, progress| {
+            xhape_video::convert_sequence_to_hap(&pictures, rate, dst, progress, &CANCEL)
+        })
+    }
+
+    /// Runs one conversion of `src` to a free name beside it, telling how far it is.
+    fn convert_beside(
+        &self,
+        src: &Path,
+        name: &str,
+        convert: impl FnOnce(
+            &Path,
+            &mut dyn FnMut(u64, u64),
+        ) -> std::result::Result<(), xhape_video::VideoError>,
+    ) -> Result<PathBuf> {
+        if CONVERTING.swap(true, Ordering::SeqCst) {
+            return Err(ProjectError::Invalid("a video is being converted".into()));
+        }
+        CANCEL.store(false, Ordering::SeqCst);
         log::info!("converting file {} to HAP", src.display());
         let result = (|| {
             let dst = src
                 .parent()
-                .map(|dir| free_name(dir, &name))
+                .map(|dir| free_name(dir, name))
                 .filter(|dst| writable(dst))
                 .ok_or_else(|| ProjectError::Invalid("media.error.hapFolder".into()))?;
             let asset = src.to_string_lossy().into_owned();
@@ -636,7 +672,7 @@ impl App {
                         }));
                 }
             };
-            xhape_video::convert_to_hap_scaled(src, &dst, max_height, &mut progress, &CANCEL)
+            convert(&dst, &mut progress)
                 .map_err(|err| ProjectError::Invalid(format!("{name}: {err}")))?;
             Ok(dst)
         })();

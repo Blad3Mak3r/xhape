@@ -250,6 +250,7 @@ pub enum Run {
     MapExport,
     /// Files picked to add to the show's media.
     ImportMedia,
+    ImportSequence,
     /// The name asked for to keep this show's structure as a template, and the list of templates.
     SaveTemplate,
     ManageTemplates,
@@ -809,6 +810,7 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("menu.close", None, Some(Run::Close)),
                 Row::rule(),
                 Row::item("vj.menu.importMedia", None, Some(Run::ImportMedia)),
+                Row::item("vj.menu.importSequence", None, Some(Run::ImportSequence)),
                 Row::item("menu.media", None, Some(Run::Media)),
                 Row::item("vj.menu.saveTemplate", None, Some(Run::SaveTemplate)),
                 Row::item("vj.template.manage", None, Some(Run::ManageTemplates)),

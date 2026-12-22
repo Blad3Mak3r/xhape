@@ -4,7 +4,7 @@
 //! source; its sound is kept beside them as 16-bit PCM.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ffmpeg_next::codec::context::Context as CodecContext;
@@ -15,7 +15,8 @@ use ffmpeg_next::media::Type;
 use ffmpeg_next::{ChannelLayout, Dictionary, Packet, Rational, codec, decoder, encoder, frame};
 
 use crate::audio::Pcm;
-use crate::decode::{Frame, VideoError, VideoFile};
+use crate::decode::{Frame, VideoError, VideoFile, VideoInfo};
+use crate::mapping::Rate;
 
 /// Whether this build of FFmpeg can write HAP (it needs the snappy library).
 pub fn hap_available() -> bool {
@@ -80,6 +81,33 @@ pub fn convert_to_hap_scaled(
     result
 }
 
+/// Writes `pictures` to `dst` as a HAP video of one picture a frame at `rate` (see [`convert_to_hap`]). The first
+/// one sets the size and whether it is transparent; the others are scaled to it.
+pub fn convert_sequence_to_hap(
+    pictures: &[PathBuf],
+    rate: Rate,
+    dst: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<(), VideoError> {
+    let result = (|| {
+        let first = pictures.first().ok_or(VideoError::NoVideo)?;
+        let mut info = VideoFile::open(first)?.info().clone();
+        (info.rate, info.frames, info.has_audio) = (rate, pictures.len() as u64, false);
+        let size = hap_size(info.width, info.height, None);
+        let mut next = |index: u64| {
+            let mut picture = VideoFile::open(&pictures[index as usize])?;
+            picture.set_output_size(size.0, size.1);
+            picture.frame(0)
+        };
+        write(first, dst, &info, size, &mut next, progress, cancel)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(dst);
+    }
+    result
+}
+
 fn convert(
     src: &Path,
     dst: &Path,
@@ -89,9 +117,29 @@ fn convert(
 ) -> Result<(), VideoError> {
     let mut video = VideoFile::open(src)?;
     let info = video.info().clone();
-    let (width, height) = hap_size(info.width, info.height, max_height);
-    video.set_output_size(width, height);
+    let size = hap_size(info.width, info.height, max_height);
+    video.set_output_size(size.0, size.1);
+    write(
+        src,
+        dst,
+        &info,
+        size,
+        &mut |index| video.frame(index),
+        progress,
+        cancel,
+    )
+}
 
+/// Writes the pictures `next` gives, as many as `info` says, with the sound of `src` when it has one.
+fn write(
+    src: &Path,
+    dst: &Path,
+    info: &VideoInfo,
+    (width, height): (u32, u32),
+    next: &mut dyn FnMut(u64) -> Result<Frame, VideoError>,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<(), VideoError> {
     let mut output = format::output_as(dst, "mov")?;
     let rate = (info.rate.num as i32, info.rate.den as i32);
     let (mut encoder, time_base) = video_encoder(
@@ -114,7 +162,7 @@ fn convert(
         if cancel.load(Ordering::Relaxed) {
             return Err(VideoError::Cancelled);
         }
-        let decoded = match video.frame(index) {
+        let decoded = match next(index) {
             Ok(frame) => frame,
             // A count read from the container can run a frame or two past the last one decoded.
             Err(VideoError::PastEnd { .. }) => break,
