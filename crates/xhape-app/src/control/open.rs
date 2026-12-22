@@ -23,7 +23,7 @@ impl Control {
         ControlView {
             feedback_default: feedback_default(&engine.prefs),
             prefs: engine.prefs.clone(),
-            midi: engine.midi.clone(),
+            midi: read(&engine.midi),
             osc: engine.osc.clone(),
             artnet: engine.artnet.clone(),
             artnet_packets: engine
@@ -64,31 +64,18 @@ pub(super) fn open(
     prefs: &ControlPrefs,
     learning: &Arc<AtomicBool>,
     vj_learn: &SharedLearn,
-) -> (Running, LinkState, LinkState, LinkState) {
+) -> (Running, SharedLinkState, LinkState, LinkState) {
     let (tx, rx) = mpsc::channel();
     let mut running = Running::default();
 
     let midi = match (&prefs.midi.enabled, &prefs.midi.port_name) {
-        (true, Some(name)) => match MidiListener::open(name, prefs.midi.port_index, tx.clone()) {
-            Ok(listener) => {
-                log::info!(
-                    "remote control: listening to the MIDI port {}",
-                    listener.name()
-                );
-                let state = LinkState::Listening(listener.name().to_owned());
-                running.midi = Some(listener);
-                state
-            }
-            Err(ListenError::Missing) => {
-                log::warn!("remote control: the MIDI port {name} is not connected");
-                LinkState::Missing
-            }
-            Err(err @ ListenError::Unavailable(_)) => {
-                log::warn!("remote control: {err}");
-                LinkState::Error(err.to_string())
-            }
-        },
-        _ => LinkState::Off,
+        (true, Some(name)) => {
+            let link = MidiLink::start(name.clone(), prefs.midi.port_index, tx.clone());
+            let state = link.state();
+            running.midi = Some(link);
+            state
+        }
+        _ => Arc::default(),
     };
 
     let osc = if prefs.osc.enabled {
@@ -165,15 +152,11 @@ pub(super) fn open(
     // dropped. It always runs: the keyboard is an input that needs no preferences.
     running.keys = Some(tx);
     {
-        let port = match &midi {
-            LinkState::Listening(name) => name.clone(),
-            _ => String::new(),
-        };
         let dispatcher = Dispatcher {
             app: Arc::clone(app),
             bindings: prefs.midi.bindings.clone(),
             learning: Arc::clone(learning),
-            vj: VjRunner::new(Arc::clone(app), Arc::clone(vj_learn), port),
+            vj: VjRunner::new(Arc::clone(app), Arc::clone(vj_learn)),
         };
         running.worker = thread::Builder::new()
             .name("xhape-control".into())

@@ -60,6 +60,7 @@ impl Dispatcher {
     /// bindings and the fixed `/xhape/...` addresses, as before.
     fn handle(&mut self, input: Input, commands: &mut Vec<(Target, VjCommand)>) {
         match input {
+            Input::Port(name) => self.vj.set_port(name),
             Input::Midi(message) => {
                 if self.vj.midi(&message, commands) {
                     return;

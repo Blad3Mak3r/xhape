@@ -31,7 +31,8 @@ Cue, step and seek actions need an output open (it is the transport's). Without 
 Choose the input port, press **Learn** after picking an action, and touch the pad. Notes (velocity above 0), control
 changes (value above 0) and program changes trigger; releases and the rest of the traffic a controller sends are ignored.
 One pad runs one action: learning a pad that already has one replaces it. Ports are remembered by name, and ports with
-the same name are told apart by their place, as the MTC outputs do.
+the same name are told apart by their place, as the MTC outputs do. A controller that is unplugged is looked for once a
+second and works again when it is back, with nothing to touch; so does one whose port was in use by another program.
 
 ## OSC
 
@@ -179,6 +180,7 @@ step. The format is in [project-format.md](project-format.md#mappings-file-xhape
 - `crates/xhape-app/src/control/` keeps the preferences, opens the inputs when the app starts or the preferences change, and runs
   the `xhape-control` thread that executes the actions. The inputs live as long as the app, not as long as an output: the
   output is closed and reopened on every timeline change.
+- `crates/xhape-app/src/control/midi.rs` watches the MIDI port on `xhape-control-midi` and reopens it.
 - What only the window can do (open the output to play, switch the view) is sent to it as the `control-action` event; a
   timeline change reuses `timeline-advanced`. While learning, the next trigger is sent as `control-learned` and not run.
 - Commands: `control_get`, `control_set`, `control_learn`.

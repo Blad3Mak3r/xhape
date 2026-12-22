@@ -44,12 +44,14 @@ use xhape_project::vj_mapping::{Command as VjCommand, Target};
 pub mod bindings;
 mod dispatch;
 mod lights;
+mod midi;
 mod open;
 mod prefs;
 
 pub use self::dispatch::WindowAction;
 use self::dispatch::*;
 use self::lights::*;
+use self::midi::{MidiLink, SharedLinkState, read};
 pub use self::prefs::normalize;
 use self::prefs::*;
 
@@ -156,7 +158,7 @@ pub struct ControlView {
 /// the inputs first, which ends the thread.
 #[derive(Default)]
 struct Running {
-    midi: Option<MidiListener>,
+    midi: Option<MidiLink>,
     osc: Option<OscServer>,
     artnet: Option<ArtnetListener>,
     /// Where the window's keys go. The worker ends when this and the inputs are dropped.
@@ -183,7 +185,7 @@ impl Drop for Running {
 struct Engine {
     prefs: ControlPrefs,
     running: Running,
-    midi: LinkState,
+    midi: SharedLinkState,
     osc: LinkState,
     artnet: LinkState,
 }

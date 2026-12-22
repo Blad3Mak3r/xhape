@@ -195,7 +195,7 @@ fn learning_consumes_one_press_and_cancel_restores_the_bound_action() {
             app: app.clone(),
             bindings: vec![binding(60, ControlAction::ViewLive)],
             learning: app.control.learning.clone(),
-            vj: VjRunner::new(app.clone(), app.vj_learn().clone(), String::new()),
+            vj: VjRunner::new(app.clone(), app.vj_learn().clone()),
         }
         .run(&inputs);
         seen.try_recv().unwrap()
