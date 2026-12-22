@@ -49,7 +49,7 @@ not reopen that approach.
 | F3 | Toggle trigger and "ignore column launch" per clip. | Triggers are Normal and Piano (`vj/layer.rs:294`). | A Toggle trigger, and an **Ignore columns** switch per clip. | done |
 | F4 | Fade or transition per clip. | Transitions are per layer only. | A clip can have a transition time of its own; empty uses the layer's. | done |
 | F5 | Parameter envelopes: one-shot and timeline curves with keyframes. | LFO and audio modulation only. | | open |
-| F6 | More audio analysis bands (FFT). | Low, mid, high and level. | | open |
+| F6 | More audio analysis bands (FFT). | Low, mid, high and level. | Six narrower bands beside low, mid, high and level. | done |
 | F7 | Effect solo and a dry/wet amount for a stack. | Previously, effects only had individual bypass. | Solo restricts playback to the soloed effects in that stack. Clip, layer, group and composition stacks each have a dry/wet control. | done (this PR) |
 | F8 | Mask layer, and a layer used as the source of another (router). | Previously, masking was available through blend modes only. | A layer can use another as its visual source or luminance mask. Route-only layers remain available as inputs, and the project rejects circular references. | done (this PR) |
 | F9 | Mesh/bezier warping and edge blending with an overlap zone and gamma. | Four-corner keystone and a soft edge to black. | Large. | open |

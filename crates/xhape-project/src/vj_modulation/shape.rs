@@ -21,6 +21,8 @@ pub struct Bands {
     pub mid: f32,
     pub high: f32,
     pub level: f32,
+    /// The narrow bands, from [`Band::Sub`] to [`Band::Air`].
+    pub narrow: [f32; NARROW_EDGES.len() + 1],
 }
 
 impl Bands {
@@ -30,6 +32,12 @@ impl Bands {
             Band::Mid => self.mid,
             Band::High => self.high,
             Band::Level => self.level,
+            Band::Sub => self.narrow[0],
+            Band::Bass => self.narrow[1],
+            Band::LowMid => self.narrow[2],
+            Band::HighMid => self.narrow[3],
+            Band::Presence => self.narrow[4],
+            Band::Air => self.narrow[5],
         }
     }
 }

@@ -48,7 +48,22 @@ pub enum Band {
     High,
     /// The whole sound.
     Level,
+    /// Below 60 Hz.
+    Sub,
+    /// 60 to 250 Hz.
+    Bass,
+    /// 250 Hz to 1 kHz.
+    LowMid,
+    /// 1 to 4 kHz.
+    HighMid,
+    /// 4 to 8 kHz.
+    Presence,
+    /// Above 8 kHz.
+    Air,
 }
+
+/// Where the narrow bands, from [`Band::Sub`] to [`Band::Air`], meet, in Hz.
+pub const NARROW_EDGES: [f32; 5] = [60.0, 250.0, 1000.0, 4000.0, 8000.0];
 
 /// What moves the value.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

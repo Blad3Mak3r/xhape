@@ -595,8 +595,8 @@ evaluated while the grid plays and never written back.
 `min` and `max` are in the setting's own units and `min` may be above `max`, which inverts the movement. The value is
 `min + (max - min) * s` with `s` from 0 to 1. An `lfo` has a `shape` (`sine`, `triangle`, `sawUp`, `sawDown`, `square`,
 `random`, `smoothRandom`), a `pace` as an effect's (`sync` `free` with `rate` in Hz, 0 to 30, or `beats` with `beats` one
-of 1/4, 1/2, 1, 2, 4, 8 or 16) and a `phase`, 0 to 1. An `audio` source follows a `band` (`low`, `mid`, `high` or
-`level`) times a `gain` (0 to 8), cut at 1 and smoothed by an `attack` and a `release` in seconds (0 to 5 each). Values
+of 1/4, 1/2, 1, 2, 4, 8 or 16) and a `phase`, 0 to 1. An `audio` source follows a `band` (`low`, `mid`, `high`, `level`, or the narrower `sub`, `bass`, `lowMid`,
+`highMid`, `presence` and `air`, which an older build refuses) times a `gain` (0 to 8), cut at 1 and smoothed by an `attack` and a `release` in seconds (0 to 5 each). Values
 out of range are brought into it by the op and refused by the load check; a NaN is refused. The evaluation, its timebase
 and the audio analysis are described in [VJ modulation](video.md#modulation).
 

@@ -452,7 +452,7 @@ What can be modulated: a knob of the [dashboard](#dashboard), a clip's Scale and
 | **LFO** | Shape | Sine, Triangle, Saw up, Saw down, Square, Random steps, Smooth random | The wave over one cycle. Random steps picks a new level each cycle; Smooth random glides to it. |
 | | Pace | Free (0 to 30 Hz) or Beats (1/4 to 16 beats a cycle) | Speed. Beats follows the show's tempo. |
 | | Phase | 0 to 1 | Where in its cycle the wave starts. |
-| **Audio** | Band | Low (below 250 Hz), Mid (250 Hz to 4 kHz), High (above 4 kHz), Level | The part of the sound it follows. |
+| **Audio** | Band | Low (below 250 Hz), Mid (250 Hz to 4 kHz), High (above 4 kHz), Level (the whole sound), or a narrower one: Sub (under 60 Hz), Bass (60 to 250 Hz), Low mids (250 Hz to 1 kHz), High mids (1 to 4 kHz), Presence (4 to 8 kHz), Air (over 8 kHz) | The part of the sound it follows. |
 | | Gain | 0 to 8 | The band's level times this, cut at 1. |
 | | Attack, Release | 0 to 5 s | How slowly the value follows the sound up and down. |
 

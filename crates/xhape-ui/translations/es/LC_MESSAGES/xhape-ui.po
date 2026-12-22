@@ -11047,6 +11047,30 @@ msgctxt "vj.mod.band.level"
 msgid "Level"
 msgstr "Nivel"
 
+msgctxt "vj.mod.band.sub"
+msgid "Sub (under 60 Hz)"
+msgstr "Subgraves (menos de 60 Hz)"
+
+msgctxt "vj.mod.band.bass"
+msgid "Bass (60–250 Hz)"
+msgstr "Bajos (60–250 Hz)"
+
+msgctxt "vj.mod.band.lowMid"
+msgid "Low mids (250 Hz–1 kHz)"
+msgstr "Medios bajos (250 Hz–1 kHz)"
+
+msgctxt "vj.mod.band.highMid"
+msgid "High mids (1–4 kHz)"
+msgstr "Medios altos (1–4 kHz)"
+
+msgctxt "vj.mod.band.presence"
+msgid "Presence (4–8 kHz)"
+msgstr "Presencia (4–8 kHz)"
+
+msgctxt "vj.mod.band.air"
+msgid "Air (over 8 kHz)"
+msgstr "Aire (más de 8 kHz)"
+
 msgctxt "vj.mod.gain"
 msgid "Gain"
 msgstr "Ganancia"

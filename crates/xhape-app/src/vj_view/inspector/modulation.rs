@@ -151,11 +151,17 @@ const SHAPES: [(Shape, &str); 7] = [
     (Shape::SmoothRandom, "smoothRandom"),
 ];
 
-const BANDS: [(Band, &str); 4] = [
+const BANDS: [(Band, &str); 10] = [
     (Band::Low, "low"),
     (Band::Mid, "mid"),
     (Band::High, "high"),
     (Band::Level, "level"),
+    (Band::Sub, "sub"),
+    (Band::Bass, "bass"),
+    (Band::LowMid, "lowMid"),
+    (Band::HighMid, "highMid"),
+    (Band::Presence, "presence"),
+    (Band::Air, "air"),
 ];
 
 fn words(prefix: &str, names: &[&str]) -> Vec<Word> {
@@ -341,9 +347,15 @@ pub fn rows(id: &str, target: &ModTarget, modulation: Modulation, range: &Range)
             out.push(row(
                 "band",
                 "vj.mod.band",
-                Control::Segments {
-                    options: words("vj.mod.band", &BANDS.map(|(_, name)| name)),
-                    current: BANDS.iter().position(|(b, _)| *b == band).unwrap_or(0),
+                Control::Select {
+                    options: words("vj.mod.band", &BANDS.map(|(_, name)| name))
+                        .into_iter()
+                        .map(|word| Choice {
+                            word,
+                            heading: false,
+                        })
+                        .collect(),
+                    current: BANDS.iter().position(|(b, _)| *b == band),
                     pick: Rc::new(move |at| {
                         change(Source::Audio {
                             band: BANDS.get(at)?.0,
