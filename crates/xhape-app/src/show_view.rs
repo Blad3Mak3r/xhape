@@ -16,6 +16,19 @@ use xhape_project::{Project, ShowEdit};
 use crate::App;
 use crate::show::ShowState;
 
+/// A stopped setlist still owns the outputs until the operator leaves it.
+pub fn view_lock_reason(locked: bool, prepared: bool, playing: bool) -> Option<&'static str> {
+    if locked {
+        Some("live.lock.blocked")
+    } else if prepared {
+        Some("show.leaveToEdit")
+    } else if playing {
+        Some("view.lockedPlaying")
+    } else {
+        None
+    }
+}
+
 /// The words of a prepared show: a plain one, and one with a value.
 pub struct Say<'a> {
     pub plain: &'a dyn Fn(&str) -> String,
@@ -669,6 +682,15 @@ mod tests {
             plain: &words,
             with: &|key, value| format!("{key}={value}"),
         }
+    }
+
+    #[test]
+    fn stopping_a_setlist_should_not_unlock_edit_until_leave() {
+        assert_eq!(
+            view_lock_reason(false, true, false),
+            Some("show.leaveToEdit")
+        );
+        assert_eq!(view_lock_reason(false, false, false), None);
     }
 
     #[test]
