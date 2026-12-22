@@ -106,9 +106,10 @@ ignored.
 
 **Execution.** The `xhape-control` thread resolves a message to an edit of the show through the same operations the
 window uses (`xhape_project::vj_mapping::plan`), so a mapped control does exactly what its on-screen twin does. Fast
-moves are coalesced: the thread applies every value as it comes but sends the window a state at most every 33 ms
-(`vj-control`), and the whole sweep, which ends 500 ms after the last value, is one undo step. A button press is its
-own step. Learning is `vj_learn` (the target waited for, `null` to stop); the learned source arrives as `vj-learned`.
+moves are coalesced: the thread applies every value as it comes but tells the window at most every 33 ms
+(`Event::VjControl`), and only the last edit of each target, not the project. The whole sweep, which ends 500 ms after the
+last value, is one undo step. The live state (bypass, solo, deck, tempo) is
+[no step at all](vj-mode.md#undo-and-live-state); any other button press is its own step. Learning is `vj_learn` (the target waited for, `null` to stop); the learned source arrives as `vj-learned`.
 Nothing is logged from the MIDI callback or the socket thread.
 
 **Art-Net, keys and files.** DMX channels and keys are mapping sources too, described below; a mapping set can be
