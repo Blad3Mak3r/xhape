@@ -388,7 +388,7 @@ impl App {
     }
 
     /// A separate lightweight preview from the start of the source; does not touch the grid.
-    pub fn vj_media_hover(&self, asset: &str) -> Result<VideoThumbs> {
+    pub fn vj_media_hover(&self, asset: &str) -> Result<(VideoThumbs, Vec<u8>)> {
         let lookup = self
             .session
             .lock()
@@ -398,7 +398,7 @@ impl App {
             VideoLookup::Ready(path) => path,
             VideoLookup::Extract(job) => job.run()?,
         };
-        hover_thumbs(&path, true)
+        hover_jpeg(&path)
     }
 
     /// Decodes the sound of a video (or takes it from the audio cache, where playback finds it
@@ -781,27 +781,23 @@ pub enum MediaKind {
     Image,
 }
 
-pub fn hover_thumbs(path: &Path, moving: bool) -> Result<VideoThumbs> {
-    let made = if moving {
-        xhape_video::hover_preview(path)
-    } else {
-        xhape_video::poster(path)
-    }
-    .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
-    Ok(VideoThumbs {
-        width: made.width,
-        height: made.height,
-        count: made.count,
-        seconds: made.seconds,
-        data: format!("data:image/jpeg;base64,{}", BASE64.encode(made.jpeg)),
-    })
+/// Up to two seconds of the start of a video, as a JPEG strip with what describes it, for the preview of a
+/// hover in the media browser.
+pub fn hover_jpeg(path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
+    strip_jpeg(path, xhape_video::hover_preview(path))
 }
 
 /// The still picture of a file of the media library as a JPEG, with what describes it (see [`VideoThumbs`], whose
 /// `data` is empty), for a UI that decodes the picture itself.
 pub fn poster_jpeg(path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
-    let made = xhape_video::poster(path)
-        .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
+    strip_jpeg(path, xhape_video::poster(path))
+}
+
+fn strip_jpeg(
+    path: &Path,
+    made: std::result::Result<xhape_video::Thumbs, xhape_video::VideoError>,
+) -> Result<(VideoThumbs, Vec<u8>)> {
+    let made = made.map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
     let meta = VideoThumbs {
         width: made.width,
         height: made.height,

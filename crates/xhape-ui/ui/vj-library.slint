@@ -119,6 +119,13 @@ export global LibraryData {
     callback star-clicked(int, int);
     callback unlink-clicked(int, int);
     callback poster-wanted(int, int);
+    // The pointer came over a file or left it. A video answers with `preview`, a strip of `preview-frames` pictures
+    // that the tile whose payload is `preview-payload` plays.
+    callback hovered(int, int, bool);
+    in property <string> preview-payload;
+    in property <image> preview;
+    in property <int> preview-frames: 1;
+    in property <duration> preview-frame: 80ms;
     // An entry of the tab (the first number), by its place in the list.
     callback item-clicked(int, int);
     callback item-activated(int, int);
@@ -279,6 +286,19 @@ component Tile inherits Rectangle {
             source: root.item.image;
             image-fit: root.item.cover ? ImageFit.cover : ImageFit.contain;
         }
+        if root.item.payload != "" && LibraryData.preview-payload == root.item.payload: Rectangle {
+            background: Theme.vj-black;
+            Image {
+                private property <int> tile: LibraryData.preview.width / max(1, LibraryData.preview-frames);
+                private property <int> frame: Math.mod(Math.floor(animation-tick() / LibraryData.preview-frame), max(1, LibraryData.preview-frames));
+                width: parent.width;
+                height: parent.height;
+                source: LibraryData.preview;
+                source-clip-x: self.frame * self.tile;
+                source-clip-width: self.tile;
+                image-fit: ImageFit.contain;
+            }
+        }
         if root.item.image.width == 0 && !root.item.cover: Icon {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -386,6 +406,7 @@ component Tile inherits Rectangle {
         hover := TouchArea {
             mouse-cursor: MouseCursor.grab;
             clicked => { LibraryData.item-clicked(root.tab, root.at); }
+            changed has-hover => { LibraryData.hovered(root.tab, root.at, self.has-hover); }
         }
     }
     if root.item.tip != "": Tooltip { TipBubble { text: root.item.tip; } }

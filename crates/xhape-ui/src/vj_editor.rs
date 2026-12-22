@@ -191,6 +191,10 @@ pub struct VjEditor {
     mapfile: RefCell<Option<xhape_app::vj_view::mapfile::Pending>>,
     /// The window that converts videos to HAP.
     convert: RefCell<convert::Window>,
+    /// The Live input clip the cameras were last listed for.
+    cameras_for: RefCell<Option<String>>,
+    /// The payload of the media tile under the pointer, while its preview is wanted.
+    hover_want: RefCell<Option<String>>,
 }
 
 /// Opens the output of the show for the clock, parked at the start of its timeline.
@@ -423,6 +427,8 @@ impl VjEditor {
             dock: RefCell::default(),
             monitors: RefCell::new(monitors),
             advanced: RefCell::default(),
+            cameras_for: RefCell::default(),
+            hover_want: RefCell::default(),
             map: RefCell::default(),
             mapfile: RefCell::default(),
             convert: RefCell::default(),
