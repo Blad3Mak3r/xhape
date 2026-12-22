@@ -20,7 +20,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use xhape_app::App;
 use xhape_app::history::{Document, SaveResult, SavedLinks};
 use xhape_app::show::{Action as ShowAction, ShowState};
-use xhape_app::show_view::{Call, EntryPatch, Visit};
+use xhape_app::show_view::{Call, EntryPatch, Visit, view_lock_reason};
 use xhape_app::transport::OutputSinks;
 use xhape_core::FrameRate;
 use xhape_engine::cues::LiveState;
@@ -1249,6 +1249,7 @@ impl CueEditor {
     fn leave_show(self: &Rc<Self>) {
         self.with_say(|say| self.show.borrow_mut().draw(&self.window, None, say));
         self.shown_entry.borrow_mut().clear();
+        self.refresh();
         self.reopen_output();
         self.reload_live();
     }
@@ -1276,6 +1277,7 @@ impl CueEditor {
         let Some(state) = state else {
             if was {
                 self.shown_entry.borrow_mut().clear();
+                self.refresh();
             }
             return;
         };
@@ -2819,7 +2821,9 @@ impl CueEditor {
             w.set_show_name(state.document.project().name.as_str().into());
             w.set_dirty(state.document.is_dirty());
             w.set_live(state.live);
-            w.set_view_locked(playing || state.show_locked);
+            let prepared = self.show.borrow().prepared();
+            let reason = view_lock_reason(state.show_locked, prepared, playing);
+            w.set_view_locked(reason.is_some());
             let lost = state
                 .position
                 .is_some_and(|position| position.operator_lost);
@@ -2833,16 +2837,7 @@ impl CueEditor {
                     say,
                 );
             });
-            w.set_view_locked_reason(
-                if state.show_locked {
-                    self.say("live.lock.blocked")
-                } else if playing {
-                    self.say("view.lockedPlaying")
-                } else {
-                    String::new()
-                }
-                .into(),
-            );
+            w.set_view_locked_reason(reason.map(|key| self.say(key)).unwrap_or_default().into());
             let sliding = self.timeline.borrow_mut().playhead(
                 w,
                 frame.saturating_sub(start),
@@ -2892,6 +2887,7 @@ impl CueEditor {
                 playing,
                 live: state.live,
                 show_locked: state.show_locked,
+                prepared,
                 timelines: state
                     .document
                     .project()
@@ -3488,8 +3484,10 @@ impl CueEditor {
             let playing = state
                 .position
                 .is_some_and(|position| position.state == TransportState::Playing);
-            // The other view cannot be chosen while the show plays, or when it is locked.
-            if state.live == live || playing || state.show_locked {
+            if state.live == live
+                || view_lock_reason(state.show_locked, self.show.borrow().prepared(), playing)
+                    .is_some()
+            {
                 return;
             }
             state.live = live;

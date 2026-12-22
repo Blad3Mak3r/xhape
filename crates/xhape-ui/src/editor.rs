@@ -543,6 +543,7 @@ pub struct MenuState {
     pub playing: bool,
     pub live: bool,
     pub show_locked: bool,
+    pub prepared: bool,
     /// The names of the timelines and whether each is the active one.
     pub timelines: Vec<(String, bool)>,
 }
@@ -669,7 +670,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
             rows: vec![
                 Row::item("view.edit", Some("viewEdit"), Some(Run::ViewEdit))
                     .ticked(!s.live)
-                    .off((s.playing && s.live) || locked),
+                    .off((s.playing && s.live) || locked || s.prepared),
                 Row::item("view.live", Some("viewLive"), Some(Run::ViewLive))
                     .ticked(s.live)
                     .off(s.playing && !s.live),
@@ -1801,6 +1802,18 @@ mod tests {
         assert_eq!(run_of(&m, 0, 0, -1), None, "New");
         assert_eq!(run_of(&m, 1, 0, -1), None, "Undo");
         assert_eq!(run_of(&m, 0, 3, -1), Some(Run::Save), "Save stays");
+    }
+
+    #[test]
+    fn a_prepared_setlist_should_disable_edit_even_when_stopped() {
+        let mut s = MenuState {
+            live: true,
+            prepared: true,
+            ..state()
+        };
+        assert_eq!(run_of(&menus(&s), 4, 0, -1), None);
+        s.prepared = false;
+        assert_eq!(run_of(&menus(&s), 4, 0, -1), Some(Run::ViewEdit));
     }
 
     #[test]
