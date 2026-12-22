@@ -150,6 +150,8 @@ pub struct State {
     pub linking: Option<(Scope, usize)>,
     /// The videos whose codec decodes forward only, so that playing them backwards or fast is heavy.
     pub heavy: HashSet<String>,
+    /// The cameras a Live input can show, as `(name, label)`, listed when one is selected.
+    pub cameras: Vec<(String, String)>,
 }
 
 impl State {

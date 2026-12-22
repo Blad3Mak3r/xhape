@@ -484,6 +484,13 @@ impl InspectorView {
         }
     }
 
+    pub fn set_cameras(&mut self, cameras: Vec<(String, String)>) {
+        if self.state.cameras != cameras {
+            self.state.cameras = cameras;
+            self.dirty = true;
+        }
+    }
+
     /// Makes the rows of the tabs shown, if anything they are drawn from changed, and writes those that differ.
     pub fn draw(
         &mut self,

@@ -34,6 +34,7 @@ use xhape_app::vj_view::presets::Presets;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
+use xhape_project::generator::Generator;
 use xhape_project::vj::LayerColor;
 use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger};
 use xhape_project::vj_layout::ClipSize;
@@ -1152,7 +1153,31 @@ impl VjEditor {
     }
 
     /// Puts the document, what the grid plays and the clock into the window.
+    /// Lists the cameras, off the UI thread, each time a Live input clip is selected.
+    fn look_for_cameras(&self) {
+        let selected = {
+            let state = self.state.borrow();
+            let vj = &state.document.project().vj;
+            state.selection.clip.clone().filter(|id| {
+                vj.find_clip(id).is_some_and(|(_, clip)| {
+                    matches!(clip.generator, Some(Generator::LiveInput { .. }))
+                })
+            })
+        };
+        if *self.cameras_for.borrow() == selected {
+            return;
+        }
+        self.cameras_for.replace(selected.clone());
+        if selected.is_some() {
+            self.background(App::vj_capture_devices, |editor, cameras| {
+                editor.inspector.borrow_mut().set_cameras(cameras);
+                editor.refresh();
+            });
+        }
+    }
+
     fn refresh(&self) {
+        self.look_for_cameras();
         let say = |key: &str| self.say(key);
         let with = |key: &str, value: &str| self.say1(key, value);
         let words = Say {

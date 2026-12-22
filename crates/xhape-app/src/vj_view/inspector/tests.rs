@@ -1269,3 +1269,53 @@ fn a_colour_that_follows_a_master_should_say_to_map_the_master() {
             .any(|r| r.id.starts_with(&format!("{tint}/fader/")))
     );
 }
+
+#[test]
+fn a_live_input_should_pick_its_camera_from_the_ones_listed() {
+    let (mut project, layer, _) = strobe();
+    let column = project.vj.decks[0].columns[1].id.clone();
+    put(
+        &mut project,
+        VjOp::PlaceGenerator {
+            generator: serde_json::from_value(
+                serde_json::json!({ "kind": "liveInput", "device": "gone" }),
+            )
+            .unwrap(),
+            layer,
+            column,
+        },
+    );
+    let clip = project.vj.layers[0].clips[1].id.clone();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    // With no camera listed the name is typed.
+    let typed = of(&project, &State::default(), &focus);
+    assert!(matches!(
+        find(&typed, "/generator/device").control,
+        Control::Text { .. }
+    ));
+    let state = State {
+        cameras: vec![("video0".into(), "USB camera".into())],
+        ..State::default()
+    };
+    let rows = of(&project, &state, &focus);
+    let Control::Select {
+        options,
+        current,
+        pick,
+    } = &find(&rows, "/generator/device").control
+    else {
+        panic!("a dropdown");
+    };
+    // The camera that is not plugged in stays first and current; the listed one can be picked.
+    assert_eq!(
+        (options.len(), options[0].word.clone(), *current),
+        (2, Word::raw("gone"), Some(0))
+    );
+    let Some(VjOp::ClipGenerator { generator, .. }) = pick(1) else {
+        panic!("a pick edits the generator");
+    };
+    assert!(matches!(generator, Generator::LiveInput { device, .. } if device == "video0"));
+}
