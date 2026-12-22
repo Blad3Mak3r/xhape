@@ -1322,3 +1322,68 @@ fn a_dragged_note_should_snap_onto_another_one() {
     assert_eq!(view.snapped_frame_at(398.0 * 1.6, false), 400);
     assert_eq!(view.snapped_frame_at(398.0 * 1.6, true), 398);
 }
+
+#[test]
+fn a_voice_order_drags_alone_and_stops_at_the_origin() {
+    use xhape_app::timeline_view::edit::NewTrack;
+    use xhape_project::{OperatorOp, TrackKind};
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap_or(());
+    let scratch = std::env::temp_dir().join("xhape-voice-drag");
+    let app = App::new(Paths {
+        data: scratch.join("data"),
+        logs: scratch.join("logs"),
+        cache: scratch.join("cache"),
+    });
+    let state = app
+        .project_new("Voice".into(), xhape_core::FrameRate::Fps25, None)
+        .unwrap();
+    let state = app
+        .timeline_edit(
+            state.project,
+            Request::AddTrack {
+                kind: NewTrack::Voice,
+                name: "Voice".into(),
+            },
+        )
+        .unwrap();
+    let track = state.project.timelines[0].tracks[0].id.clone();
+    let state = app
+        .timeline_edit(state.project, Request::AddOrder { track, at: 100 })
+        .unwrap();
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let mut view = TimelineView::default();
+    view.attach(&window);
+    view.load(&window, &state.project, &state.active, &str::to_owned);
+    view.resize(&window, 1500.0, 600.0);
+    view.set_zoom(&window, 1.6, 0.0);
+    let y = view.lanes().lanes[0].y + 20.0;
+    view.press(&window, 170.0, y, Mods::default());
+    assert!(view.release(&window).is_none());
+    view.press(&window, 170.0, y, Mods::default());
+    // Three frames from the origin, the magnet brings the preview to zero.
+    view.pointer(&window, 15.0, y, false);
+    let data = window.global::<TimelineData>();
+    assert_eq!(data.get_ghosts().row_data(0).unwrap().x, 0.0);
+    view.pointer(&window, 0.0, y, true);
+    assert_eq!(data.get_ghosts().row_count(), 1);
+    let request = view.release(&window).unwrap();
+    assert_eq!(data.get_ghosts().row_count(), 0);
+    assert!(matches!(
+        request,
+        Request::Operator(OperatorOp::MoveOrder { at: 0, .. })
+    ));
+    let mut doc = xhape_app::history::Document::new(state.project);
+    let moved = app.timeline_edit(doc.project().clone(), request).unwrap();
+    doc.apply(moved.project, moved.active);
+    let anchor = |project: &xhape_project::Project| match &project.timelines[0].tracks[0].kind {
+        TrackKind::Operator { orders, .. } => orders[0].at,
+        _ => panic!("expected a voice track"),
+    };
+    assert_eq!(anchor(doc.project()), 0);
+    doc.undo();
+    assert_eq!(anchor(doc.project()), 100);
+    doc.redo();
+    assert_eq!(anchor(doc.project()), 0);
+}

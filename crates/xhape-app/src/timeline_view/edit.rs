@@ -55,6 +55,20 @@ pub fn pickable(kind: Kind) -> bool {
 }
 
 impl Lanes {
+    /// Move voice orders by their original anchor, including when the audio starts between frames.
+    pub fn move_request(&self, ids: Vec<String>, delta: i64, ripple: Ripple) -> Request {
+        if let [id] = ids.as_slice()
+            && let Some(&(lane, index)) = self.index.get(id)
+            && let Some(anchor) = self.lanes[lane].items[index].voice_anchor
+        {
+            return Request::Operator(OperatorOp::MoveOrder {
+                id: id.clone(),
+                at: anchor.saturating_add_signed(delta),
+            });
+        }
+        Request::Move { ids, delta, ripple }
+    }
+
     /// The lane at `y` pixels from the top of the lanes.
     pub fn lane_at(&self, y: f64) -> Option<usize> {
         if y < 0.0 {
