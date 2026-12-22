@@ -3389,6 +3389,21 @@ impl CueEditor {
         }
     }
 
+    /// The programme's device can be opened again: the output reopens and the playhead stays where it was.
+    pub(crate) fn device_back(self: &Rc<Self>) {
+        let at = self.state.borrow().position.map(|position| position.frame);
+        // With no output, Play tries again should this attempt fail.
+        self.state.borrow_mut().info = None;
+        match at {
+            Some(frame) => self.reopen_output_then(Command::Seek(frame)),
+            None => self.reopen_output(),
+        }
+    }
+
+    pub(crate) fn autosave_failed(&self) {
+        self.tell("autosave.failed");
+    }
+
     /// The dispatcher released the old output. Keep local edits and change only the active timeline.
     pub(crate) fn timeline_advanced(self: &Rc<Self>, project: &str, active: String) {
         {

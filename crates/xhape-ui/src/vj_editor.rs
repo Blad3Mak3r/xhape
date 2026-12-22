@@ -301,6 +301,38 @@ impl VjEditor {
         );
     }
 
+    /// The programme's device can be opened again: the output reopens and the clock stays where it was.
+    pub(crate) fn device_back(self: &Rc<Self>) {
+        let at = self
+            .feed
+            .position
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map(|position| position.frame);
+        let project = self.state.borrow().document.project().clone();
+        let feed = Arc::clone(&self.feed);
+        self.state.borrow_mut().info = None;
+        self.background(
+            move |app| {
+                let info = open_output(app, &project, &feed)?;
+                if let Some(frame) = at {
+                    app.send_transport(Command::Seek(frame))
+                        .map_err(|err| err.to_string())?;
+                }
+                Ok::<_, String>(info)
+            },
+            |editor, opened| {
+                editor.state.borrow_mut().info =
+                    opened.map_err(|err| log::warn!("audio output: {err}")).ok();
+                editor.refresh();
+            },
+        );
+    }
+
+    pub(crate) fn autosave_failed(&self) {
+        self.data().set_message(self.say("autosave.failed").into());
+    }
+
     pub(crate) fn update_keys(&self, mut actions: Vec<xhape_project::keymap::ActionView>) {
         actions.extend(cells::clip_keys());
         actions.extend(xhape_app::vj_view::map::map_keys());
