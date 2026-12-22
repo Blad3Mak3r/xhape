@@ -41,7 +41,7 @@ mod voice_jobs;
 pub mod watch;
 pub mod windows;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use video::{FrameStreams, SharedProbes, SharedRecording, SharedVideoOutput, Windowing};
 
@@ -64,6 +64,8 @@ pub struct App {
     control: control::SharedControl,
     voice: Arc<voice::VoiceState>,
     grid: vj::SharedGrid,
+    /// Locked after the session, never before.
+    vj_moves: Mutex<vj::control::Moves>,
     graph_preview: graph::Preview,
     graph_thumbnails: graph::Thumbnails,
     watches: watch::Watches,
@@ -95,6 +97,7 @@ impl App {
             control: control::SharedControl::default(),
             voice: Arc::default(),
             grid: vj::SharedGrid::default(),
+            vj_moves: Mutex::default(),
             graph_preview: graph::Preview::default(),
             graph_thumbnails: graph::Thumbnails::default(),
             watches: watch::Watches::default(),

@@ -1555,18 +1555,21 @@ impl VjEditor {
 
     // ---- Editing ----
 
-    /// Makes an edit of the grid: one step of undo. The backend answers with the project, or says why not.
+    /// Makes an edit of the grid: one step of undo, unless it is live state. The backend answers with the project, or says why not.
     fn edit(self: &Rc<Self>, op: VjOp) {
         if !self.accepts_project_input() {
             return;
         }
         let project = self.state.borrow().document.project().clone();
+        let live = op.is_live();
         match self.app.vj_edit(Some(project), op) {
             Ok(state) => {
-                self.state
-                    .borrow_mut()
-                    .document
-                    .apply(state.project, state.active);
+                let document = &mut self.state.borrow_mut().document;
+                if live {
+                    document.apply_live(state.project, state.active);
+                } else {
+                    document.apply(state.project, state.active);
+                }
                 self.after_edit();
             }
             Err(err) => {

@@ -639,6 +639,24 @@ impl VjOp {
                 | Self::ClipPosition { .. }
                 | Self::ClipTransform { .. }
                 | Self::LayerTransform { .. }
+    /// Whether the op plays the show rather than edits it: the deck shown, what is bypassed or
+    /// soloed, the tempo and Link. It is saved with the project but is no step of the undo history.
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self,
+            Self::LayerBypass { .. }
+                | Self::LayerSolo { .. }
+                | Self::GroupBypass { .. }
+                | Self::GroupSolo { .. }
+                | Self::SetBpm { .. }
+                | Self::NudgeBpm { .. }
+                | Self::ScaleBpm { .. }
+                | Self::TapBpm { .. }
+                | Self::SetLink { .. }
+                | Self::SelectDeck { .. }
+        )
+    }
+
                 | Self::ClipCrop { .. }
                 | Self::ClipGenerator { .. }
                 | Self::EffectParams { .. }
