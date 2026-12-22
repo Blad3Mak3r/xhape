@@ -465,6 +465,8 @@ impl Render {
         self.enabled = screen.enabled;
         let shown = screen.slices.iter().filter(|slice| !slice.hidden);
         self.slice_sources = xhape_project::mapping::slice_sources(&screens);
+        // `composition_size` locks the session itself.
+        drop(session);
         let vj = self.vj.as_deref();
         let picture = composition_size(&self.session, &self.probes);
         let aspect = picture.0 as f32 / picture.1.max(1) as f32;
@@ -482,7 +484,6 @@ impl Render {
                 logo: None,
             });
         }
-        drop(session);
         with_logos(&mut card_slices, &self.session, self.probes.cache());
         let size = picture;
         if (size, &card_slices) != (self.card_size, &self.card_slices) {
