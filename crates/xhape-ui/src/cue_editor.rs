@@ -346,8 +346,14 @@ impl Host for CueEditor {
     fn accepts_project_input(&self) -> bool {
         self.accepts_project_input() && !self.editing.get() && !self.state.borrow().show_locked
     }
-    fn step_history(self: &Rc<Self>, undo: bool) {
-        self.step_history(undo)
+    fn step_output_history(self: &Rc<Self>, undo: bool) {
+        self.step_document(|document| {
+            if undo {
+                document.output_undo();
+            } else {
+                document.output_redo();
+            }
+        });
     }
     fn background<T: Send + 'static>(
         &self,
@@ -363,6 +369,21 @@ impl Host for CueEditor {
         let state = answer.map_err(|e| e.to_string())?;
         if self.project().meta.id == state.project.meta.id {
             self.edited(Ok(state));
+        }
+        Ok(())
+    }
+    fn apply_mapping(
+        self: &Rc<Self>,
+        answer: xhape_project::Result<xhape_project::ProjectState>,
+    ) -> Result<(), String> {
+        let state = answer.map_err(|e| e.to_string())?;
+        if self.project().meta.id == state.project.meta.id {
+            self.state
+                .borrow_mut()
+                .document
+                .output_apply(state.project, state.active);
+            self.reload_timeline();
+            self.after_edit_state();
         }
         Ok(())
     }
@@ -3516,16 +3537,22 @@ impl CueEditor {
     // ---- The document ----
 
     fn step_history(self: &Rc<Self>, undo: bool) {
+        self.step_document(|document| {
+            if undo {
+                document.undo();
+            } else {
+                document.redo();
+            }
+        });
+    }
+
+    fn step_document(self: &Rc<Self>, step: impl FnOnce(&mut Document)) {
         let project = {
             let mut state = self.state.borrow_mut();
             if state.show_locked {
                 return;
             }
-            if undo {
-                state.document.undo();
-            } else {
-                state.document.redo();
-            }
+            step(&mut state.document);
             state.document.project().clone()
         };
         self.reload_timeline();
