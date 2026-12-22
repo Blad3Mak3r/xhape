@@ -117,6 +117,40 @@ pub fn open_audio(hint: &str, driver: Option<&str>) -> Option<cpal::Device> {
     find_by_name(hint, &devices, 0, |(name, _)| name).map(|(_, device)| device.clone())
 }
 
+/// What to try, in order, when the system default of ALSA is listed but cannot be opened: the sound
+/// servers, then every output a person could choose. ALSA's null device is never one of them. The other
+/// hosts have none: their default is a real device, and playing on another one would be a surprise.
+pub fn default_fallbacks(driver: Option<&str>) -> Vec<cpal::Device> {
+    let host = host_for(driver);
+    if host.id().name() != "ALSA" {
+        return Vec::new();
+    }
+    let Ok(outputs) = host.output_devices() else {
+        return Vec::new();
+    };
+    let devices: Vec<_> = outputs
+        .filter_map(|device| {
+            let pcm = device.description().ok()?.driver()?.to_owned();
+            Some((pcm, device))
+        })
+        .collect();
+    fallback_order(&devices, |(pcm, _)| pcm)
+        .into_iter()
+        .map(|(_, device)| device.clone())
+        .collect()
+}
+
+fn fallback_order<T>(devices: &[T], pcm: impl Fn(&T) -> &str) -> Vec<&T> {
+    let pcm = &pcm;
+    let servers = ["pulse", "pipewire"]
+        .into_iter()
+        .flat_map(|name| devices.iter().filter(move |device| pcm(device) == name));
+    let physical = devices
+        .iter()
+        .filter(|device| is_listed("ALSA", Some(pcm(device)), ""));
+    servers.chain(physical).collect()
+}
+
 /// Whether the audio system answers: the output device exists and reports its format. On WASAPI that
 /// activates an audio client, so it fails while the Windows Audio service is down.
 pub fn audio_service_available(driver: Option<&str>) -> bool {
@@ -293,6 +327,32 @@ mod tests {
             assert!(!alsa(pcm), "{pcm}");
         }
         assert!(!is_listed("ALSA", None, "Unknown"));
+    }
+
+    #[test]
+    fn fallback_order_should_try_the_sound_servers_then_the_cards_and_never_null() {
+        let devices = [
+            "null",
+            "plughw:CARD=PCH,DEV=0",
+            "hw:CARD=PCH,DEV=0",
+            "pipewire",
+            "default",
+            "pulse",
+            "plughw:CARD=USB,DEV=0",
+        ];
+        let order: Vec<_> = fallback_order(&devices, |pcm| pcm)
+            .into_iter()
+            .copied()
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "pulse",
+                "pipewire",
+                "plughw:CARD=PCH,DEV=0",
+                "plughw:CARD=USB,DEV=0"
+            ]
+        );
     }
 
     #[test]
