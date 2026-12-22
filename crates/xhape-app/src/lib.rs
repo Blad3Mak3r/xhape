@@ -120,6 +120,7 @@ impl App {
         modulation::start(self);
         vj::link::start(self);
         vj::osc_feedback::start(self);
+        vj::timecode::start(self);
         let app = Arc::downgrade(self);
         let _ = std::thread::Builder::new()
             .name("xhape-video-screens".into())
