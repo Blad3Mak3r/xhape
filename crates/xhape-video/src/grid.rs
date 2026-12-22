@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use xhape_project::VideoFit;
 use xhape_project::playhead::{Motion, Playhead, Tick};
-use xhape_project::vj::{Autopilot, Blend, Side, Trigger, Vj};
+use xhape_project::vj::{Autopilot, Blend, Playback, Side, Trigger, Vj};
 use xhape_project::vj_effects::active_effects;
+use xhape_project::vj_modulation::{Launch, Launches};
 
 use crate::layers::{GroupLook, Layer, Probe};
 use crate::mapping::Rate;
@@ -21,8 +22,9 @@ use crate::mapping::Rate;
 pub struct Launched {
     /// `None` while the layer fades out to nothing after it was stopped.
     pub clip: Option<String>,
-    /// When the clip was launched, on the grid's clock.
+    /// When the clip was launched, on the grid's clock, and the beats it had counted.
     pub at: Duration,
+    pub at_beats: f64,
     /// Where `clip` is in its video and how it moves; `None` with it.
     pub head: Option<Playhead>,
     /// The layer's transition into `clip`, until it ends.
@@ -37,6 +39,7 @@ pub struct Leaving {
     pub level: f32,
     /// When it was launched.
     pub at: Duration,
+    pub at_beats: f64,
     pub head: Playhead,
 }
 
@@ -388,6 +391,7 @@ impl GridPlay {
                 Launched {
                     clip: clip.map(str::to_owned),
                     at: now,
+                    at_beats: tick.beats,
                     head,
                     fade: None,
                 },
@@ -410,6 +414,15 @@ impl GridPlay {
                 clip: clip.to_owned(),
                 level,
                 at,
+                at_beats: match (&before.clip, &before.fade) {
+                    (
+                        None,
+                        Some(Fade {
+                            from: Some(left), ..
+                        }),
+                    ) => left.at_beats,
+                    _ => before.at_beats,
+                },
                 head: *head,
             })
         });
@@ -435,10 +448,57 @@ impl GridPlay {
         let launched = Launched {
             clip: clip.map(str::to_owned),
             at: now,
+            at_beats: tick.beats,
             head,
             fade,
         };
         self.playing.insert(layer.to_owned(), launched);
+    }
+
+    /// The launches of what plays at `tick`, for the envelopes of the grid. `length` is as in [`Self::follow`].
+    pub fn launches(
+        &self,
+        vj: &Vj,
+        tick: Tick,
+        length: &dyn Fn(&str) -> Option<(f64, bool)>,
+    ) -> Launches {
+        let mut launches = Launches::default();
+        for (layer, launched) in &self.playing {
+            let shown = launched.clip.as_ref().zip(launched.head.as_ref());
+            let shown = shown.map(|(clip, head)| (clip, launched.at, launched.at_beats, head));
+            let left = launched.fading(tick.time).and_then(|f| f.from.as_ref());
+            let left = left.map(|left| (&left.clip, left.at, left.at_beats, &left.head));
+            for (id, at, beats, head) in left.into_iter().chain(shown) {
+                let Some((_, clip)) = vj.find_clip(id) else {
+                    continue;
+                };
+                let place = clip_seconds(clip, length).and_then(|seconds| {
+                    let place = head.at(tick, seconds)?;
+                    let region = head.motion().region;
+                    Some(((place as f32) - region.start) / region.span())
+                });
+                let launch = Launch {
+                    seconds: at.as_secs_f64(),
+                    beats,
+                    // Played once and over, it stays at its end.
+                    place: Some(
+                        place.unwrap_or(if head.motion().playback == Playback::Once {
+                            1.0
+                        } else {
+                            0.0
+                        }),
+                    ),
+                };
+                launches.note(id, launch);
+                launches.note(layer, launch);
+                launches.note("", launch);
+                let layer = vj.layers.iter().find(|l| &l.id == layer);
+                if let Some(group) = layer.and_then(|layer| layer.group.as_deref()) {
+                    launches.note(group, launch);
+                }
+            }
+        }
+        launches
     }
 
     /// Lets go of `clip`: a clip triggered as a piano key stops, over the layer's transition, when
@@ -1415,6 +1475,30 @@ mod tests {
     }
 
     #[test]
+    fn the_launches_should_be_those_of_the_clips_and_the_last_one_of_all() {
+        let vj = grid();
+        let layer = vj.layers[0].id.clone();
+        let (first, second) = (&vj.layers[0].clips[0].id, &vj.layers[0].clips[1].id);
+        let tick = |ms, beats| Tick {
+            time: Duration::from_millis(ms),
+            beats,
+        };
+        let length = |_: &str| Some((4.0, false));
+        let mut play = GridPlay::default();
+        play.launch(&vj, first, tick(1_000, 2.0));
+        let launches = play.launches(&vj, tick(2_000, 4.0), &length);
+        let launch = launches.get(first).unwrap();
+        assert_eq!((launch.seconds, launch.beats), (1.0, 2.0));
+        assert_eq!(launch.place, Some(0.25));
+        assert_eq!(launches.get(&layer), Some(launch));
+        assert_eq!(launches.get(second), None);
+        play.launch(&vj, second, tick(3_000, 6.0));
+        let launches = play.launches(&vj, tick(3_000, 6.0), &length);
+        assert_eq!(launches.get("").map(|l| l.seconds), Some(3.0));
+        assert_eq!(launches.get(&layer), launches.get(second));
+    }
+
+    #[test]
     fn a_live_input_should_have_no_length_and_never_end() {
         let mut vj = grid();
         let live = &mut vj.layers[0].clips[1];
@@ -2147,6 +2231,7 @@ mod tests {
             collapsed: false,
             effects: Vec::new(),
             effects_wet: 1.0,
+            modulation: Default::default(),
         }
     }
 

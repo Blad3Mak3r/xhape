@@ -1,4 +1,4 @@
-//! The smoothing of the audio sources.
+//! Evaluating the sources, with the smoothing of the audio ones.
 
 use std::collections::HashMap;
 
@@ -11,12 +11,21 @@ pub struct Modulator {
     followers: HashMap<String, (f32, f64)>,
     /// Evaluations since the followers were last pruned.
     calls: u32,
+    /// What plays, for the envelopes; set before each evaluation.
+    pub launches: Launches,
+    /// The launch of what is being evaluated (see [`Self::enter`]).
+    launch: Option<Launch>,
 }
 
 /// How many evaluations pass between two prunings of the followers.
 const PRUNE_EVERY: u32 = 600;
 
 impl Modulator {
+    /// What is evaluated next belongs to `owner`: a clip, a layer, a group, or the composition (empty).
+    pub(super) fn enter(&mut self, owner: &str) {
+        self.launch = self.launches.get(owner);
+    }
+
     /// Drops the followers of what `vj` no longer has modulated; it only looks every
     /// [`PRUNE_EVERY`] calls and never allocates.
     pub(super) fn prune(&mut self, vj: &Vj) {
@@ -40,6 +49,7 @@ impl Modulator {
             Source::Lfo { shape, pace, phase } => {
                 shape_value(shape, lfo_cycles(pace, phase, clock), seed_of(key))
             }
+            Source::Envelope(envelope) => envelope.value(clock, self.launch),
             Source::Audio {
                 band,
                 gain,
@@ -80,7 +90,74 @@ impl Modulator {
 mod tests {
     use super::*;
 
+    use crate::vj_effects::Sync;
     use crate::vj_modulation::support::*;
+
+    fn envelope(run: Run, sync: Sync) -> Modulation {
+        let points = Curve::new(&[[0.0, 0.0], [0.25, 1.0], [1.0, 0.5]]).unwrap();
+        Modulation {
+            source: Source::Envelope(Envelope {
+                run,
+                sync,
+                seconds: 2.0,
+                beats: 4.0,
+                smooth: false,
+                points,
+            }),
+            min: 0.0,
+            max: 10.0,
+        }
+    }
+
+    #[test]
+    fn an_envelope_should_run_from_the_launch_of_what_it_belongs_to() {
+        let mut modulator = Modulator::default();
+        modulator.launches.note(
+            "c",
+            Launch {
+                seconds: 10.0,
+                beats: 20.0,
+                place: Some(0.25),
+            },
+        );
+        let mut value = |owner: &str, m: Modulation, clock| {
+            modulator.enter(owner);
+            modulator.value("a", &m, clock, Bands::default())
+        };
+        let once = envelope(Run::Once, Sync::Free);
+        near(value("c", once, at(10.25, 0.0)), 5.0);
+        near(value("c", once, at(10.5, 0.0)), 10.0);
+        near(value("c", once, at(99.0, 0.0)), 5.0);
+        near(value("other", once, at(99.0, 0.0)), 0.0);
+        near(
+            value("c", envelope(Run::Loop, Sync::Beats), at(0.0, 29.0)),
+            10.0,
+        );
+        near(
+            value("c", envelope(Run::Clip, Sync::Free), at(0.0, 0.0)),
+            10.0,
+        );
+    }
+
+    #[test]
+    fn a_curve_should_keep_its_points_in_order_and_take_or_lose_one() {
+        let curve = Curve::new(&[[1.0, 0.0], [0.0, 1.0]]).unwrap();
+        assert_eq!(curve.points(), [[0.0, 1.0], [1.0, 0.0]]);
+        let more = curve.with_point().unwrap();
+        assert_eq!(more.points()[1], [0.5, 0.5]);
+        // A point stays between its neighbours, and a jump is two points at one place.
+        let jump = more.moved(1, [7.0, 1.0]).unwrap();
+        assert_eq!(jump.points(), [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);
+        near(jump.at(0.999, false), 1.0);
+        near(jump.at(1.0, false), 0.0);
+        assert_eq!(more.without_point(1), Some(curve));
+        assert_eq!(curve.without_point(0), None);
+        near(curve.at(0.25, true), 1.0 - 0.15625);
+        let json = serde_json::to_string(&curve).unwrap();
+        assert_eq!(json, "[[0.0,1.0],[1.0,0.0]]");
+        assert_eq!(serde_json::from_str::<Curve>(&json).unwrap(), curve);
+        assert!(serde_json::from_str::<Curve>("[[0,1]]").is_err());
+    }
 
     #[test]
     fn an_audio_source_should_follow_its_band_times_gain_cut_at_one() {

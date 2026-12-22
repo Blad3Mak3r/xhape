@@ -471,7 +471,7 @@ to the running show.
 | --- | --- | --- |
 | `vj.decks[]` | `{ id, name?, columns }` | Sets of columns, 1 to 32, switched by hand while the layers stay. `name` absent is the deck's number. |
 | `vj.decks[].columns[]` | `{ id, name? }` | Left first, 1 to 64 per deck. `name` absent is the column's number. |
-| `vj.groups[]` | `{ id, name?, master?, opacity?, blend?, mixer?, bypass?, solo?, collapsed?, effects? }` | Layer groups, bottom first, at most 16; absent when none. The layers of a group are consecutive in `vj.layers` and name it in their `group` field (`vj.layers[].group`, absent for none). A group's layers are mixed first and the result is blended like a layer: `master` and `opacity` are 0 to 1, absent is 1; `blend` as for a layer, absent is `alpha`; `mixer` is `{ patch, values? }` as for a layer: when it names a mixer graph that exists, the group is mixed with it instead of `blend`; `bypass`, `solo` and `collapsed` absent are false; `effects` is the group's effect stack, the same entries as a layer's, applied to the mix of its layers. A group has at least one layer; names are 1 to 64 characters; ids are unique and share the id space of layers and decks. Added without a version bump: an older build reads the file without the groups, plays the layers flat and loses the groups when it saves. |
+| `vj.groups[]` | `{ id, name?, master?, opacity?, blend?, mixer?, bypass?, solo?, collapsed?, effects?, modulation? }` | Layer groups, bottom first, at most 16; absent when none. The layers of a group are consecutive in `vj.layers` and name it in their `group` field (`vj.layers[].group`, absent for none). A group's layers are mixed first and the result is blended like a layer: `master` and `opacity` are 0 to 1, absent is 1; `blend` as for a layer, absent is `alpha`; `mixer` is `{ patch, values? }` as for a layer: when it names a mixer graph that exists, the group is mixed with it instead of `blend`; `bypass`, `solo` and `collapsed` absent are false; `effects` is the group's effect stack, the same entries as a layer's, applied to the mix of its layers. A group has at least one layer; names are 1 to 64 characters; ids are unique and share the id space of layers and decks. Added without a version bump: an older build reads the file without the groups, plays the layers flat and loses the groups when it saves. |
 | `vj.deck` | string | The id of the deck shown. |
 | `vj.clock` | `internal` \| `ltc` \| `mtc` | Where the show's timecode clock comes from; absent is `internal`. The show's tempo is the `tempo.bpm` of its one timeline. |
 | `vj.link` | `true` | The show is in an Ableton Link session, sharing its tempo and beat phase; absent is off. Added without a version bump. |
@@ -599,6 +599,9 @@ of 1/4, 1/2, 1, 2, 4, 8 or 16) and a `phase`, 0 to 1. An `audio` source follows 
 `highMid`, `presence` and `air`, which an older build refuses) times a `gain` (0 to 8), cut at 1 and smoothed by an `attack` and a `release` in seconds (0 to 5 each). Values
 out of range are brought into it by the op and refused by the load check; a NaN is refused. The evaluation, its timebase
 and the audio analysis are described in [VJ modulation](video.md#modulation).
+An `envelope` source is `{ kind, run, sync, seconds, beats, smooth, points }`: `run` is `once`, `loop` or `clip`, `sync` is `free` (it
+lasts `seconds`, 0.05 to 60) or `beats` (one of the lengths of an LFO) and `points` is 2 to 8 pairs `[at, value]`, each 0 to 1, in
+order. It was added without a version bump: an older build refuses a file that has one.
 
 Commands: `vj_edit` (`project`, `op`) edits the grid of a VJ project; `op` is tagged by `op`: `addLayer` (`global`),
 `removeLayer`, `moveLayer`, `renameLayer`, `layerMaster`, `layerOpacity`, `layerVolume`, `layerTransition`,

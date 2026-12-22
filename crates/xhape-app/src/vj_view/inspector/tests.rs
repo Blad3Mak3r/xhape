@@ -550,11 +550,22 @@ fn a_modulation_should_start_open_and_edit_its_source() {
         xhape_project::vj_modulation::Source::Audio { .. }
     ));
     assert!(matches!(
-        source.pick(2),
+        source.pick(3),
         Some(VjOp::SetModulation {
             modulation: None,
             ..
         })
+    ));
+    let Some(VjOp::SetModulation {
+        modulation: Some(envelope),
+        ..
+    }) = source.pick(2)
+    else {
+        panic!("an envelope");
+    };
+    assert!(matches!(
+        envelope.source,
+        xhape_project::vj_modulation::Source::Envelope(_)
     ));
     assert_eq!(source.pick(0), None, "it is the LFO already");
     // The limits are numbers of the setting, in its own units.

@@ -933,6 +933,11 @@ fn set_modulation(vj: &mut Vj, target: ModTarget, modulation: Option<Modulation>
             .ok_or_else(|| ProjectError::Invalid(format!("{field} cannot be modulated")))?;
             (&mut clip.modulation, field, range)
         }
+        ModTarget::Group { group, field } => {
+            let range = crate::vj_modulation::group_range(&field)
+                .ok_or_else(|| ProjectError::Invalid(format!("{field} cannot be modulated")))?;
+            (&mut vj.group_mut(&group)?.modulation, field, range)
+        }
         ModTarget::Knob { .. } | ModTarget::LayerKnob { .. } | ModTarget::ClipKnob { .. } => {
             unreachable!("a knob is handled above")
         }

@@ -9,13 +9,14 @@
 //! Global layers can be in a group like any other: they keep their clips in slots, and a group's
 //! column launch leaves them alone as a column's does.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::serde_util::{full, is_false, is_full};
 use crate::vj::{Blend, Layer, MAX_LAYERS, Vj, check_name};
 use crate::vj_effects::{Effect, validate_stack};
+use crate::vj_modulation::Modulation;
 use crate::{ProjectError, Result};
 
 /// Most groups a grid has: each holds a layer.
@@ -57,6 +58,9 @@ pub struct Group {
     /// Blend from the stack input (0) to its processed output (1).
     #[serde(default = "full", skip_serializing_if = "is_full")]
     pub effects_wet: f32,
+    /// The modulation of the group's master and opacity, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub modulation: BTreeMap<String, Modulation>,
 }
 
 impl Group {
@@ -73,6 +77,7 @@ impl Group {
             collapsed: false,
             effects: Vec::new(),
             effects_wet: 1.0,
+            modulation: BTreeMap::new(),
         }
     }
 }
@@ -333,6 +338,7 @@ pub(crate) fn validate<'a>(
             )));
         }
         validate_stack(&group.effects, false, effects)?;
+        crate::vj_modulation::validate_map(&group.modulation, crate::vj_modulation::group_range)?;
         if vj.group_layers(&group.id).next().is_none() {
             return Err(ProjectError::Invalid(format!(
                 "group {} has no layer",

@@ -124,7 +124,9 @@ impl Sound {
             beats: tick.beats,
         };
         let stored = vj;
-        let vj = self.modulation.apply(&stored, clock);
+        let vj = self.modulation.apply(&stored, clock, || {
+            grid.play.launches(&stored, tick, &self.probes.lengths())
+        });
         for (layer_id, launched) in grid.play.playing() {
             let Some(layer) = vj.layers.iter().find(|l| &l.id == layer_id) else {
                 continue;

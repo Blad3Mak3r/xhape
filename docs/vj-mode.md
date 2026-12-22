@@ -259,7 +259,9 @@ How a group plays:
 
 A group moves as a block: right-click its header for **Move up** and **Move down**, which pass it over the one layer or the one whole group next to it. A group can also be the **Source** of a slice in the [Advanced Output](video-output.md#slices).
 
-Not in Xhape: groups do not nest and a group's fields cannot be modulated. Group column launch has no mapping target or OSC address; the cells launch it.
+The group's **Master** and **Video** can be [modulated](#modulation) from the **Group** tab, and so can the numbers of its effects.
+
+Not in Xhape: groups do not nest. Group column launch has no mapping target or OSC address; the cells launch it.
 
 ### Autopilot
 
@@ -448,7 +450,7 @@ The "~" button next to a number opens its **modulation**: the value moves by its
 you choose. Min can be above Max, which inverts the movement. The stored value is never changed: the modulation
 moves it while the show plays.
 
-What can be modulated: a knob of the [dashboard](#dashboard), a clip's Scale and Position, a layer's Master, Opacity and Audio level, any number of an
+What can be modulated: a knob of the [dashboard](#dashboard), a clip's Scale and Position, a layer's Master, Opacity and Audio level, a group's Master and Video, any number of an
 [effect](vj-effects.md#settings) (not the Rate and Cycle of its pace) and the numbers of a
 [generator](vj-generators.md#modulating-generator-numbers).
 
@@ -460,6 +462,14 @@ What can be modulated: a knob of the [dashboard](#dashboard), a clip's Scale and
 | **Audio** | Band | Low (below 250 Hz), Mid (250 Hz to 4 kHz), High (above 4 kHz), Level (the whole sound), or a narrower one: Sub (under 60 Hz), Bass (60 to 250 Hz), Low mids (250 Hz to 1 kHz), High mids (1 to 4 kHz), Presence (4 to 8 kHz), Air (over 8 kHz) | The part of the sound it follows. |
 | | Gain | 0 to 8 | The band's level times this, cut at 1. |
 | | Attack, Release | 0 to 5 s | How slowly the value follows the sound up and down. |
+| **Envelope** | Runs | Once, Loop, Along the clip | From the launch of the clip once, holding the last value, or over and over; or with the curve spread along the clip's region, following its playhead at any speed or direction. |
+| | Lasts, Length | Seconds (0.05 to 60) or Beats (1/4 to 16) | How long the curve takes. Not used along the clip. |
+| | Smooth curve | Off, on | Straight lines between the points, or easing in and out of each. |
+| | Point 1 to 8 | At and Value, 0 to 100% | The keyframes. The value holds before the first and after the last; two points at the same place make a jump. **Add point** puts one in the widest gap. |
+
+An envelope starts with a hit: up at once and down over four beats. On a clip and its effects it starts when that clip is
+launched; on a layer, when any clip of the layer is; on a group, with the last launch of its layers; on the composition
+and its dashboard, with the last launch of all. Until something is launched it waits at its first point.
 
 An LFO runs on the composition's clock, never on a clip's own time, so every LFO of the show stays in phase whatever is
 launched when. A clip's speed is not modulatable.

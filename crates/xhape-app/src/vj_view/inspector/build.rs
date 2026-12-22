@@ -1174,26 +1174,35 @@ fn group_rows(vj: &Vj, group: &Group, state: &State) -> Vec<Row> {
         ("opacity", "V", "vj.fader.video", group.opacity),
     ] {
         let group_id = id.clone();
-        out.push(Row::numbers(
+        let number = Number::new(
+            Word::raw(tag),
+            f64::from(value),
+            (0.0, 1.0),
+            1.0,
+            move |value| {
+                let (group, value) = (group_id.clone(), value as f32);
+                Some(if field == "master" {
+                    VjOp::GroupMaster { group, value }
+                } else {
+                    VjOp::GroupOpacity { group, value }
+                })
+            },
+        )
+        .percent();
+        let modulated = Some((
+            ModTarget::Group {
+                group: id.clone(),
+                field: field.into(),
+            },
+            group.modulation.get(field).copied(),
+            // As the fader of the same name of a layer.
+            Range::new(0.0, 1.0, 100.0, "%", 0).starting(modulation::start_range("layer", field)),
+        ));
+        out.extend(number_row(
             format!("{id}/{field}"),
             Word::key(label),
-            vec![
-                Number::new(
-                    Word::raw(tag),
-                    f64::from(value),
-                    (0.0, 1.0),
-                    1.0,
-                    move |value| {
-                        let (group, value) = (group_id.clone(), value as f32);
-                        Some(if field == "master" {
-                            VjOp::GroupMaster { group, value }
-                        } else {
-                            VjOp::GroupOpacity { group, value }
-                        })
-                    },
-                )
-                .percent(),
-            ],
+            vec![(number, modulated)],
+            state,
         ));
     }
     out.push(Row::note(format!("{id}/note"), Word::key("vj.group.note")));

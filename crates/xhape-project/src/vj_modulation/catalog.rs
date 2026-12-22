@@ -17,6 +17,11 @@ pub fn layer_range(field: &str) -> Option<(f32, f32)> {
     LAYER_FIELDS.contains(&field).then_some((0.0, 1.0))
 }
 
+/// The range of a group's modulatable field: its master or its opacity.
+pub fn group_range(field: &str) -> Option<(f32, f32)> {
+    matches!(field, "master" | "opacity").then_some((0.0, 1.0))
+}
+
 /// The prefix of the fields of a clip that move a number of its generator.
 pub const GENERATOR_FIELD: &str = "generator.";
 

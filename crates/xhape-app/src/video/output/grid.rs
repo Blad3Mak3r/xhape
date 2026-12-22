@@ -53,7 +53,7 @@ pub(crate) struct GridFrame {
 
 /// Moves the grid's clock on to now: what is playing, the instant, and the clock the modulation
 /// runs on.
-pub(super) fn tick_grid(
+pub(crate) fn tick_grid(
     grid: &crate::vj::SharedGrid,
     probes: &VideoProbes,
     vj: &xhape_project::vj::Vj,
@@ -127,7 +127,9 @@ fn evaluate(
     let (play, now, clock) = tick_grid(sources.grid, sources.probes, vj, bpm);
     let beats = now.beats;
     // What is drawn is the grid with its modulated values; the stored one is not changed.
-    let drawn = sources.modulation.draw(vj, drawn, clock);
+    let drawn = sources.modulation.draw(vj, drawn, clock, || {
+        play.launches(vj, now, &sources.probes.lengths())
+    });
     let shown = sources
         .deck
         .lock()
