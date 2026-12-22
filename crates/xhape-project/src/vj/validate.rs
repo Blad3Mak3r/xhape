@@ -235,9 +235,10 @@ fn check_transport(clip: &Clip) -> Result<()> {
         || !tempo
         || !clip.region.valid()
         || !cues
+        || clip.thumbnail.is_some_and(|at| !(0.0..=1.0).contains(&at))
     {
         return Err(ProjectError::Invalid(format!(
-            "clip {} needs a speed of {MIN_SPEED} to {MAX_SPEED}, a duration of {MIN_DURATION} to {MAX_DURATION} seconds, a length of 1 to 128 beats, a region of at least {MIN_REGION} inside the clip and cues inside the clip",
+            "clip {} needs a speed of {MIN_SPEED} to {MAX_SPEED}, a duration of {MIN_DURATION} to {MAX_DURATION} seconds, a length of 1 to 128 beats, a region of at least {MIN_REGION} inside the clip and cues and a thumbnail inside the clip",
             clip.id
         )));
     }

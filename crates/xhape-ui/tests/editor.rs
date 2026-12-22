@@ -189,6 +189,7 @@ fn every_word_the_vj_clip_menus_use_should_have_its_text() {
         2,
         true,
         Some(true),
+        true,
     ));
     rows.extend(editor::vj_slot_rows(true));
     rows.extend(editor::vj_column_rows());

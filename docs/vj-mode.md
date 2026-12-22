@@ -98,12 +98,17 @@ renames the clip in place.
 
 **Right-click** a clip for its menu, in Resolume Arena's order: **Cut**, **Copy**, **Paste** (disabled while the clipboard
 is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal, Piano or Toggle) and **Resize**
-(Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
+(Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Update thumbnail** and **Reset thumbnail** (videos only, see below); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
 file is online); and **Properties**, which shows the clip in the inspector. Right-click an empty cell for **Paste**.
 The clipboard holds the clip inside Xhape (not the system clipboard); a paste or a duplicate makes a new clip with its own
 effects, and the clip's dashboard follows them (`DropSource::Copy`, `duplicateClip` in the backend). **Duplicate** puts the
 copy in the empty cell to the right of the clip, or in a new column right after it when that cell is taken. The same
 items are in the **Edit** and **Clip** menus and act on the selected clip.
+
+**Update thumbnail** makes the clip's picture on the grid from the frame it is at: in the **Preview** monitor when it
+shows the clip (a right-click selects it), else where it plays on the output, else its start. It launches nothing and
+changes nothing on the output. The project keeps the place in the video, so the picture is there when you open it again,
+and **Reset thumbnail** goes back to the automatic one. Both are steps of the undo history.
 
 Each drop is one step of the undo history (`dropClips` in the backend). You can also drag files from the file explorer
 straight onto the grid with the same targets: the first goes where you drop and each next one to its right, with new

@@ -473,6 +473,20 @@ impl VideoOutputs {
         Ok(self.preview_frame(app, clip, false)?.pixels())
     }
 
+    /// Where the preview is in `clip`, 0 to 1 of its video; `None` when it is not showing it.
+    pub(crate) fn preview_place(&self, app: &App, clip: &str) -> Option<f64> {
+        let mut guard = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
+        let preview = &mut *guard;
+        preview.clip.as_deref().filter(|shown| *shown == clip)?;
+        let (_, _, _, vj) = preview.cut.as_ref()?;
+        let bpm = app
+            .session()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tempo_bpm();
+        crate::vj::position(app, &mut preview.grid, vj, bpm, clip)
+    }
+
     /// [`Self::preview`] as a frame (see [`Self::composition_frame`]).
     pub fn preview_frame(
         &self,

@@ -405,6 +405,11 @@ pub enum VjOp {
         clip: String,
         trigger: Trigger,
     },
+    /// The place in the clip's video its picture on the grid is taken from; none is the automatic one.
+    ClipThumbnail {
+        clip: String,
+        at: Option<f32>,
+    },
     ClipIgnoreColumn {
         clip: String,
         on: bool,

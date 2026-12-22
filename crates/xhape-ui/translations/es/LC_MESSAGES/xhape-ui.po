@@ -7311,6 +7311,14 @@ msgctxt "vj.clip.resize"
 msgid "Resize"
 msgstr "Redimensionar"
 
+msgctxt "vj.clip.thumbnail.update"
+msgid "Update thumbnail"
+msgstr "Actualizar miniatura"
+
+msgctxt "vj.clip.thumbnail.reset"
+msgid "Reset thumbnail"
+msgstr "Restablecer miniatura"
+
 msgctxt "vj.clip.showInMedia"
 msgid "Show in media browser"
 msgstr "Mostrar en el explorador de medios"

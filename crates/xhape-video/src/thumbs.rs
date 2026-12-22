@@ -42,6 +42,11 @@ pub fn poster(path: &Path) -> Result<Thumbs, VideoError> {
     strip(path, POSTER_HEIGHT, Sampling::Spread(1), &mut |_| ())
 }
 
+/// Decodes only the frame at `position`, 0 to 1 of the video at `path`: the picture chosen for a VJ clip.
+pub fn poster_at(path: &Path, position: f32) -> Result<Thumbs, VideoError> {
+    strip(path, POSTER_HEIGHT, Sampling::At(position), &mut |_| ())
+}
+
 /// Up to two seconds at thumbnail resolution for a silent VJ browser preview.
 pub fn hover_preview(path: &Path) -> Result<Thumbs, VideoError> {
     strip(path, 90, Sampling::Intro, &mut |_| ())
@@ -50,6 +55,7 @@ pub fn hover_preview(path: &Path) -> Result<Thumbs, VideoError> {
 enum Sampling {
     Spread(u64),
     Intro,
+    At(f32),
 }
 
 fn strip(
@@ -69,9 +75,16 @@ fn strip(
     let per_second = u64::from(info.rate.num).div_ceil(u64::from(info.rate.den.max(1)));
     let (every, frames) = match sampling {
         Sampling::Spread(max) => (per_second.max(info.frames.div_ceil(max)), info.frames),
+        Sampling::At(_) => (1, 1),
         Sampling::Intro => (per_second.div_ceil(12), info.frames.min(per_second * 2)),
     };
     let every = every.max(1);
+    let first = match sampling {
+        Sampling::At(position) => {
+            ((f64::from(position) * info.frames as f64) as u64).min(info.frames.saturating_sub(1))
+        }
+        _ => 0,
+    };
     let count = frames.div_ceil(every).max(1);
     file.set_output_size(width, height);
 
@@ -81,7 +94,7 @@ fn strip(
     for i in 0..count {
         progress(i as f32 / count as f32);
         // A frame that cannot be decoded leaves its place black.
-        let Ok(frame) = file.frame((i * every).min(info.frames.saturating_sub(1))) else {
+        let Ok(frame) = file.frame((first + i * every).min(info.frames.saturating_sub(1))) else {
             continue;
         };
         let rgba = frame.rgba();

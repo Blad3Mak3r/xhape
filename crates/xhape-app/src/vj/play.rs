@@ -47,6 +47,17 @@ pub(crate) fn play(
     Ok(answer)
 }
 
+/// Where the playhead of `clip` is while `grid` plays it, 0 to 1 of its length.
+pub(crate) fn position(app: &App, grid: &mut Grid, vj: &Vj, bpm: f64, clip: &str) -> Option<f64> {
+    let probes = app.video_probes();
+    let tick = grid.tick(vj, bpm, &|id| probes.probed(id));
+    state(app.session(), probes, vj, grid, tick, bpm)
+        .playing
+        .into_iter()
+        .find(|playing| playing.clip == clip)?
+        .position
+}
+
 /// Where a playing clip is and how it moves, for the window to draw its transport.
 #[derive(Debug, PartialEq)]
 pub(super) struct Report {

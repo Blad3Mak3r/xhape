@@ -70,6 +70,7 @@ fn clip(id: &str) -> Clip {
         ignore_column: false,
         transition: None,
         timecode: None,
+        thumbnail: None,
         generator: None,
         name: None,
         playback: Playback::Loop,

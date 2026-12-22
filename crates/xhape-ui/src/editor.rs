@@ -1200,8 +1200,15 @@ pub fn vj_slot_rows(can_paste: bool) -> Vec<Row> {
 /// fits in order). `fit` is 0 for the layer's fit and 1 to 4 for the fits in order.
 ///
 /// A clip of a video also offers to show it in the media list (`Context(12)`) and, when its file is on the disk, to
-/// show that in its folder (`Context(13)`).
-pub fn vj_clip_rows(trigger: Trigger, fit: u8, can_paste: bool, video: Option<bool>) -> Vec<Row> {
+/// show that in its folder (`Context(13)`), to take its picture on the grid from the frame it is at (`Context(16)`) and
+/// to go back to the automatic one (`Context(17)`) when `thumbnail` says it has one of its own.
+pub fn vj_clip_rows(
+    trigger: Trigger,
+    fit: u8,
+    can_paste: bool,
+    video: Option<bool>,
+    thumbnail: bool,
+) -> Vec<Row> {
     let mut rows = vec![
         Row::item("vj.clip.cut", Some("cutClip"), Some(Run::Context(0))),
         Row::item("vj.clip.copy", Some("copyClip"), Some(Run::Context(1))),
@@ -1236,6 +1243,13 @@ pub fn vj_clip_rows(trigger: Trigger, fit: u8, can_paste: bool, video: Option<bo
         );
     }
     if let Some(on_disk) = video {
+        rows.push(Row::rule());
+        rows.push(
+            Row::item("vj.clip.thumbnail.update", None, Some(Run::Context(16))).off(!on_disk),
+        );
+        rows.push(
+            Row::item("vj.clip.thumbnail.reset", None, Some(Run::Context(17))).off(!thumbnail),
+        );
         rows.push(Row::rule());
         rows.push(Row::item(
             "vj.clip.showInMedia",

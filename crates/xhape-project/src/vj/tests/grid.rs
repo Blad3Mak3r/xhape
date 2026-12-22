@@ -689,6 +689,25 @@ fn a_clip_should_take_its_transition_and_timecode_as_typed() {
 }
 
 #[test]
+fn a_thumbnail_should_be_a_place_in_the_video_of_a_clip() {
+    let (mut project, mut new_id) = vj_project();
+    place(&mut project, "g1", "g5", &mut new_id);
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    let set = |project: &mut Project, at| {
+        let clip = clip.clone();
+        crate::vj::apply(project, VjOp::ClipThumbnail { clip, at }, String::new)?;
+        Ok::<_, ProjectError>(project.vj.layers[0].clips[0].thumbnail)
+    };
+    assert_eq!(set(&mut project, Some(0.25)).unwrap(), Some(0.25));
+    project.validate().unwrap();
+    assert_eq!(set(&mut project, Some(2.0)).unwrap(), Some(1.0));
+    assert!(set(&mut project, Some(f32::NAN)).is_err());
+    assert_eq!(set(&mut project, None).unwrap(), None);
+    project.vj.layers[0].clips[0].asset.clear();
+    assert!(set(&mut project, Some(0.5)).is_err());
+}
+
+#[test]
 fn a_launch_timecode_should_have_a_frame_at_every_rate() {
     let mut clip = new_clip("c".into(), String::new(), None);
     clip.timecode = Some("00:01:00:29".into());

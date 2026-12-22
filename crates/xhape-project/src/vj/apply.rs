@@ -428,6 +428,17 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             *line = crate::generator::step_line(text, *line, step);
         }
         VjOp::ClipTrigger { clip, trigger } => vj.clip_mut(&clip)?.trigger = trigger,
+        VjOp::ClipThumbnail { clip, at } => {
+            let at = at.map(|at| within(at, 0.0, 1.0)).transpose()?;
+            let clip = vj.clip_mut(&clip)?;
+            if clip.asset.is_empty() {
+                return Err(ProjectError::Invalid(format!(
+                    "clip {} has no video to take a picture from",
+                    clip.id
+                )));
+            }
+            clip.thumbnail = at;
+        }
         VjOp::ClipIgnoreColumn { clip, on } => vj.clip_mut(&clip)?.ignore_column = on,
         VjOp::ClipTransition { clip, value } => {
             let value = value.trim().replace(',', ".");

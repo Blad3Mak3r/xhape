@@ -39,6 +39,10 @@ pub struct Clip {
     /// The timecode (`HH:MM:SS:FF`) that launches the clip when the show's clock reaches it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timecode: Option<String>,
+    /// The place in the video, 0 to 1 of its length, whose frame is the clip's picture on the grid;
+    /// absent is the one made from its start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<f32>,
     /// How fast the clip plays when its [`tempo`](Self::tempo) is free: 1 is its own speed, from
     /// [`MIN_SPEED`] to [`MAX_SPEED`]. Absent is 1.
     #[serde(default = "full", skip_serializing_if = "is_full")]
@@ -320,6 +324,7 @@ pub(crate) fn new_clip(id: String, asset: String, generator: Option<Generator>) 
         ignore_column: false,
         transition: None,
         timecode: None,
+        thumbnail: None,
         speed: 1.0,
         duration: DEFAULT_DURATION,
         direction: Direction::Forward,

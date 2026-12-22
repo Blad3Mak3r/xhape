@@ -2,6 +2,30 @@ use super::*;
 use crate::App;
 
 impl App {
+    /// Where `clip` is, 0 to 1 of its video, for the picture of a new thumbnail: in the preview when it is there, as
+    /// that is what the operator looks at, else where the grid plays it, else its start. Changes nothing on air.
+    pub fn vj_clip_place(&self, clip: &str) -> Result<f32> {
+        if let Some(place) = self.video_output().preview_place(self, clip) {
+            return Ok(place as f32);
+        }
+        let mut place = None;
+        let state = play(self, |_, vj, _| {
+            let (_, found) = vj
+                .find_clip(clip)
+                .ok_or_else(|| ProjectError::Invalid(format!("no clip {clip}")))?;
+            place = Some(found.region.start);
+            Ok(())
+        })?;
+        Ok(state
+            .playing
+            .iter()
+            .find(|playing| playing.clip == clip)
+            .and_then(|playing| playing.position)
+            .map(|position| position as f32)
+            .or(place)
+            .unwrap_or(0.0))
+    }
+
     /// Plays a clip of the grid on its layer from its first frame; a playing clip starts again.
     pub fn vj_launch(&self, clip: &str) -> Result<GridState> {
         play(self, |play, vj, now| {

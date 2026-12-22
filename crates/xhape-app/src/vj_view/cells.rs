@@ -20,6 +20,8 @@ pub struct ClipCell {
     pub label: ClipLabel,
     /// The video it plays, when it is one.
     pub asset: Option<String>,
+    /// The place in the video its picture was chosen from (see [`xhape_project::vj::Clip::thumbnail`]).
+    pub thumbnail: Option<f32>,
     pub swatch: Option<Swatch>,
     pub trigger: Trigger,
     pub playback: Playback,
@@ -105,6 +107,7 @@ pub fn cells(vj: &Vj, videos: &[VideoAsset], rows: &[Row]) -> Cells {
                         id: clip.id.clone(),
                         label: clip_label(clip, videos, &vj.graphs),
                         asset: (!clip.asset.is_empty()).then(|| clip.asset.clone()),
+                        thumbnail: clip.thumbnail,
                         swatch: clip.generator.as_ref().map(swatch),
                         trigger: clip.trigger,
                         playback: clip.playback,
@@ -174,6 +177,9 @@ pub enum Media {
 #[derive(Debug, Default)]
 pub struct Library {
     pub strips: HashMap<String, Arc<Strip>>,
+    /// The pictures chosen for clips, by asset and the bits of the place in it; none until it is read, or when it
+    /// could not be.
+    pub posters: HashMap<(String, u32), Option<Arc<Strip>>>,
     /// Probed, thumbnailed and with their sound prepared, or given up on.
     pub ready: HashSet<String>,
     pub failed: HashSet<String>,
@@ -182,6 +188,14 @@ pub struct Library {
 }
 
 impl Library {
+    /// The picture a clip of `asset` shows: the one chosen for it, or the automatic one.
+    pub fn picture(&self, asset: &str, thumbnail: Option<f32>) -> Option<&Arc<Strip>> {
+        thumbnail
+            .and_then(|at| self.posters.get(&(asset.to_owned(), at.to_bits())))
+            .and_then(Option::as_ref)
+            .or_else(|| self.strips.get(asset))
+    }
+
     /// The state of `asset`: its file missing first, then a failure, then whether it was read yet.
     pub fn media(&self, asset: &str) -> Media {
         if self.offline.contains(asset) {

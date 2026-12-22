@@ -1098,6 +1098,7 @@ mod tests {
             ignore_column: false,
             transition: None,
             timecode: None,
+            thumbnail: None,
             speed: 1.0,
             duration: xhape_project::vj::DEFAULT_DURATION,
             direction: Default::default(),
