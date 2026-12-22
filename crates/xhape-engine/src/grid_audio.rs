@@ -23,7 +23,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use xhape_audio::{Decoded, ENGINE_RATE};
-use xhape_project::playhead::Course;
+use xhape_project::playhead::{Course, SLICES};
+use xhape_project::vj::Direction;
 
 use crate::mixer::MIX_CHUNK;
 use crate::streamed::{Cursor, Heading, StreamedSound};
@@ -160,6 +161,9 @@ pub struct GridVoice {
     pub watch: usize,
 }
 
+/// How long the sound fades at each edge of a slice, in seconds.
+const SLICE_FADE: f64 = 0.004;
+
 /// How far apart two courses are, in frames, when the voice is taken to have jumped.
 const JUMP: f64 = ENGINE_RATE as f64 * 0.01;
 
@@ -174,6 +178,23 @@ impl GridVoice {
         let place = self.course.at_seconds(seconds)?;
         let frame = place * self.length.as_secs_f64() * f64::from(ENGINE_RATE);
         (frame >= 0.0 && frame < self.audio.frames() as f64).then_some(frame)
+    }
+
+    /// How far through its slice a clip played at random is `seconds` after the course's anchor, 0
+    /// to 1, and how many seconds a slice lasts; `None` for the other directions.
+    fn slice_at(&self, seconds: f64) -> Option<(f64, f64)> {
+        if self.course.motion.direction != Direction::Random {
+            return None;
+        }
+        let at = (self.course.u + seconds * self.course.rate) * SLICES as f64;
+        Some((at - at.floor(), 1.0 / (self.course.rate * SLICES as f64)))
+    }
+
+    /// The gain that takes the click out of the jumps between slices.
+    fn slice_gain(&self, seconds: f64) -> f32 {
+        self.slice_at(seconds).map_or(1.0, |(inside, lasts)| {
+            (inside.min(1.0 - inside) * lasts / SLICE_FADE).min(1.0) as f32
+        })
     }
 
     /// Whether `other` is not where this voice would be at `now`, nor moving the same.
@@ -218,7 +239,9 @@ impl GridVoice {
             // Linear interpolation between this frame and the next, which the last one lacks.
             let (first, mix) = (frame as usize, (frame - frame.floor()) as f32);
             let next = (first + 1).min(self.audio.frames() - 1);
-            let gain = SCALE * (from + (to - from) * (out as f32 / frames as f32));
+            let gain = SCALE
+                * (from + (to - from) * (out as f32 / frames as f32))
+                * self.slice_gain(seconds);
             for (side, buffer) in [(0, &mut left[out]), (1, &mut right[out])] {
                 let a = samples.get(first, side);
                 *buffer += (a + (samples.get(next, side) - a) * mix) * gain;
@@ -226,6 +249,15 @@ impl GridVoice {
             reached = (reached.0.or(Some(frame)), frame);
         }
         if let (VoiceAudio::Streamed(audio), (Some(first), last)) = (&self.audio, reached) {
+            // A slice starts anywhere in the sound: every other tenth of a second the voice asks for
+            // the next one, so it is read before the jump.
+            if let Some((inside, lasts)) = self.slice_at(base)
+                && now.as_millis() / 100 % 2 == 1
+                && let Some(next) = self.frame_at(base + (1.0 - inside) * lasts + SLICE_FADE)
+            {
+                audio.want(self.watch, next as usize, Heading::Forward);
+                return;
+            }
             audio.want(
                 self.watch,
                 first as usize,

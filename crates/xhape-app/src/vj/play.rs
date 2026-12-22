@@ -1,4 +1,6 @@
 use super::*;
+use xhape_project::vj::Direction;
+
 use crate::App;
 use crate::video::SharedProbes;
 
@@ -92,7 +94,13 @@ impl Report {
         // Which edge of the region it moves towards: a ping-pong on its way back turns.
         let back = motion.playback == Playback::PingPong && u.rem_euclid(2.0) > 1.0;
         let towards = if back { -speed } else { speed };
-        let remaining = progress
+        // Played at random, the place says nothing of what is left of the pass.
+        let progress_left = if motion.direction == Direction::Random {
+            position.map(|_| u - u.floor())
+        } else {
+            progress
+        };
+        let remaining = progress_left
             .filter(|_| speed != 0.0)
             .map(|inside| if towards > 0.0 { 1.0 - inside } else { inside } / speed.abs());
         Self {

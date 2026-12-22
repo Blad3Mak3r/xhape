@@ -58,7 +58,7 @@ not reopen that approach.
 | F12 | Media browser search, favourites and preview on hover. | Filter All/Video/Image only (`src/vj/BrowserPanels.tsx`). | Search by name and filter by type and favorites together. Favorites are saved with the project. Hover or Tab focus previews media silently in the browser. | done (#251) |
 | F13 | Image sequences as clips. | Not supported. | | open |
 | F14 | Nested groups, moving a group, modulating a group. | Not supported (`docs/vj-mode.md:187`). | | open |
-| F15 | Random play direction for a clip. | Forward, reverse, pause. | | open |
+| F15 | Random play direction for a clip. | Forward, reverse, pause. | **Random slices**: the region in eight slices, each once a pass, in an order that repeats at every launch. | done |
 | F16 | Controller preset library. | APC40 / APC mini colours only. | | open |
 | F17 | Graph Editor macros and subgraphs. | Nodes can be grouped into subgraphs, and a subgraph saved as a macro that is inserted as linked copies and updated everywhere. | Subgraphs group nodes of a flat patch; macros are linked copies kept in the project library. | done ([#249](https://github.com/Blad3Mak3r/xhape/pull/249)) |
 | F18 | Shared media library across VJ projects. | Link or drop folders into the library and browse by folder, name, type, or favorites. | Keep favorites across projects and add assets to a project when dropped onto the grid. Show scan and import status, and mark offline folders and files. | done ([#252](https://github.com/Blad3Mak3r/xhape/pull/252)) |

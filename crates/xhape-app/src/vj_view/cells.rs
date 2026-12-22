@@ -128,6 +128,7 @@ fn motion(clip: &Clip) -> String {
         Direction::Forward => {}
         Direction::Reverse => parts.push("◀".to_owned()),
         Direction::Pause => parts.push("❚❚".to_owned()),
+        Direction::Random => parts.push("RND".to_owned()),
     }
     if let Tempo::Beats { beats } = clip.tempo {
         parts.push(format!("{beats}♩"));

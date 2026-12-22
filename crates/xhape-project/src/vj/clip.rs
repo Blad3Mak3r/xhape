@@ -157,6 +157,9 @@ pub enum Direction {
     Reverse,
     /// Holds the picture where it is, and is silent.
     Pause,
+    /// Plays the region forward cut in [`SLICES`](crate::playhead::SLICES) equal slices, each once a
+    /// pass, in an order that changes with every pass.
+    Random,
 }
 
 impl Direction {
@@ -167,7 +170,7 @@ impl Direction {
     /// 1 forwards, -1 backwards, 0 paused.
     pub fn sign(self) -> f64 {
         match self {
-            Self::Forward => 1.0,
+            Self::Forward | Self::Random => 1.0,
             Self::Reverse => -1.0,
             Self::Pause => 0.0,
         }

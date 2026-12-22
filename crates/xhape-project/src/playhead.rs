@@ -100,14 +100,49 @@ impl Motion {
     /// The `u` that is at `place`, a fraction of the whole clip brought into the region.
     fn u_at(&self, place: f64) -> f64 {
         let (start, span) = (f64::from(self.region.start), f64::from(self.region.span()));
-        ((place - start) / span).clamp(0.0, 1.0 - EDGE)
+        let inside = ((place - start) / span).clamp(0.0, 1.0 - EDGE);
+        if self.direction != Direction::Random {
+            return inside;
+        }
+        let slices = SLICES as f64;
+        let slice = (inside * slices) as usize;
+        let turn = slice_order(0).iter().position(|s| *s == slice).unwrap_or(0);
+        (turn as f64 + (inside * slices).fract()) / slices
     }
+}
+
+/// How many slices a clip played at random is cut into.
+pub const SLICES: usize = 8;
+
+/// The order the slices of pass number `pass` play in: each once. It depends on the pass alone, so a
+/// show repeats exactly and the picture and the sound agree.
+fn slice_order(pass: i64) -> [usize; SLICES] {
+    let mut order = std::array::from_fn(|slice| slice);
+    let mut seed = (pass as u64).wrapping_add(1);
+    for left in (1..SLICES).rev() {
+        // splitmix64
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = (seed ^ (seed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        order.swap(left, ((z ^ (z >> 31)) % (left as u64 + 1)) as usize);
+    }
+    order
 }
 
 /// Where in its region a clip is when `u` lengths of it have been played, 0 to 1; `None` once a
 /// clip played once has ended: forwards at the end, backwards past the start. A paused clip that
 /// has ended stays so.
 pub fn fold(u: f64, playback: Playback, direction: Direction) -> Option<f64> {
+    if direction == Direction::Random {
+        if playback == Playback::Once && u >= 1.0 {
+            return None;
+        }
+        // A ping-pong has no way back through slices in no order: it loops.
+        let at = (u - u.floor()) * SLICES as f64;
+        let turn = (at as usize).min(SLICES - 1);
+        let slice = slice_order(u.floor() as i64)[turn];
+        return Some((slice as f64 + at - turn as f64) / SLICES as f64);
+    }
     match playback {
         Playback::Loop => {
             let inside = u - u.floor();
@@ -117,7 +152,7 @@ pub fn fold(u: f64, playback: Playback, direction: Direction) -> Option<f64> {
         }
         Playback::Once => match direction {
             Direction::Reverse => (u >= 0.0).then_some(u.min(1.0)),
-            Direction::Forward => (u < 1.0).then_some(u.max(0.0)),
+            Direction::Forward | Direction::Random => (u < 1.0).then_some(u.max(0.0)),
             Direction::Pause => (0.0..=1.0).contains(&u).then_some(u),
         },
         Playback::PingPong => {
@@ -193,6 +228,7 @@ impl Playhead {
         let u = self.phase(tick, length);
         match self.motion.direction {
             Direction::Forward => u >= pass,
+            Direction::Random => u >= 1.0,
             Direction::Reverse => u <= 1.0 - pass,
             Direction::Pause => false,
         }
@@ -219,6 +255,13 @@ impl Playhead {
             Some(place) if motion.region != self.motion.region => {
                 let inside = motion.u_at(place);
                 if back { 2.0 - inside } else { inside }
+            }
+            // The slices play in another order than the clip: the place stays.
+            Some(place)
+                if (motion.direction == Direction::Random)
+                    != (self.motion.direction == Direction::Random) =>
+            {
+                motion.u_at(place)
             }
             _ => now,
         };
@@ -322,6 +365,45 @@ mod tests {
             at(1.0),
         );
         near(paused.at(at(30.0), LENGTH), 0.0);
+    }
+
+    #[test]
+    fn random_should_play_every_slice_once_a_pass_and_keep_the_place() {
+        let random = Motion {
+            direction: Direction::Random,
+            ..motion()
+        };
+        let slices = |pass: f64| {
+            let mut seen: Vec<usize> = (0..SLICES)
+                .map(|turn| {
+                    let u = pass + (turn as f64 + 0.5) / SLICES as f64;
+                    (random.place(u).unwrap() * SLICES as f64) as usize
+                })
+                .collect();
+            let played = seen.clone();
+            seen.sort_unstable();
+            assert_eq!(seen, (0..SLICES).collect::<Vec<_>>());
+            played
+        };
+        assert_ne!(slices(0.0), slices(1.0), "another order each pass");
+
+        let mut head = Playhead::launch(motion(), at(0.0));
+        head.retime(random, at(3.0), LENGTH);
+        near(head.at(at(3.0), LENGTH), 0.3);
+        near(head.at(at(3.1), LENGTH), 0.31);
+        head.jump(at(4.0), 0.9);
+        near(head.at(at(4.0), LENGTH), 0.9);
+
+        let once = Playhead::launch(
+            Motion {
+                playback: Playback::Once,
+                ..random
+            },
+            at(0.0),
+        );
+        assert!(once.at(at(9.9), LENGTH).is_some());
+        assert_eq!(once.at(at(10.0), LENGTH), None);
+        assert!(once.pass_ended(at(10.0), LENGTH));
     }
 
     #[test]

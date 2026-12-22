@@ -423,7 +423,7 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | Control | Range | Does |
 | --- | --- | --- |
 | **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). |
-| **Direction** | Forward, Reverse, Pause | Which way it plays. |
+| **Direction** | Forward, Reverse, Pause, Random slices | Which way it plays. **Random slices** cuts the region in 8 equal slices and plays each once a pass, in an order that changes with every pass; the order is the same each time the clip is launched, so a show repeats exactly. With a tempo of 8 beats it jumps on every beat. Ping-pong loops, as there is no way back through it. |
 | **Speed** | 0.05 to 8, 1 is normal | How fast it plays while the tempo is Free. Reset with the 1x button. |
 | **Tempo** | Free, Sync, or 1, 2, 4, 8, 16, 32, 64, 128 beats | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. A number of beats makes one pass last exactly that many beats of the show's tempo, whatever the speed. Generators and pictures have no Sync. |
 | **Region** | in and out points | The part of the clip that plays and repeats. Drag the two handles on the strip. |

@@ -493,10 +493,11 @@ fn transform(holder: &Holder<'_>, state: &State) -> Vec<Row> {
 
 // ---- Clip ----
 
-const DIRECTIONS: [(Direction, &str); 3] = [
+const DIRECTIONS: [(Direction, &str); 4] = [
     (Direction::Reverse, "reverse"),
     (Direction::Pause, "pause"),
     (Direction::Forward, "forward"),
+    (Direction::Random, "random"),
 ];
 
 const PLAYBACKS: [(Playback, &str); 3] = [
@@ -568,8 +569,9 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             direction,
         },
     ));
-    // Reverse and fast play of a long-GOP clip decode forward from a keyframe for every picture.
-    if heavy && (clip.direction == Direction::Reverse || clip.speed >= 2.0) {
+    // Reverse, fast and random play of a long-GOP clip decode forward from a keyframe for a picture.
+    let seeks = matches!(clip.direction, Direction::Reverse | Direction::Random);
+    if heavy && (seeks || clip.speed >= 2.0) {
         out.push(Row::note(
             format!("{id}/heavy"),
             Word::key("vj.transport.heavyCodec"),

@@ -8355,6 +8355,10 @@ msgctxt "vj.transport.direction.forward"
 msgid "Play forwards"
 msgstr "Reproducir hacia delante"
 
+msgctxt "vj.transport.direction.random"
+msgid "Random slices"
+msgstr "Trozos al azar"
+
 msgctxt "vj.transport.speed"
 msgid "Speed"
 msgstr "Velocidad"
