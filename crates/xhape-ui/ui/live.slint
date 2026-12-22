@@ -264,7 +264,6 @@ component CueRowView inherits Rectangle {
     in property <int> index;
     in property <bool> sidebar;
     private property <bool> faint: root.cue.status == 3 || root.cue.status == 4;
-    height: root.sidebar ? 72px : Theme.compact ? 34px : 38px;
     background: touch.has-hover ? Theme.ghost : transparent;
     accessible-role: button;
     accessible-label: root.cue.number + " " + root.cue.name + ", " + root.cue.state;
@@ -472,7 +471,9 @@ component CueRowView inherits Rectangle {
 component StandbyPanel inherits Rectangle {
     // In the column of a prepared show the countdown stays at 40px, as `.live-countdown` there.
     in property <bool> narrow;
-    private property <length> big: root.narrow ? clamp(30px, root.width * 0.05, 40px) : Theme.compact ? clamp(30px, root.width * 0.072, 40px) : clamp(36px, root.width * 0.092, 56px);
+    private property <length> big: root.narrow ? clamp(root.width * 0.05, 30px, 40px)
+        : Theme.compact ? clamp(root.width * 0.072, 30px, 40px)
+        : clamp(root.width * 0.092, 36px, 56px);
     LegendLine { x: 20px; y: Theme.compact ? 8px : 14px; width: parent.width - 40px; height: 16px; text: @tr("live.next" => "Standby"); }
     if LiveData.has-standby: Rectangle {
         x: 20px;
@@ -494,7 +495,7 @@ component StandbyPanel inherits Rectangle {
                 }
             }
             VerticalLayout {
-                alignment: end;
+                alignment: center;
                 Text {
                     text: @tr("live.in" => "In").to-uppercase();
                     color: Theme.ink-dim;
@@ -692,7 +693,7 @@ component SearchResults inherits Rectangle {
 // The rows, scrolled; the list keeps the standby cue in view as the show moves down it.
 component CueTable inherits Rectangle {
     in property <bool> sidebar;
-    private property <length> row-h: root.sidebar ? 72px : Theme.compact ? 34px : 38px;
+    private property <length> row-h: root.sidebar ? 88px : Theme.compact ? 34px : 38px;
     private property <int> target: LiveData.follow;
     clip: true;
     function follow() {
@@ -710,6 +711,7 @@ component CueTable inherits Rectangle {
         content-height: LiveData.rows.length * root.row-h;
         for item[index] in LiveData.rows: CueRowView {
             y: index * root.row-h;
+            height: root.row-h;
             width: list.content-width;
             cue: item;
             index: index;

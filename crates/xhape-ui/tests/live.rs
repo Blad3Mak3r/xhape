@@ -103,6 +103,9 @@ fn the_live_screen_of_a_show_should_draw() {
     live.set_cues(&window, cues.clone(), &say);
     assert!(live.set_state(&window, stopped, &say));
     shoot(width, height, "c5-stopped.png");
+    shoot(1366, 768, "c5-stopped-compact.png");
+    shoot(1440, 900, "c5-stopped-roomy.png");
+    shoot(1920, 1032, "c5-stopped-wide.png");
 
     // Playing, between two cues: the standby cue counts down and the running ones show their bars.
     live.set_flags(&window, true, false, has_setlists, &say);
@@ -308,9 +311,10 @@ fn a_prepared_show_should_draw() {
     let ready = make(ShowStatus::Ready, GoAction::Start, TransportState::Stopped);
     view.draw(&window, Some(&ready), &say);
     live.set_state(&window, ready.live.clone(), &say);
-    shoot(width, height, "c5b-prepared.png");
     shoot(1366, 768, "c5b-prepared-compact.png");
     shoot(1440, 900, "c5b-prepared-roomy.png");
+    shoot(1920, 1032, "c5b-prepared-wide.png");
+    shoot(width, height, "c5b-prepared.png");
     assert!(window.global::<xhape_ui::ShowData>().get_prepared());
 
     // A right click on a cue of the sidebar opens its menu.
