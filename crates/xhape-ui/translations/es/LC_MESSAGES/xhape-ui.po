@@ -10703,6 +10703,14 @@ msgctxt "vj.mappings.followNote.id"
 msgid "Follows this clip, layer or effect wherever it moves"
 msgstr "Sigue a este clip, capa o efecto allá donde se mueva"
 
+msgctxt "vj.controllers"
+msgid "Controller preset"
+msgstr "Preset de controlador"
+
+msgctxt "vj.controllers.pick"
+msgid "Choose…"
+msgstr "Elegir…"
+
 msgctxt "vj.mapfile.import"
 msgid "Import mappings…"
 msgstr "Importar asignaciones…"

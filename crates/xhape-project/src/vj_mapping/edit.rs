@@ -117,7 +117,7 @@ fn is_clip_or_effect(target: &Target) -> bool {
 
 /// Moves the position mappings to what fills their slot now; one whose slot is empty is parked,
 /// and one that fills again is woken. A level is held to the range of its new target.
-pub(crate) fn rebind(vj: &mut Vj) {
+pub fn rebind(vj: &mut Vj) {
     let found: Vec<(usize, Option<Target>)> = vj
         .mappings
         .iter()

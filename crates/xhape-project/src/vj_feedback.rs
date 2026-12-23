@@ -29,6 +29,30 @@ pub struct Lights {
     pub on: u8,
 }
 
+/// Whether the controller on `port` has a colour for every velocity.
+fn is_rgb(port: &str) -> bool {
+    let port = port.to_ascii_lowercase();
+    let apc = port.contains("apc") && (port.contains("mk2") || port.contains("mkii"));
+    // The first Launchpads have two-colour pads, and their names no model.
+    let launchpad = ["lpmini", "lpx", "lppro"].iter().any(|n| port.contains(n))
+        || port.contains("launchpad")
+            && ["mk2", "mk3", " x", " pro"]
+                .iter()
+                .any(|n| port.contains(n));
+    apc || launchpad
+}
+
+/// The MIDI channel a pad on `port` is lit on, when it is not the one it plays on: the APC mini mk2 reads the channel of
+/// a pad as its brightness, a tenth on the first and full on the seventh.
+fn light_channel(port: &str, kind: MidiKind, channel: u8, number: u8) -> u8 {
+    let mini = port.to_ascii_lowercase().contains("apc mini mk2");
+    if mini && kind == MidiKind::Note && channel == 1 && number < 64 {
+        7
+    } else {
+        channel
+    }
+}
+
 impl Lights {
     pub const GENERIC: Self = Self {
         off: 0,
@@ -44,10 +68,20 @@ impl Lights {
         on: 1,
     };
 
+    /// The controllers whose velocity picks one of 128 colours (APC mk2, Launchpad), which all have yellow at 13 and
+    /// green at 21.
+    pub const RGB: Self = Self {
+        off: 0,
+        loaded: 13,
+        on: 21,
+    };
+
     /// The values to start from for the controller whose port is named `port`.
     pub fn preset(port: &str) -> Self {
         if Self::palette(port).is_some() {
             Self::APC
+        } else if is_rgb(port) {
+            Self::RGB
         } else {
             Self::GENERIC
         }
@@ -56,7 +90,7 @@ impl Lights {
     /// The name of the colour table the controller on `port` has, when its velocities pick a
     /// colour (`apc`: the values 0 to 6 above); `None` when a value is only a brightness.
     pub fn palette(port: &str) -> Option<&'static str> {
-        port.to_ascii_lowercase().contains("apc").then_some("apc")
+        (port.to_ascii_lowercase().contains("apc") && !is_rgb(port)).then_some("apc")
     }
 
     /// Whether every value fits a MIDI data byte.
@@ -105,6 +139,11 @@ pub struct Pad {
 }
 
 impl Pad {
+    /// The channel it is lit on through `port` (see [`light_channel`]).
+    pub fn channel_on(&self, port: &str) -> u8 {
+        light_channel(port, self.kind, self.channel, self.number)
+    }
+
     /// The value to send the pad, given the colours to use when it has none of its own.
     pub fn value(&self, base: Lights) -> u8 {
         let lights = self.lights.unwrap_or(base);
@@ -289,7 +328,7 @@ mod tests {
 
     #[test]
     fn the_velocity_of_each_state_should_come_from_the_apc_table_or_the_mapping() {
-        let apc = Lights::preset("Akai APC40 mkII 24:0");
+        let apc = Lights::preset("Akai APC40 24:0");
         let pad = |state, lights| Pad {
             port: None,
             channel: 1,
@@ -331,5 +370,21 @@ mod tests {
             on: 1,
         };
         assert!(crate::vj_mapping::set_mapping_lights(&mut vj, &id, Some(bad)).is_err());
+    }
+
+    #[test]
+    fn a_controller_should_be_lit_in_its_own_colours_and_channel() {
+        assert_eq!(Lights::preset("APC MINI MIDI 1"), Lights::APC);
+        assert_eq!(Lights::preset("APC mini mk2 Control"), Lights::RGB);
+        assert_eq!(Lights::preset("APC40 mkII"), Lights::RGB);
+        assert_eq!(Lights::palette("APC40 mkII"), None);
+        assert_eq!(Lights::preset("LPMiniMK3 MIDI Out"), Lights::RGB);
+        assert_eq!(Lights::preset("Launchpad Mini"), Lights::GENERIC);
+
+        let note = MidiKind::Note;
+        assert_eq!(light_channel("APC mini mk2 Control", note, 1, 63), 7);
+        // Its round buttons, and every other controller, are lit where they play.
+        assert_eq!(light_channel("APC mini mk2 Control", note, 1, 100), 1);
+        assert_eq!(light_channel("APC MINI", note, 1, 63), 1);
     }
 }

@@ -1,5 +1,6 @@
 //! Ids to places and back: how a target is named by position in the file.
 
+use super::SHOWN;
 use crate::vj::Vj;
 use crate::vj_mapping::Target;
 
@@ -18,20 +19,31 @@ pub(super) fn clip_key(vj: &Vj, clip: &str) -> Option<String> {
     Some(format!("{at}/{place}"))
 }
 
+fn slot_at(layer: &crate::vj::Layer, slot: usize) -> Option<String> {
+    layer
+        .clips
+        .iter()
+        .find(|clip| clip.column.is_none() && clip.slot == Some(slot))
+        .map(|clip| clip.id.clone())
+}
+
 pub(super) fn clip_at(vj: &Vj, key: &str) -> Option<String> {
     let (layer, place) = key.split_once('/')?;
     let layer = vj.layers.get(layer.parse::<usize>().ok()?)?;
     let column = match place.strip_prefix('s') {
         Some(slot) => {
             let slot = slot.parse::<usize>().ok()?;
-            return layer
-                .clips
-                .iter()
-                .find(|clip| clip.column.is_none() && clip.slot == Some(slot))
-                .map(|clip| clip.id.clone());
+            return slot_at(layer, slot);
         }
         None => column_at(vj, place)?,
     };
+    // A global layer has slots of its own under the columns of whichever deck is shown.
+    if layer.global
+        && let Some(slot) = place.strip_prefix("*.")
+    {
+        let slot = slot.parse::<usize>().ok()?;
+        return slot_at(layer, slot);
+    }
     layer
         .clips
         .iter()
@@ -47,7 +59,11 @@ pub(super) fn column_key(vj: &Vj, column: &str) -> Option<String> {
 
 pub(super) fn column_at(vj: &Vj, key: &str) -> Option<String> {
     let (deck, col) = key.split_once('.')?;
-    let deck = vj.decks.get(deck.parse::<usize>().ok()?)?;
+    let deck = if deck == SHOWN {
+        vj.decks.iter().find(|d| d.id == vj.deck)?
+    } else {
+        vj.decks.get(deck.parse::<usize>().ok()?)?
+    };
     Some(deck.columns.get(col.parse::<usize>().ok()?)?.id.clone())
 }
 

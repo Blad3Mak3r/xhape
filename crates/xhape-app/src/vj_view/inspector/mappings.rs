@@ -8,6 +8,7 @@ use std::rc::Rc;
 use xhape_project::VideoAsset;
 use xhape_project::vj::{Vj, VjOp};
 use xhape_project::vj_feedback::Lights;
+use xhape_project::vj_mapfile::Controller;
 use xhape_project::vj_mapping::{
     ButtonMode, Channel, Class, ColourOwner, Follow, Knob, Mapping, Source, Target,
 };
@@ -698,6 +699,21 @@ pub(super) fn rows(vj: &Vj, videos: &[VideoAsset], state: &State) -> Vec<Row> {
                 .disabled(nothing_to_write),
         ]),
     ));
+    rows.push(Row::new(
+        "controller",
+        Word::key("vj.controllers"),
+        Control::Menu {
+            title: Word::key("vj.controllers.pick"),
+            items: Controller::ALL
+                .iter()
+                .map(|controller| MenuItem {
+                    word: Word::raw(controller.name()),
+                    on: false,
+                    act: Do::ControllerPreset(*controller),
+                })
+                .collect(),
+        },
+    ));
     let osc = vj.osc_feedback.join(", ");
     rows.push(
         Row::new(
@@ -1062,7 +1078,7 @@ mod tests {
         let target = Target::ColumnLaunch { column };
         map(
             &mut project,
-            midi(MidiKind::Note, 52, Some("APC40 mkII")),
+            midi(MidiKind::Note, 52, Some("APC40")),
             target.clone(),
         );
         let id = mapped(&project, &target);

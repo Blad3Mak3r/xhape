@@ -241,13 +241,13 @@ pub fn by_port<'a>(pads: &'a [Pad], default: &str) -> BTreeMap<String, Vec<&'a P
     ports
 }
 
-fn trigger_of(pad: &Pad) -> MidiTrigger {
+fn trigger_of(pad: &Pad, port: &str) -> MidiTrigger {
     MidiTrigger {
         kind: match pad.kind {
             MidiKind::Note => TriggerKind::Note,
             _ => TriggerKind::Cc,
         },
-        channel: pad.channel,
+        channel: pad.channel_on(port),
         number: pad.number,
     }
 }
@@ -255,12 +255,18 @@ fn trigger_of(pad: &Pad) -> MidiTrigger {
 impl Lamps {
     /// Brings the pads of the VJ mappings on one port to the state of `pads`, writing only what
     /// changed, and puts out the pads of mappings that are gone. `base` is what a pad with no
-    /// colours of its own is sent. Returns how many writes failed.
-    pub fn update_pads(&mut self, pads: &[&Pad], base: Lights, port: &mut impl MidiWrite) -> usize {
+    /// colours of its own is sent, and `name` the port's, which some pads' channel depends on. Returns how many writes failed.
+    pub fn update_pads(
+        &mut self,
+        pads: &[&Pad],
+        base: Lights,
+        name: &str,
+        port: &mut impl MidiWrite,
+    ) -> usize {
         let mut failed = 0;
         let mut keep = HashSet::new();
         for pad in pads {
-            let trigger = trigger_of(pad);
+            let trigger = trigger_of(pad, name);
             keep.insert(trigger);
             failed += usize::from(!self.set(trigger, pad.value(base), pad.off(base), port));
         }

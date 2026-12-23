@@ -474,17 +474,17 @@ fn vj_pads_should_be_written_once_and_again_only_when_their_state_changes() {
     fn refs(pads: &[Pad]) -> Vec<&Pad> {
         pads.iter().collect()
     }
-    lamps.update_pads(&refs(&pads), apc, &mut port);
+    lamps.update_pads(&refs(&pads), apc, "pads", &mut port);
     assert_eq!(
         port.take(),
         [vec![0x90, 1, 0], vec![0x90, 2, 5], vec![0x90, 3, 1]],
         "off, loaded yellow, playing green"
     );
-    lamps.update_pads(&refs(&pads), apc, &mut port);
+    lamps.update_pads(&refs(&pads), apc, "pads", &mut port);
     assert!(port.take().is_empty(), "nothing changed, nothing sent");
     pads[1].state = PadState::Playing;
     pads[2].state = PadState::Loaded;
-    lamps.update_pads(&refs(&pads), apc, &mut port);
+    lamps.update_pads(&refs(&pads), apc, "pads", &mut port);
     assert_eq!(port.take(), [vec![0x90, 2, 1], vec![0x90, 3, 5]]);
 }
 
@@ -500,9 +500,14 @@ fn a_vj_pad_should_use_its_own_colours_and_a_removed_mapping_should_go_out() {
         vj_pad(1, PadState::Playing, Some(red)),
         vj_pad(2, PadState::On, None),
     ];
-    lamps.update_pads(&pads.iter().collect::<Vec<_>>(), Lights::APC, &mut port);
+    lamps.update_pads(
+        &pads.iter().collect::<Vec<_>>(),
+        Lights::APC,
+        "pads",
+        &mut port,
+    );
     assert_eq!(port.take(), [vec![0x90, 1, 3], vec![0x90, 2, 1]]);
-    lamps.update_pads(&[&pads[0]], Lights::APC, &mut port);
+    lamps.update_pads(&[&pads[0]], Lights::APC, "pads", &mut port);
     assert_eq!(port.take(), [vec![0x90, 2, 0]]);
 }
 
@@ -514,7 +519,12 @@ fn closing_should_put_every_lit_vj_pad_out() {
         vj_pad(2, PadState::Loaded, None),
         vj_pad(3, PadState::Empty, None),
     ];
-    lamps.update_pads(&pads.iter().collect::<Vec<_>>(), Lights::APC, &mut port);
+    lamps.update_pads(
+        &pads.iter().collect::<Vec<_>>(),
+        Lights::APC,
+        "pads",
+        &mut port,
+    );
     port.take();
     lamps.clear(&mut port);
     let mut out = port.take();
@@ -527,10 +537,10 @@ fn reopening_a_port_should_send_the_whole_state_again() {
     let (mut lamps, mut port) = (Lamps::default(), Recorder::default());
     let pads = [vj_pad(1, PadState::Playing, None)];
     let refs: Vec<_> = pads.iter().collect();
-    lamps.update_pads(&refs, Lights::APC, &mut port);
+    lamps.update_pads(&refs, Lights::APC, "pads", &mut port);
     port.take();
     lamps.forget();
-    lamps.update_pads(&refs, Lights::APC, &mut port);
+    lamps.update_pads(&refs, Lights::APC, "pads", &mut port);
     assert_eq!(port.take(), [vec![0x90, 1, 1]]);
 }
 
@@ -559,6 +569,6 @@ fn a_control_change_pad_should_be_sent_as_a_control_change() {
     let mut pad = vj_pad(7, PadState::On, None);
     pad.kind = MidiKind::Cc;
     pad.channel = 2;
-    lamps.update_pads(&[&pad], Lights::GENERIC, &mut port);
+    lamps.update_pads(&[&pad], Lights::GENERIC, "pads", &mut port);
     assert_eq!(port.take(), [vec![0xB1, 7, 127]]);
 }

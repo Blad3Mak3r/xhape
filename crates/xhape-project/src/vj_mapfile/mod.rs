@@ -9,6 +9,7 @@
 //! | layer | the layer's place from the bottom: `"2"` |
 //! | deck | the deck's place: `"0"` |
 //! | column | `"deck.column"`: `"0.3"` |
+//! | column of the deck shown | `"*.column"`: `"*.3"` (see [`SHOWN`]) |
 //! | clip | `"layer/deck.column"`, or `"layer/sN"` for a slot of a global layer: `"2/0.3"`, `"1/s5"` |
 //! | effect | `"owner:slot"`, the owner being `c` (the composition), `lN` (layer N) or `kN/…` (a clip, as above) |
 //!
@@ -16,12 +17,14 @@
 //! name) is stored as it is. What does not resolve, or no longer fits (a place that is not there,
 //! a setting the effect in that slot does not have), is skipped and counted.
 
+mod controllers;
 mod export;
 mod import;
 mod keys;
 #[cfg(test)]
 mod support;
 
+pub use controllers::*;
 pub use export::*;
 pub use import::*;
 pub(crate) use keys::*;
@@ -34,6 +37,9 @@ use crate::vj_mapping::{ButtonMode, Follow, Link, Source, Target};
 pub const FORMAT: &str = "xhape-vj-mappings";
 /// The version this build writes and the newest it reads.
 pub const VERSION: u32 = 1;
+
+/// The deck of a place that means whichever deck is shown.
+pub(crate) const SHOWN: &str = "*";
 
 /// What the user decided about the mappings an import would overwrite. The default (nothing
 /// wiped, nothing kept) merges: an incoming mapping replaces the one with the same source or the
@@ -122,4 +128,8 @@ pub struct MapFile {
     mappings: Vec<FileMapping>,
     #[serde(default)]
     dashboard: Vec<FileKnob>,
+    /// A mapping whose slot is empty waits on it instead of being skipped: a preset is made for the controller, not
+    /// for a show.
+    #[serde(skip)]
+    park: bool,
 }

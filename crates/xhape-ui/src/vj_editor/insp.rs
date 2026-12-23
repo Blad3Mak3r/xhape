@@ -300,6 +300,7 @@ impl VjEditor {
             Do::Presets(menu) => self.open_presets_menu(menu.clone()),
             Do::MapMode => self.map_toggle(),
             Do::ImportMappings => self.import_mappings(),
+            Do::ControllerPreset(controller) => self.controller_preset(*controller),
             Do::ExportMappings => self.export_mappings(),
             Do::ConvertHap(asset) => self.open_convert(Some(asset.clone())),
             Do::DetectBpm(asset) => self.detect_bpm(asset),

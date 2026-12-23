@@ -1944,6 +1944,7 @@ impl VjEditor {
             Run::Open => self.guard(Then::Open),
             Run::MapMode => self.map_toggle(),
             Run::MapImport => self.import_mappings(),
+            Run::ControllerPreset(controller) => self.controller_preset(controller),
             Run::MapExport => self.export_mappings(),
             Run::Save => self.save(false, None),
             Run::SaveAs => self.save(true, None),
