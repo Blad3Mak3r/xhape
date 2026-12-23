@@ -181,6 +181,8 @@ pub struct VideoDeck {
     svgs: HashMap<String, SvgClip>,
     /// Clips whose file could not be opened, kept so it is not retried on every call.
     failed: HashMap<String, PathBuf>,
+    /// The files of the clips that failed since they were last taken with [`Self::take_failures`].
+    failures: Vec<PathBuf>,
     /// The last few pictures of each generator clip shown, made again only when it changes. More
     /// than one, so that screens asking a moment apart for a modulated generator, and the monitor
     /// and the screens, find the picture another of them made instead of making it again.
@@ -311,6 +313,7 @@ impl VideoDeck {
             players: HashMap::new(),
             svgs: HashMap::new(),
             failed: HashMap::new(),
+            failures: Vec::new(),
             generated: HashMap::new(),
             lives: HashMap::new(),
             idle: VecDeque::new(),
@@ -769,6 +772,17 @@ impl VideoDeck {
         self.failed.iter().map(|(clip, path)| (clip.as_str(), path))
     }
 
+    /// The files that failed to open or to decode since the last call, for the app to tell. One that was not found is
+    /// not among them: it is offline, which the media pages show.
+    pub fn take_failures(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.failures)
+    }
+
+    fn fail(&mut self, clip: &str, path: PathBuf) {
+        self.failures.push(path.clone());
+        self.failed.insert(clip.to_owned(), path);
+    }
+
     /// Opens a player for every clip that shows at `position` or starts within the preload window,
     /// and closes the others.
     fn keep_players_near(&mut self, timeline: &Timeline, position: u64) {
@@ -815,7 +829,7 @@ impl VideoDeck {
                 if player.state() == PlayerState::Failed
                     && let Some(player) = self.players.remove(clip)
                 {
-                    self.failed.insert(clip.to_owned(), player.path().clone());
+                    self.fail(clip, player.path().clone());
                     self.close(player);
                 }
                 continue;
@@ -844,9 +858,7 @@ impl VideoDeck {
                             },
                         );
                     }
-                    Err(_) => {
-                        self.failed.insert(clip.to_owned(), path);
-                    }
+                    Err(_) => self.fail(clip, path),
                 }
                 continue;
             }
@@ -855,9 +867,7 @@ impl VideoDeck {
                     self.players
                         .insert(clip.to_owned(), player.for_asset(asset));
                 }
-                Err(_) => {
-                    self.failed.insert(clip.to_owned(), path);
-                }
+                Err(_) => self.fail(clip, path),
             }
         }
     }
@@ -1196,6 +1206,12 @@ mod tests {
             deck.failed().map(|(clip, _)| clip).collect::<Vec<_>>(),
             ["c"]
         );
+        assert_eq!(
+            deck.take_failures(),
+            [PathBuf::from("/nonexistent/xhape.mp4")]
+        );
+        deck.keep_players(&[("c", "v1")]);
+        assert!(deck.take_failures().is_empty(), "told once");
     }
 
     #[test]

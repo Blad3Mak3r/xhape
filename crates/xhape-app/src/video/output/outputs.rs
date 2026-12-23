@@ -1,10 +1,21 @@
 use super::*;
+use crate::events::Event;
 use crate::watch::Changes;
 
 impl VideoOutputs {
     /// The deck every screen draws from, which the recorder shares.
     pub(crate) fn deck(&self) -> &SharedDeck {
         &self.deck
+    }
+
+    /// The files that failed to open or to decode since the last call.
+    fn take_failures(&self) -> Vec<std::path::PathBuf> {
+        self.deck
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .map(xhape_video::VideoDeck::take_failures)
+            .unwrap_or_default()
     }
 
     /// Media was relinked: clips and logos that could not be opened are tried again.
@@ -215,6 +226,12 @@ pub fn restore(app: &Weak<App>) {
         let Some(app) = app.upgrade() else {
             return;
         };
+        for path in outputs.take_failures() {
+            log::warn!("video: {} could not be opened or decoded", path.display());
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            app.events()
+                .emit(Event::MediaFailed(name.to_string_lossy().into_owned()));
+        }
         let session = Arc::clone(app.session());
         let update = {
             let session = session.lock().unwrap_or_else(PoisonError::into_inner);

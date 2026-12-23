@@ -3426,6 +3426,12 @@ impl CueEditor {
             .set_message(self.say1("transport.failed", &self.told(error)).into());
     }
 
+    pub(crate) fn media_failed(&self, name: &str) {
+        self.window
+            .global::<crate::TimelineData>()
+            .set_message(self.say1("video.failed", name).into());
+    }
+
     pub(crate) fn panic_failed(&self, what: &str) {
         self.window
             .global::<crate::TimelineData>()
