@@ -60,11 +60,17 @@ export global Words {
         if key == "prefs.inputs" { return @tr("prefs.inputs" => "Audio inputs"); }
         if key == "prefs.control" { return @tr("prefs.control" => "Remote control"); }
         if key == "prefs.network" { return @tr("prefs.network" => "Network"); }
-        if key == "prefs.networkHint" { return @tr("prefs.networkHint" => "Choose the network interface Art-Net and sACN leave by. It is saved on this computer."); }
+        if key == "prefs.networkHint" { return @tr("prefs.networkHint" => "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."); }
         if key == "prefs.lightnet" { return @tr("prefs.lightnet" => "Art-Net and sACN"); }
         if key == "prefs.automatic" { return @tr("prefs.automatic" => "Automatic"); }
         if key == "prefs.lightnetHelp" { return @tr("prefs.lightnetHelp" => "Automatic leaves it to the system. Choose the lighting network when this computer has more than one."); }
         if key == "prefs.lightnetGone" { return @tr("prefs.lightnetGone" => "Not connected. Nothing is sent to the lights until it is back or you choose another."); }
+        if key == "prefs.ndi" { return @tr("prefs.ndi" => "Look for NDI sources at"); }
+        if key == "prefs.ndiHelp" { return @tr("prefs.ndiHelp" => "Sources on this network appear by themselves. For computers on another network, type their IP addresses separated by commas."); }
+        if key == "prefs.ndiInvalid" { return @tr("prefs.ndiInvalid" => "Type IP addresses separated by commas, such as 192.168.1.20."); }
+        if key == "prefs.ndiRuntime" { return @tr("prefs.ndiRuntime" => "NDI runtime"); }
+        if key == "prefs.ndiMissing" { return @tr("prefs.ndiMissing" => "Not installed. Xhape needs it to receive and send NDI®. Install it, then start Xhape again."); }
+        if key == "prefs.ndiGet" { return @tr("prefs.ndiGet" => "Download…"); }
         if key == "prefs.video" { return @tr("prefs.video" => "Video & capture"); }
         if key == "prefs.keys" { return @tr("prefs.keys" => "Shortcuts"); }
         if key == "prefs.general" { return @tr("prefs.general" => "General"); }
@@ -1811,6 +1817,8 @@ export global Words {
         if key == "setup.video.smoothMaskHint" { return @tr("setup.video.smoothMaskHint" => "Draws a curve through the points instead of straight lines: a circle needs only four."); }
         if key == "setup.video.maskNote" { return @tr("setup.video.maskNote" => "A mask blacks out its shape on this screen, over every slice; inverted, it blacks out everything but its shape. Add point puts one after the selected point."); }
         if key == "setup.video.missing" { return @tr("setup.video.missing" => "The saved display is disconnected. Connect it or choose another display."); }
+        if key == "setup.video.ndi" { return @tr("setup.video.ndi" => "NDI (network)"); }
+        if key == "setup.video.ndiMissing" { return @tr("setup.video.ndiMissing" => "The NDI runtime is not installed on this computer. Get it in Preferences > Network, then start Xhape again."); }
         if key == "setup.video.open" { return @tr("setup.video.open" => "The output is open."); }
         if key == "setup.video.closed" { return @tr("setup.video.closed" => "The output window was closed. Set Display to Off, then select the display again to reopen it."); }
         if key == "setup.video.offNote" { return @tr("setup.video.offNote" => "The output is off."); }
@@ -2136,6 +2144,9 @@ export global Words {
         if key == "setup.video.cornerAxis.y" { return @tr("setup.video.cornerAxis.y" => "{0} Y", value); }
         if key == "setup.video.error" { return @tr("setup.video.error" => "The output could not open: {0}", value); }
         if key == "setup.video.thisScreen" { return @tr("setup.video.thisScreen" => "{0} (this screen)", value); }
+        if key == "setup.video.ndiOpen" { return @tr("setup.video.ndiOpen" => "Sending through NDI. Receivers: {0}.", value); }
+        if key == "setup.video.ndiPreview" { return @tr("setup.video.ndiPreview" => "Sending through NDI, in preview on a receiver. Receivers: {0}.", value); }
+        if key == "setup.video.ndiProgram" { return @tr("setup.video.ndiProgram" => "Sending through NDI, on air on a receiver. Receivers: {0}.", value); }
         if key == "setup.video.disconnected" { return @tr("setup.video.disconnected" => "{0} (disconnected)", value); }
         if key == "setup.video.decodingGpu" { return @tr("setup.video.decodingGpu" => "The clips are decoded on the graphics card ({0}).", value); }
         if key == "vj.fixture.extra" { return @tr("vj.fixture.extra" => "Channel {0}", value); }

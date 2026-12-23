@@ -24,6 +24,9 @@ pub enum Change {
     LightingNetwork {
         interface: Option<NetworkInterface>,
     },
+    NdiAddresses {
+        text: String,
+    },
     AudioRoute {
         id: String,
         field: String,
@@ -93,6 +96,14 @@ impl Preferences {
             }
             Change::Analysis { source } => self.analysis = source,
             Change::LightingNetwork { interface } => self.lighting_network = interface,
+            Change::NdiAddresses { text } => {
+                let addresses = xhape_ndi::addresses(&text).ok_or("prefs.ndiInvalid")?;
+                self.ndi_addresses = addresses
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
             Change::AudioRoute { id, field, text } => {
                 if !xhape_project::routing::valid_id(&id) {
                     return Err("invalid audio output id".into());

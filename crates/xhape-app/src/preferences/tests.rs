@@ -129,6 +129,18 @@ fn the_lighting_network_is_saved_with_its_name_and_address_and_can_be_cleared() 
 }
 
 #[test]
+fn ndi_addresses_should_be_tidied_and_refused_when_they_are_not_addresses() {
+    let mut prefs = Preferences::default();
+    let change = |text: &str| Change::NdiAddresses { text: text.into() };
+    prefs.apply(change(" 10.0.0.8,10.0.1.9 ")).unwrap();
+    assert_eq!(prefs.ndi_addresses, "10.0.0.8, 10.0.1.9");
+    assert!(prefs.apply(change("studio")).is_err());
+    assert_eq!(prefs.ndi_addresses, "10.0.0.8, 10.0.1.9");
+    prefs.apply(change("")).unwrap();
+    assert_eq!(prefs.ndi_addresses, "");
+}
+
+#[test]
 fn locale_changes_do_not_count_as_hardware_changes() {
     let before = Preferences::default();
     let mut after = before.clone();

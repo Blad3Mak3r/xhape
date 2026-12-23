@@ -16,6 +16,7 @@ pub fn address(name: &str, version: &str) -> Option<String> {
         "docs" => Some(DOCS_URL.into()),
         "privacy" => Some(PRIVACY_URL.into()),
         "repo" => Some(REPO_URL.into()),
+        "ndi" => Some(xhape_app::ndi::RUNTIME_URL.into()),
         "issues" => Some(ISSUES_URL.into()),
         "notes" if !version.is_empty() => Some(release_url(version)),
         _ => None,
