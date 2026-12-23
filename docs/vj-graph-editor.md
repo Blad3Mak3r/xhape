@@ -137,7 +137,7 @@ Try **Shader Plasma**, a generator that is one Shader node with two exposed cont
 A generator graph can bring a picture from outside into the graph with three nodes, and treat it like any other image (tint it, blur it, key it, put it through **Displace**):
 
 - **Media** plays a video, or shows an image or SVG, from the project's media (**File → Media…** lists them). Pick it in the Inspector. **Speed** (1 is normal) and **Offset** (seconds) set where the video is at the clip's time: it plays frame `(time × speed + offset)`, looping at its end. They are numbers you set or expose as controls; they cannot be wired.
-- **Live input** shows the newest picture of a camera, a capture card or an [NDI source](vj-generators.md#ndi-sources), chosen in the Inspector. It is opened in the device's default format, and a device that two nodes or clips use is opened once.
+- **Live input** shows the newest picture of a camera, a capture card, or an [NDI](vj-generators.md#ndi-sources) or [Spout](vj-generators.md#spout-sources) source, chosen in the Inspector. It is opened in the device's default format, and a device that two nodes or clips use is opened once.
 - **Text** draws a text block: the text, its size (a share of the picture's height), colour, alignment and font. It is the same block as the **Text** generator, in the middle of the picture, bold.
 
 Each has an **Opacity** input, which you can wire, and the picture is fitted into the output with its shape kept, with nothing around it. A file that is offline, an asset the project no longer has, or a device that is not connected shows nothing (a transparent picture), never an error. The graph stores only the asset's id or the device's name, so a `.xhapegraph` file keeps them as they are and shows nothing in a project that has no such asset.
@@ -297,7 +297,7 @@ These two remember what they drew in the frame before. See [Filters and feedback
 | **Input A** | `inputA` | – | In an effect, the image coming in; in a mixer, what the layers below show. |
 | **Input B** | `inputB` | – | In a mixer, the layer being blended in. |
 | **Media** | `media` | Speed, Offset, Opacity | A video, image or SVG of the project, fitted into the output. Generator graphs only. See [Media in graphs](#media-in-graphs). |
-| **Live input** | `liveInput` | Opacity | The newest picture of a camera, a capture card or an NDI source. Generator graphs only. |
+| **Live input** | `liveInput` | Opacity | The newest picture of a camera, a capture card, or an NDI or Spout source. Generator graphs only. |
 | **Text** | `text` | Opacity | A block of text. Generator graphs only. |
 
 ## Make a circle generator

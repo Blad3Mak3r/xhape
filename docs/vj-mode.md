@@ -5,7 +5,7 @@ layers mixed into one composition, and that composition sent to your screens. Th
 are in three reference pages:
 
 - [VJ effects](vj-effects.md): all 39 effects, their settings and the effect stacks.
-- [VJ generators](vj-generators.md): the clips Xhape draws itself, with the Text Block in depth, and the Live input for a camera, a capture card or an NDI source.
+- [VJ generators](vj-generators.md): the clips Xhape draws itself, with the Text Block in depth, and the Live input for a camera, a capture card, or an NDI or Spout source.
 - [VJ blend modes](vj-blend-modes.md): all 29 ways a layer mixes with what is below.
 
 For mapping the composition onto projectors and screens see [Video and projection mapping](video-output.md). For driving the show from a MIDI controller or OSC see [Map mode](#map-mode-midi-osc-dmx-and-keys) and [Remote control](remote-control.md#vj-shows).
@@ -144,8 +144,9 @@ in the Clip inspector (**↻** looks for devices again). It shows the device's p
 in the inspector, while the device is missing, so a show never stops for a cable. See
 [Live input](vj-generators.md#live-input-liveinput).
 
-[NDI sources](vj-generators.md#ndi-sources) of the network are in the same device list, and any screen of the Advanced
-Output can be [sent through NDI](video-output.md#sending-a-screen-through-ndi).
+[NDI sources](vj-generators.md#ndi-sources) of the network and, on Windows, [Spout sources](vj-generators.md#spout-sources) of
+other programs are in the same device list. Any screen of the Advanced Output can be sent through
+[NDI](video-output.md#sending-a-screen-through-ndi) or [Spout](video-output.md#sharing-a-screen-through-spout).
 
 ## Undo and live state
 

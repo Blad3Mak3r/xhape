@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
-use xhape_project::generator::{self, ndi_source};
+use xhape_project::generator::{self, LiveSource};
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
@@ -231,11 +231,11 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
             )),
             Some(choice("order", &["list", "leftToRight", "topToBottom"])),
         ],
-        // An NDI source sends the format it wants: there is nothing to ask of it.
+        // An NDI or Spout source sends the format it wants: there is nothing to ask of it.
         "liveInput" => {
-            let ndi = matches!(generator, Generator::LiveInput { device, .. }
-                if ndi_source(device).is_some());
-            let asked = |spec| (!ndi).then_some(spec);
+            let camera = matches!(generator, Generator::LiveInput { device, .. }
+                if matches!(LiveSource::of(device), LiveSource::Device(_)));
+            let asked = |spec| camera.then_some(spec);
             vec![
                 Some(if cameras.is_empty() {
                     // Nothing to pick from: the name can still be typed.
@@ -765,10 +765,7 @@ fn rows(
                         let label = if current_value.is_empty() {
                             "—".into()
                         } else {
-                            match ndi_source(&current_value) {
-                                Some(name) => format!("NDI · {name}"),
-                                None => current_value.clone(),
-                            }
+                            LiveSource::of(&current_value).label()
                         };
                         devices.insert(0, (current_value.clone(), label));
                         0

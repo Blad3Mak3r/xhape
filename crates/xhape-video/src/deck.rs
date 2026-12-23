@@ -8,8 +8,7 @@ use std::time::Duration;
 use xhape_capture::{Capture, Request};
 use xhape_project::playhead::Tick;
 
-use xhape_ndi::Receiver;
-use xhape_project::generator::{Generator, LiveRate, LiveSize, ndi_source};
+use xhape_project::generator::{Generator, LiveRate, LiveSize, LiveSource};
 use xhape_project::graph::{Library, NodeMedia, Patch};
 use xhape_project::mapping::OutlineInput;
 use xhape_project::vj::Vj;
@@ -286,23 +285,25 @@ fn probe_of(
 
 /// A live input and the newest of its pictures made into a [`Frame`].
 struct Live {
-    source: LiveSource,
+    source: LiveInput,
     /// The format asked, to open it again when a clip asks another.
     request: Request,
     frame: Option<Arc<Frame>>,
 }
 
-/// What a live input reads: a device of this computer or a source of the network.
-enum LiveSource {
+/// What a live input reads: a device of this computer, or what NDI or Spout shares.
+enum LiveInput {
     Device(Capture),
-    Ndi(Receiver),
+    Ndi(xhape_ndi::Receiver),
+    Spout(xhape_spout::Receiver),
 }
 
-impl LiveSource {
+impl LiveInput {
     fn open(device: &str, request: Request, fit: (u32, u32)) -> Self {
-        match ndi_source(device) {
-            Some(name) => Self::Ndi(Receiver::start(name)),
-            None => Self::Device(Capture::start(device, request, fit)),
+        match LiveSource::of(device) {
+            LiveSource::Ndi(name) => Self::Ndi(xhape_ndi::Receiver::start(name)),
+            LiveSource::Spout(name) => Self::Spout(xhape_spout::Receiver::start(name)),
+            LiveSource::Device(name) => Self::Device(Capture::start(name, request, fit)),
         }
     }
 
@@ -315,6 +316,10 @@ impl LiveSource {
                 (new.index, new.width, new.height, rgba, false)
             }
             Self::Ndi(receiver) => {
+                let new = receiver.latest().filter(|new| shown != Some(new.index))?;
+                (new.index, new.width, new.height, new.rgba, new.alpha)
+            }
+            Self::Spout(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
                 (new.index, new.width, new.height, new.rgba, new.alpha)
             }
@@ -666,11 +671,11 @@ impl VideoDeck {
         // Without a composition (a timeline's cue) a picture is kept to full HD.
         let fit = if fit == (0, 0) { (1920, 1080) } else { fit };
         let live = self.lives.entry(device.to_owned()).or_insert_with(|| Live {
-            source: LiveSource::open(device, request, fit),
+            source: LiveInput::open(device, request, fit),
             request,
             frame: None,
         });
-        if let LiveSource::Device(capture) = &live.source {
+        if let LiveInput::Device(capture) = &live.source {
             capture.fit(fit);
         }
         // The index tells the screens a picture is new: the source's own, which counts up.
@@ -1033,7 +1038,7 @@ mod tests {
         assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
         assert!(matches!(
             deck.lives["ndi:NOWHERE (nothing)"].source,
-            LiveSource::Ndi(_)
+            LiveInput::Ndi(_)
         ));
     }
 
