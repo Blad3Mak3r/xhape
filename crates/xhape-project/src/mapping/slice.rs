@@ -61,6 +61,32 @@ pub const FULL_CORNERS: [Point; 4] = [
     Point { x: 0.0, y: 1.0 },
 ];
 
+/// How far four corners (clockwise from the top left) are turned, in radians, in a picture `aspect` times as wide as
+/// it is high; 0 when they are upright, or do not make a rectangle (within 1 % of its diagonal).
+pub fn turn_of(corners: &[Point], aspect: f32) -> f64 {
+    let &[a, b, c, d] = corners else {
+        return 0.0;
+    };
+    let side = |from: Point, to: Point| {
+        (
+            f64::from(to.x - from.x) * f64::from(aspect),
+            f64::from(to.y - from.y),
+        )
+    };
+    let ((x, y), (dx, dy)) = (side(a, b), side(d, c));
+    let ((ex, ey), (fx, fy)) = (side(a, c), side(b, d));
+    let (one, other) = (ex.hypot(ey), fx.hypot(fy));
+    let slack = one.max(other) * 0.01;
+    let turn = y.atan2(x);
+    if (x - dx).hypot(y - dy) > slack || (one - other).abs() > slack || turn.abs() < UPRIGHT {
+        return 0.0;
+    }
+    turn
+}
+
+/// Under this turn (half a degree, in radians) a rectangle counts as upright.
+const UPRIGHT: f64 = 0.0087;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Slice {
