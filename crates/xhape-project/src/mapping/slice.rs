@@ -80,6 +80,9 @@ pub struct Slice {
     /// opens the file and draws them); absent is a slice placed by its corners alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh: Option<Mesh>,
+    /// The LEDs that show the slice's part of the picture too, over DMX.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<PixelMap>,
     /// Left out of the output without losing its place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
@@ -249,6 +252,9 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
             && GAMMA.contains(&e.gamma))
         {
             return invalid("a slice's soft edge is out of range");
+        }
+        if let Some(pixels) = &slice.pixels {
+            pixels.validate()?;
         }
         slice.test_card.validate()?;
     }

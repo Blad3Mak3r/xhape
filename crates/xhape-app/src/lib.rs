@@ -112,8 +112,8 @@ impl App {
     }
 
     /// Starts the threads that run for as long as the app lives: the audio analysis, the timer
-    /// of the grid's modulated sound, the Ableton Link session, the OSC feedback of the grid and
-    /// the one that follows the project's screens with the output windows. They end when the app
+    /// of the grid's modulated sound, the Ableton Link session, the OSC feedback of the grid, the
+    /// pixel mapping and the one that follows the project's screens with the output windows. They end when the app
     /// is dropped. Give the app its windowing (see [`Self::set_windowing`]) first.
     pub fn start_background(self: &Arc<Self>) {
         analysis::start(self);
@@ -121,6 +121,7 @@ impl App {
         vj::link::start(self);
         vj::osc_feedback::start(self);
         vj::timecode::start(self);
+        video::pixels::start(self);
         let app = Arc::downgrade(self);
         let _ = std::thread::Builder::new()
             .name("xhape-video-screens".into())

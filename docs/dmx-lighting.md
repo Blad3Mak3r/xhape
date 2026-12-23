@@ -5,6 +5,8 @@ fades the lights to the values it holds, the way a light cue does on a lighting 
 **Art-Net** or **sACN (E1.31)**; it is the sender and never reads DMX from the network (that is the
 [Art-Net control input](remote-control.md), a different thing).
 
+To light LED pixels from the video instead, see [Pixel mapping](video-output.md#pixel-mapping-leds-over-dmx).
+
 ## Set up a destination
 
 1. Open Preferences > Outputs > DMX and choose **Add DMX destination**.

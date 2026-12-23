@@ -203,6 +203,11 @@ struct MonitorFrames {
 }
 
 impl VideoOutputs {
+    /// Output > Disable Output is on.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.controls.disabled.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn reset_project(&self) {
         self.pattern.store(false, Ordering::Relaxed);
         self.controls.disabled.store(false, Ordering::Relaxed);
