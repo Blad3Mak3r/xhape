@@ -449,6 +449,14 @@ fn rotate(point: Point, anchor: Point, viewport: Size, angle: f64) -> Point {
     )
 }
 
+/// `points` turned `degrees` clockwise about their middle on a screen of `size`.
+pub(super) fn turned_points(points: &[Point], degrees: f32, size: Size) -> Vec<Point> {
+    let middle = average(points);
+    let angle = f64::from(degrees).to_radians();
+    let turn = |&point| rotate(point, middle, size, angle);
+    points.iter().map(turn).collect()
+}
+
 /// The degrees of the steps a rotation snaps to.
 const ROTATION_STEP: f64 = 15.0;
 

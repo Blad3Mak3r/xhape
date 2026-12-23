@@ -242,33 +242,41 @@ impl Render {
         };
         let card = !on.is_empty();
         for &at in &on {
-            let [x, y, width, height] = self.cards.as_ref().map_or([0; 4], |cards| cards[at].rect);
+            let Some(card) = self.cards.as_ref().map(|cards| &cards[at]) else {
+                continue;
+            };
+            let [x, y, w, h] = card.rect;
             let (cw, ch) = (self.card_size.0 as f32, self.card_size.1 as f32);
-            let fixed = self.cards.as_ref().map(|cards| &cards[at].fixed);
+            let place = [x as f32 / cw, y as f32 / ch, w as f32 / cw, h as f32 / ch];
+            let turned = card.rotation != 0.0;
+            let turn = xhape_project::vj::Transform {
+                rotation: card.rotation,
+                ..Default::default()
+            };
             let moving = &self.card_frames[at];
             pictures.push(xhape_render::Item::Picture(Picture {
                 id: self.card_ids[at],
-                width,
-                height,
+                width: card.size[0],
+                height: card.size[1],
                 pixels: xhape_render::Pixels::Rgba(if moving.is_empty() {
-                    fixed.map_or(&[][..], |f| &f[..])
+                    &card.fixed
                 } else {
                     moving
                 }),
-                place: [
-                    x as f32 / cw,
-                    y as f32 / ch,
-                    width as f32 / cw,
-                    height as f32 / ch,
-                ],
+                place,
                 opacity: 1.0,
                 blend: xhape_render::Blend::Alpha,
                 mixer: None,
                 effects: Default::default(),
                 graph: None,
                 graph_effects: None,
-                projection: None,
-                nearest: true,
+                projection: turned
+                    .then(|| {
+                        let still = Default::default();
+                        xhape_render::Projection::new(place, turn, still, [0.0; 4], self.card_size)
+                    })
+                    .flatten(),
+                nearest: !turned,
             }));
         }
         let drawn = !pictures.is_empty();
@@ -480,6 +488,7 @@ impl Render {
             card_slices.push(CardSlice {
                 name: self.screen_name.clone(),
                 input: [0.0, 0.0, 1.0, 1.0],
+                rotation: 0.0,
                 card: Default::default(),
                 logo: None,
             });

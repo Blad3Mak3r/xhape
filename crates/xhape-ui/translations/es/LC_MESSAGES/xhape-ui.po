@@ -2035,6 +2035,10 @@ msgctxt "setup.video.field.width"
 msgid "Width"
 msgstr "Ancho"
 
+msgctxt "setup.video.field.rotation"
+msgid "Rotation (°)"
+msgstr "Rotación (°)"
+
 msgctxt "setup.video.field.height"
 msgid "Height"
 msgstr "Alto"

@@ -84,6 +84,12 @@ pub fn turn_of(corners: &[Point], aspect: f32) -> f64 {
     turn
 }
 
+/// How far the top side of four corners (clockwise from the top left) is turned from the horizontal, in degrees, in a
+/// picture `aspect` times as wide as it is high. Unlike [`turn_of`] it is there for any shape.
+pub fn tilt_of([a, b, ..]: &[Point; 4], aspect: f32) -> f32 {
+    (b.y - a.y).atan2((b.x - a.x) * aspect).to_degrees()
+}
+
 /// Under this turn (half a degree, in radians) a rectangle counts as upright.
 const UPRIGHT: f64 = 0.0087;
 

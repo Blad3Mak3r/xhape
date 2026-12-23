@@ -540,6 +540,57 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_turned_card_should_draw_where_the_preview_lays_it() {
+        use crate::pattern::{CardSlice, layout, preview};
+        let size = (400, 200);
+        let slices = [CardSlice {
+            name: "Wall".into(),
+            input: [0.4, 0.3, 0.8, 0.5],
+            rotation: 30.0,
+            card: Default::default(),
+            logo: None,
+        }];
+        let cards = layout(&slices, size, "");
+        let (_, _, cpu) = preview(&cards, size, size.0);
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU part skipped");
+            return;
+        };
+        let card = &cards[0];
+        let [x, y, w, h] = card.rect.map(|v| v as f32);
+        let place = [x / 400.0, y / 200.0, w / 400.0, h / 200.0];
+        let turn = xhape_project::vj::Transform {
+            rotation: card.rotation,
+            ..Default::default()
+        };
+        let picture = crate::Picture {
+            id: 1,
+            width: card.size[0],
+            height: card.size[1],
+            pixels: crate::Pixels::Rgba(&card.fixed),
+            place,
+            projection: crate::Projection::new(place, turn, Default::default(), [0.0; 4], size),
+            opacity: 1.0,
+            blend: crate::Blend::Alpha,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            nearest: false,
+        };
+        let mut frames = screen.capture(&[Item::Picture(picture)], size, &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        let gpu = &frames[0].rgba;
+        let lit = |rgba: &[u8], at: usize| rgba[at..at + 3].iter().any(|&v| v > 8);
+        // The edge may fall a pixel to either side.
+        let differ = (0..400 * 200)
+            .filter(|&at| lit(gpu, at * 4) != (cpu[at * 4 + 3] > 0))
+            .count();
+        let covered = (0..400 * 200).filter(|&at| cpu[at * 4 + 3] > 0).count();
+        assert!(covered > 10_000 && differ < 400, "{differ} of {covered}");
+    }
+
     /// BC3 pictures keep their alpha: a red block with alpha 0 leaves the white below, and one with
     /// alpha 128 lets it through, half way.
     #[test]
