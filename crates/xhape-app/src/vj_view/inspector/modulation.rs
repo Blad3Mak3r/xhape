@@ -8,9 +8,12 @@ use std::sync::OnceLock;
 
 use xhape_project::vj::{ModTarget, Modulation, VjOp};
 use xhape_project::vj_effects::{BEAT_CYCLES, Pace, Sync};
-use xhape_project::vj_modulation::{self, Band, MAX_GAIN, MAX_RATE, MAX_SMOOTHING, Shape, Source};
+use xhape_project::vj_modulation::{
+    self, Band, Curve, Envelope, MAX_ENVELOPE, MAX_GAIN, MAX_POINTS, MAX_RATE, MAX_SMOOTHING,
+    MIN_ENVELOPE, Run, Shape, Source,
+};
 
-use super::{Choice, Control, Mod, Number, Row, Word};
+use super::{Button, Choice, Control, Do, Mod, Number, Row, Word};
 
 /// How a setting is counted, for the limits of its modulation.
 #[derive(Debug, Clone, Copy)]
@@ -97,6 +100,7 @@ pub fn key(target: &ModTarget) -> String {
         ModTarget::Effect { effect, param } => format!("e:{effect}:{param}"),
         ModTarget::Layer { layer, field } => format!("l:{layer}:{field}"),
         ModTarget::Clip { clip, field } => format!("c:{clip}:{field}"),
+        ModTarget::Group { group, field } => format!("g:{group}:{field}"),
         ModTarget::LayerKnob { layer, knob } => format!("lk:{layer}:{knob}"),
         ModTarget::ClipKnob { clip, knob } => format!("ck:{clip}:{knob}"),
         ModTarget::Knob { knob } => format!("k:{knob}"),
@@ -187,6 +191,155 @@ fn number(
     )
 }
 
+const RUNS: [(Run, &str); 3] = [
+    (Run::Once, "once"),
+    (Run::Loop, "loop"),
+    (Run::Clip, "clip"),
+];
+
+/// The rows of an envelope: how it runs, how long it lasts and its keyframes, with buttons that add one and take
+/// one away.
+fn envelope_rows(
+    id: &str,
+    target: &ModTarget,
+    modulation: Modulation,
+    envelope: Envelope,
+) -> Vec<Row> {
+    let change = {
+        let target = target.clone();
+        Rc::new(move |envelope: Envelope| {
+            set(
+                &target,
+                Some(Modulation {
+                    source: Source::Envelope(envelope),
+                    ..modulation
+                }),
+            )
+        })
+    };
+    let row = |name: &str, label: Word, control: Control| {
+        Row::new(format!("{id}/{name}"), label, control).deep()
+    };
+    let button = |label: &str, curve: Option<Curve>| {
+        let edit = curve.and_then(|points| change(Envelope { points, ..envelope }));
+        edit.map(|edit| Button::text("", Word::key(label), Do::Edit(edit)))
+    };
+    let pick = change.clone();
+    let mut out = vec![row(
+        "run",
+        Word::key("vj.mod.run"),
+        Control::Segments {
+            options: words("vj.mod.run", &RUNS.map(|(_, name)| name)),
+            current: RUNS
+                .iter()
+                .position(|(run, _)| *run == envelope.run)
+                .unwrap_or(0),
+            pick: Rc::new(move |at| {
+                pick(Envelope {
+                    run: RUNS.get(at)?.0,
+                    ..envelope
+                })
+            }),
+        },
+    )];
+    if envelope.run != Run::Clip {
+        let pick = change.clone();
+        out.push(row(
+            "sync",
+            Word::key("vj.mod.lasts"),
+            Control::Segments {
+                options: words("vj.mod.lasts", &["seconds", "beats"]),
+                current: usize::from(envelope.sync == Sync::Beats),
+                pick: Rc::new(move |at| {
+                    let sync = if at == 0 { Sync::Free } else { Sync::Beats };
+                    pick(Envelope { sync, ..envelope })
+                }),
+            },
+        ));
+        let pick = change.clone();
+        out.push(if envelope.sync == Sync::Free {
+            let seconds = Number::new(
+                Word::raw("↔"),
+                f64::from(envelope.seconds),
+                (f64::from(MIN_ENVELOPE), f64::from(MAX_ENVELOPE)),
+                1.0,
+                move |v| {
+                    pick(Envelope {
+                        seconds: v as f32,
+                        ..envelope
+                    })
+                },
+            );
+            row(
+                "seconds",
+                Word::key("vj.mod.length"),
+                Control::Numbers(vec![seconds.unit("s", 2).step(0.05)]),
+            )
+        } else {
+            row(
+                "beats",
+                Word::key("vj.mod.length"),
+                Control::Segments {
+                    options: BEAT_CYCLES
+                        .iter()
+                        .map(|b| Word::raw(beat_label(*b)))
+                        .collect(),
+                    current: BEAT_CYCLES
+                        .iter()
+                        .position(|b| (*b - envelope.beats).abs() < 1e-3)
+                        .unwrap_or(0),
+                    pick: Rc::new(move |at| {
+                        pick(Envelope {
+                            beats: *BEAT_CYCLES.get(at)?,
+                            ..envelope
+                        })
+                    }),
+                },
+            )
+        });
+    }
+    let pick = change.clone();
+    out.push(row(
+        "smooth",
+        Word::key("vj.mod.smooth"),
+        Control::Flag {
+            on: envelope.smooth,
+            set: Rc::new(move |smooth| pick(Envelope { smooth, ..envelope })),
+        },
+    ));
+    let points = envelope.points;
+    for (at, [x, y]) in points.points().iter().copied().enumerate() {
+        let coordinate = |tag: &str, value: f32, across: bool| {
+            let pick = change.clone();
+            number(Word::key(tag), value, 1.0, f64::from(value), move |v| {
+                let to = if across { [v, y] } else { [x, v] };
+                pick(Envelope {
+                    points: points.moved(at, to)?,
+                    ..envelope
+                })
+            })
+            .percent()
+        };
+        out.push(row(
+            &format!("point{at}"),
+            Word::with("vj.mod.point", at + 1),
+            Control::Numbers(vec![
+                coordinate("vj.mod.point.time", x, true),
+                coordinate("vj.mod.point.value", y, false),
+            ]),
+        ));
+    }
+    let mut buttons: Vec<Button> = Vec::new();
+    if points.points().len() < MAX_POINTS {
+        buttons.extend(button("vj.mod.point.add", points.with_point()));
+    }
+    // The last one goes: the others keep their numbers.
+    let last = points.points().len() - 1;
+    buttons.extend(button("vj.mod.point.remove", points.without_point(last)));
+    out.push(row("points", Word::raw(""), Control::Buttons(buttons)));
+    out
+}
+
 /// The rows under a modulated setting: its source, what the source does and the limits it moves between.
 pub fn rows(id: &str, target: &ModTarget, modulation: Modulation, range: &Range) -> Vec<Row> {
     let cat = catalog();
@@ -206,32 +359,39 @@ pub fn rows(id: &str, target: &ModTarget, modulation: Modulation, range: &Range)
         Row::new(format!("{id}/{name}"), Word::key(label), control).deep()
     };
     let mut out = Vec::new();
-    let lfo = matches!(modulation.source, Source::Lfo { .. });
+    let current = match modulation.source {
+        Source::Lfo { .. } => 0,
+        Source::Audio { .. } => 1,
+        Source::Envelope(_) => 2,
+    };
     out.push(row(
         "source",
         "vj.mod.source",
         Control::Segments {
-            options: words("vj.mod.source", &["lfo", "audio", "off"]),
-            current: usize::from(!lfo),
+            options: words("vj.mod.source", &["lfo", "audio", "envelope", "off"]),
+            current,
             pick: {
-                let (target, start, audio) = (target.clone(), cat.start.source, cat.audio);
-                Rc::new(move |at| match at {
-                    0 if !lfo => set(
-                        &target,
-                        Some(Modulation {
-                            source: start,
-                            ..modulation
-                        }),
-                    ),
-                    1 if lfo => set(
-                        &target,
-                        Some(Modulation {
-                            source: audio,
-                            ..modulation
-                        }),
-                    ),
-                    2 => set(&target, None),
-                    _ => None,
+                let target = target.clone();
+                let starts = [
+                    cat.start.source,
+                    cat.audio,
+                    Source::Envelope(Envelope::default()),
+                ];
+                Rc::new(move |at| {
+                    let Some(start) = starts.get(at) else {
+                        return set(&target, None);
+                    };
+                    (at != current)
+                        .then(|| {
+                            set(
+                                &target,
+                                Some(Modulation {
+                                    source: *start,
+                                    ..modulation
+                                }),
+                            )
+                        })
+                        .flatten()
                 })
             },
         },
@@ -337,6 +497,8 @@ pub fn rows(id: &str, target: &ModTarget, modulation: Modulation, range: &Range)
                 ]),
             ));
         }
+        // Its rows are below: they have buttons, which name an edit instead of a change.
+        Source::Envelope(_) => {}
         Source::Audio {
             band,
             gain,
@@ -422,6 +584,9 @@ pub fn rows(id: &str, target: &ModTarget, modulation: Modulation, range: &Range)
                 ]),
             ));
         }
+    }
+    if let Source::Envelope(envelope) = modulation.source {
+        out.extend(envelope_rows(id, target, modulation, envelope));
     }
     let bound = |max: bool| {
         let target = target.clone();

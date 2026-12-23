@@ -195,6 +195,14 @@ impl VideoProbes {
             .cloned()
     }
 
+    /// How many seconds the video of an asset lasts and whether it is a still image, for what follows the grid.
+    pub fn lengths(&self) -> impl Fn(&str) -> Option<(f64, bool)> + '_ {
+        |id| {
+            let probe = self.probed(id)?;
+            Some((probe.seconds(), probe.still))
+        }
+    }
+
     /// Forgets what was learned of the videos while they were offline or elsewhere: what FFmpeg
     /// read, and which it gave up on, so each is read again.
     pub fn media_changed(&self) {

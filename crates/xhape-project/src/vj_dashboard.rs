@@ -39,6 +39,17 @@ pub enum Scope {
     },
 }
 
+impl Scope {
+    /// The id of what the dashboard is of; empty for the composition.
+    pub(crate) fn owner(&self) -> &str {
+        match self {
+            Scope::Composition => "",
+            Scope::Layer { layer } => layer,
+            Scope::Clip { clip } => clip,
+        }
+    }
+}
+
 fn knobs<'a>(vj: &'a mut Vj, scope: &Scope) -> Result<&'a mut Vec<Knob>> {
     Ok(match scope {
         Scope::Composition => &mut vj.dashboard,

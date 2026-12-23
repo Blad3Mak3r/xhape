@@ -385,7 +385,9 @@ impl VideoOutputs {
         let (play, now, clock) = tick_grid(app.grid(), app.video_probes(), &vj, bpm);
         frames.sync_blackout(play.blackout());
         let modulation = Arc::clone(app.modulation());
-        let drawn = modulation.draw(&vj, &mut frames.drawn, clock);
+        let drawn = modulation.draw(&vj, &mut frames.drawn, clock, || {
+            play.launches(&vj, now, &app.video_probes().lengths())
+        });
         let size = composition_size(&session, app.video_probes());
         let mut shown = self
             .deck
@@ -556,7 +558,12 @@ impl VideoOutputs {
             beats: tick.beats,
         };
         let modulation = Arc::clone(app.modulation());
-        let drawn = modulation.draw(vj, &mut preview.drawn, clock);
+        let drawn = modulation.draw(vj, &mut preview.drawn, clock, || {
+            preview
+                .grid
+                .play
+                .launches(vj, tick, &app.video_probes().lengths())
+        });
         let size = composition_size(&session, app.video_probes());
         let shown = preview
             .deck

@@ -33,6 +33,7 @@ pub(crate) mod card;
 mod frame_stats;
 pub(crate) mod graph_feed;
 mod grid;
+pub(crate) use grid::tick_grid;
 pub(crate) mod menu;
 mod monitor_gpu;
 pub(crate) use self::monitor_gpu::shared_picture_gpu;

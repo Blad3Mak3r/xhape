@@ -917,6 +917,7 @@ mod tests {
             collapsed: false,
             effects: Vec::new(),
             effects_wet: 1.0,
+            modulation: Default::default(),
         });
         // The two lowest layers are in the group.
         for id in &ids[..2] {

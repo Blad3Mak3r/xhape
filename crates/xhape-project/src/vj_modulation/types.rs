@@ -88,6 +88,7 @@ pub enum Source {
         attack: f32,
         release: f32,
     },
+    Envelope(super::Envelope),
 }
 
 /// A numeric setting driven by a [`Source`] between `min` and `max`, in the setting's own units.
@@ -108,6 +109,15 @@ fn finite(value: f32) -> Result<f32> {
     }
 }
 
+/// The length in [`BEAT_CYCLES`] nearest to `beats`.
+pub(super) fn nearest_cycle(beats: f32) -> f32 {
+    BEAT_CYCLES
+        .iter()
+        .copied()
+        .min_by(|a, b| (a - beats).abs().total_cmp(&(b - beats).abs()))
+        .unwrap_or(1.0)
+}
+
 impl Modulation {
     /// The modulation with everything brought into range: `min` and `max` into `lo..=hi` (the
     /// setting's range), the beats of a synced LFO to the nearest length it can have. Anything not
@@ -121,15 +131,12 @@ impl Modulation {
                     pace: Pace {
                         sync: pace.sync,
                         rate: finite(pace.rate)?.clamp(0.0, MAX_RATE),
-                        beats: BEAT_CYCLES
-                            .iter()
-                            .copied()
-                            .min_by(|a, b| (a - beats).abs().total_cmp(&(b - beats).abs()))
-                            .unwrap_or(1.0),
+                        beats: nearest_cycle(beats),
                     },
                     phase: finite(phase)?.clamp(0.0, 1.0),
                 }
             }
+            Source::Envelope(envelope) => Source::Envelope(envelope.tidy()?),
             Source::Audio {
                 band,
                 gain,
@@ -166,7 +173,7 @@ impl Modulation {
     }
 }
 
-/// What a modulation is set on: a numeric setting of an effect, or a field of a layer or a clip.
+/// What a modulation is set on: a numeric setting of an effect, or a field of a layer, a clip or a group.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum ModTarget {
@@ -180,6 +187,10 @@ pub enum ModTarget {
     },
     Clip {
         clip: String,
+        field: String,
+    },
+    Group {
+        group: String,
         field: String,
     },
     /// A knob of a layer's dashboard, 0 to 1.

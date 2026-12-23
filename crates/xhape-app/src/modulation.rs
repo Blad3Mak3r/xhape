@@ -15,9 +15,10 @@ use std::thread;
 use std::time::Duration;
 
 use xhape_project::vj::Vj;
-use xhape_project::vj_modulation::{self, Bands, Clock, Modulator, Values};
+use xhape_project::vj_modulation::{self, Bands, Clock, Launches, Modulator, Values};
 
 use crate::analysis::SharedAnalysis;
+use crate::video::VideoProbes;
 use crate::vj::SharedGrid;
 use crate::watch::Changes;
 use crate::{App, SharedSession};
@@ -41,6 +42,21 @@ impl Modulation {
             .unwrap_or_else(PoisonError::into_inner) = Modulator::default();
     }
 
+    /// The modulator, told what plays when `vj` has envelopes that ask.
+    fn modulator(
+        &self,
+        vj: &Vj,
+        launches: impl FnOnce() -> Launches,
+    ) -> std::sync::MutexGuard<'_, Modulator> {
+        let launches = vj.has_envelopes().then(launches);
+        let mut modulator = self
+            .modulator
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        modulator.launches = launches.unwrap_or_default();
+        modulator
+    }
+
     pub fn new(analysis: SharedAnalysis) -> Self {
         Self {
             modulator: Mutex::default(),
@@ -48,32 +64,38 @@ impl Modulation {
         }
     }
 
-    /// `vj` with its modulated values at `clock`; the grid itself, borrowed, when it has none.
-    pub fn apply<'a>(&self, vj: &'a Vj, clock: Clock) -> Cow<'a, Vj> {
+    /// `vj` with its modulated values at `clock`; the grid itself, borrowed, when it has none. `launches` says what
+    /// plays (see [`xhape_video::GridPlay::launches`]) and is only asked when an envelope needs it.
+    pub fn apply<'a>(
+        &self,
+        vj: &'a Vj,
+        clock: Clock,
+        launches: impl FnOnce() -> Launches,
+    ) -> Cow<'a, Vj> {
         if !vj.is_modulated() {
             return Cow::Borrowed(vj);
         }
         let bands = self.analysis.bands.load();
-        let mut modulator = self
-            .modulator
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut modulator = self.modulator(vj, launches);
         vj_modulation::modulate(vj, &mut modulator, clock, bands)
     }
 
     /// What to draw of `vj` at `clock`: `vj` itself when nothing is modulated, else `drawn`, a
     /// copy kept by the caller between frames (it must be reset to `None` whenever `vj`
     /// changes) and patched in place.
-    pub fn draw<'a>(&self, vj: &'a Vj, drawn: &'a mut Option<Vj>, clock: Clock) -> &'a Vj {
+    pub fn draw<'a>(
+        &self,
+        vj: &'a Vj,
+        drawn: &'a mut Option<Vj>,
+        clock: Clock,
+        launches: impl FnOnce() -> Launches,
+    ) -> &'a Vj {
         if !vj.is_modulated() {
             *drawn = None;
             return vj;
         }
         let bands = self.analysis.bands.load();
-        let mut modulator = self
-            .modulator
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut modulator = self.modulator(vj, launches);
         let copy = drawn.get_or_insert_with(|| vj.clone());
         vj_modulation::modulate_into(vj, copy, &mut modulator, clock, bands);
         copy
@@ -84,12 +106,9 @@ impl Modulation {
     }
 
     /// The modulated values of `vj` at `clock`.
-    pub fn values(&self, vj: &Vj, clock: Clock) -> Values {
+    pub fn values(&self, vj: &Vj, clock: Clock, launches: impl FnOnce() -> Launches) -> Values {
         let bands: Bands = self.analysis.bands.load();
-        let mut modulator = self
-            .modulator
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut modulator = self.modulator(vj, launches);
         vj_modulation::values(vj, &mut modulator, clock, bands)
     }
 }
@@ -151,17 +170,23 @@ impl App {
     pub fn vj_modulation_watch(&self, id: u32, sink: impl FnMut(Values) -> bool + Send + 'static) {
         let session = Arc::clone(self.session());
         let (grid, modulation) = (Arc::clone(self.grid()), Arc::clone(self.modulation()));
+        let probes = Arc::clone(self.video_probes());
         let mut changes = Changes::default();
         self.watches().start(
             id,
             Duration::from_millis(33),
-            move || changes.next(values(&session, &grid, &modulation)),
+            move || changes.next(values(&session, &grid, &probes, &modulation)),
             sink,
         );
     }
 }
 
-fn values(session: &SharedSession, grid: &SharedGrid, modulation: &Modulation) -> Values {
+fn values(
+    session: &SharedSession,
+    grid: &SharedGrid,
+    probes: &VideoProbes,
+    modulation: &Modulation,
+) -> Values {
     let Some(vj) = session
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -172,5 +197,10 @@ fn values(session: &SharedSession, grid: &SharedGrid, modulation: &Modulation) -
     if !vj.is_modulated() {
         return Values::default();
     }
-    modulation.values(&vj, crate::vj::clock(session, grid))
+    let bpm = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tempo_bpm();
+    let (play, tick, clock) = crate::video::output::tick_grid(grid, probes, &vj, bpm);
+    modulation.values(&vj, clock, || play.launches(&vj, tick, &probes.lengths()))
 }

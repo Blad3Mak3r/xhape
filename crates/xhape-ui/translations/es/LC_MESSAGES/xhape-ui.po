@@ -10964,8 +10964,8 @@ msgid "Clip dashboard knob"
 msgstr "Mando del panel del clip"
 
 msgctxt "vj.mod.add"
-msgid "Modulate: drive it with an LFO or with the sound"
-msgstr "Modular: moverlo con un LFO o con el sonido"
+msgid "Modulate: drive it with an LFO, the sound or an envelope"
+msgstr "Modular: moverlo con un LFO, el sonido o una envolvente"
 
 msgctxt "vj.mod.edit"
 msgid "Show or hide the modulation"
@@ -10990,6 +10990,66 @@ msgstr "Audio"
 msgctxt "vj.mod.source.off"
 msgid "Off"
 msgstr "Apagado"
+
+msgctxt "vj.mod.source.envelope"
+msgid "Envelope"
+msgstr "Envolvente"
+
+msgctxt "vj.mod.run"
+msgid "Runs"
+msgstr "Recorrido"
+
+msgctxt "vj.mod.run.once"
+msgid "Once"
+msgstr "Una vez"
+
+msgctxt "vj.mod.run.loop"
+msgid "Loop"
+msgstr "En bucle"
+
+msgctxt "vj.mod.run.clip"
+msgid "Along the clip"
+msgstr "A lo largo del clip"
+
+msgctxt "vj.mod.lasts"
+msgid "Lasts"
+msgstr "Dura"
+
+msgctxt "vj.mod.lasts.seconds"
+msgid "Seconds"
+msgstr "Segundos"
+
+msgctxt "vj.mod.lasts.beats"
+msgid "Beats"
+msgstr "Tiempos"
+
+msgctxt "vj.mod.length"
+msgid "Length"
+msgstr "Duración"
+
+msgctxt "vj.mod.smooth"
+msgid "Smooth curve"
+msgstr "Curva suave"
+
+msgctxt "vj.mod.point.time"
+msgid "At"
+msgstr "En"
+
+msgctxt "vj.mod.point.value"
+msgid "Value"
+msgstr "Valor"
+
+msgctxt "vj.mod.point.add"
+msgid "Add point"
+msgstr "Añadir punto"
+
+msgctxt "vj.mod.point.remove"
+msgid "Remove last point"
+msgstr "Quitar el último punto"
+
+msgctxt "vj.mod.point"
+msgid "Point {0}"
+msgstr "Punto {0}"
 
 msgctxt "vj.mod.shape"
 msgid "Shape"

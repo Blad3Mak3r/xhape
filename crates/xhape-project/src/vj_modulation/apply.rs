@@ -18,6 +18,10 @@ impl Vj {
                 .composition_effects
                 .iter()
                 .any(|e| !e.modulation.is_empty())
+            || self.groups.iter().any(|group| {
+                !group.modulation.is_empty()
+                    || group.effects.iter().any(|e| !e.modulation.is_empty())
+            })
             || self.layers.iter().any(|layer| {
                 !layer.modulation.is_empty()
                     || layer.effects.iter().any(|e| !e.modulation.is_empty())
@@ -38,23 +42,33 @@ impl Vj {
 
     /// Whether any modulation of the grid listens to the sound.
     pub fn has_audio_modulation(&self) -> bool {
-        let audio = |m: &BTreeMap<String, Modulation>| {
-            m.values().any(|m| matches!(m.source, Source::Audio { .. }))
-        };
-        let stack = |s: &[Effect]| s.iter().any(|e| audio(&e.modulation));
-        self.dashboard.iter().any(|k| {
-            k.modulation
-                .is_some_and(|m| matches!(m.source, Source::Audio { .. }))
-        }) || crate::vj_dashboard::scoped(self).any(|(_, _, k)| {
-            k.modulation
-                .is_some_and(|m| matches!(m.source, Source::Audio { .. }))
-        }) || stack(&self.composition_effects)
+        self.any_source(|source| matches!(source, Source::Audio { .. }))
+    }
+
+    /// Whether any modulation of the grid follows the launches of the clips.
+    pub fn has_envelopes(&self) -> bool {
+        self.any_source(|source| matches!(source, Source::Envelope(_)))
+    }
+
+    fn any_source(&self, is: impl Fn(&Source) -> bool) -> bool {
+        let found = |m: &BTreeMap<String, Modulation>| m.values().any(|m| is(&m.source));
+        let stack = |s: &[Effect]| s.iter().any(|e| found(&e.modulation));
+        self.dashboard
+            .iter()
+            .any(|k| k.modulation.is_some_and(|m| is(&m.source)))
+            || crate::vj_dashboard::scoped(self)
+                .any(|(_, _, k)| k.modulation.is_some_and(|m| is(&m.source)))
+            || stack(&self.composition_effects)
+            || self
+                .groups
+                .iter()
+                .any(|g| found(&g.modulation) || stack(&g.effects))
             || self.layers.iter().any(|l| {
-                audio(&l.modulation)
+                found(&l.modulation)
                     || stack(&l.effects)
                     || l.clips
                         .iter()
-                        .any(|c| audio(&c.modulation) || stack(&c.effects))
+                        .any(|c| found(&c.modulation) || stack(&c.effects))
             })
     }
 
@@ -78,6 +92,8 @@ impl Vj {
             |id: &str, stack: &[Effect]| stack.iter().any(|e| e.id == id && has(&e.modulation));
         if let Some(id) = head.strip_prefix("l:") {
             self.layers.iter().any(|l| l.id == id && has(&l.modulation))
+        } else if let Some(id) = head.strip_prefix("g:") {
+            self.groups.iter().any(|g| g.id == id && has(&g.modulation))
         } else if let Some(id) = head.strip_prefix("c:") {
             self.layers
                 .iter()
@@ -85,6 +101,7 @@ impl Vj {
                 .any(|c| c.id == id && has(&c.modulation))
         } else if let Some(id) = head.strip_prefix("e:") {
             in_stack(id, &self.composition_effects)
+                || self.groups.iter().any(|g| in_stack(id, &g.effects))
                 || self.layers.iter().any(|l| {
                     in_stack(id, &l.effects) || l.clips.iter().any(|c| in_stack(id, &c.effects))
                 })
@@ -93,11 +110,14 @@ impl Vj {
         }
     }
 
-    /// Whether a layer's master or volume is modulated: the sound follows them.
+    /// Whether a layer's master or volume, or a group's master, is modulated: the sound follows them.
     pub fn is_sound_modulated(&self) -> bool {
         self.layers.iter().any(|layer| {
             layer.modulation.contains_key("master") || layer.modulation.contains_key("volume")
-        })
+        }) || self
+            .groups
+            .iter()
+            .any(|group| group.modulation.contains_key("master"))
     }
 }
 
@@ -170,6 +190,7 @@ pub fn modulate_into(
     bands: Bands,
 ) {
     modulator.prune(vj);
+    modulator.enter("");
     modulate_stack(
         &vj.composition_effects,
         &mut drawn.composition_effects,
@@ -177,7 +198,20 @@ pub fn modulate_into(
         clock,
         bands,
     );
+    for (group, out) in vj.groups.iter().zip(&mut drawn.groups) {
+        modulator.enter(&group.id);
+        for (field, m) in &group.modulation {
+            let value = modulator.value(&format!("g:{}:{field}", group.id), m, clock, bands);
+            match field.as_str() {
+                "master" => out.master = value.clamp(0.0, 1.0),
+                "opacity" => out.opacity = value.clamp(0.0, 1.0),
+                _ => {}
+            }
+        }
+        modulate_stack(&group.effects, &mut out.effects, modulator, clock, bands);
+    }
     for (layer, out) in vj.layers.iter().zip(&mut drawn.layers) {
+        modulator.enter(&layer.id);
         for (field, m) in &layer.modulation {
             let value = modulator.value(&format!("l:{}:{field}", layer.id), m, clock, bands);
             match field.as_str() {
@@ -195,6 +229,7 @@ pub fn modulate_into(
         }
         modulate_stack(&layer.effects, &mut out.effects, modulator, clock, bands);
         for (clip, out) in layer.clips.iter().zip(&mut out.clips) {
+            modulator.enter(&clip.id);
             for (field, m) in &clip.modulation {
                 let value = modulator.value(&format!("c:{}:{field}", clip.id), m, clock, bands);
                 match field.as_str() {
@@ -213,6 +248,7 @@ pub fn modulate_into(
         }
     }
     // The knobs last: they move numbers of the drawn copy, which the stacks above rewrite whole.
+    modulator.enter("");
     for (at, knob) in vj.dashboard.iter().enumerate() {
         if let Some(m) = &knob.modulation {
             let value = modulator.value(&format!("k:{at}:value"), m, clock, bands);
@@ -221,6 +257,7 @@ pub fn modulate_into(
     }
     for (scope, at, knob) in crate::vj_dashboard::scoped(vj) {
         if let Some(m) = &knob.modulation {
+            modulator.enter(scope.owner());
             let value = modulator.value(&crate::vj_dashboard::key(&scope, at), m, clock, bands);
             crate::vj_dashboard::drive(drawn, &scope, at, value);
         }
@@ -228,13 +265,15 @@ pub fn modulate_into(
 }
 
 /// The modulated values of a grid at an instant, for the inspector to mark on its controls: by
-/// effect id and setting, by layer id and field, by clip id and field.
+/// effect id and setting, by layer id and field, by clip id and field,
+/// by group id and field.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Values {
     pub effects: BTreeMap<String, BTreeMap<String, f32>>,
     pub layers: BTreeMap<String, BTreeMap<String, f32>>,
     pub clips: BTreeMap<String, BTreeMap<String, f32>>,
+    pub groups: BTreeMap<String, BTreeMap<String, f32>>,
     /// The modulated knobs of the dashboard, by place.
     pub knobs: BTreeMap<usize, f32>,
     /// The modulated knobs of a layer's dashboard, by layer id and place.
@@ -262,15 +301,35 @@ pub fn values(vj: &Vj, modulator: &mut Modulator, clock: Clock, bands: Bands) ->
             out.effects.insert(effect.id.clone(), map);
         }
     };
+    modulator.enter("");
     effects(&vj.composition_effects, modulator);
+    for group in &vj.groups {
+        modulator.enter(&group.id);
+        effects(&group.effects, modulator);
+    }
     for layer in &vj.layers {
+        modulator.enter(&layer.id);
         effects(&layer.effects, modulator);
         for clip in &layer.clips {
+            modulator.enter(&clip.id);
             effects(&clip.effects, modulator);
         }
     }
+    for group in vj.groups.iter().filter(|g| !g.modulation.is_empty()) {
+        modulator.enter(&group.id);
+        let map = group
+            .modulation
+            .iter()
+            .map(|(field, m)| {
+                let key = format!("g:{}:{field}", group.id);
+                (field.clone(), modulator.value(&key, m, clock, bands))
+            })
+            .collect();
+        out.groups.insert(group.id.clone(), map);
+    }
     for layer in &vj.layers {
         if !layer.modulation.is_empty() {
+            modulator.enter(&layer.id);
             let map = layer
                 .modulation
                 .iter()
@@ -284,6 +343,7 @@ pub fn values(vj: &Vj, modulator: &mut Modulator, clock: Clock, bands: Bands) ->
             out.layers.insert(layer.id.clone(), map);
         }
         for clip in layer.clips.iter().filter(|c| !c.modulation.is_empty()) {
+            modulator.enter(&clip.id);
             let map = clip
                 .modulation
                 .iter()
@@ -297,6 +357,7 @@ pub fn values(vj: &Vj, modulator: &mut Modulator, clock: Clock, bands: Bands) ->
             out.clips.insert(clip.id.clone(), map);
         }
     }
+    modulator.enter("");
     for (at, knob) in vj.dashboard.iter().enumerate() {
         if let Some(m) = &knob.modulation {
             let value = modulator.value(&format!("k:{at}:value"), m, clock, bands);
@@ -305,6 +366,7 @@ pub fn values(vj: &Vj, modulator: &mut Modulator, clock: Clock, bands: Bands) ->
     }
     for (scope, at, knob) in crate::vj_dashboard::scoped(vj) {
         let Some(m) = &knob.modulation else { continue };
+        modulator.enter(scope.owner());
         let value = modulator.value(&crate::vj_dashboard::key(&scope, at), m, clock, bands);
         let (map, id) = match scope {
             crate::vj_dashboard::Scope::Layer { layer } => (&mut out.layer_knobs, layer),
@@ -355,6 +417,36 @@ mod tests {
         // The stored values are still the ones the user set.
         near(vj.layers[0].opacity, 1.0);
         near(vj.layers[0].clips[0].transform.scale, 1.0);
+    }
+
+    #[test]
+    fn a_group_and_its_effects_should_be_modulated_in_the_copy() {
+        let mut vj = grid_with_clip();
+        let half = lfo(Shape::SawUp, beats(1.0), 0.0, 0.0, 1.0);
+        let effect = Effect {
+            id: "e9".into(),
+            bypass: false,
+            solo: false,
+            modulation: [("degrees".to_owned(), half)].into(),
+            kind: EffectKind::default_of("hue").unwrap(),
+        };
+        let mut group = crate::vj::Group::new("g9".into());
+        group.modulation.insert("master".into(), half);
+        group.effects = vec![effect];
+        vj.groups = vec![group];
+        vj.layers[0].group = Some("g9".into());
+        assert!(vj.is_modulated() && vj.is_sound_modulated());
+        let mut modulator = Modulator::default();
+        let drawn = modulate(&vj, &mut modulator, at(0.0, 0.5), Bands::default());
+        near(drawn.groups[0].master, 0.5);
+        assert_ne!(
+            drawn.groups[0].effects[0].kind,
+            vj.groups[0].effects[0].kind
+        );
+        assert_eq!(vj.groups[0].master, 1.0, "the stored one stays");
+        let values = values(&vj, &mut modulator, at(0.0, 0.5), Bands::default());
+        near(values.groups["g9"]["master"], 0.5);
+        assert!(values.effects.contains_key("e9"));
     }
 
     #[test]
