@@ -1,0 +1,545 @@
+//! The pointer on the lanes: picking, moving, trimming, fades and envelopes.
+
+use super::*;
+
+impl TimelineView {
+    /// The press of the primary button in the clip area at (`x`, `y`) of it.
+    pub fn press(&mut self, window: &EditorWindow, x: f64, y: f64, mods: Mods) {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        self.gesture = Gesture::None;
+        if let Some((l, i, handle, _)) = self.grip_at(cx, cy) {
+            self.press_grip(window, (l, i), handle, (cx, cy));
+            return;
+        }
+        let hit = self.lanes.hit(self.px, cx, cy).and_then(|hit| hit.item);
+        let Some((id, part)) = hit else {
+            let base = if (mods.shift || mods.ctrl) && self.selected_kind() != Some(Kind::Voice) {
+                self.selected.clone()
+            } else {
+                self.set_selection(window, Vec::new());
+                Vec::new()
+            };
+            self.gesture = Gesture::Box {
+                x0: cx,
+                y0: cy,
+                base,
+            };
+            return;
+        };
+        let Some(&(l, i)) = self.lanes.index.get(&id) else {
+            return;
+        };
+        let lane = &self.lanes.lanes[l];
+        let (kind, item) = (lane.kind, &lane.items[i]);
+        let (start, len) = (item.start, item.len);
+        if part != Part::Body {
+            self.set_selection(window, vec![id.clone()]);
+            let exclude: HashSet<&str> = [id.as_str()].into();
+            let targets = edit::targets(
+                &self.lanes,
+                &exclude,
+                Some(self.playhead),
+                &self.mark_frames,
+                self.sources,
+            );
+            let end = part == Part::End;
+            let edge = if end { start + len } else { start };
+            self.gesture = Gesture::Trim {
+                id,
+                video: kind == Kind::Video,
+                end,
+                edge,
+                to: edge,
+                other: if end { start } else { start + len },
+                targets,
+            };
+            return;
+        }
+        let pick = pickable(kind);
+        if pick && mods.shift {
+            let range = self
+                .selected
+                .last()
+                .and_then(|anchor| self.lanes.range(anchor, &id));
+            self.set_selection(window, range.unwrap_or_else(|| vec![id]));
+            return;
+        }
+        let mut click = Click::None;
+        if pick && mods.ctrl && self.selected_kind() != Some(Kind::Voice) {
+            if self.picked.contains(&id) {
+                click = Click::Toggle;
+            } else {
+                let more = edit::toggled(&self.selected, &id);
+                self.set_selection(window, more);
+            }
+        } else if pick && self.selected.len() >= 2 && self.picked.contains(&id) {
+            click = Click::Collapse;
+        } else {
+            self.set_selection(window, vec![id.clone()]);
+        }
+        let group = self.selected.len() >= 2 && self.picked.contains(&id);
+        let ids = if group {
+            self.selected.clone()
+        } else {
+            vec![id.clone()]
+        };
+        let exclude: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let targets = edit::targets(
+            &self.lanes,
+            &exclude,
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        let floor = if group {
+            self.lanes.group_start(&ids)
+        } else {
+            start
+        };
+        self.gesture = Gesture::Drag {
+            press_x: cx,
+            id,
+            drag: Drag {
+                ids,
+                start,
+                len,
+                floor,
+                targets,
+            },
+            click,
+            by: 0,
+        };
+    }
+
+    /// The pointer moved over the clip area, with a gesture or without.
+    pub fn pointer(&mut self, window: &EditorWindow, x: f64, y: f64, alt: bool) {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let data = window.global::<TimelineData>();
+        let magnet = self.magnet();
+        let mut gesture = std::mem::take(&mut self.gesture);
+        match &mut gesture {
+            Gesture::None => {
+                let over = self.lanes.hit(self.px, cx, cy).and_then(|h| h.item);
+                let hot = over.as_ref().map(|(id, _)| id.clone());
+                if hot != self.hot {
+                    self.hot = hot;
+                    self.update(window);
+                }
+                let cursor = match (self.grip_at(cx, cy), over) {
+                    (Some((.., Handle::Fade(_), _)), _) => 2,
+                    (Some((.., Handle::Point(_), _)), _) => 3,
+                    (None, Some((_, Part::Body))) => 1,
+                    (None, Some(_)) => 2,
+                    (None, None) => 0,
+                };
+                data.set_lane_cursor(cursor);
+            }
+            Gesture::Fade {
+                id,
+                out,
+                to,
+                targets,
+                was,
+                ..
+            } => {
+                let raw = (cx / self.px).round().max(0.0);
+                let (snapped, guide) = magnet.point(raw, targets, alt);
+                *to = snapped.max(0.0);
+                data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+                if let Some(&(l, i)) = self.lanes.index.get(id.as_str()) {
+                    let item = &mut self.lanes.lanes[l].items[i];
+                    let fade = if *out { Fade::Out } else { Fade::In };
+                    let (fade_in, fade_out) = blocks::fades_after(
+                        was.0,
+                        was.1,
+                        item.len as u64,
+                        fade,
+                        (*to - item.start) as i64,
+                    );
+                    (item.fade_in, item.fade_out) = (fade_in, fade_out);
+                    self.update(window);
+                }
+            }
+            Gesture::Point {
+                id,
+                index,
+                press,
+                moved,
+                targets,
+                was,
+            } => {
+                if let Some(&(l, i)) = self.lanes.index.get(id.as_str()) {
+                    let lane = &self.lanes.lanes[l];
+                    let item = &lane.items[i];
+                    if let (Some(g), Some(point)) = (lane.geometry(item, self.px), was.get(*index))
+                    {
+                        let (mut tick, db) = blocks::dragged(
+                            point.at,
+                            point.gain_db,
+                            cx - press.0,
+                            cy - press.1,
+                            &g,
+                        );
+                        let origin = item.start - g.offset;
+                        let whole = (origin + tick / 1000.0).round();
+                        let (snapped, guide) = magnet.point(whole, targets, alt);
+                        if snapped != whole {
+                            tick = (snapped - origin) * 1000.0;
+                        }
+                        data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+                        let preview = blocks::preview_move(was, *index, tick.max(0.0), db);
+                        *moved = Some((preview[*index].at as i64, preview[*index].gain_db));
+                        self.lanes.lanes[l].items[i].envelope = preview;
+                        self.update(window);
+                    }
+                }
+            }
+            Gesture::Drag {
+                press_x, drag, by, ..
+            } => {
+                let (delta, guide) = drag.delta(cx - *press_x, &magnet, alt);
+                *by = delta;
+                let ghosts = if delta == 0 {
+                    Vec::new()
+                } else {
+                    self.ghosts(&drag.ids, delta)
+                };
+                data.set_ghosts(ModelRc::new(VecModel::from(ghosts)));
+                data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+            }
+            Gesture::Trim {
+                other,
+                to,
+                targets,
+                id,
+                ..
+            } => {
+                let raw = (cx / self.px).round().max(0.0);
+                let (snapped, guide) = magnet.point(raw, targets, alt);
+                *to = snapped.max(0.0);
+                let lane = self.lanes.index.get(id).map(|&(l, _)| &self.lanes.lanes[l]);
+                let ghost = Ghost {
+                    x: len(frame_x(to.min(*other), self.px)),
+                    y: lane.map_or(0.0, |lane| len(lane.y + 6.0)),
+                    w: len((*to - *other).abs() * self.px),
+                    h: lane.map_or(0.0, |lane| len(lane.h - 12.0)),
+                };
+                data.set_ghosts(ModelRc::new(VecModel::from(vec![ghost])));
+                data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
+            }
+            Gesture::Box { x0, y0, base } => {
+                let (left, right) = (x0.min(cx), x0.max(cx));
+                let (top, bottom) = (y0.min(cy), y0.max(cy));
+                data.set_box_x(len(left - self.scroll_x));
+                data.set_box_y(len(top - self.scroll_y));
+                data.set_box_w(len(right - left));
+                data.set_box_h(len(bottom - top));
+                data.set_box_on(true);
+                let hit = self.lanes.in_box(
+                    (left / self.px).floor(),
+                    (right / self.px).ceil(),
+                    top,
+                    bottom,
+                );
+                let all = edit::with_box(base, hit);
+                if all != self.selected {
+                    self.picked = all.iter().cloned().collect();
+                    self.selected = all;
+                    self.update(window);
+                }
+            }
+        }
+        self.gesture = gesture;
+    }
+
+    /// The boxes the items `ids` would fill moved by `delta` frames.
+    pub(super) fn ghosts(&self, ids: &[String], delta: i64) -> Vec<Ghost> {
+        ids.iter()
+            .filter_map(|id| self.lanes.index.get(id))
+            .map(|&(l, i)| {
+                let lane = &self.lanes.lanes[l];
+                let (x, w) = self.lanes.extent_px(l, i, self.px);
+                // The box the item fills in its lane: a clip nearly all of it, a tag its strip.
+                let (top, h) = if lane.kind.is_clip() {
+                    (6.0, lane.h - 12.0)
+                } else if lane.kind == Kind::Voice {
+                    (10.0, lane.h - 20.0)
+                } else {
+                    (8.0, 20.0)
+                };
+                Ghost {
+                    x: len(x + delta as f64 * self.px),
+                    y: len(lane.y + top),
+                    w: len(w),
+                    h: len(h),
+                }
+            })
+            .collect()
+    }
+
+    /// The button went up: what the gesture asks of the project, if anything.
+    pub fn release(&mut self, window: &EditorWindow) -> Option<Request> {
+        let data = window.global::<TimelineData>();
+        data.set_ghosts(ModelRc::new(VecModel::<Ghost>::default()));
+        data.set_guide_x(-1.0);
+        data.set_box_on(false);
+        match std::mem::take(&mut self.gesture) {
+            Gesture::Drag {
+                id,
+                drag,
+                click,
+                by,
+                ..
+            } => {
+                if by != 0 {
+                    return Some(self.lanes.move_request(drag.ids, by, self.ripple));
+                }
+                match click {
+                    Click::Collapse => self.set_selection(window, vec![id]),
+                    Click::Toggle => {
+                        let rest = edit::toggled(&self.selected, &id);
+                        self.set_selection(window, rest);
+                    }
+                    Click::None => {}
+                }
+                None
+            }
+            Gesture::Trim {
+                id,
+                video,
+                end,
+                edge,
+                to,
+                ..
+            } => (to != edge).then_some(Request::Trim {
+                id,
+                video,
+                end,
+                frame: to.max(0.0) as u64,
+            }),
+            Gesture::Fade {
+                id,
+                video,
+                out,
+                at,
+                to,
+                ..
+            } => (to != at).then_some(Request::Fade {
+                id,
+                video,
+                out,
+                frame: to.max(0.0) as u64,
+            }),
+            Gesture::Point {
+                id,
+                index,
+                moved,
+                was,
+                ..
+            } => moved
+                .filter(|&(at, gain_db)| {
+                    was.get(index)
+                        .is_some_and(|p| p.at as i64 != at || p.gain_db != gain_db)
+                })
+                .map(|(at, gain_db)| Request::EnvelopeMove {
+                    id,
+                    index,
+                    at,
+                    gain_db,
+                }),
+            Gesture::Box { .. } | Gesture::None => None,
+        }
+    }
+
+    /// Escape during a fade or a point drag: the clip is as it was. False when there was no such drag.
+    pub fn lane_cancel(&mut self, window: &EditorWindow) -> bool {
+        let restored = match std::mem::take(&mut self.gesture) {
+            Gesture::Fade { id, was, .. } => {
+                if let Some(&(l, i)) = self.lanes.index.get(&id) {
+                    let item = &mut self.lanes.lanes[l].items[i];
+                    (item.fade_in, item.fade_out) = (was.0, was.1);
+                }
+                true
+            }
+            Gesture::Point { id, was, .. } => {
+                if let Some(&(l, i)) = self.lanes.index.get(&id) {
+                    self.lanes.lanes[l].items[i].envelope = was;
+                }
+                true
+            }
+            other => {
+                self.gesture = other;
+                false
+            }
+        };
+        if restored {
+            let data = window.global::<TimelineData>();
+            data.set_guide_x(-1.0);
+            self.update(window);
+        }
+        restored
+    }
+
+    pub fn dragging(&self) -> bool {
+        !matches!(self.gesture, Gesture::None)
+    }
+
+    /// Resolve a file drop relative to the scrolled lane viewport.
+    pub fn drop_spot(&self, x: f64, y: f64) -> (Option<String>, u64) {
+        let cx = x + self.scroll_x;
+        let track = self
+            .lanes
+            .hit(self.px, cx, y + self.scroll_y)
+            .map(|hit| self.lanes.lanes[hit.lane].id.clone());
+        (track, self.frame_at(cx))
+    }
+
+    /// A double click at (`x`, `y`) of the clip area on the empty part of a notes lane: the track and the frame.
+    pub fn note_spot(&self, x: f64, y: f64) -> Option<(String, u64)> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        let hit = self.lanes.hit(self.px, cx, cy)?;
+        let lane = &self.lanes.lanes[hit.lane];
+        if hit.item.is_some() || lane.kind != Kind::Notes {
+            return None;
+        }
+        let frame = self
+            .magnet()
+            .point((cx / self.px).round().max(0.0), &[], false)
+            .0;
+        Some((lane.id.clone(), frame as u64))
+    }
+
+    /// The grip under the content point (`cx`, `cy`) of a clip that is selected or under the pointer: its lane and item,
+    /// the grip, and where the clip's box starts. The points of the envelope are only the selected clip's.
+    pub(super) fn grip_at(&self, cx: f64, cy: f64) -> Option<(usize, usize, Handle, (f64, f64))> {
+        let l = self.lanes.lane_at(cy)?;
+        let lane = &self.lanes.lanes[l];
+        if !lane.kind.is_clip() {
+            return None;
+        }
+        let frame = cx / self.px;
+        let reach = 30.0 / self.px;
+        for i in lane.span(frame - reach, frame + reach).rev() {
+            let item = &lane.items[i];
+            let picked = self.picked.contains(&item.id);
+            if !picked && self.hot.as_deref() != Some(item.id.as_str()) {
+                continue;
+            }
+            let origin = (frame_x(item.start, self.px), lane.y + CLIP_INSET / 2.0);
+            let at = (cx - origin.0, cy - origin.1);
+            if let Some(handle) = lane.grip(item, self.px, at, picked) {
+                return Some((l, i, handle, origin));
+            }
+        }
+        None
+    }
+
+    /// A press on a grip: a fade handle or an envelope point starts its drag.
+    pub(super) fn press_grip(
+        &mut self,
+        window: &EditorWindow,
+        (l, i): (usize, usize),
+        handle: Handle,
+        press: (f64, f64),
+    ) {
+        let lane = &self.lanes.lanes[l];
+        let (video, item) = (lane.kind == Kind::Video, lane.items[i].clone());
+        let exclude: HashSet<&str> = [item.id.as_str()].into();
+        let targets = edit::targets(
+            &self.lanes,
+            &exclude,
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        self.gesture = match handle {
+            Handle::Fade(fade) => {
+                let out = fade == Fade::Out;
+                let at = if out {
+                    item.start + item.len - item.fade_out as f64
+                } else {
+                    item.start + item.fade_in as f64
+                };
+                Gesture::Fade {
+                    id: item.id.clone(),
+                    video,
+                    out,
+                    at,
+                    to: at,
+                    targets,
+                    was: Fades(item.fade_in, item.fade_out),
+                }
+            }
+            Handle::Point(index) => Gesture::Point {
+                id: item.id.clone(),
+                index,
+                press,
+                moved: None,
+                targets,
+                was: item.envelope.clone(),
+            },
+        };
+        if !self.picked.contains(&item.id) {
+            self.set_selection(window, vec![item.id.clone()]);
+        }
+        // The panel offers the curve of the point that was pressed.
+        self.selected_point = match handle {
+            Handle::Point(index) => Some((item.id, index)),
+            Handle::Fade(_) => None,
+        };
+    }
+
+    /// A double click at (`x`, `y`) of the clip area on the envelope of the selected audio clip: on a point it removes it,
+    /// elsewhere on the clip it adds one there (at the frame the magnet picks).
+    pub fn envelope_request(&self, x: f64, y: f64) -> Option<Request> {
+        let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
+        if let Some((l, i, handle, _)) = self.grip_at(cx, cy) {
+            return match handle {
+                Handle::Point(index) => Some(Request::EnvelopeRemove {
+                    id: self.lanes.lanes[l].items[i].id.clone(),
+                    index,
+                }),
+                Handle::Fade(fade) => {
+                    let item = &self.lanes.lanes[l].items[i];
+                    let out = fade == Fade::Out;
+                    let (length, now) = if out {
+                        (item.fade_out, item.fade_out_curve)
+                    } else {
+                        (item.fade_in, item.fade_in_curve)
+                    };
+                    (length > 0).then(|| Request::FadeCurve {
+                        id: item.id.clone(),
+                        out,
+                        curve: blocks::next_fade_curve(now),
+                    })
+                }
+            };
+        }
+        let (id, part) = self.lanes.hit(self.px, cx, cy)?.item?;
+        let &(l, i) = self.lanes.index.get(&id)?;
+        let lane = &self.lanes.lanes[l];
+        let item = &lane.items[i];
+        if lane.kind != Kind::Audio || part != Part::Body || !self.picked.contains(&id) {
+            return None;
+        }
+        let g = lane.geometry(item, self.px)?;
+        let exclude: HashSet<&str> = [id.as_str()].into();
+        let targets = edit::targets(
+            &self.lanes,
+            &exclude,
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        let left = frame_x(item.start, self.px);
+        let whole = (cx / self.px).round();
+        let (snapped, _) = self.magnet().point(whole, &targets, false);
+        let local = if snapped != whole {
+            (snapped - item.start) * self.px
+        } else {
+            cx - left
+        };
+        let (at, gain_db) = blocks::new_point(local, cy - (lane.y + CLIP_INSET / 2.0), &g);
+        Some(Request::EnvelopeAdd { id, at, gain_db })
+    }
+}

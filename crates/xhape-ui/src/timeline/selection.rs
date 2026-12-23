@@ -1,0 +1,430 @@
+//! What is selected on the timeline, the snapping, and the edits asked of the selection.
+
+use super::*;
+
+impl TimelineView {
+    pub(super) fn magnet(&self) -> Magnet {
+        Magnet {
+            on: self.snap_on,
+            sources: self.sources,
+            grid: Grid::of(
+                self.step,
+                self.bars,
+                &self.segments,
+                self.px,
+                self.fps,
+                self.lanes.nominal_fps,
+            ),
+            px: self.px,
+        }
+    }
+
+    /// The ids selected, the last being the one the panel shows.
+    pub fn selection(&self) -> &[String] {
+        &self.selected
+    }
+
+    pub fn set_selection(&mut self, window: &EditorWindow, ids: Vec<String>) {
+        if !ids.is_empty() {
+            self.pick_mark(window, None);
+            self.pick_track(None);
+        }
+        if ids == self.selected {
+            return;
+        }
+        self.selected_point = None;
+        self.picked = ids.iter().cloned().collect();
+        self.selected = ids;
+        self.update(window);
+    }
+
+    /// The track whose header was clicked, when no item is selected.
+    pub fn selected_track(&self) -> Option<&str> {
+        self.selected_track.as_deref()
+    }
+
+    /// Marks the header of `id` as the one selected (or none).
+    pub(super) fn pick_track(&mut self, id: Option<String>) {
+        if self.selected_track == id {
+            return;
+        }
+        self.selected_track = id;
+        for (at, lane) in self.lanes.lanes.iter().enumerate() {
+            let on = self.selected_track.as_deref() == Some(lane.id.as_str());
+            if let Some(mut row) = self.headers.row_data(at)
+                && row.selected != on
+            {
+                row.selected = on;
+                self.headers.set_row_data(at, row);
+            }
+        }
+    }
+
+    /// A click on a header selects its track and lets go of the items and marks.
+    pub fn select_track(&mut self, window: &EditorWindow, id: &str) {
+        self.pick_mark(window, None);
+        self.selected.clear();
+        self.picked.clear();
+        self.pick_track(Some(id.to_owned()));
+        self.update(window);
+    }
+
+    /// The lane of the item or of the header that is selected.
+    pub(super) fn selected_lane(&self) -> Option<usize> {
+        if let Some(id) = self.selected.last() {
+            return self.lanes.index.get(id).map(|&(lane, _)| lane);
+        }
+        let track = self.selected_track.as_deref()?;
+        self.lanes.lanes.iter().position(|lane| lane.id == track)
+    }
+
+    /// Selects the item before or after the one selected on its track; with none selected, the nearest to the playhead
+    /// on the track selected (the first track when none is).
+    pub fn step_item(&mut self, window: &EditorWindow, forward: bool) {
+        let next = match self.selected.last() {
+            Some(id) => self.lanes.beside(id, forward),
+            None => {
+                let lane = self.selected_lane().unwrap_or(0);
+                self.lanes.nearest(lane, self.playhead, forward)
+            }
+        };
+        let Some(id) = next.map(str::to_owned) else {
+            return;
+        };
+        let &(lane, index) = &self.lanes.index[&id];
+        self.set_selection(window, vec![id]);
+        let (x, w) = self.lanes.extent_px(lane, index, self.px);
+        self.reveal(window, lane, Some((x, x + w)));
+    }
+
+    /// Selects the track above or under the one selected, or the first.
+    pub fn step_track(&mut self, window: &EditorWindow, down: bool) {
+        let last = self.lanes.lanes.len().saturating_sub(1);
+        let lane = match self.selected_lane() {
+            Some(lane) if down => (lane + 1).min(last),
+            Some(lane) => lane.saturating_sub(1),
+            None => 0,
+        };
+        if let Some(id) = self.track_at(lane) {
+            self.select_track(window, &id);
+            self.reveal(window, lane, None);
+        }
+    }
+
+    /// Scrolls the least that shows the lane and, if it is given, the stretch of it between two pixels.
+    pub(super) fn reveal(&mut self, window: &EditorWindow, lane: usize, span: Option<(f64, f64)>) {
+        let into = |scroll: f64, view: f64, from: f64, to: f64| scroll.max(to - view).min(from);
+        let (y, h) = (self.lanes.lanes[lane].y, self.lanes.lanes[lane].h);
+        let top = into(self.scroll_y, self.view_h, y, y + h);
+        let left = span.map_or(self.scroll_x, |(from, to)| {
+            into(self.scroll_x, self.view_w, from, to)
+        });
+        if (left, top) != (self.scroll_x, self.scroll_y) {
+            self.scrolled_by_hand(window, left, top);
+        }
+    }
+
+    /// The kind of lane of the one item that is selected.
+    pub fn selected_kind(&self) -> Option<Kind> {
+        let [id] = &self.selected[..] else {
+            return None;
+        };
+        let &(l, _) = self.lanes.index.get(id)?;
+        Some(self.lanes.lanes[l].kind)
+    }
+
+    /// The codec of each video of the show, by id.
+    pub fn codecs(&self) -> HashMap<String, String> {
+        self.media
+            .video
+            .iter()
+            .map(|(id, video)| (id.clone(), video.codec.clone()))
+            .collect()
+    }
+
+    /// The id of the track of the header `index`.
+    pub fn track_at(&self, index: usize) -> Option<String> {
+        self.lanes.lanes.get(index).map(|lane| lane.id.clone())
+    }
+
+    /// The id of the track whose header is at `y` pixels from the top of the rows.
+    pub fn header_at(&self, y: f64) -> Option<String> {
+        let lane = &self.lanes.lanes[self.lanes.lane_at(y)?];
+        Some(lane.id.clone())
+    }
+
+    /// Writes the rows of the SELECTION panel: of the item or track selected, if it has any.
+    pub fn show_inspector(
+        &mut self,
+        window: &EditorWindow,
+        project: &Project,
+        active: &str,
+        mut live: Live,
+        say: Say,
+    ) {
+        live.point = self
+            .selected_point
+            .as_ref()
+            .filter(|(id, _)| self.selected.len() == 1 && self.selected[0] == *id)
+            .map(|(_, index)| *index);
+        let ids = if self.selected.is_empty() {
+            &[][..]
+        } else {
+            &self.selected[..]
+        };
+        self.panel = project.timeline(active).and_then(|timeline| {
+            Panel::of(
+                project,
+                timeline,
+                ids,
+                self.selected_track.as_deref(),
+                &live,
+                say,
+            )
+        });
+        let rows: Vec<InspectorRow> = self
+            .panel
+            .iter()
+            .flat_map(|panel| &panel.rows)
+            .map(inspector_row)
+            .collect();
+        self.inspector.set_vec(rows);
+        let _ = window;
+    }
+
+    /// What a field of the panel asked for.
+    pub fn inspect(&self, key: &str, what: Used<'_>, say: Say) -> Outcome {
+        match (&self.panel, what) {
+            (Some(panel), Used::Text(text)) => panel.commit(key, text, say),
+            (Some(panel), Used::Pick(index)) => panel.pick(key, index, say),
+            (Some(panel), Used::Press(on)) => panel.press(key, on),
+            (None, _) => Outcome::Nothing,
+        }
+    }
+
+    /// Update the meter without rebuilding the project or disturbing the stop button.
+    pub fn recording_level(&self, rows: [inspector::Row; 2]) {
+        if let Some(panel) = &self.panel {
+            for row in rows {
+                if let Some(index) = panel.rows.iter().position(|r| r.key == row.key) {
+                    self.inspector.set_row_data(index, inspector_row(&row));
+                }
+            }
+        }
+    }
+
+    /// The text of the field `key` was refused: it shows `message` under it.
+    pub fn refuse(&self, key: &str, message: &str) {
+        if let Some(at) = self
+            .panel
+            .as_ref()
+            .and_then(|p| p.rows.iter().position(|r| r.key == key))
+            && let Some(mut row) = self.inspector.row_data(at)
+        {
+            row.invalid = true;
+            row.note = message.into();
+            self.inspector.set_row_data(at, row);
+        }
+    }
+
+    pub fn select_all(&mut self, window: &EditorWindow) {
+        let all = self.lanes.all_ids();
+        self.set_selection(window, all);
+    }
+
+    pub fn deselect(&mut self, window: &EditorWindow) {
+        self.set_selection(window, Vec::new());
+    }
+
+    /// The label and the start and end (as frames from the origin) of the item `id`, for the panel.
+    pub fn describe(&self, id: &str) -> Option<(String, f64, f64)> {
+        let &(l, i) = self.lanes.index.get(id)?;
+        let item = &self.lanes.lanes[l].items[i];
+        Some((item.label.clone(), item.start, item.start + item.len))
+    }
+
+    /// Writes what the SELECTION panel says: the item selected with where it lies, or how many are.
+    pub fn show_selection(
+        &self,
+        window: &EditorWindow,
+        rate: xhape_core::FrameRate,
+        start: u64,
+        many: &dyn Fn(usize) -> String,
+        hint: &str,
+    ) {
+        let span = |label: String, a: f64, b: f64| {
+            let at = |frame: f64| editor::readout(start + frame as u64, rate);
+            let detail = if b > a {
+                format!("{} - {}", at(a), at(b))
+            } else {
+                at(a)
+            };
+            (label, detail)
+        };
+        let (title, detail) = match self.selected.as_slice() {
+            // A mark of a rail that is picked stands in for the items, which it let go of.
+            [] => self
+                .picked_mark
+                .as_deref()
+                .and_then(|id| self.marks.iter().chain(&self.controls).find(|m| m.id == id))
+                .map_or_else(Default::default, |m| span(m.name.clone(), m.start, m.end)),
+            [id] => self
+                .describe(id)
+                .map_or_else(Default::default, |(label, a, b)| span(label, a, b)),
+            more => (many(more.len()), hint.to_owned()),
+        };
+        let data = window.global::<TimelineData>();
+        data.set_selection_title(title.into());
+        data.set_selection_detail(detail.into());
+    }
+
+    pub fn snap_on(&self) -> bool {
+        self.snap_on
+    }
+
+    pub fn toggle_snap(&mut self, window: &EditorWindow) {
+        self.snap_on = !self.snap_on;
+        window.global::<TimelineData>().set_snap_on(self.snap_on);
+    }
+
+    pub fn sources(&self) -> Sources {
+        self.sources
+    }
+
+    /// Turns a source of the magnet on or off: 0 grid, 1 items, 2 playhead, 3 markers.
+    pub fn toggle_source(&mut self, which: u8) {
+        let s = &mut self.sources;
+        match which {
+            0 => s.grid = !s.grid,
+            1 => s.items = !s.items,
+            2 => s.playhead = !s.playhead,
+            _ => s.markers = !s.markers,
+        }
+    }
+
+    /// The step of the snap grid, as its index in `GridStep::ALL`.
+    pub fn grid_step(&self) -> u8 {
+        GridStep::ALL
+            .iter()
+            .position(|s| *s == self.step)
+            .map_or(0, |i| i as u8)
+    }
+
+    pub fn set_grid_step(&mut self, index: u8) {
+        if let Some(&step) = GridStep::ALL.get(usize::from(index)) {
+            self.step = step;
+        }
+    }
+
+    pub fn ripple(&self) -> Ripple {
+        self.ripple
+    }
+
+    pub fn set_ripple(&mut self, window: &EditorWindow, ripple: Ripple) {
+        self.ripple = ripple;
+        window
+            .global::<TimelineData>()
+            .set_ripple_mode(match ripple {
+                Ripple::Off => 0,
+                Ripple::Track => 1,
+                Ripple::All => 2,
+            });
+    }
+
+    pub fn cycle_ripple(&mut self, window: &EditorWindow) {
+        let next = match self.ripple {
+            Ripple::Off => Ripple::Track,
+            Ripple::Track => Ripple::All,
+            Ripple::All => Ripple::Off,
+        };
+        self.set_ripple(window, next);
+    }
+
+    /// The track at `index` of the lanes.
+    pub fn track_id(&self, index: usize) -> Option<&str> {
+        self.lanes.lanes.get(index).map(|lane| lane.id.as_str())
+    }
+
+    /// Moves the fader of a header while it is dragged, before the edit is made.
+    pub fn preview_gain(&self, index: usize, position: f32, db: f32) {
+        if let Some(mut row) = self.headers.row_data(index) {
+            row.fader = position;
+            row.gain = meter::format_db(db).into();
+            self.headers.set_row_data(index, row);
+        }
+    }
+
+    pub fn track_muted(&self, index: usize) -> bool {
+        self.lanes.lanes.get(index).is_some_and(|lane| lane.muted)
+    }
+
+    /// Delete: the selected items go, with ripple if it is on.
+    pub fn delete_request(&self) -> Option<Request> {
+        let ids: Vec<String> = self
+            .selected
+            .iter()
+            .filter(|id| {
+                self.lanes
+                    .index
+                    .get(*id)
+                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+            })
+            .cloned()
+            .collect();
+        (!ids.is_empty()).then_some(Request::Remove {
+            ids,
+            ripple: self.ripple,
+        })
+    }
+
+    /// An arrow key with items selected: they move by `by` frames, but not before the start of the timeline.
+    /// `None` when nothing is selected or there is no room to go.
+    pub fn nudge_request(&self, by: i64) -> Option<Request> {
+        let ids: Vec<String> = self
+            .selected
+            .iter()
+            .filter(|id| {
+                self.lanes
+                    .index
+                    .get(*id)
+                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+            })
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let delta = by.max(-(self.lanes.group_start(&ids) as i64));
+        (delta != 0).then_some(Request::Move {
+            ids,
+            delta,
+            ripple: self.ripple,
+        })
+    }
+
+    /// Whether an arrow key has items to move.
+    pub fn can_nudge(&self) -> bool {
+        self.selected.iter().any(|id| {
+            self.lanes
+                .index
+                .get(id)
+                .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+        })
+    }
+
+    /// Split: the selected clip is cut at the playhead. `Err` is the key of what to tell the user.
+    pub fn split_request(&self) -> Result<Request, &'static str> {
+        let Some(&(l, i)) = self.selected.last().and_then(|id| self.lanes.index.get(id)) else {
+            return Err("status.splitNeedsClip");
+        };
+        let lane = &self.lanes.lanes[l];
+        if !lane.kind.is_clip() {
+            return Err("status.splitNeedsClip");
+        }
+        Ok(Request::Split {
+            id: lane.items[i].id.clone(),
+            video: lane.kind == Kind::Video,
+            frame: self.playhead.max(0.0) as u64,
+        })
+    }
+}
