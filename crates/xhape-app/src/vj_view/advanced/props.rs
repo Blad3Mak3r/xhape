@@ -911,6 +911,22 @@ fn pixel_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice) {
             }
         }),
         Row::new(
+            k("vj.pixels.gamma"),
+            Body::Text {
+                value: map.gamma.to_string(),
+                placeholder: None,
+            },
+        )
+        .typing({
+            let edit = Rc::clone(&edit);
+            move |text| {
+                text.trim()
+                    .replace(',', ".")
+                    .parse()
+                    .map_or(Outcome::Nothing, |v| edit.with(|m| m.gamma = v))
+            }
+        }),
+        Row::new(
             k("vj.pixels.end"),
             Body::Fact(Word::raw(format!("{universe}:{channel}"))),
         ),

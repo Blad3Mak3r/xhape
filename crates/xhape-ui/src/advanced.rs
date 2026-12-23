@@ -71,6 +71,8 @@ struct Inner {
     shown: (String, usize),
     /// The picture's source, and the stream of it.
     stream: Option<((Stage, String), Stream)>,
+    /// The screen whose LEDs are shown over the picture, and their stream.
+    leds: Option<(String, Stream)>,
     message: String,
 }
 
@@ -317,6 +319,7 @@ impl<E: Host> AdvancedOutput<E> {
                 serial: 0,
                 shown: (String::new(), 0),
                 stream: None,
+                leds: None,
                 message: String::new(),
             }),
             models,
@@ -361,6 +364,7 @@ impl<E: Host> AdvancedOutput<E> {
         {
             let mut inner = self.inner.borrow_mut();
             inner.stream = None;
+            inner.leds = None;
             inner.navigation.end_pan();
             inner.ao.cancel();
         }
@@ -494,7 +498,11 @@ impl<E: Host> AdvancedOutput<E> {
 
         // The picture and what is over it.
         let aspect = size.width / size.height.max(1.0);
+        let mut has_leds = false;
+        // Where a drag takes a slice is not in the show yet, so its LEDs wait for the end of it.
+        let show_leds = inner.ao.tools.leds && !inner.ao.dragging();
         if let Some(canvas) = inner.ao.canvas(&view.screens, size) {
+            has_leds = canvas.blocks.iter().any(|b| b.leds);
             self.models.blocks.set_vec(
                 canvas
                     .blocks
@@ -519,6 +527,7 @@ impl<E: Host> AdvancedOutput<E> {
                             name: b.name.as_str().into(),
                             selected: b.selected,
                             hidden: b.hidden,
+                            leds: b.leds && show_leds,
                         }
                     })
                     .collect::<Vec<_>>(),
@@ -624,6 +633,9 @@ impl<E: Host> AdvancedOutput<E> {
         data.set_snap_on(tools.snap);
         data.set_guides_on(tools.guides);
         data.set_linked_on(tools.linked);
+        data.set_leds_on(tools.leds);
+        data.set_has_leds(has_leds);
+        data.set_show_leds(show_leds);
         data.set_grid_w(tools.grid_width.to_string().into());
         data.set_grid_h(tools.grid_height.to_string().into());
         data.set_snap_d(tools.snap_distance.to_string().into());
@@ -696,6 +708,23 @@ impl<E: Host> AdvancedOutput<E> {
             }
             inner.sigs = sigs;
             inner.rows = rows;
+        }
+
+        // The LEDs over it, while a slice of the screen has some.
+        let want = (has_leds && tools.leds).then(|| current.id.clone());
+        if inner.leds.as_ref().map(|(of, _)| of) != want.as_ref() {
+            inner.leds = None;
+            data.set_leds(slint::Image::default());
+            let weak = self.window.as_weak();
+            inner.leds = want.and_then(|id| {
+                let source = FrameSource::Leds(id.clone());
+                monitors::follow(&self.app, source, &self.textured, move |image| {
+                    if let Some(window) = weak.upgrade() {
+                        window.global::<AoData>().set_leds(image);
+                    }
+                })
+                .map(|stream| (id, stream))
+            });
         }
 
         // The picture follows the stage and the screen.

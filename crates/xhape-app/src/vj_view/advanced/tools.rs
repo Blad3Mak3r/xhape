@@ -45,10 +45,17 @@ pub enum Switch {
     Snap,
     Guides,
     Linked,
+    Leds,
 }
 
 impl Switch {
-    pub const ALL: [Self; 4] = [Self::Grid, Self::Snap, Self::Guides, Self::Linked];
+    pub const ALL: [Self; 5] = [
+        Self::Grid,
+        Self::Snap,
+        Self::Guides,
+        Self::Linked,
+        Self::Leds,
+    ];
 
     pub fn from_index(index: i32) -> Option<Self> {
         Self::ALL.get(usize::try_from(index).ok()?).copied()
@@ -90,6 +97,8 @@ pub struct Tools {
     pub guides: bool,
     /// A slice corner dragged alone takes the corners that share its edges along their axis.
     pub linked: bool,
+    /// The slices sent to LEDs show each one in the colour it is sent (the input stage).
+    pub leds: bool,
     pub grid_width: u32,
     pub grid_height: u32,
     pub snap_distance: u32,
@@ -102,6 +111,7 @@ impl Default for Tools {
             snap: false,
             guides: true,
             linked: true,
+            leds: true,
             grid_width: 100,
             grid_height: 100,
             snap_distance: 8,
@@ -116,6 +126,7 @@ impl Tools {
             Switch::Snap => &mut self.snap,
             Switch::Guides => &mut self.guides,
             Switch::Linked => &mut self.linked,
+            Switch::Leds => &mut self.leds,
         };
         *flag = !*flag;
     }
@@ -126,6 +137,7 @@ impl Tools {
             Switch::Snap => self.snap,
             Switch::Guides => self.guides,
             Switch::Linked => self.linked,
+            Switch::Leds => self.leds,
         }
     }
 
@@ -177,7 +189,7 @@ mod tests {
     fn a_switch_is_found_by_its_place() {
         assert_eq!(Switch::from_index(1), Some(Switch::Snap));
         assert_eq!(Switch::from_index(3), Some(Switch::Linked));
-        assert_eq!(Switch::from_index(4), None);
+        assert_eq!(Switch::from_index(5), None);
         assert_eq!(Mode::from_index(2), Some(Mode::Rotate));
     }
 

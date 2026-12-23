@@ -1943,6 +1943,10 @@ msgctxt "vj.pixels.level"
 msgid "Level, %"
 msgstr "Nivel, %"
 
+msgctxt "vj.pixels.gamma"
+msgid "Gamma"
+msgstr "Gamma"
+
 msgctxt "vj.pixels.end"
 msgid "Ends at"
 msgstr "Termina en"
@@ -11462,6 +11466,10 @@ msgstr "Cuadrícula"
 msgctxt "vj.ao.snap"
 msgid "Snap"
 msgstr "Imán"
+
+msgctxt "vj.ao.leds"
+msgid "Show the colour of each LED"
+msgstr "Mostrar el color de cada LED"
 
 msgctxt "vj.ao.linked"
 msgid "Linked points"

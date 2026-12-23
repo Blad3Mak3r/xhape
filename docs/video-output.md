@@ -184,6 +184,12 @@ picture is divided into a grid of cells, and each cell's mean colour goes to a p
 | **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. |
 | **Universe**, **First channel** | Where the first pixel is. Universes count from 0, as Art-Net numbers them (sACN sends the same number plus one); channels from 1. |
 | **Level** | How bright the LEDs are, of the picture. |
+| **Gamma** | From 1 to 3. LEDs often look washed out next to the picture, as they take their values as light: 2.2 darkens the middle tones to match it. Leave it at 1, which sends the colours as they are, when the controller has a gamma of its own. |
+
+In **Input selection** the Advanced Output draws every LED over the slice as a square, in the space of the picture it takes its
+colour from and in the colour it is sent, with the level and the gamma applied. It needs no receiver, so a rig can be laid out
+before it is wired. The LEDs switch, beside the grid and snap ones, hides them to see the picture under them; it is there when
+a slice of the screen is sent to LEDs. While a slice is dragged its LEDs are hidden until it is let go.
 
 **Ends at** shows the last universe and channel the slice takes. A pixel is never split between two universes: when it does
 not fit in what is left of one, it starts the next, so a universe holds 170 pixels of three channels or 128 of four.

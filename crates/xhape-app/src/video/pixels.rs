@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use xhape_engine::dmx::DmxSink;
-use xhape_project::mapping::{PixelFrames, Slice, SliceSource};
+use xhape_project::mapping::{PixelFrames, PixelMap, Point, Rgba, Slice, SliceSource};
 use xhape_project::{DmxDestination, DmxProtocol};
 
 use super::output::{Scope, composition_size};
@@ -57,6 +57,109 @@ fn picture(app: &App, source: &SliceSource) -> Option<Vec<u8>> {
         .filter(|frame| frame.len() > 4)
 }
 
+/// A packed picture as its pixels and its size.
+fn unpack(frame: &[u8]) -> Rgba<'_> {
+    let side = |i: usize| usize::from(u16::from_le_bytes([frame[i], frame[i + 1]]));
+    (&frame[4..], (side(0), side(2)))
+}
+
+/// The longer side of the picture of [`leds`].
+const LEDS_SIDE: f32 = 1280.0;
+/// A cell as narrow as this is drawn whole; a wider one keeps a dark gap around it, a part of its side.
+const SOLID: f32 = 4.0;
+const GAP: f32 = 0.12;
+
+/// The LEDs of the visible slices of `screen` in the colours they are sent, each where it takes its colour from the
+/// composition: a picture as the monitors pack them, clear outside the slices. For setting up, it does not ask for a
+/// receiver or for the screen to be on.
+pub(crate) fn leds(app: &App, screen: &str) -> Vec<u8> {
+    let slices: Vec<Slice> = app
+        .session()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .video_screens()
+        .into_iter()
+        .filter(|s| s.id == screen)
+        .flat_map(|s| s.slices)
+        .filter(|slice| !slice.hidden && slice.pixels.is_some())
+        .collect();
+    if slices.is_empty() {
+        return Vec::new();
+    }
+    let (width, height) = composition_size(app.session(), app.video_probes());
+    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+    let scale = LEDS_SIDE / width.max(height);
+    let size = [width, height].map(|side| ((side * scale).round() as usize).max(1));
+    let mut rgba = vec![0; size[0] * size[1] * 4];
+    for slice in &slices {
+        let Some(map) = &slice.pixels else { continue };
+        let corners = slice.input.turned_corners(slice.rotation, width / height);
+        let frame = picture(app, &slice.source);
+        let colours = match frame.as_deref() {
+            Some(frame) => map.colours(unpack(frame), corners),
+            None => vec![[0; 3]; map.count()],
+        };
+        paint(&mut rgba, size, map, corners, &colours);
+    }
+    let mut packed = Vec::with_capacity(rgba.len() + 4);
+    for side in size {
+        packed.extend_from_slice(&(side as u16).to_le_bytes());
+    }
+    packed.extend_from_slice(&rgba);
+    packed
+}
+
+/// Draws the cells of `map` between `corners` on `rgba`, in their `colours`.
+fn paint(
+    rgba: &mut [u8],
+    [width, height]: [usize; 2],
+    map: &PixelMap,
+    corners: [Point; 4],
+    colours: &[[u8; 3]],
+) {
+    let at = corners.map(|p| (p.x * width as f32, p.y * height as f32));
+    let [origin, right, _, below] = at;
+    let (across, down) = (
+        (right.0 - origin.0, right.1 - origin.1),
+        (below.0 - origin.0, below.1 - origin.1),
+    );
+    let (long, tall) = (across.0.hypot(across.1), down.0.hypot(down.1));
+    if long < 1.0 || tall < 1.0 {
+        return;
+    }
+    let (columns, rows) = (f32::from(map.columns), f32::from(map.rows));
+    // How far along `axis` a place is, in cells, and whether it is in the gap at the side of one.
+    let cell = |d: (f32, f32), axis: (f32, f32), length: f32, cells: f32| {
+        let along = (d.0 * axis.0 + d.1 * axis.1) / (length * length);
+        (0.0..1.0).contains(&along).then(|| {
+            let place = along * cells;
+            let inside = place.fract();
+            let gap = length / cells > SOLID && !(GAP..=1.0 - GAP).contains(&inside);
+            (place as usize, gap)
+        })
+    };
+    let span = |side: fn(&(f32, f32)) -> f32, limit: usize| {
+        let low = at.iter().map(side).fold(f32::INFINITY, f32::min);
+        let high = at.iter().map(side).fold(f32::NEG_INFINITY, f32::max);
+        (low.max(0.0) as usize).min(limit)..(high.max(0.0).ceil() as usize).min(limit)
+    };
+    for y in span(|p| p.1, height) {
+        for x in span(|p| p.0, width) {
+            let d = (x as f32 + 0.5 - origin.0, y as f32 + 0.5 - origin.1);
+            let (Some((column, side)), Some((row, end))) =
+                (cell(d, across, long, columns), cell(d, down, tall, rows))
+            else {
+                continue;
+            };
+            let index = row.min(usize::from(map.rows) - 1) * usize::from(map.columns)
+                + column.min(usize::from(map.columns) - 1);
+            let [r, g, b] = if side || end { [16; 3] } else { colours[index] };
+            let to = (y * width + x) * 4;
+            rgba[to..to + 4].copy_from_slice(&[r, g, b, 255]);
+        }
+    }
+}
+
 /// What every receiver is to show now.
 fn frames(app: &App, slices: &[Slice]) -> BTreeMap<Address, PixelFrames> {
     let (width, height) = composition_size(app.session(), app.video_probes());
@@ -72,10 +175,7 @@ fn frames(app: &App, slices: &[Slice]) -> BTreeMap<Address, PixelFrames> {
                 pictures.push((&slice.source, picture(app, &slice.source)));
                 pictures.len() - 1
             });
-        let rgba = pictures[at].1.as_deref().map(|frame| {
-            let side = |i: usize| usize::from(u16::from_le_bytes([frame[i], frame[i + 1]]));
-            (&frame[4..], (side(0), side(2)))
-        });
+        let rgba = pictures[at].1.as_deref().map(unpack);
         map.write(
             rgba,
             slice.input.turned_corners(slice.rotation, aspect),
@@ -203,6 +303,36 @@ pub(crate) fn start(app: &Arc<App>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xhape_project::mapping::Rect;
+
+    #[test]
+    fn the_leds_should_be_painted_where_their_cells_are_with_a_gap_between_them() {
+        let map = PixelMap {
+            columns: 2,
+            rows: 1,
+            ..PixelMap::default()
+        };
+        let corners = Rect {
+            x: 0.5,
+            y: 0.0,
+            width: 0.5,
+            height: 1.0,
+        }
+        .turned_corners(0.0, 4.0);
+        let mut rgba = vec![0; 40 * 10 * 4];
+        paint(
+            &mut rgba,
+            [40, 10],
+            &map,
+            corners,
+            &[[255, 0, 0], [0, 0, 255]],
+        );
+        let at = |x: usize| <[u8; 4]>::try_from(&rgba[(5 * 40 + x) * 4..][..4]).unwrap();
+        assert_eq!(at(10), [0; 4], "clear outside the slice");
+        assert_eq!(at(25), [255, 0, 0, 255]);
+        assert_eq!(at(30), [16, 16, 16, 255], "the gap");
+        assert_eq!(at(35), [0, 0, 255, 255]);
+    }
 
     #[test]
     fn a_universe_is_sent_when_it_changes_or_is_due_and_put_out_when_it_goes() {

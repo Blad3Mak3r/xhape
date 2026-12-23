@@ -147,6 +147,8 @@ pub enum FrameSource {
     Screen(String),
     /// The composition with the test cards of this screen over it.
     Input(String),
+    /// The LEDs of the slices of this screen, clear around them.
+    Leds(String),
 }
 
 impl FrameSource {
@@ -161,7 +163,7 @@ impl FrameSource {
             Self::Layer(id) => output.scoped_frame(app, &Scope::Layer(id.clone()), textured),
             Self::Group(id) => output.scoped_frame(app, &Scope::Group(id.clone()), textured),
             Self::Preview(clip) => output.preview_frame(app, Some(clip), textured),
-            Self::Mapping | Self::Screen(_) | Self::Input(_) => {
+            Self::Mapping | Self::Screen(_) | Self::Input(_) | Self::Leds(_) => {
                 self.picture(app).map(MonitorFrame::Pixels)
             }
         }
@@ -177,6 +179,7 @@ impl FrameSource {
             Self::Preview(clip) => output.preview(app, Some(clip)),
             Self::Screen(id) => output.screen_frame(app, id),
             Self::Input(id) => output.input_frame(app, id),
+            Self::Leds(id) => Ok(super::pixels::leds(app, id)),
         }
     }
 }
