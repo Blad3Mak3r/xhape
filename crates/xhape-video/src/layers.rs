@@ -53,6 +53,10 @@ pub struct Layer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupLook {
     pub id: String,
+    /// Its place among the groups of the grid, 0 for the mix of a transition.
+    pub at: usize,
+    /// The group it is mixed in, like one of its layers; none is the composition.
+    pub parent: Option<String>,
     /// The group's master times its opacity, 0 to 1.
     pub opacity: f32,
     pub blend: xhape_project::vj::Blend,

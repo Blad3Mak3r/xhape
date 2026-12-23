@@ -468,7 +468,7 @@ impl VjView {
             split: row.split,
             group_row: false,
             count: Default::default(),
-            in_group: row.group.is_some(),
+            depth: row.depth as i32,
             tint: row
                 .color
                 .map(|[r, g, b]| slint::Color::from_rgb_u8(r, g, b))
@@ -520,7 +520,7 @@ impl VjView {
                 (say.with)(grid::group_layers_key(row.layers), &row.layers.to_string())
             }
             .into(),
-            in_group: false,
+            depth: row.depth as i32,
             tint: Default::default(),
             has_tint: false,
             transition_mode: -1,

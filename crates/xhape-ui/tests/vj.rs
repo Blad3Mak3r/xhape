@@ -672,7 +672,12 @@ fn the_vj_screen_of_a_show_should_draw() {
     let data = window.global::<VjData>();
     let rows: Vec<_> = data.get_layers().iter().collect();
     assert_eq!(rows.iter().filter(|row| row.group_row).count(), 1);
-    assert_eq!(rows.iter().filter(|row| row.in_group).count(), 2);
+    assert_eq!(
+        rows.iter()
+            .filter(|row| !row.group_row && row.depth == 1)
+            .count(),
+        2
+    );
     assert_eq!(data.get_fps().as_str(), "59.9");
     assert_eq!(data.get_ram().as_str(), "28%");
     assert!(data.get_recording());

@@ -488,3 +488,113 @@ fn a_grid_frame_is_shared_only_while_young_and_for_the_same_revision_and_size() 
     assert!(!last.serves(7, (1280, 720), soon), "another size");
     assert!(!last.serves(8, (1920, 1080), soon), "another revision");
 }
+
+/// Three full layers, red under green under blue, after `change`: the colour that `scope` shows.
+fn drawn_with(change: impl Fn(&mut Vj), scope: Option<&str>, cut: &[&str]) -> [u8; 3] {
+    let mut vj = grid();
+    let mut top = vj.layers[1].clone();
+    top.id = "l3".into();
+    top.clips[0].id = "top".into();
+    vj.layers.push(top);
+    let mut play = GridPlay::default();
+    for layer in &mut vj.layers {
+        (layer.bypass, layer.crossfade, layer.opacity, layer.master) = (false, None, 1.0, 1.0);
+        (layer.transition, layer.blend) = (0.0, Blend::Alpha);
+        layer.clips.truncate(1);
+        layer.clips[0].transform = Default::default();
+    }
+    change(&mut vj);
+    let clips: Vec<String> = vj.layers.iter().map(|l| l.clips[0].id.clone()).collect();
+    for clip in &clips {
+        play.launch(&vj, clip, Tick::default());
+    }
+    let mut shown = shown(&vj, &play, Tick::default());
+    for shown in &mut shown {
+        let mut pixel = [0, 0, 0, 255];
+        let at = vj.layers.iter().position(|l| l.id == shown.layer.track);
+        pixel[at.unwrap()] = 255;
+        shown.frame = Some(Arc::new(xhape_video::Frame {
+            texture: None,
+            shared: None,
+            index: 0,
+            width: 2,
+            height: 2,
+            rgba: pixel.repeat(4).into(),
+            alpha: false,
+        }));
+    }
+    let scope = scope.map(|id| Scope::Group(id.into()));
+    let mut looks = looks_of(&play, &vj, Tick::default());
+    let slices = xhape_project::mapping::SliceSources {
+        layers: Vec::new(),
+        groups: cut.iter().map(|&id| id.to_owned()).collect(),
+    };
+    let routes = route_looks_for(&play, &vj, &slices);
+    if let (Some(Scope::Group(id)), true) = (&scope, routes.is_empty()) {
+        shown.retain(|s| is_within(&looks, s.layer.group.as_deref(), id));
+    }
+    if let Some(Scope::Group(id)) = &scope {
+        looks_within(&mut looks, id);
+    }
+    let items = routed_items(
+        &shown,
+        &[],
+        &looks,
+        &routes,
+        None,
+        (2, 2),
+        (Default::default(), false),
+        scope.as_ref(),
+    );
+    let rgba =
+        xhape_render::composite_items(&items, 2, 2, &Default::default(), &mut Default::default());
+    [rgba[0], rgba[1], rgba[2]]
+}
+
+/// The group `id` in `parent`, at full strength.
+fn nest(id: &str, parent: Option<&str>) -> xhape_project::vj_groups::Group {
+    serde_json::from_value(serde_json::json!({ "id": id, "parent": parent })).unwrap()
+}
+
+#[test]
+fn a_group_in_a_group_should_mix_alone_and_then_in_the_outer_one() {
+    use xhape_project::vj_effects::Effect;
+    // Green and blue in `b`, which is in `a`.
+    let inner = |vj: &mut Vj| {
+        vj.groups = vec![nest("a", None), nest("b", Some("a"))];
+        vj.layers[1].group = Some("b".into());
+        vj.layers[2].group = Some("b".into());
+    };
+    let near = |got: [u8; 3], want: [u8; 3]| {
+        let close = got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2);
+        assert!(close, "{got:?} is not {want:?}");
+    };
+    // The same through the routes, which a slice that cuts the inner group turns on.
+    let both = |change: &dyn Fn(&mut Vj), scope: Option<&str>, want| {
+        near(drawn_with(change, scope, &[]), want);
+        near(drawn_with(change, scope, &["b"]), want);
+    };
+    both(&inner, None, [0, 0, 255]);
+    // Each fader is on the mix of what it holds: nothing of the green shows through the blue.
+    let faded = |vj: &mut Vj| {
+        inner(vj);
+        vj.groups[0].opacity = 0.5;
+        vj.groups[1].opacity = 0.5;
+    };
+    both(&faded, None, [191, 0, 64]);
+    // The effects of the inner one, then its blend inside the outer one, over nothing there.
+    let inverted = |vj: &mut Vj| {
+        inner(vj);
+        let invert = serde_json::json!({ "id": "fx", "effect": "invert", "amount": 1.0 });
+        vj.groups[1].effects = vec![serde_json::from_value::<Effect>(invert).unwrap()];
+        vj.groups[1].blend = Blend::Add;
+    };
+    both(&inverted, None, [255, 255, 0]);
+    // Alone, a group is over nothing.
+    let half = |vj: &mut Vj| {
+        inner(vj);
+        vj.groups[1].opacity = 0.5;
+    };
+    both(&half, None, [127, 0, 128]);
+    both(&half, Some("a"), [0, 0, 128]);
+}

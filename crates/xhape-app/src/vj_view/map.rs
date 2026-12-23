@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use xhape_project::keymap::ActionView;
 use xhape_project::vj::{Scope, Vj, VjOp};
 use xhape_project::vj_mapping::{Mapping, MidiKind, Source, Target, linkable};
 
@@ -172,27 +171,6 @@ pub fn uses_keys(mappings: &[Mapping]) -> bool {
     mappings
         .iter()
         .any(|mapping| matches!(mapping.source, Source::Key { .. }))
-}
-
-/// The keys of the shortcuts that turn map mode on and off (the defaults of `vj_shortcuts.json`; the source is learned
-/// from whatever is heard, so all four do the same).
-pub fn map_keys() -> Vec<ActionView> {
-    [
-        ("mapKeys", "Mod+Shift+K"),
-        ("mapMidi", "Mod+Shift+M"),
-        ("mapOsc", "Mod+Shift+O"),
-        ("mapDmx", "Mod+Shift+X"),
-    ]
-    .into_iter()
-    .map(|(id, key)| ActionView {
-        id,
-        group: "vj",
-        keys: vec![key.to_owned()],
-        defaults: vec![key.to_owned()],
-        locked: false,
-        edit_only: false,
-    })
-    .collect()
 }
 
 /// What the screen is doing about mapping.
@@ -642,26 +620,6 @@ mod tests {
         };
         assert!(!uses_keys(&[mapping(osc, target.clone())]));
         assert!(uses_keys(&[mapping(key("KeyB"), target)]));
-    }
-
-    #[test]
-    fn the_map_shortcuts_should_be_the_ones_the_backend_keeps_for_the_app() {
-        for action in map_keys() {
-            let (code, ctrl, shift) = match action.keys[0].as_str() {
-                "Mod+Shift+K" => ("KeyK", true, true),
-                "Mod+Shift+M" => ("KeyM", true, true),
-                "Mod+Shift+O" => ("KeyO", true, true),
-                _ => ("KeyX", true, true),
-            };
-            let source = Source::Key {
-                code: code.into(),
-                ctrl,
-                alt: false,
-                shift,
-                meta: false,
-            };
-            assert!(source.is_app_shortcut(), "{}", action.id);
-        }
     }
 
     #[test]

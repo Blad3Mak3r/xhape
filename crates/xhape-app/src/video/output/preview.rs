@@ -418,11 +418,13 @@ impl VideoOutputs {
                     looks.clear();
                 }
                 Some(Scope::Group(id)) => {
-                    shown.retain(|s| s.layer.group.as_ref() == Some(id));
-                    looks.retain(|look| &look.id == id);
+                    shown.retain(|s| is_within(&looks, s.layer.group.as_deref(), id));
                 }
                 None => {}
             }
+        }
+        if let Some(Scope::Group(id)) = scope {
+            looks_within(&mut looks, id);
         }
         let mut fresh = xhape_render::History::default();
         let mut scoped_last = None;

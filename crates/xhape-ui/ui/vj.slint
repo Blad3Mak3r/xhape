@@ -74,8 +74,8 @@ export struct VjLayer {
     // and `fx` are the group's, and `count` the words of how many layers it holds.
     group-row: bool,
     count: string,
-    // The layer is in a group: its header is inset beside the group's rail.
-    in-group: bool,
+    // How many groups the row is in: its header is inset beside the rail of each.
+    depth: int,
     // The colour of the header (Resolume's layer colour), when `has-tint`.
     tint: color,
     has-tint: bool,
@@ -1523,8 +1523,8 @@ component LayerHeader inherits Rectangle {
     in property <VjLayer> layer;
     in property <int> at;
     in property <length> row-h;
-    // The rail of the group the layer is in, which the content leaves room for.
-    private property <length> inset: root.layer.in-group ? 4px : 0px;
+    // The rails of the groups the layer is in, which the content leaves room for.
+    private property <length> inset: root.layer.depth * 4px;
     // A bypassed layer shows nothing: its header is dimmed, but for the B and S keys.
     private property <float> dim: root.layer.bypass ? 0.5 : 1;
     width: Theme.vj-header-w;
@@ -1536,7 +1536,7 @@ component LayerHeader inherits Rectangle {
     if root.layer.has-tint: Rectangle { x: root.inset; width: parent.width - root.inset; background: root.layer.tint.with-alpha(0.22); }
     if root.layer.has-tint: Rectangle { x: parent.width - 3px; width: 3px; background: root.layer.tint; }
     if root.layer.playing: Rectangle { x: root.inset; width: 2px; background: Theme.signal; }
-    if root.layer.in-group: Rectangle { x: 0; width: 4px; background: Theme.vj-group-ink; }
+    for rail in root.layer.depth: Rectangle { x: rail * 4px; width: 3px; background: Theme.vj-group-ink; }
     // `.vj-bs`: folded it is in the row, open it is over the blend.
     BypassSolo {
         x: root.inset + (root.layer.collapsed ? 32px : 36px);
@@ -1619,7 +1619,8 @@ component LayerHeader inherits Rectangle {
         Rectangle {
             x: 160px;
             y: top;
-            width: 78px;
+            // What the rails take is taken from here.
+            width: 78px - root.inset;
             height: keys-h;
             background: root.layer.has-clip ? Theme.vj-black : transparent;
             border-radius: Theme.radius-chip;
@@ -1665,7 +1666,7 @@ component LayerHeader inherits Rectangle {
         }
         // `.vj-tcol`: the transition fader and its mode.
         HeaderFader {
-            x: 242px;
+            x: 242px - root.inset;
             y: top;
             width: 30px;
             height: root.row-h - 4px - 3px - 20px - 4px;
@@ -1679,7 +1680,7 @@ component LayerHeader inherits Rectangle {
             label: @tr("vj.fader.transition" => "Transition between clips") + " " + round(root.layer.transition * 100) + " · " + @tr("vj.fader.reset" => "Right-click: reset");
         }
         BlendSelect {
-            x: 242px;
+            x: 242px - root.inset;
             y: top + keys-h + 4px;
             width: 30px;
             short: true;
@@ -1691,7 +1692,7 @@ component LayerHeader inherits Rectangle {
         LayerName {
             x: 6px;
             y: top + keys-h + 4px;
-            width: 232px;
+            width: 232px - root.inset;
             height: 20px;
             layer: root.layer;
             at: root.at;
@@ -1802,14 +1803,18 @@ component GroupHeader inherits Rectangle {
     in property <VjLayer> layer;
     in property <int> at;
     in property <length> row-h;
+    // The rails of the groups it is in, before its own.
+    private property <length> inset: root.layer.depth * 4px;
     width: Theme.vj-header-w;
     height: root.row-h;
     background: Theme.vj-group;
     accessible-role: list-item;
     accessible-label: root.layer.name;
 
-    Rectangle { x: 0; width: 3px; background: Theme.vj-group-ink; }
+    for rail in root.layer.depth + 1: Rectangle { x: rail * 4px; width: 3px; background: Theme.vj-group-ink; }
     if root.layer.collapsed: Rectangle {
+        x: root.inset;
+        width: parent.width - root.inset;
         BypassSolo {
             x: 6px;
             y: (parent.height - 20px) / 2;
@@ -1826,6 +1831,8 @@ component GroupHeader inherits Rectangle {
         }
     }
     if !root.layer.collapsed: Rectangle {
+        x: root.inset;
+        width: parent.width - root.inset;
         private property <length> top: 4px;
         private property <length> keys-h: root.row-h - 8px;
         EjectKey {

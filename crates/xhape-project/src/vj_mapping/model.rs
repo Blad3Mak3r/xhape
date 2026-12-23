@@ -71,12 +71,13 @@ pub const MAX_UNIVERSE: u16 = 0x7FFF;
 /// Longest key code a mapping keeps.
 const MAX_CODE: usize = 32;
 
-/// A key the app uses itself: `cmd` is Ctrl (Cmd on macOS); the file's `action` is the window's.
+/// A key the app uses itself: `cmd` is Ctrl (Cmd on macOS), and `action` what the window does.
 #[derive(Deserialize)]
 struct AppShortcut {
     code: String,
     cmd: bool,
     shift: bool,
+    action: String,
 }
 
 /// The list the window reads too, so the menus, the keys and the refusal cannot drift apart.
@@ -85,6 +86,30 @@ fn app_shortcuts() -> &'static [AppShortcut] {
     LIST.get_or_init(|| {
         serde_json::from_str(include_str!("../vj_shortcuts.json")).unwrap_or_default()
     })
+}
+
+/// The keys only a VJ show has, as the keymap lists an action: those `vj_shortcuts.json` adds to the keymap, which
+/// the user can change.
+pub fn vj_keys() -> Vec<ActionView> {
+    let known = crate::keymap::view(&Default::default());
+    app_shortcuts()
+        .iter()
+        .filter(|s| s.action != "escape" && known.iter().all(|a| a.id != s.action))
+        .map(|s| {
+            let key = s.code.trim_start_matches("Key").trim_start_matches("Digit");
+            let held = [(s.cmd, "Mod+"), (s.shift, "Shift+")];
+            let held = held.iter().filter(|(on, _)| *on).map(|(_, name)| *name);
+            let keys = vec![held.chain([key]).collect::<String>()];
+            ActionView {
+                id: &s.action,
+                group: "vj",
+                defaults: keys.clone(),
+                keys,
+                locked: false,
+                edit_only: false,
+            }
+        })
+        .collect()
 }
 
 impl Source {

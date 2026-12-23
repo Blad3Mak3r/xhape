@@ -5,7 +5,7 @@
 //! What changes every frame (the beat, the timecode, the faders of what plays) arrives from lane threads and
 //! is left in a [`Feed`]; a timer of the UI thread, at 60 Hz, draws it once when something changed.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -36,7 +36,8 @@ use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
 use xhape_project::generator::Generator;
 use xhape_project::vj::LayerColor;
-use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger};
+use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger, Vj};
+use xhape_project::vj_groups::{MAX_GROUP_DEPTH, MAX_GROUPS, group_fits, group_wraps};
 use xhape_project::vj_layout::ClipSize;
 use xhape_project::vj_presets::TemplateInfo;
 use xhape_project::{Project, ProjectMode, VideoAsset, VideoFit, VjOp};
@@ -174,6 +175,8 @@ pub struct VjEditor {
     feed: Arc<Feed>,
     timer: Timer,
     file_drag: RefCell<file_drop::FileDrag>,
+    /// The digit the last key pressed is, for the shortcuts with Shift and a digit.
+    digit: Cell<Option<u8>>,
     view: RefCell<VjView>,
     /// What the inspector shows, and the state of its tabs, folds and scrubs.
     inspector: RefCell<InspectorView>,
@@ -370,8 +373,7 @@ impl VjEditor {
     }
 
     pub(crate) fn update_keys(&self, mut actions: Vec<xhape_project::keymap::ActionView>) {
-        actions.extend(cells::clip_keys());
-        actions.extend(xhape_app::vj_view::map::map_keys());
+        actions.extend(xhape_project::vj_mapping::vj_keys());
         let keys = Keys::new(&actions);
         self.state.borrow_mut().menu_state = None;
         self.state.borrow_mut().keys = keys;
@@ -432,6 +434,7 @@ impl VjEditor {
             feed: Arc::default(),
             timer: Timer::default(),
             file_drag: RefCell::default(),
+            digit: Cell::default(),
             view: RefCell::default(),
             inspector: RefCell::default(),
             library: RefCell::default(),
@@ -517,8 +520,12 @@ impl VjEditor {
         });
         let weak = Rc::downgrade(self);
         w.on_key(move |text, ctrl, alt, shift, meta, repeat| {
-            weak.upgrade()
-                .is_some_and(|e| e.key(&text, [ctrl, alt, shift, meta], repeat))
+            weak.upgrade().is_some_and(|e| {
+                // With Shift the text is the sign over the digit, which every keyboard layout has its own of.
+                let digit = e.digit.get().filter(|_| shift && (ctrl || meta));
+                let text = digit.map_or(text, |digit| digit.to_string().into());
+                e.key(&text, [ctrl, alt, shift, meta], repeat)
+            })
         });
         let weak = Rc::downgrade(self);
         w.on_keys_lost(move || {
@@ -1393,8 +1400,7 @@ impl VjEditor {
             );
             let layer = state.selected.as_ref().and_then(|id| {
                 let at = vj.layers.iter().position(|layer| &layer.id == id)?;
-                let layer = &vj.layers[at];
-                Some(self.layer_menu(layer, at))
+                Some(self.layer_menu(vj, at))
             });
             VjMenuState {
                 can_undo: state.document.can_undo(),
@@ -1441,7 +1447,8 @@ impl VjEditor {
         self.window.set_menus(titles);
     }
 
-    fn layer_menu(&self, layer: &xhape_project::vj::Layer, at: usize) -> VjLayerMenu {
+    fn layer_menu(&self, vj: &Vj, at: usize) -> VjLayerMenu {
+        let layer = &vj.layers[at];
         VjLayerMenu {
             name: layer
                 .name
@@ -1452,6 +1459,7 @@ impl VjEditor {
             solo: layer.solo,
             collapsed: layer.collapsed,
             color: layer.color,
+            group: self.group_menu(vj, layer.group.as_deref(), None),
             side: match layer.crossfade {
                 None => 0,
                 Some(Side::A) => 1,
@@ -1464,6 +1472,62 @@ impl VjEditor {
                 Autopilot::Random => 3,
             },
         }
+    }
+
+    /// The Group submenu of a layer in the group `inside`, or of the group `moving` itself.
+    fn group_menu(&self, vj: &Vj, inside: Option<&str>, moving: Option<&str>) -> editor::GroupMenu {
+        let name = |at: usize, group: &Group| {
+            group
+                .name
+                .clone()
+                .unwrap_or_else(|| self.say1("vj.group.default", &(at + 1).to_string()))
+        };
+        editor::GroupMenu {
+            inside: inside.is_some(),
+            wraps: vj.groups.len() < MAX_GROUPS
+                && moving.map_or_else(
+                    || vj.group_chain(inside).count() < MAX_GROUP_DEPTH,
+                    |group| group_wraps(vj, group),
+                ),
+            targets: vj
+                .groups
+                .iter()
+                .enumerate()
+                .map(|(at, group)| {
+                    let id = group.id.as_str();
+                    let fits = inside != Some(id) && moving.is_none_or(|g| group_fits(vj, g, id));
+                    (self.say1("vj.group.moveTo", &name(at, group)), fits)
+                })
+                .collect(),
+        }
+    }
+
+    /// The row `index` of the Group submenu, for the layer `layer`.
+    fn layer_group_row(self: &Rc<Self>, layer: String, index: u8) {
+        let op = {
+            let state = self.state.borrow();
+            let vj = &state.document.project().vj;
+            let inside = vj
+                .layers
+                .iter()
+                .find(|l| l.id == layer)
+                .and_then(|l| l.group.clone());
+            let Some(row) = group_row(vj, inside.as_deref(), index) else {
+                return;
+            };
+            match row {
+                GroupRow::New => VjOp::GroupLayers {
+                    layers: vec![layer],
+                },
+                GroupRow::Undo(group) => VjOp::Ungroup { group },
+                GroupRow::To(group) => VjOp::LayerGroup {
+                    layer,
+                    group,
+                    to: None,
+                },
+            }
+        };
+        self.edit(op);
     }
 
     // ---- Reading the screen ----
@@ -1651,24 +1715,30 @@ impl VjEditor {
     fn open_layer_menu(self: &Rc<Self>, at: i32) {
         if let Some(collapsed) = self.with_group(at, |group| group.collapsed) {
             let mut state = self.state.borrow_mut();
-            // Where the group is among the layers: its layers are listed bottom first.
-            let (top, bottom) = {
+            // Where the group is among the layers of the one it is in: they are listed bottom first.
+            let (top, bottom, menu) = {
                 let vj = &state.document.project().vj;
-                let id = self.group_id(at);
-                let places: Vec<usize> = vj
+                let Some(id) = self.group_id(at) else { return };
+                let parent = vj.group(&id).and_then(|group| group.parent.as_deref());
+                let around: Vec<bool> = vj
                     .layers
                     .iter()
-                    .enumerate()
-                    .filter(|(_, layer)| layer.group == id)
-                    .map(|(place, _)| place)
+                    .filter(|layer| {
+                        parent.is_none_or(|p| vj.group_within(layer.group.as_deref(), p))
+                    })
+                    .map(|layer| vj.group_within(layer.group.as_deref(), &id))
                     .collect();
                 (
-                    places.last() == vj.layers.len().checked_sub(1).as_ref(),
-                    places.first() == Some(&0),
+                    around.last() == Some(&true),
+                    around.first() == Some(&true),
+                    self.group_menu(vj, parent, Some(&id)),
                 )
             };
             state.context = Context::Group(usize::try_from(at).unwrap_or(0));
-            self.show_context(&mut state, editor::vj_group_rows(collapsed, top, bottom));
+            self.show_context(
+                &mut state,
+                editor::vj_group_rows(collapsed, top, bottom, &menu),
+            );
             return;
         }
         let Some(id) = self.layer_id(at) else { return };
@@ -1678,7 +1748,7 @@ impl VjEditor {
             let Some(index) = vj.layers.iter().position(|layer| layer.id == id) else {
                 return;
             };
-            let menu = self.layer_menu(&vj.layers[index], index);
+            let menu = self.layer_menu(vj, index);
             (editor::vj_layer_rows(&menu, vj.layers.len()), index)
         };
         // A right click picks the layer the menus act on, as selecting it does.
@@ -1725,7 +1795,22 @@ impl VjEditor {
                         group,
                         up: index == 2,
                     }),
-                    _ => self.edit(VjOp::Ungroup { group }),
+                    4 => self.edit(VjOp::Ungroup { group }),
+                    _ => {
+                        let row = {
+                            let state = self.state.borrow();
+                            let vj = &state.document.project().vj;
+                            let parent = vj.group(&group).and_then(|g| g.parent.as_deref());
+                            group_row(vj, parent, index)
+                        };
+                        match row {
+                            Some(GroupRow::New) => self.edit(VjOp::WrapGroup { group }),
+                            Some(GroupRow::To(parent)) => {
+                                self.edit(VjOp::GroupInto { group, parent });
+                            }
+                            Some(GroupRow::Undo(_)) | None => {}
+                        }
+                    }
                 }
             }
             Context::Column(at) => {
@@ -1862,7 +1947,8 @@ impl VjEditor {
                             .checked_sub(10)
                             .and_then(|at| LayerColor::ALL.get(at).copied()),
                     }),
-                    _ => self.edit(VjOp::RemoveLayer { layer: id }),
+                    8 => self.edit(VjOp::RemoveLayer { layer: id }),
+                    _ => self.layer_group_row(id, index),
                 }
             }
         }
@@ -1896,6 +1982,11 @@ impl VjEditor {
                         Run::of_action(action)
                     }
                     "mapKeys" | "mapMidi" | "mapOsc" | "mapDmx" => Some(Run::MapMode),
+                    "composition" => Some(Run::Composition),
+                    "newDeck" => Some(Run::AddDeck),
+                    "newColumn" => Some(Run::AddColumn),
+                    "newLayer" => Some(Run::AddLayer(false)),
+                    "newGroup" => Some(Run::LayerGroup(editor::GROUP_NEW)),
                     "copyClip" => Some(Run::CopyClip),
                     "cutClip" => Some(Run::CutClip),
                     "pasteClip" => Some(Run::PasteClip),
@@ -1928,8 +2019,11 @@ impl VjEditor {
             return false;
         }
         match run {
+            // A key held down does its thing once: not a layer, or a blackout, on every repeat.
             Some(run) => {
-                self.run(run);
+                if !repeat || matches!(run, Run::Undo | Run::Redo) {
+                    self.run(run);
+                }
                 true
             }
             None => false,
@@ -1998,6 +2092,13 @@ impl VjEditor {
                 let id = self.state.borrow().selected.clone();
                 if let Some(id) = id {
                     self.play_answer(|app| app.vj_stop(Some(&id)));
+                }
+            }
+            Run::Composition => self.show_inspector(Tab::Composition, true),
+            Run::LayerGroup(index) => {
+                let id = self.selected_layer(|layer| layer.id.clone());
+                if let Some(id) = id {
+                    self.layer_group_row(id, index);
                 }
             }
             Run::LayerMove(step) => {
@@ -2592,8 +2693,7 @@ impl VjEditor {
                     .preferences_get()
                     .map(|prefs| {
                         let mut actions = prefs.keymap.clone();
-                        actions.extend(cells::clip_keys());
-                        actions.extend(xhape_app::vj_view::map::map_keys());
+                        actions.extend(xhape_project::vj_mapping::vj_keys());
                         Keys::new(&actions)
                     })
                     .unwrap_or_default();
@@ -2943,5 +3043,27 @@ impl Drop for VjEditor {
         self.app.watches().stop(HARDWARE_WATCH);
         self.app.watches().stop(RECORD_WATCH);
         self.app.watches().stop(OUTPUT_WATCH);
+    }
+}
+
+/// What a row of the Group submenu does.
+enum GroupRow {
+    New,
+    Undo(String),
+    /// To this group, or out of them all.
+    To(Option<String>),
+}
+
+/// The row `index` of the Group submenu of a layer or a group that is in `inside`.
+fn group_row(vj: &Vj, inside: Option<&str>, index: u8) -> Option<GroupRow> {
+    match index {
+        editor::GROUP_NEW => Some(GroupRow::New),
+        // Out of a group that is in another, it stays in the outer one.
+        editor::GROUP_OUT => Some(GroupRow::To(vj.group(inside?)?.parent.clone())),
+        editor::GROUP_UNDO => Some(GroupRow::Undo(inside?.to_owned())),
+        _ => {
+            let at = usize::from(index.checked_sub(editor::GROUP_TO)?);
+            Some(GroupRow::To(Some(vj.groups.get(at)?.id.clone())))
+        }
     }
 }

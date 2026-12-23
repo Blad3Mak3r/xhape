@@ -181,7 +181,7 @@ pub enum VjOp {
         on: bool,
     },
     /// Puts the layers in a new group (Resolume's New Group): they gather where the lowest of
-    /// them is, in their order, and leave the groups they were in.
+    /// them is, in their order, and leave the groups they were in. It is made in the group they share.
     GroupLayers {
         layers: Vec<String>,
     },
@@ -192,7 +192,16 @@ pub enum VjOp {
         group: Option<String>,
         to: Option<usize>,
     },
-    /// Takes the group away; its layers stay as they are, outside any group.
+    /// Puts the group, with all it holds, in another (on its top), or in none. A group it leaves without a layer goes.
+    GroupInto {
+        group: String,
+        parent: Option<String>,
+    },
+    /// Puts a new group around the group.
+    WrapGroup {
+        group: String,
+    },
+    /// Takes the group away; what it holds stays, in the group it was in.
     Ungroup {
         group: String,
     },
@@ -691,6 +700,8 @@ impl VjOp {
                 | Self::GroupLayers { .. }
                 | Self::LayerGroup { .. }
                 | Self::Ungroup { .. }
+                | Self::GroupInto { .. }
+                | Self::WrapGroup { .. }
                 | Self::RemoveDeck { .. }
                 | Self::RemoveColumn { .. }
                 | Self::RemoveClip { .. }

@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use xhape_project::VideoAsset;
-use xhape_project::keymap::ActionView;
 use xhape_project::vj::{Clip, Direction, DropAt, DropSource, Playback, Tempo, Trigger, Vj, VjOp};
 
 use super::grid::{ClipLabel, Row, clip_label};
@@ -419,27 +418,6 @@ pub fn remove(clip: &str) -> VjOp {
     }
 }
 
-/// The keys of the clip clipboard of the grid, which the keymap of a cue show does not have (the defaults of
-/// `vj_shortcuts.json`): copy, cut, paste and remove the selected clip.
-pub fn clip_keys() -> Vec<ActionView> {
-    [
-        ("copyClip", "Mod+C"),
-        ("cutClip", "Mod+X"),
-        ("pasteClip", "Mod+V"),
-        ("clearClip", "Delete"),
-    ]
-    .into_iter()
-    .map(|(id, key)| ActionView {
-        id,
-        group: "vj",
-        keys: vec![key.to_owned()],
-        defaults: vec![key.to_owned()],
-        locked: false,
-        edit_only: false,
-    })
-    .collect()
-}
-
 // ---- Drag and drop ----
 
 const DRAG: &str = "clip:";
@@ -741,16 +719,6 @@ mod tests {
         clip.direction = Direction::Reverse;
         clip.speed = 2.0;
         assert_eq!(motion(&clip), "◀ ×2");
-    }
-
-    #[test]
-    fn the_clip_keys_should_be_the_copy_cut_paste_and_delete_of_the_grid() {
-        let keys = clip_keys();
-        let key = |id: &str| keys.iter().find(|a| a.id == id).unwrap().keys[0].clone();
-        assert_eq!(key("copyClip"), "Mod+C");
-        assert_eq!(key("cutClip"), "Mod+X");
-        assert_eq!(key("pasteClip"), "Mod+V");
-        assert_eq!(key("clearClip"), "Delete");
     }
 
     #[test]

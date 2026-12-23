@@ -16,6 +16,7 @@
 //! it, each into the range of its link, in a single edit.
 
 use crate::events::OscArg;
+use crate::keymap::ActionView;
 use crate::model::{MAX_BPM, MIN_BPM};
 use crate::serde_util::is_false;
 use crate::vj::{MAX_SPEED, MAX_TRANSITION, MIN_SPEED, Vj, VjOp};
@@ -41,7 +42,7 @@ pub(crate) use self::edit::{
 pub use self::edit::{linkable, prune, rebind};
 pub use self::model::{
     ButtonMode, Class, DMX_CHANNELS, Follow, Knob, Link, MAX_UNIVERSE, Mapping, MidiKind, Source,
-    Target,
+    Target, vj_keys,
 };
 pub use self::osc::{osc_command, osc_level};
 pub use self::react::{

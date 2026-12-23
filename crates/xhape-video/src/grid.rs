@@ -268,7 +268,7 @@ impl GridPlay {
                     .clips
                     .iter()
                     .find(|clip| clip.ignore_column && self.plays(&layer.id, &clip.id));
-                group.is_none_or(|g| layer.group.as_deref() == Some(g))
+                group.is_none_or(|g| vj.group_within(layer.group.as_deref(), g))
                     && !clip.is_some_and(|clip| clip.ignore_column)
                     && playing.is_none()
             })
@@ -493,8 +493,8 @@ impl GridPlay {
                 launches.note(layer, launch);
                 launches.note("", launch);
                 let layer = vj.layers.iter().find(|l| &l.id == layer);
-                if let Some(group) = layer.and_then(|layer| layer.group.as_deref()) {
-                    launches.note(group, launch);
+                for group in vj.group_chain(layer.and_then(|layer| layer.group.as_deref())) {
+                    launches.note(&group.id, launch);
                 }
             }
         }
@@ -1022,6 +1022,8 @@ impl GridPlay {
                 let graph = Self::graph_transition(vj, layer, launched, now);
                 (graph.is_some() || Self::mixes(layer, launched, now)).then(|| GroupLook {
                     id: mix_id(&layer.id),
+                    at: 0,
+                    parent: None,
                     opacity: self.level(vj, layer),
                     blend: layer.blend,
                     mixer: layer.mixer.clone(),
@@ -1036,10 +1038,14 @@ impl GridPlay {
             .collect()
     }
 
-    /// Whether `layer` is silenced: it or its group is bypassed, or something is soloed and neither
-    /// it nor its group is.
+    /// Whether `layer` is silenced: it or a group it is in is bypassed, or something is soloed and
+    /// neither it nor any of its groups is.
     fn muted(vj: &Vj, layer: &xhape_project::vj::Layer) -> bool {
-        layer.bypass || vj.group_of(layer).is_some_and(|group| group.bypass) || !vj.solo_lets(layer)
+        layer.bypass
+            || vj
+                .group_chain(layer.group.as_deref())
+                .any(|group| group.bypass)
+            || !vj.solo_lets(layer)
     }
 
     /// How much of `layer` shows, 0 to 1: its master, opacity and crossfader side, or nothing when it
@@ -1061,13 +1067,16 @@ impl GridPlay {
     }
 
     /// How loud the sound of `layer` is, 0 to 1: its volume, master and crossfader side times its
-    /// group's master, or nothing when it is bypassed or another layer is soloed and it is not (the
+    /// groups' masters, or nothing when it is bypassed or another layer is soloed and it is not (the
     /// same for its group). The opacity is the picture's.
     pub fn sound_level(&self, vj: &Vj, layer: &xhape_project::vj::Layer) -> f32 {
         if Self::muted(vj, layer) {
             return 0.0;
         }
-        let group = vj.group_of(layer).map_or(1.0, |group| group.master);
+        let group: f32 = vj
+            .group_chain(layer.group.as_deref())
+            .map(|group| group.master)
+            .product();
         self.master * layer.volume * layer.master * group * self.side_level(layer.crossfade)
     }
 
@@ -1076,14 +1085,16 @@ impl GridPlay {
     pub fn group_looks(&self, vj: &Vj) -> Vec<GroupLook> {
         vj.groups
             .iter()
-            .filter(|group| {
+            .enumerate()
+            .filter(|(_, group)| {
                 !group.bypass
                     && (!vj.any_solo()
-                        || group.solo
-                        || vj.group_layers(&group.id).any(|layer| layer.solo))
+                        || vj.group_layers(&group.id).any(|layer| vj.solo_lets(layer)))
             })
-            .map(|group| GroupLook {
+            .map(|(at, group)| GroupLook {
                 id: group.id.clone(),
+                at,
+                parent: group.parent.clone(),
                 opacity: group.master * group.opacity,
                 blend: group.blend,
                 mixer: group.mixer.clone(),
@@ -2221,6 +2232,7 @@ mod tests {
     fn group(id: &str) -> xhape_project::vj::Group {
         xhape_project::vj::Group {
             id: id.into(),
+            parent: None,
             name: None,
             master: 1.0,
             opacity: 1.0,

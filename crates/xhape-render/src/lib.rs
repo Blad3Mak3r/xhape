@@ -87,8 +87,9 @@ pub struct Quad {
     pub source: Option<usize>,
 }
 
-/// Routes a frame keeps: one for each layer, then one for each group (see [`Group::route`]).
-pub const ROUTES: usize = 2 * xhape_project::vj::MAX_LAYERS;
+/// Routes a frame keeps: one for each layer, one for each group a quad cuts (see [`Group::route`]) and one for the mix
+/// of each group that is inside another.
+pub const ROUTES: usize = 3 * xhape_project::vj::MAX_LAYERS;
 
 /// Most quads drawn at once.
 pub const MAX_QUADS: usize = 64;

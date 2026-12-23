@@ -3354,7 +3354,9 @@ impl CueEditor {
             | Run::AddLayer(_)
             | Run::LayerKey(_)
             | Run::LayerSide(_)
+            | Run::Composition
             | Run::LayerEject
+            | Run::LayerGroup(_)
             | Run::LayerMove(_)
             | Run::RemoveLayer
             | Run::RemoveDeck

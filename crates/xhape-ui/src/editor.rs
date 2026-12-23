@@ -278,6 +278,8 @@ pub enum Run {
     /// The side of the layer: neither (0), A (1) or B (2).
     LayerSide(u8),
     LayerEject,
+    /// A row of the Group submenu for the layer the menus act on: one of [`GROUP_NEW`] and those after it.
+    LayerGroup(u8),
     LayerMove(i8),
     RemoveLayer,
     RemoveDeck,
@@ -293,6 +295,8 @@ pub enum Run {
     Fullscreen(u8),
     Windowed(u8),
     Record,
+    /// The Composition tab of the inspector.
+    Composition,
     /// The shared Advanced Output window.
     AdvancedOutput,
     /// A row of the context menu that is open: the index of what it does.
@@ -776,6 +780,49 @@ pub struct VjLayerMenu {
     pub side: u8,
     pub autopilot: u8,
     pub color: Option<xhape_project::vj::LayerColor>,
+    pub group: GroupMenu,
+}
+
+/// What the Group submenu of a layer or of a group offers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMenu {
+    /// It is in a group.
+    pub inside: bool,
+    /// Another group can still be made around it.
+    pub wraps: bool,
+    /// The name of each group of the show, and whether it can go there.
+    pub targets: Vec<(String, bool)>,
+}
+
+/// The rows of a Group submenu: a new group, out of the one it is in, ungroup, and to a group (its place from here on).
+/// They follow the other rows of a layer's right-click menu.
+pub const GROUP_NEW: u8 = 18;
+pub const GROUP_OUT: u8 = 19;
+pub const GROUP_UNDO: u8 = 20;
+pub const GROUP_TO: u8 = 21;
+
+impl GroupMenu {
+    /// The submenu, whose rows run what `run` makes of their number.
+    fn rows(&self, key: Option<&'static str>, run: fn(u8) -> Run) -> Vec<Row> {
+        let mut rows = vec![
+            Row::item("vj.group.new", key, Some(run(GROUP_NEW))).off(!self.wraps),
+            Row::item("vj.group.remove", None, Some(run(GROUP_OUT))).off(!self.inside),
+            Row::item("vj.group.ungroup", None, Some(run(GROUP_UNDO))).off(!self.inside),
+        ];
+        if !self.targets.is_empty() {
+            rows.push(Row::rule());
+            rows.extend(
+                self.targets
+                    .iter()
+                    .zip(GROUP_TO..)
+                    .map(|((name, fits), n)| Row {
+                        label: Label::Raw(name.clone()),
+                        ..Row::item("", None, Some(run(n))).off(!fits)
+                    }),
+            );
+        }
+        rows
+    }
 }
 
 /// The menus of the bar for a VJ show, as `src/vj/menus.ts` lists them. The rows whose screens come later (the
@@ -867,8 +914,8 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
         Menu {
             title: "vj.menu.deck",
             rows: vec![
-                Row::item("vj.deck.add", None, Some(Run::AddDeck)),
-                Row::item("vj.menu.addColumn", None, Some(Run::AddColumn)),
+                Row::item("vj.deck.add", Some("newDeck"), Some(Run::AddDeck)),
+                Row::item("vj.menu.addColumn", Some("newColumn"), Some(Run::AddColumn)),
                 Row::rule(),
                 Row::item("vj.menu.previousDeck", None, Some(Run::DeckStep(-1)))
                     .off(at.is_none_or(|at| at < 1)),
@@ -904,9 +951,12 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                     Some(Run::AddLayer(false)),
                 ),
                 Row::item("vj.menu.addGlobalLayer", None, Some(Run::AddLayer(true))),
-                // V4: groups.
-                Row::later("vj.group.menu", None),
-                Row::later("vj.group.ungroup", None),
+                Row::submenu(
+                    "vj.group.menu",
+                    layer
+                        .map(|l| l.group.rows(Some("newGroup"), Run::LayerGroup))
+                        .unwrap_or_default(),
+                ),
                 Row::rule(),
                 Row::heading(layer.map_or(Label::Key("vj.menu.noLayer"), |l| {
                     Label::Raw(l.name.clone())
@@ -1280,9 +1330,13 @@ pub fn vj_clip_rows(
     rows
 }
 
-/// The right-click menu of a group header: Rename (`Context(0)`), fold (1), up (2), down (3) and Ungroup (4).
-/// Up and down are off where the group is already at the top or the bottom of the grid.
-pub fn vj_group_rows(collapsed: bool, top: bool, bottom: bool) -> Vec<Row> {
+/// The right-click menu of a group header: Rename (`Context(0)`), fold (1), up (2), down (3), Ungroup (4) and the group
+/// it is in ([`GROUP_NEW`] and those after it). Up and down are off where the group is already at the top or the bottom of
+/// the grid or of that group.
+pub fn vj_group_rows(collapsed: bool, top: bool, bottom: bool, group: &GroupMenu) -> Vec<Row> {
+    let mut nested = group.rows(None, Run::Context);
+    // What ungroups is the row below, on the group itself.
+    nested.retain(|row| row.run != Some(Run::Context(GROUP_UNDO)));
     vec![
         Row::item("vj.group.rename", None, Some(Run::Context(0))),
         Row::item(
@@ -1297,12 +1351,13 @@ pub fn vj_group_rows(collapsed: bool, top: bool, bottom: bool) -> Vec<Row> {
         Row::item("vj.layer.up", None, Some(Run::Context(2))).off(top),
         Row::item("vj.layer.down", None, Some(Run::Context(3))).off(bottom),
         Row::rule(),
+        Row::submenu("vj.group.menu", nested),
         Row::item("vj.group.ungroup", None, Some(Run::Context(4))),
     ]
 }
 
 /// The right-click menu of a layer header: Rename (`Context(0)`), fold (1), up (2), down (3), the autopilot modes
-/// (4 to 7) and Remove (8).
+/// (4 to 7), Remove (8), the colours (9 to 17) and the Group submenu ([`GROUP_NEW`] and those after it).
 pub fn vj_layer_rows(layer: &VjLayerMenu, count: usize) -> Vec<Row> {
     let mode = |key: &'static str, n: u8| {
         Row::item(key, None, Some(Run::Context(4 + n))).ticked(layer.autopilot == n)
@@ -1320,6 +1375,7 @@ pub fn vj_layer_rows(layer: &VjLayerMenu, count: usize) -> Vec<Row> {
         ),
         Row::item("vj.layer.up", None, Some(Run::Context(2))).off(layer.at + 1 == count),
         Row::item("vj.layer.down", None, Some(Run::Context(3))).off(layer.at == 0),
+        Row::submenu("vj.group.menu", layer.group.rows(None, Run::Context)),
         Row::submenu("vj.layer.color", {
             let mut leaves = vec![
                 Row::item("vj.color.none", None, Some(Run::Context(9)))
