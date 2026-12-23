@@ -485,7 +485,7 @@ impl VjEditor {
                         editor.media_changed(placed.state);
                         message
                     }
-                    Err(err) => err.to_string(),
+                    Err(err) => editor.told(&err.to_string()),
                 };
                 editor.data().set_message(message.into());
                 editor.import_next();

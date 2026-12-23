@@ -179,11 +179,7 @@ impl VjEditor {
                         .set_message(editor.say1("status.convertCancelled", &name).into()),
                     Err(err) => {
                         log::warn!("video {name} was not converted: {err}");
-                        let shown = if err.starts_with("media.error.") {
-                            editor.say(&err)
-                        } else {
-                            err
-                        };
+                        let shown = editor.told(&err);
                         editor.convert.borrow_mut().error = Some(shown);
                     }
                 }
@@ -237,11 +233,7 @@ impl VjEditor {
                     }
                     Err(err) => {
                         log::warn!("the image sequence of {name} was not imported: {err}");
-                        let shown = if err.starts_with("media.error.") {
-                            editor.say(&err)
-                        } else {
-                            err
-                        };
+                        let shown = editor.told(&err);
                         editor.convert.borrow_mut().error = Some(shown);
                     }
                 }

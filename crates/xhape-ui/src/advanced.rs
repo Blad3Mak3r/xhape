@@ -394,6 +394,11 @@ impl<E: Host> AdvancedOutput<E> {
 
     // ---- What is shown ----
 
+    /// The words an error is shown with.
+    fn told(&self, error: &str) -> String {
+        crate::errors::told(&self.window.global::<Words>(), error)
+    }
+
     fn words(
         &self,
     ) -> (
@@ -1231,7 +1236,7 @@ impl<E: Host> AdvancedOutput<E> {
             }
             Err(err) => {
                 log::warn!("the output was not changed: {err}");
-                inner.message = err;
+                inner.message = self.told(&err);
             }
         }
         drop(inner);
@@ -1273,7 +1278,7 @@ impl<E: Host> AdvancedOutput<E> {
                     return;
                 };
                 if let Err(err) = editor.apply_mapping(answer) {
-                    ao.inner.borrow_mut().message = err;
+                    ao.inner.borrow_mut().message = ao.told(&err);
                     return ao.draw();
                 }
                 let added = editor

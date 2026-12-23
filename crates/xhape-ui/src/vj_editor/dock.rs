@@ -278,7 +278,7 @@ impl VjEditor {
             }
             Err(err) => {
                 log::warn!("the layout was not changed: {err}");
-                self.data().set_message(err.to_string().into());
+                self.data().set_message(self.told(&err.to_string()).into());
                 false
             }
         }

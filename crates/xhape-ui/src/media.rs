@@ -91,7 +91,7 @@ macro_rules! wire {
                                 }
                                 crate::media::draw(panel, list);
                             }
-                            Err(err) => panel.set_error(err.into()),
+                            Err(err) => panel.set_error(editor.told(&err).into()),
                         }
                     },
                 );

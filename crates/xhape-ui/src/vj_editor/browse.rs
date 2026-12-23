@@ -390,7 +390,9 @@ impl VjEditor {
                     Ok(view) => Some(view),
                     Err(err) => {
                         log::warn!("the media library did not answer: {err}");
-                        editor.data().set_message(err.to_string().into());
+                        editor
+                            .data()
+                            .set_message(editor.told(&err.to_string()).into());
                         None
                     }
                 };

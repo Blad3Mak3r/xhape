@@ -5,6 +5,7 @@ mod advanced;
 mod converter;
 pub mod cue_editor;
 pub mod editor;
+mod errors;
 pub mod events;
 mod eyedropper;
 pub mod gpu;

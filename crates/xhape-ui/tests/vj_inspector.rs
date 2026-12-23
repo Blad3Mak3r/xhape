@@ -411,3 +411,35 @@ fn inspector_headers_should_toggle_real_rows_in_the_native_view() {
         assert_eq!(model.row_count(), count);
     }
 }
+
+/// Every way an error is told, and every key a mapping can name, has its words.
+#[test]
+fn every_error_and_every_named_key_should_have_its_words() {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = VjWindow::new().unwrap();
+    let words = window.global::<Words>();
+    let missing: Vec<&str> = xhape_app::messages::keys()
+        .filter(|key| {
+            words.invoke_label((*key).into()) == *key
+                && words.invoke_label1((*key).into(), "x".into()) == *key
+        })
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "no words in ui/words.slint for: {missing:#?}"
+    );
+    for code in [
+        "Space",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "Delete",
+        "Backspace",
+        "Enter",
+        "Insert",
+    ] {
+        let key = format!("vj.map.key.{code}");
+        assert_ne!(words.invoke_label(key.as_str().into()), key.as_str());
+    }
+}

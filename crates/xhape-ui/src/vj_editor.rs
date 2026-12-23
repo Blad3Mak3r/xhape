@@ -219,7 +219,7 @@ fn open_output(app: &App, project: &Project, feed: &Arc<Feed>) -> Result<OutputI
 
 impl Host for VjEditor {
     fn output_error(&self, message: String) {
-        self.data().set_message(message.into());
+        self.data().set_message(self.told(&message).into());
     }
     fn slot(&self) -> &RefCell<Option<Rc<advanced::AdvancedOutput<Self>>>> {
         &self.advanced
@@ -360,7 +360,7 @@ impl VjEditor {
     /// Play, Stop or a jump was not done: the operator is told why.
     pub(crate) fn transport_failed(&self, error: &str) {
         self.data()
-            .set_message(self.say1("transport.failed", error).into());
+            .set_message(self.say1("transport.failed", &self.told(error)).into());
     }
 
     pub(crate) fn panic_failed(&self, what: &str) {
@@ -1129,6 +1129,11 @@ impl VjEditor {
             .to_string()
     }
 
+    /// The words an error is shown with, which the log keeps as it came.
+    fn told(&self, error: &str) -> String {
+        crate::errors::told(&self.window.global::<Words>(), error)
+    }
+
     fn say1(&self, key: &str, value: &str) -> String {
         self.window
             .global::<Words>()
@@ -1641,7 +1646,7 @@ impl VjEditor {
             }
             Err(err) => {
                 log::warn!("the edit was refused: {err}");
-                self.data().set_message(err.to_string().into());
+                self.data().set_message(self.told(&err.to_string()).into());
                 // A box that was typed in shows what the project holds again.
                 self.redraw_inspector();
             }
@@ -2920,7 +2925,7 @@ impl VjEditor {
                     }
                     Err(err) => {
                         log::warn!("the recording did not stop cleanly: {err}");
-                        editor.data().set_message(err.into());
+                        editor.data().set_message(editor.told(&err).into());
                     }
                 }
             },

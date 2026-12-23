@@ -146,7 +146,7 @@ impl VjEditor {
 
     fn mapfile_failed(&self, why: &str) {
         log::warn!("the mappings file was not used: {why}");
-        self.data().set_message(why.into());
+        self.data().set_message(self.told(why).into());
     }
 
     /// The question was answered: the file is read as `choice` says, and the question goes.

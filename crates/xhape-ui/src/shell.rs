@@ -416,7 +416,8 @@ impl Shell {
             .map(|path| path.display().to_string())
             .unwrap_or_default();
         window.set_name(name.into());
-        window.set_message(failure.message.as_str().into());
+        let message = crate::errors::told(&window.global::<crate::Words>(), &failure.message);
+        window.set_message(message.into());
         let retry = failure.path.filter(|_| failure.resettable);
         window.set_can_reset(retry.is_some());
         let weak = Rc::downgrade(self);
@@ -1104,27 +1105,15 @@ impl Shell {
 
     fn project_change_failed(&self, err: &str) {
         log::warn!("the editor could not change projects: {err}");
-        let key = err.strip_prefix("invalid project: ").unwrap_or(err);
-        let message = if matches!(
-            key,
-            "project.recordingActive"
-                | "project.transitionChanged"
-                | "show.error.showLocked"
-                | "show.error.locked"
-        ) {
-            self.say(key)
-        } else {
-            err.to_owned()
-        };
         let windows = self.windows.borrow();
         if let Some(editor) = &windows.vj {
-            editor
-                .window()
-                .global::<crate::VjData>()
-                .set_message(message.into());
+            let window = editor.window();
+            let message = crate::errors::told(&window.global::<crate::Words>(), err);
+            window.global::<crate::VjData>().set_message(message.into());
         } else if let Some(editor) = &windows.editor {
-            editor
-                .window()
+            let window = editor.window();
+            let message = crate::errors::told(&window.global::<crate::Words>(), err);
+            window
                 .global::<crate::TimelineData>()
                 .set_message(message.into());
         }
