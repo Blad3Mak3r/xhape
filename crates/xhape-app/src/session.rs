@@ -45,7 +45,9 @@ pub enum MapSource {
 impl MapSource {
     fn read(&self) -> Result<MapFile> {
         Ok(match self {
-            Self::File(path) => xhape_project::vj_mapfile::parse(&fs::read_to_string(path)?)?,
+            Self::File(path) => xhape_project::vj_mapfile::parse(
+                &xhape_project::limits::read_text(Path::new(path))?,
+            )?,
             Self::Controller(controller) => controller.map_file(),
         })
     }

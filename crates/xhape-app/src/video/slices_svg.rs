@@ -186,7 +186,9 @@ impl App {
         screen: &str,
         path: &Path,
     ) -> Result<ProjectState> {
-        let slices = slices_from_svg(&std::fs::read(path)?, || uuid::Uuid::new_v4().to_string())?;
+        let slices = slices_from_svg(&xhape_project::limits::read_document(path)?, || {
+            uuid::Uuid::new_v4().to_string()
+        })?;
         let mut session = self
             .session
             .lock()

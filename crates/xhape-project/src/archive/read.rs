@@ -1,7 +1,6 @@
 //! Reading a project file: opening it, its summary and its previews.
 
 use std::fs::{self};
-use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +8,7 @@ use zip::result::ZipError;
 
 use super::*;
 use crate::error::{ProjectError, Result};
+use crate::limits::{MAX_PREVIEW, MAX_PROJECT_JSON, read_all};
 use crate::meta;
 use crate::migrate;
 use crate::model::{AudioAsset, FORMAT_VERSION, Project};
@@ -37,7 +37,7 @@ pub(crate) fn open_with(
     }
 
     let mut value: serde_json::Value = match archive.by_name(PROJECT_JSON) {
-        Ok(entry) => serde_json::from_reader(entry)?,
+        Ok(entry) => serde_json::from_slice(&read_all(entry, MAX_PROJECT_JSON)?)?,
         Err(ZipError::FileNotFound) => return Err(ProjectError::MissingProjectJson),
         Err(err) => return Err(err.into()),
     };
@@ -227,7 +227,7 @@ pub fn read_meta(path: &Path) -> Result<ProjectMeta> {
 
     let mut archive = open_archive(path)?;
     let raw: Raw = match archive.by_name(PROJECT_JSON) {
-        Ok(entry) => serde_json::from_reader(entry)?,
+        Ok(entry) => serde_json::from_slice(&read_all(entry, MAX_PROJECT_JSON)?)?,
         Err(ZipError::FileNotFound) => return Err(ProjectError::MissingProjectJson),
         Err(err) => return Err(err.into()),
     };
@@ -284,16 +284,14 @@ pub fn read_preview_of(
         }
     };
 
-    let mut bytes = Vec::new();
-    match archive.by_name(&preview_path(&asset.file)) {
-        Ok(mut entry) => {
-            if entry.read_to_end(&mut bytes).is_err() {
-                return Ok(None);
-            }
-        }
+    let bytes = match archive.by_name(&preview_path(&asset.file)) {
+        Ok(entry) => match read_all(entry, MAX_PREVIEW) {
+            Ok(bytes) => bytes,
+            Err(_) => return Ok(None),
+        },
         Err(ZipError::FileNotFound) => return Ok(None),
         Err(err) => return Err(err.into()),
-    }
+    };
     Ok(StoredPreview::decode(&bytes)
         .filter(|stored| stored.stamp == stamp)
         .map(|stored| stored.preview))
@@ -323,6 +321,24 @@ mod tests {
             open(&path),
             Err(ProjectError::MissingAsset(file)) if file == "video/intro.mp4"
         ));
+    }
+
+    #[test]
+    fn open_should_refuse_a_project_json_that_unpacks_to_more_than_any_project() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("bomb.xhape");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        zip.start_file(PROJECT_JSON, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::copy(
+            &mut std::io::Read::take(std::io::repeat(b' '), MAX_PROJECT_JSON + 1),
+            &mut zip,
+        )
+        .unwrap();
+        zip.finish().unwrap();
+
+        assert!(matches!(open(&path), Err(ProjectError::TooLarge)));
+        assert!(matches!(read_meta(&path), Err(ProjectError::TooLarge)));
     }
 
     fn broken_show(dir: &TempDir, field: &str, value: serde_json::Value) -> std::path::PathBuf {

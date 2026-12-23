@@ -1,6 +1,6 @@
 //! A portable copy of the output mapping and its display assignments.
 
-use std::{fs, path::Path};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -27,8 +27,8 @@ impl OutputPreset {
     }
 
     pub fn read(path: &Path) -> Result<Self> {
-        let preset: Self =
-            serde_json::from_slice(&fs::read(path)?).map_err(crate::vj_presets::invalid)?;
+        let preset: Self = serde_json::from_slice(&crate::limits::read_document(path)?)
+            .map_err(crate::vj_presets::invalid)?;
         preset.validate()?;
         Ok(preset)
     }

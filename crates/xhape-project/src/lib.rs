@@ -12,6 +12,7 @@ pub mod generator;
 pub mod graph;
 mod item_ops;
 pub mod keymap;
+pub mod limits;
 mod marks;
 pub mod media;
 pub(crate) mod meta;
