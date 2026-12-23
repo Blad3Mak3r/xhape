@@ -162,9 +162,8 @@ impl VjEditor {
         self.on(
             |d, f| d.on_layer_stopped(f),
             |e, at| {
-                // On a group's header the key takes the group away.
                 if let Some(group) = e.group_id(at) {
-                    e.edit(VjOp::Ungroup { group });
+                    e.play_answer(|app| app.vj_stop_group(&group));
                 } else if let Some(id) = e.layer_id(at) {
                     e.play_answer(|app| app.vj_stop(Some(&id)));
                 }

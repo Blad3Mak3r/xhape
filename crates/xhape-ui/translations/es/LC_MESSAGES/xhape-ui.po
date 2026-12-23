@@ -7991,9 +7991,9 @@ msgctxt "vj.group.solo"
 msgid "Solo the group"
 msgstr "Solo del grupo"
 
-msgctxt "vj.group.blend"
-msgid "How the group mixes with the layers below"
-msgstr "Cómo se mezcla el grupo con las capas de debajo"
+msgctxt "vj.group.eject"
+msgid "Eject the clips of the group"
+msgstr "Expulsar los clips del grupo"
 
 msgctxt "vj.group.launch"
 msgid "Launch column {0} on the layers of {1}"
@@ -8544,8 +8544,8 @@ msgid "Sync"
 msgstr "Sync"
 
 msgctxt "vj.transport.tempoHint"
-msgid "Free: plays at its speed. Sync: follows the show BPM, using the video's Source BPM. A number: one pass lasts that many beats."
-msgstr "Libre: va a su velocidad. Sync: sigue el BPM del show usando el BPM original del vídeo. Un número: una pasada dura esos tiempos."
+msgid "Free: plays at its speed. Sync: follows the show BPM, using the video's Source BPM."
+msgstr "Libre: va a su velocidad. Sync: sigue el BPM del show usando el BPM original del vídeo."
 
 msgctxt "vj.transport.free"
 msgid "Free"

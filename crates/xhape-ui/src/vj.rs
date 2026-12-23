@@ -504,7 +504,7 @@ impl VjView {
                 .text(|n| (say.with)("vj.group.default", &n.to_string()))
                 .into(),
             clip: Default::default(),
-            has_clip: false,
+            has_clip: row.playing,
             global: false,
             collapsed: row.collapsed,
             bypass: row.bypass,
@@ -520,8 +520,8 @@ impl VjView {
             bar: -1.0,
             left: Default::default(),
             blend: row_of(&self.blend_rows, &row.pick),
-            playing: false,
-            stopping: false,
+            playing: row.playing,
+            stopping: row.playing && !row.can_stop,
             split: false,
             group_row: true,
             count: if row.layers == 1 {

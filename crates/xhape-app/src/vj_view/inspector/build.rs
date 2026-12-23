@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use xhape_project::vj::{
     Autopilot, Clip, CropEdge, Direction, EffectTarget, Generator, Group, Layer, MAX_OFFSET,
-    MAX_SCALE, MAX_SPEED, MAX_TRANSITION, MIN_SPEED, ModTarget, Playback, Scope, TEMPO_BEATS,
-    Tempo, Transform, TransformField, Trigger, Vj, VjOp,
+    MAX_SCALE, MAX_SPEED, MAX_TRANSITION, MIN_SPEED, ModTarget, Playback, Scope, Tempo, Transform,
+    TransformField, Trigger, Vj, VjOp,
 };
 use xhape_project::vj_mapping::{ColourOwner, Target};
 use xhape_project::{MediaKind, VideoAsset, VideoFit, media_kind};
@@ -559,16 +559,19 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         );
     }
     let clip_id = id.clone();
-    out.push(segments(
-        format!("{id}/direction"),
-        "vj.transport.direction",
-        &keyed("vj.transport.direction", &DIRECTIONS),
-        clip.direction,
-        move |direction| VjOp::ClipDirection {
-            clip: clip_id.clone(),
-            direction,
-        },
-    ));
+    out.push(
+        segments(
+            format!("{id}/direction"),
+            "vj.transport.direction",
+            &keyed("vj.transport.direction", &DIRECTIONS),
+            clip.direction,
+            move |direction| VjOp::ClipDirection {
+                clip: clip_id.clone(),
+                direction,
+            },
+        )
+        .icons(&["play-back", "pause", "play", "shuffle"]),
+    );
     // Reverse, fast and random play of a long-GOP clip decode forward from a keyframe for a picture.
     let seeks = matches!(clip.direction, Direction::Reverse | Direction::Random);
     if heavy && (seeks || clip.speed >= 2.0) {
@@ -614,47 +617,53 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     }
     out.push(speed);
     let clip_id = id.clone();
-    // A generator or a picture has no tempo of its own to follow.
+    // A generator or a picture has no tempo of its own to follow. A length in beats is not offered, but a clip that
+    // came with one shows it, so that it can be left.
     let picks: Vec<Pace> = [Pace::Free]
         .into_iter()
         .chain((!timed).then_some(Pace::Sync))
-        .chain(TEMPO_BEATS.iter().map(|b| Pace::Beats(*b)))
+        .chain(match clip.tempo {
+            Tempo::Beats { beats } => Some(Pace::Beats(beats)),
+            _ => None,
+        })
         .collect();
     let current = match clip.tempo {
         Tempo::Free => Pace::Free,
         Tempo::Sync { .. } => Pace::Sync,
         Tempo::Beats { beats } => Pace::Beats(beats),
     };
-    out.push(
-        segments(
-            format!("{id}/tempo"),
-            "vj.transport.tempo",
-            &picks
-                .iter()
-                .map(|pace| {
-                    (
-                        *pace,
-                        match pace {
-                            Pace::Free => Word::key("vj.transport.free"),
-                            Pace::Sync => Word::key("vj.transport.sync"),
-                            Pace::Beats(b) => Word::raw(b.to_string()),
-                        },
-                    )
-                })
-                .collect::<Vec<_>>(),
-            current,
-            move |pace| VjOp::ClipTempo {
-                clip: clip_id.clone(),
-                tempo: match pace {
-                    Pace::Free => Tempo::Free,
-                    // The backend fills in the video's tempo.
-                    Pace::Sync => Tempo::Sync { centi_bpm: 0 },
-                    Pace::Beats(beats) => Tempo::Beats { beats },
+    if picks.len() > 1 {
+        out.push(
+            segments(
+                format!("{id}/tempo"),
+                "vj.transport.tempo",
+                &picks
+                    .iter()
+                    .map(|pace| {
+                        (
+                            *pace,
+                            match pace {
+                                Pace::Free => Word::key("vj.transport.free"),
+                                Pace::Sync => Word::key("vj.transport.sync"),
+                                Pace::Beats(b) => Word::raw(b.to_string()),
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+                current,
+                move |pace| VjOp::ClipTempo {
+                    clip: clip_id.clone(),
+                    tempo: match pace {
+                        Pace::Free => Tempo::Free,
+                        // The backend fills in the video's tempo.
+                        Pace::Sync => Tempo::Sync { centi_bpm: 0 },
+                        Pace::Beats(beats) => Tempo::Beats { beats },
+                    },
                 },
-            },
-        )
-        .hint(Word::key("vj.transport.tempoHint")),
-    );
+            )
+            .hint(Word::key("vj.transport.tempoHint")),
+        );
+    }
     // The region as two numbers, in percent of the clip's length.
     let region = |end: bool| {
         let clip_id = id.clone();

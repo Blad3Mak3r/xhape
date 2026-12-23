@@ -230,14 +230,13 @@ group's effects. A group can be inside another one, up to four deep, and a group
 A group inside another is mixed there like one of its layers: its own layers first, then its effects, and its blend,
 master and video against what the outer group has below it.
 
-A group has a header row above its first layer, with the same look as a layer's strip:
+A group has a thin header row above its first layer, the same height open or folded:
 
 | Control | Does |
 | --- | --- |
-| Ungroup button | Removes the group: its layers, and the groups inside it, go to the group it was in, or to none. |
+| **X** | Ejects the clips playing in the group, those of the groups inside it included, each over its layer's transition. It is dimmed when nothing plays. |
 | **B** | **Bypass**: the whole group shows and sounds nothing. |
 | **S** | **Solo**: the group's layers show while others are held back (see below). |
-| Blend menu | How the group mixes with the layers below, [blend modes](vj-blend-modes.md) as for a layer. Default **Alpha**. |
 | **M** | **Master**: scales the picture and the sound of the whole group. |
 | **V** | **Video**: the opacity of the group over the layers below. |
 | Fold arrow | Folds the group to its header: its layers, and the groups inside it, hide but keep playing. The fold is saved with the show. |
@@ -249,7 +248,7 @@ Making and changing groups:
 - **Layer > Group > Move to** a group puts the selected layer on top of that group's. **Take out of the group** leaves it just above the group, in the outer one when there is one.
 - **Drag a layer** by its name between two layers of a group to place it there.
 - To put a group in another, right-click its header and open **Group**: **Move to** a group, **New group** for a new one around it, or **Take out of the group**.
-- **Ungroup** keeps the layers, in place. A group left with no layers (the last one dragged out, or removed) leaves a new empty layer in it, so it is never empty; an empty layer is added when there is room. A group left with nothing because the group inside it moved out goes away.
+- **Ungroup**, in the menu of the group's header and in **Layer > Group**, removes the group and keeps the layers, in place. A group left with no layers (the last one dragged out, or removed) leaves a new empty layer in it, so it is never empty; an empty layer is added when there is room. A group left with nothing because the group inside it moved out goes away.
 - The **Group** tab of the inspector holds the name, the blend, Master and Video, and the group's [effect stack](vj-effects.md#where-an-effect-works).
 - Right-click a layer for the same **Group** menu. Right-click a group's header to rename it, fold it, move it or ungroup it.
 
@@ -435,9 +434,9 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | Control | Range | Does |
 | --- | --- | --- |
 | **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). |
-| **Direction** | Forward, Reverse, Pause, Random slices | Which way it plays. **Random slices** cuts the region in 8 equal slices and plays each once a pass, in an order that changes with every pass; the order is the same each time the clip is launched, so a show repeats exactly. With a tempo of 8 beats it jumps on every beat. Ping-pong loops, as there is no way back through it. |
+| **Direction** | Forward, Reverse, Pause, Random slices | Which way it plays. **Random slices** cuts the region in 8 equal slices and plays each once a pass, in an order that changes with every pass; the order is the same each time the clip is launched, so a show repeats exactly. Ping-pong loops, as there is no way back through it. |
 | **Speed** | 0.05 to 8, 1 is normal | How fast it plays while the tempo is Free. Reset with the 1x button. |
-| **Tempo** | Free, Sync, or 1, 2, 4, 8, 16, 32, 64, 128 beats | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. A number of beats makes one pass last exactly that many beats of the show's tempo, whatever the speed. Generators and pictures have no Sync. |
+| **Tempo** | Free or Sync | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. Generators and pictures have no Tempo row. A clip from a show that gave it a number of beats keeps it, one pass lasting that many beats whatever the speed, and the row shows the number until you choose another. |
 | **Region** | in and out points | The part of the clip that plays and repeats. Drag the two handles on the strip. |
 | **Cues** | 8 | Marks on the clip. Click one to jump to it (launching the clip there if it is not playing). Click an empty one to set it at the playhead; Alt-click or the x clears it. **Shift+1** to **Shift+8** jump the selected clip to its cues. |
 | **Scrub** | | Click or drag on the strip to move the playhead. |

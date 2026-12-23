@@ -118,6 +118,16 @@ impl App {
         })
     }
 
+    /// Stops the layers of a group, those of the groups inside it included.
+    pub fn vj_stop_group(&self, group: &str) -> Result<GridState> {
+        play(self, |play, vj, now| {
+            for layer in vj.group_layers(group) {
+                play.stop(vj, Some(&layer.id), now);
+            }
+            Ok(())
+        })
+    }
+
     /// Moves the crossfader: 0 is all side A, 1 all side B.
     pub fn vj_crossfader(&self, position: f32) -> Result<GridState> {
         play(self, |play, _, _| {
