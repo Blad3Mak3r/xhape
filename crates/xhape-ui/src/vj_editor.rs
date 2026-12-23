@@ -254,13 +254,20 @@ impl Host for VjEditor {
     fn accepts_project_input(&self) -> bool {
         self.accepts_project_input()
     }
-    fn step_output_history(self: &Rc<Self>, undo: bool) {
-        self.step_document(|document| {
-            if undo {
-                document.output_undo();
-            } else {
-                document.output_redo();
-            }
+    fn output_history(&self, fixtures: bool) -> (bool, bool) {
+        let document = &self.state.borrow().document;
+        if fixtures {
+            (document.can_fixture_undo(), document.can_fixture_redo())
+        } else {
+            (document.can_output_undo(), document.can_output_redo())
+        }
+    }
+    fn step_output_history(self: &Rc<Self>, undo: bool, fixtures: bool) {
+        self.step_document(|document| match (fixtures, undo) {
+            (true, true) => document.fixture_undo(),
+            (true, false) => document.fixture_redo(),
+            (false, true) => document.output_undo(),
+            (false, false) => document.output_redo(),
         });
     }
     fn background<T: Send + 'static>(

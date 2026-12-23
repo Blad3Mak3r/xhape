@@ -1,11 +1,24 @@
 //! The tools of the Advanced Output's middle: what it shows, how a drag moves things and what helps place them.
 
-/// What the middle shows: the composition the slices are cut from, or a screen they are placed on.
+/// What the middle shows: the composition the slices are cut from, a screen they are placed on, or an LED fixture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Stage {
     #[default]
     Input,
     Output,
+    Fixtures,
+}
+
+impl Stage {
+    pub const ALL: [Self; 3] = [Self::Input, Self::Output, Self::Fixtures];
+
+    pub fn index(self) -> i32 {
+        self as i32
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        Self::ALL.get(usize::try_from(index).ok()?).copied()
+    }
 }
 
 /// What a drag does to the selection.

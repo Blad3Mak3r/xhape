@@ -5,12 +5,13 @@
 //! hit-testing and the rows are here, with no toolkit.
 
 use xhape_project::mapping::{
-    MAIN_SCREEN, MappingOp, MappingTransform, MaskOp, Point, Size, VideoScreen,
+    Fixture, MAIN_SCREEN, MappingOp, MappingTransform, MaskOp, Point, Size, VideoScreen,
 };
 
 use crate::video::VideoOutputStatus;
 
 pub mod canvas;
+pub mod fixture;
 pub mod gesture;
 pub mod props;
 pub mod select;
@@ -20,7 +21,7 @@ pub mod words;
 
 pub use canvas::{Canvas, Handle, Hit};
 use gesture::{Draft, Gesture};
-pub use props::{Added, After, Body, Context, Key, Outcome, Request, Row, images, rows};
+pub use props::{Added, After, Body, Context, Key, LibraryOp, Outcome, Request, Row, images, rows};
 pub use select::{Kind, Selection, Surface};
 pub use tools::{Mode, Number, Stage, Switch, Tools};
 pub use viewport::Navigation;
@@ -34,6 +35,7 @@ pub enum RowKind {
     Mask,
     /// The keys that add a slice or a mask to the current screen.
     Adds,
+    Fixture,
 }
 
 /// A row of the tree: a screen, then its slices and masks, and the keys that add to the current one.
@@ -60,6 +62,8 @@ pub struct Commit {
 pub struct Advanced {
     pub stage: Stage,
     pub screen: String,
+    /// The fixture the fixtures stage shows, by id.
+    pub fixture: String,
     pub selection: Selection,
     pub mode: Mode,
     pub tools: Tools,
@@ -74,6 +78,7 @@ impl Default for Advanced {
         Self {
             stage: Stage::Input,
             screen: MAIN_SCREEN.into(),
+            fixture: String::new(),
             selection: Selection::default(),
             mode: Mode::Move,
             tools: Tools::default(),
@@ -93,6 +98,38 @@ impl Advanced {
             .or_else(|| screens.first())
     }
 
+    /// The fixture of the fixtures stage, or the first when it is gone.
+    pub fn current_fixture<'a>(&self, fixtures: &'a [Fixture]) -> Option<&'a Fixture> {
+        fixtures
+            .iter()
+            .find(|f| f.id == self.fixture)
+            .or_else(|| fixtures.first())
+    }
+
+    /// Shows a fixture in the fixtures stage.
+    pub fn show_fixture(&mut self, id: &str) {
+        self.set_stage(Stage::Fixtures);
+        self.fixture = id.into();
+    }
+
+    /// The list of the fixtures, which takes the place of the screens in the fixtures stage.
+    pub fn fixture_rows(&self, fixtures: &[Fixture]) -> Vec<TreeRow> {
+        let current = self.current_fixture(fixtures).map(|f| f.id.as_str());
+        fixtures
+            .iter()
+            .map(|fixture| TreeRow {
+                kind: RowKind::Fixture,
+                screen: String::new(),
+                id: fixture.id.clone(),
+                name: fixture.name.clone(),
+                hidden: false,
+                selected: current == Some(fixture.id.as_str()),
+                on: true,
+                open: false,
+            })
+            .collect()
+    }
+
     /// Takes in a project that changed: what is picked that is gone is let go, as is the drag of a shape that is.
     pub fn normalize(&mut self, screens: &[VideoScreen]) {
         let Some(screen) = self.current(screens) else {
@@ -108,7 +145,7 @@ impl Advanced {
             .retain(|surface| match surface.kind {
                 Kind::Slice => screen.slices.iter().any(|s| s.id == surface.id),
                 Kind::Mask => {
-                    stage == Stage::Output && screen.masks.iter().any(|m| m.id == surface.id)
+                    stage != Stage::Input && screen.masks.iter().any(|m| m.id == surface.id)
                 }
             });
         let count = match self.selection.single() {
@@ -256,6 +293,8 @@ impl Advanced {
                     self.select(&last.id.clone(), None, false);
                 }
             }
+            // The window shows it, see `show_fixture`.
+            After::Last(Added::Fixture) => {}
             After::Last(added) => {
                 let Some(screen) = self.current(screens) else {
                     return;
@@ -274,6 +313,9 @@ impl Advanced {
 
     /// The canvas of the current screen at `size` pixels, with the drag's draft in it.
     pub fn canvas(&self, screens: &[VideoScreen], size: Size) -> Option<Canvas> {
+        if self.stage == Stage::Fixtures {
+            return None;
+        }
         let screen = self.current(screens)?;
         Some(Canvas::of(
             screen,
@@ -288,6 +330,9 @@ impl Advanced {
 
     /// The rows of the properties of what is picked.
     pub fn rows(&self, ctx: &Context<'_>) -> Vec<Row> {
+        if self.stage == Stage::Fixtures {
+            return props::fixture_rows(self.current_fixture(ctx.fixtures), ctx);
+        }
         props::rows(&self.selection, ctx)
     }
 

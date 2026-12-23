@@ -62,6 +62,9 @@ fn context<'a>(screen: &'a VideoScreen, status: &'a VideoOutputStatus) -> Contex
         },
         overlaps: true,
         images: vec![("img".into(), "logo.png".into())],
+        screens: std::slice::from_ref(screen),
+        fixtures: &[],
+        library: &[],
         vj: None,
     }
 }
@@ -436,5 +439,86 @@ fn a_slice_picks_the_picture_it_cuts_from_the_composition_and_the_layers_of_the_
         plain
             .iter()
             .all(|row| row.label != Word::Key("setup.video.source"))
+    );
+}
+
+/// The row whose label is the words of `key`.
+fn labelled<'a>(rows: &'a [Row], key: &'static str) -> &'a Row {
+    rows.iter()
+        .find(|row| matches!(&row.label, Word::Key(k) | Word::Args(k, _) if *k == key))
+        .unwrap()
+}
+
+#[test]
+fn a_slice_that_uses_a_fixture_leaves_its_shape_to_it_and_says_what_it_clashes_with() {
+    use xhape_project::mapping::{Fixture, FixtureOp, PixelMap, PixelShape};
+    let mut screen = screen();
+    let map = PixelMap {
+        host: "node".into(),
+        ..PixelMap::default()
+    };
+    screen.slices[0].pixels = Some(map.clone());
+    let mut other = screen.slices[0].clone();
+    (other.id, other.name) = ("b".into(), "Strip".into());
+    screen.slices.push(other);
+    let status = status();
+    let fixtures = [Fixture {
+        id: "f".into(),
+        name: "Bar".into(),
+        shape: PixelShape::default(),
+    }];
+    let picked = Selection::default().pick_surface(&Surface::slice("a"), false, false);
+    let mut ctx = context(&screen, &status);
+    ctx.fixtures = &fixtures;
+    let own = rows(&picked, &ctx);
+    assert_eq!(
+        labelled(&own, "vj.pixels.clash").body,
+        Body::Fact(Word::raw("Strip"))
+    );
+    let chosen = PixelMap {
+        fixture: Some("f".into()),
+        ..map
+    };
+    assert_eq!(
+        labelled(&own, "vj.fixture.title").picked(1),
+        mapping(
+            "s2",
+            MappingOp::SetPixels {
+                id: "a".into(),
+                pixels: Some(chosen.clone())
+            }
+        )
+    );
+
+    let mut linked = screen.clone();
+    linked.slices[0].pixels = Some(chosen);
+    let mut ctx = context(&linked, &status);
+    ctx.fixtures = &fixtures;
+    let used = rows(&picked, &ctx);
+    assert!(
+        !used
+            .iter()
+            .any(|row| row.label == Word::Key("vj.pixels.columns"))
+    );
+    assert!(
+        used.iter()
+            .any(|row| row.pressed(0) == Outcome::ShowFixture("f".into()))
+    );
+
+    // The fixture's own rows edit it, one field at a time.
+    let shown = fixture_rows(Some(&fixtures[0]), &ctx);
+    let shape = PixelShape {
+        columns: 8,
+        ..PixelShape::default()
+    };
+    assert_eq!(
+        labelled(&shown, "vj.pixels.columns").written("8"),
+        Outcome::Edit(
+            Request::Fixture(FixtureOp::SetShape {
+                id: "f".into(),
+                shape
+            }),
+            After::Nothing
+        )
     );
 }

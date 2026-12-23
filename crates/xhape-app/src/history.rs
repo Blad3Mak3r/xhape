@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use xhape_project::graph::Library;
-use xhape_project::mapping::{Composition, VideoScreen};
+use xhape_project::mapping::{Composition, Fixture, VideoScreen, link_fixtures};
 use xhape_project::vj::{self, VjOp};
-use xhape_project::{AudioAsset, Meta, Project, ProjectMode, TrackKind, VideoAsset};
+use xhape_project::{AudioAsset, Meta, Project, ProjectMode, ShowOutputs, TrackKind, VideoAsset};
 
 /// How many steps each history keeps.
 pub const HISTORY_LIMIT: usize = 200;
@@ -31,27 +31,79 @@ pub enum OutputChange {
         after: Option<Composition>,
     },
     /// Screens and composition at once, as a preset or a file of slices changes them.
-    Mapping {
-        before: (Vec<VideoScreen>, Option<Composition>),
-        after: (Vec<VideoScreen>, Option<Composition>),
-    },
+    Mapping { before: Mapping, after: Mapping },
     /// A video or image added to the project's media, at `index` of `Project::videos`.
     Media { asset: VideoAsset, index: usize },
+}
+
+/// The mapping of the video output, without the fixtures, which have a history of their own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mapping {
+    screens: Vec<VideoScreen>,
+    composition: Option<Composition>,
+}
+
+/// The LED fixtures as a step of their history leaves them, and the slices (by id) that used one the show does not
+/// have meanwhile, with its id, to use it again.
+#[derive(Debug, Clone, PartialEq)]
+struct FixtureStep {
+    fixtures: Vec<Fixture>,
+    links: Vec<(String, String)>,
+}
+
+impl FixtureStep {
+    /// The way back to `project` once its fixtures are `next`.
+    fn back_from(project: &Project, next: &[Fixture]) -> Self {
+        let slices = project.output.screens.iter().flat_map(|s| &s.slices);
+        Self {
+            fixtures: project.output.fixtures.clone(),
+            links: slices
+                .filter_map(|slice| {
+                    let id = slice.pixels.as_ref()?.fixture.as_ref()?;
+                    (!next.iter().any(|f| f.id == *id)).then(|| (slice.id.clone(), id.clone()))
+                })
+                .collect(),
+        }
+    }
+
+    /// Puts the fixtures in `project`; the slices follow them, and one given a shape of its own meanwhile stays.
+    fn put(&self, project: &mut Project) {
+        let output = &mut project.output;
+        output.fixtures.clone_from(&self.fixtures);
+        for slice in output.screens.iter_mut().flat_map(|s| &mut s.slices) {
+            if let Some(map) = &mut slice.pixels
+                && map.fixture.is_none()
+            {
+                let link = self.links.iter().find(|(id, _)| *id == slice.id);
+                map.fixture = link.map(|(_, fixture)| fixture.clone());
+            }
+        }
+        link_fixtures(&output.fixtures, &mut output.screens);
+    }
+}
+
+impl Mapping {
+    fn of(output: &ShowOutputs) -> Self {
+        Self {
+            screens: output.screens.clone(),
+            composition: output.composition,
+        }
+    }
 }
 
 /// Mapping and media of a newly created document, independently of either undo history.
 #[derive(Debug, Clone, PartialEq)]
 struct OutputBaseline {
-    screens: Vec<VideoScreen>,
-    composition: Option<Composition>,
+    mapping: Mapping,
+    fixtures: Vec<Fixture>,
     videos: Vec<VideoAsset>,
 }
 
 impl OutputBaseline {
     fn of(project: &Project) -> Self {
         Self {
-            screens: project.output.screens.clone(),
-            composition: project.output.composition,
+            mapping: Mapping::of(&project.output),
+            fixtures: project.output.fixtures.clone(),
             videos: project.videos.clone(),
         }
     }
@@ -87,6 +139,9 @@ pub struct Document {
     future: Vec<Project>,
     output_past: Vec<OutputChange>,
     output_future: Vec<OutputChange>,
+    /// The history of the fixture editor, which is a stage of the Advanced Output but not of its history.
+    fixture_past: Vec<FixtureStep>,
+    fixture_future: Vec<FixtureStep>,
     /// Advanced Output or the Graph Editor has rewritten the main editor's snapshots.
     rebased: bool,
     initial_output: Option<OutputBaseline>,
@@ -207,7 +262,7 @@ fn with_graphs_under(
 
 /// Rewrites only the affected scope of a history snapshot; whether it changed.
 fn rebase(project: &mut Project, change: &OutputChange, forward: bool) -> bool {
-    match change {
+    let changed = match change {
         OutputChange::Media { asset, index } => {
             let exists = project.videos.iter().any(|video| video.id == asset.id);
             if forward == exists {
@@ -239,16 +294,18 @@ fn rebase(project: &mut Project, change: &OutputChange, forward: bool) -> bool {
             changed
         }
         OutputChange::Mapping { before, after } => {
-            let (screens, composition) = if forward { after } else { before };
-            let changed =
-                project.output.screens != *screens || project.output.composition != *composition;
+            let value = if forward { after } else { before };
+            let changed = Mapping::of(&project.output) != *value;
             if changed {
-                project.output.screens = screens.clone();
-                project.output.composition = *composition;
+                project.output.screens = value.screens.clone();
+                project.output.composition = value.composition;
             }
             changed
         }
-    }
+    };
+    // The slices of an older step have the fixtures as they were then.
+    link_fixtures(&project.output.fixtures, &mut project.output.screens);
+    changed
 }
 
 /// The Advanced Output step that turns `before` into `after`, or `None` when more than the mapping
@@ -260,8 +317,8 @@ fn output_change(before: &Project, after: &Project) -> Option<OutputChange> {
         old.composition != new.composition,
     ) {
         (true, true) => OutputChange::Mapping {
-            before: (old.screens.clone(), old.composition),
-            after: (new.screens.clone(), new.composition),
+            before: Mapping::of(old),
+            after: Mapping::of(new),
         },
         (true, false) => OutputChange::Screens {
             before: old.screens.clone(),
@@ -340,6 +397,8 @@ impl Document {
             future: Vec::new(),
             output_past: Vec::new(),
             output_future: Vec::new(),
+            fixture_past: Vec::new(),
+            fixture_future: Vec::new(),
             rebased: false,
             saved: None,
             gesture: None,
@@ -409,6 +468,14 @@ impl Document {
 
     pub fn can_output_redo(&self) -> bool {
         !self.output_future.is_empty()
+    }
+
+    pub fn can_fixture_undo(&self) -> bool {
+        !self.fixture_past.is_empty()
+    }
+
+    pub fn can_fixture_redo(&self) -> bool {
+        !self.fixture_future.is_empty()
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -649,8 +716,21 @@ impl Document {
     }
 
     /// The backend's answer to an Advanced Output command: a step of that window's history when only
-    /// the mapping or the media changed, else an ordinary edit.
+    /// the mapping or the media changed, else an ordinary edit. What it does to the fixtures is a step of theirs.
     pub fn output_apply(&mut self, project: Project, active: String) {
+        if self.project.output.fixtures != project.output.fixtures {
+            let back = FixtureStep::back_from(&self.project, &project.output.fixtures);
+            self.put_fixtures(&FixtureStep {
+                fixtures: project.output.fixtures.clone(),
+                links: Vec::new(),
+            });
+            push_limited(&mut self.fixture_past, back);
+            self.fixture_future.clear();
+            if self.project == project {
+                self.active = active;
+                return;
+            }
+        }
         match output_change(&self.project, &project) {
             Some(change) => {
                 self.active = active;
@@ -715,6 +795,32 @@ impl Document {
         self.output_past.push(change);
     }
 
+    pub fn fixture_undo(&mut self) {
+        if let Some(step) = self.fixture_past.pop() {
+            let back = FixtureStep::back_from(&self.project, &step.fixtures);
+            self.put_fixtures(&step);
+            self.fixture_future.push(back);
+        }
+    }
+
+    pub fn fixture_redo(&mut self) {
+        if let Some(step) = self.fixture_future.pop() {
+            let back = FixtureStep::back_from(&self.project, &step.fixtures);
+            self.put_fixtures(&step);
+            self.fixture_past.push(back);
+        }
+    }
+
+    /// The other histories keep their steps, with the fixtures as they are now.
+    fn put_fixtures(&mut self, step: &FixtureStep) {
+        self.rebased = true;
+        let snapshots = self.past.iter_mut().chain(&mut self.future);
+        for project in snapshots.chain(&mut self.gesture) {
+            step.put(project);
+        }
+        step.put(&mut self.project);
+    }
+
     /// Independent edits must also survive undoing or redoing older main-editor snapshots.
     /// Whether the project changed.
     fn apply_output_step(&mut self, change: &OutputChange, forward: bool) -> bool {
@@ -736,6 +842,7 @@ impl Document {
 mod tests {
     use super::*;
     use xhape_project::graph::PatchKind;
+    use xhape_project::mapping::{self, FixtureOp, MappingOp, PixelMap, PixelShape};
     use xhape_project::{FrameRate, Track};
 
     /// The id of the timeline every test project has.
@@ -811,6 +918,104 @@ mod tests {
             serde_json::json!({"id": "logo", "name": "Logo", "file": "video/logo.png"}),
         )
         .unwrap()
+    }
+
+    /// What the backend answers to an edit of the fixtures of `doc`.
+    fn fixture_edit(doc: &mut Document, op: FixtureOp) {
+        let mut project = doc.project().clone();
+        let output = &mut project.output;
+        let id = format!("f{}", output.fixtures.len());
+        mapping::edit_fixtures(&mut output.fixtures, &mut output.screens, op, || id.clone())
+            .unwrap();
+        doc.output_apply(project, TL.into());
+    }
+
+    /// A document with a slice of LEDs, `s`.
+    fn with_leds() -> Document {
+        let mut project = project();
+        project.output.screens = screens("Wall");
+        let slices = &mut project.output.screens[0].slices;
+        mapping::apply(slices, MappingOp::Add, || "s".into()).unwrap();
+        slices[0].pixels = Some(PixelMap::default());
+        Document::new(project)
+    }
+
+    fn leds(doc: &Document) -> (Option<&str>, u16) {
+        let map = doc.project().output.screens[0].slices[0]
+            .pixels
+            .as_ref()
+            .unwrap();
+        (map.fixture.as_deref(), map.shape.columns)
+    }
+
+    fn wide(columns: u16) -> FixtureOp {
+        FixtureOp::SetShape {
+            id: "f0".into(),
+            shape: PixelShape {
+                columns,
+                ..PixelShape::default()
+            },
+        }
+    }
+
+    #[test]
+    fn the_fixture_editor_and_the_advanced_output_undo_only_their_own_edits() {
+        let mut doc = with_leds();
+        fixture_edit(&mut doc, FixtureOp::FromSlice { slice: "s".into() });
+        fixture_edit(&mut doc, wide(8));
+        let after = screens_named(&doc, "Moved");
+        edit_screens(&mut doc, after);
+        fixture_edit(&mut doc, wide(4));
+        assert!(doc.past.is_empty());
+
+        doc.output_undo();
+        assert_eq!(doc.project().output.screens[0].name, "Wall");
+        assert_eq!(leds(&doc), (Some("f0"), 4));
+        doc.fixture_undo();
+        assert_eq!(leds(&doc), (Some("f0"), 8));
+        assert_eq!(doc.project().output.screens[0].name, "Wall");
+        doc.output_redo();
+        assert_eq!(doc.project().output.screens[0].name, "Moved");
+        assert_eq!(leds(&doc), (Some("f0"), 8));
+        doc.fixture_redo();
+        assert_eq!(leds(&doc), (Some("f0"), 4));
+        doc.fixture_redo();
+        assert_eq!(leds(&doc), (Some("f0"), 4));
+    }
+
+    fn screens_named(doc: &Document, name: &str) -> Vec<VideoScreen> {
+        let mut screens = doc.project().output.screens.clone();
+        screens[0].name = name.into();
+        screens
+    }
+
+    #[test]
+    fn a_slice_uses_its_fixture_again_when_the_fixture_comes_back() {
+        let mut doc = with_leds();
+        fixture_edit(&mut doc, FixtureOp::FromSlice { slice: "s".into() });
+        fixture_edit(&mut doc, FixtureOp::Remove { id: "f0".into() });
+        assert_eq!(leds(&doc).0, None);
+        doc.fixture_undo();
+        assert_eq!(leds(&doc).0, Some("f0"));
+        doc.fixture_undo();
+        assert_eq!(leds(&doc).0, None);
+        assert!(doc.project().output.fixtures.is_empty());
+        doc.fixture_redo();
+        assert_eq!(leds(&doc).0, Some("f0"));
+    }
+
+    #[test]
+    fn a_main_undo_leaves_the_fixtures_as_they_are() {
+        let mut doc = with_leds();
+        let edited = with_gain(doc.project(), -6.0);
+        doc.apply(edited, TL.into());
+        fixture_edit(&mut doc, FixtureOp::FromSlice { slice: "s".into() });
+        fixture_edit(&mut doc, wide(8));
+        doc.undo();
+        assert_eq!(gain(&doc), None);
+        assert_eq!(leds(&doc), (Some("f0"), 8));
+        doc.redo();
+        assert_eq!((gain(&doc), leds(&doc)), (Some(-6.0), (Some("f0"), 8)));
     }
 
     #[test]

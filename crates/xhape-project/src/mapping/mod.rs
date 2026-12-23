@@ -16,6 +16,7 @@
 
 mod apply;
 mod card;
+mod fixture;
 mod mask;
 mod mesh;
 mod pixels;
@@ -28,6 +29,7 @@ mod transform;
 
 pub use apply::*;
 pub use card::*;
+pub use fixture::*;
 pub use mask::*;
 pub use mesh::*;
 pub use pixels::*;

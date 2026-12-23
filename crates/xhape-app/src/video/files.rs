@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::progress::Stage;
 use crate::{App, Event, SharedSession};
 use xhape_audio::{AudioError, Decoded, SharedAudio};
+use xhape_project::mapping::FixtureLibrary;
 use xhape_project::{
     Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup,
 };
@@ -572,6 +573,33 @@ impl App {
         let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         session.sync(project)?;
         session.edit_screens(op)
+    }
+
+    /// Edits the LED fixtures of the video output, and the slices that use them.
+    pub fn video_fixture_edit(
+        &self,
+        project: Project,
+        op: xhape_project::mapping::FixtureOp,
+    ) -> Result<ProjectState> {
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        session.sync(project)?;
+        session.edit_fixtures(op)
+    }
+
+    /// The LED fixtures kept on this computer.
+    pub fn video_fixture_library(&self) -> Result<FixtureLibrary> {
+        FixtureLibrary::load(&self.paths().data.join("led-fixtures.json"))
+    }
+
+    /// Reads the library of LED fixtures, lets `edit` change it and writes it back.
+    pub fn video_fixture_library_edit(
+        &self,
+        edit: impl FnOnce(&mut FixtureLibrary),
+    ) -> Result<FixtureLibrary> {
+        let mut library = self.video_fixture_library()?;
+        edit(&mut library);
+        library.save(&self.paths().data.join("led-fixtures.json"))?;
+        Ok(library)
     }
 
     /// Replaces the open project's video output with the preset as one project edit.

@@ -4,8 +4,10 @@
 
 use slint::ComponentHandle;
 use xhape_app::video::{Display, ScreenStatus, VideoOutputStatus};
-use xhape_app::vj_view::advanced::{Body, Context, Row, Selection, Surface, Word, rows};
-use xhape_project::mapping::{CardMode, Size, VideoScreen};
+use xhape_app::vj_view::advanced::{Advanced, Body, Context, Row, Selection, Surface, Word, rows};
+use xhape_project::mapping::{
+    CardMode, Fixture, PixelMap, PixelOrder, PixelShape, SavedFixture, Size, VideoScreen,
+};
 use xhape_ui::{AdvancedOutputWindow, Words};
 
 fn screen(id: &str) -> VideoScreen {
@@ -96,6 +98,21 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
             )
             .to_string(),
     };
+    let shape = PixelShape {
+        order: PixelOrder::White,
+        before: vec![Default::default()],
+        after: vec![Default::default()],
+        ..PixelShape::default()
+    };
+    let library = [SavedFixture {
+        name: "Bar".into(),
+        shape: shape.clone(),
+    }];
+    let fixtures = [Fixture {
+        id: "f".into(),
+        name: "Bar".into(),
+        shape,
+    }];
     let mut missing = std::collections::BTreeSet::new();
     let mut count = 0;
     let mut check = |screen: &VideoScreen, status: &VideoOutputStatus, selection: &Selection| {
@@ -113,8 +130,15 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
                 height: 720.0,
             },
             images: vec![("img".into(), "logo.png".into())],
+            screens: std::slice::from_ref(screen),
+            fixtures: &fixtures,
+            library: &library,
         };
-        for row in rows(selection, &ctx) {
+        let mut all = rows(selection, &ctx);
+        let mut ao = Advanced::default();
+        ao.show_fixture("f");
+        all.extend(ao.rows(&ctx));
+        for row in all {
             count += 1;
             for word in words_of(&row) {
                 for (key, args) in word.keys() {
@@ -136,6 +160,21 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
     let slice = Selection::default().pick_surface(&Surface::slice("a"), false, false);
     let mask = Selection::default().pick_surface(&Surface::mask("m"), false, false);
     let many_picked = slice.pick_surface(&Surface::mask("m"), true, false);
+    // Two slices on the same LEDs, one with a fixture.
+    let mut lit = screen("s2");
+    let map = PixelMap {
+        host: "node".into(),
+        ..PixelMap::default()
+    };
+    lit.slices[0].pixels = Some(map.clone());
+    let mut other = lit.slices[0].clone();
+    other.id = "b".into();
+    lit.slices.push(other);
+    let mut linked = lit.clone();
+    linked.slices[0].pixels = Some(PixelMap {
+        fixture: Some("f".into()),
+        ..map
+    });
     let mut custom = screen("s2");
     custom.slices[0].test_card.mode = CardMode::Custom;
     for status in [
@@ -144,7 +183,13 @@ fn every_word_the_advanced_output_asks_for_should_have_its_text() {
         status(Some("gone"), None, true),
         status(Some("d1"), Some("no GPU"), false),
     ] {
-        for screen in [screen("s2"), screen("main"), custom.clone()] {
+        for screen in [
+            screen("s2"),
+            screen("main"),
+            custom.clone(),
+            lit.clone(),
+            linked.clone(),
+        ] {
             for selection in [&Selection::default(), &slice, &mask, &many_picked] {
                 check(&screen, &status, selection);
             }

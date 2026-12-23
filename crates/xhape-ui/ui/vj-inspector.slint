@@ -84,6 +84,8 @@ export global InspectorData {
     // A number was scrubbed by its handle: the distance moved, whether Shift is held, and whether it ended.
     callback scrubbed(int, int, length, bool, bool);
     callback typed(int, int, string);
+    // Enter was pressed in a text field.
+    callback entered();
     callback stepped(int, int, int, bool);
     callback reset(int, int);
     callback modulate(int, int);
@@ -798,6 +800,7 @@ component ParamRow inherits Rectangle {
                 value: root.p.text;
                 horizontal-stretch: 1;
                 committed(text) => { InspectorData.written(root.at, text); }
+                entered => { InspectorData.entered(); }
             }
         }
         if root.p.kind == 16: ColourPalette {
@@ -832,6 +835,7 @@ component ParamRow inherits Rectangle {
             placeholder: root.p.placeholder;
             horizontal-stretch: 1;
             committed(text) => { InspectorData.written(root.at, text); }
+            entered => { InspectorData.entered(); }
         }
         if root.p.kind == 10 || root.p.kind == 11: Select {
             y: (parent.height - self.height) / 2;

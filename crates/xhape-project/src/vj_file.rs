@@ -35,6 +35,8 @@ pub(crate) struct VjFile {
     screens: Vec<VideoScreen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     composition: Option<Composition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fixtures: Vec<crate::mapping::Fixture>,
     #[serde(flatten)]
     pub(crate) grid: Vj,
 }
@@ -54,6 +56,7 @@ impl VjFile {
             timecode: clock.timecode.clone(),
             screens: project.output.screens.clone(),
             composition: project.output.composition,
+            fixtures: project.output.fixtures.clone(),
             grid: project.vj.clone(),
         }
     }
@@ -65,6 +68,7 @@ impl VjFile {
         project.videos = self.videos;
         project.output.screens = self.screens;
         project.output.composition = self.composition;
+        project.output.fixtures = self.fixtures;
         project.mode = ProjectMode::Vj;
         project.vj = self.grid;
         let clock = &mut project.timelines[0];

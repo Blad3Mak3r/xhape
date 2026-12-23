@@ -97,7 +97,7 @@ pub(crate) fn leds(app: &App, screen: &str) -> Vec<u8> {
         let frame = picture(app, &slice.source);
         let colours = match frame.as_deref() {
             Some(frame) => map.colours(unpack(frame), corners),
-            None => vec![[0; 3]; map.count()],
+            None => vec![[0; 3]; map.shape.count()],
         };
         paint(&mut rgba, size, map, corners, &colours);
     }
@@ -127,7 +127,7 @@ fn paint(
     if long < 1.0 || tall < 1.0 {
         return;
     }
-    let (columns, rows) = (f32::from(map.columns), f32::from(map.rows));
+    let (columns, rows) = (f32::from(map.shape.columns), f32::from(map.shape.rows));
     // How far along `axis` a place is, in cells, and whether it is in the gap at the side of one.
     let cell = |d: (f32, f32), axis: (f32, f32), length: f32, cells: f32| {
         let along = (d.0 * axis.0 + d.1 * axis.1) / (length * length);
@@ -151,8 +151,8 @@ fn paint(
             else {
                 continue;
             };
-            let index = row.min(usize::from(map.rows) - 1) * usize::from(map.columns)
-                + column.min(usize::from(map.columns) - 1);
+            let index = row.min(usize::from(map.shape.rows) - 1) * usize::from(map.shape.columns)
+                + column.min(usize::from(map.shape.columns) - 1);
             let [r, g, b] = if side || end { [16; 3] } else { colours[index] };
             let to = (y * width + x) * 4;
             rgba[to..to + 4].copy_from_slice(&[r, g, b, 255]);
@@ -303,13 +303,16 @@ pub(crate) fn start(app: &Arc<App>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xhape_project::mapping::Rect;
+    use xhape_project::mapping::{PixelShape, Rect};
 
     #[test]
     fn the_leds_should_be_painted_where_their_cells_are_with_a_gap_between_them() {
         let map = PixelMap {
-            columns: 2,
-            rows: 1,
+            shape: PixelShape {
+                columns: 2,
+                rows: 1,
+                ..PixelShape::default()
+            },
             ..PixelMap::default()
         };
         let corners = Rect {

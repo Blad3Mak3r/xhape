@@ -69,7 +69,7 @@ saved display is disconnected.
 
 Use **Export video output…** in **Preferences > Outputs > Video** or the VJ **Output** menu to save an
 `.xhapeoutput` preset. It contains the composition size and the screens with their display assignments, window modes,
-slices, masks and test-card settings. Use **Import video output…** in another project to replace its video output in one
+slices, masks, LED fixtures and test-card settings. Use **Import video output…** in another project to replace its video output in one
 undoable step. A test-card logo is stored as a reference to a project image. If the target project lacks that image,
 choose a logo there after importing. Check the saved display assignments when moving the preset to a different rig.
 
@@ -117,7 +117,7 @@ composition. Its rectangle (**Input**) is a part of the source picture, which is
 
 A slice can be renamed, hidden without losing its place, or have its corners put back where its rectangle is
 (**Reset corners**). **Remove all slices** goes back to the whole picture. Every drag and typed value is one undo step.
-Advanced Output has its own undo history: its undo and redo shortcuts step through the changes made in that window,
+Advanced Output has its own undo history: its **Undo** and **Redo** buttons and shortcuts step through the changes made in that window,
 and undo in the main window leaves them alone.
 
 The mapping is kept in fractions of the picture and the screen, so it keeps its shape when the show moves to a display
@@ -177,12 +177,13 @@ picture is divided into a grid of cells, and each cell's mean colour goes to a p
 
 | Field | What it does |
 | --- | --- |
+| **Fixture** | One of the show's [fixtures](#led-fixtures), which then says the pixels, wiring, colours and gamma, or none, to set them here. |
 | **Pixels across**, **Pixels down** | The grid: a strip of 60 is 60 by 1. Up to 512 each way and 8192 in all. |
 | **Wiring** | How the line of pixels runs: row after row or column after column, each from the same side or there and back. |
 | **First pixel** | The corner of the slice the line starts in. |
-| **Colour order** | The order of the channels of a pixel, 3 of them or 4 with a white lamp, which takes the light the three colours share. |
+| **Colour order** | The order of the channels of a pixel, 3 of them, more with a white lamp (**RGBW**, which takes the light the three colours share), an amber one (**RGBA**) or both (**RGBWA**), and one for **White** alone, which shows the brightness of the picture. |
 | **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. |
-| **Universe**, **First channel** | Where the first pixel is. Universes count from 0, as Art-Net numbers them (sACN sends the same number plus one); channels from 1. |
+| **Universe**, **First channel** | Where the fixture starts. Universes count from 0, as Art-Net numbers them (sACN sends the same number plus one); channels from 1. |
 | **Level** | How bright the LEDs are, of the picture. |
 | **Gamma** | From 1 to 3. LEDs often look washed out next to the picture, as they take their values as light: 2.2 darkens the middle tones to match it. Leave it at 1, which sends the colours as they are, when the controller has a gamma of its own. |
 
@@ -201,8 +202,34 @@ the screen, its mesh, soft edge and masks are the projector's and do not change 
 
 Colours are sent up to 40 times a second, only when they change, and repeated once a second so a node that lost them
 recovers. They are measured on the small picture the monitors draw (480 pixels wide), which is plenty for a cell but not
-for more than that many pixels across the composition. Slices that share a channel merge: the highest value wins. The [DMX tracks](dmx-lighting.md)
+for more than that many pixels across the composition. Slices that share a channel merge: the highest value wins, and **Shares channels with** names the other slices that send
+to the same ones, as that is seldom meant. The [DMX tracks](dmx-lighting.md)
 of a cue show do not merge with them: give each its own universes.
+
+### LED fixtures
+
+A fixture is the description of a panel, a bar or a strip: its pixels, how they are wired, the order of its colours, its
+gamma and the channels around the pixels. It is made once and used by as many slices as there are of it in the rig, each with
+its own host, universe and channel. Editing it changes every slice that uses it.
+
+Fixtures are edited in the **LED fixtures** stage of the Advanced Output, with a list of them in the place of the screens. The
+middle draws the grid of pixels with the wire that runs through them, from the lit square, and the number of each pixel when
+there is room for it. **+ Fixture** adds one, and **Make a fixture of this**, in the LED properties of a slice, makes one of
+what the slice has and links the slice to it.
+
+| Field | What it does |
+| --- | --- |
+| **Channels** | The channels in the order the fixture takes them. **Add a fixed channel** puts one **Before the pixels** or **After the pixels**, up to 32 each: it is always sent the same value, with or without a picture, as a dimmer that has to be open at 255 or a mode channel. Its menu moves it, past the pixels too, and removes it. |
+| **Channels in all** | What to leave between two of them. |
+| **Slices that use it** | How many follow it. **Remove from the show** leaves them with the shape it had as their own. |
+
+The stage has its own undo history: there, **Undo** and **Redo** and their shortcuts step through the changes to the fixtures and leave the
+slices and screens where they are, and in the other two stages they never touch a fixture. A slice whose fixture is undone or
+removed keeps its shape, and uses the fixture again when it comes back. The fixtures kept on this computer are no part of it.
+
+**Keep on this computer** saves the fixture for other shows, in the place of the one of the same name; the list at the end of
+the properties adds a kept one to the show or deletes it. A show carries its own fixtures, and an output preset those its
+slices use, so neither needs the ones on the computer.
 
 ## Masks
 

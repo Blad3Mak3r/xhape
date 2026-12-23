@@ -508,7 +508,10 @@ mod tests {
             (validate(&slices).is_ok(), slices[0].pixels.clone())
         };
         let (ok, set) = go(Some(PixelMap {
-            columns: 0,
+            shape: PixelShape {
+                columns: 0,
+                ..PixelShape::default()
+            },
             channel: 600,
             host: " node ".into(),
             level: 3.0,
@@ -516,11 +519,14 @@ mod tests {
         }));
         let set = set.unwrap();
         assert!(ok);
-        assert_eq!((set.columns, set.channel, set.level), (1, 510, 1.0));
+        assert_eq!((set.shape.columns, set.channel, set.level), (1, 510, 1.0));
         assert_eq!(set.host, "node");
         let many = PixelMap {
-            columns: 512,
-            rows: 512,
+            shape: PixelShape {
+                columns: 512,
+                rows: 512,
+                ..PixelShape::default()
+            },
             ..PixelMap::default()
         };
         assert!(!go(Some(many)).0);
