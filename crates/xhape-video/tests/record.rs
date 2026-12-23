@@ -72,3 +72,26 @@ fn a_frame_of_the_wrong_size_should_be_left_to_the_repeat() {
     assert_eq!(video.info().frames, 2);
     assert!(!video.info().has_audio);
 }
+
+#[test]
+fn sound_the_encoder_has_no_room_for_should_be_left_as_silence() {
+    if !hap_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recorder = Recorder::start(RecordConfig {
+        path: dir.path().join("take.mov"),
+        size: (8, 8),
+        rate: (30, 1),
+        audio: Some((48_000, 2)),
+    })
+    .unwrap();
+    recorder.push_frame(0, grey(8, 8, 100));
+    recorder.push_audio(vec![1000; 48_000 * 2]);
+    // More than the queue ever holds.
+    let late = 48_000 * 2 * 11;
+    recorder.push_audio(vec![1000; late]);
+    let counters = std::sync::Arc::clone(recorder.counters());
+    recorder.finish(1).unwrap();
+    assert_eq!(counters.silenced.load(Ordering::Relaxed), late as u64);
+}

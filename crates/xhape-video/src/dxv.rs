@@ -141,7 +141,8 @@ fn lzf(input: &[u8], tex_size: usize) -> Result<Vec<u8>, VideoError> {
     let mut reader = Reader(input);
     let mut out = Vec::with_capacity(tex_size);
     // FFmpeg stops with two bytes left, which no instruction fits in.
-    while reader.left() > 2 {
+    // A few bytes can ask for hundreds: what is past the texture is cut anyway, so it is not made.
+    while reader.left() > 2 && out.len() < tex_size {
         let control = usize::from(reader.u8()?);
         if control < 32 {
             out.extend_from_slice(reader.take(control + 1)?);

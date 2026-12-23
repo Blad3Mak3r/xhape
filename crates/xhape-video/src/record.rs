@@ -20,6 +20,9 @@ use crate::hap::{pcm_stream, video_encoder, write_packets};
 /// Frames queued for the encoder at most; a frame offered past it is dropped.
 const QUEUE: usize = 4;
 
+/// Seconds of sound queued for the encoder at most; what does not fit is silence in the file, as long as what it was.
+const SOUND_QUEUE_SECONDS: usize = 10;
+
 /// What a recording is made of.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -45,6 +48,8 @@ pub struct Counters {
     pub written: AtomicU64,
     /// Frames that were not delivered in time, and so are repeats of the one before.
     pub dropped: AtomicU64,
+    /// Samples of sound that did not reach the encoder in time, and so are silence.
+    pub silenced: AtomicU64,
     /// The first error the encoder met; it writes nothing more after it.
     pub error: Mutex<Option<String>>,
 }
@@ -79,9 +84,16 @@ impl Ticks {
 }
 
 enum Message {
-    Frame { index: u64, rgba: Vec<u8> },
+    Frame {
+        index: u64,
+        rgba: Vec<u8>,
+    },
     Audio(Vec<i16>),
-    End { frames: u64 },
+    /// This many samples that did not fit in the queue, as silence.
+    Silence(usize),
+    End {
+        frames: u64,
+    },
 }
 
 /// A recording being written by its thread.
@@ -89,6 +101,10 @@ pub struct Recorder {
     tx: Sender<Message>,
     /// Frames sent and not yet taken by the thread.
     queued: Arc<AtomicUsize>,
+    /// Samples sent and not yet taken by the thread, the most there may be, and those left out since the last sent.
+    sound: Arc<AtomicUsize>,
+    sound_limit: usize,
+    missed: AtomicUsize,
     thread: Option<JoinHandle<()>>,
     counters: Arc<Counters>,
     path: PathBuf,
@@ -100,17 +116,22 @@ impl Recorder {
     pub fn start(config: Config) -> Result<Self, VideoError> {
         let counters = Arc::new(Counters::default());
         let queued = Arc::new(AtomicUsize::new(0));
+        let sound = Arc::new(AtomicUsize::new(0));
+        let sound_limit = config.audio.map_or(0, |(rate, channels)| {
+            rate as usize * usize::from(channels) * SOUND_QUEUE_SECONDS
+        });
         let (tx, rx) = mpsc::channel::<Message>();
         let (ready_tx, ready_rx) = mpsc::channel();
         let path = config.path.clone();
         let thread = {
             let (counters, queued) = (Arc::clone(&counters), Arc::clone(&queued));
+            let sound = Arc::clone(&sound);
             thread::Builder::new()
                 .name("xhape-video-record".into())
                 .spawn(move || match Writer::open(&config) {
                     Ok(mut writer) => {
                         let _ = ready_tx.send(Ok(()));
-                        writer.run(&rx, &counters, &queued);
+                        writer.run(&rx, &counters, &queued, &sound);
                     }
                     Err(err) => {
                         let _ = std::fs::remove_file(&config.path);
@@ -122,6 +143,9 @@ impl Recorder {
             Ok(Ok(())) => Ok(Self {
                 tx,
                 queued,
+                sound,
+                sound_limit,
+                missed: AtomicUsize::new(0),
                 thread: Some(thread),
                 counters,
                 path,
@@ -153,13 +177,35 @@ impl Recorder {
     }
 
     /// Hands over interleaved samples, which follow the ones before.
+    ///
+    /// When the encoder is too far behind to take them they are left out, and as much silence keeps the rest in time
+    /// with the picture.
     pub fn push_audio(&self, samples: Vec<i16>) {
+        let count = samples.len();
+        if self.sound.load(Ordering::Acquire) + count > self.sound_limit {
+            self.missed.fetch_add(count, Ordering::Relaxed);
+            return;
+        }
+        self.send_silence();
+        self.sound.fetch_add(count, Ordering::AcqRel);
         let _ = self.tx.send(Message::Audio(samples));
+    }
+
+    /// Sends the silence owed for the samples that were left out.
+    fn send_silence(&self) {
+        let missed = self.missed.swap(0, Ordering::Relaxed);
+        if missed > 0 {
+            self.counters
+                .silenced
+                .fetch_add(missed as u64, Ordering::Relaxed);
+            let _ = self.tx.send(Message::Silence(missed));
+        }
     }
 
     /// Writes what is queued and the end of the file, which lasts `frames` ticks. The error is
     /// the first one the encoder met, if any; the file is removed then.
     pub fn finish(mut self, frames: u64) -> Result<(), VideoError> {
+        self.send_silence();
         let _ = self.tx.send(Message::End { frames });
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -226,7 +272,13 @@ impl Writer {
         })
     }
 
-    fn run(&mut self, rx: &mpsc::Receiver<Message>, counters: &Counters, queued: &AtomicUsize) {
+    fn run(
+        &mut self,
+        rx: &mpsc::Receiver<Message>,
+        counters: &Counters,
+        queued: &AtomicUsize,
+        sound: &AtomicUsize,
+    ) {
         let mut failed = false;
         while let Ok(message) = rx.recv() {
             let result = match message {
@@ -237,8 +289,15 @@ impl Writer {
                     }
                     self.frame(index, &rgba, counters)
                 }
-                Message::Audio(samples) if !failed => self.audio(&samples),
-                Message::Audio(_) => Ok(()),
+                Message::Audio(samples) => {
+                    sound.fetch_sub(samples.len(), Ordering::AcqRel);
+                    if failed {
+                        continue;
+                    }
+                    self.audio(&samples)
+                }
+                Message::Silence(_) if failed => Ok(()),
+                Message::Silence(samples) => self.silence(samples),
                 Message::End { frames } => {
                     let result = if failed {
                         Ok(())
@@ -346,6 +405,18 @@ impl Writer {
         packet.rescale_ts(*base, to);
         packet.write_interleaved(&mut self.output)?;
         *written += frames;
+        Ok(())
+    }
+
+    /// Writes `samples` of silence, a piece at a time.
+    fn silence(&mut self, mut samples: usize) -> Result<(), VideoError> {
+        // A whole number of frames of any channel count up to 8.
+        let block = vec![0; 840 * 8];
+        while samples > 0 {
+            let count = samples.min(block.len());
+            self.audio(&block[..count])?;
+            samples -= count;
+        }
         Ok(())
     }
 

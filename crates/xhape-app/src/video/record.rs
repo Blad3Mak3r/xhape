@@ -483,6 +483,10 @@ impl App {
             "recording saved: {} ({frames} frames, {dropped} repeated)",
             finished.path.display()
         );
+        let silenced = counters.silenced.load(Ordering::Relaxed);
+        if silenced > 0 {
+            log::warn!("recording: {silenced} samples of sound came too late and are silence");
+        }
         let state = {
             let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
             if s.recovery_revision().0 != active.document {

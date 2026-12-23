@@ -702,6 +702,8 @@ that can write HAP: without it the item is disabled and says so.
   the file has no sound. The sound is the grid's: the click, the operator's voice and a timeline's tracks are not in it.
 - **Dropped frames.** If the GPU or the encoder cannot keep up, a frame that is not ready in time is dropped and the one
   before is repeated in its place, so the file keeps its frame rate and its length and stays in step with the sound.
+  If the encoder falls more than ten seconds of sound behind, the sound that does not fit is silence, as long as what it
+  replaces.
   The REC indicator shows how many (`n dropped`) once there are any, and the log says it when the recording stops.
 - **Indicator.** While recording, the composition bar shows a vermilion dot with the word REC, the time elapsed, the
   dropped frames and a stop key.
