@@ -549,9 +549,16 @@ pub struct Row {
     pub control: Control,
     /// What a mapping of the whole row drives, in map mode.
     pub map: Option<Target>,
+    /// The icons that stand for the options of a segmented control, whose words are then tooltips; empty for words.
+    pub icons: &'static [&'static str],
 }
 
 impl Row {
+    pub(crate) fn icons(mut self, icons: &'static [&'static str]) -> Self {
+        self.icons = icons;
+        self
+    }
+
     pub(crate) fn new(id: impl Into<String>, label: Word, control: Control) -> Self {
         Self {
             id: id.into(),
@@ -560,6 +567,7 @@ impl Row {
             depth: 0,
             control,
             map: None,
+            icons: &[],
         }
     }
 

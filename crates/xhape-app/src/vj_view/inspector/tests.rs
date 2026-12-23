@@ -187,7 +187,6 @@ fn the_clip_panel_should_list_its_transport_and_transform() {
         "/duration",
         "/direction",
         "/speed",
-        "/tempo",
         "/region",
         "/cues",
         "/name",
@@ -264,11 +263,18 @@ fn the_speed_and_the_tempo_should_edit_the_clip() {
         panic!("a speed");
     };
     assert_eq!(value, 2.0);
-    // Free, then 1, 2, 4... beats.
-    let Some(VjOp::ClipTempo { tempo, .. }) = find(&rows, "/tempo").pick(3) else {
+    // A generator has nothing to choose, unless it came with a length in beats: that one can be left.
+    assert!(!rows.iter().any(|row| row.id.ends_with("/tempo")));
+    let mut project = project;
+    let kept = xhape_project::vj::Tempo::Beats { beats: 4 };
+    for held in project.vj.layers.iter_mut().flat_map(|l| &mut l.clips) {
+        held.tempo = kept;
+    }
+    let rows = of(&project, &State::default(), &focus);
+    let Some(VjOp::ClipTempo { tempo, .. }) = find(&rows, "/tempo").pick(1) else {
         panic!("a tempo");
     };
-    assert_eq!(tempo, xhape_project::vj::Tempo::Beats { beats: 4 });
+    assert_eq!(tempo, kept);
     let Some(VjOp::ClipTempo { tempo, .. }) = find(&rows, "/tempo").pick(0) else {
         panic!("free");
     };
@@ -315,7 +321,8 @@ fn a_video_clip_should_set_and_detect_its_source_bpm() {
         find(&rows, "/sourceBpmDetect").press(0, false),
         Do::DetectBpm("v1".into())
     );
-    // Free, Sync, then the beats: a video can follow the show's tempo.
+    // Free and Sync only: a video can follow the show's tempo.
+    assert!(find(&rows, "/tempo").pick(2).is_none());
     assert!(matches!(
         find(&rows, "/tempo").pick(1),
         Some(VjOp::ClipTempo {

@@ -244,12 +244,13 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             param.kind = 3;
             let list: Vec<Segment> = options
                 .iter()
-                .map(|word| {
+                .enumerate()
+                .map(|(at, word)| {
                     let label = text(word, say);
                     sig.push_str(&format!("<{label}>"));
                     Segment {
                         text: label.into(),
-                        icon: Default::default(),
+                        icon: row.icons.get(at).copied().unwrap_or_default().into(),
                         enabled: true,
                     }
                 })
