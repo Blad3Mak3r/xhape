@@ -5,6 +5,7 @@
 pub mod files;
 pub mod frames;
 pub mod output;
+pub(crate) mod pixels;
 pub mod record;
 pub mod slices_svg;
 pub mod snapshot;
