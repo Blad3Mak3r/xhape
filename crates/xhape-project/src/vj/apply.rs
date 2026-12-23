@@ -151,6 +151,8 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             crate::vj_groups::layer_group(vj, &layer, group, to, new_id())?;
         }
         VjOp::MoveGroup { group, up } => crate::vj_groups::move_group(vj, &group, up)?,
+        VjOp::GroupInto { group, parent } => crate::vj_groups::group_into(vj, &group, parent)?,
+        VjOp::WrapGroup { group } => crate::vj_groups::wrap_group(vj, &group, new_id())?,
         VjOp::Ungroup { group } => crate::vj_groups::ungroup(vj, &group)?,
         VjOp::RenameGroup { group, name } => vj.group_mut(&group)?.name = typed_name(&name)?,
         VjOp::GroupMaster { group, value } => vj.group_mut(&group)?.master = level(value)?,

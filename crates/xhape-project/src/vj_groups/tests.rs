@@ -45,8 +45,10 @@ fn order(project: &Project) -> Vec<String> {
 
 fn group(project: &mut Project, layers: &[&str]) -> String {
     let layers = layers.iter().map(|l| (*l).to_owned()).collect();
+    let old: Vec<_> = project.vj.groups.iter().map(|g| g.id.clone()).collect();
     run(project, VjOp::GroupLayers { layers }).unwrap();
-    project.vj.groups.last().unwrap().id.clone()
+    let new = |g: &&Group| !old.contains(&g.id);
+    project.vj.groups.iter().find(new).unwrap().id.clone()
 }
 
 #[test]
@@ -70,19 +72,16 @@ fn grouping_should_refuse_nothing_and_a_layer_that_is_not_there() {
 }
 
 #[test]
-fn a_layer_taken_into_a_new_group_should_leave_its_old_one_and_an_empty_group_should_go() {
+fn layers_taken_into_a_new_group_should_leave_their_old_ones_and_an_empty_group_should_go() {
     let mut project = show(4);
     group(&mut project, &["l0", "l1"]);
-    group(&mut project, &["l1"]);
-    assert_eq!(project.vj.groups.len(), 2);
-    group(&mut project, &["l0"]);
-    assert_eq!(project.vj.groups.len(), 2, "the first group is gone");
-    let vj = &project.vj;
-    assert!(
-        vj.groups
-            .iter()
-            .all(|g| vj.group_layers(&g.id).count() == 1)
-    );
+    let kept = group(&mut project, &["l2", "l3"]);
+    // They share no group, so the new one is in none.
+    let new = group(&mut project, &["l0", "l1", "l2"]);
+    let groups: Vec<_> = project.vj.groups.iter().map(|g| g.id.clone()).collect();
+    assert_eq!(groups, [new.clone(), kept], "the first group is gone");
+    assert_eq!(project.vj.group_layers(&new).count(), 3);
+    assert!(project.vj.groups.iter().all(|g| g.parent.is_none()));
 }
 
 #[test]
@@ -445,4 +444,141 @@ fn a_group_moves_past_the_layer_or_the_whole_group_next_to_it() {
     run(&mut project, up(&high, false)).unwrap();
     assert_eq!(order(&project), ["l1*", "l2*", "l0", "l4*", "l5*", "l3"]);
     assert!(run(&mut project, up("nope", true)).is_err());
+}
+
+/// The layers bottom first, each with the names of the groups it is in: `l0:a.b` is in `b`, which is in `a`.
+fn paths(project: &Project) -> Vec<String> {
+    let vj = &project.vj;
+    let name = |id: &String| vj.group(id).and_then(|g| g.name.clone()).unwrap();
+    vj.layers
+        .iter()
+        .map(|l| {
+            let path: Vec<_> = vj.path(l).iter().map(name).collect();
+            format!("{}:{}", l.id, path.join("."))
+        })
+        .collect()
+}
+
+/// Groups `layers` under `name`; the id of the group.
+fn named(project: &mut Project, name: &str, layers: &[&str]) -> String {
+    let id = group(project, layers);
+    let op = VjOp::RenameGroup {
+        group: id.clone(),
+        name: name.into(),
+    };
+    run(project, op).unwrap();
+    id
+}
+
+/// Five layers: `a` holds l1, l2 and l3, and `b`, inside it, l2.
+fn nested() -> (Project, String, String) {
+    let mut project = show(5);
+    let a = named(&mut project, "a", &["l1", "l2", "l3"]);
+    let b = named(&mut project, "b", &["l2"]);
+    (project, a, b)
+}
+
+#[test]
+fn a_group_made_of_layers_of_a_group_should_be_inside_it() {
+    let (project, a, b) = nested();
+    assert_eq!(paths(&project), ["l0:", "l1:a", "l2:a.b", "l3:a", "l4:"]);
+    assert_eq!(project.vj.group(&b).unwrap().parent, Some(a.clone()));
+    // The outer one is listed first, and holds the layers of the inner one too.
+    assert_eq!(project.vj.groups[0].id, a);
+    assert_eq!(project.vj.group_layers(&a).count(), 3);
+}
+
+#[test]
+fn solo_should_reach_through_the_groups() {
+    let (mut project, a, b) = nested();
+    let shows = |project: &Project| {
+        let vj = &project.vj;
+        let lets = vj.layers.iter().filter(|l| vj.solo_lets(l));
+        lets.map(|l| l.id.clone()).collect::<Vec<_>>()
+    };
+    let solo = |group: &str, on| VjOp::GroupSolo {
+        group: group.into(),
+        on,
+    };
+    run(&mut project, solo(&b, true)).unwrap();
+    assert_eq!(shows(&project), ["l2"]);
+    run(&mut project, solo(&a, true)).unwrap();
+    assert_eq!(shows(&project), ["l1", "l2", "l3"]);
+}
+
+#[test]
+fn a_group_should_go_into_another_and_out_with_its_layers() {
+    let mut project = show(5);
+    let a = named(&mut project, "a", &["l0", "l1"]);
+    let b = named(&mut project, "b", &["l3", "l4"]);
+    let into = |group: &str, parent: Option<&String>| VjOp::GroupInto {
+        group: group.into(),
+        parent: parent.cloned(),
+    };
+    run(&mut project, into(&b, Some(&a))).unwrap();
+    assert_eq!(paths(&project), ["l0:a", "l1:a", "l3:a.b", "l4:a.b", "l2:"]);
+    assert!(
+        run(&mut project, into(&a, Some(&b))).is_err(),
+        "inside itself"
+    );
+    run(&mut project, into(&b, None)).unwrap();
+    assert_eq!(paths(&project), ["l0:a", "l1:a", "l3:b", "l4:b", "l2:"]);
+    // Ungrouping the outer one leaves the inner one where it was.
+    run(&mut project, into(&b, Some(&a))).unwrap();
+    run(&mut project, VjOp::Ungroup { group: a }).unwrap();
+    assert_eq!(paths(&project), ["l0:", "l1:", "l3:b", "l4:b", "l2:"]);
+    // A group around it, up to the deepest there can be.
+    for _ in 1..MAX_GROUP_DEPTH {
+        run(&mut project, VjOp::WrapGroup { group: b.clone() }).unwrap();
+    }
+    assert_eq!(project.vj.depth(Some(&b)), MAX_GROUP_DEPTH);
+    assert!(run(&mut project, VjOp::WrapGroup { group: b }).is_err());
+    let deepest = VjOp::GroupLayers {
+        layers: vec!["l3".into()],
+    };
+    assert!(run(&mut project, deepest).is_err());
+}
+
+#[test]
+fn moving_should_stay_inside_the_group_around() {
+    let (mut project, a, b) = nested();
+    let step = |group: &str, up| VjOp::MoveGroup {
+        group: group.into(),
+        up,
+    };
+    run(&mut project, step(&b, true)).unwrap();
+    assert_eq!(paths(&project), ["l0:", "l1:a", "l3:a", "l2:a.b", "l4:"]);
+    run(&mut project, step(&b, true)).unwrap();
+    assert_eq!(paths(&project)[3], "l2:a.b", "at the top of its group");
+    run(&mut project, step(&a, false)).unwrap();
+    assert_eq!(paths(&project), ["l1:a", "l3:a", "l2:a.b", "l0:", "l4:"]);
+
+    // A layer dropped between two of the inner group joins it; between the outer's, the outer.
+    let (mut project, ..) = nested();
+    let layer = |id: &str, to| VjOp::MoveLayer {
+        layer: id.into(),
+        to,
+    };
+    run(&mut project, layer("l0", 1)).unwrap();
+    assert_eq!(paths(&project), ["l1:a", "l0:a", "l2:a.b", "l3:a", "l4:"]);
+    // Moved within its group, the inner one's last layer keeps it.
+    run(&mut project, layer("l2", 4)).unwrap();
+    assert_eq!(paths(&project), ["l1:a", "l0:a", "l3:a", "l4:", "l2:"]);
+}
+
+#[test]
+fn a_file_with_groups_in_a_circle_or_apart_should_be_refused() {
+    let (project, a, b) = nested();
+    let mut circle = project.clone();
+    circle.vj.group_mut(&a).unwrap().parent = Some(b.clone());
+    assert!(circle.validate().is_err());
+    let mut unknown = project.clone();
+    unknown.vj.group_mut(&a).unwrap().parent = Some("nope".into());
+    assert!(unknown.validate().is_err());
+    let mut apart = project.clone();
+    apart.vj.layers.swap(3, 4);
+    assert!(apart.validate().is_err());
+    // What a file says of a group in another comes back.
+    let text = serde_json::to_string(&project.vj).unwrap();
+    assert_eq!(serde_json::from_str::<Vj>(&text).unwrap(), project.vj);
 }

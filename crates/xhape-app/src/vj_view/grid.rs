@@ -467,8 +467,9 @@ pub struct LayerRow {
     pub pick: Pick,
     /// What the transition select is on.
     pub transition_pick: Pick,
-    /// The group the layer is in.
+    /// The group the layer is in, the innermost one, and how many it is in.
     pub group: Option<String>,
+    pub depth: usize,
     /// The colour of the header, as `[r, g, b]`.
     pub color: Option<[u8; 3]>,
     /// The clip on air, and how far its layer's transition is while one runs.
@@ -520,6 +521,7 @@ pub fn layers(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<LayerRow>
                 pick: Pick::of(layer),
                 transition_pick: Pick::of_transition(layer),
                 group: layer.group.clone(),
+                depth: vj.group_chain(layer.group.as_deref()).count(),
                 color: layer.color.map(|c| c.rgb()),
                 clip,
                 clip_id,
@@ -556,8 +558,10 @@ pub struct GroupRow {
     pub video: f32,
     pub pick: Pick,
     pub effects: usize,
-    /// How many layers the group holds.
+    /// How many layers the group holds, those of the groups inside it included.
     pub layers: usize,
+    /// How many groups it is in.
+    pub depth: usize,
 }
 
 /// A row of the grid's left column: a group's header, or a layer's.
@@ -583,25 +587,31 @@ impl Row {
     }
 }
 
-/// The rows as the grid draws them, the top one first: a group's header comes over its first layer, and a
-/// folded group shows nothing else.
+/// The rows as the grid draws them, the top one first: a group's header comes over its first layer, after those of
+/// the groups it is in, and a folded group shows nothing else.
 pub fn rows(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<Row> {
     let mut rows = Vec::new();
-    let mut previous: Option<Option<String>> = None;
+    let mut open: Vec<&Group> = Vec::new();
     for layer in layers(vj, videos, play) {
-        let first = previous.as_ref() != Some(&layer.group);
-        previous = Some(layer.group.clone());
-        let group = layer
-            .group
-            .as_ref()
-            .and_then(|id| vj.groups.iter().position(|g| &g.id == id));
-        let folded = group.is_some_and(|at| vj.groups[at].collapsed);
-        if let (Some(at), true) = (group, first) {
-            let group = &vj.groups[at];
+        let mut path: Vec<&Group> = vj.group_chain(layer.group.as_deref()).collect();
+        path.reverse();
+        let same = open
+            .iter()
+            .zip(&path)
+            .take_while(|(a, b)| a.id == b.id)
+            .count();
+        let folded = path.iter().position(|group| group.collapsed);
+        for (depth, group) in path.iter().enumerate().skip(same) {
+            // Inside a folded group there is nothing to see.
+            if folded.is_some_and(|folded| depth > folded) {
+                break;
+            }
+            let at = vj.groups.iter().position(|g| g.id == group.id);
+            let number = at.map_or(0, |at| at + 1);
             rows.push(Row::Group(GroupRow {
                 id: group.id.clone(),
-                number: at + 1,
-                name: Name::of(group.name.as_ref(), at + 1),
+                number,
+                name: Name::of(group.name.as_ref(), number),
                 collapsed: group.collapsed,
                 bypass: group.bypass,
                 solo: group.solo,
@@ -609,14 +619,12 @@ pub fn rows(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<Row> {
                 video: group.opacity,
                 pick: Pick::of_group(group),
                 effects: group.effects.len(),
-                layers: vj
-                    .layers
-                    .iter()
-                    .filter(|l| l.group.as_ref() == Some(&group.id))
-                    .count(),
+                layers: vj.group_layers(&group.id).count(),
+                depth,
             }));
         }
-        if !folded {
+        open = path;
+        if folded.is_none() {
             rows.push(Row::Layer(layer));
         }
     }
@@ -907,6 +915,7 @@ mod tests {
         let ids: Vec<String> = project.vj.layers.iter().map(|l| l.id.clone()).collect();
         project.vj.groups.push(Group {
             id: "grp".into(),
+            parent: None,
             name: None,
             master: 1.0,
             opacity: 1.0,
@@ -955,6 +964,45 @@ mod tests {
                 on: false
             })
         );
+    }
+
+    #[test]
+    fn a_group_in_another_should_have_its_header_under_the_outer_one() {
+        let mut project = grouped();
+        let outer = Group {
+            id: "outer".into(),
+            ..project.vj.groups[0].clone()
+        };
+        project.vj.groups[0].parent = Some("outer".into());
+        project.vj.groups.insert(0, outer);
+        for layer in &mut project.vj.layers[2..] {
+            layer.group = Some("outer".into());
+        }
+        let list = |project: &xhape_project::Project| {
+            rows(&project.vj, &[], &GridState::default())
+                .iter()
+                .map(|row| match row {
+                    Row::Group(g) => (g.id.clone(), g.depth, g.layers),
+                    Row::Layer(l) => (l.number.to_string(), l.depth, 0),
+                })
+                .collect::<Vec<_>>()
+        };
+        let row = |id: &str, depth, layers| (id.to_owned(), depth, layers);
+        assert_eq!(
+            list(&project),
+            [
+                row("outer", 0, 3),
+                row("3", 1, 0),
+                row("grp", 1, 2),
+                row("2", 2, 0),
+                row("1", 2, 0)
+            ]
+        );
+        // Folding the inner one hides its layers, and the outer one everything.
+        project.vj.groups[1].collapsed = true;
+        assert_eq!(list(&project).len(), 3);
+        project.vj.groups[0].collapsed = true;
+        assert_eq!(list(&project), [row("outer", 0, 3)]);
     }
 
     #[test]

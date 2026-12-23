@@ -170,8 +170,8 @@ pub(crate) struct RouteLook {
     id: String,
     /// A slice cuts this layer: it is drawn into a route of its own.
     sliced: bool,
-    /// The route that keeps the picture of the layer's group, when a slice cuts the group.
-    group_route: Option<usize>,
+    /// The groups the layer is in that a slice cuts, whose pictures are kept in routes.
+    cut_groups: Vec<String>,
     source: Option<String>,
     mask: Option<String>,
     route_only: bool,
@@ -222,10 +222,9 @@ pub(super) fn route_looks_for(
 ) -> Vec<RouteLook> {
     let sliced = |layer: &xhape_project::vj::Layer| {
         slices.layers.contains(&layer.id)
-            || layer
-                .group
-                .as_ref()
-                .is_some_and(|group| slices.groups.contains(group))
+            || vj
+                .group_chain(layer.group.as_deref())
+                .any(|group| slices.groups.contains(&group.id))
     };
     if !vj.layers.iter().any(|layer| {
         layer.route_only
@@ -241,11 +240,11 @@ pub(super) fn route_looks_for(
         .map(|layer| RouteLook {
             id: layer.id.clone(),
             sliced: slices.layers.contains(&layer.id),
-            group_route: layer
-                .group
-                .as_ref()
-                .filter(|group| slices.groups.contains(group))
-                .and_then(|group| group_route(vj, group)),
+            cut_groups: vj
+                .group_chain(layer.group.as_deref())
+                .filter(|group| slices.groups.contains(&group.id))
+                .map(|group| group.id.clone())
+                .collect(),
             source: layer.source_layer.clone(),
             mask: layer.mask_layer.clone(),
             route_only: layer.route_only,
@@ -343,10 +342,146 @@ pub(crate) fn composition_size(session: &SharedSession, probes: &VideoProbes) ->
         .unwrap_or(CARD_SIZE)
 }
 
+/// The groups `group` is in according to `looks`, the outermost first; a group that has no look ends them.
+fn path_of<'a>(looks: &'a [xhape_video::GroupLook], group: Option<&str>) -> Vec<&'a str> {
+    let look = |id: &str| looks.iter().find(|look| look.id == id);
+    let mut path: Vec<&str> =
+        std::iter::successors(group.and_then(look), |inner| look(inner.parent.as_deref()?))
+            .take(looks.len())
+            .map(|look| look.id.as_str())
+            .collect();
+    path.reverse();
+    path
+}
+
+/// The part of `looks` the group `id` is drawn alone with: it, and the groups inside it, as if it were in none.
+pub(super) fn looks_within(looks: &mut Vec<xhape_video::GroupLook>, id: &str) {
+    let inside: Vec<bool> = looks
+        .iter()
+        .map(|look| path_of(looks, Some(&look.id)).contains(&id))
+        .collect();
+    let mut inside = inside.into_iter();
+    looks.retain(|_| inside.next().unwrap_or(false));
+    for look in looks.iter_mut().filter(|look| look.id == id) {
+        look.parent = None;
+    }
+}
+
+/// Whether `group` is `outer` or inside it, as `looks` tell.
+pub(super) fn is_within(
+    looks: &[xhape_video::GroupLook],
+    group: Option<&str>,
+    outer: &str,
+) -> bool {
+    group == Some(outer) || path_of(looks, group).contains(&outer)
+}
+
+/// The pictures of neighbouring layers of one group, the bottom first, and the groups they are in from the outermost.
+struct Leaf<'a> {
+    path: Vec<&'a str>,
+    pictures: Vec<Picture<'a>>,
+}
+
+/// Mixes the groups that are inside others: each into a route of its own, which is then a picture of the group it is in.
+struct Nest<'a> {
+    looks: &'a [xhape_video::GroupLook],
+    library: Option<&'a xhape_project::graph::Library>,
+    composition: (u32, u32),
+    time: xhape_render::Time,
+    /// The groups whose picture a slice cuts.
+    cut: Vec<&'a str>,
+    /// The routes, each after those it is made from.
+    routes: Vec<xhape_render::Item<'a>>,
+}
+
+impl<'a> Nest<'a> {
+    /// The pictures, the bottom first, that `leaves` (topmost first) make in the group of level `depth` they share.
+    fn mix(&mut self, leaves: Vec<Leaf<'a>>, depth: usize) -> Vec<Picture<'a>> {
+        let mut out: Vec<Vec<Picture<'a>>> = Vec::new();
+        let mut leaves = leaves.into_iter().peekable();
+        while let Some(leaf) = leaves.next() {
+            let Some(id) = leaf.path.get(depth).copied() else {
+                out.push(leaf.pictures);
+                continue;
+            };
+            let mut inside = vec![leaf];
+            while let Some(next) = leaves.next_if(|next| next.path.get(depth) == Some(&id)) {
+                inside.push(next);
+            }
+            let pictures = self.mix(inside, depth + 1);
+            let look = self.looks.iter().find(|look| look.id == id);
+            if let Some(look) = look.filter(|_| !pictures.is_empty()) {
+                out.push(vec![self.route(look, pictures)]);
+            }
+        }
+        out.into_iter().rev().flatten().collect()
+    }
+
+    /// Draws a group of `pictures` into its route; the answer is the picture that puts it in the group around it.
+    fn route(
+        &mut self,
+        look: &'a xhape_video::GroupLook,
+        pictures: Vec<Picture<'a>>,
+    ) -> Picture<'a> {
+        let route = |index, pictures| xhape_render::Item::Route {
+            index,
+            pictures,
+            mask: None,
+            opacity: 1.0,
+            transition: None,
+        };
+        let index = 2 * xhape_render::MAX_LAYERS + look.at;
+        self.routes.push(route(index, pictures));
+        let effects = xhape_render::Effects::new(&look.effects, self.time);
+        let graph_effects = stack_effects(&look.effects, self.library, self.time, look.effects_wet);
+        let drawn = |index| routed(index, self.composition);
+        // A stack of effects runs on a route with one picture, and a slice cuts the group alone, as it is drawn but over
+        // nothing: both are a second route.
+        let alone = graph_effects.is_some() || self.cut.contains(&look.id.as_str());
+        let picture = Picture {
+            opacity: look.opacity,
+            effects,
+            graph_effects,
+            ..drawn(index)
+        };
+        let picture = if alone {
+            let kept = xhape_render::MAX_LAYERS + look.at;
+            self.routes.push(route(kept, vec![picture]));
+            drawn(kept)
+        } else {
+            picture
+        };
+        Picture {
+            blend: blend(look.blend),
+            mixer: mixer_source(self.library, look.mixer.as_ref(), 1.0),
+            ..picture
+        }
+    }
+}
+
+/// The picture the route `index` keeps, over the whole composition.
+fn routed<'a>(index: usize, composition: (u32, u32)) -> Picture<'a> {
+    Picture {
+        id: 0,
+        width: composition.0,
+        height: composition.1,
+        pixels: Pixels::Routed(index),
+        graph: None,
+        graph_effects: None,
+        projection: None,
+        place: [0.0, 0.0, 1.0, 1.0],
+        opacity: 1.0,
+        blend: xhape_render::Blend::Alpha,
+        mixer: None,
+        effects: Default::default(),
+        nearest: false,
+    }
+}
+
 /// What to draw of `shown` (topmost first) in a composition of `composition` pixels, the bottom
 /// first: from the top down to the first picture that hides everything under it. The pictures of
 /// a group are drawn as one item, with the group's look in `looks`; a group that has none (it is
-/// bypassed or left out by the solos) shows nothing.
+/// bypassed or left out by the solos) shows nothing. The groups inside others are drawn into routes first.
 pub(crate) fn items<'a>(
     shown: &'a [xhape_video::Shown],
     media: &'a [Vec<GraphMedia<'a>>],
@@ -359,23 +494,45 @@ pub(crate) fn items<'a>(
     use xhape_render::{Group, Item};
     let mut items = Vec::new();
     let mut first = 0;
-    for run in shown.chunk_by(|a, b| a.layer.group == b.layer.group) {
-        let look = run[0]
-            .layer
-            .group
-            .as_ref()
-            .and_then(|id| looks.iter().find(|look| &look.id == id));
+    let mut nest = Nest {
+        looks,
+        library,
+        composition,
+        time,
+        cut: Vec::new(),
+        routes: Vec::new(),
+    };
+    let top = |shown: &xhape_video::Shown| {
+        path_of(looks, shown.layer.group.as_deref())
+            .first()
+            .copied()
+    };
+    for run in shown.chunk_by(|a, b| match (top(a), top(b)) {
+        (None, None) => a.layer.group == b.layer.group,
+        (a, b) => a == b,
+    }) {
+        let look = top(&run[0]).and_then(|id| looks.iter().find(|look| look.id == id));
         // A transition mixes the two pictures, so the one arriving does not hide the other.
-        let (inner, mut hides) = run_pictures(
-            run,
-            media.get(first..).unwrap_or_default(),
-            composition,
-            library,
-            time.beats,
-            (keep_underlay && run[0].layer.group.is_none())
-                || look.is_some_and(|look| look.transition.is_some()),
-        );
-        first += run.len();
+        let keep = (keep_underlay && run[0].layer.group.is_none())
+            || look.is_some_and(|look| look.transition.is_some());
+        let mut leaves = Vec::new();
+        let mut hides = false;
+        for same in run.chunk_by(|a, b| a.layer.group == b.layer.group) {
+            let path = path_of(looks, same[0].layer.group.as_deref());
+            let (pictures, covers) = run_pictures(
+                same,
+                media.get(first..).unwrap_or_default(),
+                composition,
+                library,
+                time.beats,
+                keep,
+            );
+            first += same.len();
+            // A picture deeper in is under its group's opacity, blend and effects, so it does not say.
+            hides |= covers && path.len() < 2;
+            leaves.push(Leaf { path, pictures });
+        }
+        let inner = nest.mix(leaves, 1);
         match &run[0].layer.group {
             None => items.extend(inner.into_iter().rev().map(Item::Picture)),
             Some(_) => {
@@ -419,7 +576,8 @@ pub(crate) fn items<'a>(
         }
     }
     items.reverse();
-    items
+    nest.routes.extend(items);
+    nest.routes
 }
 
 /// Draw the referenced layers in dependency order, then mix their pictures in grid order.
@@ -449,21 +607,7 @@ pub(crate) fn routed_items<'a>(
     let route_index = |id: &str| routes.iter().position(|route| route.id == id);
     let mut inputs = vec![None; routes.len()];
     let mut outputs = Vec::new();
-    let bare = |index| Picture {
-        id: 0,
-        width: composition.0,
-        height: composition.1,
-        pixels: Pixels::Routed(index),
-        graph: None,
-        graph_effects: None,
-        projection: None,
-        place: [0.0, 0.0, 1.0, 1.0],
-        opacity: 1.0,
-        blend: xhape_render::Blend::Alpha,
-        mixer: None,
-        effects: Default::default(),
-        nearest: false,
-    };
+    let bare = |index| routed(index, composition);
     let mut by_track = std::collections::HashMap::new();
     let mut at = 0;
     for run in shown.chunk_by(|a, b| a.layer.track == b.layer.track) {
@@ -570,12 +714,27 @@ pub(crate) fn routed_items<'a>(
         }
     }
     let mut shown_items = Vec::new();
-    for run in routes.chunk_by(|a, b| a.group == b.group) {
+    let mut nest = Nest {
+        looks,
+        library,
+        composition,
+        time,
+        cut: routes
+            .iter()
+            .flat_map(|route| route.cut_groups.iter().map(String::as_str))
+            .collect(),
+        routes: Vec::new(),
+    };
+    let top = |route: &RouteLook| path_of(looks, route.group.as_deref()).first().copied();
+    for run in routes.chunk_by(|a, b| match (top(a), top(b)) {
+        (None, None) => a.group == b.group,
+        (a, b) => a == b,
+    }) {
         let mut grouped = Vec::new();
         for route in run {
             let selected = match scope {
                 Some(Scope::Layer(id)) => &route.id == id,
-                Some(Scope::Group(id)) => route.group.as_ref() == Some(id),
+                Some(Scope::Group(id)) => is_within(looks, route.group.as_deref(), id),
                 None => true,
             };
             if !selected
@@ -613,21 +772,24 @@ pub(crate) fn routed_items<'a>(
                 run_pictures_for(&route.id)
             };
             if route.group.is_some() && !isolated {
-                grouped.extend(pictures.into_iter().rev());
+                grouped.push(Leaf {
+                    path: path_of(looks, route.group.as_deref()),
+                    pictures,
+                });
             } else {
                 shown_items.extend(pictures.into_iter().rev().map(Item::Picture));
             }
         }
-        if !grouped.is_empty()
-            && let Some(look) = run[0]
-                .group
-                .as_deref()
-                .and_then(|id| looks.iter().find(|look| look.id == id))
+        let pictures = nest.mix(grouped, 1);
+        if !pictures.is_empty()
+            && let Some(look) = top(&run[0]).and_then(|id| looks.iter().find(|look| look.id == id))
         {
-            grouped.reverse();
             shown_items.push(Item::Group(Group {
-                route: run[0].group_route,
-                pictures: grouped,
+                route: nest
+                    .cut
+                    .contains(&look.id.as_str())
+                    .then_some(xhape_render::MAX_LAYERS + look.at),
+                pictures,
                 graph_effects: stack_effects(&look.effects, library, time, look.effects_wet),
                 opacity: look.opacity,
                 blend: blend(look.blend),
@@ -640,6 +802,7 @@ pub(crate) fn routed_items<'a>(
     if shown_items.is_empty() {
         return shown_items;
     }
+    outputs.extend(nest.routes);
     outputs.extend(shown_items.into_iter().rev());
     outputs
 }
