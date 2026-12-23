@@ -245,7 +245,7 @@ export global TimelineData {
     callback zoom-in();
     callback zoom-out();
     callback zoom-fit();
-    // A wheel or trackpad event over the lanes: the deltas, whether Ctrl or Shift were down and the pointer.
+    // A wheel or trackpad event: the deltas, whether it zooms (Ctrl, or over the ruler), whether Shift was down, and the pointer.
     callback wheel(length, length, bool, bool, length);
     callback scrolled-to(length, length);
     callback seek-at(length, bool);
@@ -812,6 +812,11 @@ component RailPointer inherits TouchArea {
         }
     }
     double-clicked => { TimelineData.rail-double-clicked(root.rail, self.mouse-x); }
+    scroll-event(event) => {
+        // The wheel alone zooms here, where there is nothing to scroll up or down.
+        TimelineData.wheel(event.delta-x, event.delta-y, !event.modifiers.shift && event.delta-y != 0, event.modifiers.shift, self.mouse-x);
+        accept
+    }
 }
 
 // What the picked tempo change (`.tempo-editor`) or loop or wait edits, opened under it.
@@ -1213,6 +1218,10 @@ export component TimelineScreen inherits Rectangle {
                         }
                         clicked => { TimelineData.header-clicked(self.mouse-y + TimelineData.scroll-y); }
                         double-clicked => { TimelineData.header-double-clicked(self.mouse-x, self.mouse-y + TimelineData.scroll-y); }
+                        scroll-event(event) => {
+                            TimelineData.wheel(event.delta-x, event.delta-y, event.modifiers.control || event.modifiers.meta, event.modifiers.shift, TimelineData.view-w / 2);
+                            accept
+                        }
                     }
                     Rectangle {
                         y: -TimelineData.scroll-y;
@@ -1489,6 +1498,11 @@ export component TimelineScreen inherits Rectangle {
                         pointer-event(event) => {
                             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x, event.modifiers.alt); }
                             else if event.kind == PointerEventKind.move { if self.pressed { TimelineData.seek-at(self.mouse-x + TimelineData.scroll-x, event.modifiers.alt); } else { TimelineData.hover-at(self.mouse-x + TimelineData.scroll-x, event.modifiers.alt); } }
+                        }
+                        scroll-event(event) => {
+                            // The wheel alone zooms here, where there is nothing to scroll up or down.
+                            TimelineData.wheel(event.delta-x, event.delta-y, !event.modifiers.shift && event.delta-y != 0, event.modifiers.shift, self.mouse-x);
+                            accept
                         }
                     }
                     RailPointer {
