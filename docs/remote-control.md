@@ -120,8 +120,8 @@ The pads are lit from the state of the grid (see [Pad feedback](vj-mode.md#pad-f
 ## Art-Net
 
 A lighting console can drive the VJ grid like a MIDI controller. Enable it in **Preferences > Remote control > Art-Net**
-(off by default). Xhape listens on **UDP port 6454**, the protocol's own, on every interface (or the one you type;
-note that a unicast address does not receive broadcasts), and shares the port with other programs (`SO_REUSEADDR`), so
+(off by default). Xhape listens on **UDP port 6454**, the protocol's own, on every interface, whichever
+[the lights are sent by](dmx-lighting.md#choose-the-network-interface), and shares the port with other programs (`SO_REUSEADDR`), so
 a console monitor on the same machine does not stop it. The page shows the state (**Listening**, or the reason, such as
 a bad interface address) and counts the **packets** received. An optional **universe** keeps only that Port-Address.
 

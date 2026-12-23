@@ -254,6 +254,10 @@ destination merge channel by channel, highest value wins. It is pure and tested 
   SubUni and Net, 512 channels). sACN is an E1.31 data packet (priority 100, a random source id for each socket, universe
   `universe + 1`). Both go over UDP from an unconnected socket, so a closed port is not an error; a destination is
   resolved when the output opens (never from the thread), and broadcast is allowed.
+- **Network interface** (`xhape-engine/src/network.rs`). The one chosen in the preferences is kept for the whole process, and
+  each socket binds to its address (for a multicast host it is the multicast interface too), which is what decides where a
+  broadcast leaves. A sink opens its socket again when the choice changes and two seconds after a send fails; while the
+  interface is not connected it does not open, so nothing leaves by another one. Loopback destinations never bind to it.
 - A destination that cannot be opened is a warning in `OutputInfo.warnings` and an entry of `OutputInfo.cues` with
   `kind: "dmx"`; a send that fails is counted (`Faults.cue_errors`). Nothing logs from `xhape-dmx`.
 - DMX is not sent in a setlist show (`show_events.rs`) yet, and a destination edited while the output runs takes effect
