@@ -145,6 +145,10 @@ pub fn map_screen_from(
                     if edge <= 0.0 {
                         continue;
                     }
+                    // Past the picture's edges there is nothing to show.
+                    if !u.iter().all(|v| (0.0..=1.0).contains(v)) {
+                        continue;
+                    }
                     let rgb = sample(u[0], u[1]);
                     // A layer or group is transparent where it draws nothing.
                     let cover = if quad.source.is_some() {
@@ -275,5 +279,14 @@ mod tests {
         let out = map_screen(&src, (8, 8), &[quad], &[mask], (8, 8));
         assert_eq!(out[(4 * 8 + 1) * 4], 0);
         assert_eq!(out[(4 * 8 + 6) * 4], 200);
+    }
+
+    #[test]
+    fn a_slice_past_the_picture_should_leave_what_is_below() {
+        let src = vec![200u8; 8 * 8 * 4];
+        let mut quad = fitted_quad((8, 8), (8, 8));
+        quad.input = [0.5, 0.0, 1.0, 1.0];
+        let out = map_screen(&src, (8, 8), &[quad], &[], (8, 8));
+        assert_eq!((out[(4 * 8 + 3) * 4], out[(4 * 8 + 4) * 4]), (200, 0));
     }
 }

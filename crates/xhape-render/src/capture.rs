@@ -488,6 +488,58 @@ mod tests {
         assert_eq!(red_pixels(&frames[0].rgba), red_pixels(&cpu));
     }
 
+    #[test]
+    fn a_slice_past_the_picture_should_draw_alike_on_cpu_and_gpu() {
+        let (width, height) = (8, 8);
+        let slice = |input, rotation| crate::Quad {
+            input,
+            rotation,
+            ..crate::fitted_quad((width, height), (width, height))
+        };
+        let white = [255u8; 8 * 8 * 4];
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU part skipped");
+            return;
+        };
+        for (tag, quad) in [
+            slice([-0.5, 0.0, 1.0, 1.0], 0.0),
+            slice([0.0, 0.25, 1.0, 1.0], 0.0),
+            slice([0.0, 0.0, 1.0, 1.0], 90.0),
+            slice([0.5, 0.0, 1.0, 1.0], 180.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let quads = [quad];
+            let cpu = crate::map_screen(&white, (8, 8), &quads, &[], (8, 8));
+            let picture = crate::Picture {
+                id: 1,
+                width: 8,
+                height: 8,
+                pixels: crate::Pixels::Rgba(&white),
+                place: [0.0, 0.0, 1.0, 1.0],
+                projection: None,
+                opacity: 1.0,
+                blend: crate::Blend::Alpha,
+                mixer: None,
+                effects: Default::default(),
+                graph: None,
+                graph_effects: None,
+                nearest: false,
+            };
+            let items = [Item::Picture(picture)];
+            let mut frames = screen.capture_through(
+                &items,
+                (width, height),
+                &quads,
+                &Post::default(),
+                tag as u64,
+            );
+            frames.extend(screen.capture_finish());
+            assert_eq!(frames[0].rgba, cpu, "slice {tag}");
+        }
+    }
+
     /// BC3 pictures keep their alpha: a red block with alpha 0 leaves the white below, and one with
     /// alpha 128 lets it through, half way.
     #[test]

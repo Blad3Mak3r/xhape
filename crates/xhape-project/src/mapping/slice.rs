@@ -61,16 +61,40 @@ pub const FULL_CORNERS: [Point; 4] = [
     Point { x: 0.0, y: 1.0 },
 ];
 
+/// How far four corners (clockwise from the top left) are turned, in radians, in a picture `aspect` times as wide as
+/// it is high; 0 when they are upright, or do not make a rectangle (within 1 % of its diagonal).
+pub fn turn_of(corners: &[Point], aspect: f32) -> f64 {
+    let &[a, b, c, d] = corners else {
+        return 0.0;
+    };
+    let side = |from: Point, to: Point| {
+        (
+            f64::from(to.x - from.x) * f64::from(aspect),
+            f64::from(to.y - from.y),
+        )
+    };
+    let ((x, y), (dx, dy)) = (side(a, b), side(d, c));
+    let ((ex, ey), (fx, fy)) = (side(a, c), side(b, d));
+    let (one, other) = (ex.hypot(ey), fx.hypot(fy));
+    let slack = one.max(other) * 0.01;
+    let turn = y.atan2(x);
+    if (x - dx).hypot(y - dy) > slack || (one - other).abs() > slack || turn.abs() < UPRIGHT {
+        return 0.0;
+    }
+    turn
+}
+
+/// Under this turn (half a degree, in radians) a rectangle counts as upright.
+const UPRIGHT: f64 = 0.0087;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Slice {
     pub id: String,
     pub name: String,
-    /// The part of the composition it shows.
+    /// The part of the composition it shows. What is past the composition's edges shows nothing.
     pub input: Rect,
     /// Degrees the part is turned clockwise about its middle, as the composition is drawn in pixels (0 is upright).
-    /// The upright rectangle stays inside the picture (so a build without rotation still opens the file), and the
-    /// editor keeps the turned corners inside too.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: f32,
     /// Where that part's top left, top right, bottom right and bottom left corners go on the
@@ -213,24 +237,23 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
             return invalid("a slice name is empty or too long");
         }
         let r = slice.input;
-        let inside = |v: f32| (0.0..=1.0).contains(&v);
         if !slice.rotation.is_finite() {
             return invalid("a slice's rotation is not a number");
         }
-        if !(inside(r.x)
-            && inside(r.y)
+        let end = REACH.end() + f32::EPSILON;
+        if !(REACH.contains(&r.x)
+            && REACH.contains(&r.y)
             && r.width >= MIN_SIDE
             && r.height >= MIN_SIDE
-            && r.x + r.width <= 1.0 + f32::EPSILON
-            && r.y + r.height <= 1.0 + f32::EPSILON)
+            && r.x + r.width <= end
+            && r.y + r.height <= end)
         {
-            return invalid("a slice's rectangle is outside the picture");
+            return invalid("a slice's rectangle is too far off the picture");
         }
-        let reach = -CORNER_REACH..=1.0 + CORNER_REACH;
         if !slice
             .corners
             .iter()
-            .all(|p| reach.contains(&p.x) && reach.contains(&p.y))
+            .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y))
         {
             return invalid("a slice's corner is too far off the screen");
         }
@@ -239,7 +262,7 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
                 && mesh
                     .points
                     .iter()
-                    .all(|p| reach.contains(&p.x) && reach.contains(&p.y)))
+                    .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y)))
         {
             return invalid("a slice's mesh is not a grid of points near the screen");
         }

@@ -222,6 +222,10 @@ impl PixelMap {
                 let v = (row as f32 + (j as f32 + 0.5) / nv as f32) / rows;
                 let x = origin.x + u * (right.x - origin.x) + v * (below.x - origin.x);
                 let y = origin.y + u * (right.y - origin.y) + v * (below.y - origin.y);
+                // Past the picture's edges there is nothing to show.
+                if !((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
+                    continue;
+                }
                 let x = ((x * width as f32) as usize).min(width - 1);
                 let y = ((y * height as f32) as usize).min(height - 1);
                 let at = (y * width + x) * 4;
@@ -347,5 +351,22 @@ mod tests {
         assert_eq!(frames[&0][4], 64);
         assert_eq!(PixelOrder::Rgbw.values([200, 120, 100]), [100, 20, 0, 100]);
         assert_eq!(PixelOrder::Grbw.values([200, 120, 100]), [20, 100, 0, 100]);
+    }
+
+    #[test]
+    fn what_is_past_the_picture_should_be_dark() {
+        let picture = [255u8; 4 * 4];
+        let mut two = map(2, 1);
+        two.level = 1.0;
+        let corners = Rect {
+            x: 0.5,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        }
+        .turned_corners(0.0, 1.0);
+        let mut frames = PixelFrames::new();
+        two.write(Some((&picture, (2, 2))), corners, &mut frames);
+        assert_eq!(frames[&two.universe][..6], [255, 255, 255, 0, 0, 0]);
     }
 }

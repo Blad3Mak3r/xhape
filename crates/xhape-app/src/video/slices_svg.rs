@@ -18,7 +18,7 @@ use crate::App;
 const DEFAULT_SIZE: (u32, u32) = (1920, 1080);
 /// Longest slice name, as the project keeps it.
 const MAX_NAME: usize = 80;
-/// How far a corner may go past the screen, as a fraction of it.
+/// How far a corner may go past the screen or the composition, as a fraction of it.
 const REACH: f32 = 1.0;
 /// Smallest side of an input rectangle, as a fraction of the picture.
 const MIN_SIDE: f32 = 0.005;
@@ -124,12 +124,13 @@ fn bounds(points: &[(f32, f32)], (w, h): (f32, f32)) -> (f32, f32, f32, f32) {
 
 fn input_rect(points: &[(f32, f32)], size: (f32, f32)) -> Rect {
     let (x0, y0, x1, y1) = bounds(points, size);
-    let (x0, y0) = (x0.clamp(0.0, 1.0 - MIN_SIDE), y0.clamp(0.0, 1.0 - MIN_SIDE));
+    let start = |v: f32| v.clamp(-REACH, 1.0 + REACH - MIN_SIDE);
+    let (x0, y0) = (start(x0), start(y0));
     Rect {
         x: x0,
         y: y0,
-        width: (x1.clamp(0.0, 1.0) - x0).max(MIN_SIDE),
-        height: (y1.clamp(0.0, 1.0) - y0).max(MIN_SIDE),
+        width: (x1.clamp(-REACH, 1.0 + REACH) - x0).max(MIN_SIDE),
+        height: (y1.clamp(-REACH, 1.0 + REACH) - y0).max(MIN_SIDE),
     }
 }
 
@@ -239,7 +240,17 @@ mod tests {
                 },
                 [p(0.1, 0.1), p(0.6, 0.2), p(0.55, 0.9), p(0.05, 0.8)],
             ),
-            slice("Left wall", Rect::FULL, FULL_CORNERS),
+            // Hanging off the composition.
+            slice(
+                "Left wall",
+                Rect {
+                    x: -0.25,
+                    y: 0.5,
+                    width: 0.5,
+                    height: 1.0,
+                },
+                FULL_CORNERS,
+            ),
         ];
         let svg = slices_to_svg(&screen, (1000, 500));
         let mut n = 0;

@@ -78,10 +78,8 @@ export global AoData {
     in property <[AoGrip]> grips;
     in property <[AoMark]> marks;
     // The box round what is picked, in fractions; the width is zero when there is none.
-    in property <float> box-x;
-    in property <float> box-y;
-    in property <float> box-w;
-    in property <float> box-h;
+    // The box round what is picked, turned with it.
+    in property <string> frame-path;
     // The grid and the guides of a snap, as the commands of a path in a box 1000 high and `aspect` times that wide.
     in property <string> grid-path;
     in property <string> guides-path;
@@ -425,13 +423,18 @@ component Canvas inherits Rectangle {
         stroke-width: 1px;
         opacity: shape.hidden ? 0.25 : 0.6;
     }
-    if AoData.box-w > 0 : Rectangle {
-        x: AoData.box-x * root.width;
-        y: AoData.box-y * root.height;
-        width: AoData.box-w * root.width;
-        height: AoData.box-h * root.height;
-        border-width: 1px;
-        border-color: Theme.ink;
+    if AoData.frame-path != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000 * AoData.aspect;
+        viewbox-height: 1000;
+        commands: AoData.frame-path;
+        stroke: Theme.ink;
+        stroke-width: 1px;
     }
     if AoData.guides-path != "": Path {
         x: 0;
