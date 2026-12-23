@@ -181,7 +181,8 @@ pub struct VideoOutputs {
     mapping_monitor: Mutex<MonitorFrames>,
     /// The editor's preview of the selected clip: its own clock, playhead and decoders.
     preview: Arc<Mutex<Preview>>,
-    card_preview: Mutex<CardPreview>,
+    /// The cards the monitors of each screen show, by screen id.
+    card_previews: Mutex<HashMap<String, CardPreview>>,
 }
 
 /// The editor's monitor keeps its own GPU resources and CPU fallback history.
@@ -191,6 +192,8 @@ struct MonitorFrames {
     gpu: monitor_gpu::MonitorGpu,
     scoped_gpu: monitor_gpu::MonitorGpu,
     blackout: bool,
+    /// The last picture had something in it.
+    playing: bool,
     history: xhape_render::History,
     last: Option<Instant>,
     /// The grid copied from the session, the revision it was copied at, and its modulated copy.
@@ -216,10 +219,10 @@ impl VideoOutputs {
         for monitor in [&self.monitor, &self.mapping_monitor] {
             *monitor.lock().unwrap_or_else(PoisonError::into_inner) = MonitorFrames::default();
         }
-        *self
-            .card_preview
+        self.card_previews
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = CardPreview::default();
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 }
 
@@ -304,12 +307,6 @@ impl App {
     /// Shows or hides the test pattern where there is no picture.
     pub fn video_output_pattern(&self, on: bool) {
         self.video_output.set_pattern(on);
-    }
-
-    /// The test cards laid out on the composition for Advanced Output (see
-    /// [`VideoOutputs::card_preview`]).
-    pub fn video_card_preview(&self, screen: &str, revision: u32) -> Vec<u8> {
-        self.video_output.card_preview(self, screen, revision)
     }
 
     /// The displays and the state of each screen, as the setup page and the Advanced Output show them. It asks the

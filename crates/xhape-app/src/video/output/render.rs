@@ -295,9 +295,13 @@ impl Render {
         if self.screen.surface_stale() {
             renew_surface(self.windowing.as_ref(), &mut self.screen);
         }
+        let mut quads = std::borrow::Cow::Borrowed(&self.quads);
+        if card {
+            cut_cards(quads.to_mut(), |at| on.contains(&at));
+        }
         let presented = self
             .screen
-            .draw(&pictures, self.card_size, &self.quads, &self.masks, post)
+            .draw(&pictures, self.card_size, &quads, &self.masks, post)
             .unwrap_or_else(|_| {
                 self.metrics.failed();
                 false
@@ -485,13 +489,7 @@ impl Render {
         let mut card_slices: Vec<CardSlice> = shown.map(card_slice).collect();
         if card_slices.is_empty() {
             // No slices: the card is of the whole picture, under the screen's name.
-            card_slices.push(CardSlice {
-                name: self.screen_name.clone(),
-                input: [0.0, 0.0, 1.0, 1.0],
-                rotation: 0.0,
-                card: Default::default(),
-                logo: None,
-            });
+            card_slices.push(whole_card(&self.screen_name));
         }
         with_logos(&mut card_slices, &self.session, self.probes.cache());
         let size = picture;

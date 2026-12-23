@@ -325,6 +325,10 @@ of 1536 x 768). The settings live in the project, per slice, in **Advanced Outpu
 
 ![The Test card section of a slice's inspector](./screenshots/test-card-settings.png)
 
+**Advanced Output** and the monitors of the screens show the cards where the output does, with the moving part still. In
+**Input selection** they lie on the composition, over the part each slice cuts. A slice that cuts a layer or a group
+shows its card too.
+
 | Setting | Does |
 | --- | --- |
 | **Show on this slice** | Lays this slice's card over the show even while the output's card is off, to test one slice while the others play. **Show test card** (Ctrl+Shift+L) shows every slice's card and replaces the picture. |

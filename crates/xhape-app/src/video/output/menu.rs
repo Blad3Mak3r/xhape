@@ -213,14 +213,15 @@ impl VideoOutputs {
         });
         let (ow, oh) = chosen.unwrap_or_else(|| composition_size(&session, app.video_probes()));
         let off = !found.enabled || self.controls.disabled.load(Ordering::Relaxed);
-        let width = MONITOR_WIDTH;
-        let height = (u64::from(width) * u64::from(oh) / u64::from(ow)).max(1) as u32;
-        let rgba = if off {
-            [0, 0, 0, 255].repeat((width * height) as usize)
+        let height = |width| (u64::from(width) * u64::from(oh) / u64::from(ow)).max(1) as u32;
+        let (width, rgba) = if off {
+            let pixels = MONITOR_WIDTH * height(MONITOR_WIDTH);
+            (MONITOR_WIDTH, [0, 0, 0, 255].repeat(pixels as usize))
         } else {
             let Some(frame) = self.composition(app)? else {
                 return Ok(Vec::new());
             };
+            let frame = self.carded(app, &found, frame);
             let size = composition_size(&session, app.video_probes());
             let (cw, ch) = (
                 usize::from(u16::from_le_bytes([frame[0], frame[1]])),
@@ -230,7 +231,7 @@ impl VideoOutputs {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .grid_shared();
-            let quads: Vec<Quad> = if found.slices.is_empty() {
+            let mut quads: Vec<Quad> = if found.slices.is_empty() {
                 vec![xhape_render::fitted_quad(size, (ow, oh))]
             } else {
                 found
@@ -242,6 +243,11 @@ impl VideoOutputs {
                     })
                     .collect()
             };
+            let everywhere = self.cards_everywhere();
+            let shown: Vec<_> = found.slices.iter().filter(|s| !s.hidden).collect();
+            cut_cards(&mut quads, |at| {
+                everywhere || shown.get(at).is_some_and(|s| s.test_card.show)
+            });
             // The picture of each layer or group a slice cuts, as drawn before the composition's
             // effects; the rest cut the composition.
             let mut cut: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -273,16 +279,19 @@ impl VideoOutputs {
                 cut.iter()
                     .map(|(route, frame)| (Some(*route), &frame[4..], size_of(frame))),
             );
-            xhape_render::map_screen_from(
+            // As sharp as the composition is: more than usual while it has the test card.
+            let width = MONITOR_WIDTH.max(cw as u32);
+            let rgba = xhape_render::map_screen_from(
                 &pictures,
                 &quads,
                 &masks_of(&found.masks),
-                (width as usize, height as usize),
-            )
+                (width as usize, height(width) as usize),
+            );
+            (width, rgba)
         };
         let mut out = Vec::with_capacity(rgba.len() + 4);
         out.extend_from_slice(&(width as u16).to_le_bytes());
-        out.extend_from_slice(&(height as u16).to_le_bytes());
+        out.extend_from_slice(&(height(width) as u16).to_le_bytes());
         out.extend_from_slice(&rgba);
         Ok(out)
     }
