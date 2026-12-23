@@ -83,6 +83,101 @@ pub enum ScreenOp {
         id: String,
         enabled: bool,
     },
+    /// Fades every slice that shares part of the picture with a neighbour over exactly that part, on whichever
+    /// screens they are, so that their projectors blend. Sides that share nothing keep their fade.
+    BlendOverlaps,
+}
+
+/// A side of a slice that shares part of the picture with a neighbour: its screen and slice by place, and how much
+/// of the slice's width or height is shared.
+struct Overlap {
+    at: (usize, usize),
+    side: EdgeField,
+    share: f32,
+}
+
+/// Every shared side of the visible slices of the enabled screens. Two slices are neighbours along one axis when
+/// they cover at least half of each other's smaller side along the other (so the slices of a grid that only meet at
+/// a corner are not). A turned slice has no side to fade.
+fn overlaps(screens: &[VideoScreen]) -> Vec<Overlap> {
+    let slices: Vec<_> = screens
+        .iter()
+        .enumerate()
+        .filter(|(_, screen)| screen.enabled)
+        .flat_map(|(s, screen)| {
+            let slices = screen.slices.iter().enumerate();
+            slices.map(move |(i, slice)| ((s, i), slice))
+        })
+        .filter(|(_, slice)| !slice.hidden && slice.rotation == 0.0)
+        .collect();
+    let mut found = Vec::new();
+    for (at, a) in &slices {
+        for (other, b) in &slices {
+            if a.source != b.source {
+                continue;
+            }
+            let across = |r: Rect| (r.x, r.width);
+            let down = |r: Rect| (r.y, r.height);
+            for (along, beside, sides) in [
+                (
+                    across as fn(Rect) -> (f32, f32),
+                    down as fn(Rect) -> (f32, f32),
+                    [EdgeField::Right, EdgeField::Left],
+                ),
+                (down, across, [EdgeField::Bottom, EdgeField::Top]),
+            ] {
+                let ((from, size), (next, next_size)) = (along(a.input), along(b.input));
+                let ((p, s), (q, t)) = (beside(a.input), beside(b.input));
+                let shared = from + size - next;
+                let facing = (p + s).min(q + t) - p.max(q);
+                // `a` comes first and ends inside `b`; the pair the other way round is found on its own turn.
+                if from < next
+                    && from + size < next + next_size
+                    && shared > 1e-4
+                    && facing >= s.min(t) / 2.0
+                {
+                    found.push(Overlap {
+                        at: *at,
+                        side: sides[0],
+                        share: shared / size,
+                    });
+                    found.push(Overlap {
+                        at: *other,
+                        side: sides[1],
+                        share: shared / next_size,
+                    });
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether [`ScreenOp::BlendOverlaps`] has anything to fade.
+pub fn has_overlaps(screens: &[VideoScreen]) -> bool {
+    !overlaps(screens).is_empty()
+}
+
+/// With two neighbours on one side, the fade covers the wider overlap.
+fn blend_overlaps(screens: &mut [VideoScreen]) {
+    let found = overlaps(screens);
+    let side = |screens: &mut [VideoScreen], overlap: &Overlap, set: fn(f32, f32) -> f32| {
+        let edge = &mut screens[overlap.at.0].slices[overlap.at.1].soft_edge;
+        let value = match overlap.side {
+            EdgeField::Left => &mut edge.left,
+            EdgeField::Right => &mut edge.right,
+            EdgeField::Top => &mut edge.top,
+            EdgeField::Bottom => &mut edge.bottom,
+            EdgeField::Gamma => return,
+        };
+        *value = set(*value, overlap.share.clamp(0.0, 1.0));
+    };
+    for overlap in &found {
+        side(screens, overlap, |_, _| 0.0);
+    }
+    for overlap in &found {
+        side(screens, overlap, f32::max);
+    }
 }
 
 /// The screens of an output with the main one first, as `screens` lists them or made when it does
@@ -221,6 +316,7 @@ pub fn edit_screens(
             screen_mut(screens, &id)?.fullscreen = fullscreen;
         }
         ScreenOp::Enable { id, enabled } => screen_mut(screens, &id)?.enabled = enabled,
+        ScreenOp::BlendOverlaps => blend_overlaps(screens),
     }
     Ok(())
 }
@@ -396,5 +492,63 @@ mod tests {
             .map(|slice| slice.id)
             .collect();
         assert_eq!(ids, ["s1"]);
+    }
+
+    /// A screen per input rectangle, with one slice that shows it.
+    fn walls(inputs: &[Rect]) -> Vec<VideoScreen> {
+        inputs
+            .iter()
+            .enumerate()
+            .map(|(at, input)| {
+                let mut screen = VideoScreen::main();
+                screen.id = format!("s{at}");
+                screen.slices = added();
+                screen.slices[0].input = *input;
+                screen
+            })
+            .collect()
+    }
+
+    fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn overlapping_slices_should_fade_over_what_they_share() {
+        let mut screens = walls(&[rect(0.0, 0.0, 0.6, 1.0), rect(0.5, 0.0, 0.5, 1.0)]);
+        screens[0].slices[0].soft_edge.top = 0.3;
+        screens[0].slices[0].soft_edge.right = 0.9;
+        assert!(has_overlaps(&screens));
+        edit_screens(&mut screens, ScreenOp::BlendOverlaps, String::new).unwrap();
+        // The main screen joins the list first.
+        let edge = |screens: &[VideoScreen], at: usize| screens[at + 1].slices[0].soft_edge;
+        let (left, right) = (edge(&screens, 0), edge(&screens, 1));
+        assert!((left.right - 1.0 / 6.0).abs() < 1e-5, "{left:?}");
+        assert!((right.left - 0.2).abs() < 1e-5, "{right:?}");
+        assert_eq!((left.left, left.top, right.right), (0.0, 0.3, 0.0));
+    }
+
+    #[test]
+    fn only_neighbours_should_be_blended() {
+        // A grid of two by two: each slice blends with the one beside and the one below, not with the opposite one.
+        let mut grid = walls(&[
+            rect(0.0, 0.0, 0.6, 0.6),
+            rect(0.4, 0.0, 0.6, 0.6),
+            rect(0.0, 0.4, 0.6, 0.6),
+            rect(0.4, 0.4, 0.6, 0.6),
+        ]);
+        assert_eq!(overlaps(&grid).len(), 8);
+        grid[1].enabled = false;
+        grid[2].slices[0].hidden = true;
+        assert!(!has_overlaps(&grid));
+        let apart = walls(&[rect(0.0, 0.0, 0.5, 1.0), rect(0.5, 0.0, 0.5, 1.0)]);
+        assert!(!has_overlaps(&apart));
+        let same = walls(&[Rect::FULL, Rect::FULL]);
+        assert!(!has_overlaps(&same));
     }
 }
