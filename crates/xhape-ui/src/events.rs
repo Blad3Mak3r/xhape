@@ -59,8 +59,8 @@ pub fn bridge(app: &Arc<App>) {
             let project_id = state.project.meta.id.clone();
             let graphs = state.project.vj.graphs.clone();
             crate::shell::on_vj(move |editor| editor.graph_changed(&project_id, graphs));
-            on_ui(|shell| shell.graph_changed());
         }
+        Event::GraphPatchesChanged(_) => on_ui(|shell| shell.graph_changed()),
         Event::VjControl(controlled) => {
             let controlled = controlled.clone();
             crate::shell::on_vj(move |editor| editor.controlled(*controlled));

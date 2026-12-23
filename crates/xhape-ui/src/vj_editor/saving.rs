@@ -14,16 +14,26 @@ impl VjEditor {
     }
 
     pub(super) fn step_document(self: &Rc<Self>, step: impl FnOnce(&mut Document)) {
-        let project = {
+        let (project, shared) = {
             let mut state = self.state.borrow_mut();
+            let graphs = state.document.project().vj.graphs.clone();
             step(&mut state.document);
-            state.document.project().clone()
+            let project = state.document.project().clone();
+            let shared = xhape_app::history::shared_edits(&graphs, &project.vj.graphs);
+            (project, shared)
         };
         self.after_edit();
         // The backend keeps the project the window shows.
         self.background(
-            move |app| app.project_sync(project).map_err(|err| err.to_string()),
-            |editor, synced| match synced {
+            move |app| {
+                let mut active = app.project_sync(project)?;
+                // The backend keeps its own graph library: the values the step changed are edits of it.
+                for op in shared {
+                    active = app.vj_edit(None, op)?.active;
+                }
+                Ok(active)
+            },
+            |editor, synced: xhape_project::Result<String>| match synced {
                 Ok(active) => editor.state.borrow_mut().document.set_active(active),
                 Err(err) => log::warn!("the project was not synced: {err}"),
             },

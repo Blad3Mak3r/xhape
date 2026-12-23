@@ -47,7 +47,7 @@ Each node that makes an image shows a small live thumbnail in its header: the gr
 
 ### Control a graph from the VJ window
 
-Select a node and check **Expose in VJ** beside an unwired numeric input. Give the control a name and choose its **Control type**: a **Number** with a **Minimum** and **Maximum**, or a **Toggle** that is off or on. A new number takes the input's own range, or 0 to 1, widened to twice the value when that is larger. An input that offers a choice, such as a **Blend** mode, is exposed as a number: its range runs from the first option, 0, to the last. Apply the graph. The control appears in the clip inspector for a generator, in the effect row for an effect, or in the Composition inspector for the active mixer. Type a value or scrub it to change the picture live.
+Select a node and check **Expose in VJ** beside an unwired numeric input. Give the control a name and choose its **Control type**: a **Number** with a **Minimum** and **Maximum**, or a **Toggle** that is off or on. A new number takes the input's own range, or 0 to 1, widened to twice the value when that is larger. An input that offers a choice, such as a **Blend** mode, is exposed as a number: its range runs from the first option, 0, to the last. Apply the graph. The control appears in the clip inspector for a generator, in the effect row for an effect, in the Layer or Group inspector for the mixer picked as its **Blend**, or in the Composition inspector for the active mixer. Type a value or scrub it to change the picture live.
 
 ![A Solid color node selected in the Graph editor: the Inspector shows its colour, Red, Green, Blue and Alpha inputs, with Expose in VJ checked for Blue and the control named Blue](./screenshots/graph-editor-expose.jpg)
 
@@ -55,7 +55,7 @@ Each clip or effect that uses the graph keeps its own value of every control, so
 
 A graph control behaves like a built-in setting. A number has a **~** button for [modulation](./vj-mode.md#modulation) over the control's range, and in map mode it can be [mapped](./remote-control.md) to a MIDI control or an OSC address and linked to a dashboard knob. A toggle can be mapped and linked too, as a number from 0 to 1 that is on from one half, but it cannot be modulated.
 
-The mixer you activate with **Use for layer blending** is one for the whole show, so its controls change the graph itself and are shared by every use of it. A mixer picked for a layer or a group keeps its own value of every control, like a clip does. Save the VJ project to keep the values on disk. Connecting a wire to an exposed input removes its control.
+The mixer you activate with **Use for layer blending** is one for the whole show, so its controls change the graph itself and are shared by every use of it. You undo a change to them in the main VJ window, like any other edit there; a value you applied from the Graph editor since then stays. A mixer picked for a layer or a group keeps its own value of every control, like a clip does. Save the VJ project to keep the values on disk. Connecting a wire to an exposed input removes its control.
 
 ### Built-in effects
 
@@ -335,7 +335,7 @@ Xhape refuses, with a message that says why: more than one pass in `PASSES`, `PE
 
 ## Undo, save and share
 
-- The editor has its own draft history. Use **Undo** and **Redo**, or **Ctrl+Z** and **Ctrl+Shift+Z**. On macOS, use **Command** in place of **Ctrl**. The main VJ window's history records applied project changes.
+- The editor has its own draft history. Use **Undo** and **Redo**, or **Ctrl+Z** and **Ctrl+Shift+Z**. On macOS, use **Command** in place of **Ctrl**. The main VJ window has a history of its own, which never takes back what you applied from the Graph editor.
 - **Apply graph** adds or updates the graph in the open project. To keep it on disk, save the VJ project from the main window.
 - **Export graph…** writes the current valid graph, including draft edits, to a `.xhapegraph` file. **Import graph…** opens that file as a new draft. Apply it to add a separate graph to the current project.
-- Subgraphs are part of the graph and go with it. Macros are part of the project: **Apply graph** keeps them, and **Update macro** changes every graph that has a copy (undo it from the main window's history).
+- Subgraphs are part of the graph and go with it. Macros are part of the project: **Apply graph** keeps them, and **Update macro** changes every graph that has a copy (it cannot be undone).

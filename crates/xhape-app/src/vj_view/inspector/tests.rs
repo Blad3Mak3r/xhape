@@ -1516,3 +1516,63 @@ fn a_modulated_graph_control_should_open_its_modulation() {
             .any(|row| row.depth == 1)
     );
 }
+
+#[test]
+fn a_control_of_the_composition_mixer_should_be_a_step_of_the_main_history() {
+    let scratch = tempfile::tempdir().unwrap();
+    let app = App::new(crate::Paths {
+        data: scratch.path().join("data"),
+        logs: scratch.path().join("logs"),
+        cache: scratch.path().join("cache"),
+    });
+    let new = app
+        .project_new("Show".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+        .unwrap();
+    let id = Some(new.project.meta.id.clone());
+    app.graph_save(exposing("mix", PatchKind::Mixer), None, id.clone())
+        .unwrap();
+    app.graph_activate("mix", id).unwrap();
+    let mut project = new.project;
+    project.vj.graphs = app
+        .session()
+        .lock()
+        .unwrap()
+        .vj_project()
+        .unwrap()
+        .vj
+        .graphs
+        .clone();
+    let mut document = Document::new(project);
+    let value = |project: &Project| {
+        let state = State {
+            tab: Tab::Composition,
+            ..State::default()
+        };
+        let nothing = Focus {
+            clip: None,
+            layer: None,
+        };
+        let rows = of(project, &state, &nothing);
+        let key = project.vj.graphs.patches[0].exposed[0].key();
+        let row = find(&rows, &format!("composition/graph/{key}"));
+        row.number(0).unwrap().clone()
+    };
+    let start = value(document.project());
+    assert!(drag(&app, &mut document, start.at(0.4).unwrap()).unwrap());
+    commit(&app, &mut document, start.at(0.2).unwrap(), true).unwrap();
+    assert!((value(document.project()).value - 0.2).abs() < 1e-6);
+    let graphs = document.project().vj.graphs.clone();
+    document.undo();
+    assert_eq!(value(document.project()).value, 1.0);
+    // The backend keeps its library, so the step reaches it as edits.
+    let edits = crate::history::shared_edits(&graphs, &document.project().vj.graphs);
+    assert_eq!(edits.len(), 1);
+    app.project_sync(document.project().clone()).unwrap();
+    for op in edits {
+        app.vj_edit(None, op).unwrap();
+    }
+    let kept = app.graph_patches().unwrap();
+    assert_eq!(kept, document.project().vj.graphs.patches);
+    document.redo();
+    assert!((value(document.project()).value - 0.2).abs() < 1e-6);
+}

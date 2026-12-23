@@ -205,7 +205,7 @@ Deleting clips, layers, columns and decks without confirmation is kept as is: ev
 | --- | --- | --- |
 | T1 | Few or no tests for what enters undo in `xhape-app/src/history.rs` when the VJ window edits, `vj/control.rs` (`VjRunner`) beyond gestures, `vj/link.rs`, `timecode_in.rs`, `vj/audio.rs` and the requests of `osc_api.rs`. | open |
 | T2 | `docs/video.md:210-211` says clip sound is not played yet; stale. | done (this PR) |
-| T3 | Graph shared-parameter edits cannot be undone but do mark the project unsaved (`Document::set_graphs` in `xhape-app/src/history.rs`); undocumented. | open |
+| T3 | Graph shared-parameter edits cannot be undone but do mark the project unsaved (`Document::set_graphs` in `xhape-app/src/history.rs`); undocumented. The controls a graph exposes were also missing from the inspector since the move to Slint. | done: the inspector shows them again (`vj_view/inspector/graph.rs`), and the main window's history undoes the shared ones |
 
 ## Order of work
 
