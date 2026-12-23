@@ -7,8 +7,8 @@ use std::rc::Rc;
 use xhape_project::VideoAsset;
 use xhape_project::mapping::{
     Axis, CardMode, EdgeField, Fixture, FixtureOp, MAIN_SCREEN, MAX_MESH_CELLS, MappingOp, Mask,
-    MaskOp, MaskShape, Numbering, RectField, SavedFixture, Scheme, ScreenOp, Size, Slice,
-    SliceSource, TestCard, VideoScreen, tilt_of,
+    MaskOp, MaskShape, NDI_DISPLAY, Numbering, RectField, SavedFixture, Scheme, ScreenOp, Size,
+    Slice, SliceSource, TestCard, VideoScreen, tilt_of,
 };
 use xhape_project::vj::Vj;
 
@@ -895,8 +895,21 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
 fn screen_note(status: &ScreenStatus) -> Word {
     if let Some(error) = &status.error {
         Word::with("setup.video.error", error)
+    } else if let Some(ndi) = status.ndi {
+        let count = ndi.receivers.to_string();
+        if ndi.program {
+            Word::with("setup.video.ndiProgram", &count)
+        } else if ndi.preview {
+            Word::with("setup.video.ndiPreview", &count)
+        } else {
+            Word::with("setup.video.ndiOpen", &count)
+        }
     } else if status.missing {
-        k("setup.video.missing")
+        if status.chosen.as_deref() == Some(NDI_DISPLAY) {
+            k("setup.video.ndiMissing")
+        } else {
+            k("setup.video.missing")
+        }
     } else if status.open {
         k("setup.video.open")
     } else if status.chosen.is_some() {
@@ -974,15 +987,20 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                 .enumerate()
                 .map(|(i, d)| display_label(d, i)),
         );
+        options.push(k("setup.video.ndi"));
+        let ids: Vec<String> = displays
+            .iter()
+            .map(|d| d.id.clone())
+            .chain([NDI_DISPLAY.to_owned()])
+            .collect();
         let mut current = Some(0);
         if let Some(id) = &chosen {
-            current = displays.iter().position(|d| d.id == *id).map(|at| at + 1);
+            current = ids.iter().position(|d| d == id).map(|at| at + 1);
             if current.is_none() {
                 options.push(Word::with("setup.video.disconnected", id));
                 current = Some(options.len() - 1);
             }
         }
-        let ids: Vec<String> = displays.iter().map(|d| d.id.clone()).collect();
         rows.push(
             Row::new(k("setup.video.display"), Body::Select { options, current }).picking({
                 let sid = sid.clone();
@@ -1038,9 +1056,12 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                 )
             }
         });
-        rows.push(windowed);
-        if mode == 0 {
-            rows.push(Row::new(k("setup.video.mainNote"), Body::Note));
+        // A screen sent through NDI has no window.
+        if chosen.as_deref() != Some(NDI_DISPLAY) {
+            rows.push(windowed);
+            if mode == 0 {
+                rows.push(Row::new(k("setup.video.mainNote"), Body::Note));
+            }
         }
         rows.push(Row::new(screen_note(status), Body::Note));
     }

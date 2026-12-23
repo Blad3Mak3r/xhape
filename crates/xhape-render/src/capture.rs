@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::{Item, Post, Quad, Screen, SharedGpu, compose};
+use crate::{Item, Mask, Post, Quad, Screen, SharedGpu, compose};
 
 /// What a frame is read back in: what the window's sRGB surface holds.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -163,15 +163,17 @@ impl Screen {
         post: &Post,
         tag: u64,
     ) -> Vec<Captured> {
-        self.capture_through(items, composition, &[], post, tag)
+        self.capture_through(items, composition, &[], &[], post, tag)
     }
 
-    /// [`Self::capture`] with the picture cut and placed by `quads`, as an output window shows it.
+    /// [`Self::capture`] with the picture cut and placed by `quads` and hidden by `masks`, as an
+    /// output window shows it.
     pub fn capture_through(
         &mut self,
         items: &[Item<'_>],
         composition: (u32, u32),
         quads: &[Quad],
+        masks: &[Mask],
         post: &Post,
         tag: u64,
     ) -> Vec<Captured> {
@@ -192,19 +194,21 @@ impl Screen {
         let _ = self.device.poll(wgpu::PollType::Poll);
         done.extend(capture.harvest());
         if capture.slots.iter().any(|slot| slot.tag.is_none()) {
-            self.draw_into(&mut capture, items, composition, quads, post, tag);
+            self.draw_into(&mut capture, items, composition, quads, masks, post, tag);
         }
         self.capture = Some(capture);
         done
     }
 
     /// Draws a frame into `capture` and starts copying it into a free slot.
+    #[allow(clippy::too_many_arguments)]
     fn draw_into(
         &mut self,
         capture: &mut Capture,
         items: &[Item<'_>],
         composition: (u32, u32),
         quads: &[Quad],
+        masks: &[Mask],
         post: &Post,
         tag: u64,
     ) {
@@ -217,6 +221,7 @@ impl Screen {
             items,
             composition,
             quads,
+            masks,
             post,
         );
         let Some(slot) = capture.slots.iter_mut().find(|slot| slot.tag.is_none()) else {
@@ -272,7 +277,16 @@ impl Screen {
         });
         let size = (target.width(), target.height());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.encode_frame(&mut encoder, &view, size, items, composition, &[], post);
+        self.encode_frame(
+            &mut encoder,
+            &view,
+            size,
+            items,
+            composition,
+            &[],
+            &[],
+            post,
+        );
         self.queue.submit([encoder.finish()]);
         true
     }
@@ -310,10 +324,11 @@ impl Screen {
         items: &[Item<'_>],
         composition: (u32, u32),
         quads: &[Quad],
+        masks: &[Mask],
         post: &Post,
     ) {
         (self.config.width, self.config.height) = size;
-        let staged = self.stage(items, composition, quads, &[], post, encoder);
+        let staged = self.stage(items, composition, quads, masks, post, encoder);
         self.draw_composition(
             encoder,
             &staged.steps,
@@ -532,6 +547,7 @@ mod tests {
                 &items,
                 (width, height),
                 &quads,
+                &[],
                 &Post::default(),
                 tag as u64,
             );
@@ -1111,7 +1127,7 @@ mod tests {
             eprintln!("no graphics adapter: GPU source test skipped");
             return;
         };
-        let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 1);
+        let mut frames = screen.capture_through(&items, (8, 4), &quads, &[], &Post::default(), 1);
         frames.extend(screen.capture_finish());
         let frame = frames.first().expect("the frame arrives");
         // Left: the composition (green). Right: the routed layer (red); the quad of a route that is
@@ -1119,7 +1135,7 @@ mod tests {
         assert_eq!(&frame.rgba[..4], [0, 255, 0, 255]);
         assert_eq!(&frame.rgba[28..32], [255, 0, 0, 255]);
         let quads = [half(0.0, None), half(0.5, Some(9))];
-        let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 2);
+        let mut frames = screen.capture_through(&items, (8, 4), &quads, &[], &Post::default(), 2);
         frames.extend(screen.capture_finish());
         assert_eq!(&frames[0].rgba[28..32], [0, 0, 0, 255]);
     }
@@ -1155,7 +1171,7 @@ mod tests {
             eprintln!("no graphics adapter: GPU mesh test skipped");
             return;
         };
-        let mut frames = screen.capture_through(&items, (8, 8), &quads, &Post::default(), 1);
+        let mut frames = screen.capture_through(&items, (8, 8), &quads, &[], &Post::default(), 1);
         frames.extend(screen.capture_finish());
         let rgba = &frames[0].rgba;
         let pixel = |x: usize, y: usize| &rgba[(y * 8 + x) * 4..][..3];
@@ -1210,7 +1226,7 @@ mod tests {
             eprintln!("no graphics adapter: GPU source test skipped");
             return;
         };
-        let mut frames = screen.capture_through(&items, (4, 4), &[quad], &Post::default(), 1);
+        let mut frames = screen.capture_through(&items, (4, 4), &[quad], &[], &Post::default(), 1);
         frames.extend(screen.capture_finish());
         let pixel = &frames[0].rgba[..4];
         // Half red over black (188 once sRGB encoded); the green drawn over the group in the composition is not in it.

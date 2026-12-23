@@ -25,6 +25,7 @@ use std::time::{Duration, Instant, SystemTime};
 use xhape_engine::output::PositionReader;
 use xhape_engine::transport::TransportState;
 use xhape_project::Timeline;
+use xhape_project::mapping::NDI_DISPLAY;
 use xhape_render::pattern::{CardSlice, Logo};
 use xhape_render::{GraphMedia, Mask, Picture, Pixels, Quad, Screen};
 use xhape_video::{Cue, VideoDeck};
@@ -36,6 +37,7 @@ mod grid;
 pub(crate) use grid::tick_grid;
 pub(crate) mod menu;
 mod monitor_gpu;
+mod ndi;
 pub(crate) use self::monitor_gpu::shared_picture_gpu;
 pub use self::monitor_gpu::{MonitorFrame, MonitorTexture, gpu_shared, share_gpu};
 pub(crate) mod outputs;
@@ -97,10 +99,30 @@ pub struct ScreenStatus {
     pub missing: bool,
     /// Why the window could not draw, when it could not.
     pub error: Option<String>,
+    /// Who is watching a screen sent through NDI, while it is sent.
+    pub ndi: Option<NdiAudience>,
+}
+
+/// Who is watching a screen sent through NDI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NdiAudience {
+    pub receivers: u32,
+    /// A receiver has it on air.
+    pub program: bool,
+    /// A receiver has it next to go on air.
+    pub preview: bool,
+}
+
+/// Where a screen is drawn.
+#[derive(Clone)]
+enum Surface {
+    Window(Arc<dyn OutputWindow>),
+    Ndi(Arc<xhape_ndi::Sender>),
 }
 
 struct Live {
-    window: Arc<dyn OutputWindow>,
+    surface: Surface,
     display: String,
     name: String,
     stop: Arc<AtomicBool>,
@@ -288,8 +310,11 @@ fn displays(app: &App) -> Vec<(Display, Monitor)> {
         .collect()
 }
 
-/// Whether the display named `id` is connected.
+/// Whether the display named `id` is connected; for NDI, whether this computer can send it.
 pub fn connected(app: &App, id: &str) -> bool {
+    if id == NDI_DISPLAY {
+        return xhape_ndi::available();
+    }
     displays(app).iter().any(|(display, _)| display.id == id)
 }
 

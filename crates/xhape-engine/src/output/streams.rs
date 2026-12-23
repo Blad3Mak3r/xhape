@@ -425,6 +425,7 @@ pub(super) fn build<T, F>(
 ) -> Result<cpal::Stream, OutputError>
 where
     T: SizedSample + FromSample<f32>,
+    f32: FromSample<T>,
     F: Fill,
 {
     device

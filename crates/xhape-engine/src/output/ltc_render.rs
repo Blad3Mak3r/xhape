@@ -129,7 +129,10 @@ impl Renderer {
     }
 
     /// Fills one interleaved buffer. `now` is [`SharedClock::now`] at the time of the call.
-    pub fn render<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64) {
+    pub fn render<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64)
+    where
+        f32: FromSample<T>,
+    {
         if self.show.is_none()
             && let Some(plan) = self.shared.show_plan.get()
         {
@@ -257,6 +260,7 @@ impl Renderer {
                 self.shared.shows_ended.fetch_add(1, Ordering::Relaxed);
             }
         }
+        crate::analysis::tap_programme(data, self.channels, &self.programme);
         if let Some(unpaced) = self.pace.observe(now, frames) {
             self.shared.unpaced.store(unpaced, Ordering::Relaxed);
         }
@@ -434,11 +438,16 @@ impl Renderer {
 
 /// Something that fills the buffers of one audio stream.
 pub(super) trait Fill: Send + 'static {
-    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64);
+    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64)
+    where
+        f32: FromSample<T>;
 }
 
 impl Fill for Renderer {
-    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64) {
+    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64)
+    where
+        f32: FromSample<T>,
+    {
         self.render(data, now);
     }
 }

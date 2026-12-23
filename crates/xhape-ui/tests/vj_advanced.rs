@@ -49,6 +49,7 @@ fn status(chosen: Option<&str>, error: Option<&str>, missing: bool) -> VideoOutp
             open: error.is_none() && chosen.is_some(),
             missing,
             error: error.map(Into::into),
+            ndi: None,
         }],
         decoding: Some("cpu".into()),
     }

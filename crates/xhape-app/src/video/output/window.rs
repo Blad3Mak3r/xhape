@@ -12,8 +12,10 @@ impl VideoOutput {
             if let Some(thread) = live.thread.take() {
                 let _ = thread.join();
             }
-            self.windows.forget(live.window.label());
-            live.window.close();
+            if let Surface::Window(window) = live.surface {
+                self.windows.forget(window.label());
+                window.close();
+            }
         }
     }
 
@@ -37,7 +39,9 @@ impl VideoOutput {
                 && fullscreen == live.fullscreen
             {
                 if live.name != route.name {
-                    live.window.set_title(&title(&route.name));
+                    if let Surface::Window(window) = &live.surface {
+                        window.set_title(&title(&route.name));
+                    }
                     live.name.clone_from(&route.name);
                 }
                 return;
@@ -97,7 +101,8 @@ impl VideoOutput {
         };
         let window = app.windowing().open(&spec)?;
 
-        let result = self.start_render(app, Arc::clone(&window), display, name, fullscreen);
+        let surface = Surface::Window(Arc::clone(&window));
+        let result = self.start_render(app, surface, &display.id, name, fullscreen);
         if result.is_err() {
             self.windows.forget(window.label());
             window.close();
@@ -105,16 +110,50 @@ impl VideoOutput {
         result
     }
 
-    fn start_render(
+    /// Sends the screen through NDI, starting again only when its name, which the source has, changes.
+    pub(super) fn apply_ndi(self: &Arc<Self>, app: &App, route: &super::outputs::Route) {
+        let sending = self
+            .live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|live| live.display == NDI_DISPLAY && live.name == route.name);
+        if sending {
+            return;
+        }
+        self.close();
+        let name = &route.name;
+        // Without the runtime the status says so (`missing`), which is not an error.
+        let result = if xhape_ndi::available() {
+            xhape_ndi::Sender::new(&format!("Xhape - {name}"), env!("CARGO_PKG_VERSION"))
+                .ok_or_else(|| "NDI refused the source".to_owned())
+                .and_then(|sender| {
+                    let sender = Arc::new(sender);
+                    let surface = Surface::Ndi(Arc::clone(&sender));
+                    self.start_render(app, surface, NDI_DISPLAY, name, false)?;
+                    ndi::send_sound(&sender);
+                    Ok(())
+                })
+                .inspect(|()| log::info!("video output {name} sent through NDI"))
+                .inspect_err(|err| {
+                    log::warn!("video output {name} could not be sent through NDI: {err}");
+                })
+        } else {
+            log::warn!("video output {name} is set to NDI, whose runtime is not installed");
+            Ok(())
+        };
+        *self.error.lock().unwrap_or_else(PoisonError::into_inner) = result.err();
+    }
+
+    /// Makes what the GPU draws on in `window`, on the main thread as macOS requires, and follows
+    /// what the platform says of it from now on.
+    fn target(
         self: &Arc<Self>,
         app: &App,
-        window: Arc<dyn OutputWindow>,
-        display: &Display,
-        name: &str,
-        fullscreen: bool,
-    ) -> Result<(), String> {
-        let size = Arc::new(AtomicU64::new(pack(window.size())));
-        let stop = Arc::new(AtomicBool::new(false));
+        window: &Arc<dyn OutputWindow>,
+        size: &Arc<AtomicU64>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<xhape_render::Target, String> {
         // From now on the platform's word of this window (resized, closed) reaches it.
         self.windows
             .0
@@ -123,24 +162,45 @@ impl VideoOutput {
             .insert(
                 window.label().to_owned(),
                 OpenWindow {
-                    size: Arc::clone(&size),
-                    stop: Arc::clone(&stop),
+                    size: Arc::clone(size),
+                    stop: Arc::clone(stop),
                     output: Arc::downgrade(self),
                 },
             );
 
-        // The GPU surface is made on the main thread, as macOS requires; the device is started on
-        // the render thread, which answers once it can draw.
         let (target_tx, target_rx) = std::sync::mpsc::channel();
-        let target = Arc::clone(&window);
-        let windowing = app.windowing();
-        windowing.run_on_main(Box::new(move || {
+        let target = Arc::clone(window);
+        app.windowing().run_on_main(Box::new(move || {
             let _ = target_tx.send(Screen::target(target));
         }))?;
-        let target = match target_rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(Ok(target)) => target,
-            Ok(Err(err)) => return Err(err.to_string()),
-            Err(_) => return Err("the window did not answer".into()),
+        match target_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(target)) => Ok(target),
+            Ok(Err(err)) => Err(err.to_string()),
+            Err(_) => Err("the window did not answer".into()),
+        }
+    }
+
+    fn start_render(
+        self: &Arc<Self>,
+        app: &App,
+        surface: Surface,
+        display: &str,
+        name: &str,
+        fullscreen: bool,
+    ) -> Result<(), String> {
+        let size = Arc::new(AtomicU64::new(pack(match &surface {
+            Surface::Window(window) => window.size(),
+            Surface::Ndi(_) => CARD_SIZE,
+        })));
+        let stop = Arc::new(AtomicBool::new(false));
+        // The device is started on the render thread, which answers once it can draw.
+        let target = match &surface {
+            Surface::Window(window) => Some(self.target(app, window, &size, &stop)?),
+            Surface::Ndi(_) => None,
+        };
+        let sender = match &surface {
+            Surface::Window(_) => None,
+            Surface::Ndi(sender) => Some(Arc::clone(sender)),
         };
 
         let session = Arc::clone(app.session());
@@ -162,11 +222,12 @@ impl VideoOutput {
         let controls = Arc::clone(&self.controls);
         let screen_id = self.screen.clone();
         let document = self.document.clone();
-        let assigned_display = display.id.clone();
-        let render_windowing = Arc::clone(&windowing);
+        let assigned_display = display.to_owned();
+        let render_windowing = app.windowing();
         let render = move |screen| Render {
             windowing: render_windowing,
             screen,
+            ndi: sender.map(ndi::Sending::new),
             screen_id,
             document,
             assigned_display,
@@ -217,7 +278,11 @@ impl VideoOutput {
             .name("xhape-video-output".into())
             .spawn(move || {
                 let creating = Instant::now();
-                match Screen::new(target, width, height, frame_latency) {
+                let screen = match target {
+                    Some(target) => Screen::new(target, width, height, frame_latency),
+                    None => Screen::offscreen(),
+                };
+                match screen {
                     Ok(screen) => {
                         if let Some(note) = xhape_render::backend_note() {
                             log::info!("{note}");
@@ -251,13 +316,15 @@ impl VideoOutput {
             Ok(started) => started,
             Err(err) => {
                 stop.store(true, Ordering::Relaxed);
-                self.windows.forget(window.label());
+                if let Surface::Window(window) = &surface {
+                    self.windows.forget(window.label());
+                }
                 return Err(err);
             }
         };
         *self.live.lock().unwrap_or_else(PoisonError::into_inner) = Some(Live {
-            window,
-            display: display.id.clone(),
+            surface,
+            display: display.to_owned(),
             name: name.to_owned(),
             stop,
             thread: Some(thread),
@@ -267,6 +334,20 @@ impl VideoOutput {
             gpu,
         });
         Ok(())
+    }
+
+    /// Who is watching the screen while it is sent through NDI.
+    pub(super) fn audience(&self) -> Option<NdiAudience> {
+        let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        let Surface::Ndi(sender) = &live.as_ref()?.surface else {
+            return None;
+        };
+        let seen = sender.audience();
+        Some(NdiAudience {
+            receivers: seen.receivers,
+            program: seen.program,
+            preview: seen.preview,
+        })
     }
 
     /// Whether the window is open, and the last error it met.

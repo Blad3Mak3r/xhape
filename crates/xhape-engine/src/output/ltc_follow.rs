@@ -280,7 +280,10 @@ impl LtcFollower {
 }
 
 impl Fill for LtcFollower {
-    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64) {
+    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], now: u64)
+    where
+        f32: FromSample<T>,
+    {
         self.render(data, now);
     }
 }

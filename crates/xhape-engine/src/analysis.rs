@@ -196,6 +196,47 @@ pub fn tap_record_silence(frames: usize, rate: u32) {
     }
 }
 
+/// The ring the output's callback copies the programme into while it is sent over the network: what
+/// plays on the main output's channels, of a cue show or the grid, stereo as [`record_tap`]'s.
+static PROGRAMME_TAP: OnceLock<Arc<Ring>> = OnceLock::new();
+static PROGRAMME_TAP_ON: AtomicBool = AtomicBool::new(false);
+
+/// The programme's tap, made on first use. Not for the audio callback, which only reads it.
+pub fn programme_tap() -> Arc<Ring> {
+    Arc::clone(PROGRAMME_TAP.get_or_init(|| Arc::new(Ring::new(1 << 16))))
+}
+
+/// Whether the callback copies the programme into its tap.
+pub fn set_programme_tap(on: bool) {
+    PROGRAMME_TAP_ON.store(on, Ordering::Relaxed);
+}
+
+/// Called by the callback with the finished buffer, of `channels` interleaved, whose `programme`
+/// channels carry the show's sound (one is mono, for both sides). No allocation, no lock.
+pub(crate) fn tap_programme<T: Copy>(data: &[T], channels: usize, programme: &[usize])
+where
+    f32: FromSample<T>,
+{
+    if !PROGRAMME_TAP_ON.load(Ordering::Relaxed) {
+        return;
+    }
+    let (left, right) = match *programme {
+        [] => return,
+        [only] => (only, only),
+        [first, second, ..] => (first, second),
+    };
+    if channels == 0 || left.max(right) >= channels {
+        return;
+    }
+    if let Some(ring) = PROGRAMME_TAP.get() {
+        ring.set_rate(xhape_audio::ENGINE_RATE);
+        ring.push_with(data.len() / channels * 2, |at| {
+            let channel = if at % 2 == 0 { left } else { right };
+            f32::from_sample_(data[at / 2 * channels + channel])
+        });
+    }
+}
+
 /// The bands the analysis last read, left for any thread to read without a lock.
 #[derive(Debug, Default)]
 pub struct SharedBands {
@@ -602,6 +643,29 @@ mod tests {
             }
         }
         thread.join().unwrap();
+    }
+
+    #[test]
+    fn the_programme_tap_should_queue_the_main_channels_in_stereo_only_while_on() {
+        let ring = programme_tap();
+        // Three channels a frame, the last of them timecode.
+        let data = [0.1f32, 0.2, 0.9, 0.3, 0.4, 0.9];
+        let mut out = [0.0; 8];
+
+        tap_programme(&data, 3, &[0, 1]);
+        assert_eq!(ring.pop(&mut out), 0, "off");
+
+        set_programme_tap(true);
+        tap_programme(&data, 3, &[0, 1]);
+        assert_eq!(ring.pop(&mut out), 4);
+        assert_eq!(out[..4], [0.1, 0.2, 0.3, 0.4]);
+        tap_programme(&data, 3, &[1]);
+        assert_eq!(ring.pop(&mut out), 4);
+        assert_eq!(out[..4], [0.2, 0.2, 0.4, 0.4], "mono goes to both sides");
+        tap_programme(&data, 3, &[0, 5]);
+        tap_programme(&data, 3, &[]);
+        assert_eq!(ring.pop(&mut out), 0, "no such channel");
+        set_programme_tap(false);
     }
 
     #[test]
