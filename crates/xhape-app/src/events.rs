@@ -43,7 +43,7 @@ pub enum Event {
     ControlAction(WindowAction),
     /// The trigger the user touched while learning a binding.
     ControlLearned(MidiTrigger),
-    /// A controller or the Link session changed the VJ project; `commit` closes a gesture.
+    /// A controller or the Link session changed the VJ project.
     VjControl(Box<Controlled>),
     /// The control the user touched while learning the source of a VJ mapping.
     VjLearned(Source),

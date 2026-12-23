@@ -326,6 +326,8 @@ pub enum Trigger {
     Normal,
     /// The clip plays while it is held down and stops when it is let go.
     Piano,
+    /// A press launches the clip and the next one stops it.
+    Toggle,
 }
 
 impl Trigger {

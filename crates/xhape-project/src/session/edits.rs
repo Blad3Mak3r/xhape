@@ -337,9 +337,9 @@ impl Session {
     /// Validates and applies a live adjustment without returning the whole project to the window.
     /// The edit sent when the hand lets go is the one kept. Any other op is refused.
     pub fn preview_vj(&mut self, op: crate::VjOp) -> Result<()> {
-        if !op.is_preview() {
+        if !op.is_preview() && !op.is_live() {
             return Err(ProjectError::Invalid(
-                "only a level, a transform, a generator, an effect or a modulation is previewed"
+                "only a level, a transform, a generator, an effect, a modulation or live state is previewed"
                     .into(),
             ));
         }

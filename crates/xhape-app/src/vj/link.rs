@@ -12,23 +12,22 @@ use std::time::{Duration, Instant};
 
 use xhape_link::{Link, Tempo, sync_tempo};
 use xhape_project::VjOp;
+use xhape_project::vj_mapping::Target;
 
+use super::control::{make_move, send_moves};
 use crate::App;
 
 /// How often the session is looked at.
 const POLL: Duration = Duration::from_millis(20);
 /// The least time between two changes of the project made by a peer dragging the tempo.
 const APPLY_EVERY: Duration = Duration::from_millis(100);
-/// How long a peer's tempo must be still for the change to be one step of the undo history.
-const COMMIT_AFTER: Duration = Duration::from_millis(500);
 
 /// A session that was joined, and the tempo both sides had last.
 struct Joined {
     link: Arc<Link>,
     known: f64,
-    /// When the project last took a peer's tempo, and whether that change is still open.
+    /// When the project last took a peer's tempo.
     applied: Option<Instant>,
-    open: bool,
 }
 
 /// Starts the thread that follows `vj.link` of the open project for as long as the app runs.
@@ -66,7 +65,6 @@ fn run(weak: &Weak<App>) {
                     link,
                     known: bpm,
                     applied: None,
-                    open: false,
                 });
             }
             (false, Some(_)) => {
@@ -76,9 +74,6 @@ fn run(weak: &Weak<App>) {
                         .set_link(None, bpm);
                     left.link.set_enabled(false);
                     log::info!("left the Ableton Link session");
-                    if left.open {
-                        super::control::tell(&app, true);
-                    }
                 }
             }
             (true, Some(session)) => follow(&app, session, bpm),
@@ -87,8 +82,7 @@ fn run(weak: &Weak<App>) {
     }
 }
 
-/// Carries the tempo across to the side that did not change it, and closes the change a peer made
-/// once it has been still.
+/// Carries the tempo across to the side that did not change it.
 fn follow(app: &App, session: &mut Joined, bpm: f64) {
     let now = Instant::now();
     match sync_tempo(session.known, session.link.tempo(), bpm) {
@@ -103,17 +97,11 @@ fn follow(app: &App, session: &mut Joined, bpm: f64) {
             {
                 return;
             }
-            let edited = app
-                .session()
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .edit_vj(VjOp::SetBpm { bpm: tempo });
-            match edited {
-                Ok(_) => {
+            match make_move(app, &Target::Bpm, VjOp::SetBpm { bpm: tempo }) {
+                Ok(()) => {
                     session.known = tempo;
                     session.applied = Some(now);
-                    session.open = true;
-                    super::control::tell(app, false);
+                    send_moves(app);
                 }
                 Err(err) => log::warn!("the Link tempo {tempo} was refused: {err}"),
             }
@@ -124,13 +112,5 @@ fn follow(app: &App, session: &mut Joined, bpm: f64) {
                 session.known = bpm;
             }
         }
-    }
-    if session.open
-        && session
-            .applied
-            .is_some_and(|at| now.duration_since(at) >= COMMIT_AFTER)
-    {
-        session.open = false;
-        super::control::tell(app, true);
     }
 }

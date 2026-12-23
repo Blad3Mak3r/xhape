@@ -1,7 +1,7 @@
-//! The external timecode the VJ clock shows: LTC from an audio input or MTC from a MIDI input,
+//! The external timecode the VJ clock shows and launches clips by: LTC from an audio input or MTC from a MIDI input,
 //! as the preferences choose. A reader is shared while the clock or Preferences watches it.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -107,29 +107,34 @@ fn status<K, R>(open: Option<&Open<K, R>>, failed: impl Fn(&R) -> bool) -> Input
     }
 }
 
-/// Keeps the source open until its last watch ends.
-struct Subscription {
-    app: Arc<App>,
-    source: Source,
+/// Keeps the source open until its last watch ends. It does not keep the app: the grid's timecode
+/// thread holds one for as long as the app lives.
+pub(crate) struct Subscription {
+    app: Weak<App>,
+    pub(crate) source: Source,
 }
 
 impl Subscription {
-    fn new(app: Arc<App>, source: Source) -> Self {
+    pub(crate) fn new(app: &Arc<App>, source: Source) -> Self {
         app.timecode_in
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .watchers[source as usize] += 1;
-        Self { app, source }
+        Self {
+            app: Arc::downgrade(app),
+            source,
+        }
     }
 }
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        self.app
-            .timecode_in
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unsubscribe(self.source);
+        if let Some(app) = self.app.upgrade() {
+            app.timecode_in
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .unsubscribe(self.source);
+        }
     }
 }
 
@@ -162,15 +167,14 @@ impl App {
             id,
             Duration::from_millis(30),
             move || {
-                let input =
-                    subscription.get_or_insert_with(|| Subscription::new(app.clone(), source));
-                changes.next(input.app.timecode_status(source))
+                subscription.get_or_insert_with(|| Subscription::new(&app, source));
+                changes.next(app.timecode_status(source))
             },
             sink,
         );
     }
 
-    fn timecode_status(&self, source: Source) -> InputStatus {
+    pub(crate) fn timecode_status(&self, source: Source) -> InputStatus {
         let (ltc, mtc) = self.timecode_inputs();
         let mut inputs = self
             .timecode_in

@@ -148,11 +148,17 @@ fn clip_seconds(
     }
 }
 
-fn transition(vj: &Vj, layer: &str) -> Duration {
-    vj.layers
-        .iter()
-        .find(|l| l.id == layer)
-        .map_or(Duration::ZERO, |l| Duration::from_secs_f32(l.transition))
+/// How long `layer` takes to go from `leaving` to `arriving`: the time of its own the clip
+/// arriving has (the one leaving, when the layer stops), else the layer's.
+fn transition(vj: &Vj, layer: &str, arriving: Option<&str>, leaving: Option<&str>) -> Duration {
+    let Some(layer) = vj.layers.iter().find(|l| l.id == layer) else {
+        return Duration::ZERO;
+    };
+    let own = arriving
+        .or(leaving)
+        .and_then(|id| layer.clips.iter().find(|clip| clip.id == id))
+        .and_then(|clip| clip.transition);
+    Duration::from_secs_f32(own.unwrap_or(layer.transition))
 }
 
 impl GridPlay {
@@ -196,17 +202,75 @@ impl GridPlay {
         });
     }
 
+    /// A press on `clip`: launches it, now or on the next boundary of the launch quantization. A
+    /// toggle clip that plays stops instead, and one that is queued is not launched.
     pub fn request_clip(&mut self, vj: &Vj, clip: &str, tick: Tick) -> bool {
+        let Some((layer, found)) = vj.find_clip(clip) else {
+            return false;
+        };
+        let mut wanted = Some(clip);
+        if found.trigger == Trigger::Toggle {
+            // What a second press undoes is the last thing asked of the layer.
+            let queued = self.pending.iter().find(|p| p.layer == layer.id);
+            let on = match queued {
+                Some(queued) => queued.clip.as_deref() == Some(clip),
+                None => self.plays(&layer.id, clip),
+            };
+            if on && !self.plays(&layer.id, clip) {
+                self.pending_column = None;
+                self.pending.retain(|p| p.layer != layer.id);
+                return true;
+            }
+            wanted = (!on).then_some(clip);
+        }
+        if self.quantum != 0 {
+            self.queue(&layer.id, wanted, tick);
+        } else if wanted.is_some() {
+            self.launch_now(vj, clip, tick);
+        } else {
+            self.stop(vj, Some(&layer.id), tick);
+        }
+        true
+    }
+
+    /// Launches `clip` at once, whatever the launch quantization, in place of what its layer had
+    /// queued. `false` when the grid has no such clip.
+    pub fn launch_now(&mut self, vj: &Vj, clip: &str, tick: Tick) -> bool {
         let Some((layer, _)) = vj.find_clip(clip) else {
             return false;
         };
-        if self.quantum == 0 {
-            self.pending_column = None;
-            self.pending.retain(|p| p.layer != layer.id);
-            return self.launch(vj, clip, tick);
-        }
-        self.queue(&layer.id, Some(clip), tick);
-        true
+        self.pending_column = None;
+        self.pending.retain(|p| p.layer != layer.id);
+        self.launch(vj, clip, tick)
+    }
+
+    fn plays(&self, layer: &str, clip: &str) -> bool {
+        self.playing
+            .get(layer)
+            .is_some_and(|launched| launched.clip.as_deref() == Some(clip))
+    }
+
+    /// The layers a launch of `column` moves (those of `group` only, with one) and the clip each
+    /// goes to, `None` where the column has none. A layer whose clip in the column ignores column
+    /// launches, or that plays one that does, is left as it is.
+    fn column_moves<'a>(
+        &self,
+        vj: &'a Vj,
+        column: &'a str,
+        group: Option<&str>,
+    ) -> Vec<(&'a str, Option<&'a str>)> {
+        vj.column_clips(column)
+            .filter(|(layer, clip)| {
+                let playing = layer
+                    .clips
+                    .iter()
+                    .find(|clip| clip.ignore_column && self.plays(&layer.id, &clip.id));
+                group.is_none_or(|g| layer.group.as_deref() == Some(g))
+                    && !clip.is_some_and(|clip| clip.ignore_column)
+                    && playing.is_none()
+            })
+            .map(|(layer, clip)| (layer.id.as_str(), clip.map(|clip| clip.id.as_str())))
+            .collect()
     }
 
     pub fn request_column(
@@ -221,20 +285,16 @@ impl GridPlay {
         }
         if self.quantum == 0 {
             self.pending_column = None;
-            for (layer, _) in vj.column_clips(column) {
-                if group.is_none_or(|g| layer.group.as_deref() == Some(g)) {
-                    self.pending.retain(|p| p.layer != layer.id);
-                }
+            for (layer, _) in self.column_moves(vj, column, group) {
+                self.pending.retain(|p| p.layer != layer);
             }
             return match group {
                 Some(g) => self.launch_group_column(vj, g, column, tick),
                 None => self.launch_column(vj, column, tick),
             };
         }
-        for (layer, clip) in vj.column_clips(column) {
-            if group.is_none_or(|g| layer.group.as_deref() == Some(g)) {
-                self.queue(&layer.id, clip.map(|c| c.id.as_str()), tick);
-            }
+        for (layer, clip) in self.column_moves(vj, column, group) {
+            self.queue(layer, clip, tick);
         }
         if group.is_none() {
             let quantum = f64::from(self.quantum);
@@ -314,8 +374,11 @@ impl GridPlay {
     /// leaves as the new clip comes in.
     fn start(&mut self, vj: &Vj, layer: &str, clip: Option<&str>, tick: Tick) {
         let now = tick.time;
-        let over = transition(vj, layer);
         let before = self.playing.get(layer);
+        let leaving = before
+            .and_then(|before| before.shown(now))
+            .map(|(id, ..)| id);
+        let over = transition(vj, layer, clip, leaving);
         let head = clip
             .and_then(|clip| vj.find_clip(clip))
             .map(|(_, clip)| Playhead::launch(Motion::of(clip), tick));
@@ -402,7 +465,8 @@ impl GridPlay {
     }
 
     /// Launches every clip of `column` of any deck, all on the same instant; a deck layer without
-    /// a clip in it stops, so the column is the whole picture. Global layers play on. `false` when
+    /// a clip in it stops, so the column is the whole picture. Global layers and the clips that
+    /// ignore column launches play on. `false` when
     /// the grid has no such column.
     pub fn launch_column(&mut self, vj: &Vj, column: &str, now: impl Into<Tick>) -> bool {
         if vj.column_place(column).is_none() {
@@ -410,8 +474,8 @@ impl GridPlay {
         }
         let tick = now.into();
         self.column = Some(column.to_owned());
-        for (layer, clip) in vj.column_clips(column) {
-            self.start(vj, &layer.id, clip.map(|clip| clip.id.as_str()), tick);
+        for (layer, clip) in self.column_moves(vj, column, None) {
+            self.start(vj, layer, clip, tick);
         }
         true
     }
@@ -431,10 +495,8 @@ impl GridPlay {
             return false;
         }
         let tick = now.into();
-        for (layer, clip) in vj.column_clips(column) {
-            if layer.group.as_deref() == Some(group) {
-                self.start(vj, &layer.id, clip.map(|clip| clip.id.as_str()), tick);
-            }
+        for (layer, clip) in self.column_moves(vj, column, Some(group)) {
+            self.start(vj, layer, clip, tick);
         }
         true
     }
@@ -581,7 +643,8 @@ impl GridPlay {
     pub fn retime(&mut self, vj: &Vj, now: Duration) {
         self.playing.retain(|layer, launched| {
             if let Some(fade) = &mut launched.fade {
-                let over = transition(vj, layer);
+                let leaving = fade.from.as_ref().map(|left| left.clip.as_str());
+                let over = transition(vj, layer, launched.clip.as_deref(), leaving);
                 if over != fade.over {
                     fade.done = fade.progress(now);
                     fade.since = now;
@@ -1032,6 +1095,9 @@ mod tests {
             name: None,
             playback,
             trigger: Trigger::Normal,
+            ignore_column: false,
+            transition: None,
+            timecode: None,
             speed: 1.0,
             duration: xhape_project::vj::DEFAULT_DURATION,
             direction: Default::default(),
@@ -1186,6 +1252,69 @@ mod tests {
         assert!(play.release(&vj, "a", tick(10, 0.5)));
         assert!(!play.advance_pending(&vj, tick(11, 1.0)));
         assert!(play.playing().is_empty());
+    }
+
+    #[test]
+    fn a_toggle_clip_should_stop_on_the_second_press() {
+        let mut vj = grid();
+        vj.layers[0].clips[0].trigger = Trigger::Toggle;
+        let mut play = GridPlay::default();
+        let tick = |beats| Tick {
+            time: Duration::from_secs(1),
+            beats,
+        };
+        assert!(play.request_clip(&vj, "a", tick(0.5)));
+        assert!(play.plays("l1", "a"));
+        assert!(play.request_clip(&vj, "a", tick(0.5)));
+        assert!(play.playing().is_empty());
+
+        // Quantized, a press undoes the one before it, and the stop lands on the beat.
+        assert!(play.set_quantum(1));
+        assert!(play.request_clip(&vj, "a", tick(0.5)));
+        assert!(play.request_clip(&vj, "a", tick(0.6)));
+        assert!(!play.has_pending(), "the queued launch is taken back");
+        assert!(play.request_clip(&vj, "a", tick(0.7)));
+        assert!(play.advance_pending(&vj, tick(1.0)));
+        assert!(play.request_clip(&vj, "a", tick(1.5)));
+        assert!(play.plays("l1", "a"));
+        assert!(play.advance_pending(&vj, tick(2.0)));
+        assert!(play.playing().is_empty());
+    }
+
+    #[test]
+    fn a_column_should_leave_a_clip_that_ignores_it_alone() {
+        let mut vj = grid();
+        vj.layers[0].clips[0].ignore_column = true;
+        let column = vj.layers[0].clips[0].column.clone().unwrap();
+        let mut play = GridPlay::default();
+        assert!(play.launch_column(&vj, &column, secs(0.0)));
+        assert!(!play.playing().contains_key("l1"), "it is not started");
+        assert!(play.launch(&vj, "a", secs(1.0)));
+        assert!(play.launch_column(&vj, "c2", secs(2.0)));
+        assert!(play.plays("l1", "a"), "it is not replaced");
+    }
+
+    #[test]
+    fn a_clip_should_come_in_and_go_out_over_its_own_transition() {
+        let mut vj = grid();
+        vj.layers[0].transition = 4.0;
+        vj.layers[0].clips[0].transition = Some(1.0);
+        let mut play = GridPlay::default();
+        let over = |play: &GridPlay| play.playing()["l1"].fade.as_ref().map(|fade| fade.over);
+        assert!(play.launch(&vj, "a", secs(0.0)));
+        assert_eq!(over(&play), Some(secs(1.0)));
+        play.retime(&vj, secs(0.5));
+        assert_eq!(
+            over(&play),
+            Some(secs(1.0)),
+            "the layer's does not take over"
+        );
+        play.retime(&vj, secs(2.0));
+        play.stop(&vj, Some("l1"), secs(2.0));
+        assert_eq!(over(&play), Some(secs(1.0)));
+        vj.layers[0].clips[0].transition = None;
+        play.retime(&vj, secs(2.0));
+        assert_eq!(over(&play), Some(secs(4.0)));
     }
 
     #[test]

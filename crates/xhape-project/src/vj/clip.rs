@@ -29,6 +29,16 @@ pub struct Clip {
     /// What a press on the clip does; absent is [`Trigger::Normal`].
     #[serde(default, skip_serializing_if = "Trigger::is_normal")]
     pub trigger: Trigger,
+    /// Column launches leave the clip alone: they neither start it nor replace it while it plays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_column: bool,
+    /// How long the clip takes to come in, in seconds, 0 to [`MAX_TRANSITION`]; absent is the
+    /// layer's [`Layer::transition`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<f32>,
+    /// The timecode (`HH:MM:SS:FF`) that launches the clip when the show's clock reaches it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timecode: Option<String>,
     /// How fast the clip plays when its [`tempo`](Self::tempo) is free: 1 is its own speed, from
     /// [`MIN_SPEED`] to [`MAX_SPEED`]. Absent is 1.
     #[serde(default = "full", skip_serializing_if = "is_full")]
@@ -75,6 +85,29 @@ pub struct Clip {
     /// The clip's dashboard, as the layer's; it goes wherever the clip is moved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dashboard: Vec<Knob>,
+}
+
+/// The timecode `text` stands for, if it is one at any rate.
+pub(super) fn launch_timecode(text: &str) -> Option<Timecode> {
+    let frame = Timecode::parse_frames(text, FrameRate::Fps30)?;
+    Some(Timecode::from_frames(frame, FrameRate::Fps30))
+}
+
+impl Clip {
+    /// The frame, at `rate`, whose timecode launches the clip. A frame number the rate does not
+    /// have is the nearest one it has, as the clock coming in can run at another rate.
+    pub fn launch_frame(&self, rate: FrameRate) -> Option<u64> {
+        let mut timecode = launch_timecode(self.timecode.as_deref()?)?;
+        timecode.frames = timecode.frames.min(rate.nominal_fps() - 1);
+        timecode
+            .to_frames(rate)
+            .or_else(|_| {
+                // Dropped: the first frame of the minute is number 2.
+                timecode.frames = 2;
+                timecode.to_frames(rate)
+            })
+            .ok()
+    }
 }
 
 fn default_duration() -> f32 {
@@ -284,6 +317,9 @@ pub(crate) fn new_clip(id: String, asset: String, generator: Option<Generator>) 
         name: None,
         playback: Playback::Loop,
         trigger: Trigger::Normal,
+        ignore_column: false,
+        transition: None,
+        timecode: None,
         speed: 1.0,
         duration: DEFAULT_DURATION,
         direction: Direction::Forward,
