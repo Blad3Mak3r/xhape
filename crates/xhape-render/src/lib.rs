@@ -56,6 +56,9 @@ use xhape_project::mapping::Mesh;
 pub enum RenderError {
     #[error("the window cannot be drawn on: {0}")]
     Surface(#[from] wgpu::CreateSurfaceError),
+    /// The adapter offers no way to show pictures on it (a display that has just gone).
+    #[error("the window cannot be drawn on: the display takes no picture format")]
+    NoFormat,
     #[error("no graphics adapter can draw on the window: {0}")]
     Adapter(#[from] wgpu::RequestAdapterError),
     #[error("the graphics device could not start: {0}")]
@@ -666,7 +669,8 @@ impl Screen {
                     .iter()
                     .copied()
                     .find(wgpu::TextureFormat::is_srgb)
-                    .unwrap_or(caps.formats[0]);
+                    .or(caps.formats.first().copied())
+                    .ok_or(RenderError::NoFormat)?;
                 let config = wgpu::SurfaceConfiguration {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     format,
@@ -675,7 +679,7 @@ impl Screen {
                     // Waits for the display: one picture per refresh, never torn.
                     present_mode: wgpu::PresentMode::Fifo,
                     desired_maximum_frame_latency: frame_latency.max(1),
-                    alpha_mode: caps.alpha_modes[0],
+                    alpha_mode: caps.alpha_modes.first().copied().unwrap_or_default(),
                     view_formats: vec![],
                     color_space: wgpu::SurfaceColorSpace::Auto,
                 };
