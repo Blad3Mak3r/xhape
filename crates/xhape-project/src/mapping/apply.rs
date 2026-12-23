@@ -84,6 +84,11 @@ pub enum MappingOp {
     CopyTestCard {
         id: String,
     },
+    /// Sends the slice's part of the picture to LEDs over DMX, or no longer; the numbers are kept in range.
+    SetPixels {
+        id: String,
+        pixels: Option<PixelMap>,
+    },
     /// Chooses the picture the slice cuts: the composition, or one layer or group.
     SetSource {
         id: String,
@@ -154,6 +159,7 @@ pub fn apply(
                 rotation: 0.0,
                 corners: FULL_CORNERS,
                 mesh: None,
+                pixels: None,
                 hidden: false,
                 soft_edge: SoftEdge::default(),
                 test_card: TestCard::default(),
@@ -318,6 +324,13 @@ pub fn apply(
             card.validate()?;
             slices[at].test_card = card;
         }
+        MappingOp::SetPixels { id, mut pixels } => {
+            let at = find(slices, &id)?;
+            if let Some(pixels) = &mut pixels {
+                pixels.tidy();
+            }
+            slices[at].pixels = pixels;
+        }
         MappingOp::CopyTestCard { id } => {
             let at = find(slices, &id)?;
             let from = slices[at].test_card.clone();
@@ -432,6 +445,37 @@ mod tests {
             points: vec![Point { x: 0.0, y: 0.0 }],
         };
         assert!(apply(&mut slices, wrong, String::new).is_err());
+    }
+
+    #[test]
+    fn pixels_should_be_kept_in_range_and_refused_when_there_are_too_many() {
+        let mut slices = added();
+        let mut go = |pixels| {
+            let op = MappingOp::SetPixels {
+                id: "s1".into(),
+                pixels,
+            };
+            apply(&mut slices, op, String::new).unwrap();
+            (validate(&slices).is_ok(), slices[0].pixels.clone())
+        };
+        let (ok, set) = go(Some(PixelMap {
+            columns: 0,
+            channel: 600,
+            host: " node ".into(),
+            level: 3.0,
+            ..PixelMap::default()
+        }));
+        let set = set.unwrap();
+        assert!(ok);
+        assert_eq!((set.columns, set.channel, set.level), (1, 510, 1.0));
+        assert_eq!(set.host, "node");
+        let many = PixelMap {
+            columns: 512,
+            rows: 512,
+            ..PixelMap::default()
+        };
+        assert!(!go(Some(many)).0);
+        assert_eq!(go(None), (true, None));
     }
 
     #[test]
