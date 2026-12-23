@@ -10,6 +10,7 @@ fn slice(card: TestCard) -> CardSlice {
     CardSlice {
         name: "Slice 1".into(),
         input: [0.0, 0.0, 1.0, 1.0],
+        rotation: 0.0,
         card,
         logo: None,
     }
@@ -168,6 +169,7 @@ fn the_card_should_be_deterministic_and_have_the_size_of_its_slice() {
     let slices = [CardSlice {
         name: "Wall".into(),
         input: [0.25, 0.5, 0.5, 0.25],
+        rotation: 0.0,
         card: TestCard::default(),
         logo: None,
     }];
@@ -226,6 +228,7 @@ fn the_preview_should_be_clear_outside_the_cards_and_keep_their_lines() {
     let slices = [CardSlice {
         name: "A".into(),
         input: [0.0, 0.0, 0.5, 1.0],
+        rotation: 0.0,
         card: only(true, false),
         logo: None,
     }];
@@ -328,4 +331,37 @@ fn the_ids_should_be_drawn_over_the_guides() {
         .filter(|&(x, y)| pixel(&a.fixed, 512, x, y) != pixel(&b.fixed, 512, x, y))
         .count();
     assert!(differ > 40, "{differ}");
+}
+
+#[test]
+fn a_turned_card_should_be_laid_turned_and_past_the_edges() {
+    let slices = [CardSlice {
+        // 200 x 100 pixels about (100, 100), turned a quarter: 100 x 200, all the height of the picture.
+        input: [0.0, 0.25, 0.5, 0.5],
+        rotation: 90.0,
+        ..slice(only(true, false))
+    }];
+    let cards = layout(&slices, (400, 200), "");
+    assert_eq!(
+        (cards[0].rect, cards[0].size),
+        ([0, 50, 200, 100], [200, 100])
+    );
+    let (w, _, rgba) = preview(&cards, (400, 200), 400);
+    let there = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize] > 0;
+    assert!(there(100, 5) && there(100, 195) && there(55, 100));
+    assert!(!there(45, 100) && !there(155, 100));
+
+    // A card that hangs off keeps its size, so its grid still lines up.
+    let off = [CardSlice {
+        input: [-0.25, 0.0, 0.5, 1.0],
+        ..slice(only(true, false))
+    }];
+    let cards = layout(&off, (400, 200), "");
+    assert_eq!(
+        (cards[0].rect, cards[0].size),
+        ([-100, 0, 200, 200], [200, 200])
+    );
+    let (w, _, rgba) = preview(&cards, (400, 200), 400);
+    let line = palette::palette(palette::default_base(0), Scheme::default()).line;
+    assert_eq!(pixel(&rgba, w, 28, 50), line);
 }

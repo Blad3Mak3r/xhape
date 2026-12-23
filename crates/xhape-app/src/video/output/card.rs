@@ -6,6 +6,7 @@ pub(super) fn card_slice(slice: &xhape_project::mapping::Slice) -> CardSlice {
     CardSlice {
         name: slice.name.clone(),
         input: [r.x, r.y, r.width, r.height],
+        rotation: slice.rotation,
         card: slice.test_card.clone(),
         logo: None,
     }
@@ -148,6 +149,7 @@ impl VideoOutputs {
             slices.push(CardSlice {
                 name: found.name.clone(),
                 input: [0.0, 0.0, 1.0, 1.0],
+                rotation: 0.0,
                 card: Default::default(),
                 logo: None,
             });
@@ -196,6 +198,7 @@ mod tests {
             slices: vec![CardSlice {
                 name: "Slice".into(),
                 input: [0.0, 0.0, 1.0, 1.0],
+                rotation: 0.0,
                 card: Default::default(),
                 logo: None,
             }],
