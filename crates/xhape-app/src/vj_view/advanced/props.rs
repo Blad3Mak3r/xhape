@@ -7,7 +7,7 @@ use std::rc::Rc;
 use xhape_project::mapping::{
     Axis, CardMode, EdgeField, MAIN_SCREEN, MAX_MESH_CELLS, MappingOp, Mask, MaskOp, MaskShape,
     Numbering, PixelMap, PixelOrder, PixelStart, PixelWiring, RectField, Scheme, ScreenOp, Size,
-    Slice, SliceSource, TestCard, VideoScreen,
+    Slice, SliceSource, TestCard, VideoScreen, tilt_of,
 };
 use xhape_project::vj::Vj;
 use xhape_project::{DmxProtocol, VideoAsset};
@@ -299,6 +299,19 @@ fn px(v: f32, of: f32) -> String {
     format!("{}", (v * of).round())
 }
 
+/// The field that shows an angle in degrees, to a tenth, and turns the slice to the one typed.
+fn angle_row(degrees: f32, sid: &str, op: impl Fn(String) -> MappingOp + 'static) -> Row {
+    let sid = sid.to_owned();
+    // Adding zero takes the sign off a zero.
+    let shown = (degrees * 10.0).round() / 10.0 + 0.0;
+    let body = Body::Text {
+        value: format!("{shown}"),
+        placeholder: None,
+    };
+    Row::new(k("setup.video.field.rotation"), body)
+        .typing(move |text| mapping(&sid, op(text.into())))
+}
+
 /// A fraction as the percentage shown in a field, to a tenth.
 fn percent(v: f32) -> String {
     format!("{}", (v * 1000.0).round() / 10.0)
@@ -534,7 +547,23 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
             }),
         );
     }
+    let of = id.clone();
+    let turn = angle_row(slice.rotation, &sid, move |text| {
+        MappingOp::SetInputRotation {
+            id: of.clone(),
+            text,
+        }
+    });
+    rows.push(turn);
     head(rows, "setup.video.cornerValues");
+    let (of, size) = (id.clone(), ctx.display);
+    let tilt = tilt_of(&slice.corners, size.width / size.height.max(1.0));
+    let turn = angle_row(tilt, &sid, move |text| MappingOp::SetOutputRotation {
+        id: of.clone(),
+        text,
+        size,
+    });
+    rows.push(turn);
     let names = [
         "setup.video.cornerName.topLeft",
         "setup.video.cornerName.topRight",

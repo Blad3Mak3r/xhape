@@ -93,8 +93,30 @@ fn a_slice_shows_its_pixels_and_a_typed_value_goes_to_the_backend_as_the_text() 
         panic!("{op:?}");
     };
     assert_eq!((text.as_str(), size.width), ("1000", 1920.0));
+    // The turn of the part, then that of the slice on the screen over its corners.
+    assert_eq!((text_of(&rows[7]), text_of(&rows[9])), ("0", "0"));
+    let turns = [rows[7].written("30"), rows[9].written("30")];
+    assert!(matches!(
+        &turns,
+        [
+            Outcome::Edit(
+                Request::Mapping {
+                    op: MappingOp::SetInputRotation { .. },
+                    ..
+                },
+                _
+            ),
+            Outcome::Edit(
+                Request::Mapping {
+                    op: MappingOp::SetOutputRotation { .. },
+                    ..
+                },
+                _
+            )
+        ]
+    ));
     // The corners are in pixels of the display the screen is on.
-    assert_eq!(text_of(&rows[8 + 2]), "640");
+    assert_eq!(text_of(&rows[10 + 2]), "640");
 }
 
 #[test]

@@ -52,6 +52,17 @@ pub enum MappingOp {
         text: String,
         size: Size,
     },
+    /// Turns the slice's part of the composition to a typed number of degrees.
+    SetInputRotation {
+        id: String,
+        text: String,
+    },
+    /// Turns the slice on a screen of `size` about its middle until its top side is at a typed number of degrees.
+    SetOutputRotation {
+        id: String,
+        text: String,
+        size: Size,
+    },
     /// Sets one coordinate of a corner to a typed number of pixels of a screen of `size`.
     SetCornerValue {
         id: String,
@@ -135,6 +146,27 @@ fn fraction(text: &str, of: f32) -> Result<f32> {
     Ok(pixels / of)
 }
 
+/// A typed number of degrees.
+fn degrees(text: &str) -> Result<f32> {
+    text.trim()
+        .trim_end_matches('°')
+        .trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(whole_turns_off)
+        .ok_or_else(|| ProjectError::Invalid("not a number of degrees".into()))
+}
+
+/// The same turn from -180 to 180 degrees.
+fn whole_turns_off(degrees: f32) -> f32 {
+    if (-180.0..=180.0).contains(&degrees) {
+        degrees
+    } else {
+        (degrees + 180.0).rem_euclid(360.0) - 180.0
+    }
+}
+
 /// Applies `op` to `slices`; `new_id` names a new slice. The caller validates the result.
 pub fn apply(
     slices: &mut Vec<Slice>,
@@ -185,12 +217,7 @@ pub fn apply(
         } => {
             let at = find(slices, &id)?;
             if let Some(rotation) = rotation {
-                let degrees = finite_or(rotation, 0.0);
-                slices[at].rotation = if degrees == 0.0 {
-                    0.0
-                } else {
-                    (degrees + 180.0).rem_euclid(360.0) - 180.0
-                };
+                slices[at].rotation = whole_turns_off(finite_or(rotation, 0.0));
             }
             slices[at].input = clamp_rect(input);
         }
@@ -244,6 +271,27 @@ pub fn apply(
                 }
             }
             slices[at].input = clamp_rect(r);
+        }
+        MappingOp::SetInputRotation { id, text } => {
+            let at = find(slices, &id)?;
+            slices[at].rotation = degrees(&text)?;
+        }
+        MappingOp::SetOutputRotation { id, text, size } => {
+            let at = find(slices, &id)?;
+            // A screen without a size has no aspect to turn in.
+            fraction("0", size.width.min(size.height))?;
+            let slice = &mut slices[at];
+            let turn = degrees(&text)? - tilt_of(&slice.corners, size.width / size.height);
+            let points = turned_points(slice.output_points(), turn, size);
+            if !points
+                .iter()
+                .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y))
+            {
+                return Err(ProjectError::Invalid(
+                    "the slice would be too far off the screen".into(),
+                ));
+            }
+            slice.set_output_points(&points)?;
         }
         MappingOp::SetCornerValue {
             id,
@@ -515,6 +563,45 @@ mod tests {
         .unwrap();
         assert_eq!(slices[0].corners[0], Point { x: 0.5, y: 0.0 });
         assert_eq!(slices[0].corners[2], Point { x: 1.0, y: 1.0 });
+    }
+
+    #[test]
+    fn a_typed_angle_should_turn_the_slice_on_either_stage() {
+        let size = Size {
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let aspect = size.width / size.height;
+        let id = || "s1".to_owned();
+        let mut slices = added();
+        let mut go = |op| apply(&mut slices, op, String::new).map(|()| slices[0].clone());
+        let input = |text: &str| MappingOp::SetInputRotation {
+            id: id(),
+            text: text.into(),
+        };
+        assert_eq!(go(input(" 30° ")).unwrap().rotation, 30.0);
+        assert_eq!(go(input("180")).unwrap().rotation, 180.0);
+        assert_eq!(go(input("270")).unwrap().rotation, -90.0);
+        assert!(go(input("x")).is_err());
+
+        let output = |text: &str| MappingOp::SetOutputRotation {
+            id: id(),
+            text: text.into(),
+            size,
+        };
+        // The angle is where it ends, not how much it moves, and going back leaves it as it was.
+        for typed in ["20", "20", "-75.5", "0"] {
+            let slice = go(output(typed)).unwrap();
+            let is = tilt_of(&slice.corners, aspect);
+            assert!(
+                (is - typed.parse::<f32>().unwrap()).abs() < 0.01,
+                "{typed}: {is}"
+            );
+        }
+        let back = go(output("0")).unwrap().corners;
+        for (is, was) in back.iter().zip(FULL_CORNERS) {
+            assert!((is.x - was.x).abs() < 1e-4 && (is.y - was.y).abs() < 1e-4);
+        }
     }
 
     #[test]

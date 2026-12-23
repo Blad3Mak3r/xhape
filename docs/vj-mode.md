@@ -775,13 +775,16 @@ selected; in **Input selection** it turns the part of the composition the slice 
 upright on the screen. With **Snap** on, rotating a
 whole slice or shape also snaps its edges to steps of 15 degrees (horizontal, vertical and the diagonals in
 between), besides the grid and the other shapes. Exporting the slices to SVG writes a turned input as its turned
-shape, and importing one reads the box round it. The Outline and Chaser generators follow the turned part; the test
-card still uses the part before it is turned.
+shape, and importing one reads the box round it. The Outline and Chaser generators and the test
+card follow the turned part.
+
+To set an exact angle, type it in degrees in **Rotation** on the right: the first one turns the part of the composition,
+and the one over the corners turns the slice on the screen about its middle until its top side is at that angle.
 
 Slices and masks can hang off the edges in both stages: off the composition in **Input selection** and off the screen in
 **Output transformation**, by up to its whole width or height on each side. What a slice cuts from outside the
 composition shows nothing, so the screen is black there (or shows the slice below), and LEDs stay dark. Its test card
-covers only the part inside. Zoom out to work past the edges.
+hangs off with it, so its cabinets still line up. Zoom out to work past the edges.
 
 Press **Esc** on the stage to cancel the active drag or clear the selection.
 
