@@ -51,5 +51,6 @@ pub const MAIN_SCREEN: &str = "main";
 const MAX_NAME: usize = 80;
 /// Smallest side of a slice's rectangle, so it never vanishes.
 const MIN_SIDE: f32 = 0.005;
-/// How far a corner may go past the screen's edges: a projector's picture can hang off them.
-const CORNER_REACH: f32 = 1.0;
+/// Where a point may be, as a fraction of the picture it is on: a slice or a mask can hang off the composition and off
+/// the screen, by as much as their size.
+const REACH: std::ops::RangeInclusive<f32> = -1.0..=2.0;

@@ -772,11 +772,17 @@ along its own sides, in both stages, and stays a rectangle with the same turn; s
 box, and the turned ones among them stay rectangles too. You can also use the **Move**, **Scale** and **Rotate** tools to drag a selected shape or point.
 **Rotate** works in both stages: drag a ring at a corner of the box, the shape or one of its corners. In **Output transformation** it turns the slice's corners about the middle of what is
 selected; in **Input selection** it turns the part of the composition the slice cuts, which the slice then shows
-upright on the screen. The turned part keeps its corners inside the composition, and so does the same part upright. With **Snap** on, rotating a
+upright on the screen. With **Snap** on, rotating a
 whole slice or shape also snaps its edges to steps of 15 degrees (horizontal, vertical and the diagonals in
 between), besides the grid and the other shapes. Exporting the slices to SVG writes a turned input as its turned
 shape, and importing one reads the box round it. The Outline and Chaser generators follow the turned part; the test
 card still uses the part before it is turned.
+
+Slices and masks can hang off the edges in both stages: off the composition in **Input selection** and off the screen in
+**Output transformation**, by up to its whole width or height on each side. What a slice cuts from outside the
+composition shows nothing, so the screen is black there (or shows the slice below), and LEDs stay dark. Its test card
+covers only the part inside. Zoom out to work past the edges.
+
 Press **Esc** on the stage to cancel the active drag or clear the selection.
 
 ## Clip size

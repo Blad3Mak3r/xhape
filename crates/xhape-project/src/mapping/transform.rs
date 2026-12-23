@@ -102,8 +102,6 @@ struct Shape<'a> {
     target: &'a Target,
     original: Vec<Point>,
     selected: Vec<usize>,
-    // Input rectangles and masks stay inside the image. Slice output can extend beyond it.
-    reach: f32,
     /// How far a turned rectangle is turned, in radians: an input, or a slice or a mask on the output that is one (see
     /// [`turn_of`]).
     turn: f64,
@@ -232,11 +230,6 @@ impl<'a> Shape<'a> {
             target,
             original,
             selected,
-            reach: if target.kind == Kind::SliceOutput {
-                CORNER_REACH
-            } else {
-                0.0
-            },
             turn,
             viewport,
         })
@@ -246,16 +239,13 @@ impl<'a> Shape<'a> {
         self.selected.len() == self.original.len()
     }
 
-    /// How far off the image the shape may reach: as far as it already does, when that is further.
+    /// Where its points may be: within [`REACH`], or as far off as they already are.
     fn range(&self) -> std::ops::RangeInclusive<f32> {
         // Room for rounding, which the commit takes back.
         const SLACK: f32 = 1e-5;
-        let over = self
-            .original
-            .iter()
-            .flat_map(|p| [-p.x, p.x - 1.0, -p.y, p.y - 1.0])
-            .fold(self.reach, f32::max);
-        -over - SLACK..=1.0 + over + SLACK
+        let points = || self.original.iter().flat_map(|p| [p.x, p.y]);
+        points().fold(*REACH.start(), f32::min) - SLACK
+            ..=points().fold(*REACH.end(), f32::max) + SLACK
     }
 
     fn linked(&self) -> bool {
@@ -870,7 +860,7 @@ pub fn preview_mapping_transform(
                     .iter()
                     .map(|&index| rotate(shape.original[index], anchor, *viewport, angle))
                     .collect();
-                // The upright rectangle stays inside the picture as well, as every build reads it.
+                // The upright rectangle, which is what is saved, keeps within reach as well.
                 let upright = input.then(|| rect_corners(input_rect(&turned, *viewport).0));
                 turned
                     .iter()
@@ -966,25 +956,29 @@ pub fn preview_mapping_transform(
             }
             fraction.x = fraction
                 .x
-                .min(limit(before.x, point.x, -shape.reach, 1.0 + shape.reach));
+                .min(limit(before.x, point.x, *REACH.start(), *REACH.end()));
             fraction.y = fraction
                 .y
-                .min(limit(before.y, point.y, -shape.reach, 1.0 + shape.reach));
+                .min(limit(before.y, point.y, *REACH.start(), *REACH.end()));
         }
         if input && shape.turn != 0.0 {
-            // The upright rectangle stays inside the picture as well, as every build reads it.
+            // The upright rectangle, which is what is saved, keeps within reach as well.
             let (before, _) = input_rect(&shape.original, *viewport);
             let (after, _) = input_rect(after, *viewport);
             for (from, to) in rect_corners(before).into_iter().zip(rect_corners(after)) {
-                fraction.x = fraction.x.min(limit(from.x, to.x, 0.0, 1.0));
-                fraction.y = fraction.y.min(limit(from.y, to.y, 0.0, 1.0));
+                fraction.x = fraction
+                    .x
+                    .min(limit(from.x, to.x, *REACH.start(), *REACH.end()));
+                fraction.y = fraction
+                    .y
+                    .min(limit(from.y, to.y, *REACH.start(), *REACH.end()));
             }
         }
         if input && shape.turn == 0.0 && !matches!(gesture, Gesture::Rotate { .. }) {
             let before = difference(shape.original[2], shape.original[0]);
             let size = difference(after[2], after[0]);
-            fraction.x = fraction.x.min(limit(before.x, size.x, MIN_SIDE, 1.0));
-            fraction.y = fraction.y.min(limit(before.y, size.y, MIN_SIDE, 1.0));
+            fraction.x = fraction.x.min(limit(before.x, size.x, MIN_SIDE, f32::MAX));
+            fraction.y = fraction.y.min(limit(before.y, size.y, MIN_SIDE, f32::MAX));
         }
     }
     if matches!(gesture, Gesture::Rotate { .. }) {
@@ -1198,7 +1192,7 @@ mod tests {
     }
 
     #[test]
-    fn input_rectangles_scale_together_and_stay_inside_the_canvas() {
+    fn input_rectangles_scale_together_and_stay_within_reach() {
         let mut screen = screen();
         let input = Rect {
             x: 0.25,
@@ -1214,7 +1208,7 @@ mod tests {
         let transform = serde_json::from_value(json!({
             "targets": [{"kind": "sliceInput", "id": "slice"}, {"kind": "sliceInput", "id": "other"}],
             "gesture": {
-                "kind": "scale", "from": {"x": 0.75, "y": 0.25}, "to": {"x": 1.25, "y": 0.25},
+                "kind": "scale", "from": {"x": 0.75, "y": 0.25}, "to": {"x": 3.25, "y": 0.25},
                 "anchor": {"x": 0.25, "y": 0.25}
             },
             "viewport": {"width": 100, "height": 100}
@@ -1223,15 +1217,15 @@ mod tests {
         assert_eq!(
             screen.slices[0].input,
             Rect {
-                width: 0.375,
+                width: 0.875,
                 ..input
             }
         );
         assert_eq!(
             screen.slices[1].input,
             Rect {
-                x: 0.625,
-                width: 0.375,
+                x: 1.125,
+                width: 0.875,
                 ..input
             }
         );
@@ -1330,14 +1324,14 @@ mod tests {
         let slice = &screen.slices[0];
         assert!((slice.rotation - 90.0).abs() < 0.01);
         assert!((slice.input.x + slice.input.width / 2.0 - 0.6).abs() < 1e-3);
-        // The upright rectangle stays inside too: the turned one could go 0.075 further, the upright one cannot.
+        // It can hang off the picture, as far as its upright rectangle is within reach.
         let mut pushed = screen.clone();
         run(
             &mut pushed,
-            json!({"kind": "move", "from": {"x": 0.0, "y": 0.0}, "to": {"x": 0.3, "y": 0.0}}),
+            json!({"kind": "move", "from": {"x": 0.0, "y": 0.0}, "to": {"x": 3.0, "y": 0.0}}),
         );
         let r = pushed.slices[0].input;
-        assert!(r.x + r.width <= 1.0 + 1e-4, "{r:?}");
+        assert!((r.x + r.width - 2.0).abs() < 1e-3, "{r:?}");
         assert!(validate(&pushed.slices).is_ok());
         // Turning it back to upright goes back to the plain rectangle.
         run(
@@ -1542,7 +1536,7 @@ mod tests {
             width: 0.2,
             height: 0.2,
         };
-        let pull = [-0.9, -0.3, -0.06, 0.06, 0.3, 0.9];
+        let pull = [-2.5, -0.3, -0.06, 0.06, 0.3, 0.9];
         let mut checked = 0;
         for kind in ["sliceInput", "sliceOutput"] {
             for degrees in [-170.0_f32, -90.0, -37.0, 12.0, 45.0, 90.0, 141.0] {
@@ -1614,9 +1608,9 @@ mod tests {
                                 }
                                 if input {
                                     assert!(
-                                        is.iter().all(|p| (-1e-3..=1.001).contains(&p.x)
-                                            && (-1e-3..=1.001).contains(&p.y)),
-                                        "{what}: outside {is:?}"
+                                        is.iter().all(|p| (-1.001..=2.001).contains(&p.x)
+                                            && (-1.001..=2.001).contains(&p.y)),
+                                        "{what}: too far {is:?}"
                                     );
                                 }
                                 checked += 1;

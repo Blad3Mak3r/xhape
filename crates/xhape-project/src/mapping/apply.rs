@@ -229,22 +229,21 @@ pub fn apply(
             size,
         } => {
             let at = find(slices, &id)?;
-            let (before, rotation) = (slices[at].input, slices[at].rotation);
-            let mut r = before;
-            // A side that would run past the picture is shortened, and a position moves the
-            // rectangle without changing its size, as far as the picture allows.
+            let mut r = slices[at].input;
+            let (start, end) = (*REACH.start(), *REACH.end());
+            // A side that would run too far off the picture is shortened, and a position moves the
+            // rectangle without changing its size.
             match field {
-                RectField::X => r.x = fraction(&text, size.width)?.clamp(0.0, 1.0 - r.width),
-                RectField::Y => r.y = fraction(&text, size.height)?.clamp(0.0, 1.0 - r.height),
+                RectField::X => r.x = fraction(&text, size.width)?.clamp(start, end - r.width),
+                RectField::Y => r.y = fraction(&text, size.height)?.clamp(start, end - r.height),
                 RectField::Width => {
-                    r.width = fraction(&text, size.width)?.clamp(MIN_SIDE, 1.0 - r.x)
+                    r.width = fraction(&text, size.width)?.clamp(MIN_SIDE, end - r.x)
                 }
                 RectField::Height => {
-                    r.height = fraction(&text, size.height)?.clamp(MIN_SIDE, 1.0 - r.y)
+                    r.height = fraction(&text, size.height)?.clamp(MIN_SIDE, end - r.y)
                 }
             }
-            let aspect = size.width / size.height;
-            slices[at].input = clamp_rect(kept_inside(before, r, rotation, aspect));
+            slices[at].input = clamp_rect(r);
         }
         MappingOp::SetCornerValue {
             id,
@@ -258,13 +257,12 @@ pub fn apply(
             let point = corners
                 .get_mut(corner)
                 .ok_or_else(|| ProjectError::Invalid(format!("no corner {corner}")))?;
-            let reach = -CORNER_REACH..=1.0 + CORNER_REACH;
             match axis {
                 Axis::X => {
-                    point.x = fraction(&text, size.width)?.clamp(*reach.start(), *reach.end())
+                    point.x = fraction(&text, size.width)?.clamp(*REACH.start(), *REACH.end())
                 }
                 Axis::Y => {
-                    point.y = fraction(&text, size.height)?.clamp(*reach.start(), *reach.end())
+                    point.y = fraction(&text, size.height)?.clamp(*REACH.start(), *REACH.end())
                 }
             }
             slices[at].set_corners(corners);
@@ -352,51 +350,19 @@ pub fn apply(
 
 fn within_reach(p: Point) -> Point {
     Point {
-        x: p.x.clamp(-CORNER_REACH, 1.0 + CORNER_REACH),
-        y: p.y.clamp(-CORNER_REACH, 1.0 + CORNER_REACH),
+        x: p.x.clamp(*REACH.start(), *REACH.end()),
+        y: p.y.clamp(*REACH.start(), *REACH.end()),
     }
 }
 
-/// Keeps a rectangle inside the composition and at least [`MIN_SIDE`] on each side.
-/// The rectangle on the way from `before` to `after` that is as near `after` as its corners allow, turned `rotation`
-/// degrees, without leaving the picture.
-fn kept_inside(before: Rect, after: Rect, rotation: f32, aspect: f32) -> Rect {
-    let inside = |rect: Rect| {
-        rect.turned_corners(rotation, aspect).iter().all(|p| {
-            let range = -1e-5..=1.0 + 1e-5;
-            range.contains(&p.x) && range.contains(&p.y)
-        })
-    };
-    if rotation == 0.0 || inside(after) || !inside(before) {
-        return after;
-    }
-    let at = |t: f32| {
-        let mix = |from: f32, to: f32| from + (to - from) * t;
-        Rect {
-            x: mix(before.x, after.x),
-            y: mix(before.y, after.y),
-            width: mix(before.width, after.width),
-            height: mix(before.height, after.height),
-        }
-    };
-    let (mut lower, mut upper) = (0.0, 1.0);
-    for _ in 0..24 {
-        let middle = (lower + upper) / 2.0;
-        if inside(at(middle)) {
-            lower = middle;
-        } else {
-            upper = middle;
-        }
-    }
-    at(lower)
-}
-
+/// Keeps a rectangle within [`REACH`] and at least [`MIN_SIDE`] on each side.
 fn clamp_rect(rect: Rect) -> Rect {
-    let width = finite_or(rect.width, 1.0).clamp(MIN_SIDE, 1.0);
-    let height = finite_or(rect.height, 1.0).clamp(MIN_SIDE, 1.0);
+    let (start, end) = (*REACH.start(), *REACH.end());
+    let width = finite_or(rect.width, 1.0).clamp(MIN_SIDE, end - start);
+    let height = finite_or(rect.height, 1.0).clamp(MIN_SIDE, end - start);
     Rect {
-        x: finite_or(rect.x, 0.0).clamp(0.0, 1.0 - width),
-        y: finite_or(rect.y, 0.0).clamp(0.0, 1.0 - height),
+        x: finite_or(rect.x, 0.0).clamp(start, end - width),
+        y: finite_or(rect.y, 0.0).clamp(start, end - height),
         width,
         height,
     }
@@ -421,10 +387,10 @@ mod tests {
     }
 
     #[test]
-    fn set_input_should_keep_the_rectangle_inside_the_picture() {
+    fn set_input_should_let_the_rectangle_hang_off_the_picture_within_reach() {
         let mut slices = added();
         let input = Rect {
-            x: 0.8,
+            x: 1.8,
             y: -0.2,
             width: 0.5,
             height: 0.0,
@@ -440,47 +406,8 @@ mod tests {
         )
         .unwrap();
         let r = slices[0].input;
-        assert_eq!((r.x, r.y, r.width, r.height), (0.5, 0.0, 0.5, MIN_SIDE));
+        assert_eq!((r.x, r.y, r.width, r.height), (1.5, -0.2, 0.5, MIN_SIDE));
         assert!(validate(&slices).is_ok());
-    }
-
-    #[test]
-    fn a_typed_side_of_a_turned_input_should_keep_its_corners_inside() {
-        for (field, text) in [
-            (RectField::X, "0"),
-            (RectField::Y, "1080"),
-            (RectField::Width, "1920"),
-            (RectField::Height, "1080"),
-        ] {
-            let mut slices = added();
-            slices[0].id = "s1".into();
-            slices[0].rotation = 40.0;
-            slices[0].input = Rect {
-                x: 0.4,
-                y: 0.4,
-                width: 0.2,
-                height: 0.2,
-            };
-            let size = Size {
-                width: 1920.0,
-                height: 1080.0,
-            };
-            let op = MappingOp::SetInputValue {
-                id: "s1".into(),
-                field,
-                text: text.into(),
-                size,
-            };
-            apply(&mut slices, op, String::new).unwrap();
-            let (input, all) = (slices[0].input, -1e-4..=1.0001);
-            let corners = input.turned_corners(40.0, size.width / size.height);
-            assert!(
-                corners
-                    .iter()
-                    .all(|p| all.contains(&p.x) && all.contains(&p.y)),
-                "{field:?}: {corners:?}"
-            );
-        }
     }
 
     #[test]
@@ -621,10 +548,10 @@ mod tests {
             size,
         };
         apply(&mut slices, input(RectField::Width, "960"), String::new).unwrap();
-        apply(&mut slices, input(RectField::X, " 1500 "), String::new).unwrap();
+        apply(&mut slices, input(RectField::X, " 1536 "), String::new).unwrap();
         let r = slices[0].input;
-        // The rectangle stops at the right edge rather than shrinking.
-        assert_eq!((r.x, r.width), (0.5, 0.5));
+        // Past the right edge it keeps its size.
+        assert_eq!((r.x, r.width), (0.8, 0.5));
         assert!(apply(&mut slices, input(RectField::Y, "abc"), String::new).is_err());
         let corner = MappingOp::SetCornerValue {
             id: "s1".into(),

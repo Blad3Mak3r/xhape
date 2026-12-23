@@ -184,8 +184,8 @@ pub fn edit_masks(
             .ok_or_else(|| ProjectError::Invalid(format!("no mask {id}")))
     };
     let inside = |p: Point| Point {
-        x: finite_or(p.x, 0.5).clamp(0.0, 1.0),
-        y: finite_or(p.y, 0.5).clamp(0.0, 1.0),
+        x: finite_or(p.x, 0.5).clamp(*REACH.start(), *REACH.end()),
+        y: finite_or(p.y, 0.5).clamp(*REACH.start(), *REACH.end()),
     };
     match op {
         MaskOp::Add => {
@@ -312,11 +312,13 @@ pub(super) fn validate_masks(masks: &[Mask]) -> Result<()> {
         if mask.name.is_empty() || mask.name.chars().count() > MAX_NAME {
             return invalid("a mask name is empty or too long");
         }
-        let on_screen = |v: f32| (0.0..=1.0).contains(&v);
         if !(3..=MAX_MASK_POINTS).contains(&mask.points.len())
-            || !mask.points.iter().all(|p| on_screen(p.x) && on_screen(p.y))
+            || !mask
+                .points
+                .iter()
+                .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y))
         {
-            return invalid("a mask needs 3 to 64 points on the screen");
+            return invalid("a mask needs 3 to 64 points near the screen");
         }
     }
     Ok(())
@@ -327,7 +329,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn masks_should_keep_three_points_on_the_screen() {
+    fn masks_should_keep_three_points_near_the_screen() {
         let mut masks = Vec::new();
         edit_masks(&mut masks, MaskOp::Add, || "m".into()).unwrap();
         assert_eq!(
@@ -342,13 +344,13 @@ mod tests {
         // Between the last point and the first: the middle of the left side.
         assert_eq!(masks[0].points[4], Point { x: 0.4, y: 0.5 });
         let mut far = masks[0].points.clone();
-        far[0] = Point { x: -3.0, y: 2.0 };
+        far[0] = Point { x: -3.0, y: 1.5 };
         let set = MaskOp::SetPoints {
             id: "m".into(),
             points: far,
         };
         edit_masks(&mut masks, set, String::new).unwrap();
-        assert_eq!(masks[0].points[0], Point { x: 0.0, y: 1.0 });
+        assert_eq!(masks[0].points[0], Point { x: -1.0, y: 1.5 });
         let fewer = MaskOp::SetPoints {
             id: "m".into(),
             points: vec![Point { x: 0.0, y: 0.0 }; 3],

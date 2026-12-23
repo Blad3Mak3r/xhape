@@ -92,11 +92,9 @@ const UPRIGHT: f64 = 0.0087;
 pub struct Slice {
     pub id: String,
     pub name: String,
-    /// The part of the composition it shows.
+    /// The part of the composition it shows. What is past the composition's edges shows nothing.
     pub input: Rect,
     /// Degrees the part is turned clockwise about its middle, as the composition is drawn in pixels (0 is upright).
-    /// The upright rectangle stays inside the picture (so a build without rotation still opens the file), and the
-    /// editor keeps the turned corners inside too.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotation: f32,
     /// Where that part's top left, top right, bottom right and bottom left corners go on the
@@ -239,24 +237,23 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
             return invalid("a slice name is empty or too long");
         }
         let r = slice.input;
-        let inside = |v: f32| (0.0..=1.0).contains(&v);
         if !slice.rotation.is_finite() {
             return invalid("a slice's rotation is not a number");
         }
-        if !(inside(r.x)
-            && inside(r.y)
+        let end = REACH.end() + f32::EPSILON;
+        if !(REACH.contains(&r.x)
+            && REACH.contains(&r.y)
             && r.width >= MIN_SIDE
             && r.height >= MIN_SIDE
-            && r.x + r.width <= 1.0 + f32::EPSILON
-            && r.y + r.height <= 1.0 + f32::EPSILON)
+            && r.x + r.width <= end
+            && r.y + r.height <= end)
         {
-            return invalid("a slice's rectangle is outside the picture");
+            return invalid("a slice's rectangle is too far off the picture");
         }
-        let reach = -CORNER_REACH..=1.0 + CORNER_REACH;
         if !slice
             .corners
             .iter()
-            .all(|p| reach.contains(&p.x) && reach.contains(&p.y))
+            .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y))
         {
             return invalid("a slice's corner is too far off the screen");
         }
@@ -265,7 +262,7 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
                 && mesh
                     .points
                     .iter()
-                    .all(|p| reach.contains(&p.x) && reach.contains(&p.y)))
+                    .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y)))
         {
             return invalid("a slice's mesh is not a grid of points near the screen");
         }
