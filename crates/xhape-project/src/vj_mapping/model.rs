@@ -150,7 +150,7 @@ impl Source {
         }
     }
 
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         match self {
             Self::Midi {
                 channel,

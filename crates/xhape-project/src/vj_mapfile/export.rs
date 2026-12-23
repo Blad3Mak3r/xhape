@@ -51,6 +51,7 @@ pub fn export(vj: &Vj) -> Result<String> {
         version: VERSION,
         mappings,
         dashboard,
+        park: false,
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }

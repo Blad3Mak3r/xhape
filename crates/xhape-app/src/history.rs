@@ -135,6 +135,8 @@ fn with_live(project: &mut Project, current: &Project) {
     project.vj.link = current.vj.link;
     if project.vj.decks.iter().any(|d| d.id == current.vj.deck) {
         project.vj.deck = current.vj.deck.clone();
+        // The mappings that follow the deck shown.
+        xhape_project::vj_mapping::rebind(&mut project.vj);
     }
     if let (Some(timeline), Some(now)) = (project.timelines.first_mut(), current.timelines.first())
     {

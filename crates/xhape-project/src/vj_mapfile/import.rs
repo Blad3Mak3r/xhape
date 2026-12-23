@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::vj::Vj;
-use crate::vj_mapping::{Follow, Target, add_mapping, link_knob, rename_knob, set_mapping};
+use crate::vj_mapping::{
+    Follow, MAX_MAPPINGS, Mapping, Target, add_mapping, link_knob, rename_knob, set_mapping,
+};
 
 /// Gives the mapping just added the mode and slot the file says (the default of a new one
 /// otherwise stands, for a file without them).
@@ -26,19 +28,53 @@ pub(super) fn resolve(vj: &Vj, incoming: &FileMapping) -> Option<Target> {
         .or_else(|| from_places(vj, &incoming.target))
 }
 
+/// Puts a mapping whose slot is empty into `vj`, waiting on it (see [`Follow::Position`]).
+fn park(vj: &mut Vj, incoming: &FileMapping, id: String) -> bool {
+    if incoming.follow != Follow::Position || incoming.source.validate().is_err() {
+        return false;
+    }
+    vj.mappings.retain(|m| {
+        !m.source.matches(&incoming.source) && m.place.as_ref() != Some(&incoming.target)
+    });
+    if vj.mappings.len() >= MAX_MAPPINGS {
+        return false;
+    }
+    vj.mappings.push(Mapping {
+        id,
+        source: incoming.source.clone(),
+        target: incoming.target.clone(),
+        min: incoming.min,
+        max: incoming.max,
+        invert: incoming.invert,
+        mode: incoming.mode,
+        follow: Follow::Position,
+        place: Some(incoming.target.clone()),
+        parked: true,
+        lights: incoming.lights,
+    });
+    true
+}
+
 /// What importing `file` into `vj` would do: how much resolves, and the mappings it would overwrite.
 pub fn plan(vj: &Vj, file: &MapFile) -> ImportPlan {
     let mut plan = ImportPlan::default();
     for (index, incoming) in file.mappings.iter().enumerate() {
-        let Some(target) = resolve(vj, incoming) else {
-            plan.skipped += 1;
-            continue;
+        let target = match resolve(vj, incoming) {
+            Some(target) => target,
+            None if file.park => incoming.target.clone(),
+            None => {
+                plan.skipped += 1;
+                continue;
+            }
         };
         plan.taken += 1;
-        let existing = vj
-            .mappings
-            .iter()
-            .find(|m| m.source == incoming.source || m.target == target);
+        let existing = vj.mappings.iter().find(|m| {
+            // A preset takes the place of a mapping that was only waiting without asking.
+            !(file.park && m.parked)
+                && (m.source == incoming.source
+                    || file.park && m.source.matches(&incoming.source)
+                    || m.target == target)
+        });
         if let Some(existing) = existing {
             plan.conflicts.push(Conflict {
                 index,
@@ -81,7 +117,16 @@ pub fn import(
             report.kept += 1;
             continue;
         }
-        let done = resolve(vj, incoming).is_some_and(|target| {
+        let target = resolve(vj, incoming);
+        if target.is_none() && file.park {
+            if park(vj, incoming, new_id()) {
+                report.imported += 1;
+            } else {
+                report.skipped += 1;
+            }
+            continue;
+        }
+        let done = target.is_some_and(|target| {
             let id = new_id();
             add_mapping(vj, incoming.source.clone(), target, id.clone()).is_ok()
                 && keep_follow(vj, &id, incoming)
