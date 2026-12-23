@@ -10,7 +10,9 @@ pub const INFO_LEN: usize = 280;
 
 /// The names in the shared list, which ends at the first empty one.
 pub fn names(list: &[u8]) -> Vec<Vec<u8>> {
-    list.chunks_exact(NAME_LEN)
+    list.as_chunks::<NAME_LEN>()
+        .0
+        .iter()
         .map(|entry| entry.split(|&byte| byte == 0).next().unwrap_or_default())
         .take_while(|name| !name.is_empty())
         .map(<[u8]>::to_vec)
@@ -22,7 +24,7 @@ pub fn write_names(list: &mut [u8], names: &[Vec<u8>]) {
     let mut names = names.to_vec();
     names.sort_unstable();
     list.fill(0);
-    for (entry, name) in list.chunks_exact_mut(NAME_LEN).zip(&names) {
+    for (entry, name) in list.as_chunks_mut::<NAME_LEN>().0.iter_mut().zip(&names) {
         let len = name.len().min(NAME_LEN - 1);
         entry[..len].copy_from_slice(&name[..len]);
     }
@@ -71,7 +73,7 @@ impl Info {
     pub fn bytes(self, path: &[u8]) -> [u8; INFO_LEN] {
         let mut bytes = [0; INFO_LEN];
         let numbers = [self.handle, self.width, self.height, self.format];
-        for (four, number) in bytes.chunks_exact_mut(4).zip(numbers) {
+        for (four, number) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
             four.copy_from_slice(&number.to_le_bytes());
         }
         // After the usage, which is 0.
@@ -124,19 +126,36 @@ impl Layout {
             |pixel: &[u8]| [0, 2, 4, 6].map(|at| u16::from_le_bytes([pixel[at], pixel[at + 1]]));
         match self {
             Self::Rgba8 => out.extend_from_slice(row),
-            Self::Bgra8 => out.extend(row.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]])),
-            Self::Bgrx8 => out.extend(row.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255])),
-            Self::Rgb10A2 => out.extend(row.chunks_exact(4).flat_map(|p| {
+            Self::Bgra8 => out.extend(
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[2], p[1], p[0], p[3]]),
+            ),
+            Self::Bgrx8 => out.extend(
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[2], p[1], p[0], 255]),
+            ),
+            Self::Rgb10A2 => out.extend(row.as_chunks::<4>().0.iter().flat_map(|p| {
                 let bits = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
                 let ten = |at: u32| ((bits >> (at + 2)) & 0xff) as u8;
                 [ten(0), ten(10), ten(20), (bits >> 30) as u8 * 85]
             })),
             Self::Rgba16 => out.extend(
-                row.chunks_exact(8)
+                row.as_chunks::<8>()
+                    .0
+                    .iter()
                     .flat_map(|p| pairs(p).map(|value| (value >> 8) as u8)),
             ),
             Self::Rgba16Float => {
-                out.extend(row.chunks_exact(8).flat_map(|p| pairs(p).map(half_to_byte)));
+                out.extend(
+                    row.as_chunks::<8>()
+                        .0
+                        .iter()
+                        .flat_map(|p| pairs(p).map(half_to_byte)),
+                );
             }
         }
     }
@@ -158,7 +177,12 @@ fn half_to_byte(half: u16) -> u8 {
 /// Writes RGBA pixels as opaque BGRA ones, the layout every Spout program reads.
 pub fn to_bgrx(rgba: &[u8], out: &mut Vec<u8>) {
     out.clear();
-    out.extend(rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]));
+    out.extend(
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[2], p[1], p[0], 255]),
+    );
 }
 
 #[cfg(test)]
