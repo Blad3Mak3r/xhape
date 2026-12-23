@@ -117,7 +117,11 @@ impl Advanced {
                 .iter()
                 .find(|m| m.id == s.id)
                 .map_or(0, |m| m.points.len()),
-            Some(_) => 4,
+            Some(s) => screen
+                .slices
+                .iter()
+                .find(|x| x.id == s.id)
+                .map_or(0, |slice| slice.output_points().len()),
             None => 0,
         };
         self.selection.points.retain(|p| *p < count);

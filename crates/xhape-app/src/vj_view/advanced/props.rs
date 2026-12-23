@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use xhape_project::VideoAsset;
 use xhape_project::mapping::{
-    Axis, CardMode, EdgeField, MAIN_SCREEN, MappingOp, Mask, MaskOp, MaskShape, Numbering,
-    RectField, Scheme, ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
+    Axis, CardMode, EdgeField, MAIN_SCREEN, MAX_MESH_CELLS, MappingOp, Mask, MaskOp, MaskShape,
+    Numbering, RectField, Scheme, ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
 };
 use xhape_project::vj::Vj;
 
@@ -214,6 +214,8 @@ impl Row {
 /// What the rows are made from.
 pub struct Context<'a> {
     pub screen: &'a VideoScreen,
+    /// Some slices of the output share part of the picture, so their edges can be blended.
+    pub overlaps: bool,
     pub status: Option<&'a VideoOutputStatus>,
     /// The composition, and the display the screen is on, in pixels.
     pub picture: Size,
@@ -572,6 +574,7 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
             );
         }
     }
+    mesh_rows(rows, &sid, slice);
     head(rows, "setup.video.softEdge");
     let edge = slice.soft_edge;
     let edges = [
@@ -613,6 +616,79 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
                     },
                 )
             }),
+        );
+    }
+    rows.push(
+        Row::new(
+            Word::raw(""),
+            Body::Keys(vec![key(
+                k("setup.video.blendOverlaps"),
+                false,
+                !ctx.overlaps,
+            )]),
+        )
+        .pressing(vec![Rc::new(|()| {
+            Outcome::Edit(Request::Screen(ScreenOp::BlendOverlaps), After::Nothing)
+        })]),
+    );
+    rows.push(Row::new(k("setup.video.blendOverlapsHint"), Body::Note));
+}
+
+/// The cells of the mesh that bends the slice: 1 by 1 is none.
+fn mesh_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice) {
+    head(rows, "setup.video.mesh");
+    let (columns, down) = slice.mesh.as_ref().map_or((1, 1), |m| (m.columns, m.rows));
+    let cells = || Body::Select {
+        options: (1..=MAX_MESH_CELLS)
+            .map(|n| Word::raw(n.to_string()))
+            .collect(),
+        current: None,
+    };
+    for (label, across) in [
+        ("setup.video.meshColumns", true),
+        ("setup.video.meshRows", false),
+    ] {
+        let mut body = cells();
+        if let Body::Select { current, .. } = &mut body {
+            *current = Some(usize::from(if across { columns } else { down }) - 1);
+        }
+        let (sid, id) = (screen.to_owned(), slice.id.clone());
+        rows.push(Row::new(k(label), body).picking(move |at| {
+            let picked = at as u8 + 1;
+            let (columns, rows) = if across {
+                (picked, down)
+            } else {
+                (columns, picked)
+            };
+            Outcome::Edit(
+                Request::Mapping {
+                    screen: sid.clone(),
+                    op: MappingOp::SetMesh {
+                        id: id.clone(),
+                        columns,
+                        rows,
+                    },
+                },
+                // The points picked are others in the new grid.
+                After::Points(Vec::new()),
+            )
+        }));
+    }
+    rows.push(Row::new(k("setup.video.meshHint"), Body::Note));
+    if let Some(mesh) = &slice.mesh {
+        let (sid, id) = (screen.to_owned(), slice.id.clone());
+        rows.push(
+            Row::new(k("setup.video.meshSmooth"), Body::Flag(mesh.smooth)).flipping(
+                move |smooth| {
+                    mapping(
+                        &sid,
+                        MappingOp::SetMeshSmooth {
+                            id: id.clone(),
+                            smooth,
+                        },
+                    )
+                },
+            ),
         );
     }
 }

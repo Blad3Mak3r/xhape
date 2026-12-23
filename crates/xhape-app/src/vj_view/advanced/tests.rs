@@ -106,6 +106,32 @@ fn a_corner_of_a_slice_drags_alone_and_the_scale_handle_keeps_the_opposite_corne
 }
 
 #[test]
+fn a_mesh_is_picked_by_its_points_and_loses_those_it_no_longer_has() {
+    let mut ao = Advanced::default();
+    let mut screens = screens();
+    screens[0].slices[0].mesh = Some(xhape_project::mapping::Mesh::flat(
+        2,
+        2,
+        screens[0].slices[0].corners,
+    ));
+    ao.set_stage(Stage::Output);
+    ao.press(&screens, SIZE, pt(0.2, 0.2), VIEW, false);
+    ao.release(SIZE, pt(0.2, 0.2), false);
+    let canvas = ao.canvas(&screens, SIZE).unwrap();
+    let shape = canvas.shapes.iter().find(|s| s.selected).unwrap();
+    assert_eq!((shape.points.len(), shape.lines.len()), (9, 2));
+    let middle = shape.points[4];
+    ao.press(&screens, SIZE, middle, VIEW, false);
+    ao.release(SIZE, middle, false);
+    assert_eq!(ao.selection.points, [4]);
+    ao.normalize(&screens);
+    assert_eq!(ao.selection.points, [4]);
+    screens[0].slices[0].mesh = None;
+    ao.normalize(&screens);
+    assert!(ao.selection.points.is_empty());
+}
+
+#[test]
 fn a_linked_corner_takes_the_corners_on_its_edges_along() {
     let mut ao = Advanced::default();
     let screens = screens();

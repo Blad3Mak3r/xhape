@@ -20,6 +20,7 @@ pub fn fitted_quad(picture: (u32, u32), window: (u32, u32)) -> Quad {
         rotation: 0.0,
         aspect: 1.0,
         corners: [[left, top], [right, top], [right, bottom], [left, bottom]],
+        mesh: None,
         soft: [0.0; 4],
         gamma: 1.0,
         source: None,
@@ -31,8 +32,64 @@ pub fn fitted_quad(picture: (u32, u32), window: (u32, u32)) -> Quad {
 /// the weight out again, which maps the rectangle onto the four corners in perspective instead of
 /// folding it along the diagonal the triangles share.
 pub fn vertices(quad: &Quad) -> [Vertex; 6] {
+    let uv = input_corners(quad);
+    let local = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let p = quad.corners.map(clip);
+    let weights = diagonal_weights(&p);
+    triangles(std::array::from_fn(|i| {
+        vertex(quad, p[i], uv[i], local[i], weights[i])
+    }))
+}
+
+/// What draws `quad`: its two triangles, or those of every small cell of its mesh. The fade of its edges runs over
+/// the whole of it either way.
+pub(super) fn quad_vertices(quad: &Quad) -> Vec<Vertex> {
+    let Some(mesh) = &quad.mesh else {
+        return vertices(quad).to_vec();
+    };
+    let [origin, right, _, below] = input_corners(quad);
+    let (columns, rows, points) = mesh.flattened();
+    let at = |column: usize, row: usize| {
+        let (u, v) = (column as f32 / columns as f32, row as f32 / rows as f32);
+        let uv =
+            [0, 1].map(|i| origin[i] + u * (right[i] - origin[i]) + v * (below[i] - origin[i]));
+        let point = points[row * (columns + 1) + column];
+        vertex(quad, clip([point.x, point.y]), uv, [u, v], 1.0)
+    };
+    (0..rows)
+        .flat_map(|row| (0..columns).map(move |column| (column, row)))
+        .flat_map(|(c, r)| triangles([at(c, r), at(c + 1, r), at(c + 1, r + 1), at(c, r + 1)]))
+        .collect()
+}
+
+/// A place of the window in clip space.
+fn clip([x, y]: [f32; 2]) -> [f32; 2] {
+    [x * 2.0 - 1.0, 1.0 - y * 2.0]
+}
+
+fn triangles([a, b, c, d]: [Vertex; 4]) -> [Vertex; 6] {
+    [a, b, c, a, c, d]
+}
+
+fn vertex(quad: &Quad, pos: [f32; 2], uv: [f32; 2], local: [f32; 2], weight: f32) -> Vertex {
+    Vertex {
+        pos,
+        uvq: [uv[0] * weight, uv[1] * weight, weight],
+        local: local.map(|v| v * weight),
+        soft: quad.soft.map(|v| v.clamp(0.0, 1.0)),
+        gamma: quad.gamma,
+        place: [0.0, 0.0, 1.0, 1.0],
+        opacity: 1.0,
+        shading: 0.0,
+        fx: 0.0,
+        crop: [0.0, 0.0, 1.0, 1.0],
+    }
+}
+
+/// The corners of the part of the picture the quad shows, turned as it is.
+fn input_corners(quad: &Quad) -> [[f32; 2]; 4] {
     let [x, y, w, h] = quad.input;
-    let uv = if quad.rotation == 0.0 {
+    if quad.rotation == 0.0 {
         [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
     } else {
         // The corners turned about the middle in pixels: a width counts `aspect` times a height.
@@ -46,32 +103,7 @@ pub fn vertices(quad: &Quad) -> [Vertex; 6] {
                 my + px * sin + py * cos,
             ]
         })
-    };
-    let local = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-    let p = quad
-        .corners
-        .map(|[cx, cy]| [cx * 2.0 - 1.0, 1.0 - cy * 2.0]);
-    let weights = diagonal_weights(&p);
-    let corner = |i: usize| Vertex {
-        pos: p[i],
-        uvq: [uv[i][0] * weights[i], uv[i][1] * weights[i], weights[i]],
-        local: [local[i][0] * weights[i], local[i][1] * weights[i]],
-        soft: quad.soft.map(|v| v.clamp(0.0, 1.0)),
-        gamma: quad.gamma,
-        place: [0.0, 0.0, 1.0, 1.0],
-        opacity: 1.0,
-        shading: 0.0,
-        fx: 0.0,
-        crop: [0.0, 0.0, 1.0, 1.0],
-    };
-    [
-        corner(0),
-        corner(1),
-        corner(2),
-        corner(0),
-        corner(2),
-        corner(3),
-    ]
+    }
 }
 
 /// For corners `p` in order around the quad: `(d[i] + d[i+2]) / d[i+2]`, with `d` each corner's

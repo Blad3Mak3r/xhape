@@ -998,6 +998,7 @@ mod tests {
             rotation: 0.0,
             aspect: 1.0,
             corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
+            mesh: None,
             soft: [0.0; 4],
             gamma: 1.0,
             source,
@@ -1018,6 +1019,46 @@ mod tests {
         let mut frames = screen.capture_through(&items, (8, 4), &quads, &Post::default(), 2);
         frames.extend(screen.capture_finish());
         assert_eq!(&frames[0].rgba[28..32], [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn many_meshes_draw_bent_and_outgrow_the_first_vertex_buffer() {
+        let green = [0, 255, 0, 255].repeat(4);
+        let items = [Item::Picture(crate::Picture {
+            id: 1,
+            width: 2,
+            height: 2,
+            pixels: crate::Pixels::Rgba(&green),
+            place: [0.0, 0.0, 1.0, 1.0],
+            blend: crate::Blend::Alpha,
+            opacity: 1.0,
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            projection: None,
+            nearest: false,
+        })];
+        let mut mesh =
+            xhape_project::mapping::Mesh::flat(2, 1, xhape_project::mapping::FULL_CORNERS);
+        // The middle of the top edge goes down to the middle of the window.
+        mesh.points[1].y = 0.5;
+        let quad = crate::Quad {
+            mesh: Some(mesh),
+            ..crate::fitted_quad((8, 8), (8, 8))
+        };
+        let quads = vec![quad; crate::MAX_QUADS];
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU mesh test skipped");
+            return;
+        };
+        let mut frames = screen.capture_through(&items, (8, 8), &quads, &Post::default(), 1);
+        frames.extend(screen.capture_finish());
+        let rgba = &frames[0].rgba;
+        let pixel = |x: usize, y: usize| &rgba[(y * 8 + x) * 4..][..3];
+        assert_eq!(pixel(4, 1), [0, 0, 0]);
+        assert_eq!(pixel(0, 1), [0, 255, 0]);
+        assert_eq!(pixel(4, 6), [0, 255, 0]);
     }
 
     #[test]
@@ -1057,6 +1098,7 @@ mod tests {
             rotation: 0.0,
             aspect: 1.0,
             corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            mesh: None,
             soft: [0.0; 4],
             gamma: 1.0,
             source: Some(route),

@@ -38,6 +38,8 @@ pub struct Shape {
     pub points: Vec<Point>,
     /// What is drawn and picked: the points, or the curve through them of a smooth mask.
     pub outline: Vec<Point>,
+    /// The lines between the cells of a slice's mesh.
+    pub lines: Vec<Vec<Point>>,
     pub selected: bool,
     pub hidden: bool,
     pub invert: bool,
@@ -219,8 +221,15 @@ impl Canvas {
                 canvas.shapes.push(Shape {
                     surface: Surface::slice(&slice.id),
                     name: slice.name.clone(),
-                    points: slice.corners.to_vec(),
-                    outline: slice.corners.to_vec(),
+                    points: slice.output_points().to_vec(),
+                    outline: slice
+                        .mesh
+                        .as_ref()
+                        .map_or_else(|| slice.corners.to_vec(), |mesh| mesh.outline()),
+                    lines: slice
+                        .mesh
+                        .as_ref()
+                        .map_or_else(Vec::new, |mesh| mesh.inner_lines()),
                     selected: on(&Surface::slice(&slice.id)),
                     hidden: slice.hidden,
                     invert: false,
@@ -232,6 +241,7 @@ impl Canvas {
                     name: mask.name.clone(),
                     points: mask.points.clone(),
                     outline: mask.outline(),
+                    lines: Vec::new(),
                     selected: on(&Surface::mask(&mask.id)),
                     hidden: mask.hidden,
                     invert: mask.invert,

@@ -38,6 +38,7 @@ const DEFAULT: (u32, u32) = (1920, 1080);
 /// What the window reads of the show and of the backend to draw one frame.
 struct View {
     screens: Vec<VideoScreen>,
+    overlaps: bool,
     picture: Size,
     display: Size,
     images: Vec<(String, String)>,
@@ -460,6 +461,7 @@ impl<E: Host> AdvancedOutput<E> {
             },
             images: xhape_app::vj_view::advanced::images(&project.videos),
             vj: project.vj.clone(),
+            overlaps: xhape_project::mapping::has_overlaps(&screens),
             screens,
         })
     }
@@ -522,6 +524,12 @@ impl<E: Host> AdvancedOutput<E> {
                     .iter()
                     .map(|s| AoShape {
                         commands: path(&s.outline, true, aspect).into(),
+                        lines: s
+                            .lines
+                            .iter()
+                            .map(|line| path(line, false, aspect))
+                            .collect::<String>()
+                            .into(),
                         selected: s.selected,
                         hidden: s.hidden,
                         mask: s.surface.kind == xhape_app::vj_view::advanced::Kind::Mask,
@@ -641,6 +649,7 @@ impl<E: Host> AdvancedOutput<E> {
         if !inner.ao.dragging() {
             let rows = inner.ao.rows(&Context {
                 screen: &current,
+                overlaps: view.overlaps,
                 status: inner.status.as_ref(),
                 picture: view.picture,
                 display: view.display,

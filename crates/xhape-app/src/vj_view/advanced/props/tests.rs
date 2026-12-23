@@ -60,6 +60,7 @@ fn context<'a>(screen: &'a VideoScreen, status: &'a VideoOutputStatus) -> Contex
             width: 1280.0,
             height: 720.0,
         },
+        overlaps: true,
         images: vec![("img".into(), "logo.png".into())],
         vj: None,
     }

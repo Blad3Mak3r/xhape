@@ -116,6 +116,15 @@ pub(super) fn masks_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout
     })
 }
 
+pub(super) fn vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("quads"),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 /// The quad that draws a picture over the whole of a target of the composition's size.
 pub(super) fn whole_quad() -> Quad {
     Quad {
@@ -123,6 +132,7 @@ pub(super) fn whole_quad() -> Quad {
         rotation: 0.0,
         aspect: 1.0,
         corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        mesh: None,
         soft: [0.0; 4],
         gamma: 1.0,
         source: None,
