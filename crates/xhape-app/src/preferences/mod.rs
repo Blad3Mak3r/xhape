@@ -4,6 +4,8 @@ use xhape_project::{
     AudioOutput, LtcOutput, MetronomeOutput, MidiClockOutput, MtcOutput, OutputConfig, ShowOutputs,
 };
 
+use xhape_engine::network::NetworkInterface;
+
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -44,6 +46,8 @@ pub struct Preferences {
     /// The MIDI port MIDI clock goes to, for a cue show and a VJ show alike; the show decides
     /// whether it is sent.
     pub midi_clock: Option<MtcOutput>,
+    /// The network interface Art-Net and sACN leave by; absent leaves it to the system.
+    pub lighting_network: Option<NetworkInterface>,
     /// Open the last project again when Xhape starts; absent is on.
     pub reopen_last: Option<bool>,
     /// The folder Output > Snapshot saves into; absent is `Pictures/Xhape Snapshots`.

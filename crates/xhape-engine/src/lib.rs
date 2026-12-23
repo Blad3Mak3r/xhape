@@ -24,6 +24,7 @@ pub mod midi_cue;
 pub mod midi_panic;
 pub mod mixer;
 pub mod mtc;
+pub mod network;
 pub mod osc;
 pub mod output;
 pub mod transport;

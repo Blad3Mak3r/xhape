@@ -182,7 +182,7 @@ picture is divided into a grid of cells, and each cell's mean colour goes to a p
 | **Wiring** | How the line of pixels runs: row after row or column after column, each from the same side or there and back. |
 | **First pixel** | The corner of the slice the line starts in. |
 | **Colour order** | The order of the channels of a pixel, 3 of them, more with a white lamp (**RGBW**, which takes the light the three colours share), an amber one (**RGBA**) or both (**RGBWA**), and one for **White** alone, which shows the brightness of the picture. |
-| **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. |
+| **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. With several networks, choose which one it leaves by in [Preferences > Network](dmx-lighting.md#choose-the-network-interface). |
 | **Universe**, **First channel** | Where the fixture starts. Universes count from 0, as Art-Net numbers them (sACN sends the same number plus one); channels from 1. |
 | **Level** | How bright the LEDs are, of the picture. |
 | **Gamma** | From 1 to 3. LEDs often look washed out next to the picture, as they take their values as light: 2.2 darkens the middle tones to match it. Leave it at 1, which sends the colours as they are, when the controller has a gamma of its own. |

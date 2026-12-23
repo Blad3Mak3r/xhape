@@ -16,6 +16,24 @@ To light LED pixels from the video instead, see [Pixel mapping](video-output.md#
 
 Destinations belong to the project, like OSC destinations, so the project keeps them wherever it is opened.
 
+## Choose the network interface
+
+A computer often has more than one network: a cable to the lights and Wi-Fi to the internet, for example. The system then
+picks which one a broadcast leaves by, and it can pick the wrong one. **Preferences > Network > Art-Net and sACN** lists the
+interfaces that are connected, each with its IPv4 address; choose the one of the lights. It applies to the DMX tracks and to
+the [LEDs of the video](video-output.md#pixel-mapping-leds-over-dmx).
+
+- **Automatic**, the default, leaves it to the system.
+- The choice belongs to this computer, not to the project. It is found again by its name when its address changes, and by its
+  address when its name does.
+- A change takes effect at once, also during a show.
+- When the interface is not connected, nothing is sent to the lights, rather than sending the show to another network. The
+  rest of the show goes on, and the lights that were being sent come back by themselves within about two seconds of the
+  interface. Destinations that could not be opened are tried again when the output opens.
+- A receiver on this same computer (`127.0.0.1`, a visualiser for example) is always reached, whatever is chosen.
+
+It is only for what Xhape sends to lights: OSC and the [Art-Net control input](remote-control.md#art-net) do not use it.
+
 ## Add scenes
 
 - Choose **Add DMX track** in the track menu, or double click on the empty part of a DMX lane to add a scene there.
