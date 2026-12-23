@@ -8000,6 +8000,7 @@ dependencies = [
  "xhape-engine",
  "xhape-hardware",
  "xhape-link",
+ "xhape-ndi",
  "xhape-project",
  "xhape-render",
  "xhape-svg",
@@ -8068,6 +8069,13 @@ name = "xhape-link"
 version = "0.2.2"
 dependencies = [
  "rusty_link",
+]
+
+[[package]]
+name = "xhape-ndi"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -8162,6 +8170,7 @@ dependencies = [
  "xhape-audio",
  "xhape-capture",
  "xhape-core",
+ "xhape-ndi",
  "xhape-project",
  "xhape-svg",
  "xhape-text",

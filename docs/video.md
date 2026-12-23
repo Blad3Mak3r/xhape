@@ -31,6 +31,10 @@ headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdev
 `avdevice` and `avfilter` DLLs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
 closes it when none does. See [Live input](vj-generators.md#live-input-liveinput).
 
+NDI sources and screens are the work of `xhape-ndi` (`crates/xhape-ndi/`). It loads the NDI runtime when Xhape first needs
+it, so building needs nothing, no NDI file ships with Xhape, and a computer without the runtime only lacks NDI. The test
+that sends and receives a picture needs the runtime: `cargo test -p xhape-ndi -- --ignored`.
+
 ## What the crate does
 
 - **`source_frame`**: which frame of a video a clip shows at a timeline position. It is a pure function of the
