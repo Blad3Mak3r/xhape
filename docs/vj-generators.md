@@ -280,8 +280,8 @@ cameras, other computers, phones, or another Xhape that [sends a screen](video-o
   type its computer's IP address in **Preferences > Network**.
 - The picture has the size and rate the source sends, and its transparency: a title with a clear background lies over the
   layers below. A source larger than the composition is scaled down to it.
-- A source that is not there draws black, and appears by itself when it comes back. While a clip shows it, the source is
-  told it is on air (its tally light turns red).
+- A source that is not there draws black until it appears. One that leaves while it is on show keeps its last picture, and
+  goes on by itself when it comes back. While a clip shows it, the source is told it is on air (its tally light turns red).
 - The sound of a source is not received yet.
 
 It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto" }`, where `size` is `auto`,
