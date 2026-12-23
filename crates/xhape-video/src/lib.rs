@@ -30,7 +30,7 @@ pub use deck::{
 pub use decode::{
     D3d12Stats, Decoding, Frame, Texture, VideoError, VideoFile, VideoInfo, d3d12_stats,
 };
-pub use grid::{Fade, GridPlay, Launched, Leaving, frame_at, video_seconds};
+pub use grid::{Fade, GridPlay, Launched, Leaving, PendingClip, frame_at, video_seconds};
 pub use hap::{
     convert_sequence_to_hap, convert_to_hap, convert_to_hap_scaled, hap_available, hap_bytes,
     hap_size,

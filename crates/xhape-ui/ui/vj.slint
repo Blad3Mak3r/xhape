@@ -116,6 +116,9 @@ export struct VjCell {
     // The clip is on air, is queued for the next boundary of the clock, and is the one the keys act on.
     live: bool,
     pending: bool,
+    // While it is queued: the beats left until it starts, and how much of its launch interval that is, 1 to 0.
+    wait-beats: int,
+    wait: float,
     selected: bool,
     // The time the clip has left, `-MM:SS`, while it plays.
     left: string,
@@ -2021,7 +2024,7 @@ component GridCell inherits Rectangle {
             width: queued.preferred-width + 8px;
             height: 16px;
             background: Theme.vj-head;
-            queued := Text { text: @tr("vj.quantize.pending" => "Queued"); color: Theme.ink; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            queued := Text { text: @tr("vj.quantize.pending" => "Queued") + " " + root.cell.wait-beats; color: Theme.ink; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
         }
         if root.cell.state == 1 || root.cell.progress >= 0: WorkBar {
             x: 0px;
@@ -2029,9 +2032,22 @@ component GridCell inherits Rectangle {
             width: parent.width;
             fraction: root.cell.progress > 1 ? -1 : root.cell.progress;
         }
+        // The wait of a queued clip runs out towards the beat it starts on.
+        if root.cell.pending: Rectangle {
+            x: 0px;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 5px;
+            background: #000000a6;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(root.cell.wait, 0, 1);
+                background: Theme.amber;
+            }
+        }
         if root.cell.live && root.cell.left != "": Rectangle {
             x: parent.width - self.width - 3px;
-            y: parent.height - self.height - 3px;
+            y: parent.height - self.height - (root.cell.pending ? 8px : 3px);
             width: time.preferred-width + 8px;
             height: 14px;
             background: #000000a6;

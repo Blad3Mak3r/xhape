@@ -89,21 +89,58 @@ impl Launched {
     }
 }
 
-/// What the grid is playing: at most one clip per layer, and where the crossfader is.
+/// The beat a queued launch waits for: the next multiple of `every` beats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Boundary {
+    beat: f64,
+    every: u16,
+}
+
+impl Boundary {
+    fn next(every: u16, tick: Tick) -> Self {
+        let step = f64::from(every);
+        Self {
+            beat: (tick.beats / step).floor().mul_add(step, step),
+            every,
+        }
+    }
+
+    /// Whether the clock reached it. A clock moved back (a resync, Link) does not make it wait more
+    /// than its interval.
+    fn reached(&mut self, tick: Tick) -> bool {
+        if tick.beats >= self.beat {
+            return true;
+        }
+        self.beat = self.beat.min(Self::next(self.every, tick).beat);
+        false
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Pending {
     layer: String,
     clip: Option<String>,
-    beat: f64,
+    at: Boundary,
 }
 
+/// A clip that waits for its beat, for the window to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingClip {
+    pub clip: String,
+    /// The beats left until it starts.
+    pub left: f64,
+    /// The launch interval it waits for, in beats.
+    pub every: u16,
+}
+
+/// What the grid is playing: at most one clip per layer, and where the crossfader is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridPlay {
     /// By layer id.
     playing: HashMap<String, Launched>,
     pending: Vec<Pending>,
     quantum: u16,
-    pending_column: Option<(String, f64)>,
+    pending_column: Option<(String, Boundary)>,
     /// 0 is all side A, 1 all side B; in the middle both show fully.
     crossfader: f32,
     master: f32,
@@ -194,18 +231,31 @@ impl GridPlay {
         true
     }
 
-    fn queue(&mut self, layer: &str, clip: Option<&str>, tick: Tick) {
+    /// The beats a launch of `clip` waits for: the launch quantization or, when that is immediate,
+    /// one beat for a clip that follows the tempo, so it plays in phase with it. 0 starts it now.
+    fn interval(&self, vj: &Vj, clip: Option<&str>) -> u16 {
+        let follows = || {
+            clip.and_then(|clip| vj.find_clip(clip))
+                .is_some_and(|(_, clip)| clip.tempo.follows_tempo())
+        };
+        if self.quantum == 0 && follows() {
+            1
+        } else {
+            self.quantum
+        }
+    }
+
+    fn queue(&mut self, layer: &str, clip: Option<&str>, at: Boundary) {
         self.pending.retain(|p| p.layer != layer);
         self.pending_column = None;
-        let quantum = f64::from(self.quantum);
         self.pending.push(Pending {
             layer: layer.to_owned(),
             clip: clip.map(str::to_owned),
-            beat: (tick.beats / quantum).floor().mul_add(quantum, quantum),
+            at,
         });
     }
 
-    /// A press on `clip`: launches it, now or on the next boundary of the launch quantization. A
+    /// A press on `clip`: launches it, now or on the next boundary of its interval. A
     /// toggle clip that plays stops instead, and one that is queued is not launched.
     pub fn request_clip(&mut self, vj: &Vj, clip: &str, tick: Tick) -> bool {
         let Some((layer, found)) = vj.find_clip(clip) else {
@@ -226,8 +276,9 @@ impl GridPlay {
             }
             wanted = (!on).then_some(clip);
         }
-        if self.quantum != 0 {
-            self.queue(&layer.id, wanted, tick);
+        let every = self.interval(vj, wanted);
+        if every != 0 {
+            self.queue(&layer.id, wanted, Boundary::next(every, tick));
         } else if wanted.is_some() {
             self.launch_now(vj, clip, tick);
         } else {
@@ -286,25 +337,26 @@ impl GridPlay {
         if vj.column_place(column).is_none() || group.is_some_and(|g| vj.group(g).is_none()) {
             return false;
         }
-        if self.quantum == 0 {
-            self.pending_column = None;
-            for (layer, _) in self.column_moves(vj, column, group) {
-                self.pending.retain(|p| p.layer != layer);
-            }
-            return match group {
-                Some(g) => self.launch_group_column(vj, g, column, tick),
-                None => self.launch_column(vj, column, tick),
-            };
-        }
+        self.pending_column = None;
+        // The column is lit from when its first clips start until the last ones do.
+        let mut last = self.quantum;
         for (layer, clip) in self.column_moves(vj, column, group) {
-            self.queue(layer, clip, tick);
+            let every = self.interval(vj, clip);
+            if every == 0 {
+                self.pending.retain(|p| p.layer != layer);
+                self.start(vj, layer, clip, tick);
+            } else {
+                self.queue(layer, clip, Boundary::next(every, tick));
+                last = last.max(every);
+            }
         }
         if group.is_none() {
-            let quantum = f64::from(self.quantum);
-            self.pending_column = Some((
-                column.to_owned(),
-                (tick.beats / quantum).floor().mul_add(quantum, quantum),
-            ));
+            if self.quantum == 0 {
+                self.column = Some(column.to_owned());
+            }
+            if last != 0 {
+                self.pending_column = Some((column.to_owned(), Boundary::next(last, tick)));
+            }
         }
         true
     }
@@ -312,8 +364,8 @@ impl GridPlay {
     /// Applies queued changes when the shared beat clock reaches their boundary.
     pub fn advance_pending(&mut self, vj: &Vj, tick: Tick) -> bool {
         let mut due = Vec::new();
-        self.pending.retain(|p| {
-            if tick.beats >= p.beat {
+        self.pending.retain_mut(|p| {
+            if p.at.reached(tick) {
                 due.push(p.clone());
                 false
             } else {
@@ -321,6 +373,11 @@ impl GridPlay {
             }
         });
         let changed = !due.is_empty();
+        // They start on the beat itself, not on the picture that saw it go by.
+        let tick = Tick {
+            beats: tick.beats.floor(),
+            ..tick
+        };
         for p in due {
             if vj.layers.iter().any(|l| {
                 l.id == p.layer
@@ -334,8 +391,8 @@ impl GridPlay {
         }
         if self
             .pending_column
-            .as_ref()
-            .is_some_and(|(_, beat)| tick.beats >= *beat)
+            .as_mut()
+            .is_some_and(|(_, at)| at.reached(tick))
         {
             self.column = self
                 .pending_column
@@ -350,8 +407,17 @@ impl GridPlay {
         !self.pending.is_empty()
     }
 
-    pub fn pending_clips(&self) -> Vec<String> {
-        self.pending.iter().filter_map(|p| p.clip.clone()).collect()
+    pub fn pending_clips(&self, tick: Tick) -> Vec<PendingClip> {
+        self.pending
+            .iter()
+            .filter_map(|p| {
+                Some(PendingClip {
+                    clip: p.clip.clone()?,
+                    left: (p.at.beat - tick.beats).max(0.0),
+                    every: p.at.every,
+                })
+            })
+            .collect()
     }
 
     /// A random number: the generator moves one step and the instant is mixed in.
@@ -1274,6 +1340,73 @@ mod tests {
         assert_eq!(play.playing()["l2"].clip.as_deref(), Some("c"));
         assert!(!play.playing().contains_key("l1"));
         assert_eq!(play.column(), None);
+    }
+
+    fn synced() -> Vj {
+        let mut vj = grid();
+        vj.layers[0].clips[0].tempo = xhape_project::vj::Tempo::Sync { centi_bpm: 12_000 };
+        vj
+    }
+
+    fn at_beat(beats: f64) -> Tick {
+        Tick {
+            time: Duration::from_secs_f64(beats),
+            beats,
+        }
+    }
+
+    #[test]
+    fn a_synced_clip_should_wait_for_the_beat_when_launches_are_immediate() {
+        let vj = synced();
+        let mut play = GridPlay::default();
+        assert!(play.request_clip(&vj, "a", at_beat(1.25)));
+        assert!(play.playing().is_empty());
+        let waits = |left| {
+            vec![PendingClip {
+                clip: "a".into(),
+                left,
+                every: 1,
+            }]
+        };
+        assert_eq!(play.pending_clips(at_beat(1.25)), waits(0.75));
+        assert!(!play.advance_pending(&vj, at_beat(1.5)));
+        assert_eq!(play.pending_clips(at_beat(1.5)), waits(0.5));
+        assert!(play.advance_pending(&vj, at_beat(2.02)));
+        assert_eq!(play.playing()["l1"].at_beats, 2.0, "in phase with the beat");
+        assert!(play.request_clip(&vj, "b", at_beat(2.5)));
+        assert_eq!(play.playing()["l1"].clip.as_deref(), Some("b"), "Free");
+    }
+
+    #[test]
+    fn a_synced_clip_should_follow_a_longer_launch_interval() {
+        let vj = synced();
+        let mut play = GridPlay::default();
+        assert!(play.set_quantum(4));
+        assert!(play.request_clip(&vj, "a", at_beat(1.0)));
+        assert!(!play.advance_pending(&vj, at_beat(2.0)));
+        assert!(play.advance_pending(&vj, at_beat(4.0)));
+    }
+
+    #[test]
+    fn an_immediate_column_should_hold_only_its_synced_clips() {
+        let vj = synced();
+        let mut play = GridPlay::default();
+        assert!(play.request_column(&vj, "c1", None, at_beat(0.5)));
+        assert!(!play.playing().contains_key("l1"));
+        assert_eq!(play.playing()["l2"].clip.as_deref(), Some("c"));
+        assert_eq!(play.column(), Some("c1"));
+        assert!(play.advance_pending(&vj, at_beat(1.0)));
+        assert_eq!(play.playing()["l1"].clip.as_deref(), Some("a"));
+        assert_eq!(play.column(), Some("c1"), "still lit");
+    }
+
+    #[test]
+    fn a_clock_moved_back_should_not_lengthen_the_wait() {
+        let vj = synced();
+        let mut play = GridPlay::default();
+        assert!(play.request_clip(&vj, "a", at_beat(5.5)));
+        assert!(!play.advance_pending(&vj, at_beat(4.0)));
+        assert!(play.advance_pending(&vj, at_beat(5.0)));
     }
 
     #[test]

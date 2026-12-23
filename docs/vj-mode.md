@@ -93,9 +93,14 @@ Then drag media from the browser onto the grid:
 
 The **Launch** control beside the tempo selects immediate launches (the default), the next beat, or the next boundary of
 1–64 bars of four beats. Clip, column, group-column and mapped launches use the same beat clock, including Link and
-nudge. Queued clips show **Queued** until the boundary; a later launch on the same layer replaces the queued one. Stopping
-a layer cancels its pending launch, and releasing a Piano clip cancels it if it has not started yet. Holding the beat
-clock holds queued launches too. Switching to immediate cancels all queued launches. This control is live state and returns to immediate when the show is reopened.
+nudge. A queued clip shows **Queued** with the beats left, and an amber bar that runs out as its start comes closer; a
+later launch on the same layer replaces the queued one. Stopping a layer cancels its pending launch, and releasing a Piano
+clip cancels it if it has not started yet. Holding the beat clock holds queued launches too. Switching to immediate cancels
+all queued launches. This control is live state and returns to immediate when the show is reopened.
+
+With immediate launches, a clip whose [Tempo](#clip-transport) is Sync still waits for the next beat, so it plays in phase
+with the tempo. In a column only its Sync clips wait; the others start at once. Launches by timecode and by the layer's
+autopilot, and jumps to a cue, do not wait.
 
 Both the picture and the **name strip** of a clip start a drag. The picture also launches the clip; the name strip only
 selects it, so it is the way to move a clip without playing it. A click on the name strip selects, and a double click
@@ -440,7 +445,7 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). |
 | **Direction** | Forward, Reverse, Pause, Random slices | Which way it plays. **Random slices** cuts the region in 8 equal slices and plays each once a pass, in an order that changes with every pass; the order is the same each time the clip is launched, so a show repeats exactly. Ping-pong loops, as there is no way back through it. |
 | **Speed** | 0.05 to 8, 1 is normal | How fast it plays while the tempo is Free. Reset with the 1x button. |
-| **Tempo** | Free or Sync | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. Generators and pictures have no Tempo row. A clip from a show that gave it a number of beats keeps it, one pass lasting that many beats whatever the speed, and the row shows the number until you choose another. |
+| **Tempo** | Free or Sync | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it), and a launch waits for the next beat (see [Launch](#launching-clips)). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. Generators and pictures have no Tempo row. A clip from a show that gave it a number of beats keeps it, one pass lasting that many beats whatever the speed, and the row shows the number until you choose another. |
 | **Region** | in and out points | The part of the clip that plays and repeats. Drag the two handles on the strip. |
 | **Cues** | 8 | Marks on the clip. Click one to jump to it (launching the clip there if it is not playing). Click an empty one to set it at the playhead; Alt-click or the x clears it. **Shift+1** to **Shift+8** jump the selected clip to its cues. |
 | **Scrub** | | Click or drag on the strip to move the playhead. |

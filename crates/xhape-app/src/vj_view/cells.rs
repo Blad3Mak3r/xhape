@@ -161,12 +161,22 @@ fn motion(clip: &Clip) -> String {
     parts.join(" ")
 }
 
-/// How the cell of a clip is on air: playing, queued for the quantize boundary, and the time it has left.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// How the cell of a clip is on air: playing, queued for its beat, and the time it has left.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Air {
     pub live: bool,
-    pub pending: bool,
+    /// The wait of a queued clip.
+    pub wait: Option<Wait>,
     pub left: String,
+}
+
+/// How long a queued clip still waits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wait {
+    /// The beats left, the one that runs included.
+    pub beats: u16,
+    /// How much of the launch interval is left, 1 to 0.
+    pub fraction: f32,
 }
 
 pub fn air(play: &GridState, layer: &str, clip: &str) -> Air {
@@ -176,7 +186,14 @@ pub fn air(play: &GridState, layer: &str, clip: &str) -> Air {
         .find(|p| p.layer == layer && p.clip == clip);
     Air {
         live: playing.is_some(),
-        pending: play.pending.iter().any(|id| id == clip),
+        wait: play
+            .pending
+            .iter()
+            .find(|waiting| waiting.clip == clip)
+            .map(|waiting| Wait {
+                beats: waiting.left.ceil() as u16,
+                fraction: (waiting.left / f64::from(waiting.every)) as f32,
+            }),
         left: playing
             .and_then(|p| p.remaining)
             .map(|s| format!("-{}", super::grid::clock(s)))
@@ -638,10 +655,18 @@ mod tests {
     #[test]
     fn the_air_should_name_what_plays_and_what_waits() {
         let mut play = GridState::default();
-        play.pending.push("c2".into());
+        play.pending.push(xhape_video::PendingClip {
+            clip: "c2".into(),
+            left: 2.5,
+            every: 4,
+        });
         let idle = air(&play, "l", "c1");
         assert_eq!(idle, Air::default());
-        assert!(air(&play, "l", "c2").pending);
+        let wait = Wait {
+            beats: 3,
+            fraction: 0.625,
+        };
+        assert_eq!(air(&play, "l", "c2").wait, Some(wait));
     }
 
     #[test]
