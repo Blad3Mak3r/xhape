@@ -1062,7 +1062,7 @@ mod tests {
         let target = Target::ColumnLaunch { column };
         map(
             &mut project,
-            midi(MidiKind::Note, 52, Some("APC40 mkII")),
+            midi(MidiKind::Note, 52, Some("APC40")),
             target.clone(),
         );
         let id = mapped(&project, &target);

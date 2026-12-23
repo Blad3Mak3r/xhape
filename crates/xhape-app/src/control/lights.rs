@@ -94,7 +94,7 @@ fn light_vj_pads(
             continue;
         };
         let base = grid_lights.unwrap_or_else(|| PadLights::preset(hint));
-        let failed = entry.lamps.update_pads(group, base, open);
+        let failed = entry.lamps.update_pads(group, base, hint, open);
         if failed > 0 {
             *failed_sends += failed as u64;
             log::warn!(
