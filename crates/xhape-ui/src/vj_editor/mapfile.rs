@@ -210,7 +210,7 @@ impl VjEditor {
             .lines(&project.vj, &project.videos)
             .iter()
             .map(|line| ClashRow {
-                source: line.source.as_str().into(),
+                source: line.source.text(&say, &with).into(),
                 was: line.existing.text(&say, &with).into(),
                 now: line.incoming.text(&say, &with).into(),
                 keep: line.keep,

@@ -9,6 +9,7 @@ use xhape_project::vj_mapping::{Mapping, MidiKind, Source, Target, linkable};
 
 use super::Name;
 use super::grid::clip_label;
+use super::inspector::Word;
 
 /// The words of the screen: one for a key, one for a key with a value.
 pub type Say<'a> = &'a dyn Fn(&str) -> String;
@@ -273,15 +274,19 @@ impl MapMode {
 
     /// The tag of a control: LEARN while it waits, else its first source (a short form when `wide` is false), and
     /// how many more it has.
-    pub fn tag(&self, marks: &Marks, target: &Target, wide: bool, say: Say) -> String {
+    pub fn tag(&self, marks: &Marks, target: &Target, wide: bool, say: Say, with: Say1) -> String {
         let sources = marks.sources(target);
         match (self.state(marks, target), sources.first()) {
             (State::Learning, _) => say("vj.map.learn"),
             (State::Linked, _) => say("vj.map.linked"),
             (_, Some(first)) => {
-                let label = source_label(first);
                 let more = sources.len() - 1;
-                let shown = if wide { label } else { short_source(&label) };
+                let shown = if wide {
+                    source_label(first)
+                } else {
+                    short_source(first)
+                }
+                .text(say, with);
                 if more > 0 {
                     format!("{shown} +{more}")
                 } else {
@@ -295,11 +300,7 @@ impl MapMode {
     /// The line of the bar: a refused key, what is waited for, or how to start.
     pub fn status(&self, vj: &Vj, say: Say, with: Say1) -> String {
         if let Some(refused) = &self.refused {
-            let label = source_label(refused);
-            return with(
-                "vj.map.keyTaken",
-                label.strip_prefix("Key ").unwrap_or(&label),
-            );
+            return with("vj.map.keyTaken", &short_source(refused).text(say, with));
         }
         if let Some((_, knob)) = &self.linking {
             return with("vj.map.linkingKnob", &(knob + 1).to_string());
@@ -323,86 +324,90 @@ pub(crate) fn note_name(note: u8) -> String {
     )
 }
 
-/// The name of a key from its `KeyboardEvent.code`, whatever the layout: `KeyQ` is Q, `Digit1` is 1.
-pub fn key_name(code: &str) -> String {
-    if let Some(letter) = code.strip_prefix("Key").filter(|rest| rest.len() == 1) {
-        return letter.to_owned();
-    }
-    if let Some(digit) = code.strip_prefix("Digit").filter(|rest| rest.len() == 1) {
-        return digit.to_owned();
+/// The name of a key from its `KeyboardEvent.code`, whatever the layout: `KeyQ` is Q, `Digit1` is 1. The arrows are
+/// drawn as the menus draw them, and a named key is said in the language of the app.
+pub fn key_name(code: &str) -> Word {
+    for place in ["Key", "Digit"] {
+        if let Some(sign) = code.strip_prefix(place).filter(|rest| rest.len() == 1) {
+            return Word::raw(sign);
+        }
     }
     if let Some(pad) = code.strip_prefix("Numpad") {
-        return format!("Num {pad}");
+        return Word::raw(format!("Num {pad}"));
     }
-    let code = code.strip_prefix("Arrow").unwrap_or(code);
-    let mut spelled = String::new();
-    let mut last: Option<char> = None;
-    for c in code.chars() {
-        if last.is_some_and(|l| l.is_ascii_lowercase()) && c.is_ascii_uppercase() {
-            spelled.push(' ');
-        }
-        spelled.push(c);
-        last = Some(c);
+    match code {
+        "ArrowLeft" => Word::raw("←"),
+        "ArrowRight" => Word::raw("→"),
+        "ArrowUp" => Word::raw("↑"),
+        "ArrowDown" => Word::raw("↓"),
+        _ => Word::first(&[format!("vj.map.key.{code}")], code),
     }
-    spelled
 }
 
-/// A source as a controller's manual would write it, so not translated.
-pub fn source_label(source: &Source) -> String {
+/// The keys of a chord, joined as the menus write them: `Ctrl+⇧+K`.
+fn chord(code: &str, held: [bool; 4]) -> Word {
+    let mut parts: Vec<Word> = held
+        .into_iter()
+        .zip(["Ctrl", "Alt", "⇧", "Meta"])
+        .filter(|(down, _)| *down)
+        .map(|(_, name)| Word::raw(name))
+        .collect();
+    parts.push(key_name(code));
+    Word::join(parts, "+")
+}
+
+/// A source as a controller's manual would write it.
+pub fn source_label(source: &Source) -> Word {
     match source {
-        Source::Osc { address } => address.clone(),
+        Source::Osc { address } => Word::raw(address),
+        Source::Key { .. } => Word::join(
+            vec![Word::key("vj.map.source.key"), short_source(source)],
+            " ",
+        ),
+        Source::Midi {
+            channel,
+            kind,
+            number,
+            ..
+        } => {
+            let what = match kind {
+                MidiKind::Note => Word::with("vj.map.source.note", note_name(*number)),
+                MidiKind::Cc => Word::raw(format!("CC {number}")),
+                MidiKind::PitchBend => Word::raw("Pitch bend"),
+            };
+            Word::join(
+                vec![what, Word::with("vj.map.source.channel", channel)],
+                " · ",
+            )
+        }
+        Source::Artnet { .. } => short_source(source),
+    }
+}
+
+/// A short tag for a source, for a box too small for its whole name.
+fn short_source(source: &Source) -> Word {
+    match source {
+        Source::Osc { .. } => Word::raw("OSC"),
         Source::Artnet {
             universe,
             channel,
             fine,
-        } => match fine {
+        } => Word::raw(match fine {
             Some(fine) => format!("DMX {universe}:{channel}/{fine}"),
             None => format!("DMX {universe}:{channel}"),
-        },
+        }),
         Source::Key {
             code,
             ctrl,
             alt,
             shift,
             meta,
-        } => {
-            let mut parts: Vec<String> = [
-                (*ctrl, "Ctrl"),
-                (*alt, "Alt"),
-                (*shift, "Shift"),
-                (*meta, "Meta"),
-            ]
-            .into_iter()
-            .filter(|(down, _)| *down)
-            .map(|(_, name)| name.to_owned())
-            .collect();
-            parts.push(key_name(code));
-            format!("Key {}", parts.join("+"))
-        }
-        Source::Midi {
-            channel,
-            kind,
-            number,
-            ..
-        } => match kind {
-            MidiKind::Note => format!("Note {} · ch {channel}", note_name(*number)),
-            MidiKind::Cc => format!("CC {number} · ch {channel}"),
-            MidiKind::PitchBend => format!("Pitch bend · ch {channel}"),
-        },
-    }
-}
-
-/// A short tag for a source, for a box too small for its whole name.
-fn short_source(label: &str) -> String {
-    let head = label.split(" · ").next().unwrap_or(label);
-    if head.starts_with('/') {
-        "OSC".to_owned()
-    } else if head.starts_with("DMX ") {
-        head.to_owned()
-    } else if let Some(key) = head.strip_prefix("Key ") {
-        key.to_owned()
-    } else {
-        head.replace("Note ", "N").replace("Pitch bend", "PB")
+        } => chord(code, [*ctrl, *alt, *shift, *meta]),
+        Source::Midi { kind, number, .. } => Word::raw(match kind {
+            MidiKind::Note => format!("N{}", note_name(*number)),
+            MidiKind::Cc => format!("CC {number}"),
+            MidiKind::PitchBend => "PB".to_owned(),
+        }),
     }
 }
 
@@ -533,23 +538,32 @@ mod tests {
         assert_eq!(target_of("nonsense", ""), None);
     }
 
-    #[test]
-    fn sources_should_be_written_as_a_controller_would() {
-        let midi = |kind, number| Source::Midi {
+    fn midi(kind: MidiKind, number: u8) -> Source {
+        Source::Midi {
             port: None,
             channel: 1,
             kind,
             number,
-        };
-        assert_eq!(source_label(&midi(MidiKind::Cc, 7)), "CC 7 · ch 1");
-        assert_eq!(source_label(&midi(MidiKind::Note, 60)), "Note C4 · ch 1");
-        assert_eq!(source_label(&midi(MidiKind::Note, 36)), "Note C2 · ch 1");
+        }
+    }
+
+    #[test]
+    fn sources_should_be_written_as_a_controller_would() {
+        let label = |source: &Source| source_label(source).text(&say, &with);
         assert_eq!(
-            source_label(&midi(MidiKind::PitchBend, 0)),
-            "Pitch bend · ch 1"
+            label(&midi(MidiKind::Cc, 7)),
+            "CC 7 · vj.map.source.channel(1)"
         );
         assert_eq!(
-            source_label(&Source::Osc {
+            label(&midi(MidiKind::Note, 60)),
+            "vj.map.source.note(C4) · vj.map.source.channel(1)"
+        );
+        assert_eq!(
+            label(&midi(MidiKind::PitchBend, 0)),
+            "Pitch bend · vj.map.source.channel(1)"
+        );
+        assert_eq!(
+            label(&Source::Osc {
                 address: "/a/b".into()
             }),
             "/a/b"
@@ -559,9 +573,9 @@ mod tests {
             channel: 12,
             fine,
         };
-        assert_eq!(source_label(&dmx(None)), "DMX 0:12");
-        assert_eq!(source_label(&dmx(Some(13))), "DMX 0:12/13");
-        assert_eq!(source_label(&key("KeyQ")), "Key Q");
+        assert_eq!(label(&dmx(None)), "DMX 0:12");
+        assert_eq!(label(&dmx(Some(13))), "DMX 0:12/13");
+        assert_eq!(label(&key("KeyQ")), "vj.map.source.key Q");
         let chord = Source::Key {
             code: "KeyK".into(),
             ctrl: true,
@@ -569,27 +583,33 @@ mod tests {
             shift: true,
             meta: true,
         };
-        assert_eq!(source_label(&chord), "Key Ctrl+Alt+Shift+Meta+K");
+        assert_eq!(label(&chord), "vj.map.source.key Ctrl+Alt+⇧+Meta+K");
     }
 
     #[test]
     fn keys_should_be_named_by_their_place() {
-        assert_eq!(key_name("KeyQ"), "Q");
-        assert_eq!(key_name("Digit1"), "1");
-        assert_eq!(key_name("Numpad5"), "Num 5");
-        assert_eq!(key_name("ArrowLeft"), "Left");
-        assert_eq!(key_name("PageUp"), "Page Up");
-        assert_eq!(key_name("F5"), "F5");
+        let named = |code: &str| key_name(code).text(&say, &with);
+        assert_eq!(named("KeyQ"), "Q");
+        assert_eq!(named("Digit1"), "1");
+        assert_eq!(named("Numpad5"), "Num 5");
+        assert_eq!(named("ArrowLeft"), "←");
+        assert_eq!(named("F5"), "F5");
+        assert_eq!(key_name("PageUp").keys(), ["vj.map.key.PageUp"]);
     }
 
     #[test]
     fn a_short_tag_should_keep_only_what_tells_the_source() {
-        assert_eq!(short_source("Key Ctrl+K"), "Ctrl+K");
-        assert_eq!(short_source("/layer/1"), "OSC");
-        assert_eq!(short_source("DMX 0:12"), "DMX 0:12");
-        assert_eq!(short_source("Note C4 · ch 1"), "NC4");
-        assert_eq!(short_source("CC 7 · ch 1"), "CC 7");
-        assert_eq!(short_source("Pitch bend · ch 2"), "PB");
+        let short = |source: &Source| short_source(source).text(&say, &with);
+        assert_eq!(short(&key("KeyK")), "K");
+        assert_eq!(
+            short(&Source::Osc {
+                address: "/layer/1".into()
+            }),
+            "OSC"
+        );
+        assert_eq!(short(&midi(MidiKind::Note, 60)), "NC4");
+        assert_eq!(short(&midi(MidiKind::Cc, 7)), "CC 7");
+        assert_eq!(short(&midi(MidiKind::PitchBend, 0)), "PB");
     }
 
     #[test]
@@ -605,11 +625,14 @@ mod tests {
         assert_eq!(mode.state(&marks, &other), State::Free);
         mode.pick(other.clone());
         assert_eq!(mode.state(&marks, &other), State::Learning);
-        assert_eq!(mode.tag(&marks, &other, true, &say), "vj.map.learn");
-        assert_eq!(mode.tag(&marks, &target, true, &say), "Key Q +1");
-        assert_eq!(mode.tag(&marks, &target, false, &say), "Q +1");
+        assert_eq!(mode.tag(&marks, &other, true, &say, &with), "vj.map.learn");
+        assert_eq!(
+            mode.tag(&marks, &target, true, &say, &with),
+            "vj.map.source.key Q +1"
+        );
+        assert_eq!(mode.tag(&marks, &target, false, &say, &with), "Q +1");
         let free = Target::Blackout;
-        assert_eq!(mode.tag(&marks, &free, true, &say), "");
+        assert_eq!(mode.tag(&marks, &free, true, &say, &with), "");
     }
 
     #[test]
@@ -730,7 +753,10 @@ mod tests {
         assert!(mode.on);
         let marks = Marks::of_show(&project.vj, mode.linking.as_ref());
         assert_eq!(mode.state(&marks, &opacity), State::Linked);
-        assert_eq!(mode.tag(&marks, &opacity, true, &say), "vj.map.linked");
+        assert_eq!(
+            mode.tag(&marks, &opacity, true, &say, &with),
+            "vj.map.linked"
+        );
         assert_eq!(mode.state(&marks, &bypass), State::Off);
         assert_eq!(
             mode.state(&marks, &Target::Dashboard { knob: 1 }),

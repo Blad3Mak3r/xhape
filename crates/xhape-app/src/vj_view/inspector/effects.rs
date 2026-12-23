@@ -46,7 +46,7 @@ pub(super) fn stack(
             "vj.effects"
         }),
         Head {
-            count: Some(format!("{}/{MAX_EFFECTS}", effects.len())),
+            count: Some(Word::raw(format!("{}/{MAX_EFFECTS}", effects.len()))),
             buttons: vec![Button::icon(
                 "preset",
                 "vj.preset.button",

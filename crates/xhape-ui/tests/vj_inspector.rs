@@ -135,7 +135,10 @@ fn words_of(row: &Row) -> Vec<&Word> {
         Control::Select { options, .. } => found.extend(options.iter().map(|o| &o.word)),
         Control::Numbers(numbers) => found.extend(numbers.iter().map(|n| &n.tag)),
         Control::Text { placeholder, .. } => found.push(placeholder),
-        Control::Head(head) => found.extend(head.buttons.iter().map(|b| &b.label)),
+        Control::Head(head) => {
+            found.extend(head.buttons.iter().map(|b| &b.label));
+            found.extend(head.count.as_ref());
+        }
         Control::Buttons(buttons) => found.extend(buttons.iter().map(|b| &b.label)),
         Control::Menu { title, items } => {
             found.push(title);

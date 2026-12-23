@@ -1859,6 +1859,16 @@ export global Words {
 
     // The words of map mode on the VJ screen.
     public pure function label-vj-map(key: string) -> string {
+        if key == "vj.map.source.key" { return @tr("vj.map.source.key" => "Key"); }
+        if key == "vj.map.key.Space" { return @tr("vj.map.key.Space" => "Space"); }
+        if key == "vj.map.key.Home" { return @tr("vj.map.key.Home" => "Home"); }
+        if key == "vj.map.key.End" { return @tr("vj.map.key.End" => "End"); }
+        if key == "vj.map.key.PageUp" { return @tr("vj.map.key.PageUp" => "Page Up"); }
+        if key == "vj.map.key.PageDown" { return @tr("vj.map.key.PageDown" => "Page Down"); }
+        if key == "vj.map.key.Delete" { return @tr("vj.map.key.Delete" => "Delete"); }
+        if key == "vj.map.key.Backspace" { return @tr("vj.map.key.Backspace" => "Backspace"); }
+        if key == "vj.map.key.Enter" { return @tr("vj.map.key.Enter" => "Enter"); }
+        if key == "vj.map.key.Insert" { return @tr("vj.map.key.Insert" => "Insert"); }
         if key == "vj.map.learn" { return @tr("vj.map.learn" => "LEARN"); }
         if key == "vj.map.linked" { return @tr("vj.map.linked" => "LINKED"); }
         if key == "vj.map.hint" { return @tr("vj.map.hint" => "Click a control, then move a MIDI control, send an OSC message, move a DMX channel or press a key. Right-click clears."); }
@@ -2036,6 +2046,8 @@ export global Words {
 
     // The messages of map mode that take one value.
     public pure function label1-vj-map(key: string, value: string) -> string {
+        if key == "vj.map.source.note" { return @tr("vj.map.source.note" => "Note {0}", value); }
+        if key == "vj.map.source.channel" { return @tr("vj.map.source.channel" => "ch {0}", value); }
         if key == "vj.map.waitingFor" { return @tr("vj.map.waitingFor" => "Waiting for a control, OSC message, DMX channel or key for {0}", value); }
         if key == "vj.map.linkingKnob" { return @tr("vj.map.linkingKnob" => "Linking knob {0}: click the numbers it moves", value); }
         if key == "vj.map.keyTaken" { return @tr("vj.map.keyTaken" => "{0} is used by Xhape. Press another key.", value); }

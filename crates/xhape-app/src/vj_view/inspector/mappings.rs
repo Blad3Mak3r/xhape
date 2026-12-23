@@ -1196,7 +1196,10 @@ mod tests {
         let Control::Head(shown) = &head.control else {
             panic!("a head")
         };
-        assert_eq!(shown.count.as_deref(), Some("CC 7 · ch 1"));
+        assert_eq!(
+            shown.count,
+            Some(source_label(&midi(MidiKind::Cc, 7, None)))
+        );
         assert_eq!(
             head.press(0, false),
             Do::Edit(VjOp::RemoveMapping {

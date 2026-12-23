@@ -932,7 +932,7 @@ component CrossfaderTrack inherits Rectangle {
     border-radius: Theme.radius-control;
     clip: true;
     accessible-role: slider;
-    accessible-label: "Crossfader";
+    accessible-label: @tr("vj.map.target.crossfader" => "Crossfader");
     accessible-value: "\{round(root.shown * 100)}";
 
     keys := KeyFocus {

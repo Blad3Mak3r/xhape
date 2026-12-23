@@ -111,9 +111,10 @@ impl VjEditor {
                 return Default::default();
             };
             let say = |key: &str| editor.say(key);
+            let with = |key: &str, value: &str| editor.say1(key, value);
             let view = editor.map.borrow();
             map::target_of(&kind, &target)
-                .map(|target| view.mode.tag(&view.marks, &target, wide, &say))
+                .map(|target| view.mode.tag(&view.marks, &target, wide, &say, &with))
                 .unwrap_or_default()
                 .into()
         });
