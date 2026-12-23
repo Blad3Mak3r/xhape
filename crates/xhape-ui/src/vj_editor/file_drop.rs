@@ -17,7 +17,7 @@ use xhape_project::vj::DropAt;
 use xhape_project::{MediaKind, media_kind};
 
 use super::VjEditor;
-use crate::windowing::cursor;
+use crate::windowing::{cursor, digit};
 use crate::{DockData, VjDropGrid, VjLayer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +155,11 @@ impl VjEditor {
                 let Some(editor) = weak.upgrade() else {
                     return EventResult::Propagate;
                 };
+                if let WindowEvent::KeyboardInput { event, .. } = event
+                    && event.state == ElementState::Pressed
+                {
+                    editor.digit.set(digit(event.physical_key));
+                }
                 match event {
                     WindowEvent::CursorMoved { position, .. } => {
                         let p = position.to_logical::<f32>(f64::from(window.scale_factor()));

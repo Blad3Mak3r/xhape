@@ -12,6 +12,7 @@ use std::time::Duration;
 use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::winit::event_loop::ActiveEventLoop;
+use slint::winit_030::winit::keyboard::{KeyCode, PhysicalKey};
 use slint::winit_030::winit::monitor::MonitorHandle;
 use slint::winit_030::winit::window::{
     Fullscreen, Window, WindowAttributes, WindowId, WindowLevel,
@@ -108,6 +109,24 @@ fn keep_above_on_map(window: &slint::Window) {
         }
         EventResult::Propagate
     });
+}
+
+/// The digit of the row over the letters that `key` is, whatever the layout and the modifiers make it write.
+pub(crate) fn digit(key: PhysicalKey) -> Option<u8> {
+    const DIGITS: [KeyCode; 10] = [
+        KeyCode::Digit0,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
+    let at = DIGITS.iter().position(|digit| key == *digit)?;
+    u8::try_from(at).ok()
 }
 
 pub(crate) enum WindowPresentation {

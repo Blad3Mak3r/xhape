@@ -265,3 +265,24 @@ fn a_dmx_button_should_toggle_a_switch_on_each_press() {
         "a release flips nothing"
     );
 }
+
+#[test]
+fn every_key_the_app_keeps_should_be_one_the_window_gets() {
+    let keys = vj_keys();
+    let key = |id: &str| {
+        let found = keys.iter().find(|action| action.id == id);
+        found.map(|action| action.keys[0].as_str())
+    };
+    for (action, combo) in [
+        ("newGroup", "Mod+G"),
+        ("copyClip", "Mod+C"),
+        ("clearClip", "Delete"),
+        ("mapMidi", "Mod+Shift+M"),
+        ("disableOutput", "Mod+Shift+D"),
+        ("fullscreen1", "Mod+Shift+1"),
+    ] {
+        assert_eq!(key(action), Some(combo));
+    }
+    // The keymap has these, with the keys the user gave them.
+    assert_eq!(key("save"), None);
+}

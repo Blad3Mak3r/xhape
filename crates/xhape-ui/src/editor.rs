@@ -295,6 +295,8 @@ pub enum Run {
     Fullscreen(u8),
     Windowed(u8),
     Record,
+    /// The Composition tab of the inspector.
+    Composition,
     /// The shared Advanced Output window.
     AdvancedOutput,
     /// A row of the context menu that is open: the index of what it does.
@@ -912,8 +914,8 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
         Menu {
             title: "vj.menu.deck",
             rows: vec![
-                Row::item("vj.deck.add", None, Some(Run::AddDeck)),
-                Row::item("vj.menu.addColumn", None, Some(Run::AddColumn)),
+                Row::item("vj.deck.add", Some("newDeck"), Some(Run::AddDeck)),
+                Row::item("vj.menu.addColumn", Some("newColumn"), Some(Run::AddColumn)),
                 Row::rule(),
                 Row::item("vj.menu.previousDeck", None, Some(Run::DeckStep(-1)))
                     .off(at.is_none_or(|at| at < 1)),

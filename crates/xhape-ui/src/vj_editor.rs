@@ -5,7 +5,7 @@
 //! What changes every frame (the beat, the timecode, the faders of what plays) arrives from lane threads and
 //! is left in a [`Feed`]; a timer of the UI thread, at 60 Hz, draws it once when something changed.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -175,6 +175,8 @@ pub struct VjEditor {
     feed: Arc<Feed>,
     timer: Timer,
     file_drag: RefCell<file_drop::FileDrag>,
+    /// The digit the last key pressed is, for the shortcuts with Shift and a digit.
+    digit: Cell<Option<u8>>,
     view: RefCell<VjView>,
     /// What the inspector shows, and the state of its tabs, folds and scrubs.
     inspector: RefCell<InspectorView>,
@@ -371,8 +373,7 @@ impl VjEditor {
     }
 
     pub(crate) fn update_keys(&self, mut actions: Vec<xhape_project::keymap::ActionView>) {
-        actions.extend(cells::clip_keys());
-        actions.extend(xhape_app::vj_view::map::map_keys());
+        actions.extend(xhape_project::vj_mapping::vj_keys());
         let keys = Keys::new(&actions);
         self.state.borrow_mut().menu_state = None;
         self.state.borrow_mut().keys = keys;
@@ -433,6 +434,7 @@ impl VjEditor {
             feed: Arc::default(),
             timer: Timer::default(),
             file_drag: RefCell::default(),
+            digit: Cell::default(),
             view: RefCell::default(),
             inspector: RefCell::default(),
             library: RefCell::default(),
@@ -518,8 +520,12 @@ impl VjEditor {
         });
         let weak = Rc::downgrade(self);
         w.on_key(move |text, ctrl, alt, shift, meta, repeat| {
-            weak.upgrade()
-                .is_some_and(|e| e.key(&text, [ctrl, alt, shift, meta], repeat))
+            weak.upgrade().is_some_and(|e| {
+                // With Shift the text is the sign over the digit, which every keyboard layout has its own of.
+                let digit = e.digit.get().filter(|_| shift && (ctrl || meta));
+                let text = digit.map_or(text, |digit| digit.to_string().into());
+                e.key(&text, [ctrl, alt, shift, meta], repeat)
+            })
         });
         let weak = Rc::downgrade(self);
         w.on_keys_lost(move || {
@@ -1976,6 +1982,11 @@ impl VjEditor {
                         Run::of_action(action)
                     }
                     "mapKeys" | "mapMidi" | "mapOsc" | "mapDmx" => Some(Run::MapMode),
+                    "composition" => Some(Run::Composition),
+                    "newDeck" => Some(Run::AddDeck),
+                    "newColumn" => Some(Run::AddColumn),
+                    "newLayer" => Some(Run::AddLayer(false)),
+                    "newGroup" => Some(Run::LayerGroup(editor::GROUP_NEW)),
                     "copyClip" => Some(Run::CopyClip),
                     "cutClip" => Some(Run::CutClip),
                     "pasteClip" => Some(Run::PasteClip),
@@ -2008,8 +2019,11 @@ impl VjEditor {
             return false;
         }
         match run {
+            // A key held down does its thing once: not a layer, or a blackout, on every repeat.
             Some(run) => {
-                self.run(run);
+                if !repeat || matches!(run, Run::Undo | Run::Redo) {
+                    self.run(run);
+                }
                 true
             }
             None => false,
@@ -2080,6 +2094,7 @@ impl VjEditor {
                     self.play_answer(|app| app.vj_stop(Some(&id)));
                 }
             }
+            Run::Composition => self.show_inspector(Tab::Composition, true),
             Run::LayerGroup(index) => {
                 let id = self.selected_layer(|layer| layer.id.clone());
                 if let Some(id) = id {
@@ -2678,8 +2693,7 @@ impl VjEditor {
                     .preferences_get()
                     .map(|prefs| {
                         let mut actions = prefs.keymap.clone();
-                        actions.extend(cells::clip_keys());
-                        actions.extend(xhape_app::vj_view::map::map_keys());
+                        actions.extend(xhape_project::vj_mapping::vj_keys());
                         Keys::new(&actions)
                     })
                     .unwrap_or_default();
