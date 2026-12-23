@@ -730,6 +730,7 @@ export component LibraryBody inherits Rectangle {
         flick.content-y = -max(0px, min(root.list.focus-y - 12px, flick.content-height - flick.height));
     }
     changed width => { LibraryData.width-changed(root.tab, self.width); }
+    changed tab => { LibraryData.width-changed(root.tab, self.width); }
     init => { LibraryData.width-changed(root.tab, self.width); }
 
     // The second row of the head of the media tab: where the files come from, and what the folders can do.
