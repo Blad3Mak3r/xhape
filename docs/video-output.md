@@ -170,6 +170,34 @@ pictures blend into one:
 **Blend overlaps** takes the visible slices of the enabled screens that cut the same source and are not turned. Two are
 neighbours when they face each other over at least half of their side; a side with no neighbour keeps the fade it has.
 
+## Pixel mapping: LEDs over DMX
+
+A slice can light LED strips, pixel bars or panels too. Turn on **Send to LEDs** in its properties: its part of the
+picture is divided into a grid of cells, and each cell's mean colour goes to a pixel over **Art-Net** or **sACN (E1.31)**.
+
+| Field | What it does |
+| --- | --- |
+| **Pixels across**, **Pixels down** | The grid: a strip of 60 is 60 by 1. Up to 512 each way and 8192 in all. |
+| **Wiring** | How the line of pixels runs: row after row or column after column, each from the same side or there and back. |
+| **First pixel** | The corner of the slice the line starts in. |
+| **Colour order** | The order of the channels of a pixel, 3 of them or 4 with a white lamp, which takes the light the three colours share. |
+| **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. |
+| **Universe**, **First channel** | Where the first pixel is. Universes count from 0, as Art-Net numbers them (sACN sends the same number plus one); channels from 1. |
+| **Level** | How bright the LEDs are, of the picture. |
+
+**Ends at** shows the last universe and channel the slice takes. A pixel is never split between two universes: when it does
+not fit in what is left of one, it starts the next, so a universe holds 170 pixels of three channels or 128 of four.
+
+The LEDs follow the slice: its rectangle and its turn choose the part of the picture, its **Source** can be one layer or
+group, and hiding it, or turning its screen off, puts them out, as **Output > Disable output** does. The output window does
+not have to be open: for LEDs alone, add a screen, leave its **Display** off and put the slices there. Where the slice goes on
+the screen, its mesh, soft edge and masks are the projector's and do not change the LEDs.
+
+Colours are sent up to 40 times a second, only when they change, and repeated once a second so a node that lost them
+recovers. They are measured on the small picture the monitors draw (480 pixels wide), which is plenty for a cell but not
+for more than that many pixels across the composition. Slices that share a channel merge: the highest value wins. The [DMX tracks](dmx-lighting.md)
+of a cue show do not merge with them: give each its own universes.
+
 ## Masks
 
 A mask blacks out a shape on one screen, over every slice: a door, a speaker stack, a part of the set the projector
