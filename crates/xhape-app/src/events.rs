@@ -36,6 +36,8 @@ pub enum Event {
     OutputDeviceBack,
     /// The remote control asked for something of the transport or the show and it was not done; why.
     TransportFailed(String),
+    /// A video or a drawing could not be opened or decoded: the name of its file.
+    MediaFailed(String),
     /// The MIDI panic of the remote control did not reach everything: the ports, or why.
     PanicFailed(String),
     /// What only the window can do, asked by the remote control: open the output to play, switch

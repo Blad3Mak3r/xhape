@@ -363,6 +363,11 @@ impl VjEditor {
             .set_message(self.say1("transport.failed", &self.told(error)).into());
     }
 
+    pub(crate) fn media_failed(&self, name: &str) {
+        self.data()
+            .set_message(self.say1("video.failed", name).into());
+    }
+
     pub(crate) fn panic_failed(&self, what: &str) {
         self.data()
             .set_message(self.say1("panic.failed", what).into());

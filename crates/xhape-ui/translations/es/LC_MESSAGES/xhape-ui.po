@@ -12038,3 +12038,11 @@ msgstr "Ocultar o mostrar {0}"
 msgctxt "vj.grid.name"
 msgid "Clip grid"
 msgstr "Rejilla de clips"
+
+msgctxt "video.failed"
+msgid "{0} could not be played"
+msgstr "No se pudo reproducir {0}"
+
+msgctxt "error.tooBig"
+msgid "The file is too large to open."
+msgstr "El archivo es demasiado grande para abrirlo."

@@ -450,15 +450,29 @@ impl Shell {
             log::error!("the error window did not show: {err}");
             return;
         }
+        windowing::place(&window, self.current_monitor(), WindowPresentation::Above);
+        // The welcome window stays above the rest too and could cover this one: it waits hidden.
+        if let Some(welcome) = &self.windows.borrow().welcome {
+            hide(welcome);
+        }
         if let Some(old) = self.windows.borrow_mut().open_error.replace(window) {
             hide(&old);
         }
     }
 
     fn close_open_error(&self) {
-        if let Some(window) = self.windows.borrow_mut().open_error.take() {
-            hide(&window);
+        let Some(window) = self.windows.borrow_mut().open_error.take() else {
+            return;
+        };
+        let monitor = self.current_monitor();
+        if let Some(welcome) = &self.windows.borrow().welcome {
+            // Not `show`: the window is watched since it first opened, and only one watch fits.
+            if let Err(err) = welcome.show() {
+                log::error!("the welcome window did not show: {err}");
+            }
+            windowing::place(welcome, monitor, WindowPresentation::Above);
         }
+        hide(&window);
     }
 
     /// Opens the editor on `path` with the values it cannot read reset to their defaults.

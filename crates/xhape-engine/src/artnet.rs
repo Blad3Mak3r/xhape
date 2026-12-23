@@ -24,6 +24,8 @@ const MIN_VERSION: u16 = 14;
 const DMX_HEADER: usize = 18;
 /// A DMX value from which a button counts as pressed.
 const DOWN: u8 = 128;
+/// The universes remembered at most. One more is not followed.
+const MAX_UNIVERSES: usize = 512;
 
 /// An ArtDmx packet: the values of one universe.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +89,9 @@ impl DmxState {
     /// channels a longer frame adds) is only the state to compare with: a console that was
     /// already sending must not press every button the moment Xhape starts to listen.
     pub fn update(&mut self, frame: &DmxFrame) -> Vec<Change> {
+        if self.universes.len() >= MAX_UNIVERSES && !self.universes.contains_key(&frame.universe) {
+            return Vec::new();
+        }
         let universe = self.universes.entry(frame.universe).or_insert(Universe {
             values: [0; DMX_CHANNELS as usize],
             seen: 0,
@@ -310,6 +315,20 @@ mod tests {
     fn at(ms: u64) -> Instant {
         static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
         *ORIGIN.get_or_init(Instant::now) + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_universe_past_the_most_should_not_be_remembered() {
+        let mut state = DmxState::default();
+        for universe in 0..=MAX_UNIVERSES as u16 {
+            state.update(&DmxFrame {
+                universe,
+                sequence: 0,
+                data: vec![1],
+            });
+        }
+        assert_eq!(state.value(0, 1), Some(1));
+        assert_eq!(state.value(MAX_UNIVERSES as u16, 1), None);
     }
 
     #[test]

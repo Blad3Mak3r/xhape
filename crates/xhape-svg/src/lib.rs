@@ -2,6 +2,7 @@
 //! whatever size it will be drawn, so a logo stays sharp on any output. This crate never logs: it
 //! runs on the render path.
 
+use std::io::Read;
 use std::path::Path;
 
 mod outlines;
@@ -24,6 +25,9 @@ pub fn is_svg(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
+/// The most that is read of a drawing, so that a damaged file cannot fill the memory.
+const MAX_FILE: u64 = 32 * 1024 * 1024;
+
 /// A parsed SVG drawing.
 pub struct Svg {
     tree: usvg::Tree,
@@ -33,7 +37,13 @@ impl Svg {
     /// Reads and parses the file at `path`. Relative `<image>` links resolve from its folder, and
     /// `<text>` uses the system fonts.
     pub fn open(path: &Path) -> Result<Self, SvgError> {
-        let data = std::fs::read(path)?;
+        let mut data = Vec::new();
+        std::fs::File::open(path)?
+            .take(MAX_FILE + 1)
+            .read_to_end(&mut data)?;
+        if data.len() as u64 > MAX_FILE {
+            return Err(std::io::Error::other("the drawing is too large to open").into());
+        }
         let options = usvg::Options {
             resources_dir: path.parent().map(Path::to_path_buf),
             ..Default::default()

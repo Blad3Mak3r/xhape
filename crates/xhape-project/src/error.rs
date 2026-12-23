@@ -19,6 +19,9 @@ pub enum ProjectError {
         reason: String,
         resettable: bool,
     },
+    /// The file holds more than one of its kind ever does, so it is not read into memory.
+    #[error("the file is too large to open")]
+    TooLarge,
     #[error("archive has no project.json")]
     MissingProjectJson,
     #[error("project format version {found} is newer than the supported version {supported}")]

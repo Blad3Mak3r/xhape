@@ -124,8 +124,22 @@ pub enum PlayerState {
     Pending,
     /// The file is open: [`VideoPlayer::info`] answers and frames are decoded.
     Ready,
-    /// The file could not be opened.
+    /// The file could not be opened, or decoding it broke down for good.
     Failed,
+}
+
+/// How many times a file is opened again after decoding it panicked.
+const REOPENS: usize = 3;
+
+/// Runs `work`; `false` when it panicked, which counts as a decoding error.
+fn survive(stats: &PlayerStats, work: impl FnOnce()) -> bool {
+    // What is shared is atomics and locks whose poison is ignored; the file is dropped with the panic.
+    let fine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_ok();
+    if !fine {
+        stats.errors.fetch_add(1, Ordering::Relaxed);
+        stats.timing.errors.fetch_add(1, Ordering::Relaxed);
+    }
+    fine
 }
 
 /// What a player's thread is asked.
@@ -163,17 +177,26 @@ impl VideoPlayer {
             let stats = Arc::clone(&stats);
             let opened = Arc::clone(&opened);
             let path = path.clone();
-            move || match VideoFile::open_accelerated(&path) {
-                Ok(file) => {
-                    *stats
-                        .decoding
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = file.decoding();
-                    let _ = opened.set(Ok(file.info().clone()));
-                    run(file, &inbox, &latest, &stats);
-                }
-                Err(err) => {
-                    let _ = opened.set(Err(err));
+            move || {
+                // A panic (it is in the log, by the hook of the app) must not leave a frozen picture for the rest of
+                // the show: the file is opened again, a few times at most.
+                for _ in 0..=REOPENS {
+                    match VideoFile::open_accelerated(&path) {
+                        Ok(file) => {
+                            *stats
+                                .decoding
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner) = file.decoding();
+                            let _ = opened.set(Ok(file.info().clone()));
+                            if survive(&stats, || run(file, &inbox, &latest, &stats)) {
+                                return;
+                            }
+                        }
+                        Err(err) => {
+                            let _ = opened.set(Err(err));
+                            return;
+                        }
+                    }
                 }
             }
         })?;
@@ -193,6 +216,8 @@ impl VideoPlayer {
         // Read before the result: a thread that ended has left its result behind.
         let ended = self.thread.as_ref().is_some_and(JoinHandle::is_finished);
         match self.opened.get() {
+            // The thread only ends before the player when decoding failed for good.
+            Some(Ok(_)) if ended => PlayerState::Failed,
             Some(Ok(_)) => PlayerState::Ready,
             Some(Err(_)) => PlayerState::Failed,
             // The thread ended without a word: it panicked while opening.
@@ -386,6 +411,34 @@ impl VideoPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_while_decoding_should_be_counted_and_leave_the_thread_alive() {
+        let stats = PlayerStats::default();
+        assert!(survive(&stats, || ()));
+        assert!(!survive(&stats, || panic!("a broken packet")));
+        assert_eq!(stats.errors.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_player_whose_thread_gave_up_should_have_failed() {
+        let info = VideoFile::open(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/gray25.mp4"
+        )))
+        .unwrap()
+        .info()
+        .clone();
+        let mut player = VideoPlayer::pending("v1");
+        let _ = player.opened.set(Ok(info));
+        assert_eq!(player.state(), PlayerState::Ready);
+        let thread = thread::spawn(|| ());
+        while !thread.is_finished() {
+            thread::yield_now();
+        }
+        player.thread = Some(thread);
+        assert_eq!(player.state(), PlayerState::Failed);
+    }
 
     #[test]
     fn delivery_observations_distinguish_exact_stale_and_missing() {

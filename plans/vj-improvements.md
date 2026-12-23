@@ -4,7 +4,7 @@ Audit of the VJ mode on 2026-12-02 (code read only; costs are inferred from the 
 working plan for VJ improvements: every agent (Claude Code, Codex) and every contributor follows it.
 
 GPU performance follow-up on 2026-12-05 (static review; no runtime measurements yet). The owner has approved keeping
-wgpu and the existing Tauri v2 + React/TypeScript desktop UI. Do not migrate to GPUI, replace wgpu with a Vulkan-only
+wgpu and the desktop UI of then. Do not migrate to GPUI, replace wgpu with a Vulkan-only
 renderer, or change the project's public format as part of this plan. Native graphics interoperability may be explored
 behind the renderer/decoder abstraction when measurements justify it, with portable fallbacks. On 2026-12-07 the owner decided to move the UI to Slint and drop Tauri: see [slint-migration.md](slint-migration.md); the rest of this plan still applies to the backend.
 
@@ -12,7 +12,9 @@ behind the renderer/decoder abstraction when measurements justify it, with porta
 
 - Work in the order of [Order of work](#order-of-work) unless the owner picks other items. Name the item ids (`P1`,
   `F2`…) in the branch description, the commits' body and the PR.
-- Re-check the evidence first: file and line references from 2026-12-02 or 2026-12-05 may have moved.
+- Re-check the evidence first: file and line references from 2026-12-02 or 2026-12-05 may have moved. Closed items keep
+  the paths of their day: `src/…` and `src/commands.rs` were the React and Tauri code, removed on 2026-12-14; what they did
+  is now in `crates/xhape-app/src/` (`vj_view/`, `session.rs`) and `crates/xhape-ui/`.
 - When an item lands, set its **Status** to `done (#PR)`; when the owner drops it, `dropped` with one line of why.
   Add new findings at the end of their section with the next free id.
 - Describe features by what Xhape does or lacks. Never describe or justify them by comparison with another product.
@@ -179,7 +181,7 @@ not mandatory GPU/device requirements for CI. Mark items done only with evidence
 | --- | --- | --- | --- |
 | U1 | Mapping labels built in English in the UI (keys, notes, controllers, channels, modifiers) and the name of the crossfader. | `xhape-app/src/vj_view/map.rs`, `xhape-ui/ui/words.slint` | done |
 | U2 | Keyboard: the cells, the library, the bars between panels and the hand-drawn buttons could not be reached or used without a mouse. Not reached yet: the star of a file, the preset chips under an effect and the context menu of a cell. | `xhape-ui/ui/widgets/base.slint` (`KeyPress`), `vj.slint`, `vj-library.slint`, `vj-dock.slint` | done |
-| U3 | Logic in the UI that belongs in the backend: video state derived from four stores, on-air clips joined by spaces and split again, duplicated limits. | `src/vj/VideoThumb.tsx:14-23`, `BrowserPanels.tsx:39-41`, `LayerHeader.tsx:28`, `Transport.tsx:19-20` | open |
+| U3 | Logic in the UI that belongs in the backend: video state derived from four stores, on-air clips joined by spaces and split again, duplicated limits. | `xhape-app/src/vj_view/` derives what the windows draw | done by the move to Slint |
 | U4 | Small hit targets (9–16 px): fold arrows, crossfader sides, switches, check boxes, colour chips, clip lamp and scroll bars. | `xhape-ui/ui/vj.slint`, `scroll.slint`, `widgets/` | done |
 
 Deleting clips, layers, columns and decks without confirmation is kept as is: every delete enters undo.
@@ -189,21 +191,21 @@ Deleting clips, layers, columns and decks without confirmation is kept as is: ev
 | Id | Issue | Evidence | Status |
 | --- | --- | --- | --- |
 | S1 | `Session::update` stores the window's project without validation; `preview_vj` does not validate either. | `xhape-project/src/session/lifecycle.rs:235-258`, `edits.rs:340-358` | done (this PR) |
-| S2 | `project.json`, preview entries and `.xhapemap` files are read with no size cap. | `xhape-project/src/archive/read.rs:30,147,205`, `src/commands.rs:628,646` | open |
-| S3 | No rate limit on OSC/Art-Net/MIDI input; one OSC datagram can carry thousands of messages; Art-Net keeps every universe it sees. | `xhape-app/src/control/open.rs`, `xhape-engine/src/control/osc.rs:15-19`, `artnet.rs:82-93` | open |
-| S4 | OSC subscriptions reply to the sender's IP on a port the sender picks (reflection on an open network). OSC is off by default. | `xhape-app/src/osc_api.rs` | open |
-| S5 | The DXV LZF decoder does not bound its output. | `xhape-video/src/dxv.rs:138-166` | open |
-| S6 | The recorder's audio queue has no bound. | `xhape-video/src/record.rs:156-158` | open |
-| S7 | `caps.formats[0]` / `caps.alpha_modes[0]` can panic and end an output thread silently. | `xhape-render/src/lib.rs:336,345` | open |
-| S8 | A panic on a decode thread freezes the clip with no report. | `xhape-video/src/player.rs:137` | open |
+| S2 | `project.json`, preview entries, `.xhapemap` files, presets and drawings were read with no size cap. | `xhape-project/src/limits.rs`, `xhape-svg/src/lib.rs` | done |
+| S3 | No rate limit on OSC and Art-Net input; one OSC datagram could carry thousands of messages; Art-Net kept every universe it saw. MIDI is bounded by its cable and stays as it was. | `xhape-engine/src/control_in.rs` (`Allowance`), `control/osc.rs`, `artnet.rs`, `xhape-app/src/control/dispatch.rs` | done |
+| S4 | OSC subscriptions reply to the sender's IP on a port the sender picks (reflection on an open network). OSC is off by default and, on, listens to this computer only. | `xhape-app/src/osc_api.rs`: at most 4 UDP leases per address and ports from 1024 | done; UDP senders can still be forged, so it is bounded, not closed |
+| S5 | The DXV LZF decoder did not bound its output. | `xhape-video/src/dxv.rs` (`lzf`) | done |
+| S6 | The recorder's audio queue had no bound. | `xhape-video/src/record.rs`: 10 s, then silence of the same length | done |
+| S7 | A surface with no formats or alpha modes ended an output thread with a panic. | `xhape-render/src/lib.rs` (`RenderError::NoFormat`) | done |
+| S8 | A panic on a decode thread froze the clip with no report. | `xhape-video/src/player.rs` reopens the file up to 3 times; `deck.rs` (`take_failures`) and `Event::MediaFailed` tell the user | done |
 
 ## 6. Tests and docs
 
 | Id | Issue | Status |
 | --- | --- | --- |
-| T1 | No tests for the `edit`/`preview`/`played` routing of `src/vj/store.ts` (what enters undo), `VjRunner` in `vj_control.rs` beyond gestures, `vj_link.rs`, `timecode_in.rs`, `vj_audio.rs`, `xhape-app/src/osc_api.rs`. | open |
+| T1 | Few or no tests for what enters undo in `xhape-app/src/history.rs` when the VJ window edits, `vj/control.rs` (`VjRunner`) beyond gestures, `vj/link.rs`, `timecode_in.rs`, `vj/audio.rs` and the requests of `osc_api.rs`. | open |
 | T2 | `docs/video.md:210-211` says clip sound is not played yet; stale. | done (this PR) |
-| T3 | Graph shared-parameter edits cannot be undone but do mark the project unsaved (`src/vj/store.ts:106`); undocumented. | open |
+| T3 | Graph shared-parameter edits cannot be undone but do mark the project unsaved (`Document::set_graphs` in `xhape-app/src/history.rs`); undocumented. | open |
 
 ## Order of work
 

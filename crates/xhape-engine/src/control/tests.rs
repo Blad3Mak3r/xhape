@@ -229,6 +229,18 @@ fn a_bundle_should_give_every_message_in_it() {
 }
 
 #[test]
+fn a_bundle_should_be_cut_at_the_most_messages_a_packet_may_hold() {
+    let element = message("/a", &[]);
+    let mut bundle = b"#bundle\0".to_vec();
+    bundle.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+    for _ in 0..osc::MAX_MESSAGES + 5 {
+        bundle.extend_from_slice(&i32::try_from(element.len()).unwrap().to_be_bytes());
+        bundle.extend_from_slice(&element);
+    }
+    assert_eq!(decode_osc(&bundle).len(), osc::MAX_MESSAGES);
+}
+
+#[test]
 fn a_malformed_packet_should_give_nothing() {
     assert!(decode_osc(&[]).is_empty());
     assert!(decode_osc(b"xhape\0\0\0").is_empty(), "no leading slash");

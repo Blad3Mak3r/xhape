@@ -22,6 +22,8 @@ before version 16, generated speech, and what a project holds after it was opene
 
 ## `project.json`
 
+Up to 128 MiB of it is read; a file with more is refused as too large.
+
 camelCase JSON. A project holds one or more **timelines** (a song, a block of the show), each with its own timecode and
 tracks; the audio files and logical output signals belong to the project and are shared. Only one timeline plays at a time:
 the backend keeps which one is active, and it is not stored in the file.

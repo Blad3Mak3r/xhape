@@ -118,7 +118,7 @@ pub fn list_templates(dir: &Path) -> Vec<TemplateInfo> {
                 return None;
             }
             let id = path.file_stem()?.to_str()?.to_owned();
-            let template = Template::parse(&fs::read_to_string(&path).ok()?).ok()?;
+            let template = Template::parse(&crate::limits::read_text(&path).ok()?).ok()?;
             Some(template.info(id))
         })
         .collect();
@@ -127,7 +127,7 @@ pub fn list_templates(dir: &Path) -> Vec<TemplateInfo> {
 }
 
 pub fn load_template(dir: &Path, id: &str) -> Result<Template> {
-    Template::parse(&fs::read_to_string(template_path(dir, id)?)?)
+    Template::parse(&crate::limits::read_text(&template_path(dir, id)?)?)
 }
 
 /// Stores `template` as a new file of `dir`; `id` is a fresh unique file name.
