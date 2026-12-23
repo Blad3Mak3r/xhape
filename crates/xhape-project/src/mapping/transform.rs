@@ -104,9 +104,8 @@ struct Shape<'a> {
     selected: Vec<usize>,
     // Input rectangles and masks stay inside the image. Slice output can extend beyond it.
     reach: f32,
-    /// An input rectangle that is not upright, whose corners are not its two opposite ones.
-    turned: bool,
-    /// How far a slice or a mask that is a turned rectangle on the output is turned, in radians (see [`turn_of`]).
+    /// How far a turned rectangle is turned, in radians: an input, or a slice or a mask on the output that is one (see
+    /// [`turn_of`]).
     turn: f64,
     viewport: Size,
 }
@@ -187,8 +186,7 @@ fn input_rect(points: &[Point], viewport: Size) -> (Rect, f32) {
 
 impl<'a> Shape<'a> {
     fn read(screen: &VideoScreen, target: &'a Target, viewport: Size) -> Result<Self> {
-        let mut turned = false;
-        let mut turn = 0.0;
+        let turn;
         let aspect = viewport.width / viewport.height;
         let original = match target.kind {
             Kind::SliceInput | Kind::SliceOutput => {
@@ -198,7 +196,7 @@ impl<'a> Shape<'a> {
                     .find(|s| s.id == target.id)
                     .ok_or_else(|| invalid("unknown slice"))?;
                 if target.kind == Kind::SliceInput {
-                    turned = slice.rotation != 0.0;
+                    turn = f64::from(slice.rotation).to_radians();
                     input_corners(slice, viewport).to_vec()
                 } else {
                     turn = turn_of(&slice.corners, aspect);
@@ -239,10 +237,25 @@ impl<'a> Shape<'a> {
             } else {
                 0.0
             },
-            turned,
             turn,
             viewport,
         })
+    }
+
+    fn whole(&self) -> bool {
+        self.selected.len() == self.original.len()
+    }
+
+    /// How far off the image the shape may reach: as far as it already does, when that is further.
+    fn range(&self) -> std::ops::RangeInclusive<f32> {
+        // Room for rounding, which the commit takes back.
+        const SLACK: f32 = 1e-5;
+        let over = self
+            .original
+            .iter()
+            .flat_map(|p| [-p.x, p.x - 1.0, -p.y, p.y - 1.0])
+            .fold(self.reach, f32::max);
+        -over - SLACK..=1.0 + over + SLACK
     }
 
     fn linked(&self) -> bool {
@@ -627,8 +640,39 @@ fn snap_rotation_segment(
     best
 }
 
-// Limit everyone by the same fraction of the gesture to keep their relative arrangement.
+/// Scales a turned rectangle that is part of a group: its middle goes with the group, and each side grows as a line in
+/// its direction does, so it stays a rectangle with the same turn.
+fn scale_turned(
+    points: &mut [Point],
+    turn: f64,
+    (x, y): (f32, f32),
+    anchor: Point,
+    viewport: Size,
+) {
+    let middle = average(points);
+    let offset = difference(middle, anchor);
+    let moved = Point {
+        x: offset.x * x - offset.x,
+        y: offset.y * y - offset.y,
+    };
+    let (sin, cos) = turn.sin_cos();
+    let (x, y) = (f64::from(x), f64::from(y));
+    let (along, across) = ((x * cos).hypot(y * sin), (x * sin).hypot(y * cos));
+    for point in points {
+        let local = difference(rotate(*point, middle, viewport, -turn), middle);
+        let sized = Point {
+            x: local.x * along as f32,
+            y: local.y * across as f32,
+        };
+        let turned = rotate(translated(middle, sized), middle, viewport, turn);
+        *point = translated(turned, moved);
+    }
+}
+
+// Limit everyone by the same fraction of the gesture to keep their relative arrangement. What is already past a limit
+// can stay there or come back.
 fn limit(before: f32, after: f32, min: f32, max: f32) -> f32 {
+    let (min, max) = (min.min(before), max.max(before));
     if after < min {
         (min - before) / (after - before)
     } else if after > max {
@@ -708,9 +752,7 @@ pub fn preview_mapping_transform(
     });
     // A turned rectangle scales along its own sides: it is scaled as if it were upright, and turned again.
     let turn = match (gesture, shapes.as_slice()) {
-        (Gesture::Scale { .. }, [shape]) if shape.selected.len() == shape.original.len() => {
-            shape.turn
-        }
+        (Gesture::Scale { .. }, [shape]) if shape.whole() => shape.turn,
         _ => 0.0,
     };
     let along = |point: Point, angle: f64| {
@@ -822,11 +864,18 @@ pub fn preview_mapping_transform(
         }
         let inside = |angle| {
             shapes.iter().all(|shape| {
-                let range = -shape.reach..=1.0 + shape.reach;
-                shape.selected.iter().all(|&index| {
-                    let point = rotate(shape.original[index], anchor, *viewport, angle);
-                    range.contains(&point.x) && range.contains(&point.y)
-                })
+                let range = shape.range();
+                let turned: Vec<_> = shape
+                    .selected
+                    .iter()
+                    .map(|&index| rotate(shape.original[index], anchor, *viewport, angle))
+                    .collect();
+                // The upright rectangle stays inside the picture as well, as every build reads it.
+                let upright = input.then(|| rect_corners(input_rect(&turned, *viewport).0));
+                turned
+                    .iter()
+                    .chain(upright.iter().flatten())
+                    .all(|point| range.contains(&point.x) && range.contains(&point.y))
             })
         };
         if !inside(rotation) {
@@ -856,6 +905,15 @@ pub fn preview_mapping_transform(
         .iter()
         .map(|shape| {
             let mut after = shape.original.clone();
+            if matches!(gesture, Gesture::Scale { .. })
+                && shapes.len() > 1
+                && shape.turn != 0.0
+                && shape.whole()
+            {
+                let by = (factor(start.x, end.x), factor(start.y, end.y));
+                scale_turned(&mut after, shape.turn, by, anchor, *viewport);
+                return after;
+            }
             for &index in &shape.selected {
                 let before = after[index];
                 let offset = difference(along(before, -turn), anchor);
@@ -913,7 +971,7 @@ pub fn preview_mapping_transform(
                 .y
                 .min(limit(before.y, point.y, -shape.reach, 1.0 + shape.reach));
         }
-        if input && shape.turned {
+        if input && shape.turn != 0.0 {
             // The upright rectangle stays inside the picture as well, as every build reads it.
             let (before, _) = input_rect(&shape.original, *viewport);
             let (after, _) = input_rect(after, *viewport);
@@ -922,14 +980,17 @@ pub fn preview_mapping_transform(
                 fraction.y = fraction.y.min(limit(from.y, to.y, 0.0, 1.0));
             }
         }
-        if input && !shape.turned && !matches!(gesture, Gesture::Rotate { .. }) {
+        if input && shape.turn == 0.0 && !matches!(gesture, Gesture::Rotate { .. }) {
             let before = difference(shape.original[2], shape.original[0]);
             let size = difference(after[2], after[0]);
             fraction.x = fraction.x.min(limit(before.x, size.x, MIN_SIDE, 1.0));
             fraction.y = fraction.y.min(limit(before.y, size.y, MIN_SIDE, 1.0));
         }
     }
-    if shapes.iter().any(|shape| shape.turn != 0.0) {
+    if matches!(gesture, Gesture::Rotate { .. }) {
+        // Held back as an angle above; along a straight line it would shrink.
+        fraction = Point { x: 1.0, y: 1.0 };
+    } else if shapes.iter().any(|shape| shape.turn != 0.0) {
         // Held back on one axis alone, a turned rectangle would lean.
         let least = fraction.x.min(fraction.y);
         fraction = Point { x: least, y: least };
@@ -953,8 +1014,9 @@ pub fn preview_mapping_transform(
             for (point, before) in after.iter_mut().zip(&shape.original) {
                 point.x = before.x + (point.x - before.x) * x;
                 point.y = before.y + (point.y - before.y) * y;
-                point.x = point.x.clamp(-shape.reach, 1.0 + shape.reach);
-                point.y = point.y.clamp(-shape.reach, 1.0 + shape.reach);
+                let range = shape.range();
+                point.x = point.x.clamp(*range.start(), *range.end());
+                point.y = point.y.clamp(*range.start(), *range.end());
             }
             shape.geometry_edit(after)
         })
@@ -1462,6 +1524,139 @@ mod tests {
         }
         for (a, b) in screen.slices[0].corners.iter().zip(before) {
             assert!((a.x - b.x).hypot(a.y - b.y) < 1e-4, "{a:?} {b:?}");
+        }
+    }
+
+    /// Every gesture on turned rectangles, on their own and in a group, in both stages: they stay rectangles inside the
+    /// picture, and only a rotation changes their turn.
+    #[test]
+    fn no_gesture_bends_a_turned_rectangle() {
+        const VIEW: Size = Size {
+            width: 160.0,
+            height: 90.0,
+        };
+        let aspect = VIEW.width / VIEW.height;
+        let place = |x: f32, y: f32| Rect {
+            x,
+            y,
+            width: 0.2,
+            height: 0.2,
+        };
+        let pull = [-0.9, -0.3, -0.06, 0.06, 0.3, 0.9];
+        let mut checked = 0;
+        for kind in ["sliceInput", "sliceOutput"] {
+            for degrees in [-170.0_f32, -90.0, -37.0, 12.0, 45.0, 90.0, 141.0] {
+                let mut start = screen();
+                let second = start.slices[0].clone();
+                start.slices.push(second);
+                for (slice, (id, x, turn)) in start
+                    .slices
+                    .iter_mut()
+                    .zip([("one", 0.15, degrees), ("two", 0.6, degrees / 2.0)])
+                {
+                    slice.id = id.into();
+                    slice.input = place(x, 0.4);
+                    slice.rotation = turn;
+                    slice.corners = slice.input.turned_corners(turn, aspect);
+                }
+                let input = kind == "sliceInput";
+                let shape = |slice: &Slice| {
+                    if input {
+                        (input_corners(slice, VIEW), slice.rotation)
+                    } else {
+                        let turn = turn_of(&slice.corners, aspect).to_degrees() as f32;
+                        (slice.corners, turn)
+                    }
+                };
+                for ids in [&["one"][..], &["one", "two"][..]] {
+                    for name in ["move", "scale", "rotate"] {
+                        for (dx, dy) in pull.iter().flat_map(|x| pull.map(|y| (*x, y))) {
+                            let from = Point { x: 0.4, y: 0.62 };
+                            let to = translated(from, Point { x: dx, y: dy });
+                            let targets: Vec<_> = ids
+                                .iter()
+                                .map(|id| json!({"kind": kind, "id": id}))
+                                .collect();
+                            let transform = serde_json::from_value(json!({
+                                "targets": targets,
+                                "gesture": {"kind": name, "from": from, "to": to},
+                                "viewport": {"width": VIEW.width, "height": VIEW.height},
+                                // Every other drag snaps.
+                                "snap": (checked % 4 == 0).then(|| json!({
+                                    "grid": {"x": 0.05, "y": 0.1}, "geometry": true, "tolerance": 8,
+                                })),
+                            }))
+                            .unwrap();
+                            let mut after = start.clone();
+                            apply_mapping_transform(&mut after, &transform).unwrap();
+                            validate(&after.slices).unwrap();
+                            let what = format!("{kind} {name} {ids:?} {degrees} {dx} {dy}");
+                            for (old, new) in start.slices.iter().zip(&after.slices) {
+                                let ((was, turn), (is, now)) = (shape(old), shape(new));
+                                let side = |p: [Point; 4], a: usize, b: usize| {
+                                    let d = difference(p[b], p[a]);
+                                    (d.x * VIEW.width).hypot(d.y * VIEW.height)
+                                };
+                                let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+                                assert!(near(side(is, 0, 2), side(is, 1, 3)), "{what}: leans");
+                                if name != "scale" {
+                                    assert!(near(side(is, 0, 1), side(was, 0, 1)), "{what}: width");
+                                    assert!(
+                                        near(side(is, 1, 2), side(was, 1, 2)),
+                                        "{what}: height"
+                                    );
+                                }
+                                // Too thin a rectangle has no direction to measure on the output.
+                                let thin = side(is, 0, 1).min(side(is, 1, 2)) < 3.0;
+                                if name != "rotate" && (input || !thin) {
+                                    let off = (now - turn + 180.0).rem_euclid(360.0) - 180.0;
+                                    assert!(off.abs() < 0.2, "{what}: turned {off}");
+                                }
+                                if input {
+                                    assert!(
+                                        is.iter().all(|p| (-1e-3..=1.001).contains(&p.x)
+                                            && (-1e-3..=1.001).contains(&p.y)),
+                                        "{what}: outside {is:?}"
+                                    );
+                                }
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 2 * 7 * 2 * 3 * 36 * 2);
+    }
+
+    #[test]
+    fn a_handle_of_a_turned_input_follows_the_pointer() {
+        let mut screen = screen();
+        screen.slices[0].input = Rect {
+            x: 0.4,
+            y: 0.4,
+            width: 0.2,
+            height: 0.2,
+        };
+        screen.slices[0].rotation = 30.0;
+        let viewport = Size {
+            width: 200.0,
+            height: 100.0,
+        };
+        let [a, _, c, _] = input_corners(&screen.slices[0], viewport);
+        let to = translated(c, Point { x: 0.05, y: 0.1 });
+        let transform = serde_json::from_value(json!({
+            "targets": [{"kind": "sliceInput", "id": "slice"}],
+            "gesture": {"kind": "scale", "from": c, "to": to, "anchor": a},
+            "viewport": {"width": 200, "height": 100},
+        }))
+        .unwrap();
+        apply_mapping_transform(&mut screen, &transform).unwrap();
+        assert!((screen.slices[0].rotation - 30.0).abs() < 0.01);
+        let [still, _, moved, _] = input_corners(&screen.slices[0], viewport);
+        for (is, should) in [(still, a), (moved, to)] {
+            let off = difference(is, should);
+            assert!(off.x.hypot(off.y) < 1e-4, "{is:?} {should:?}");
         }
     }
 }

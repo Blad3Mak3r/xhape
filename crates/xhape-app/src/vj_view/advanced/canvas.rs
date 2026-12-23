@@ -240,6 +240,10 @@ impl Canvas {
                         },
                         name: String::new(),
                     });
+                    // One turned slice has a turned box; several have an upright one.
+                    if selection.surfaces.len() == 1 {
+                        turn = f64::from(slice.rotation).to_radians();
+                    }
                     bounds.extend(r.turned_corners(slice.rotation, aspect));
                 }
                 canvas.blocks.push(Block {
@@ -628,6 +632,27 @@ mod tests {
             Hit::Surface(Surface::slice("a"))
         );
         assert_eq!(canvas.marks.len(), 1);
+    }
+
+    #[test]
+    fn the_box_of_a_turned_input_is_its_outline() {
+        let mut turned = screen();
+        turned.slices[0].rotation = 30.0;
+        let size = (1920.0, 1080.0);
+        let tools = Tools::default();
+        let canvas = Canvas::of(
+            &turned,
+            Stage::Input,
+            &alone(),
+            &tools,
+            Mode::Move,
+            size,
+            None,
+        );
+        let corners = turned.slices[0].input.turned_corners(30.0, size.0 / size.1);
+        for (a, b) in canvas.frame.unwrap().iter().zip(corners) {
+            assert!((a.x - b.x).hypot(a.y - b.y) < 1e-5, "{a:?} {b:?}");
+        }
     }
 
     #[test]

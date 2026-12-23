@@ -768,7 +768,8 @@ These settings are saved on this computer.
 
 Click a shape or point to select it. **Shift-click** adds or removes shapes from the selection, or points within one
 shape. Drag a corner of the selection box to scale the selection. The box of a turned slice turns with it, so it scales
-along its own sides and stays a rectangle; several shapes together get an upright box. You can also use the **Move**, **Scale** and **Rotate** tools to drag a selected shape or point.
+along its own sides, in both stages, and stays a rectangle with the same turn; several shapes together get an upright
+box, and the turned ones among them stay rectangles too. You can also use the **Move**, **Scale** and **Rotate** tools to drag a selected shape or point.
 **Rotate** works in both stages: drag a ring at a corner of the box, the shape or one of its corners. In **Output transformation** it turns the slice's corners about the middle of what is
 selected; in **Input selection** it turns the part of the composition the slice cuts, which the slice then shows
 upright on the screen. The turned part keeps its corners inside the composition, and so does the same part upright. With **Snap** on, rotating a
