@@ -60,10 +60,8 @@ fn hit(
     let mut top = 0.0;
     for (row, layer) in rows.enumerate() {
         let start = top + if layer.split { 8.0 } else { grid.gap };
-        let height = if layer.collapsed {
+        let height = if layer.collapsed || layer.group_row {
             28.0
-        } else if layer.group_row {
-            66.0
         } else {
             grid.row_height
         };

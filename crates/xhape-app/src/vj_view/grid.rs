@@ -562,6 +562,9 @@ pub struct GroupRow {
     pub layers: usize,
     /// How many groups it is in.
     pub depth: usize,
+    /// Some layer of it has a clip on air, and one that is not on its way out already.
+    pub playing: bool,
+    pub can_stop: bool,
 }
 
 /// A row of the grid's left column: a group's header, or a layer's.
@@ -608,6 +611,10 @@ pub fn rows(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<Row> {
             }
             let at = vj.groups.iter().position(|g| g.id == group.id);
             let number = at.map_or(0, |at| at + 1);
+            let on_air = || {
+                vj.group_layers(&group.id)
+                    .filter_map(|layer| play.playing.iter().find(|p| p.layer == layer.id))
+            };
             rows.push(Row::Group(GroupRow {
                 id: group.id.clone(),
                 number,
@@ -621,6 +628,8 @@ pub fn rows(vj: &Vj, videos: &[VideoAsset], play: &GridState) -> Vec<Row> {
                 effects: group.effects.len(),
                 layers: vj.group_layers(&group.id).count(),
                 depth,
+                playing: on_air().next().is_some(),
+                can_stop: on_air().any(|air| !air.stopping),
             }));
         }
         open = path;
@@ -945,6 +954,7 @@ mod tests {
         assert!(rows[0].layer().is_some_and(|l| l.number == 3));
         let group = rows[1].group().expect("the header of the group");
         assert_eq!((group.number, group.layers), (1, 2));
+        assert!(!group.playing && !group.can_stop);
         assert_eq!(group.name, Name::Numbered(1));
         assert!(rows[2].layer().is_some_and(|l| l.number == 2));
         assert!(rows[3].layer().is_some_and(|l| l.number == 1));
