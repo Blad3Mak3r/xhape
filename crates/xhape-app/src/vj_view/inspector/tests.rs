@@ -1,5 +1,6 @@
 use xhape_core::FrameRate;
-use xhape_project::vj::{Generator, Scope, Vj, VjOp};
+use xhape_project::graph::{ExposedInput, Patch, PatchKind};
+use xhape_project::vj::{EffectTarget, Generator, LayerMixer, ModTarget, Scope, Vj, VjOp};
 use xhape_project::vj_mapping::Target;
 use xhape_project::{Project, ProjectMode};
 
@@ -1344,4 +1345,234 @@ fn a_live_input_should_pick_its_camera_from_the_ones_listed() {
         panic!("a pick edits the generator");
     };
     assert!(matches!(generator, Generator::LiveInput { device, .. } if device == "video0"));
+}
+
+// ---- The controls graphs expose ----
+
+/// A copy of a built-in graph as `kind` named `id`, with a number (0 to 2) and a toggle exposed on its first node.
+fn exposing(id: &str, kind: PatchKind) -> Patch {
+    let mut patch = match kind {
+        PatchKind::Generator => &xhape_project::graph::generator_presets()[0],
+        PatchKind::Effect => &xhape_project::graph::effect_presets()[0],
+        PatchKind::Mixer => &xhape_project::graph::mixer_presets()[0],
+    }
+    .clone();
+    patch.id = id.into();
+    patch.exposed.clear();
+    let wired = patch.edges.clone();
+    let node = patch
+        .nodes
+        .iter_mut()
+        .find(|node| node.values.len() > 1)
+        .expect("a node with inputs");
+    let mut inputs = node
+        .values
+        .keys()
+        .filter(|input| {
+            !wired
+                .iter()
+                .any(|edge| edge.to == node.id && edge.input == **input)
+        })
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter();
+    for (name, control) in [
+        (
+            "Size",
+            xhape_project::graph::Control::Number { min: 0.0, max: 2.0 },
+        ),
+        ("Flip", xhape_project::graph::Control::Toggle),
+    ] {
+        let input = inputs.next().expect("a free input");
+        node.values.insert(input.clone(), 1.0);
+        patch.exposed.push(ExposedInput {
+            node: node.id.clone(),
+            input,
+            name: name.into(),
+            control,
+        });
+    }
+    patch
+}
+
+fn graphs_show() -> (Project, String, String) {
+    let (mut project, layer, clip) = strobe();
+    let vj = &mut project.vj;
+    vj.graphs.patches = vec![
+        exposing("gen", PatchKind::Generator),
+        exposing("fx", PatchKind::Effect),
+        exposing("mix", PatchKind::Mixer),
+    ];
+    vj.graphs.active.insert(PatchKind::Mixer, "mix".into());
+    vj.layers[0].clips[0].generator = Some(
+        serde_json::from_value(serde_json::json!({ "kind": "graph", "patch": "gen" })).unwrap(),
+    );
+    for op in [
+        VjOp::AddGraphEffect {
+            target: EffectTarget::Clip(clip.clone()),
+            patch: "fx".into(),
+        },
+        VjOp::LayerMixer {
+            layer: layer.clone(),
+            mixer: Some(LayerMixer {
+                patch: "mix".into(),
+                values: Default::default(),
+            }),
+        },
+        VjOp::GroupLayers {
+            layers: vec![layer.clone()],
+        },
+    ] {
+        put(&mut project, op);
+    }
+    let group = project.vj.groups[0].id.clone();
+    put(
+        &mut project,
+        VjOp::GroupMixer {
+            group,
+            mixer: Some(LayerMixer {
+                patch: "mix".into(),
+                values: Default::default(),
+            }),
+        },
+    );
+    (project, layer, clip)
+}
+
+/// The rows of the number and the toggle the graph `patch` exposes, on `tab`; `under` is in the id of the rows.
+fn exposed_rows(project: &Project, tab: Tab, under: &str, patch: &str) -> (Row, Row) {
+    let layer = project.vj.layers[0].id.clone();
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    let state = State {
+        tab,
+        group: Some(project.vj.groups[0].id.clone()),
+        ..State::default()
+    };
+    let rows = of(project, &state, &focus);
+    let patch = project
+        .vj
+        .graphs
+        .patches
+        .iter()
+        .find(|p| p.id == patch)
+        .unwrap();
+    let row =
+        |at: usize| find(&rows, &format!("{under}/graph/{}", patch.exposed[at].key())).clone();
+    (row(0), row(1))
+}
+
+#[test]
+fn each_owner_of_a_graph_should_keep_its_own_values_of_the_controls_it_exposes() {
+    let (mut project, _, _) = graphs_show();
+    let effect = project.vj.layers[0].clips[0].effects[0].id.clone();
+    let shared = project.vj.graphs.clone();
+    for (tab, under, patch, modulated) in [
+        (Tab::Clip, "/generator", "gen", true),
+        (Tab::Clip, effect.as_str(), "fx", true),
+        (Tab::Layer, "/mixer", "mix", true),
+        (Tab::Group, "/mixer", "mix", false),
+    ] {
+        let (number, toggle) = exposed_rows(&project, tab, under, patch);
+        assert_eq!(number.label, Word::raw("Size"));
+        let field = number.number(0).unwrap();
+        assert_eq!((field.value, field.max), (1.0, 2.0), "the graph's default");
+        assert!(field.map.is_some() && toggle.map.is_some(), "{tab:?}");
+        assert_eq!(field.modulation.is_some(), modulated, "{tab:?}");
+        put(&mut project, field.at(9.0).unwrap());
+        // The number that was set stays when the toggle is flipped.
+        let (_, toggle) = exposed_rows(&project, tab, under, patch);
+        put(&mut project, toggle.flag(false).unwrap());
+        let (number, toggle) = exposed_rows(&project, tab, under, patch);
+        assert_eq!(number.number(0).unwrap().value, 2.0, "{tab:?}");
+        assert!(matches!(toggle.control, Control::Flag { on: false, .. }));
+    }
+    assert_eq!(project.vj.graphs, shared, "the graphs keep their defaults");
+}
+
+#[test]
+fn a_modulated_graph_control_should_open_its_modulation() {
+    let (mut project, layer, clip) = graphs_show();
+    let (number, _) = exposed_rows(&project, Tab::Clip, "/generator", "gen");
+    let start = number.number(0).unwrap().modulation.clone().unwrap();
+    put(&mut project, start.start.unwrap());
+    let field = project.vj.layers[0].clips[0].modulation.keys().next();
+    let target = ModTarget::Clip {
+        clip: clip.clone(),
+        field: field.unwrap().clone(),
+    };
+    let mut state = State::default();
+    state.open.insert(modulation::key(&target));
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    assert!(
+        of(&project, &state, &focus)
+            .iter()
+            .any(|row| row.depth == 1)
+    );
+}
+
+#[test]
+fn a_control_of_the_composition_mixer_should_be_a_step_of_the_main_history() {
+    let scratch = tempfile::tempdir().unwrap();
+    let app = App::new(crate::Paths {
+        data: scratch.path().join("data"),
+        logs: scratch.path().join("logs"),
+        cache: scratch.path().join("cache"),
+    });
+    let new = app
+        .project_new("Show".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+        .unwrap();
+    let id = Some(new.project.meta.id.clone());
+    app.graph_save(exposing("mix", PatchKind::Mixer), None, id.clone())
+        .unwrap();
+    app.graph_activate("mix", id).unwrap();
+    let mut project = new.project;
+    project.vj.graphs = app
+        .session()
+        .lock()
+        .unwrap()
+        .vj_project()
+        .unwrap()
+        .vj
+        .graphs
+        .clone();
+    let mut document = Document::new(project);
+    let value = |project: &Project| {
+        let state = State {
+            tab: Tab::Composition,
+            ..State::default()
+        };
+        let nothing = Focus {
+            clip: None,
+            layer: None,
+        };
+        let rows = of(project, &state, &nothing);
+        let key = project.vj.graphs.patches[0].exposed[0].key();
+        let row = find(&rows, &format!("composition/graph/{key}"));
+        row.number(0).unwrap().clone()
+    };
+    let start = value(document.project());
+    assert!(drag(&app, &mut document, start.at(0.4).unwrap()).unwrap());
+    commit(&app, &mut document, start.at(0.2).unwrap(), true).unwrap();
+    assert!((value(document.project()).value - 0.2).abs() < 1e-6);
+    let graphs = document.project().vj.graphs.clone();
+    document.undo();
+    assert_eq!(value(document.project()).value, 1.0);
+    // The backend keeps its library, so the step reaches it as edits.
+    let edits = crate::history::shared_edits(&graphs, &document.project().vj.graphs);
+    assert_eq!(edits.len(), 1);
+    app.project_sync(document.project().clone()).unwrap();
+    for op in edits {
+        app.vj_edit(None, op).unwrap();
+    }
+    let kept = app.graph_patches().unwrap();
+    assert_eq!(kept, document.project().vj.graphs.patches);
+    document.redo();
+    assert!((value(document.project()).value - 0.2).abs() < 1e-6);
 }

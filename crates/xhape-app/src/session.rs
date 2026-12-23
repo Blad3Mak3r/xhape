@@ -627,8 +627,6 @@ impl App {
             self.events.emit(Event::GraphPatchesChanged(
                 state.project.vj.graphs.patches.clone(),
             ));
-            self.events
-                .emit(Event::GraphProjectChanged(Box::new(state.clone())));
         }
         Ok(state)
     }

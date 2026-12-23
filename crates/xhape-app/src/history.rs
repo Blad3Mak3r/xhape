@@ -8,6 +8,7 @@
 //! Values are compared with `PartialEq`, where the React store compared by identity in a few
 //! places: a project equal to the saved one is clean, and an equal project is no history step.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use xhape_project::graph::Library;
@@ -86,8 +87,8 @@ pub struct Document {
     future: Vec<Project>,
     output_past: Vec<OutputChange>,
     output_future: Vec<OutputChange>,
-    /// Advanced Output has rewritten scoped values in the main editor's snapshots.
-    output_rebased: bool,
+    /// Advanced Output or the Graph Editor has rewritten the main editor's snapshots.
+    rebased: bool,
     initial_output: Option<OutputBaseline>,
     /// The project as last saved or opened; `None` for a new one. Dirty means "differs from this".
     saved: Option<Project>,
@@ -147,6 +148,60 @@ fn with_live(project: &mut Project, current: &Project) {
 fn with_graphs(project: &mut Project, graphs: &Library) {
     if project.vj.graphs != *graphs {
         project.vj.graphs = graphs.clone();
+    }
+}
+
+/// A control a graph exposes: its patch, node and input.
+type SharedKey<'a> = (&'a str, &'a str, &'a str);
+
+/// The values the graphs themselves give the controls they expose. The main window edits those of the
+/// composition's mixer, so unlike the rest of the library they belong to the main history.
+fn shared_values(graphs: &Library) -> BTreeMap<SharedKey<'_>, f32> {
+    let mut out = BTreeMap::new();
+    for patch in &graphs.patches {
+        for field in &patch.exposed {
+            let node = patch.nodes.iter().find(|node| node.id == field.node);
+            if let Some(value) = node.and_then(|node| node.values.get(&field.input)) {
+                out.insert((&*patch.id, &*field.node, &*field.input), *value);
+            }
+        }
+    }
+    out
+}
+
+/// The edits that take the shared values of `from` to those of `to`, for the controls both have.
+pub fn shared_edits(from: &Library, to: &Library) -> Vec<VjOp> {
+    let before = shared_values(from);
+    shared_values(to)
+        .into_iter()
+        .filter(|(key, value)| before.get(key).is_some_and(|old| old != value))
+        .map(|((patch, node, input), value)| VjOp::SetGraphParameter {
+            patch: patch.into(),
+            node: node.into(),
+            input: input.into(),
+            value,
+        })
+        .collect()
+}
+
+/// Puts the library `graphs` into a snapshot of the history, which keeps its own shared values where `keep` says so.
+fn with_graphs_under(
+    project: &mut Project,
+    graphs: &Library,
+    keep: impl Fn(&SharedKey<'_>) -> bool,
+) {
+    let own = std::mem::replace(&mut project.vj.graphs, graphs.clone());
+    let now = shared_values(graphs);
+    for (key, value) in shared_values(&own) {
+        let changed = now.get(&key).is_some_and(|now| *now != value);
+        let (id, node, input) = key;
+        if changed
+            && keep(&key)
+            && let Some(patch) = project.vj.graphs.patches.iter_mut().find(|p| p.id == id)
+        {
+            // The control is exposed, so only a value no graph can hold is refused: the graph's stays.
+            let _ = patch.set_exposed_value(node, input, value);
+        }
     }
 }
 
@@ -285,7 +340,7 @@ impl Document {
             future: Vec::new(),
             output_past: Vec::new(),
             output_future: Vec::new(),
-            output_rebased: false,
+            rebased: false,
             saved: None,
             gesture: None,
             live_changed: false,
@@ -509,11 +564,21 @@ impl Document {
     }
 
     /// The graph library changed (the Graph Editor), for the project `project_id`. It is no step of
-    /// the main history: undo and redo keep the library as it stands.
+    /// the main history: undo and redo keep the library as it stands, but for the shared values the
+    /// main window changed.
     pub fn set_graphs(&mut self, project_id: &str, graphs: Library) {
-        if project_id == self.project.meta.id {
-            with_graphs(&mut self.project, &graphs);
+        if project_id != self.project.meta.id || graphs == self.project.vj.graphs {
+            return;
         }
+        let old = std::mem::replace(&mut self.project.vj.graphs, graphs);
+        let graphs = &self.project.vj.graphs;
+        let (before, after) = (shared_values(&old), shared_values(graphs));
+        let snapshots = self.past.iter_mut().chain(&mut self.future);
+        for snapshot in snapshots.chain(&mut self.gesture) {
+            // A value the Graph Editor changed is its work: the main undo does not take it back.
+            with_graphs_under(snapshot, graphs, |key| before.get(key) == after.get(key));
+        }
+        self.rebased = true;
     }
 
     pub fn undo(&mut self) {
@@ -534,10 +599,10 @@ impl Document {
             for count in 1..=len {
                 let index = if undo { len - count } else { count - 1 };
                 let mut project = if undo { &doc.past } else { &doc.future }[index].clone();
-                with_graphs(&mut project, &doc.project.vj.graphs);
+                with_graphs_under(&mut project, &doc.project.vj.graphs, |_| true);
                 with_live(&mut project, &doc.project);
                 // Rebasing an overlapping field can leave an older main-editor step with no other changes.
-                if doc.output_rebased && project == doc.project {
+                if doc.rebased && project == doc.project {
                     continue;
                 }
                 let current = std::mem::replace(&mut doc.project, project);
@@ -656,7 +721,7 @@ impl Document {
         if !rebase(&mut self.project, change, forward) {
             return false;
         }
-        self.output_rebased = true;
+        self.rebased = true;
         for project in self.past.iter_mut().chain(&mut self.future) {
             rebase(project, change, forward);
         }
@@ -670,7 +735,6 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use xhape_project::graph::PatchKind;
     use xhape_project::{FrameRate, Track};
 
@@ -767,10 +831,10 @@ mod tests {
         let mut doc = Document::new(baseline.clone());
         doc.apply(with_gain(&baseline, -12.0), TL.into());
         doc.undo();
-        let future = doc.future.clone();
+        let steps = doc.future.len();
         doc.set_graphs(&baseline.meta.id, graphs());
         assert_eq!(doc.past.len(), 0);
-        assert_eq!(doc.future, future);
+        assert_eq!(doc.future.len(), steps);
         assert!(doc.is_dirty());
         doc.redo();
         assert_eq!(doc.project().vj.graphs, graphs());
@@ -778,6 +842,54 @@ mod tests {
         doc.undo();
         assert_eq!(doc.project().vj.graphs, graphs());
         assert_eq!(gain(&doc), None);
+    }
+
+    /// A project whose mixer exposes its two numbers, at these values.
+    fn with_shared(base: &Project, first: f32, second: f32) -> Project {
+        let mut project = base.clone();
+        let mut patch = xhape_project::graph::mixer_presets()[0].clone();
+        patch.id = "mix".into();
+        for (field, value) in patch.exposed.clone().iter().zip([first, second]) {
+            patch
+                .set_exposed_value(&field.node, &field.input, value)
+                .unwrap();
+        }
+        project.vj.graphs.patches = vec![patch];
+        project
+    }
+
+    fn shared(doc: &Document) -> Vec<f32> {
+        shared_values(&doc.project().vj.graphs)
+            .into_values()
+            .collect()
+    }
+
+    #[test]
+    fn a_shared_value_is_undone_but_not_what_the_graph_editor_did_since() {
+        let base = with_shared(&project(), 10.0, 0.1);
+        let mut doc = Document::new(base.clone());
+        doc.apply(with_shared(&base, 20.0, 0.1), TL.into());
+        // The Graph Editor renames the graph and changes the other value.
+        let mut edited = with_shared(&base, 20.0, 0.7).vj.graphs;
+        edited.patches[0].name = "Mine".into();
+        doc.set_graphs(&base.meta.id, edited);
+        doc.undo();
+        assert_eq!(shared(&doc), [10.0, 0.7]);
+        assert_eq!(doc.project().vj.graphs.patches[0].name, "Mine");
+        doc.redo();
+        assert_eq!(shared(&doc), [20.0, 0.7]);
+    }
+
+    #[test]
+    fn a_step_the_graph_editor_overwrote_is_skipped() {
+        let base = with_shared(&project(), 10.0, 0.1);
+        let mut doc = Document::new(with_gain(&base, -6.0));
+        doc.apply(base.clone(), TL.into());
+        doc.apply(with_shared(&base, 20.0, 0.1), TL.into());
+        doc.set_graphs(&base.meta.id, with_shared(&base, 30.0, 0.1).vj.graphs);
+        doc.undo();
+        assert_eq!(gain(&doc), Some(-6.0));
+        assert_eq!(shared(&doc), [30.0, 0.1]);
     }
 
     #[test]

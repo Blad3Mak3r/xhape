@@ -14,6 +14,7 @@ mod build;
 mod colour;
 mod dashboard;
 mod effects;
+mod graph;
 mod live;
 mod mappings;
 mod modulation;

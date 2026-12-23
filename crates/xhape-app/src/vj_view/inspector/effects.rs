@@ -9,6 +9,7 @@ use xhape_project::vj_mapping::Target;
 
 use super::super::library::graph_word;
 use super::super::presets;
+use super::graph;
 use super::params::effect_rows;
 use super::{Button, Choice, Control, Do, Head, Number, Row, State, Word};
 
@@ -258,6 +259,7 @@ fn effect_head_and_settings(
             &Rc::new(vj.master_colours.clone()),
             &state.open,
         ));
+        out.extend(graph::effect(vj, effect, state));
     }
     out
 }
