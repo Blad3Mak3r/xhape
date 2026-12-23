@@ -6,12 +6,12 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use xhape_project::playhead::{Playhead, Tick};
 use xhape_project::vj::{CUES, Playback, Region, Vj};
 use xhape_project::vj_modulation::Clock;
 use xhape_project::{ProjectError, Result};
-use xhape_video::GridPlay;
+use xhape_video::{GridPlay, PendingClip};
 
 use crate::SharedSession;
 use crate::video::VideoProbe;
@@ -192,11 +192,10 @@ pub fn clock(session: &SharedSession, grid: &SharedGrid) -> Clock {
 }
 
 /// What the grid plays, for the window to draw.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GridState {
     pub playing: Vec<PlayingClip>,
-    pub pending: Vec<String>,
+    pub pending: Vec<PendingClip>,
     pub has_pending: bool,
     pub quantum: u16,
     /// The column launched last, while nothing was launched or stopped by hand since.
@@ -230,8 +229,7 @@ impl Default for GridState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayingClip {
     pub layer: String,
     pub clip: String,

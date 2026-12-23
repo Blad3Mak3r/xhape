@@ -54,7 +54,7 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq)]
 struct Look {
     live: bool,
-    pending: bool,
+    wait: Option<cells::Wait>,
     selected: bool,
     left: String,
     progress: f32,
@@ -63,7 +63,7 @@ struct Look {
 impl Look {
     const IDLE: Self = Self {
         live: false,
-        pending: false,
+        wait: None,
         selected: false,
         left: String::new(),
         progress: -1.0,
@@ -387,7 +387,7 @@ impl VjView {
                         let air = cells::air(play, &layer.id, &clip.id);
                         Look {
                             live: air.live,
-                            pending: air.pending,
+                            wait: air.wait,
                             selected: selection.is_some_and(|s| s.contains(&clip.id)),
                             left: air.left,
                             progress: clip
@@ -411,7 +411,9 @@ impl VjView {
                     && let Some(mut cell) = self.cells.row_data(at)
                 {
                     cell.live = look.live;
-                    cell.pending = look.pending;
+                    cell.pending = look.wait.is_some();
+                    cell.wait_beats = look.wait.map_or(0, |wait| i32::from(wait.beats));
+                    cell.wait = look.wait.map_or(0.0, |wait| wait.fraction);
                     cell.selected = look.selected;
                     cell.left = look.left.as_str().into();
                     cell.progress = look.progress;
@@ -647,6 +649,8 @@ fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
         },
         live: false,
         pending: false,
+        wait_beats: 0,
+        wait: 0.0,
         selected: false,
         left: Default::default(),
         fx: clip.effects as i32,

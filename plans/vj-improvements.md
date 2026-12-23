@@ -46,7 +46,7 @@ not reopen that approach.
 
 | Id | Feature | Today | Note | Status |
 | --- | --- | --- | --- | --- |
-| F1 | Quantized launch: start a clip or column on the next beat, bar or N bars. | Every launch starts immediately (`xhape-video/src/grid.rs:148-155`). | Uses the existing BPM clock and Link. | done (#238) |
+| F1 | Quantized launch: start a clip or column on the next beat, bar or N bars. | Every launch starts immediately (`xhape-video/src/grid.rs:148-155`). | Uses the existing BPM clock and Link. | done (#238); a Sync clip waits for the next beat even with immediate launches, and the cell counts its beats |
 | F2 | Full transform: rotation, anchor point and crop on clips; a transform on layers. | Clips had fit, scale and position only. | The clip and layer inspectors edit position, proportional and per-axis scale, rotation and anchor. Clips also crop each edge. The renderer applies the layer transform after the clip transform. | done ([#240](https://github.com/Blad3Mak3r/xhape/pull/240)) |
 | F3 | Toggle trigger and "ignore column launch" per clip. | Triggers are Normal and Piano (`vj/layer.rs:294`). | A Toggle trigger, and an **Ignore columns** switch per clip. | done |
 | F4 | Fade or transition per clip. | Transitions are per layer only. | A clip can have a transition time of its own; empty uses the layer's. | done |
