@@ -183,6 +183,14 @@ impl Session {
         })
     }
 
+    /// Makes the ruler count bars and beats, or time.
+    pub fn set_ruler(&mut self, bars: bool) -> Result<ProjectState> {
+        self.change(|project, _| {
+            project.ruler_bars = bars;
+            Ok(())
+        })
+    }
+
     /// Sets the frame rate and the start of the active timeline.
     pub fn set_timecode(&mut self, frame_rate: FrameRate, start: u64) -> Result<ProjectState> {
         self.change(|project, active| {

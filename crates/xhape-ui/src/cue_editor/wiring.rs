@@ -126,8 +126,7 @@ impl CueEditor {
         let weak = Rc::downgrade(self);
         data.on_ruler_picked(move |mode| {
             if let Some(e) = weak.upgrade() {
-                e.timeline.borrow_mut().set_ruler_bars(&e.window, mode == 1);
-                e.reload_bar();
+                e.set_ruler(mode == 1);
             }
         });
         let weak = Rc::downgrade(self);

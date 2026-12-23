@@ -445,6 +445,7 @@ impl TimelineView {
         (self.marks, self.controls) = marks::of(timeline);
         self.mark_frames = mark_frames(&self.marks);
         self.timeline_id.clone_from(&timeline.id);
+        self.bars = project.ruler_bars;
         self.tempo_changes.clone_from(&timeline.tempo_changes);
         self.control_items.clone_from(&timeline.controls);
         let known = |id: &String| self.marks.iter().chain(&self.controls).any(|m| &m.id == id);
