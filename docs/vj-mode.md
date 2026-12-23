@@ -571,6 +571,9 @@ Xhape starts those with **Clip = yellow, On = green**, as Resolume does:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Colour | Off | Green | Green blink | Red | Red blink | Yellow | Yellow blink |
 
+The controllers with a colour for every velocity (**APC mini mk2**, **APC40 mkII**, **Launchpad** MK2, MK3, X and Pro) start
+with **Clip = 13 (yellow), On = 21 (green)**, and the pads of the APC mini mk2 are lit at full brightness.
+
 Any other controller starts with Clip = 32 (dim) and On = 127 (full), Off = 0, and you type the values its manual says.
 The **Pad colours** row at the top of the Mappings tab sets the values for the whole show; each MIDI row can override
 them.

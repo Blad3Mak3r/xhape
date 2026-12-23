@@ -687,6 +687,7 @@ instead of id:
 | --- | --- |
 | layer, deck | its place from the bottom or the left: `"2"` |
 | column | `"deck.column"`: `"0.3"` |
+| column of whichever deck is shown | `"*.column"`: `"*.3"`, and so in a clip's place; only a controller preset writes it, and an older build leaves the mapping waiting |
 | clip | `"layer/deck.column"`, or `"layer/sN"` for slot N of a global layer: `"2/0.3"`, `"1/s5"` |
 | effect | `"owner:slot"` with owner `c` (composition), `lN` (layer N) or `kN/...` (a clip, as above): `"l1:0"` |
 

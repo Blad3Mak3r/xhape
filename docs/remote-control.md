@@ -115,8 +115,7 @@ Nothing is logged from the MIDI callback or the socket thread.
 **Art-Net, keys and files.** DMX channels and keys are mapping sources too, described below; a mapping set can be
 moved to another show as a file (see [Mapping files](#mapping-files)).
 
-**Not done.** The pads of a controller are not lit from the state of the grid (the light feedback below is for cue
-bindings only).
+The pads are lit from the state of the grid (see [Pad feedback](vj-mode.md#pad-feedback-leds)).
 
 ## Art-Net
 
@@ -161,6 +160,32 @@ backend runs the mapping; Hold uses the release, so a Piano clip stops when the 
   **Ctrl or Cmd and Shift** with S, C, K, M, O, X or A, **Escape**, **Delete**, and a modifier on its own.
   The learn says "X is used by Xhape. Press another key." and goes on waiting. Everything else is free: plain keys (Space, Enter, B, S, X, the digits, the arrows...),
   Shift and Alt combinations, other Ctrl combinations, F-keys and symbols.
+
+## Controller presets
+
+**Mappings tab > Controller preset** (or **View > Controller preset**) maps a known MIDI controller in one step, with its
+factory settings:
+
+| Controller | Pads | Faders and knobs | Buttons |
+| --- | --- | --- | --- |
+| **Akai APC mini**, **APC mini mk2** | 8 × 8 clips | 8 layer masters and the composition master | Bottom row: columns. Right column: stop the layer of that row. |
+| **Akai APC40**, **APC40 mkII** | 8 × 5 clips | Track faders: layer masters. Master: composition. Crossfader. Track knobs: composition dashboard. | Clip stop: columns. Scene launch: stop the layer. Activator: bypass. Solo: solo. Stop all, tap, nudge. Bank left and right: previous and next deck. |
+| **Novation Launchpad Mini MK3**, **X** | 8 × 8 clips | | Top row: columns. Right column: stop the layer. |
+| **Korg nanoKONTROL2** | | Faders: layer masters. Knobs: composition dashboard. | S: solo. M: bypass. R: stop the layer. Play: hold the beats. Stop: stop all. Record: blackout. Cycle: tap. Marker set: resync. Track left and right: previous and next deck. |
+
+- The bottom row of pads is the bottom layer, as in the grid, and the pads show **the deck that is shown**: changing deck
+  changes what they launch.
+- Controls are mapped by position, so a pad of an empty slot, or a fader of a layer that is not there yet, waits and
+  works as soon as something fills it.
+- The pads are lit in the colours of each controller when its port is the one in **Preferences > Remote control**: yellow
+  with a clip, green while it plays. The nanoKONTROL2 lights its buttons only with its LED mode set to *External* in
+  Korg's editor.
+- The Launchpads must be in **Programmer mode** (hold Session, then the bottom right button on the Mini MK3), on their
+  MIDI port.
+- The mappings answer to the controller on any port. If it clashes with mappings the show has, it asks first, as an
+  import does; it is one undo step.
+
+To keep a layout of your own, export it as a mapping file.
 
 ## Mapping files
 
