@@ -287,6 +287,7 @@ impl Sound {
 mod tests {
     use super::*;
     use crate::testing::{drop_video, edit, project, vj_app};
+    use std::time::Instant;
     use xhape_project::VjOp;
 
     /// The clip of a video with sound, playing on the first layer.
@@ -296,15 +297,18 @@ mod tests {
         clip
     }
 
-    /// The voices of what plays, which has sound. The streamed sounds are the whole process's and a test beside this
-    /// one drops them when it opens a show, so they are prepared again when they are gone.
+    /// The voices of what plays, which has sound. The streamed sounds are the whole process's, by asset ids that repeat
+    /// from one new show to the next: a test beside this one can drop them, and a video that something else is reading
+    /// (launching it does) is not read twice, so this waits for its turn.
     fn heard(app: &App) -> Vec<GridVoice> {
-        for _ in 0..100 {
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_secs(30) {
             app.vj_prepare_sound(&project(app).videos[0]);
             let voices = app.vj_sound().build().voices;
             if !voices.is_empty() {
                 return voices;
             }
+            std::thread::sleep(Duration::from_millis(5));
         }
         panic!("nothing is heard");
     }
