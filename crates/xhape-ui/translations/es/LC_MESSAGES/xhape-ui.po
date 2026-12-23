@@ -1847,6 +1847,34 @@ msgctxt "setup.video.maskNote"
 msgid "A mask blacks out its shape on this screen, over every slice; inverted, it blacks out everything but its shape. Add point puts one after the selected point."
 msgstr "Una máscara tapa en negro su forma en esta salida, por encima de todos los slices; invertida, tapa todo menos su forma. Añadir punto pone uno tras el punto seleccionado."
 
+msgctxt "setup.video.mesh"
+msgid "Mesh"
+msgstr "Malla"
+
+msgctxt "setup.video.meshColumns"
+msgid "Columns"
+msgstr "Columnas"
+
+msgctxt "setup.video.meshRows"
+msgid "Rows"
+msgstr "Filas"
+
+msgctxt "setup.video.meshHint"
+msgid "Divides the slice into cells whose points are dragged one by one in Output transformation, to follow a curved or uneven surface. 1 by 1 is no mesh."
+msgstr "Divide el slice en celdas cuyos puntos se arrastran uno a uno en Transformación de salida, para seguir una superficie curva o irregular. 1 por 1 es sin malla."
+
+msgctxt "setup.video.meshSmooth"
+msgid "Curved"
+msgstr "Curva"
+
+msgctxt "setup.video.blendOverlaps"
+msgid "Blend overlaps"
+msgstr "Mezclar solapes"
+
+msgctxt "setup.video.blendOverlapsHint"
+msgid "Fades every slice, on all the screens, over exactly the part of the picture it shares with its neighbour, so that the projectors blend."
+msgstr "Funde cada slice, en todas las pantallas, justo en la parte de la imagen que comparte con su vecino, para que los proyectores se mezclen."
+
 msgctxt "setup.video.softEdge"
 msgid "Soft edge, in % of the slice"
 msgstr "Borde suave, en % del slice"

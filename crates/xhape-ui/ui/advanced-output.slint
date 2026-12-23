@@ -39,6 +39,8 @@ export struct AoBlock {
 // A slice's corners or a mask's points on a screen (the output stage), as the commands of a path in a box 1000 high and `aspect` times that wide.
 export struct AoShape {
     commands: string,
+    // The lines between the cells of a slice's mesh.
+    lines: string,
     selected: bool,
     hidden: bool,
     mask: bool,
@@ -399,6 +401,20 @@ component Canvas inherits Rectangle {
         stroke: shape.selected ? Theme.phosphor : shape.mask ? Theme.ink : Theme.ink-dim;
         stroke-width: shape.selected ? 1.5px : 1px;
         opacity: shape.hidden ? 0.4 : 1;
+    }
+    for shape in AoData.shapes: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000 * AoData.aspect;
+        viewbox-height: 1000;
+        commands: shape.lines;
+        stroke: shape.selected ? Theme.phosphor : Theme.ink-dim;
+        stroke-width: 1px;
+        opacity: shape.hidden ? 0.25 : 0.6;
     }
     if AoData.box-w > 0 : Rectangle {
         x: AoData.box-x * root.width;

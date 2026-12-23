@@ -123,6 +123,23 @@ and undo in the main window leaves them alone.
 The mapping is kept in fractions of the picture and the screen, so it keeps its shape when the show moves to a display
 with another resolution.
 
+## Mesh
+
+Four corners fit a flat surface. For a curved or uneven one (a column, a dome, a cloth, a set piece), give the slice a
+**Mesh** in its properties: choose how many **Columns** and **Rows** it is divided into, up to 8 each, and the slice shows
+a point at every crossing in **Output transformation**. The picture stays where it was until a point is moved.
+
+- Drag a point to bend the slice around it. Shift adds points to the selection, and what is picked moves, scales and
+  turns together. Snapping works as with the corners.
+- **Curved** bends the slice in curves through the points instead of straight lines between them.
+- Changing the columns or rows keeps the slice as it is and places the new points on it, so start with few and add more
+  where they are missing. 1 by 1 takes the mesh away and leaves the four corners.
+- The outer corners of the mesh are the slice's corners. **Reset corners** flattens the mesh too, and linked corners do
+  not apply to a slice with a mesh.
+
+The soft edge follows the bent sides, and the screen monitor shows the slice bent as the output does. The slices
+exported to SVG carry their four corners only.
+
 ## Test pattern
 
 ![The test pattern on two projector screens: grid, circles, colour bars, coloured corners, each slice named with its size, the picture size, the time and the white sweep](./screenshots/pattern-1440.jpg)
@@ -144,10 +161,14 @@ black over a percentage of its width or height from each side (**Left**, **Right
 pictures blend into one:
 
 1. Give both slices the same part of the picture in the overlap, so they show the same image there.
-2. Set the fade on the side that overlaps on each one: right on the left projector, left on the right one, at the
-   overlap's share of the slice.
+2. Press **Blend overlaps**: every slice, on all the screens, fades over exactly the part of the picture it shares with
+   its neighbour. Press it again after changing what a slice shows. To set a side by hand, type the overlap's share of the
+   slice: right on the left projector, left on the right one.
 3. Adjust **Curve** until the overlap is as bright as the rest. 1 dims the light evenly; higher keeps it brighter for
    longer, lower makes it darker sooner. Most projectors land between 1.5 and 2.5.
+
+**Blend overlaps** takes the visible slices of the enabled screens that cut the same source and are not turned. Two are
+neighbours when they face each other over at least half of their side; a side with no neighbour keeps the fade it has.
 
 ## Masks
 
