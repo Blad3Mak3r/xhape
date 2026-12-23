@@ -17,7 +17,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
-use xhape_project::vj_modulation::Bands;
+use xhape_project::vj_modulation::{Bands, NARROW_EDGES};
 
 use crate::recording::{self, Error as DeviceError};
 
@@ -28,6 +28,8 @@ const HOP: usize = 512;
 /// Where the low band ends and the high one begins, in Hz.
 const LOW_EDGE: f32 = 250.0;
 const HIGH_EDGE: f32 = 4000.0;
+/// How many narrow bands there are.
+const NARROW: usize = NARROW_EDGES.len() + 1;
 /// How slowly the automatic gain forgets a peak, in seconds.
 const AGC_SECONDS: f32 = 10.0;
 /// The quietest peak the automatic gain scales up from; below it the sound is taken as silence.
@@ -201,6 +203,7 @@ pub struct SharedBands {
     mid: AtomicU32,
     high: AtomicU32,
     level: AtomicU32,
+    narrow: [AtomicU32; NARROW],
 }
 
 impl SharedBands {
@@ -210,6 +213,9 @@ impl SharedBands {
         put(&self.mid, bands.mid);
         put(&self.high, bands.high);
         put(&self.level, bands.level);
+        for (slot, value) in self.narrow.iter().zip(bands.narrow) {
+            put(slot, value);
+        }
     }
 
     pub fn load(&self) -> Bands {
@@ -219,6 +225,7 @@ impl SharedBands {
             mid: get(&self.mid),
             high: get(&self.high),
             level: get(&self.level),
+            narrow: std::array::from_fn(|at| get(&self.narrow[at])),
         }
     }
 }
@@ -238,7 +245,9 @@ pub struct Analyzer {
     scratch: Vec<Complex<f32>>,
     /// The bins the bands start at: low from 1, mid from `edges.0`, high from `edges.1`.
     edges: (usize, usize),
-    peaks: [f32; 4],
+    /// The bins each narrow band starts at, and the one past the last.
+    narrow: [usize; NARROW + 1],
+    peaks: [f32; 4 + NARROW],
     decay: f32,
     bands: Bands,
 }
@@ -261,7 +270,12 @@ impl Analyzer {
             scratch: fft.make_scratch_vec(),
             fft,
             edges: (bin(LOW_EDGE), bin(HIGH_EDGE)),
-            peaks: [FLOOR; 4],
+            narrow: std::array::from_fn(|at| match at {
+                0 => 1,
+                NARROW => FRAME / 2 + 1,
+                _ => bin(NARROW_EDGES[at - 1]),
+            }),
+            peaks: [FLOOR; 4 + NARROW],
             decay: (-(HOP as f32) / rate / AGC_SECONDS).exp(),
             bands: Bands::default(),
         }
@@ -311,17 +325,19 @@ impl Analyzer {
             power.sqrt() / (FRAME as f32 / 4.0)
         };
         let (mid, high) = self.edges;
-        let measured = if spectrum_ok {
-            [
+        let mut measured = [0.0; 4 + NARROW];
+        if spectrum_ok {
+            measured[..4].copy_from_slice(&[
                 amplitude(1, mid, &self.spectrum),
                 amplitude(mid, high, &self.spectrum),
                 amplitude(high, FRAME / 2 + 1, &self.spectrum),
                 rms,
-            ]
-        } else {
-            [0.0; 4]
-        };
-        let mut out = [0.0; 4];
+            ]);
+            for (value, edges) in measured[4..].iter_mut().zip(self.narrow.windows(2)) {
+                *value = amplitude(edges[0], edges[1], &self.spectrum);
+            }
+        }
+        let mut out = [0.0; 4 + NARROW];
         for (at, value) in measured.into_iter().enumerate() {
             self.peaks[at] = value.max(self.peaks[at] * self.decay).max(FLOOR);
             out[at] = (value / self.peaks[at]).clamp(0.0, 1.0);
@@ -331,6 +347,7 @@ impl Analyzer {
             mid: out[1],
             high: out[2],
             level: out[3],
+            narrow: std::array::from_fn(|at| out[4 + at]),
         };
     }
 }
@@ -502,6 +519,19 @@ mod tests {
     }
 
     #[test]
+    fn a_sine_should_read_mostly_in_its_narrow_band() {
+        for (at, hz) in [30.0, 120.0, 500.0, 2000.0, 6000.0, 12_000.0]
+            .into_iter()
+            .enumerate()
+        {
+            let narrow = analyse(&sine(hz, 0.5, 1.0)).narrow;
+            for (band, value) in narrow.into_iter().enumerate() {
+                assert_eq!(value > 0.6, band == at, "{hz} Hz: {narrow:?}");
+            }
+        }
+    }
+
+    #[test]
     fn silence_should_read_nothing_and_a_sound_that_stops_should_fall_away() {
         assert_eq!(analyse(&vec![0.0; 24_000]), Bands::default());
         let mut analyzer = Analyzer::new(RATE);
@@ -598,6 +628,7 @@ mod tests {
             mid: 0.2,
             high: 0.3,
             level: 0.4,
+            narrow: [0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
         };
         shared.store(bands);
         assert_eq!(shared.load(), bands);

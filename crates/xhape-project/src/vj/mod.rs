@@ -28,6 +28,7 @@ pub use crate::vj_groups::{Group, MAX_GROUPS};
 pub use crate::vj_mapping::{ButtonMode, Knob, Mapping, Source, Target};
 pub use crate::vj_modulation::{ModTarget, Modulation};
 use crate::{ProjectError, Result};
+use xhape_core::{FrameRate, Timecode};
 
 mod apply;
 mod clip;

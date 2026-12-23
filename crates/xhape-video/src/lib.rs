@@ -38,7 +38,8 @@ pub use record::{Config as RecordConfig, Counters as RecordCounters, Recorder, e
 pub use reverse::interframe;
 pub use still::{first_frame, info};
 pub use thumbs::{
-    POSTER_HEIGHT, THUMB_HEIGHT, Thumbs, hover_preview, jpeg, poster, thumbnails, thumbnails_with,
+    POSTER_HEIGHT, THUMB_HEIGHT, Thumbs, hover_preview, jpeg, poster, poster_at, thumbnails,
+    thumbnails_with,
 };
 
 /// Starts FFmpeg's global state. Safe to call more than once; [`VideoFile::open`] calls it.

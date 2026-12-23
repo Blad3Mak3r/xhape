@@ -1555,18 +1555,24 @@ impl VjEditor {
 
     // ---- Editing ----
 
-    /// Makes an edit of the grid: one step of undo. The backend answers with the project, or says why not.
+    /// Makes an edit of the grid: one step of undo, unless it is live state. The backend answers with the project, or says why not.
     fn edit(self: &Rc<Self>, op: VjOp) {
         if !self.accepts_project_input() {
             return;
         }
         let project = self.state.borrow().document.project().clone();
+        let live = op.is_live();
         match self.app.vj_edit(Some(project), op) {
             Ok(state) => {
-                self.state
-                    .borrow_mut()
-                    .document
-                    .apply(state.project, state.active);
+                {
+                    // Let go before `after_edit`, which borrows the state again.
+                    let document = &mut self.state.borrow_mut().document;
+                    if live {
+                        document.apply_live(state.project, state.active);
+                    } else {
+                        document.apply(state.project, state.active);
+                    }
+                }
                 self.after_edit();
             }
             Err(err) => {
@@ -1754,13 +1760,31 @@ impl VjEditor {
                             .set_renaming_cell(i32::try_from(cell).unwrap_or(-1));
                     }
                     5 => self.run(Run::ClearClip),
-                    6 | 7 => self.edit(VjOp::ClipTrigger {
+                    6 | 7 | 15 => self.edit(VjOp::ClipTrigger {
                         clip: clip.id,
-                        trigger: if index == 6 {
-                            Trigger::Normal
-                        } else {
-                            Trigger::Piano
+                        trigger: match index {
+                            6 => Trigger::Normal,
+                            7 => Trigger::Piano,
+                            _ => Trigger::Toggle,
                         },
+                    }),
+                    16 => {
+                        let id = clip.id.clone();
+                        // The preview may be drawing: its lock is not waited for here.
+                        self.background(
+                            move |app| app.vj_clip_place(&id),
+                            move |editor, place| match place {
+                                Ok(at) => editor.edit(VjOp::ClipThumbnail {
+                                    clip: clip.id,
+                                    at: Some(at),
+                                }),
+                                Err(err) => log::warn!("no thumbnail was taken: {err}"),
+                            },
+                        );
+                    }
+                    17 => self.edit(VjOp::ClipThumbnail {
+                        clip: clip.id,
+                        at: None,
                     }),
                     12 => self.show_in_media(&clip.id),
                     13 => self.reveal_media(&clip.id),
@@ -2209,9 +2233,10 @@ impl VjEditor {
             Some(clip) => {
                 state.context = Context::Clip(row, column);
                 let found = state.document.project().vj.find_clip(&clip.id);
-                let (piano, fit) = found.map_or((false, 0), |(_, found)| {
+                let thumbnail = found.is_some_and(|(_, found)| found.thumbnail.is_some());
+                let (trigger, fit) = found.map_or((Trigger::Normal, 0), |(_, found)| {
                     (
-                        found.trigger == Trigger::Piano,
+                        found.trigger,
                         match found.fit {
                             None => 0,
                             Some(VideoFit::Fit) => 1,
@@ -2223,7 +2248,7 @@ impl VjEditor {
                 });
                 let video =
                     browse::on_disk(state.document.project(), &state.library.offline, &clip.id);
-                editor::vj_clip_rows(piano, fit, can_paste, video)
+                editor::vj_clip_rows(trigger, fit, can_paste, video, thumbnail)
             }
         };
         self.show_context(&mut state, rows);
@@ -2265,6 +2290,7 @@ impl VjEditor {
             }
             todo
         };
+        self.load_posters();
         for asset in todo {
             let id = asset.id.clone();
             self.background(
@@ -2280,6 +2306,61 @@ impl VjEditor {
                 move |editor, read| editor.media_read(&id, read),
             );
         }
+    }
+
+    /// Reads, in one thread, the pictures chosen for clips that were not yet; the automatic ones show meanwhile.
+    fn load_posters(self: &Rc<Self>) {
+        let todo: Vec<(VideoAsset, f32)> = {
+            let mut state = self.state.borrow_mut();
+            let project = state.document.project();
+            let wanted: Vec<(VideoAsset, f32)> = project
+                .vj
+                .layers
+                .iter()
+                .flat_map(|layer| &layer.clips)
+                .filter_map(|clip| Some((clip.asset.as_str(), clip.thumbnail?)))
+                .filter(|(asset, at)| {
+                    !state.library.offline.contains(*asset)
+                        && !state
+                            .library
+                            .posters
+                            .contains_key(&((*asset).to_owned(), at.to_bits()))
+                })
+                .filter_map(|(asset, at)| {
+                    let video = project.videos.iter().find(|video| video.id == asset)?;
+                    Some((video.clone(), at))
+                })
+                .collect();
+            for (video, at) in &wanted {
+                state
+                    .library
+                    .posters
+                    .insert((video.id.clone(), at.to_bits()), None);
+            }
+            wanted
+        };
+        if todo.is_empty() {
+            return;
+        }
+        self.background(
+            move |app| {
+                todo.into_iter()
+                    .filter_map(|(video, at)| {
+                        let strip = app
+                            .video_poster_jpeg(&video, at)
+                            .inspect_err(|err| log::warn!("a thumbnail was not read: {err}"))
+                            .ok()
+                            .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg))?;
+                        Some(((video.id, at.to_bits()), Some(Arc::new(strip))))
+                    })
+                    .collect::<Vec<_>>()
+            },
+            |editor, read| {
+                editor.state.borrow_mut().library.posters.extend(read);
+                editor.changed();
+                editor.refresh();
+            },
+        );
     }
 
     /// A video was read, or could not be.

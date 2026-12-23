@@ -90,6 +90,7 @@ mod tests {
             mid: 0.2,
             high: 0.0,
             level: 0.5,
+            ..Bands::default()
         };
         let value = |modulator: &mut Modulator, m: Modulation| {
             modulator.value("a", &m, at(0.0, 0.0), bands)

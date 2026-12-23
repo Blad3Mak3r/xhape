@@ -827,8 +827,10 @@ export global Words {
         if key == "vj.clip.resize" { return @tr("vj.clip.resize" => "Resize"); }
         if key == "vj.trigger.normal" { return @tr("vj.trigger.normal" => "Normal"); }
         if key == "vj.trigger.piano" { return @tr("vj.trigger.piano" => "Piano"); }
+        if key == "vj.trigger.toggle" { return @tr("vj.trigger.toggle" => "Toggle"); }
         if key == "vj.trigger.short.normal" { return @tr("vj.trigger.short.normal" => "N"); }
         if key == "vj.trigger.short.piano" { return @tr("vj.trigger.short.piano" => "P"); }
+        if key == "vj.trigger.short.toggle" { return @tr("vj.trigger.short.toggle" => "T"); }
         if key == "vj.playback.short.once" { return @tr("vj.playback.short.once" => "1×"); }
         if key == "vj.playback.short.pingPong" { return @tr("vj.playback.short.pingPong" => "⇄"); }
         if key == "vj.column.rename" { return @tr("vj.column.rename" => "Rename column"); }
@@ -1095,6 +1097,8 @@ export global Words {
         if key == "vj.fader.video" { return @tr("vj.fader.video" => "Video"); }
         if key == "vj.fader.transition" { return @tr("vj.fader.transition" => "Transition between clips"); }
         if key == "vj.fader.reset" { return @tr("vj.fader.reset" => "Right-click: reset"); }
+        if key == "vj.clip.thumbnail.update" { return @tr("vj.clip.thumbnail.update" => "Update thumbnail"); }
+        if key == "vj.clip.thumbnail.reset" { return @tr("vj.clip.thumbnail.reset" => "Reset thumbnail"); }
         if key == "vj.clip.showInMedia" { return @tr("vj.clip.showInMedia" => "Show in media browser"); }
         if key == "vj.clip.properties" { return @tr("vj.clip.properties" => "Properties"); }
         if key == "vj.clip.sourceBpm" { return @tr("vj.clip.sourceBpm" => "Source BPM"); }
@@ -1103,6 +1107,12 @@ export global Words {
         if key == "vj.clip.name" { return @tr("vj.clip.name" => "Name"); }
         if key == "vj.clip.select" { return @tr("vj.clip.select" => "Select the clip without launching it"); }
         if key == "vj.clip.trigger" { return @tr("vj.clip.trigger" => "Trigger"); }
+        if key == "vj.clip.ignoreColumn" { return @tr("vj.clip.ignoreColumn" => "Ignore columns"); }
+        if key == "vj.clip.ignoreColumnHint" { return @tr("vj.clip.ignoreColumnHint" => "Launching a column neither starts this clip nor replaces it while it plays."); }
+        if key == "vj.clip.transition" { return @tr("vj.clip.transition" => "Fade"); }
+        if key == "vj.clip.transitionHint" { return @tr("vj.clip.transitionHint" => "Seconds the clip takes to come in, and to go out when the layer stops; leave empty to use the layer's transition."); }
+        if key == "vj.clip.timecode" { return @tr("vj.clip.timecode" => "Launch at"); }
+        if key == "vj.clip.timecodeHint" { return @tr("vj.clip.timecodeHint" => "The clip launches when the show's clock passes this timecode while it runs; leave empty for none."); }
         if key == "vj.clip.playback" { return @tr("vj.clip.playback" => "At the end"); }
         if key == "vj.clip.fit" { return @tr("vj.clip.fit" => "Fit"); }
         if key == "vj.clip.scale" { return @tr("vj.clip.scale" => "Scale"); }
@@ -1173,6 +1183,7 @@ export global Words {
         if key == "vj.transport.direction.reverse" { return @tr("vj.transport.direction.reverse" => "Play backwards"); }
         if key == "vj.transport.direction.pause" { return @tr("vj.transport.direction.pause" => "Pause"); }
         if key == "vj.transport.direction.forward" { return @tr("vj.transport.direction.forward" => "Play forwards"); }
+        if key == "vj.transport.direction.random" { return @tr("vj.transport.direction.random" => "Random slices"); }
         if key == "vj.transport.speed" { return @tr("vj.transport.speed" => "Speed"); }
         if key == "vj.transport.duration" { return @tr("vj.transport.duration" => "Duration"); }
         if key == "vj.transport.speedOff" { return @tr("vj.transport.speedOff" => "The speed does not count while a pass lasts a number of beats"); }
@@ -1489,6 +1500,12 @@ export global Words {
         if key == "vj.mod.band.mid" { return @tr("vj.mod.band.mid" => "Mid"); }
         if key == "vj.mod.band.high" { return @tr("vj.mod.band.high" => "High"); }
         if key == "vj.mod.band.level" { return @tr("vj.mod.band.level" => "Level"); }
+        if key == "vj.mod.band.sub" { return @tr("vj.mod.band.sub" => "Sub (under 60 Hz)"); }
+        if key == "vj.mod.band.bass" { return @tr("vj.mod.band.bass" => "Bass (60–250 Hz)"); }
+        if key == "vj.mod.band.lowMid" { return @tr("vj.mod.band.lowMid" => "Low mids (250 Hz–1 kHz)"); }
+        if key == "vj.mod.band.highMid" { return @tr("vj.mod.band.highMid" => "High mids (1–4 kHz)"); }
+        if key == "vj.mod.band.presence" { return @tr("vj.mod.band.presence" => "Presence (4–8 kHz)"); }
+        if key == "vj.mod.band.air" { return @tr("vj.mod.band.air" => "Air (over 8 kHz)"); }
         if key == "vj.mod.gain" { return @tr("vj.mod.gain" => "Gain"); }
         if key == "vj.mod.smoothing" { return @tr("vj.mod.smoothing" => "Smoothing"); }
         if key == "vj.mod.attack" { return @tr("vj.mod.attack" => "Atk"); }

@@ -28,10 +28,11 @@ pub(crate) mod osc_feedback;
 mod play;
 pub mod presets;
 pub mod stream;
+pub(crate) mod timecode;
 
 pub(crate) use self::beat::beat;
 pub use self::beat::{BeatOp, LightsPreset, lights_preset};
-pub(crate) use self::play::play;
+pub(crate) use self::play::{play, position};
 
 /// What the grid plays, and the clock its clips play on.
 pub struct Grid {

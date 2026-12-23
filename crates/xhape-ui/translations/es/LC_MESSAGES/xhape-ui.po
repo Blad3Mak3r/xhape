@@ -7311,6 +7311,14 @@ msgctxt "vj.clip.resize"
 msgid "Resize"
 msgstr "Redimensionar"
 
+msgctxt "vj.clip.thumbnail.update"
+msgid "Update thumbnail"
+msgstr "Actualizar miniatura"
+
+msgctxt "vj.clip.thumbnail.reset"
+msgid "Reset thumbnail"
+msgstr "Restablecer miniatura"
+
 msgctxt "vj.clip.showInMedia"
 msgid "Show in media browser"
 msgstr "Mostrar en el explorador de medios"
@@ -7346,6 +7354,30 @@ msgstr "Lanzar {0}"
 msgctxt "vj.clip.trigger"
 msgid "Trigger"
 msgstr "Disparo"
+
+msgctxt "vj.clip.ignoreColumn"
+msgid "Ignore columns"
+msgstr "Ignorar columnas"
+
+msgctxt "vj.clip.ignoreColumnHint"
+msgid "Launching a column neither starts this clip nor replaces it while it plays."
+msgstr "Lanzar una columna no inicia este clip ni lo sustituye mientras se reproduce."
+
+msgctxt "vj.clip.transition"
+msgid "Fade"
+msgstr "Fundido"
+
+msgctxt "vj.clip.transitionHint"
+msgid "Seconds the clip takes to come in, and to go out when the layer stops; leave empty to use the layer's transition."
+msgstr "Segundos que tarda el clip en entrar, y en salir cuando se para la capa; deja el campo vacío para usar la transición de la capa."
+
+msgctxt "vj.clip.timecode"
+msgid "Launch at"
+msgstr "Lanzar en"
+
+msgctxt "vj.clip.timecodeHint"
+msgid "The clip launches when the show's clock passes this timecode while it runs; leave empty for none."
+msgstr "El clip se lanza cuando el reloj del show pasa por este timecode en marcha; deja el campo vacío para no usarlo."
 
 msgctxt "vj.clip.playback"
 msgid "At the end"
@@ -7463,6 +7495,10 @@ msgctxt "vj.trigger.piano"
 msgid "Piano"
 msgstr "Piano"
 
+msgctxt "vj.trigger.toggle"
+msgid "Toggle"
+msgstr "Alternar"
+
 msgctxt "vj.trigger.short.normal"
 msgid "N"
 msgstr "N"
@@ -7470,6 +7506,10 @@ msgstr "N"
 msgctxt "vj.trigger.short.piano"
 msgid "P"
 msgstr "P"
+
+msgctxt "vj.trigger.short.toggle"
+msgid "T"
+msgstr "A"
 
 msgctxt "vj.fit.inherit"
 msgid "Layer"
@@ -8314,6 +8354,10 @@ msgstr "Pausa"
 msgctxt "vj.transport.direction.forward"
 msgid "Play forwards"
 msgstr "Reproducir hacia delante"
+
+msgctxt "vj.transport.direction.random"
+msgid "Random slices"
+msgstr "Trozos al azar"
 
 msgctxt "vj.transport.speed"
 msgid "Speed"
@@ -11006,6 +11050,30 @@ msgstr "Agudos"
 msgctxt "vj.mod.band.level"
 msgid "Level"
 msgstr "Nivel"
+
+msgctxt "vj.mod.band.sub"
+msgid "Sub (under 60 Hz)"
+msgstr "Subgraves (menos de 60 Hz)"
+
+msgctxt "vj.mod.band.bass"
+msgid "Bass (60–250 Hz)"
+msgstr "Bajos (60–250 Hz)"
+
+msgctxt "vj.mod.band.lowMid"
+msgid "Low mids (250 Hz–1 kHz)"
+msgstr "Medios bajos (250 Hz–1 kHz)"
+
+msgctxt "vj.mod.band.highMid"
+msgid "High mids (1–4 kHz)"
+msgstr "Medios altos (1–4 kHz)"
+
+msgctxt "vj.mod.band.presence"
+msgid "Presence (4–8 kHz)"
+msgstr "Presencia (4–8 kHz)"
+
+msgctxt "vj.mod.band.air"
+msgid "Air (over 8 kHz)"
+msgstr "Aire (más de 8 kHz)"
 
 msgctxt "vj.mod.gain"
 msgid "Gain"

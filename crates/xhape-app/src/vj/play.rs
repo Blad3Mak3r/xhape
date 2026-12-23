@@ -1,4 +1,6 @@
 use super::*;
+use xhape_project::vj::Direction;
+
 use crate::App;
 use crate::video::SharedProbes;
 
@@ -47,6 +49,17 @@ pub(crate) fn play(
     Ok(answer)
 }
 
+/// Where the playhead of `clip` is while `grid` plays it, 0 to 1 of its length.
+pub(crate) fn position(app: &App, grid: &mut Grid, vj: &Vj, bpm: f64, clip: &str) -> Option<f64> {
+    let probes = app.video_probes();
+    let tick = grid.tick(vj, bpm, &|id| probes.probed(id));
+    state(app.session(), probes, vj, grid, tick, bpm)
+        .playing
+        .into_iter()
+        .find(|playing| playing.clip == clip)?
+        .position
+}
+
 /// Where a playing clip is and how it moves, for the window to draw its transport.
 #[derive(Debug, PartialEq)]
 pub(super) struct Report {
@@ -81,7 +94,13 @@ impl Report {
         // Which edge of the region it moves towards: a ping-pong on its way back turns.
         let back = motion.playback == Playback::PingPong && u.rem_euclid(2.0) > 1.0;
         let towards = if back { -speed } else { speed };
-        let remaining = progress
+        // Played at random, the place says nothing of what is left of the pass.
+        let progress_left = if motion.direction == Direction::Random {
+            position.map(|_| u - u.floor())
+        } else {
+            progress
+        };
+        let remaining = progress_left
             .filter(|_| speed != 0.0)
             .map(|inside| if towards > 0.0 { 1.0 - inside } else { inside } / speed.abs());
         Self {

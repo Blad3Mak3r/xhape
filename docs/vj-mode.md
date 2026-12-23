@@ -97,13 +97,18 @@ selects it, so it is the way to move a clip without playing it. A click on the n
 renames the clip in place.
 
 **Right-click** a clip for its menu, in Resolume Arena's order: **Cut**, **Copy**, **Paste** (disabled while the clipboard
-is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal or Piano) and **Resize**
-(Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
+is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal, Piano or Toggle) and **Resize**
+(Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Update thumbnail** and **Reset thumbnail** (videos only, see below); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
 file is online); and **Properties**, which shows the clip in the inspector. Right-click an empty cell for **Paste**.
 The clipboard holds the clip inside Xhape (not the system clipboard); a paste or a duplicate makes a new clip with its own
 effects, and the clip's dashboard follows them (`DropSource::Copy`, `duplicateClip` in the backend). **Duplicate** puts the
 copy in the empty cell to the right of the clip, or in a new column right after it when that cell is taken. The same
 items are in the **Edit** and **Clip** menus and act on the selected clip.
+
+**Update thumbnail** makes the clip's picture on the grid from the frame it is at: in the **Preview** monitor when it
+shows the clip (a right-click selects it), else where it plays on the output, else its start. It launches nothing and
+changes nothing on the output. The project keeps the place in the video, so the picture is there when you open it again,
+and **Reset thumbnail** goes back to the automatic one. Both are steps of the undo history.
 
 Each drop is one step of the undo history (`dropClips` in the backend). You can also drag files from the file explorer
 straight onto the grid with the same targets: the first goes where you drop and each next one to its right, with new
@@ -129,6 +134,13 @@ in the Clip inspector (**↻** looks for devices again). It shows the device's p
 in the inspector, while the device is missing, so a show never stops for a cable. See
 [Live input](vj-generators.md#live-input-liveinput).
 
+## Undo and live state
+
+What you do to play the show is not an edit to take back: the deck shown, **B** and **S** of layers and groups, the tempo
+(typed, tapped, from a controller or from Link) and the **LINK** button. They are saved with the show and mark it as
+unsaved, but Ctrl+Z and Ctrl+Y leave them as they are, so undoing an edit during a show never brings a layer back or moves
+the tempo. The clips playing, the crossfader, the composition master and the blackout are not saved at all.
+
 ## Launching clips
 
 Click a clip to launch it on its layer, from its first frame, in place of what was playing there. Launching a clip that
@@ -139,6 +151,15 @@ chooses what a press does:
 | --- | --- |
 | Normal | Launches the clip, which plays on until something else replaces it. |
 | Piano | Plays the clip while the button is held and stops it when released. |
+| Toggle | Launches the clip, and the next press stops it. While a launch is queued, a second press takes it back. |
+
+The Clip inspector also has, for each clip:
+
+| Control | Does |
+| --- | --- |
+| **Ignore columns** | Launching a column neither starts the clip nor replaces it while it plays: a logo or a mask stays while the columns change. |
+| **Fade** | Seconds, 0 to 10, the clip takes to come in, and to go out when its layer stops. Empty uses the layer's **T**, which the box shows. |
+| **Launch at** | A timecode that launches the clip (see [Launching clips by timecode](#launching-clips-by-timecode)). |
 
 Other ways to launch:
 
@@ -348,7 +369,7 @@ applications on the same network that use Link (Ableton Live, Resolume, DJ and m
 tempo and one beat phase with Xhape, and the number beside the button is how many of them are in the session.
 
 - **Tempo goes both ways.** Change the BPM in Xhape and every peer follows; when a peer changes it, the BPM here follows
-  (a drag on the peer is one step of the undo history).
+  (undo does not take it back, as with any change of tempo).
 - **Phase.** Xhape's beats keep the phase of the session's bar of four, so the beat lights, the beat-based clips and the
   modulations land on the same beat as the other applications.
 - **Hold and nudge are yours.** While the beats are held or nudged they leave the session's phase, and go back to it when
@@ -382,6 +403,19 @@ Next to the tempo is the show's **timecode clock**. Its source is chosen with it
 Where LTC and MTC come in is chosen in Preferences > Remote control > Timecode input. Click the tag to open that page. Xhape
 shows the incoming timecode; it does not chase it with its own transport.
 
+### Launching clips by timecode
+
+Type a timecode in **Launch at**, in the Clip inspector, and the clip launches when the clock passes it, whatever its
+source (INT, LTC or MTC) and whichever deck is shown. The timecode is typed at the show's frame rate; when the clock
+coming in runs at another rate, the same hours, minutes, seconds and frame number are used, or the nearest frame that
+rate has.
+
+- Only running timecode launches. Moving the clock while it is stopped starts nothing.
+- When the clock starts or jumps, it launches what is up to half a second behind it. The clips it jumped over are not
+  launched.
+- The launch is immediate, whatever the **Launch** control says, and a Toggle clip that already plays starts again.
+- Of two clips on one layer passed at once, the later one is launched.
+
 ## Clip transport
 
 Each clip has a transport in the Clip inspector, as in Resolume:
@@ -389,7 +423,7 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | Control | Range | Does |
 | --- | --- | --- |
 | **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). |
-| **Direction** | Forward, Reverse, Pause | Which way it plays. |
+| **Direction** | Forward, Reverse, Pause, Random slices | Which way it plays. **Random slices** cuts the region in 8 equal slices and plays each once a pass, in an order that changes with every pass; the order is the same each time the clip is launched, so a show repeats exactly. With a tempo of 8 beats it jumps on every beat. Ping-pong loops, as there is no way back through it. |
 | **Speed** | 0.05 to 8, 1 is normal | How fast it plays while the tempo is Free. Reset with the 1x button. |
 | **Tempo** | Free, Sync, or 1, 2, 4, 8, 16, 32, 64, 128 beats | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. A number of beats makes one pass last exactly that many beats of the show's tempo, whatever the speed. Generators and pictures have no Sync. |
 | **Region** | in and out points | The part of the clip that plays and repeats. Drag the two handles on the strip. |
@@ -418,7 +452,7 @@ What can be modulated: a knob of the [dashboard](#dashboard), a clip's Scale and
 | **LFO** | Shape | Sine, Triangle, Saw up, Saw down, Square, Random steps, Smooth random | The wave over one cycle. Random steps picks a new level each cycle; Smooth random glides to it. |
 | | Pace | Free (0 to 30 Hz) or Beats (1/4 to 16 beats a cycle) | Speed. Beats follows the show's tempo. |
 | | Phase | 0 to 1 | Where in its cycle the wave starts. |
-| **Audio** | Band | Low (below 250 Hz), Mid (250 Hz to 4 kHz), High (above 4 kHz), Level | The part of the sound it follows. |
+| **Audio** | Band | Low (below 250 Hz), Mid (250 Hz to 4 kHz), High (above 4 kHz), Level (the whole sound), or a narrower one: Sub (under 60 Hz), Bass (60 to 250 Hz), Low mids (250 Hz to 1 kHz), High mids (1 to 4 kHz), Presence (4 to 8 kHz), Air (over 8 kHz) | The part of the sound it follows. |
 | | Gain | 0 to 8 | The band's level times this, cut at 1. |
 | | Attack, Release | 0 to 5 s | How slowly the value follows the sound up and down. |
 
@@ -483,7 +517,7 @@ write the mappings as a `.xhapemap` file for another show (see [Remote control](
 import that would overwrite mappings asks, per mapping or for all at once.
 
 The trash button deletes a mapping. The mappings are part of the show and go through undo like any other edit. One
-sweep of a fader is **one** undo step, however many values it sent. A mapping whose target is removed (a deleted clip,
+sweep of a fader is **one** undo step, however many values it sent (the [live state](#undo-and-live-state) is none). A mapping whose target is removed (a deleted clip,
 layer or effect) is removed with it; a file that holds a mapping to something that is not there is refused.
 
 ### DMX 16-bit

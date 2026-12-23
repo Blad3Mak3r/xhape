@@ -301,6 +301,12 @@ impl App {
             for name in ["jpg", "json", "first.jpg", "first.json"] {
                 let _ = std::fs::remove_file(dir.join(format!("{}.{name}", video.id)));
             }
+            let chosen = format!("{}.at-", video.id);
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if entry.file_name().to_string_lossy().starts_with(&chosen) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
         }
     }
 
@@ -352,11 +358,27 @@ impl App {
         })
     }
 
+    /// The picture of a video at `position`, 0 to 1 of its length, as a JPEG strip of one: the thumbnail chosen for
+    /// a clip (see [`Self::video_thumbnails_jpeg`]).
+    pub fn video_poster_jpeg(
+        &self,
+        asset: &VideoAsset,
+        position: f32,
+    ) -> Result<(VideoThumbs, Vec<u8>)> {
+        thumbs_jpeg(
+            &self.session,
+            &self.video_probes,
+            asset,
+            Some(position),
+            &mut |_| (),
+        )
+    }
+
     /// The thumbnails of a video as the JPEG strip (see [`VideoThumbs`], whose `data` is empty), for a UI
     /// that decodes the picture itself.
     pub fn video_thumbnails_jpeg(&self, asset: &VideoAsset) -> Result<(VideoThumbs, Vec<u8>)> {
         let mut stage = Stage::start(self, &asset.id, "thumbs");
-        thumbs_jpeg(&self.session, &self.video_probes, asset, &mut |f| {
+        thumbs_jpeg(&self.session, &self.video_probes, asset, None, &mut |f| {
             stage.report(f);
         })
     }
@@ -711,16 +733,18 @@ fn thumbs(
     asset: &VideoAsset,
     progress: &mut dyn FnMut(f32),
 ) -> Result<VideoThumbs> {
-    let (mut meta, jpeg) = thumbs_jpeg(session, probes, asset, progress)?;
+    let (mut meta, jpeg) = thumbs_jpeg(session, probes, asset, None, progress)?;
     meta.data = format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg));
     Ok(meta)
 }
 
-/// The thumbnails as the JPEG strip itself, with `data` left empty.
+/// The thumbnails as the JPEG strip itself, with `data` left empty; `chosen` asks for only the picture there, 0 to 1
+/// of the video.
 fn thumbs_jpeg(
     session: &SharedSession,
     probes: &VideoProbes,
     asset: &VideoAsset,
+    chosen: Option<f32>,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(VideoThumbs, Vec<u8>)> {
     // A VJ clip shows only the first frame, which is much quicker to decode than a strip.
@@ -728,10 +752,10 @@ fn thumbs_jpeg(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .is_vj();
-    let name = if vj {
-        format!("{}.first", asset.id)
-    } else {
-        asset.id.clone()
+    let name = match chosen {
+        Some(at) => format!("{}.at-{:08x}", asset.id, at.to_bits()),
+        None if vj => format!("{}.first", asset.id),
+        None => asset.id.clone(),
     };
     let dir = probes.cache().join("thumbs");
     let (jpeg_path, meta_path) = (
@@ -747,10 +771,10 @@ fn thumbs_jpeg(
         Some(found) => found,
         None => {
             let path = probes.resolve(session, asset, true)?;
-            let made = if vj {
-                xhape_video::poster(&path)
-            } else {
-                xhape_video::thumbnails_with(&path, progress)
+            let made = match chosen {
+                Some(at) => xhape_video::poster_at(&path, at),
+                None if vj => xhape_video::poster(&path),
+                None => xhape_video::thumbnails_with(&path, progress),
             }
             .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
             let meta = VideoThumbs {

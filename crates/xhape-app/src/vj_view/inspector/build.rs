@@ -493,10 +493,11 @@ fn transform(holder: &Holder<'_>, state: &State) -> Vec<Row> {
 
 // ---- Clip ----
 
-const DIRECTIONS: [(Direction, &str); 3] = [
+const DIRECTIONS: [(Direction, &str); 4] = [
     (Direction::Reverse, "reverse"),
     (Direction::Pause, "pause"),
     (Direction::Forward, "forward"),
+    (Direction::Random, "random"),
 ];
 
 const PLAYBACKS: [(Playback, &str); 3] = [
@@ -568,8 +569,9 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             direction,
         },
     ));
-    // Reverse and fast play of a long-GOP clip decode forward from a keyframe for every picture.
-    if heavy && (clip.direction == Direction::Reverse || clip.speed >= 2.0) {
+    // Reverse, fast and random play of a long-GOP clip decode forward from a keyframe for a picture.
+    let seeks = matches!(clip.direction, Direction::Reverse | Direction::Random);
+    if heavy && (seeks || clip.speed >= 2.0) {
         out.push(Row::note(
             format!("{id}/heavy"),
             Word::key("vj.transport.heavyCodec"),
@@ -730,7 +732,7 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
 }
 
 fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec<Row> {
-    let Some((_, clip)) = focus.clip.and_then(|id| vj.find_clip(id)) else {
+    let Some((layer, clip)) = focus.clip.and_then(|id| vj.find_clip(id)) else {
         return empty("vj.inspector.noClip");
     };
     let id = clip.id.clone();
@@ -793,7 +795,11 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         "vj.clip.trigger",
         &keyed(
             "vj.trigger",
-            &[(Trigger::Normal, "normal"), (Trigger::Piano, "piano")],
+            &[
+                (Trigger::Normal, "normal"),
+                (Trigger::Piano, "piano"),
+                (Trigger::Toggle, "toggle"),
+            ],
         ),
         clip.trigger,
         move |trigger| VjOp::ClipTrigger {
@@ -801,6 +807,49 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             trigger,
         },
     ));
+    let clip_id = id.clone();
+    out.push(
+        flag(
+            format!("{id}/ignoreColumn"),
+            "vj.clip.ignoreColumn",
+            clip.ignore_column,
+            move |on| VjOp::ClipIgnoreColumn {
+                clip: clip_id.clone(),
+                on,
+            },
+        )
+        .hint(Word::key("vj.clip.ignoreColumnHint")),
+    );
+    let clip_id = id.clone();
+    out.push(
+        text_row(
+            format!("{id}/transition"),
+            "vj.clip.transition",
+            clip.transition
+                .map(|seconds| seconds.to_string())
+                .unwrap_or_default(),
+            Word::raw(layer.transition.to_string()),
+            move |value| VjOp::ClipTransition {
+                clip: clip_id.clone(),
+                value,
+            },
+        )
+        .hint(Word::key("vj.clip.transitionHint")),
+    );
+    let clip_id = id.clone();
+    out.push(
+        text_row(
+            format!("{id}/timecode"),
+            "vj.clip.timecode",
+            clip.timecode.clone().unwrap_or_default(),
+            Word::raw("--:--:--:--"),
+            move |value| VjOp::ClipTimecode {
+                clip: clip_id.clone(),
+                value,
+            },
+        )
+        .hint(Word::key("vj.clip.timecodeHint")),
+    );
     if !endless {
         let clip_id = id.clone();
         out.push(segments(

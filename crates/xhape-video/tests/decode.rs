@@ -169,6 +169,16 @@ fn poster_should_give_only_the_first_frame() {
 }
 
 #[test]
+fn poster_at_should_give_the_frame_of_that_place() {
+    let path = fixture("gray25.mp4");
+    let at = |position| xhape_video::poster_at(&path, position).unwrap();
+    assert_eq!(at(0.0).jpeg, xhape_video::poster(&path).unwrap().jpeg);
+    assert_ne!(at(0.5).jpeg, at(0.0).jpeg);
+    // The end is the last frame, not one past it.
+    assert_ne!(at(1.0).jpeg, at(0.5).jpeg);
+}
+
+#[test]
 fn hover_preview_samples_motion_at_thumbnail_size() {
     let preview = xhape_video::hover_preview(&fixture("gray25.mp4")).unwrap();
     assert_eq!((preview.width, preview.height), (160, 90));

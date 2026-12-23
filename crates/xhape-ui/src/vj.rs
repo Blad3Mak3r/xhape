@@ -612,7 +612,7 @@ fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
     let strip = clip
         .asset
         .as_deref()
-        .and_then(|asset| library.strips.get(asset));
+        .and_then(|asset| library.picture(asset, clip.thumbnail));
     let image = match (&clip.swatch, strip) {
         (Some(swatch), _) => picture(160, 90, &swatch.pixels(160, 90)),
         (None, Some(strip)) => cells::frame(strip, THUMB_AT)
