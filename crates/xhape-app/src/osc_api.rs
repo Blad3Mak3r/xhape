@@ -15,7 +15,7 @@ use std::{
 };
 use xhape_engine::{
     control::{OscMessage, decode_osc},
-    control_in::Input,
+    control_in::{Allowance, Input, NETWORK_RATE},
     osc::encode,
     transport::Command,
 };
@@ -24,6 +24,13 @@ use xhape_project::OscArg;
 const LIMIT: usize = 65_507;
 const MAX_CLIENTS: usize = 32;
 const MAX_PENDING: usize = 262_144;
+/// Requests of the API a second, from all the clients together: each may read the whole project.
+const REQUEST_RATE: u32 = 1_000;
+/// UDP subscriptions from one address at most. The sender of a UDP packet can be forged, so this and the lease bound
+/// what a forged one makes the app send to someone else.
+const MAX_LEASES_PER_ADDRESS: usize = 4;
+/// Feedback only goes to ports of user programs, not to the services under this one.
+const FIRST_USER_PORT: u16 = 1024;
 
 pub struct OscServer {
     port: u16,
@@ -54,7 +61,7 @@ impl OscServer {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         let worker = thread::Builder::new().name("xhape-osc-api".into()).spawn(move || {
-            let mut server = Server {app, legacy, cache: RequestCache::default(), subscriptions: HashMap::new(), revision: 0, last_state: Value::Null};
+            let mut server = Server {app, legacy, cache: RequestCache::default(), subscriptions: HashMap::new(), revision: 0, last_state: Value::Null, messages: Allowance::new(NETWORK_RATE, Instant::now()), requests: Allowance::new(REQUEST_RATE, Instant::now())};
             let mut clients = Vec::new();
             let mut packet = [0u8; LIMIT];
             while !stopped.load(Ordering::Acquire) {
@@ -205,6 +212,13 @@ struct Subscription {
     expires: Instant,
     last_status: Value,
 }
+/// The UDP subscriptions of the address of `peer`, but for its own.
+fn leases_elsewhere(subscriptions: &HashMap<SocketAddr, Subscription>, peer: SocketAddr) -> usize {
+    subscriptions
+        .iter()
+        .filter(|(other, lease)| !lease.tcp && **other != peer && other.ip() == peer.ip())
+        .count()
+}
 struct Cached {
     peer: SocketAddr,
     id: String,
@@ -250,6 +264,8 @@ struct Server {
     subscriptions: HashMap<SocketAddr, Subscription>,
     revision: u64,
     last_state: Value,
+    messages: Allowance,
+    requests: Allowance,
 }
 impl Server {
     fn packet(&mut self, peer: SocketAddr, packet: &[u8], tcp: bool) -> Vec<Vec<u8>> {
@@ -257,6 +273,10 @@ impl Server {
         messages
             .into_iter()
             .filter_map(|message| {
+                let now = Instant::now();
+                if !self.messages.take(now) {
+                    return None;
+                }
                 if !message.address.starts_with("/xhape/v1/") {
                     let _ = self.legacy.send(Input::Osc(message));
                     return None;
@@ -272,7 +292,17 @@ impl Server {
                         ));
                     }
                 };
-                let now = Instant::now();
+                if !self.requests.take(now) {
+                    // An answer on UDP may go to an address that never asked.
+                    return tcp.then(|| {
+                        reply(
+                            "/xhape/v1/reply",
+                            &id,
+                            false,
+                            &json!({"error":"tooManyRequests"}),
+                        )
+                    });
+                }
                 if let Some(response) = self.cache.lookup(peer, &id, &message, now) {
                     return Some(response);
                 }
@@ -401,12 +431,15 @@ impl Server {
                     None => peer.port(),
                     arg => u16::try_from(integer(arg)?)
                         .ok()
-                        .filter(|p| *p > 0)
+                        .filter(|p| *p >= FIRST_USER_PORT)
                         .ok_or("invalidReplyPort")?,
                 };
                 if self.subscriptions.len() >= MAX_CLIENTS
                     && !self.subscriptions.contains_key(&peer)
                 {
+                    return Err("tooManySubscribers".into());
+                }
+                if !tcp && leases_elsewhere(&self.subscriptions, peer) >= MAX_LEASES_PER_ADDRESS {
                     return Err("tooManySubscribers".into());
                 }
                 self.subscriptions.insert(
@@ -552,6 +585,28 @@ mod tests {
                 .lookup(peer, "go-1", &message, now + Duration::from_secs(61))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn an_address_should_hold_a_few_udp_leases_and_renew_its_own() {
+        let peer = |port: u16| SocketAddr::from(([192, 168, 1, 5], port));
+        let lease = |tcp| Subscription {
+            tcp,
+            sequence: 0,
+            id: "s".into(),
+            target: peer(9000),
+            hz: 10,
+            due: Instant::now(),
+            expires: Instant::now(),
+            last_status: Value::Null,
+        };
+        let mut subscriptions: HashMap<_, _> =
+            (1..=4).map(|port| (peer(port), lease(false))).collect();
+        subscriptions.insert(peer(5), lease(true));
+        subscriptions.insert(SocketAddr::from(([192, 168, 1, 6], 1)), lease(false));
+
+        assert_eq!(leases_elsewhere(&subscriptions, peer(1)), 3, "a renewal");
+        assert_eq!(leases_elsewhere(&subscriptions, peer(9)), 4);
     }
 
     #[test]

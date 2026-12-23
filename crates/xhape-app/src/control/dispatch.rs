@@ -25,6 +25,9 @@ pub(super) struct Dispatcher {
     pub(super) vj: VjRunner,
 }
 
+/// Inputs taken together at most, so that what they ask for is done even while they keep coming.
+const MAX_BATCH: usize = 1024;
+
 impl Dispatcher {
     /// Handles what arrives until the inputs are closed. Messages that come together (a knob
     /// turned fast) are taken as one batch, so only where a control ended is applied; while a
@@ -45,7 +48,7 @@ impl Dispatcher {
             if let Some(first) = first {
                 let mut commands = Vec::new();
                 self.handle(first, &mut commands);
-                while let Ok(input) = inputs.try_recv() {
+                for input in inputs.try_iter().take(MAX_BATCH) {
                     self.handle(input, &mut commands);
                 }
                 self.vj.run(commands);

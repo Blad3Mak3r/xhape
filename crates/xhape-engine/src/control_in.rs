@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection};
 
@@ -26,6 +26,39 @@ const POLL: Duration = Duration::from_millis(100);
 
 /// Room for any OSC packet a control surface sends; the rest of a bigger datagram is lost.
 const PACKET: usize = 4096;
+
+/// Messages a second a network input takes, far more than a controller or a console sends.
+pub const NETWORK_RATE: u32 = 10_000;
+
+/// What a sender on the network may still ask for: `rate` a second, saved up for a second at most. Past that a message
+/// is left out, so that a flood cannot keep the show from the messages of the other inputs.
+pub struct Allowance {
+    rate: f64,
+    left: f64,
+    seen: Instant,
+}
+
+impl Allowance {
+    pub fn new(rate: u32, now: Instant) -> Self {
+        Self {
+            rate: f64::from(rate),
+            left: f64::from(rate),
+            seen: now,
+        }
+    }
+
+    /// Whether one more is taken at `now`.
+    pub fn take(&mut self, now: Instant) -> bool {
+        let since = now.saturating_duration_since(self.seen).as_secs_f64();
+        self.seen = now;
+        self.left = (self.left + since * self.rate).min(self.rate);
+        let taken = self.left >= 1.0;
+        if taken {
+            self.left -= 1.0;
+        }
+        taken
+    }
+}
 
 /// What the inputs deliver, decoded but not interpreted: what a message does depends on the
 /// bindings of the cues and the mappings of the VJ grid, which the thread that receives it knows.
@@ -137,12 +170,16 @@ impl OscListener {
 
 fn run(socket: &UdpSocket, inputs: &Sender<Input>, stop: &AtomicBool) {
     let mut packet = [0_u8; PACKET];
+    let mut allowance = Allowance::new(NETWORK_RATE, Instant::now());
     while !stop.load(Ordering::Relaxed) {
         // A timeout or a failed read: look at the stop flag and try again.
         let Ok(length) = socket.recv(&mut packet) else {
             continue;
         };
         for message in decode_osc(&packet[..length]) {
+            if !allowance.take(Instant::now()) {
+                break;
+            }
             let _ = inputs.send(Input::Osc(message));
         }
     }
@@ -232,6 +269,7 @@ fn run_artnet(
     stop: &AtomicBool,
 ) {
     let mut packet = [0_u8; PACKET];
+    let mut allowance = Allowance::new(NETWORK_RATE, Instant::now());
     while !stop.load(Ordering::Relaxed) {
         let Ok(length) = socket.recv(&mut packet) else {
             continue;
@@ -240,6 +278,9 @@ fn run_artnet(
             continue;
         };
         if universe.is_some_and(|wanted| wanted != frame.universe) {
+            continue;
+        }
+        if !allowance.take(Instant::now()) {
             continue;
         }
         packets.fetch_add(1, Ordering::Relaxed);
@@ -264,6 +305,22 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use xhape_project::OscArg;
+
+    #[test]
+    fn an_allowance_should_run_out_and_come_back_with_time() {
+        let start = Instant::now();
+        let mut allowance = Allowance::new(10, start);
+        let taken =
+            |allowance: &mut Allowance, now| (0..50).filter(|_| allowance.take(now)).count();
+
+        assert_eq!(taken(&mut allowance, start), 10);
+        assert_eq!(taken(&mut allowance, start + Duration::from_millis(500)), 5);
+        assert_eq!(
+            taken(&mut allowance, start + Duration::from_secs(60)),
+            10,
+            "no more than a second is saved up"
+        );
+    }
 
     const WAIT: Duration = Duration::from_secs(2);
 

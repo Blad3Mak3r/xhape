@@ -10,6 +10,9 @@ pub struct OscMessage {
 /// Bundles inside bundles stop being followed at this depth.
 pub(super) const MAX_BUNDLE_DEPTH: usize = 4;
 
+/// A bundle with more messages than this is cut there: no control surface sends as many at once.
+pub(super) const MAX_MESSAGES: usize = 1024;
+
 /// The messages in an OSC packet: one message, or the messages of a bundle (their time tags are
 /// ignored, a control surface wants them now). A malformed packet gives none.
 pub fn decode_osc(packet: &[u8]) -> Vec<OscMessage> {
@@ -25,7 +28,9 @@ pub(super) fn collect(packet: &[u8], depth: usize, out: &mut Vec<OscMessage>) {
         }
         // 8 bytes of time tag, then elements each led by its size.
         let mut rest = elements.get(8..).unwrap_or_default();
-        while let Some((size, tail)) = rest.split_first_chunk::<4>() {
+        while out.len() < MAX_MESSAGES
+            && let Some((size, tail)) = rest.split_first_chunk::<4>()
+        {
             let size = i32::from_be_bytes(*size);
             let Ok(size) = usize::try_from(size) else {
                 return;

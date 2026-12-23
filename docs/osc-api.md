@@ -33,7 +33,10 @@ fire-and-forget addresses do not have this deduplication guarantee.
 Packets are OSC messages or bundles processed in order. Timetags are ignored, as with the
 original interface: packets request immediate operation, not future scheduling. TCP packets
 have a four-byte unsigned big-endian length prefix. Zero-length frames and frames larger than
-65,507 bytes close the connection. Oversized replies return `responseTooLarge`.
+65,507 bytes close the connection. A bundle is read up to its 1,024th message. Oversized replies return `responseTooLarge`.
+
+Xhape takes up to 10,000 messages a second, and up to 1,000 requests of this API a second from all the clients
+together. Past that a message is left out: on TCP a request is answered with `tooManyRequests`, on UDP it gets no answer.
 
 ## Dictionary
 
@@ -79,7 +82,8 @@ should be disabled; `blocked` requires operator attention. `sendsFailed` is true
 prepared show could not be sent; the show goes on.
 
 UDP leases expire after 30 seconds; renew with a new request ID before then. A reply port can
-only redirect feedback to another port on the sender's IP. TCP subscriptions last until
+only redirect feedback to another port on the sender's IP, from 1024 up, and one IP holds at most
+4 UDP leases (`tooManySubscribers`). TCP subscriptions last until
 unsubscribe or disconnection. Important state changes are sent promptly; position updates
 follow the requested rate. There are at most 32 subscribers/connections, and slow TCP clients
 are disconnected when their bounded pending data fills. Feedback cannot block audio playback.
