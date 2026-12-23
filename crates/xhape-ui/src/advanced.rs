@@ -704,7 +704,7 @@ impl<E: Host> AdvancedOutput<E> {
             inner.stream = None;
             data.set_picture(slint::Image::default());
             let source = match stage {
-                Stage::Input => FrameSource::Composition,
+                Stage::Input => FrameSource::Input(current.id),
                 Stage::Output => FrameSource::Screen(current.id),
             };
             let weak = self.window.as_weak();

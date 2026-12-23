@@ -352,6 +352,7 @@ impl VideoOutputs {
             ensure_deck(&self.deck, app)?;
             let shown =
                 render::timeline_pictures(&self.deck, reader.as_ref(), frames.timeline.clone());
+            frames.playing = !shown.is_empty();
             let size = composition_size(&session, app.video_probes());
             return Ok(Some(monitor_picture(
                 &shown,
@@ -396,6 +397,7 @@ impl VideoOutputs {
             .as_mut()
             .map(|deck| deck.show_grid(drawn, &play, now, size, &outlines(&session)))
             .unwrap_or_default();
+        frames.playing = !shown.is_empty();
         let mut looks = looks_of(&play, drawn, now);
         let routes = route_looks(&play, drawn);
         self.graph_feed
