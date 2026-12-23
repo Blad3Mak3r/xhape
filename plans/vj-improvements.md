@@ -203,7 +203,7 @@ Deleting clips, layers, columns and decks without confirmation is kept as is: ev
 
 | Id | Issue | Status |
 | --- | --- | --- |
-| T1 | Few or no tests for what enters undo in `xhape-app/src/history.rs` when the VJ window edits, `vj/control.rs` (`VjRunner`) beyond gestures, `vj/link.rs`, `timecode_in.rs`, `vj/audio.rs` and the requests of `osc_api.rs`. | open |
+| T1 | Few or no tests for what enters undo in `xhape-app/src/history.rs` when the VJ window edits, `vj/control.rs` (`VjRunner`) beyond gestures, `vj/link.rs`, `timecode_in.rs`, `vj/audio.rs` and the requests of `osc_api.rs`. | done, but for real devices: `xhape-ui/tests/vj_editor.rs` opens the real VJ editor with no display and drives it (launching, quantized and synced clips, faders, groups, decks, shortcuts, undo, saving, leaving), and `vj/audio.rs`, `vj/link.rs`, `vj/control.rs` and `osc_api.rs` have tests of their own. What enters undo is tested in `history.rs`. Opening an LTC or MTC input needs hardware and is not tested |
 | T2 | `docs/video.md:210-211` says clip sound is not played yet; stale. | done (this PR) |
 | T3 | Graph shared-parameter edits cannot be undone but do mark the project unsaved (`Document::set_graphs` in `xhape-app/src/history.rs`); undocumented. The controls a graph exposes were also missing from the inspector since the move to Slint. | done: the inspector shows them again (`vj_view/inspector/graph.rs`), and the main window's history undoes the shared ones |
 

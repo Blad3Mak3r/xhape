@@ -1,0 +1,405 @@
+//! The real VJ editor on the testing backend (no display, no GPU, no sound card): a show opened as the app opens it,
+//! through the launcher, and driven with the pointer and the keyboard. It looks at what the window shows and at what
+//! the file holds, so it covers the way from a click to the backend and back, which the tests of each half do not.
+//!
+//! The backend has one event loop per process, so this file holds a single `#[test]`, which runs every step in order.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+use i_slint_backend_testing::ElementHandle;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
+use xhape_app::{App, Paths};
+use xhape_core::FrameRate;
+use xhape_project::generator::Generator;
+use xhape_project::vj::DropAt;
+use xhape_project::{ProjectMode, VjOp};
+use xhape_ui::shell::{Shell, on_vj};
+use xhape_ui::vj_editor::VjEditor;
+use xhape_ui::{DockData, InspectorData, VjCell, VjData, VjLayer};
+
+/// How long a step may take before the test gives up on it: a loaded runner is slow, and a step that works ends at once.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Runs `job` with the open editor on the UI thread and answers what it says; `None` while no editor is open.
+fn try_ui<T: Send + 'static>(job: impl FnOnce(&Rc<VjEditor>) -> T + Send + 'static) -> Option<T> {
+    let (answer, answered) = mpsc::channel();
+    on_vj(move |editor| {
+        let _ = answer.send(job(editor));
+    });
+    answered.recv_timeout(PATIENCE).ok()
+}
+
+fn ui<T: Send + 'static>(job: impl FnOnce(&Rc<VjEditor>) -> T + Send + 'static) -> T {
+    try_ui(job).expect("the VJ editor is open and answers")
+}
+
+/// Waits until `ready` holds for the open editor.
+#[track_caller]
+fn until(what: &str, ready: impl Fn(&Rc<VjEditor>) -> bool + Clone + Send + 'static) {
+    let begun = Instant::now();
+    while !try_ui(ready.clone()).unwrap_or(false) {
+        assert!(begun.elapsed() < PATIENCE, "never happened: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn data(editor: &VjEditor) -> VjData<'_> {
+    editor.window().global::<VjData>()
+}
+
+fn rows(editor: &VjEditor) -> Vec<VjLayer> {
+    data(editor).get_layers().iter().collect()
+}
+
+fn cells(editor: &VjEditor) -> Vec<VjCell> {
+    data(editor).get_cells().iter().collect()
+}
+
+/// The first cell whose clip is called `name`.
+fn cell(editor: &VjEditor, name: &str) -> Option<VjCell> {
+    cells(editor).into_iter().find(|cell| cell.name == name)
+}
+
+/// Clicks with the left button in the middle of the element called `label`, the `nth` of them.
+#[track_caller]
+fn click(label: &'static str, nth: usize) {
+    let clicked = ui(move |editor| {
+        let window = editor.window();
+        let Some(element) = ElementHandle::find_by_accessible_label(window, label).nth(nth) else {
+            return false;
+        };
+        let (at, size) = (element.absolute_position(), element.size());
+        let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        let button = PointerEventButton::Left;
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            window.window().dispatch_event(event);
+        }
+        true
+    });
+    assert!(clicked, "no {label:?} to click");
+}
+
+/// Chooses the option called `name` in the inspector.
+#[track_caller]
+fn pick(editor: &VjEditor, name: &str) {
+    let window = editor.window();
+    for leaf in window.global::<DockData>().get_leaves().iter() {
+        for (at, row) in leaf.rows.iter().enumerate() {
+            if let Some(option) = row.segments.iter().position(|option| option.text == name) {
+                let inspector = window.global::<InspectorData>();
+                return inspector.invoke_picked(at as i32, option as i32);
+            }
+        }
+    }
+    panic!("the inspector has no {name:?}");
+}
+
+/// Presses `key` with `held` down, as the keyboard sends them.
+fn press(held: &[Key], key: impl Into<SharedString>) {
+    let held: Vec<SharedString> = held.iter().map(|key| (*key).into()).collect();
+    let key = key.into();
+    ui(move |editor| {
+        let window = editor.window().window();
+        for text in held.iter().chain([&key]) {
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        }
+        for text in [&key].into_iter().chain(held.iter().rev()) {
+            window.dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
+        }
+    });
+}
+
+/// Drops a generator from the library on the cell at `row` and `column`, and names the clip.
+#[track_caller]
+fn drop_generator(row: i32, column: i32, name: &'static str) {
+    let generator = serde_json::to_string(&Generator::Solid {
+        colour: "#ff0000".into(),
+    })
+    .unwrap();
+    ui(move |editor| {
+        let data = data(editor);
+        data.invoke_cell_dropped(row, column, 0, format!("generator:{generator}").into());
+        data.invoke_cell_renamed(row, column, name.into());
+    });
+    until("the dropped clip is in the grid", move |e| {
+        cell(e, name).is_some()
+    });
+}
+
+/// A VJ show on disk, with a video called "Tone" in the first cell of the bottom layer.
+fn show(app: &App, folder: &Path) -> PathBuf {
+    let path = folder.join("show.xhape");
+    let state = app
+        .project_new("Friday".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+        .unwrap();
+    let layer = state.project.vj.layers[0].id.clone();
+    let column = state.project.vj.decks[0].columns[0].id.clone();
+    let video =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../xhape-video/tests/fixtures/tone.mp4");
+    let placed = app
+        .project_drop_vj(state.project, &[video], &layer, DropAt::Cell { column })
+        .unwrap();
+    let project = placed.state.project;
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    let asset = project.videos[0].id.clone();
+    let name = "Tone".into();
+    app.vj_edit(Some(project), VjOp::RenameClip { clip, name })
+        .unwrap();
+    // A clip follows the show's tempo from the one of its video.
+    let value = "120".into();
+    let state = app
+        .vj_edit(None, VjOp::SetVideoBpm { asset, value })
+        .unwrap();
+    app.project_save(state.project, path.clone()).unwrap();
+    app.project_close().unwrap();
+    path
+}
+
+#[test]
+fn a_show_is_edited_played_and_saved_from_the_window() {
+    i_slint_backend_testing::init_integration_test_with_system_time();
+    let folder = tempfile::tempdir().unwrap();
+    let app = Arc::new(App::new(Paths {
+        data: folder.path().join("data"),
+        logs: folder.path().join("logs"),
+        cache: folder.path().join("cache"),
+    }));
+    let path = show(&app, folder.path());
+    app.pending_open().set(path.clone());
+    let shell = Shell::install(Arc::clone(&app));
+    shell.start().unwrap();
+
+    // The steps run on a thread of their own, as the person does, and the window on this one.
+    let steps = std::thread::spawn(move || {
+        let ran = std::panic::catch_unwind(|| {
+            opens();
+            edits_undo_and_redo();
+            plays_and_stops();
+            waits_for_the_beat();
+            a_synced_clip_waits_for_the_beat_by_itself();
+            faders_are_one_step_each();
+            groups_eject_their_clips();
+            decks_and_columns();
+            copies_and_deletes_from_the_keyboard();
+            tools_open_over_the_show();
+            saves(&path);
+            asks_before_leaving_unsaved_work();
+        });
+        let _ = slint::quit_event_loop();
+        ran
+    });
+    slint::run_event_loop_until_quit().unwrap();
+    if let Err(failure) = steps.join().unwrap() {
+        std::panic::resume_unwind(failure);
+    }
+}
+
+fn opens() {
+    until("the show opens", |e| {
+        e.window().get_show_name() == "Friday" && !data(e).get_layers().iter().next().is_none()
+    });
+    ui(|editor| {
+        let window = editor.window().window();
+        window.dispatch_event(WindowEvent::Resized {
+            size: LogicalSize::new(1600.0, 900.0),
+        });
+        window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        assert!(!editor.window().get_dirty(), "a show just opened is saved");
+    });
+    // The shortcuts are read from the preferences on a thread.
+    until("the panels are laid out", |e| {
+        !e.open_panel_ids().is_empty()
+    });
+}
+
+fn edits_undo_and_redo() {
+    drop_generator(0, 0, "Red");
+    ui(|editor| assert!(editor.window().get_dirty(), "an edit is unsaved work"));
+    press(&[Key::Control], "z");
+    until("the name is undone", |e| cell(e, "Red").is_none());
+    press(&[Key::Control], "y");
+    until("the name is redone", |e| cell(e, "Red").is_some());
+}
+
+fn plays_and_stops() {
+    click("Red", 0);
+    until("a click plays the clip", |e| {
+        cell(e, "Red").is_some_and(|cell| cell.live && cell.selected)
+    });
+    click("Blackout", 0);
+    until("blackout is on", |e| data(e).get_blackout());
+    click("Blackout", 0);
+    until("blackout is off", |e| !data(e).get_blackout());
+    ui(|e| data(e).invoke_cell_launched(0, 1));
+    until("an empty cell stops its layer", |e| {
+        cell(e, "Red").is_some_and(|cell| !cell.live)
+    });
+}
+
+/// Stops the beat, so that what waits for it is still waiting when the test looks, or lets it go on.
+fn hold_the_beat(on: bool) {
+    ui(|e| data(e).invoke_hold_toggled());
+    until("the beat obeys", move |e| data(e).get_held() == on);
+}
+
+fn waits_for_the_beat() {
+    ui(|e| data(e).invoke_quantum_picked(2));
+    hold_the_beat(true);
+    click("Red", 0);
+    ui(|editor| {
+        let red = cell(editor, "Red").unwrap();
+        assert!(red.pending && !red.live, "it waits for the bar");
+        assert!((1..=4).contains(&red.wait_beats), "{}", red.wait_beats);
+    });
+    hold_the_beat(false);
+    until("it plays at the bar", |e| {
+        cell(e, "Red").is_some_and(|cell| cell.live && !cell.pending)
+    });
+    ui(|e| data(e).invoke_quantum_picked(0));
+}
+
+fn a_synced_clip_waits_for_the_beat_by_itself() {
+    until("the video is read", |e| {
+        cell(e, "Tone").is_some_and(|cell| cell.state == 0)
+    });
+    ui(|e| {
+        let at = cells(e)
+            .iter()
+            .position(|cell| cell.name == "Tone")
+            .unwrap();
+        let columns = data(e).get_columns().row_count();
+        data(e).invoke_cell_selected((at / columns) as i32, (at % columns) as i32);
+        pick(e, "Sync");
+    });
+    hold_the_beat(true);
+    click("Tone", 0);
+    ui(|e| assert!(cell(e, "Tone").unwrap().pending, "it waits for the beat"));
+    hold_the_beat(false);
+    until("it plays at the beat", |e| {
+        cell(e, "Tone").is_some_and(|cell| cell.live && !cell.pending)
+    });
+}
+
+fn faders_are_one_step_each() {
+    let master = |e: &VjEditor| rows(e)[0].master;
+    ui(|e| {
+        let data = data(e);
+        for value in [0.9, 0.6, 0.3] {
+            data.invoke_fader_moved(0, 0, value);
+        }
+        data.invoke_fader_set(0, 0, 0.3);
+    });
+    until("the fader stays where it was let go", move |e| {
+        master(e) == 0.3
+    });
+    press(&[Key::Control], "z");
+    until("one undo takes the whole drag back", move |e| {
+        master(e) == 1.0
+    });
+}
+
+fn groups_eject_their_clips() {
+    ui(|e| data(e).invoke_layer_selected(0));
+    let layers = ui(|e| rows(e).len());
+    press(&[Key::Control], "g");
+    until("the layer is in a group", |e| rows(e)[0].group_row);
+    ui(move |e| {
+        assert_eq!(
+            rows(e).len(),
+            layers + 1,
+            "the header of the group is a row"
+        )
+    });
+
+    click("Eject the clips of the group", 0);
+    until("the clips of the group stop", |e| {
+        cell(e, "Red").is_some_and(|cell| !cell.live)
+    });
+    ui(move |e| {
+        assert!(rows(e)[0].group_row, "the group stays");
+        assert_eq!(rows(e).len(), layers + 1, "with its layers");
+    });
+
+    click("Collapse group", 0);
+    until("the group folds", |e| rows(e)[0].collapsed);
+    click("Expand group", 0);
+    until("the group unfolds", |e| !rows(e)[0].collapsed);
+}
+
+fn decks_and_columns() {
+    let columns = ui(|e| data(e).get_columns().row_count());
+    press(&[Key::Control], "t");
+    until("a column is added", move |e| {
+        data(e).get_columns().row_count() == columns + 1
+    });
+
+    click("Launch the column", 0);
+    until("the column plays", |e| {
+        cell(e, "Red").is_some_and(|cell| cell.live)
+    });
+    click("Add deck", 0);
+    until("the new deck is shown, empty", |e| {
+        data(e).get_decks().row_count() == 2 && cell(e, "Red").is_none()
+    });
+    click("Previous deck", 0);
+    until("what plays keeps playing on its deck", |e| {
+        cell(e, "Red").is_some_and(|cell| cell.live)
+    });
+}
+
+fn copies_and_deletes_from_the_keyboard() {
+    // The clip is on the row under the header of its group.
+    ui(|e| data(e).invoke_cell_selected(1, 0));
+    press(&[Key::Control], "c");
+    ui(|e| data(e).invoke_grid_step(1, 0));
+    press(&[Key::Control], "v");
+    let named = |e: &VjEditor| cells(e).iter().filter(|cell| cell.name == "Red").count();
+    until("the clip is pasted beside it", move |e| named(e) == 2);
+    ui(|e| data(e).invoke_cell_selected(1, 1));
+    press(&[], Key::Delete);
+    until("the copy is deleted", move |e| named(e) == 1);
+}
+
+/// Neither tool may take the editor down with it: each opens over the show, which still answers and can be edited.
+fn tools_open_over_the_show() {
+    for tool in ["a", "k"] {
+        press(&[Key::Control, Key::Shift], tool);
+        let name = ui(|e| e.window().get_show_name());
+        assert_eq!(name, "Friday");
+    }
+    press(&[Key::Control, Key::Shift], "k");
+    let layers = ui(|e| rows(e).len());
+    press(&[Key::Control], "l");
+    until("a layer is added", move |e| rows(e).len() == layers + 1);
+}
+
+fn saves(path: &Path) {
+    press(&[Key::Control], "s");
+    until("the show is saved", |e| !e.window().get_dirty());
+    let saved = xhape_project::open(path).unwrap().0;
+    let vj = &saved.vj;
+    assert_eq!((vj.groups.len(), vj.decks.len()), (1, 2));
+    let clips: Vec<_> = vj.layers.iter().flat_map(|layer| &layer.clips).collect();
+    assert_eq!(clips.len(), 2);
+}
+
+fn asks_before_leaving_unsaved_work() {
+    press(&[Key::Control], "t");
+    until("there is unsaved work", |e| e.window().get_dirty());
+    ui(|e| e.window().invoke_close_editor());
+    ui(|e| assert!(e.window().get_asking_unsaved(), "it asks first"));
+    ui(|e| e.window().invoke_discard_and_close());
+    let begun = Instant::now();
+    while try_ui(|_| ()).is_some() {
+        assert!(begun.elapsed() < PATIENCE, "the editor never closed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
