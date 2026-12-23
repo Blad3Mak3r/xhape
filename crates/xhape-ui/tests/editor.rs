@@ -184,16 +184,10 @@ fn every_word_the_vj_clip_menus_use_should_have_its_text() {
         };
         rows.extend(editor::vj_menus(&state).remove(2).rows);
     }
-    rows.extend(editor::vj_clip_rows(
-        xhape_project::vj::Trigger::Piano,
-        2,
-        true,
-        Some(true),
-    ));
+    rows.extend(editor::vj_clip_rows(true, 2, true, Some(true)));
     rows.extend(editor::vj_slot_rows(true));
     rows.extend(editor::vj_column_rows());
     let mut keys: Vec<&str> = vec!["vj.trigger.short.normal", "vj.trigger.short.piano"];
-    keys.push("vj.trigger.short.toggle");
     keys.extend(["vj.playback.short.once", "vj.playback.short.pingPong"]);
     for row in &rows {
         for row in std::iter::once(row).chain(&row.sub) {

@@ -28,7 +28,6 @@ pub(crate) mod osc_feedback;
 mod play;
 pub mod presets;
 pub mod stream;
-pub(crate) mod timecode;
 
 pub(crate) use self::beat::beat;
 pub use self::beat::{BeatOp, LightsPreset, lights_preset};

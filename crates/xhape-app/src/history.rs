@@ -12,8 +12,7 @@ use std::path::PathBuf;
 
 use xhape_project::graph::Library;
 use xhape_project::mapping::{Composition, VideoScreen};
-use xhape_project::vj::{self, VjOp};
-use xhape_project::{AudioAsset, Meta, Project, ProjectMode, TrackKind, VideoAsset};
+use xhape_project::{AudioAsset, Meta, Project, TrackKind, VideoAsset};
 
 /// How many steps each history keeps.
 pub const HISTORY_LIMIT: usize = 200;
@@ -96,9 +95,6 @@ pub struct Document {
     /// While a controller moves a value, the project as it was before the first move: the history
     /// takes it when the gesture ends (or when anything else is done), so a sweep is one undo step.
     gesture: Option<Project>,
-    /// Live state of a VJ show changed (see [`Document::apply_live`]): a new document is then unsaved,
-    /// though it has no history.
-    live_changed: bool,
 }
 
 fn first_timeline(project: &Project) -> String {
@@ -113,32 +109,6 @@ fn push_limited<T>(stack: &mut Vec<T>, item: T) {
     stack.push(item);
     if stack.len() > HISTORY_LIMIT {
         stack.drain(..stack.len() - HISTORY_LIMIT);
-    }
-}
-
-/// Puts the live state of `current`, a VJ show, into a snapshot of its history: an undo in the middle
-/// of a show must not flip a layer on, move the tempo or change the deck.
-fn with_live(project: &mut Project, current: &Project) {
-    if current.mode != ProjectMode::Vj {
-        return;
-    }
-    for layer in &mut project.vj.layers {
-        if let Some(now) = current.vj.layers.iter().find(|l| l.id == layer.id) {
-            (layer.bypass, layer.solo) = (now.bypass, now.solo);
-        }
-    }
-    for group in &mut project.vj.groups {
-        if let Some(now) = current.vj.groups.iter().find(|g| g.id == group.id) {
-            (group.bypass, group.solo) = (now.bypass, now.solo);
-        }
-    }
-    project.vj.link = current.vj.link;
-    if project.vj.decks.iter().any(|d| d.id == current.vj.deck) {
-        project.vj.deck = current.vj.deck.clone();
-    }
-    if let (Some(timeline), Some(now)) = (project.timelines.first_mut(), current.timelines.first())
-    {
-        timeline.tempo.bpm = now.tempo.bpm;
     }
 }
 
@@ -286,7 +256,6 @@ impl Document {
             output_rebased: false,
             saved: None,
             gesture: None,
-            live_changed: false,
         }
     }
 
@@ -359,7 +328,6 @@ impl Document {
             Some(saved) => self.project != *saved,
             None => {
                 !self.past.is_empty()
-                    || self.live_changed
                     || self.project.vj.graphs != self.initial_graphs
                     || self.output_differs()
             }
@@ -374,9 +342,7 @@ impl Document {
 
     /// Anything done meanwhile (an edit, an undo) is a step after the gesture, which is closed first.
     fn close_gesture(&mut self) {
-        if let Some(gesture) = self.gesture.take()
-            && gesture != self.project
-        {
+        if let Some(gesture) = self.gesture.take() {
             push_limited(&mut self.past, gesture);
             self.future.clear();
         }
@@ -431,30 +397,6 @@ impl Document {
             doc.active = active;
             doc.future.clear();
         });
-    }
-
-    /// The backend changed the live state of a VJ show (see [`VjOp::is_live`]): it is unsaved work
-    /// but no step of the history, and undo and redo leave it as it stands.
-    pub fn apply_live(&mut self, project: Project, active: String) {
-        self.live_changed |= project != self.project;
-        self.project = project;
-        self.active = active;
-    }
-
-    /// A controller moved a value of the VJ grid in the backend: the same op brings the project
-    /// here. The moves enter no history until [`Self::rest`]; live state never does.
-    pub fn moved(&mut self, op: VjOp) -> xhape_project::Result<()> {
-        if op.is_live() {
-            self.live_changed = true;
-        } else if self.gesture.is_none() {
-            self.gesture = Some(self.project.clone());
-        }
-        vj::apply(&mut self.project, op, String::new)
-    }
-
-    /// The controller is still: its sweep becomes one step of the history.
-    pub fn rest(&mut self) {
-        self.close_gesture();
     }
 
     /// A MIDI controller or an OSC message changed the project in the backend. Until `commit` the
@@ -533,7 +475,6 @@ impl Document {
                 let index = if undo { len - count } else { count - 1 };
                 let mut project = if undo { &doc.past } else { &doc.future }[index].clone();
                 with_graphs(&mut project, &doc.project.vj.graphs);
-                with_live(&mut project, &doc.project);
                 // Rebasing an overlapping field can leave an older main-editor step with no other changes.
                 if doc.output_rebased && project == doc.project {
                     continue;
@@ -1108,44 +1049,6 @@ mod tests {
             "an edit made during the gesture closes it first"
         );
         assert_eq!(open.past[0], first);
-    }
-
-    #[test]
-    fn live_state_is_unsaved_work_that_undo_leaves_alone() {
-        let mut show = Project::new("Show", FrameRate::Fps25);
-        show.mode = ProjectMode::Vj;
-        let mut id = 0;
-        show.vj = vj::Vj::starting(|| {
-            id += 1;
-            format!("g{id}")
-        });
-        let layer = show.vj.layers[0].id.clone();
-        let mut doc = Document::new(show);
-        let level = |value| VjOp::LayerMaster {
-            layer: layer.clone(),
-            value,
-        };
-        doc.moved(VjOp::SetBpm { bpm: 90.0 }).unwrap();
-        doc.rest();
-        assert!(doc.is_dirty());
-        assert!(!doc.can_undo(), "a tempo sweep is no step");
-
-        doc.moved(level(0.2)).unwrap();
-        doc.moved(level(0.4)).unwrap();
-        doc.moved(VjOp::LayerBypass {
-            layer: layer.clone(),
-            on: true,
-        })
-        .unwrap();
-        doc.rest();
-        doc.rest();
-        assert_eq!(doc.past.len(), 1, "a sweep is one step");
-        doc.undo();
-        let after = doc.project();
-        assert_eq!(after.vj.layers[0].master, 1.0);
-        assert!(after.vj.layers[0].bypass);
-        assert_eq!(after.timelines[0].tempo.bpm, 90.0);
-        assert!(doc.can_redo());
     }
 
     #[test]

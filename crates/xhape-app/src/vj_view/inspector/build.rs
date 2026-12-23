@@ -730,7 +730,7 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
 }
 
 fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec<Row> {
-    let Some((layer, clip)) = focus.clip.and_then(|id| vj.find_clip(id)) else {
+    let Some((_, clip)) = focus.clip.and_then(|id| vj.find_clip(id)) else {
         return empty("vj.inspector.noClip");
     };
     let id = clip.id.clone();
@@ -793,11 +793,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         "vj.clip.trigger",
         &keyed(
             "vj.trigger",
-            &[
-                (Trigger::Normal, "normal"),
-                (Trigger::Piano, "piano"),
-                (Trigger::Toggle, "toggle"),
-            ],
+            &[(Trigger::Normal, "normal"), (Trigger::Piano, "piano")],
         ),
         clip.trigger,
         move |trigger| VjOp::ClipTrigger {
@@ -805,49 +801,6 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             trigger,
         },
     ));
-    let clip_id = id.clone();
-    out.push(
-        flag(
-            format!("{id}/ignoreColumn"),
-            "vj.clip.ignoreColumn",
-            clip.ignore_column,
-            move |on| VjOp::ClipIgnoreColumn {
-                clip: clip_id.clone(),
-                on,
-            },
-        )
-        .hint(Word::key("vj.clip.ignoreColumnHint")),
-    );
-    let clip_id = id.clone();
-    out.push(
-        text_row(
-            format!("{id}/transition"),
-            "vj.clip.transition",
-            clip.transition
-                .map(|seconds| seconds.to_string())
-                .unwrap_or_default(),
-            Word::raw(layer.transition.to_string()),
-            move |value| VjOp::ClipTransition {
-                clip: clip_id.clone(),
-                value,
-            },
-        )
-        .hint(Word::key("vj.clip.transitionHint")),
-    );
-    let clip_id = id.clone();
-    out.push(
-        text_row(
-            format!("{id}/timecode"),
-            "vj.clip.timecode",
-            clip.timecode.clone().unwrap_or_default(),
-            Word::raw("--:--:--:--"),
-            move |value| VjOp::ClipTimecode {
-                clip: clip_id.clone(),
-                value,
-            },
-        )
-        .hint(Word::key("vj.clip.timecodeHint")),
-    );
     if !endless {
         let clip_id = id.clone();
         out.push(segments(

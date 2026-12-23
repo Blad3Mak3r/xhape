@@ -12,7 +12,6 @@ use xhape_core::{FrameRate, Timecode};
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::TransportState;
 use xhape_project::keymap::ActionView;
-use xhape_project::vj::Trigger;
 use xhape_project::{OutputConfig, UNASSIGNED_DEVICE};
 
 use crate::{
@@ -1196,12 +1195,12 @@ pub fn vj_slot_rows(can_paste: bool) -> Vec<Row> {
 }
 
 /// The right-click menu of a clip: cut (`Context(0)`), copy (1), paste (2), duplicate (3), rename (4), clear (5), the
-/// trigger style (6 normal, 7 piano, 15 toggle) and how it is resized (14 to inherit the layer's fit, 8 to 11 for the
+/// trigger style (6 normal, 7 piano) and how it is resized (14 to inherit the layer's fit, 8 to 11 for the
 /// fits in order). `fit` is 0 for the layer's fit and 1 to 4 for the fits in order.
 ///
 /// A clip of a video also offers to show it in the media list (`Context(12)`) and, when its file is on the disk, to
 /// show that in its folder (`Context(13)`).
-pub fn vj_clip_rows(trigger: Trigger, fit: u8, can_paste: bool, video: Option<bool>) -> Vec<Row> {
+pub fn vj_clip_rows(piano: bool, fit: u8, can_paste: bool, video: Option<bool>) -> Vec<Row> {
     let mut rows = vec![
         Row::item("vj.clip.cut", Some("cutClip"), Some(Run::Context(0))),
         Row::item("vj.clip.copy", Some("copyClip"), Some(Run::Context(1))),
@@ -1211,12 +1210,8 @@ pub fn vj_clip_rows(trigger: Trigger, fit: u8, can_paste: bool, video: Option<bo
         Row::item("vj.clip.clear", Some("clearClip"), Some(Run::Context(5))),
         Row::rule(),
         Row::heading(Label::Key("vj.clip.triggerStyle")),
-        Row::item("vj.trigger.normal", None, Some(Run::Context(6)))
-            .ticked(trigger == Trigger::Normal),
-        Row::item("vj.trigger.piano", None, Some(Run::Context(7)))
-            .ticked(trigger == Trigger::Piano),
-        Row::item("vj.trigger.toggle", None, Some(Run::Context(15)))
-            .ticked(trigger == Trigger::Toggle),
+        Row::item("vj.trigger.normal", None, Some(Run::Context(6))).ticked(!piano),
+        Row::item("vj.trigger.piano", None, Some(Run::Context(7))).ticked(piano),
         Row::rule(),
         Row::heading(Label::Key("vj.clip.resize")),
         Row::item("vj.fit.inherit", None, Some(Run::Context(14))).ticked(fit == 0),
