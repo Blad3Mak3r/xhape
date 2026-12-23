@@ -330,6 +330,14 @@ impl App {
         })
     }
 
+    /// Makes the ruler count bars and beats, or time. Live state of the show: it enters no undo history.
+    pub fn timeline_set_ruler(&self, project: Project, bars: bool) -> Result<ProjectState> {
+        self.run(|s| {
+            s.update(project)?;
+            s.set_ruler(bars)
+        })
+    }
+
     /// Sets the frame rate and the start of the active timeline.
     pub fn timeline_set_timecode(
         &self,

@@ -51,7 +51,7 @@ on a bar.
 - **Tempo changes** start a new tempo and time signature from a bar. The tempo bar holds the first point (BPM, beats per bar
   and the note a beat is); **+ Change** or the lane's context menu adds a change at the bar nearest the playhead (or where
   you right-clicked), with the tempo in force there. Pick a change to edit its BPM and signature or delete it, and drag it to
-  another bar. Set the ruler to **Bars** to count bars and beats across the changes; the grid, the snap (Beat and Bar steps
+  another bar. Set the ruler to **Bars** (the project keeps it) to count bars and beats across the changes; the grid, the snap (Beat and Bar steps
   too) and the metronome follow the same map, also after a seek, and the MIDI clock out follows its tempo.
 
 Markers and regions are shown in the editor only; the Live view does not show them yet.
@@ -60,6 +60,11 @@ Markers and regions are shown in the editor only; the Live view does not show th
 
 The button beside the zoom controls, View > Zoom to fit, or Ctrl/Cmd+0 zooms and scrolls so that the selected items
 fill the view. With nothing selected it fits the whole active timeline.
+
+## Zoom with the wheel
+
+Turn the wheel over the ruler, the markers or the loops to zoom around the pointer. Over the tracks and their headers the
+wheel scrolls, and Ctrl/Cmd+wheel zooms. Shift+wheel scrolls sideways anywhere on the timeline.
 
 ## Zoom and long shows
 

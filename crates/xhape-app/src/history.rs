@@ -172,9 +172,10 @@ fn push_limited<T>(stack: &mut Vec<T>, item: T) {
     }
 }
 
-/// Puts the live state of `current`, a VJ show, into a snapshot of its history: an undo in the middle
-/// of a show must not flip a layer on, move the tempo or change the deck.
+/// Puts the live state of `current` into a snapshot of its history: an undo must not change what the ruler counts
+/// nor, in the middle of a VJ show, flip a layer on, move the tempo or change the deck.
 fn with_live(project: &mut Project, current: &Project) {
+    project.ruler_bars = current.ruler_bars;
     if current.mode != ProjectMode::Vj {
         return;
     }
@@ -557,7 +558,7 @@ impl Document {
         });
     }
 
-    /// The backend changed the live state of a VJ show (see [`VjOp::is_live`]): it is unsaved work
+    /// The backend changed the live state of a show (see [`VjOp::is_live`], or its ruler): it is unsaved work
     /// but no step of the history, and undo and redo leave it as it stands.
     pub fn apply_live(&mut self, project: Project, active: String) {
         self.live_changed |= project != self.project;
@@ -1465,6 +1466,27 @@ mod tests {
         assert!(after.vj.layers[0].bypass);
         assert_eq!(after.timelines[0].tempo.bpm, 90.0);
         assert!(doc.can_redo());
+    }
+
+    #[test]
+    fn the_ruler_is_unsaved_work_that_undo_leaves_alone() {
+        let show = Project::new("Show", FrameRate::Fps25);
+        let active = show.timelines[0].id.clone();
+        let mut doc = Document::new(show);
+        let with = |doc: &Document, edit: fn(&mut Project)| {
+            let mut project = doc.project().clone();
+            edit(&mut project);
+            project
+        };
+        let renamed = with(&doc, |p| p.name = "Other".into());
+        doc.apply(renamed, active.clone());
+        let in_bars = with(&doc, |p| p.ruler_bars = true);
+        doc.apply_live(in_bars, active);
+        assert!(doc.is_dirty());
+        doc.undo();
+        assert_eq!(doc.project().name, "Show");
+        assert!(doc.project().ruler_bars);
+        assert!(!doc.can_undo(), "the ruler was no step");
     }
 
     #[test]

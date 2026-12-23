@@ -49,6 +49,8 @@ use crate::{MenuEntry, MenuKind, TabItem};
 
 /// Each wheel step of Ctrl+wheel and each press of a zoom button changes the zoom by this much.
 const ZOOM_STEP: f64 = 1.25;
+/// What a notch of a wheel scrolls, in logical pixels.
+const WHEEL_NOTCH: f64 = 60.0;
 /// Room under the last lane in the scroll, for the hint of the headers.
 const FILLER_H: f64 = 44.0;
 const PHOSPHOR: Color = Color::from_rgb_u8(0xb4, 0xe9, 0x66);
@@ -443,6 +445,7 @@ impl TimelineView {
         (self.marks, self.controls) = marks::of(timeline);
         self.mark_frames = mark_frames(&self.marks);
         self.timeline_id.clone_from(&timeline.id);
+        self.bars = project.ruler_bars;
         self.tempo_changes.clone_from(&timeline.tempo_changes);
         self.control_items.clone_from(&timeline.controls);
         let known = |id: &String| self.marks.iter().chain(&self.controls).any(|m| &m.id == id);
@@ -742,7 +745,8 @@ impl TimelineView {
     }
 
     /// A wheel or trackpad event over the lanes: Ctrl zooms around the pointer, Shift scrolls sideways,
-    /// else the lanes scroll. Scrolling by hand turns the follow off.
+    /// else the lanes scroll. Scrolling by hand turns the follow off. A notch of a wheel is one step of zoom; a
+    /// trackpad sends many small ones, which add up.
     pub fn wheel(
         &mut self,
         window: &EditorWindow,
@@ -752,8 +756,8 @@ impl TimelineView {
         pointer: f64,
     ) {
         if ctrl {
-            let factor = if dy > 0.0 { ZOOM_STEP } else { 1.0 / ZOOM_STEP };
-            self.zoom_at(window, self.px * factor, pointer);
+            let steps = (dy / WHEEL_NOTCH).clamp(-1.0, 1.0);
+            self.zoom_at(window, self.px * ZOOM_STEP.powf(steps), pointer);
             return;
         }
         let (dx, dy) = if shift && dx == 0.0 {

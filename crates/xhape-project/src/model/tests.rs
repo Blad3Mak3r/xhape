@@ -31,6 +31,7 @@ pub fn sample_project() -> Project {
             bpm: Some(128.5),
         }],
         videos: Vec::new(),
+        ruler_bars: false,
         timelines: vec![Timeline {
             controls: Vec::new(),
             id: "l1".into(),

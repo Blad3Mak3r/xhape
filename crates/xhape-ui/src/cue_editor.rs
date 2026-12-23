@@ -642,6 +642,25 @@ impl CueEditor {
         self.edited(answer.map_err(|err| err.to_string()));
     }
 
+    /// The ruler counts bars or time from now on. The show keeps it, but it is no step of undo.
+    fn set_ruler(&self, bars: bool) {
+        let project = self.state.borrow().document.project().clone();
+        match self.app.timeline_set_ruler(project, bars) {
+            Ok(state) => {
+                self.state
+                    .borrow_mut()
+                    .document
+                    .apply_live(state.project, state.active);
+                self.timeline
+                    .borrow_mut()
+                    .set_ruler_bars(&self.window, bars);
+            }
+            Err(err) => self.tell_error(&err.to_string()),
+        }
+        self.reload_bar();
+        self.refresh();
+    }
+
     /// Moves the playhead to a frame counted from the start of the timeline.
     fn seek_to_offset(self: &Rc<Self>, offset: u64) {
         let frame = Self::rate_and_start(&self.state.borrow()).1 + offset;

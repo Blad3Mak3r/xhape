@@ -29,6 +29,10 @@ pub struct Project {
     pub output: crate::ShowOutputs,
     /// Never empty. Only one plays at a time.
     pub timelines: Vec<Timeline>,
+    /// The ruler of the timelines counts bars and beats; absent is time. How the show is looked at, so it is saved
+    /// with it but is no step of the undo history.
+    #[serde(default, skip_serializing_if = "crate::serde_util::is_false")]
+    pub ruler_bars: bool,
     /// The kind of project, chosen when it is created and never changed; absent is a timeline project.
     #[serde(default, skip_serializing_if = "crate::vj::ProjectMode::is_timeline")]
     pub mode: crate::vj::ProjectMode,
@@ -79,6 +83,7 @@ impl Project {
             videos: Vec::new(),
             output: crate::ShowOutputs::default(),
             timelines: vec![Timeline::new(name.clone(), frame_rate)],
+            ruler_bars: false,
             mode: Default::default(),
             vj: Default::default(),
             name,
