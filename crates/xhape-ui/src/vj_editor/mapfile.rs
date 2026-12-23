@@ -6,12 +6,21 @@
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
-use xhape_app::session::MappingsImported;
+use xhape_app::App;
+use xhape_app::session::{MapSource, MappingsImported};
 use xhape_app::vj_view::mapfile::{self, Pending};
-use xhape_project::vj_mapfile::ImportChoice;
+use xhape_project::Project;
+use xhape_project::vj_mapfile::{Controller, ImportChoice};
 
 use super::VjEditor;
 use crate::{ClashRow, MapFileData};
+
+/// What reading the mappings of `from` would do.
+fn look(app: &App, project: Project, from: MapSource) -> Result<Pending, String> {
+    app.vj_mappings_import_preview(project, &from)
+        .map(|plan| Pending::new(from, plan))
+        .map_err(|err| err.to_string())
+}
 
 impl VjEditor {
     fn on_mapfile<A: 'static>(
@@ -75,24 +84,37 @@ impl VjEditor {
                     .pick_file()?
                     .to_string_lossy()
                     .into_owned();
-                Some(
-                    app.vj_mappings_import_preview(project, &path)
-                        .map(|plan| Pending::new(path, plan))
-                        .map_err(|err| err.to_string()),
-                )
+                Some(look(app, project, MapSource::File(path)))
             },
-            |editor, picked| match picked {
-                Some(Ok(pending)) if pending.is_clear() => {
-                    editor.run_import(pending.path, ImportChoice::default());
+            |editor, looked| {
+                if let Some(looked) = looked {
+                    editor.ask_import(looked);
                 }
-                Some(Ok(pending)) => {
-                    *editor.mapfile.borrow_mut() = Some(pending);
-                    editor.sync_mapfile();
-                }
-                Some(Err(err)) => editor.mapfile_failed(&err),
-                None => {}
             },
         );
+    }
+
+    /// Reads the preset of a controller into the show, asking first about what it would overwrite.
+    pub(super) fn controller_preset(self: &Rc<Self>, controller: Controller) {
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| look(app, project, MapSource::Controller(controller)),
+            Self::ask_import,
+        );
+    }
+
+    /// Without clashes the mappings are read at once, otherwise the question is asked.
+    fn ask_import(self: &Rc<Self>, looked: Result<Pending, String>) {
+        match looked {
+            Ok(pending) if pending.is_clear() => {
+                self.run_import(pending.from, ImportChoice::default());
+            }
+            Ok(pending) => {
+                *self.mapfile.borrow_mut() = Some(pending);
+                self.sync_mapfile();
+            }
+            Err(err) => self.mapfile_failed(&err),
+        }
     }
 
     /// Writes the mappings and knob links of the show to a file.
@@ -134,15 +156,15 @@ impl VjEditor {
         };
         self.sync_mapfile();
         let choice = choice(&pending);
-        self.run_import(pending.path, choice);
+        self.run_import(pending.from, choice);
     }
 
     /// Reads the file into the show: one step of undo, and what was imported, skipped and kept is said.
-    fn run_import(self: &Rc<Self>, path: String, choice: ImportChoice) {
+    fn run_import(self: &Rc<Self>, from: MapSource, choice: ImportChoice) {
         let project = self.state.borrow().document.project().clone();
         self.background(
             move |app| {
-                app.vj_mappings_import(project, &path, &choice)
+                app.vj_mappings_import(project, &from, &choice)
                     .map_err(|err| err.to_string())
             },
             |editor, done| match done {

@@ -227,6 +227,8 @@ pub enum Do {
     /// Picks a `.xhapemap` file to read the mappings of, and the one to write them to.
     ImportMappings,
     ExportMappings,
+    /// Reads the preset of a controller into the mappings.
+    ControllerPreset(xhape_project::vj_mapfile::Controller),
     /// Opens the window that converts the video of the clip to HAP.
     ConvertHap(String),
     /// Finds the tempo of the sound of a video (by asset id) and records it as its source BPM.

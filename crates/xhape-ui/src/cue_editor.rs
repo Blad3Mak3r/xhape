@@ -3331,6 +3331,7 @@ impl CueEditor {
             | Run::NewFromTemplate(_)
             | Run::MapMode
             | Run::MapImport
+            | Run::ControllerPreset(_)
             | Run::MapExport
             | Run::ImportMedia
             | Run::ImportSequence

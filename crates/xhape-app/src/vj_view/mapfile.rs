@@ -11,6 +11,7 @@ use xhape_project::vj_mapfile::{ImportChoice, ImportPlan};
 
 use super::inspector::{Word, target_word};
 use super::map::source_label;
+use crate::session::MapSource;
 
 /// What a file of mappings is saved as.
 pub const EXTENSION: &str = "xhapemap";
@@ -33,16 +34,16 @@ pub struct Line {
 /// An import that waits for the user to decide about the mappings it would overwrite.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
-    pub path: String,
+    pub from: MapSource,
     pub plan: ImportPlan,
     /// The conflicts left as they are, by their place in the file.
     keep: BTreeSet<usize>,
 }
 
 impl Pending {
-    pub fn new(path: String, plan: ImportPlan) -> Self {
+    pub fn new(from: MapSource, plan: ImportPlan) -> Self {
         Self {
-            path,
+            from,
             plan,
             keep: BTreeSet::new(),
         }
@@ -132,7 +133,7 @@ mod tests {
             incoming: Target::Blackout,
         };
         Pending::new(
-            "/a.xhapemap".into(),
+            MapSource::File("/a.xhapemap".into()),
             ImportPlan {
                 taken: 3,
                 skipped: 1,
@@ -148,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_file_without_clashes_should_be_read_at_once() {
-        let clear = Pending::new("/a".into(), ImportPlan::default());
+        let clear = Pending::new(MapSource::File("/a".into()), ImportPlan::default());
         assert!(clear.is_clear());
         assert!(!pending().is_clear());
     }

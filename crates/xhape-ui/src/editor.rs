@@ -247,6 +247,7 @@ pub enum Run {
     MapMode,
     /// A file of mappings read into the VJ show, and the show's mappings written to one.
     MapImport,
+    ControllerPreset(xhape_project::vj_mapfile::Controller),
     MapExport,
     /// Files picked to add to the show's media.
     ImportMedia,
@@ -1019,6 +1020,20 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::rule(),
                 Row::heading(Label::Key("vj.menu.control")),
                 Row::item("vj.map.mode", Some("mapMidi"), Some(Run::MapMode)).ticked(s.map),
+                Row::submenu(
+                    "vj.controllers",
+                    xhape_project::vj_mapfile::Controller::ALL
+                        .iter()
+                        .map(|controller| Row {
+                            label: Label::Raw(controller.name().into()),
+                            ..Row::item(
+                                "vj.controllers",
+                                None,
+                                Some(Run::ControllerPreset(*controller)),
+                            )
+                        })
+                        .collect(),
+                ),
                 Row::item("vj.mapfile.import", None, Some(Run::MapImport)),
                 Row::item("vj.mapfile.export", None, Some(Run::MapExport)),
             ],

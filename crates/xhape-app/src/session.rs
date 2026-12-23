@@ -14,6 +14,8 @@ use xhape_project::{
     TempoMap, marker_step,
 };
 
+use xhape_project::vj_mapfile::{Controller, MapFile};
+
 use crate::{App, Event, transport, vj_media_tempos};
 
 pub type SharedSession = Arc<Mutex<Session>>;
@@ -29,6 +31,24 @@ pub struct MappingsImported {
     pub imported: usize,
     pub skipped: usize,
     pub kept: usize,
+}
+
+/// Where mappings are read from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MapSource {
+    /// A `.xhapemap` file, by its path.
+    File(String),
+    /// The preset of a controller Xhape knows.
+    Controller(Controller),
+}
+
+impl MapSource {
+    fn read(&self) -> Result<MapFile> {
+        Ok(match self {
+            Self::File(path) => xhape_project::vj_mapfile::parse(&fs::read_to_string(path)?)?,
+            Self::Controller(controller) => controller.map_file(),
+        })
+    }
 }
 
 impl App {
@@ -637,35 +657,35 @@ impl App {
         })
     }
 
-    /// What reading a `.xhapemap` file would do to the VJ grid: how much resolves and which
+    /// What reading a `.xhapemap` file or a controller preset would do to the VJ grid: how much resolves and which
     /// mappings it would overwrite. Nothing is changed.
     pub fn vj_mappings_import_preview(
         &self,
         project: Project,
-        path: &str,
+        from: &MapSource,
     ) -> Result<xhape_project::vj_mapfile::ImportPlan> {
         self.run(|s| {
-            let file = xhape_project::vj_mapfile::parse(&fs::read_to_string(path)?)?;
+            let file = from.read()?;
             s.sync(project)?;
             s.plan_vj_mappings(&file)
         })
     }
 
-    /// Reads a `.xhapemap` file into the VJ grid as the user decided about what it overwrites; the
+    /// Reads a `.xhapemap` file or a controller preset into the VJ grid as the user decided about what it overwrites; the
     /// answer is the project to show (one undo step) and how many mappings were taken, skipped and
     /// kept.
     pub fn vj_mappings_import(
         &self,
         project: Project,
-        path: &str,
+        from: &MapSource,
         choice: &xhape_project::vj_mapfile::ImportChoice,
     ) -> Result<MappingsImported> {
         self.run(|s| {
-            let file = xhape_project::vj_mapfile::parse(&fs::read_to_string(path)?)?;
+            let file = from.read()?;
             s.sync(project)?;
             let (state, report) = s.import_vj_mappings(&file, choice)?;
             log::info!(
-                "mappings imported from {path}: {} taken, {} skipped",
+                "mappings imported from {from:?}: {} taken, {} skipped",
                 report.imported,
                 report.skipped
             );
