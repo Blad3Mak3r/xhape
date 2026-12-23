@@ -108,8 +108,10 @@ pub(crate) trait Host: Sized + 'static {
     fn project(&self) -> std::cell::Ref<'_, xhape_project::Project>;
     fn accepts_project_input(&self) -> bool;
     fn shortcut(&self, combo: &str) -> Option<String>;
-    /// Undoes or redoes a step of the Advanced Output window's own history.
-    fn step_output_history(self: &Rc<Self>, undo: bool);
+    /// Whether that history, or that of the `fixtures`, has something to undo and to redo.
+    fn output_history(&self, fixtures: bool) -> (bool, bool);
+    /// Undoes or redoes a step of the Advanced Output window's own history, or of that of its `fixtures`.
+    fn step_output_history(self: &Rc<Self>, undo: bool, fixtures: bool);
     /// Takes the answer to an Advanced Output command as a step of that history.
     fn apply_mapping(
         self: &Rc<Self>,
@@ -644,6 +646,11 @@ impl<E: Host> AdvancedOutput<E> {
 
         // The tools, the composition and the hints.
         data.set_stage(stage.index());
+        if let Some(editor) = self.editor.upgrade() {
+            let (undo, redo) = editor.output_history(stage == Stage::Fixtures);
+            data.set_can_undo(undo);
+            data.set_can_redo(redo);
+        }
         data.set_mode(inner.ao.mode.index());
         let tools = inner.ao.tools;
         data.set_grid_on(tools.grid);
@@ -837,6 +844,22 @@ impl<E: Host> AdvancedOutput<E> {
             },
         );
         self.install_files();
+        self.on(
+            |d, f| d.on_step(f),
+            |ao, undo| {
+                // What is being typed in a field is taken when it is left, which Slint says after the timers that are
+                // due: the second one comes after it.
+                ao.window.invoke_focus_keys();
+                let weak = Rc::downgrade(ao);
+                Timer::single_shot(Duration::ZERO, move || {
+                    Timer::single_shot(Duration::ZERO, move || {
+                        if let Some(ao) = weak.upgrade() {
+                            ao.step(undo);
+                        }
+                    });
+                });
+            },
+        );
         self.on(
             |d, f| d.on_pattern_flipped(move || f(())),
             |ao, ()| {
@@ -1153,6 +1176,13 @@ impl<E: Host> AdvancedOutput<E> {
     /// The controls of the properties, which say the row they are of.
     fn wire_props(self: &Rc<Self>) {
         let data = self.window.global::<InspectorData>();
+        // Enter ends the typing, so the undo keys are the window's again and not the field's.
+        let weak = Rc::downgrade(self);
+        data.on_entered(move || {
+            if let Some(ao) = weak.upgrade() {
+                ao.window.invoke_focus_keys();
+            }
+        });
         let weak = Rc::downgrade(self);
         data.on_picked(move |row, index| {
             if let Some(ao) = weak.upgrade() {
@@ -1250,13 +1280,25 @@ impl<E: Host> AdvancedOutput<E> {
             Some("redo") => false,
             _ => return false,
         };
-        {
+        self.step(undo);
+        true
+    }
+
+    /// Undoes or redoes a step of the history of what the middle shows: the fixtures, or the rest.
+    fn step(self: &Rc<Self>, undo: bool) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        if !editor.accepts_project_input() {
+            return;
+        }
+        let fixtures = {
             let mut inner = self.inner.borrow_mut();
             inner.ao.cancel();
             inner.ao.selection.points.clear();
-        }
-        editor.step_output_history(undo);
-        true
+            inner.ao.stage == Stage::Fixtures
+        };
+        editor.step_output_history(undo, fixtures);
     }
 
     fn row(&self, at: i32) -> Option<TreeRow> {

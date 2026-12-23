@@ -117,7 +117,7 @@ composition. Its rectangle (**Input**) is a part of the source picture, which is
 
 A slice can be renamed, hidden without losing its place, or have its corners put back where its rectangle is
 (**Reset corners**). **Remove all slices** goes back to the whole picture. Every drag and typed value is one undo step.
-Advanced Output has its own undo history: its undo and redo shortcuts step through the changes made in that window,
+Advanced Output has its own undo history: its **Undo** and **Redo** buttons and shortcuts step through the changes made in that window,
 and undo in the main window leaves them alone.
 
 The mapping is kept in fractions of the picture and the screen, so it keeps its shape when the show moves to a display
@@ -210,7 +210,7 @@ of a cue show do not merge with them: give each its own universes.
 
 A fixture is the description of a panel, a bar or a strip: its pixels, how they are wired, the order of its colours, its
 gamma and the channels around the pixels. It is made once and used by as many slices as there are of it in the rig, each with
-its own host, universe and channel. Editing it changes every slice that uses it, in one step of undo.
+its own host, universe and channel. Editing it changes every slice that uses it.
 
 Fixtures are edited in the **LED fixtures** stage of the Advanced Output, with a list of them in the place of the screens. The
 middle draws the grid of pixels with the wire that runs through them, from the lit square, and the number of each pixel when
@@ -222,6 +222,10 @@ what the slice has and links the slice to it.
 | **Channels** | The channels in the order the fixture takes them. **Add a fixed channel** puts one **Before the pixels** or **After the pixels**, up to 32 each: it is always sent the same value, with or without a picture, as a dimmer that has to be open at 255 or a mode channel. Its menu moves it, past the pixels too, and removes it. |
 | **Channels in all** | What to leave between two of them. |
 | **Slices that use it** | How many follow it. **Remove from the show** leaves them with the shape it had as their own. |
+
+The stage has its own undo history: there, **Undo** and **Redo** and their shortcuts step through the changes to the fixtures and leave the
+slices and screens where they are, and in the other two stages they never touch a fixture. A slice whose fixture is undone or
+removed keeps its shape, and uses the fixture again when it comes back. The fixtures kept on this computer are no part of it.
 
 **Keep on this computer** saves the fixture for other shows, in the place of the one of the same name; the list at the end of
 the properties adds a kept one to the show or deletes it. A show carries its own fixtures, and an output preset those its

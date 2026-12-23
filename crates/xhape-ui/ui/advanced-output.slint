@@ -112,6 +112,10 @@ export global AoData {
     in property <string> hint;
     in property <string> hint-more;
     in property <string> message;
+    // The history of what the middle shows: that of the fixtures, or that of the rest of the window.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    callback step(bool);
     callback stage-picked(int);
     callback mode-picked(int);
     callback composition-typed(int, string);
@@ -951,6 +955,23 @@ export component AdvancedOutputWindow inherits BaseWindow {
                     text: @tr("vj.ao.svgImport" => "Import…");
                     tooltip: @tr("vj.ao.svgImportTip" => "Replaces the slices of this screen with the shapes of an SVG file.");
                     clicked => { AoData.file-asked(3); }
+                }
+            }
+            HorizontalLayout {
+                padding-right: 12px;
+                spacing: 6px;
+                alignment: end;
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("menu.undo" => "Undo");
+                    enabled: AoData.can-undo;
+                    clicked => { AoData.step(true); }
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("menu.redo" => "Redo");
+                    enabled: AoData.can-redo;
+                    clicked => { AoData.step(false); }
                 }
             }
         }
