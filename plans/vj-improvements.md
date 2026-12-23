@@ -177,10 +177,10 @@ not mandatory GPU/device requirements for CI. Mark items done only with evidence
 
 | Id | Issue | Evidence | Status |
 | --- | --- | --- | --- |
-| U1 | Mapping labels built in English in the UI (`Key`, `Note`, `CC`, `ch`, `Pitch bend`, `DMX`, modifiers) and parsed again; `aria-label="Crossfader"`; dialog filter `"Xhape mappings"`. Breaks the i18n rule. | `src/vj/mapTarget.ts:22-46`, `MapLayer.tsx:62-65`, `DeckPanel.tsx:83`, `mapFile.ts:13` | open |
-| U2 | Keyboard: cells are not focusable or launchable unless folded; group launch buttons are pointer-only; the crossfader slider has no keys; one-letter buttons are announced as the letter. | `src/vj/Cell.tsx:89-123`, `DeckPanel.tsx:78-97,199` | open |
+| U1 | Mapping labels built in English in the UI (keys, notes, controllers, channels, modifiers) and the name of the crossfader. | `xhape-app/src/vj_view/map.rs`, `xhape-ui/ui/words.slint` | done |
+| U2 | Keyboard: the cells, the library, the bars between panels and the hand-drawn buttons could not be reached or used without a mouse. Not reached yet: the star of a file, the preset chips under an effect and the context menu of a cell. | `xhape-ui/ui/widgets/base.slint` (`KeyPress`), `vj.slint`, `vj-library.slint`, `vj-dock.slint` | done |
 | U3 | Logic in the UI that belongs in the backend: video state derived from four stores, on-air clips joined by spaces and split again, duplicated limits. | `src/vj/VideoThumb.tsx:14-23`, `BrowserPanels.tsx:39-41`, `LayerHeader.tsx:28`, `Transport.tsx:19-20` | open |
-| U4 | Small hit targets (9–16 px), MIDI/OSC/DMX lamps read "off" while loading, `NO_VIDEOS` redeclared in 6 files, `menus.ts`/`store.ts` mix concerns. | `src/vj/styles/clip-transport.css:29`, `MapLayer.tsx:131`, `shared.ts:6` | open |
+| U4 | Small hit targets (9–16 px): fold arrows, crossfader sides, switches, check boxes, colour chips, clip lamp and scroll bars. | `xhape-ui/ui/vj.slint`, `scroll.slint`, `widgets/` | done |
 
 Deleting clips, layers, columns and decks without confirmation is kept as is: every delete enters undo.
 

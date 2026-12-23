@@ -385,6 +385,11 @@ impl GraphEditor {
             .to_string()
     }
 
+    /// The words an error is shown with, which the log keeps as it came.
+    fn told(&self, error: &str) -> String {
+        crate::errors::told(&self.window.global::<Words>(), error)
+    }
+
     fn say1(&self, key: &str, value: &str) -> String {
         self.window
             .global::<Words>()
@@ -408,7 +413,7 @@ impl GraphEditor {
 
     fn message(&self, error: impl std::fmt::Display) {
         self.window.set_failed(true);
-        self.window.set_status(error.to_string().into());
+        self.window.set_status(self.told(&error.to_string()).into());
     }
 
     pub fn load_library(&self) {
@@ -1670,7 +1675,9 @@ impl GraphEditor {
                         self.window.set_preview_status(self.say(status).into());
                     }
                 }
-                Err(error) => self.window.set_preview_status(error.to_string().into()),
+                Err(error) => self
+                    .window
+                    .set_preview_status(self.told(&error.to_string()).into()),
             }
         }
         if let Some((at, (id, answer))) = frame_ready(&self.viewer_request)

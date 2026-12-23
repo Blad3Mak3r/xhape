@@ -92,7 +92,7 @@ export component LevelMeter inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            TouchArea { clicked => { root.clip-reset(); } }
+            TouchArea { y: -5px; height: parent.height + 10px; clicked => { root.clip-reset(); } }
         }
     }
 }

@@ -24,7 +24,7 @@ pub fn file_name(show: &str) -> String {
 /// One line of the question: what drives, what it drove and what it would drive, and the answer so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
-    pub source: String,
+    pub source: Word,
     pub existing: Word,
     pub incoming: Word,
     /// The mapping of the show is left as it is.
@@ -177,7 +177,7 @@ mod tests {
         ask.set(0, true);
         let lines = ask.lines(&vj, &[]);
         assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0].source, "CC 7 · ch 1");
+        assert_eq!(lines[0].source, source_label(&ask.plan.conflicts[0].source));
         assert_eq!(lines[0].existing, Word::key("vj.map.target.stopAll"));
         assert_eq!(lines[0].incoming, Word::key("vj.map.target.blackout"));
         assert!(lines[0].keep && !lines[1].keep);

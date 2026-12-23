@@ -2,7 +2,7 @@ import { VerticalPane } from "scroll.slint";
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
-import { Button, ColourPalette, MasterChoice, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble } from "widgets.slint";
+import { Button, ColourPalette, MasterChoice, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble, KeyPress } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -188,6 +188,7 @@ component ModKey inherits Rectangle {
         height: 14px;
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+    KeyPress { pressed => { root.clicked(); } }
     if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
 }
 
@@ -286,6 +287,7 @@ component ParamKey inherits Rectangle {
             }
         }
     }
+    KeyPress { enabled: !root.key.disabled; pressed => { root.clicked(false); } }
     if root.key.tip != "": Tooltip { TipBubble { text: root.key.tip; } }
     MapMark {
         x: 0px;
@@ -322,7 +324,8 @@ component ParamSwitch inherits Rectangle {
         background: root.on ? Theme.ink : Theme.ink-dim;
         animate x { duration: Theme.duration-fast; easing: Motion.ease; }
     }
-    TouchArea { clicked => { root.flipped(!root.on); } }
+    TouchArea { y: -3px; height: parent.height + 6px; clicked => { root.flipped(!root.on); } }
+    KeyPress { pressed => { root.flipped(!root.on); } }
 }
 
 // One row of the inspector.

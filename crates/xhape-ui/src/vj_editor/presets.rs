@@ -142,7 +142,7 @@ impl VjEditor {
 
     fn refused(&self, why: &str) {
         log::warn!("the preset was refused: {why}");
-        self.data().set_message(why.into());
+        self.data().set_message(self.told(why).into());
     }
 
     /// Takes in what a name or a delete did to the lists, and says what was saved.

@@ -1077,13 +1077,7 @@ fn update(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>, edit: Option<(Strin
                 }
                 Err(error) => {
                     w.set_failed(true);
-                    w.set_notice(
-                        if error.starts_with("prefs.") || error.starts_with("voice.") {
-                            word(&w, &error)
-                        } else {
-                            error.into()
-                        },
-                    );
+                    w.set_notice(crate::errors::told(&w.global::<Words>(), &error).into());
                 }
             }
             state.draw(&w);
@@ -1181,7 +1175,7 @@ pub fn create(
             }
             Err(err) => {
                 w.set_failed(true);
-                w.set_notice(err.into());
+                w.set_notice(crate::errors::told(&w.global::<Words>(), &err).into());
             }
         }
     });
@@ -1207,7 +1201,7 @@ pub fn create(
         w.set_failed(result.is_err());
         w.set_notice(match result {
             Ok(()) => label(&w, "saveProject"),
-            Err(err) => err.into(),
+            Err(err) => crate::errors::told(&w.global::<Words>(), &err).into(),
         });
     });
     let shared = data.clone();

@@ -158,6 +158,16 @@ impl VjView {
         })
     }
 
+    /// Where the layer `layer` has its cell under the column `column`: the row and the column.
+    pub fn place(&self, layer: &str, column: &str) -> Option<(usize, usize)> {
+        let row = self
+            .rows
+            .iter()
+            .position(|row| row.layer().is_some_and(|row| row.id == layer))?;
+        let column = self.grid.columns.iter().position(|id| id == column)?;
+        Some((row, column))
+    }
+
     /// The edit of picking row `at` of the blend select on header row `row`, of a layer or of a group.
     pub fn blend_edit(&self, row: i32, at: i32) -> Option<VjOp> {
         let picked = self.blend_rows.get(usize::try_from(at).ok()?)?;

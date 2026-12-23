@@ -7,7 +7,7 @@ import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
 import { UnsavedDialog, SaveNameDialog } from "dialogs.slint";
 import { MaximizeButton, WindowButton } from "window-buttons.slint";
-import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble } from "widgets.slint";
+import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble, KeyPress } from "widgets.slint";
 import { StatusBar, WorkBar } from "timeline.slint";
 import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
 import { LibraryBody, LibraryData, LibraryFloat } from "vj-library.slint";
@@ -231,6 +231,15 @@ export global VjData {
     callback cell-launched(int, int);
     callback cell-released(int, int);
     callback cell-selected(int, int);
+    // The grid under the keyboard: the selection goes this many columns and rows on; the cell selected is launched,
+    // let go or named. `grid-row` and `grid-column` are where the last step went, which `grid-serial` counts.
+    callback grid-step(int, int);
+    callback grid-launched();
+    callback grid-released();
+    callback grid-rename();
+    in property <int> grid-row: -1;
+    in property <int> grid-column: -1;
+    in property <int> grid-serial;
     callback cell-toggled(int, int);
     callback cell-menu(int, int);
     callback cell-renamed(int, int, string);
@@ -506,6 +515,7 @@ component AnalysisMeter inherits Rectangle {
         }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+    KeyPress { pressed => { root.clicked(); } }
     Tooltip { TipBubble { text: @tr("vj.mod.meterOpen" => "Audio analysis: {0}. Click to choose what it listens to.", root.state-word); } }
 }
 
@@ -537,6 +547,7 @@ component QuantizeSelect inherits Rectangle {
     }
     Icon { x: parent.width - 18px; y: (parent.height - self.height) / 2; name: "chevron-down"; tint: Theme.ink-dim; width: 12px; height: 12px; }
     touch := TouchArea { clicked => { popup.show(); } }
+    KeyPress { pressed => { popup.show(); } }
     popup := PopupWindow {
         x: 0;
         y: root.height;
@@ -697,6 +708,7 @@ component Tempo inherits HorizontalLayout {
                     accessible-action-default => { VjData.record-stopped(); }
                     Icon { name: "stop"; tint: Theme.ink; width: 12px; height: 12px; }
                     stop-touch := TouchArea { clicked => { VjData.record-stopped(); } }
+                    KeyPress { pressed => { VjData.record-stopped(); } }
                     Tooltip { TipBubble { text: @tr("vj.menu.recordStop" => "Stop recording"); } }
                 }
             }
@@ -813,6 +825,7 @@ component TimecodeClock inherits HorizontalLayout {
             }
         }
         touch := TouchArea { clicked => { VjData.input-clicked(); } }
+        KeyPress { pressed => { VjData.input-clicked(); } }
         Tooltip { TipBubble { text: @tr("vj.clock.chooseInput" => "Click to choose the input in Preferences"); } }
     }
 }
@@ -891,6 +904,7 @@ component CompositionBar inherits Rectangle {
                             height: 14px;
                         }
                         fx-touch := TouchArea { clicked => { VjData.fx-bypass-toggled(); } }
+                        KeyPress { pressed => { VjData.fx-bypass-toggled(); } }
                         Tooltip { TipBubble { text: VjData.fx-bypass ? @tr("vj.composition.bypassed" => "Composition effects bypassed") : @tr("vj.composition.bypass" => "Bypass the composition effects"); } }
                     }
                 }
@@ -932,7 +946,7 @@ component CrossfaderTrack inherits Rectangle {
     border-radius: Theme.radius-control;
     clip: true;
     accessible-role: slider;
-    accessible-label: "Crossfader";
+    accessible-label: @tr("vj.map.target.crossfader" => "Crossfader");
     accessible-value: "\{round(root.shown * 100)}";
 
     keys := KeyFocus {
@@ -1157,6 +1171,7 @@ component DeckTab inherits Rectangle {
         }
         double-clicked => { VjData.renaming-deck = root.index; }
     }
+    KeyPress { enabled: !root.renaming; pressed => { VjData.deck-picked(root.index); } }
     MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: "deckSelect"; target: root.deck.id; }
 }
 
@@ -1195,6 +1210,7 @@ component DeckStrip inherits Rectangle {
                 vertical-alignment: center;
             }
             step-touch := TouchArea { clicked => { VjData.deck-step(step); } }
+            KeyPress { pressed => { VjData.deck-step(step); } }
             Tooltip { TipBubble { text: step < 0 ? @tr("vj.menu.previousDeck" => "Previous deck") : @tr("vj.menu.nextDeck" => "Next deck"); } }
             MapMark { x: 0px; y: 0px; width: parent.width; height: parent.height; kind: step < 0 ? "deckPrev" : "deckNext"; }
         }
@@ -1214,6 +1230,7 @@ component DeckStrip inherits Rectangle {
             accessible-action-default => { VjData.deck-added(); }
             Icon { name: "plus"; tint: add-touch.has-hover ? Theme.ink : Theme.ink-faint; width: 12px; height: 12px; }
             add-touch := TouchArea { clicked => { VjData.deck-added(); } }
+            KeyPress { pressed => { VjData.deck-added(); } }
             Tooltip { TipBubble { text: @tr("vj.deck.add" => "Add deck"); } }
         }
     }
@@ -1252,6 +1269,7 @@ component BlendSelect inherits Rectangle {
         if !root.short: Icon { name: "chevron-down"; tint: Theme.ink-dim; width: 9px; height: 9px; y: (parent.height - self.height) / 2; }
     }
     touch := TouchArea { clicked => { popup.show(); } }
+    KeyPress { pressed => { popup.show(); } }
     popup := PopupWindow {
         x: 0;
         y: root.height;
@@ -1317,6 +1335,7 @@ component BypassSolo inherits Rectangle {
             vertical-alignment: center;
         }
         key-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, i); } }
+        KeyPress { pressed => { VjData.layer-toggled(root.at, i); } }
         Tooltip { TipBubble { text: i == 0 ? @tr("vj.layer.bypass" => "Bypass: hide the layer") : @tr("vj.layer.solo" => "Solo: show only this layer"); } }
         MapMark {
             x: 0px;
@@ -1357,6 +1376,7 @@ component EjectKey inherits Rectangle {
         mouse-cursor: MouseCursor.default;
         clicked => { root.clicked(); }
     }
+    KeyPress { enabled: root.can-stop; pressed => { root.clicked(); } }
     Tooltip { TipBubble { text: root.tip; } }
     MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: root.map-kind; target: root.map-target; }
 }
@@ -1384,7 +1404,8 @@ component LayerName inherits Rectangle {
                 width: 12px;
                 height: 12px;
             }
-            fold-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, 2); } }
+            fold-touch := TouchArea { x: -4px; y: -4px; width: 24px; height: 24px; clicked => { VjData.layer-toggled(root.at, 2); } }
+            KeyPress { pressed => { VjData.layer-toggled(root.at, 2); } }
             Tooltip { TipBubble { text: root.layer.collapsed ? @tr("vj.layer.expand" => "Expand layer") : @tr("vj.layer.collapse" => "Collapse layer"); } }
         }
         Text {
@@ -1425,6 +1446,7 @@ component LayerName inherits Rectangle {
                     double-clicked => { VjData.renaming-layer = root.at; }
                 }
             }
+            KeyPress { pressed => { VjData.layer-selected(root.at); } }
         }
         if root.renaming: InlineName {
             width: 110px;
@@ -1487,15 +1509,15 @@ component LayerName inherits Rectangle {
         }
         // `.vj-ab`
         Rectangle {
-            width: 2 * 17px;
-            height: 16px;
+            width: 2 * 22px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
             background: Theme.vj-well;
             border-radius: Theme.radius-control;
             clip: true;
             for letter[i] in ["A", "B"]: Rectangle {
-                x: i * 17px;
-                width: 17px;
+                x: i * 22px;
+                width: 22px;
                 background: root.layer.side == i + 1 ? Theme.vj-ctl-hi : transparent;
                 accessible-role: button;
                 accessible-label: @tr("vj.layer.side" => "Crossfader side") + " " + letter;
@@ -1511,6 +1533,7 @@ component LayerName inherits Rectangle {
                     vertical-alignment: center;
                 }
                 TouchArea { clicked => { VjData.layer-toggled(root.at, 3 + i); } }
+                KeyPress { pressed => { VjData.layer-toggled(root.at, 3 + i); } }
             }
             Tooltip { TipBubble { text: @tr("vj.layer.side" => "Crossfader side"); } }
         }
@@ -1757,7 +1780,8 @@ component GroupName inherits Rectangle {
                 width: 12px;
                 height: 12px;
             }
-            fold-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, 2); } }
+            fold-touch := TouchArea { x: -4px; y: -4px; width: 24px; height: 24px; clicked => { VjData.layer-toggled(root.at, 2); } }
+            KeyPress { pressed => { VjData.layer-toggled(root.at, 2); } }
             Tooltip { TipBubble { text: root.layer.collapsed ? @tr("vj.group.expand" => "Expand group") : @tr("vj.group.collapse" => "Collapse group"); } }
         }
         Text {
@@ -1785,6 +1809,7 @@ component GroupName inherits Rectangle {
                 }
                 double-clicked => { VjData.renaming-layer = root.at; }
             }
+            KeyPress { pressed => { VjData.layer-selected(root.at); } }
         }
         if root.renaming: InlineName {
             horizontal-stretch: 1;
@@ -1964,6 +1989,7 @@ component HeadButton inherits Rectangle {
         Text { text: root.text; color: touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+    KeyPress { pressed => { root.clicked(); } }
 }
 
 // `.vj-gcell`: the key of a column on a group's row, which launches the column on the group's layers only.
@@ -1978,6 +2004,7 @@ component GroupCell inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     Icon { name: "play"; tint: touch.has-hover ? Theme.ink : Theme.vj-group-ink; width: 14px; height: 14px; }
     touch := TouchArea { clicked => { root.clicked(); } }
+    KeyPress { pressed => { root.clicked(); } }
     Tooltip { TipBubble { text: root.tip; } }
 }
 
@@ -2318,6 +2345,11 @@ component GridContent inherits Rectangle {
     out property <length> full-h: root.head-h + rows.preferred-height;
     out property <length> min-x: min(0px, root.width - root.full-w);
     out property <length> min-y: min(0px, flick.height - flick.content-height);
+    // The column the keyboard went to is scrolled into view; its row does the same.
+    private property <int> stepped: VjData.grid-serial;
+    changed stepped => {
+        root.scroll-x = clamp(clamp(root.scroll-x, -VjData.grid-column * (root.cell-w + 4px), root.width - Theme.vj-header-w - 4px - (VjData.grid-column + 1) * (root.cell-w + 4px)), root.min-x, 0px);
+    }
     changed min-x => { root.scroll-x = clamp(root.scroll-x, root.min-x, 0px); }
     changed min-y => { flick.content-y = clamp(flick.content-y, root.min-y, 0px); }
     private property <VjDropGrid> file-grid: {
@@ -2339,6 +2371,41 @@ component GridContent inherits Rectangle {
     background: Theme.vj-panel;
     clip: true;
 
+    // The arrows go on from the cell that F2 named.
+    private property <bool> renaming-by-key;
+    private property <bool> renaming: VjData.renaming-cell >= 0;
+    changed renaming => {
+        if !root.renaming && root.renaming-by-key { root.renaming-by-key = false; cells-keys.focus(); }
+    }
+    // The cells under the keyboard: one stop of Tab, before the headers, and the arrows go from cell to cell.
+    Rectangle {
+        x: Theme.vj-header-w + 4px;
+        y: root.head-h;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        accessible-role: groupbox;
+        accessible-label: @tr("vj.grid.name" => "Clip grid");
+        accessible-description: @tr("vj.grid.keys" => "Arrow keys choose a cell, Return launches it and F2 names it");
+        cells-keys := KeyFocus {
+            key-pressed(event) => {
+                if event.modifiers.control || event.modifiers.meta || event.modifiers.alt { return reject; }
+                if event.text == Key.LeftArrow { VjData.grid-step(-1, 0); return accept; }
+                if event.text == Key.RightArrow { VjData.grid-step(1, 0); return accept; }
+                if event.text == Key.UpArrow { VjData.grid-step(0, -1); return accept; }
+                if event.text == Key.DownArrow { VjData.grid-step(0, 1); return accept; }
+                if event.text == " " || event.text == Key.Return {
+                    if !event.repeat { VjData.grid-launched(); }
+                    return accept;
+                }
+                if event.text == Key.F2 { root.renaming-by-key = true; VjData.grid-rename(); return accept; }
+                reject
+            }
+            key-released(event) => {
+                if event.text == " " || event.text == Key.Return { VjData.grid-released(); return accept; }
+                reject
+            }
+        }
+    }
     Rectangle { x: 0px; y: 0px; width: Theme.vj-header-w; background: Theme.vj-well; }
     // The head row.
     Rectangle {
@@ -2386,6 +2453,7 @@ component GridContent inherits Rectangle {
                         vertical-alignment: center;
                     }
                     blackout-touch := TouchArea { clicked => { VjData.blackout-toggled(); } }
+                    KeyPress { pressed => { VjData.blackout-toggled(); } }
                     Tooltip { TipBubble { text: @tr("vj.blackout" => "Blackout"); } }
                     MapMark { x: 0px; y: 0px; width: parent.width; height: parent.height; kind: "blackout"; }
                 }
@@ -2434,6 +2502,7 @@ component GridContent inherits Rectangle {
                     }
                     double-clicked => { VjData.renaming-column = i; }
                 }
+                KeyPress { enabled: VjData.renaming-column != i; pressed => { VjData.column-launched(i); } }
                 Tooltip { TipBubble { text: @tr("vj.column.launch" => "Launch the column"); } }
                 MapMark { x: 0px; y: 0px; width: parent.width; height: parent.height; kind: "columnLaunch"; target: column.id; }
             }
@@ -2455,6 +2524,10 @@ component GridContent inherits Rectangle {
                 private property <length> top: layer.split ? 8px : root.gap;
                 private property <length> h: layer.group-row ? (layer.collapsed ? 28px : 66px) : layer.collapsed ? 28px : root.row-h;
                 height: self.top + self.h;
+                private property <int> stepped: VjData.grid-row == i ? VjData.grid-serial : 0;
+                changed stepped => {
+                    if self.stepped > 0 { flick.content-y = clamp(clamp(flick.content-y, -self.y, flick.height - self.y - self.height), root.min-y, 0px); }
+                }
                 if layer.split: Rectangle { y: 1px; height: 1px; background: #9bc1f166; }
                 if !layer.group-row: LayerHeader {
                     x: 0px;
@@ -2514,6 +2587,13 @@ component GridContent inherits Rectangle {
                 }
             }
         }
+    }
+    FocusRing {
+        x: Theme.vj-header-w + 4px;
+        y: root.head-h;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        shown: cells-keys.ring;
     }
     // A wheel moves the rows when there are more than fit, and sideways (or with Shift) the columns.
     TouchArea {
@@ -2734,11 +2814,14 @@ component MonitorBox inherits Rectangle {
                 gear := TouchArea {
                     accessible-role: button;
                     accessible-label: @tr("vj.monitor.settings" => "Monitor settings");
-                    clicked => {
+                    accessible-action-default => { self.open(); }
+                    function open() {
                         DockData.gear(root.at);
                         VjMenu.open(self.absolute-position.x, self.absolute-position.y + self.height);
                     }
+                    clicked => { self.open(); }
                 }
+                KeyPress { pressed => { gear.open(); } }
                 Tooltip { TipBubble { text: @tr("vj.monitor.settings" => "Monitor settings"); } }
             }
         }
@@ -2907,6 +2990,15 @@ export component VjWindow inherits BaseWindow {
         }
         capture-key-released(event) => {
             if AboutState.visible { return accept; }
+            reject
+        }
+        // What the control that has the focus does not use is a shortcut or a mapped key of the screen.
+        key-pressed(event) => {
+            if root.modal-open || root.convert-open || MediaData.visible { return reject; }
+            root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat) ? accept : reject
+        }
+        key-released(event) => {
+            root.key-released(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
             reject
         }
         VerticalLayout {

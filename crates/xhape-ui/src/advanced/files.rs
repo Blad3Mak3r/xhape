@@ -138,7 +138,7 @@ impl<E: Host> AdvancedOutput<E> {
             Ok(done) => done,
             Err(err) => {
                 log::warn!("the file was not written: {err}");
-                err
+                ao.told(&err)
             }
         };
         ao.draw();
@@ -158,7 +158,7 @@ impl<E: Host> AdvancedOutput<E> {
             Ok(()) => done,
             Err(err) => {
                 log::warn!("the file was not applied: {err}");
-                err
+                ao.told(&err)
             }
         };
         ao.draw();

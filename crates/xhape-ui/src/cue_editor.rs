@@ -317,9 +317,7 @@ fn look_at_devices(app: &App, project: &Project, active: &str) -> (OutputConfig,
 
 impl Host for CueEditor {
     fn output_error(&self, message: String) {
-        self.window
-            .global::<crate::TimelineData>()
-            .set_message(message.into());
+        self.tell_error(&message);
     }
     fn slot(&self) -> &RefCell<Option<Rc<advanced::AdvancedOutput<Self>>>> {
         &self.advanced
@@ -1207,14 +1205,9 @@ impl CueEditor {
         }
     }
 
-    /// Says an error on the status line; the codes of the show are words of the window.
+    /// Says an error on the status line.
     fn tell_error(&self, error: &str) {
-        let text = if error.starts_with("show.error.") {
-            self.say(error)
-        } else {
-            error.to_owned()
-        };
-        log::warn!("the show did not do it: {text}");
+        let text = self.told(error);
         self.window
             .global::<crate::TimelineData>()
             .set_message(text.into());
@@ -2115,10 +2108,7 @@ impl CueEditor {
                     }
                     Err(err) => {
                         editor.sync_panel();
-                        editor
-                            .window
-                            .global::<crate::TimelineData>()
-                            .set_message(err.into());
+                        editor.tell_error(&err);
                     }
                 }
             },
@@ -2174,7 +2164,7 @@ impl CueEditor {
                     }
                     Err(err) => {
                         editor.sync_panel();
-                        let text = format!("{}: {err}", asset.name);
+                        let text = format!("{}: {}", asset.name, editor.told(&err));
                         editor
                             .window
                             .global::<crate::TimelineData>()
@@ -2226,10 +2216,7 @@ impl CueEditor {
                         .set_message(text.into());
                 }
                 Ok(None) => {}
-                Err(err) => editor
-                    .window
-                    .global::<crate::TimelineData>()
-                    .set_message(err.into()),
+                Err(err) => editor.tell_error(&err),
             },
         );
     }
@@ -2345,11 +2332,8 @@ impl CueEditor {
                 self.after_edit_state();
             }
             Err(err) => {
-                log::warn!("the edit was refused: {err}");
                 self.reload_timeline();
-                self.window
-                    .global::<crate::TimelineData>()
-                    .set_message(err.into());
+                self.tell_error(&err);
             }
         }
     }
@@ -2596,6 +2580,11 @@ impl CueEditor {
                 .invoke_label2(key.into(), (*one).into(), (*two).into())
                 .to_string(),
         }
+    }
+
+    /// The words an error is shown with, which the log keeps as it came.
+    fn told(&self, error: &str) -> String {
+        crate::errors::told(&self.window.global::<Words>(), error)
     }
 
     fn say1(&self, key: &str, value: &str) -> String {
@@ -3086,12 +3075,7 @@ impl CueEditor {
                             .set_message(saved);
                     }
                     Ok(None) => {}
-                    Err(xhape_project::ProjectError::Invalid(key))
-                        if key.starts_with("show.error.") =>
-                    {
-                        panel.set_error(editor.say(&key).into());
-                    }
-                    Err(err) => panel.set_error(err.to_string().into()),
+                    Err(err) => panel.set_error(editor.told(&err.to_string()).into()),
                 }
             },
         );
@@ -3199,6 +3183,14 @@ impl CueEditor {
             Run::Panic => self.panic(),
             Run::SelectAll => {
                 self.timeline.borrow_mut().select_all(&self.window);
+                self.after_edit_state();
+            }
+            Run::StepItem(forward) => {
+                self.timeline.borrow_mut().step_item(&self.window, forward);
+                self.after_edit_state();
+            }
+            Run::StepTrack(down) => {
+                self.timeline.borrow_mut().step_track(&self.window, down);
                 self.after_edit_state();
             }
             Run::Deselect => {
@@ -3431,7 +3423,7 @@ impl CueEditor {
     pub(crate) fn transport_failed(&self, error: &str) {
         self.window
             .global::<crate::TimelineData>()
-            .set_message(self.say1("transport.failed", error).into());
+            .set_message(self.say1("transport.failed", &self.told(error)).into());
     }
 
     pub(crate) fn panic_failed(&self, what: &str) {

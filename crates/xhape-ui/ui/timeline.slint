@@ -1,6 +1,6 @@
 import { ScrollBar } from "scroll.slint";
 import { Theme } from "theme.slint";
-import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble } from "widgets.slint";
+import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble, KeyPress } from "widgets.slint";
 import { ConfirmDialog } from "dialogs.slint";
 import { InspectorBody, InspectorRow } from "inspector.slint";
 
@@ -678,6 +678,19 @@ component TrackHeader inherits Rectangle {
         tooltip: @tr("track.mute" => "Mute {0}", root.header.name);
         clicked => { TimelineData.mute-toggled(root.index); }
     }
+    // The keyboard selects the track by its head row.
+    Rectangle {
+        x: 6px;
+        y: root.top;
+        width: parent.width - 12px - 28px - 14px;
+        height: 28px;
+        accessible-role: button;
+        accessible-label: root.header.name + ", " + root.kind-text;
+        accessible-checkable: true;
+        accessible-checked: root.header.selected;
+        accessible-action-default => { TimelineData.header-clicked(root.y + 1px); }
+        KeyPress { pressed => { TimelineData.header-clicked(root.y + 1px); } }
+    }
     // The detail row: 24px.
     if root.audio: Rectangle {
         x: 12px;
@@ -710,6 +723,7 @@ component TrackHeader inherits Rectangle {
             }
             Icon { name: "chevron-right"; width: 12px; height: 12px; y: (parent.height - self.height) / 2; }
         }
+        KeyPress { pressed => { TimelineData.route-clicked(root.index); } }
     }
     if !root.audio: Text {
         x: 12px;
@@ -940,6 +954,7 @@ component TimelineTabs inherits Rectangle {
             }
             double-clicked => { if !item.disabled { TimelineData.tab-double-clicked(index); } }
         }
+        KeyPress { enabled: !item.disabled; pressed => { root.picked(index); } }
         if item.tooltip != "": Tooltip { TipBubble { text: item.tooltip; } }
     }
     // Where the dragged tab would land.

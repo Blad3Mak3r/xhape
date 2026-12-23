@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { KeyPress } from "widgets/base.slint";
 
 // The map mode of the VJ screen (plan item V7), as `src/vj/MapLayer.tsx` and `styles/map.css` draw it: an outline over
 // every control that can be mapped, a click on it waits for a source, a right click clears it, and the bar says what
@@ -146,6 +147,7 @@ export component MapBar inherits HorizontalLayout {
             vertical-alignment: center;
         }
         done-touch := TouchArea { clicked => { MapState.link-done(); } }
+        KeyPress { pressed => { MapState.link-done(); } }
     }
     MapLamp { name: "MIDI"; state: MapState.midi; }
     MapLamp { name: "OSC"; state: MapState.osc; }
@@ -176,5 +178,6 @@ export component MapBar inherits HorizontalLayout {
             }
         }
         exit-touch := TouchArea { clicked => { MapState.exit(); } }
+        KeyPress { pressed => { MapState.exit(); } }
     }
 }

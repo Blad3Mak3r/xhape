@@ -156,6 +156,10 @@ export global Words {
         if key == "shortcuts.action.selectAll" { return @tr("shortcuts.action.selectAll" => "Select all"); }
         if key == "shortcuts.action.delete" { return @tr("shortcuts.action.delete" => "Delete selection"); }
         if key == "shortcuts.action.deselect" { return @tr("shortcuts.action.deselect" => "Deselect"); }
+        if key == "shortcuts.action.previousItem" { return @tr("shortcuts.action.previousItem" => "Select the previous item"); }
+        if key == "shortcuts.action.nextItem" { return @tr("shortcuts.action.nextItem" => "Select the next item"); }
+        if key == "shortcuts.action.previousTrack" { return @tr("shortcuts.action.previousTrack" => "Select the track above"); }
+        if key == "shortcuts.action.nextTrack" { return @tr("shortcuts.action.nextTrack" => "Select the track below"); }
         if key == "shortcuts.action.split" { return @tr("shortcuts.action.split" => "Split clip at playhead"); }
         if key == "shortcuts.action.addNote" { return @tr("shortcuts.action.addNote" => "Add note"); }
         if key == "shortcuts.action.renameTrack" { return @tr("shortcuts.action.renameTrack" => "Rename track"); }
@@ -1859,6 +1863,17 @@ export global Words {
 
     // The words of map mode on the VJ screen.
     public pure function label-vj-map(key: string) -> string {
+        if key == "vj.map.source.key" { return @tr("vj.map.source.key" => "Key"); }
+        if key == "vj.map.key.Space" { return @tr("vj.map.key.Space" => "Space"); }
+        if key == "vj.map.key.Home" { return @tr("vj.map.key.Home" => "Home"); }
+        if key == "vj.map.key.End" { return @tr("vj.map.key.End" => "End"); }
+        if key == "vj.map.key.PageUp" { return @tr("vj.map.key.PageUp" => "Page Up"); }
+        if key == "vj.map.key.PageDown" { return @tr("vj.map.key.PageDown" => "Page Down"); }
+        if key == "vj.map.key.Delete" { return @tr("vj.map.key.Delete" => "Delete"); }
+        if key == "vj.map.key.Backspace" { return @tr("vj.map.key.Backspace" => "Backspace"); }
+        if key == "vj.map.key.Enter" { return @tr("vj.map.key.Enter" => "Enter"); }
+        if key == "vj.map.key.Insert" { return @tr("vj.map.key.Insert" => "Insert"); }
+        if key == "vj.library.noCell" { return @tr("vj.library.noCell" => "Select a cell of the grid first."); }
         if key == "vj.map.learn" { return @tr("vj.map.learn" => "LEARN"); }
         if key == "vj.map.linked" { return @tr("vj.map.linked" => "LINKED"); }
         if key == "vj.map.hint" { return @tr("vj.map.hint" => "Click a control, then move a MIDI control, send an OSC message, move a DMX channel or press a key. Right-click clears."); }
@@ -1933,6 +1948,58 @@ export global Words {
         if key == "graph.category.filters" { return @tr("graph.category.filters" => "Filters"); }
         if key == "graph.category.history" { return @tr("graph.category.history" => "Feedback and trails"); }
         if key == "graph.category.inputs" { return @tr("graph.category.inputs" => "Inputs"); }
+        return Words.label-error(key);
+    }
+
+    // What an error is told as (`xhape_app::messages`).
+    public pure function label-error(key: string) -> string {
+        if key == "error.noProject" { return @tr("error.noProject" => "No show is open."); }
+        if key == "error.neverSaved" { return @tr("error.neverSaved" => "Save the show first."); }
+        if key == "error.changedSaving" { return @tr("error.changedSaving" => "The show changed while it was being saved. Save it again."); }
+        if key == "error.cancelled" { return @tr("error.cancelled" => "Cancelled."); }
+        if key == "error.newerProject" { return @tr("error.newerProject" => "This show was made with a newer version of Xhape. Update Xhape to open it."); }
+        if key == "error.notProject" { return @tr("error.notProject" => "This is not an Xhape show, or the file is damaged."); }
+        if key == "error.notMappings" { return @tr("error.notMappings" => "This is not a mappings file, or it is damaged."); }
+        if key == "error.badPreset" { return @tr("error.badPreset" => "This preset cannot be read."); }
+        if key == "error.outOfRange" { return @tr("error.outOfRange" => "The value is out of range."); }
+        if key == "error.latency" { return @tr("error.latency" => "The latency must be between -1000 and 1000 ms."); }
+        if key == "error.tapTwice" { return @tr("error.tapTwice" => "Tap at least twice."); }
+        if key == "error.nameTaken" { return @tr("error.nameTaken" => "That name is already used."); }
+        if key == "error.needsName" { return @tr("error.needsName" => "Enter a name that is not empty or too long."); }
+        if key == "error.tooLong" { return @tr("error.tooLong" => "The text is too long."); }
+        if key == "error.lastOne" { return @tr("error.lastOne" => "The last one cannot be removed."); }
+        if key == "error.maskPoints" { return @tr("error.maskPoints" => "A mask needs at least three points."); }
+        if key == "error.noEmptyCell" { return @tr("error.noEmptyCell" => "The layer has no empty cell in this deck."); }
+        if key == "error.noClipPlays" { return @tr("error.noClipPlays" => "No clip is playing on that layer."); }
+        if key == "error.groupInside" { return @tr("error.groupInside" => "A group cannot go inside itself."); }
+        if key == "error.compositionOnly" { return @tr("error.compositionOnly" => "This effect only works on the composition."); }
+        if key == "error.notModulated" { return @tr("error.notModulated" => "This value cannot be modulated."); }
+        if key == "error.pointTaken" { return @tr("error.pointTaken" => "There is a point there already."); }
+        if key == "error.cutInside" { return @tr("error.cutInside" => "The cut must fall inside the clip."); }
+        if key == "error.tooMany" { return @tr("error.tooMany" => "There are too many to add another."); }
+        if key == "error.noSound" { return @tr("error.noSound" => "The file has no sound."); }
+        if key == "error.noPicture" { return @tr("error.noPicture" => "The file has no video."); }
+        if key == "error.unreadable" { return @tr("error.unreadable" => "The file cannot be read. It may be damaged or in a format Xhape does not know."); }
+        if key == "error.noHap" { return @tr("error.noHap" => "This version of Xhape cannot write HAP video."); }
+        if key == "error.converting" { return @tr("error.converting" => "A video is already being converted."); }
+        if key == "error.audio.none" { return @tr("error.audio.none" => "This computer has no default audio output. Choose a device in Preferences."); }
+        if key == "error.audio.format" { return @tr("error.audio.format" => "The audio device does not support the channels or sample rate it was asked for."); }
+        if key == "error.audio.service" { return @tr("error.audio.service" => "The system audio service is not running."); }
+        if key == "error.audio.stopped" { return @tr("error.audio.stopped" => "The output is not running."); }
+        if key == "error.recordingVoice" { return @tr("error.recordingVoice" => "Stop the microphone recording first."); }
+        if key == "error.midi.gone" { return @tr("error.midi.gone" => "The MIDI port is not connected."); }
+        if key == "error.midi.none" { return @tr("error.midi.none" => "MIDI is not available on this computer."); }
+        if key == "error.microphone" { return @tr("error.microphone" => "The microphone is not available. Check that it is connected and that Xhape may use it."); }
+        if key == "error.recording" { return @tr("error.recording" => "A recording is already running."); }
+        if key == "error.notRecording" { return @tr("error.notRecording" => "No recording is running."); }
+        if key == "error.stopShow" { return @tr("error.stopShow" => "Stop the show first."); }
+        if key == "error.graphics" { return @tr("error.graphics" => "The graphics card did not respond."); }
+        if key == "error.gone" { return @tr("error.gone" => "That is no longer there."); }
+        if key == "error.file.missing" { return @tr("error.file.missing" => "The file or folder is not there."); }
+        if key == "error.file.denied" { return @tr("error.file.denied" => "The system does not allow it. Check the permissions of the file or folder."); }
+        if key == "error.file.busy" { return @tr("error.file.busy" => "Another program is using the file."); }
+        if key == "error.file.full" { return @tr("error.file.full" => "The disk is full."); }
+        if key == "error.file.other" { return @tr("error.file.other" => "The system could not read or write the file."); }
         return key;
     }
 
@@ -2036,11 +2103,19 @@ export global Words {
 
     // The messages of map mode that take one value.
     public pure function label1-vj-map(key: string, value: string) -> string {
+        if key == "vj.map.source.note" { return @tr("vj.map.source.note" => "Note {0}", value); }
+        if key == "vj.map.source.channel" { return @tr("vj.map.source.channel" => "ch {0}", value); }
         if key == "vj.map.waitingFor" { return @tr("vj.map.waitingFor" => "Waiting for a control, OSC message, DMX channel or key for {0}", value); }
         if key == "vj.map.linkingKnob" { return @tr("vj.map.linkingKnob" => "Linking knob {0}: click the numbers it moves", value); }
         if key == "vj.map.keyTaken" { return @tr("vj.map.keyTaken" => "{0} is used by Xhape. Press another key.", value); }
         if key == "vj.mappings.count" { return @tr("vj.mappings.count" => "{0} mapped", value); }
         if key == "vj.mapfile.conflictTitle" { return @tr("vj.mapfile.conflictTitle" => "Mappings that would be overwritten: {0}", value); }
+        if key == "error.value" { return @tr("error.value" => "The show has a value this version cannot read: {0}", value); }
+        if key == "error.missingMedia" { return @tr("error.missingMedia" => "The media file is missing: {0}", value); }
+        if key == "error.extracting" { return @tr("error.extracting" => "The media is still being unpacked: {0}", value); }
+        if key == "error.audio.gone" { return @tr("error.audio.gone" => "The audio device is not connected: {0}", value); }
+        if key == "error.limit" { return @tr("error.limit" => "The limit is {0}.", value); }
+        if key == "error.other" { return @tr("error.other" => "Could not complete the operation: {0}", value); }
         return key;
     }
 

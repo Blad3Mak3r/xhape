@@ -268,8 +268,7 @@ impl Converter {
     fn finished(self: &Rc<Self>, at: usize, result: Result<PathBuf, String>) {
         let (state, note) = match result {
             Ok(copy) => (1, self.say1("convert.done", &copy.to_string_lossy())),
-            Err(err) if err.starts_with("media.error.") => (2, self.say(&err)),
-            Err(err) => (2, err),
+            Err(err) => (2, crate::errors::told(&self.window.global::<Words>(), &err)),
         };
         {
             let mut shared = self.state.borrow_mut();

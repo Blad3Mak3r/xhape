@@ -17,6 +17,20 @@ export component KeyFocus inherits FocusScope {
     focus-lost => { root.ring = false; }
 }
 
+// The keyboard of a control drawn by hand: Tab stops on it, Return and Space do what a click does, and the focus ring
+// shows over it. It goes last in the control and fills it.
+export component KeyPress inherits KeyFocus {
+    callback pressed();
+    key-pressed(event) => {
+        if event.text == " " || event.text == Key.Return {
+            if !event.repeat { root.pressed(); }
+            return accept;
+        }
+        reject
+    }
+    FocusRing { shown: root.ring; }
+}
+
 // The bubble of a tooltip, as the `Tooltip { TipBubble { ... } }` of a widget shows it.
 export component TipBubble inherits Rectangle {
     in property <string> text;

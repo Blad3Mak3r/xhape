@@ -16,6 +16,7 @@ pub mod history;
 pub mod live;
 pub mod live_view;
 pub mod media;
+pub mod messages;
 pub mod modulation;
 pub mod osc_api;
 pub mod paths;

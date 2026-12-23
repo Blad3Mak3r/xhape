@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { TipBubble, ContextMenu, MenuEntry, MenuKind } from "widgets.slint";
+import { TipBubble, ContextMenu, FocusRing, KeyFocus, KeyPress, MenuEntry, MenuKind } from "widgets.slint";
 import { VjParam } from "vj-inspector.slint";
 
 // The dock of the VJ screen (plan item V5c), as `src/vj/Dock.tsx` and `src/vj/styles/dock.css` draw it: the leaves
@@ -135,6 +135,7 @@ component DockTabView inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+    KeyPress { pressed => { DockData.tab-picked(root.leaf, root.index); } }
     // `.vj-drop-mark`: where the dragged tab would be put.
     if drop.has-drag: Rectangle {
         x: 0px;
@@ -188,6 +189,8 @@ export component DockSashView inherits Rectangle {
         mouse-cursor: root.beside ? MouseCursor.col-resize : MouseCursor.row-resize;
         accessible-role: slider;
         accessible-label: @tr("vj.dock.resize" => "Resize the panels");
+        accessible-action-increment => { root.step(16px); }
+        accessible-action-decrement => { root.step(-16px); }
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 root.taken = self.pointer;
@@ -200,13 +203,27 @@ export component DockSashView inherits Rectangle {
         moved => { if self.pressed { DockData.sash-moved(root.at, self.pointer - root.taken, false); } }
         double-clicked => { DockData.sash-equalized(root.at); }
     }
+    // The arrows across it move it, Return gives both sides the same size.
+    function step(by: length) {
+        DockData.sash-taken(root.at);
+        DockData.sash-moved(root.at, by, true);
+    }
+    keys := KeyFocus {
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.meta || event.modifiers.alt { return reject; }
+            if event.text == (root.beside ? Key.LeftArrow : Key.UpArrow) { root.step(-16px); return accept; }
+            if event.text == (root.beside ? Key.RightArrow : Key.DownArrow) { root.step(16px); return accept; }
+            if event.text == Key.Return { DockData.sash-equalized(root.at); return accept; }
+            reject
+        }
+    }
     // The bar itself is the gap, in the middle of the hit area.
     Rectangle {
         x: root.beside ? (root.width - 4px) / 2 : 0px;
         y: root.beside ? 0px : (root.height - 4px) / 2;
         width: root.beside ? 4px : root.width;
         height: root.beside ? root.height : 4px;
-        background: touch.pressed ? Theme.phosphor : touch.has-hover ? Theme.phosphor-dim : transparent;
+        background: touch.pressed || keys.ring ? Theme.phosphor : touch.has-hover ? Theme.phosphor-dim : transparent;
     }
     Tooltip { TipBubble { text: @tr("vj.dock.equalTip" => "Double-click: equal sizes"); } }
 }

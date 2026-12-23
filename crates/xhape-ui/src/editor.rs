@@ -218,6 +218,10 @@ pub enum Run {
     ViewLive,
     Panic,
     SelectAll,
+    /// The item before or after (true) the one selected, on its track.
+    StepItem(bool),
+    /// The track above or under (true) the one selected.
+    StepTrack(bool),
     Delete,
     Deselect,
     Split,
@@ -343,6 +347,10 @@ impl Run {
             "viewLive" => Self::ViewLive,
             "panic" => Self::Panic,
             "selectAll" => Self::SelectAll,
+            "previousItem" => Self::StepItem(false),
+            "nextItem" => Self::StepItem(true),
+            "previousTrack" => Self::StepTrack(false),
+            "nextTrack" => Self::StepTrack(true),
             "delete" => Self::Delete,
             "deselect" => Self::Deselect,
             "split" => Self::Split,

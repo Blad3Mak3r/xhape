@@ -135,7 +135,10 @@ fn words_of(row: &Row) -> Vec<&Word> {
         Control::Select { options, .. } => found.extend(options.iter().map(|o| &o.word)),
         Control::Numbers(numbers) => found.extend(numbers.iter().map(|n| &n.tag)),
         Control::Text { placeholder, .. } => found.push(placeholder),
-        Control::Head(head) => found.extend(head.buttons.iter().map(|b| &b.label)),
+        Control::Head(head) => {
+            found.extend(head.buttons.iter().map(|b| &b.label));
+            found.extend(head.count.as_ref());
+        }
         Control::Buttons(buttons) => found.extend(buttons.iter().map(|b| &b.label)),
         Control::Menu { title, items } => {
             found.push(title);
@@ -406,5 +409,37 @@ fn inspector_headers_should_toggle_real_rows_in_the_native_view() {
         click("Transform");
         assert!(open("Clip") && open("Transform"));
         assert_eq!(model.row_count(), count);
+    }
+}
+
+/// Every way an error is told, and every key a mapping can name, has its words.
+#[test]
+fn every_error_and_every_named_key_should_have_its_words() {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = VjWindow::new().unwrap();
+    let words = window.global::<Words>();
+    let missing: Vec<&str> = xhape_app::messages::keys()
+        .filter(|key| {
+            words.invoke_label((*key).into()) == *key
+                && words.invoke_label1((*key).into(), "x".into()) == *key
+        })
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "no words in ui/words.slint for: {missing:#?}"
+    );
+    for code in [
+        "Space",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "Delete",
+        "Backspace",
+        "Enter",
+        "Insert",
+    ] {
+        let key = format!("vj.map.key.{code}");
+        assert_ne!(words.invoke_label(key.as_str().into()), key.as_str());
     }
 }

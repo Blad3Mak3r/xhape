@@ -354,7 +354,7 @@ impl VjEditor {
                 }
                 Err(err) => editor
                     .data()
-                    .set_message(format!("{}: {err}", asset.name).into()),
+                    .set_message(format!("{}: {}", asset.name, editor.told(&err)).into()),
             },
         );
     }
@@ -429,7 +429,7 @@ impl VjEditor {
             Ok(false) => {}
             Err(err) => {
                 log::warn!("the edit was refused: {err}");
-                self.data().set_message(err.to_string().into());
+                self.data().set_message(self.told(&err.to_string()).into());
                 self.inspector.borrow_mut().moved = false;
                 self.redraw_inspector();
             }

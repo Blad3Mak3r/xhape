@@ -92,8 +92,8 @@ export component ColourPalette inherits VerticalLayout {
                 private property <int> at: l * 8 + i;
                 // The last chip of the list adds a master.
                 visible: self.at <= root.masters.length && self.at < 16;
-                width: self.visible ? 18px : 0px;
-                height: self.visible ? 18px : 0px;
+                width: self.visible ? 22px : 0px;
+                height: self.visible ? 22px : 0px;
                 background: self.at < root.masters.length ? root.masters[self.at].colour : transparent;
                 border-radius: 3px;
                 border-width: self.at < root.masters.length && root.masters[self.at].id == root.master-id ? 2px : 1px;
@@ -137,7 +137,7 @@ export component ColourPalette inherits VerticalLayout {
         for tone[t] in [0, 1, 2, 3]: HorizontalLayout {
             spacing: 2px;
             for step[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
-                height: 12px;
+                height: 16px;
                 background: tone == 0 ? Colors.hsv(0, 0, step / 11)
                     : Colors.hsv(step * 30, tone == 1 ? 0.45 : 0.9, tone == 3 ? 0.55 : tone == 1 ? 1 : 0.95);
                 border-radius: 2px;

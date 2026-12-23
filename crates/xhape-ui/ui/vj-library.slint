@@ -1,6 +1,6 @@
 import { VerticalPane } from "scroll.slint";
 import { Theme } from "theme.slint";
-import { Icon, Segment, Segments, Select, TipBubble } from "widgets.slint";
+import { Icon, Segment, Segments, Select, TipBubble, FocusRing, KeyFocus, KeyPress } from "widgets.slint";
 import { MenuEntry } from "widgets/menu.slint";
 
 // The library panel of the VJ screen (plan item V5a): the show's media, the generators and the effects, as
@@ -134,6 +134,10 @@ export global LibraryData {
     callback width-changed(int, length);
     // What a drag of an entry carries as text, and what a drop of it names: a clip, a file, a generator or an effect
     // (empty for anything else); `effect-of` only for an effect.
+    // The list under the keyboard: the entry the arrows go to from one (columns, rows), and what Return does with it,
+    // which for a file, a generator or an effect is to put it on the cell or the clip that is selected.
+    pure callback stepped(int, int, int, int) -> int;
+    callback item-used(int, int);
     pure callback transfer(string) -> data-transfer;
     pure callback payload-of(data-transfer) -> string;
     pure callback effect-of(data-transfer) -> string;
@@ -199,6 +203,7 @@ component ImportKey inherits Rectangle {
         Text { text: LibraryData.import-label; color: touch.has-hover ? Theme.ink : Theme.ink-dim; font-size: 12px; vertical-alignment: center; }
     }
     touch := TouchArea { clicked => { LibraryData.import-clicked(); } }
+    KeyPress { pressed => { LibraryData.import-clicked(); } }
     Tooltip { TipBubble { text: LibraryData.import-tip; } }
 }
 
@@ -232,6 +237,7 @@ component HeadKey inherits Rectangle {
         enabled: root.enabled;
         clicked => { root.clicked(); }
     }
+    KeyPress { enabled: root.enabled; pressed => { root.clicked(); } }
     if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
 }
 
@@ -715,6 +721,7 @@ component ExpandKey inherits Rectangle {
         height: 14px;
     }
     touch := TouchArea { clicked => { root.toggle(); } }
+    KeyPress { pressed => { root.toggle(); } }
     Tooltip { TipBubble { text: root.floating ? LibraryData.shrink-tip : LibraryData.expand-tip; } }
 }
 
@@ -730,6 +737,7 @@ export component LibraryBody inherits Rectangle {
         flick.content-y = -max(0px, min(root.list.focus-y - 12px, flick.content-height - flick.height));
     }
     changed width => { LibraryData.width-changed(root.tab, self.width); }
+    changed tab => { LibraryData.width-changed(root.tab, self.width); }
     init => { LibraryData.width-changed(root.tab, self.width); }
 
     // The second row of the head of the media tab: where the files come from, and what the folders can do.
@@ -838,6 +846,30 @@ export component LibraryBody inherits Rectangle {
             height: parent.height;
             interactive: false;
             content-height: max(root.list.content-height, parent.height);
+            keys := KeyFocus {
+                property <int> at: -1;
+                function go(dx: int, dy: int) {
+                    self.at = LibraryData.stepped(root.tab, self.at, dx, dy);
+                    if self.at >= 0 {
+                        flick.content-y = clamp(clamp(flick.content-y, -root.list.items[self.at].y, flick.height - root.list.items[self.at].y - root.list.items[self.at].h), min(0px, flick.height - flick.content-height), 0px);
+                    }
+                }
+                changed ring => {
+                    if self.ring && (self.at < 0 || self.at >= root.list.items.length) { self.at = -1; self.go(1, 0); }
+                }
+                key-pressed(event) => {
+                    if event.modifiers.control || event.modifiers.meta || event.modifiers.alt { return reject; }
+                    if event.text == Key.LeftArrow { self.go(-1, 0); return accept; }
+                    if event.text == Key.RightArrow { self.go(1, 0); return accept; }
+                    if event.text == Key.UpArrow { self.go(0, -1); return accept; }
+                    if event.text == Key.DownArrow { self.go(0, 1); return accept; }
+                    if event.text == " " || event.text == Key.Return {
+                        if !event.repeat { LibraryData.item-used(root.tab, self.at); }
+                        return accept;
+                    }
+                    reject
+                }
+            }
             for item[i] in root.list.items: Rectangle {
                 x: item.x;
                 y: item.y;
@@ -859,6 +891,7 @@ export component LibraryBody inherits Rectangle {
                 }
                 if item.kind == 3: PresetCard { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
                 if item.kind == 4: ManageKey { x: 0px; y: 0px; width: parent.width; height: parent.height; item: item; at: i; tab: root.tab; }
+                FocusRing { shown: keys.ring && keys.at == i; border-color: Theme.ink; }
             }
         }
         if root.list.items.length == 0 && root.list.empty != "": VerticalLayout {

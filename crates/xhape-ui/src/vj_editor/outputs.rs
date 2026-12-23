@@ -71,7 +71,7 @@ impl VjEditor {
                 }
                 Err(err) => {
                     log::warn!("the snapshot was not saved: {err}");
-                    editor.data().set_message(err.into());
+                    editor.data().set_message(editor.told(&err).into());
                 }
             },
         );
@@ -137,7 +137,7 @@ impl VjEditor {
                     .set_message(editor.say("setup.video.presetExported").into()),
                 Some(Err(err)) => {
                     log::warn!("the video output was not exported: {err}");
-                    editor.data().set_message(err.into());
+                    editor.data().set_message(editor.told(&err).into());
                 }
                 None => {}
             },
@@ -167,7 +167,7 @@ impl VjEditor {
                 }
                 Err(err) => {
                     log::warn!("the recording did not start: {err}");
-                    editor.data().set_message(err.into());
+                    editor.data().set_message(editor.told(&err).into());
                 }
             },
         );

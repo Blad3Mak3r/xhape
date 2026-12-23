@@ -11746,3 +11746,295 @@ msgstr "Fader de color"
 msgctxt "colour.palette"
 msgid "Colour palette"
 msgstr "Paleta de color"
+
+msgctxt "vj.map.source.key"
+msgid "Key"
+msgstr "Tecla"
+
+msgctxt "vj.map.source.note"
+msgid "Note {0}"
+msgstr "Nota {0}"
+
+msgctxt "vj.map.source.channel"
+msgid "ch {0}"
+msgstr "canal {0}"
+
+msgctxt "vj.map.key.Space"
+msgid "Space"
+msgstr "Espacio"
+
+msgctxt "vj.map.key.Home"
+msgid "Home"
+msgstr "Inicio"
+
+msgctxt "vj.map.key.End"
+msgid "End"
+msgstr "Fin"
+
+msgctxt "vj.map.key.PageUp"
+msgid "Page Up"
+msgstr "Re Pág"
+
+msgctxt "vj.map.key.PageDown"
+msgid "Page Down"
+msgstr "Av Pág"
+
+msgctxt "vj.map.key.Delete"
+msgid "Delete"
+msgstr "Supr"
+
+msgctxt "vj.map.key.Backspace"
+msgid "Backspace"
+msgstr "Retroceso"
+
+msgctxt "vj.map.key.Enter"
+msgid "Enter"
+msgstr "Intro"
+
+msgctxt "vj.map.key.Insert"
+msgid "Insert"
+msgstr "Insert"
+
+msgctxt "error.noProject"
+msgid "No show is open."
+msgstr "No hay ningún show abierto."
+
+msgctxt "error.neverSaved"
+msgid "Save the show first."
+msgstr "Guarda antes el show."
+
+msgctxt "error.changedSaving"
+msgid "The show changed while it was being saved. Save it again."
+msgstr "El show cambió mientras se guardaba. Vuelve a guardarlo."
+
+msgctxt "error.cancelled"
+msgid "Cancelled."
+msgstr "Cancelado."
+
+msgctxt "error.newerProject"
+msgid "This show was made with a newer version of Xhape. Update Xhape to open it."
+msgstr "Este show se hizo con una versión más nueva de Xhape. Actualiza Xhape para abrirlo."
+
+msgctxt "error.notProject"
+msgid "This is not an Xhape show, or the file is damaged."
+msgstr "No es un show de Xhape o el archivo está dañado."
+
+msgctxt "error.notMappings"
+msgid "This is not a mappings file, or it is damaged."
+msgstr "No es un archivo de asignaciones o está dañado."
+
+msgctxt "error.badPreset"
+msgid "This preset cannot be read."
+msgstr "No se puede leer este preset."
+
+msgctxt "error.outOfRange"
+msgid "The value is out of range."
+msgstr "El valor está fuera de rango."
+
+msgctxt "error.latency"
+msgid "The latency must be between -1000 and 1000 ms."
+msgstr "La latencia debe estar entre -1000 y 1000 ms."
+
+msgctxt "error.tapTwice"
+msgid "Tap at least twice."
+msgstr "Pulsa al menos dos veces."
+
+msgctxt "error.nameTaken"
+msgid "That name is already used."
+msgstr "Ese nombre ya está en uso."
+
+msgctxt "error.needsName"
+msgid "Enter a name that is not empty or too long."
+msgstr "Escribe un nombre que no esté vacío ni sea demasiado largo."
+
+msgctxt "error.tooLong"
+msgid "The text is too long."
+msgstr "El texto es demasiado largo."
+
+msgctxt "error.lastOne"
+msgid "The last one cannot be removed."
+msgstr "No se puede quitar el último."
+
+msgctxt "error.maskPoints"
+msgid "A mask needs at least three points."
+msgstr "Una máscara necesita al menos tres puntos."
+
+msgctxt "error.noEmptyCell"
+msgid "The layer has no empty cell in this deck."
+msgstr "La capa no tiene celdas libres en este deck."
+
+msgctxt "error.noClipPlays"
+msgid "No clip is playing on that layer."
+msgstr "No hay ningún clip en esa capa."
+
+msgctxt "error.groupInside"
+msgid "A group cannot go inside itself."
+msgstr "Un grupo no puede ir dentro de sí mismo."
+
+msgctxt "error.compositionOnly"
+msgid "This effect only works on the composition."
+msgstr "Este efecto solo funciona en la composición."
+
+msgctxt "error.notModulated"
+msgid "This value cannot be modulated."
+msgstr "Este valor no se puede modular."
+
+msgctxt "error.pointTaken"
+msgid "There is a point there already."
+msgstr "Ya hay un punto ahí."
+
+msgctxt "error.cutInside"
+msgid "The cut must fall inside the clip."
+msgstr "El corte debe caer dentro del clip."
+
+msgctxt "error.tooMany"
+msgid "There are too many to add another."
+msgstr "Hay demasiados para añadir otro."
+
+msgctxt "error.noSound"
+msgid "The file has no sound."
+msgstr "El archivo no tiene sonido."
+
+msgctxt "error.noPicture"
+msgid "The file has no video."
+msgstr "El archivo no tiene vídeo."
+
+msgctxt "error.unreadable"
+msgid "The file cannot be read. It may be damaged or in a format Xhape does not know."
+msgstr "No se puede leer el archivo. Puede estar dañado o en un formato que Xhape no conoce."
+
+msgctxt "error.noHap"
+msgid "This version of Xhape cannot write HAP video."
+msgstr "Esta versión de Xhape no puede escribir vídeo HAP."
+
+msgctxt "error.converting"
+msgid "A video is already being converted."
+msgstr "Ya se está convirtiendo un vídeo."
+
+msgctxt "error.audio.none"
+msgid "This computer has no default audio output. Choose a device in Preferences."
+msgstr "Este ordenador no tiene una salida de audio predeterminada. Elige un dispositivo en Preferencias."
+
+msgctxt "error.audio.format"
+msgid "The audio device does not support the channels or sample rate it was asked for."
+msgstr "El dispositivo de audio no admite los canales o la frecuencia de muestreo pedidos."
+
+msgctxt "error.audio.service"
+msgid "The system audio service is not running."
+msgstr "El servicio de audio del sistema no está en marcha."
+
+msgctxt "error.audio.stopped"
+msgid "The output is not running."
+msgstr "La salida no está en marcha."
+
+msgctxt "error.recordingVoice"
+msgid "Stop the microphone recording first."
+msgstr "Detén antes la grabación del micrófono."
+
+msgctxt "error.midi.gone"
+msgid "The MIDI port is not connected."
+msgstr "El puerto MIDI no está conectado."
+
+msgctxt "error.midi.none"
+msgid "MIDI is not available on this computer."
+msgstr "MIDI no está disponible en este ordenador."
+
+msgctxt "error.microphone"
+msgid "The microphone is not available. Check that it is connected and that Xhape may use it."
+msgstr "El micrófono no está disponible. Comprueba que está conectado y que Xhape tiene permiso para usarlo."
+
+msgctxt "error.recording"
+msgid "A recording is already running."
+msgstr "Ya hay una grabación en marcha."
+
+msgctxt "error.notRecording"
+msgid "No recording is running."
+msgstr "No hay ninguna grabación en marcha."
+
+msgctxt "error.stopShow"
+msgid "Stop the show first."
+msgstr "Detén antes el show."
+
+msgctxt "error.graphics"
+msgid "The graphics card did not respond."
+msgstr "La tarjeta gráfica no ha respondido."
+
+msgctxt "error.gone"
+msgid "That is no longer there."
+msgstr "Eso ya no existe."
+
+msgctxt "error.file.missing"
+msgid "The file or folder is not there."
+msgstr "El archivo o la carpeta no está."
+
+msgctxt "error.file.denied"
+msgid "The system does not allow it. Check the permissions of the file or folder."
+msgstr "El sistema no lo permite. Comprueba los permisos del archivo o la carpeta."
+
+msgctxt "error.file.busy"
+msgid "Another program is using the file."
+msgstr "Otro programa está usando el archivo."
+
+msgctxt "error.file.full"
+msgid "The disk is full."
+msgstr "El disco está lleno."
+
+msgctxt "error.file.other"
+msgid "The system could not read or write the file."
+msgstr "El sistema no ha podido leer o escribir el archivo."
+
+msgctxt "error.value"
+msgid "The show has a value this version cannot read: {0}"
+msgstr "El show tiene un valor que esta versión no puede leer: {0}"
+
+msgctxt "error.missingMedia"
+msgid "The media file is missing: {0}"
+msgstr "Falta el archivo multimedia: {0}"
+
+msgctxt "error.extracting"
+msgid "The media is still being unpacked: {0}"
+msgstr "El archivo multimedia todavía se está extrayendo: {0}"
+
+msgctxt "error.audio.gone"
+msgid "The audio device is not connected: {0}"
+msgstr "El dispositivo de audio no está conectado: {0}"
+
+msgctxt "error.limit"
+msgid "The limit is {0}."
+msgstr "El límite es {0}."
+
+msgctxt "error.other"
+msgid "Could not complete the operation: {0}"
+msgstr "No se pudo completar la operación: {0}"
+
+msgctxt "shortcuts.action.previousItem"
+msgid "Select the previous item"
+msgstr "Seleccionar el elemento anterior"
+
+msgctxt "shortcuts.action.nextItem"
+msgid "Select the next item"
+msgstr "Seleccionar el elemento siguiente"
+
+msgctxt "shortcuts.action.previousTrack"
+msgid "Select the track above"
+msgstr "Seleccionar la pista de arriba"
+
+msgctxt "shortcuts.action.nextTrack"
+msgid "Select the track below"
+msgstr "Seleccionar la pista de abajo"
+
+msgctxt "vj.library.noCell"
+msgid "Select a cell of the grid first."
+msgstr "Selecciona antes una celda de la rejilla."
+
+msgctxt "vj.grid.keys"
+msgid "Arrow keys choose a cell, Return launches it and F2 names it"
+msgstr "Las flechas eligen una celda, Intro la lanza y F2 le cambia el nombre"
+
+msgctxt "vj.ao.hide"
+msgid "Hide or show {0}"
+msgstr "Ocultar o mostrar {0}"
+
+msgctxt "vj.grid.name"
+msgid "Clip grid"
+msgstr "Rejilla de clips"

@@ -146,7 +146,7 @@ impl VjEditor {
 
     fn mapfile_failed(&self, why: &str) {
         log::warn!("the mappings file was not used: {why}");
-        self.data().set_message(why.into());
+        self.data().set_message(self.told(why).into());
     }
 
     /// The question was answered: the file is read as `choice` says, and the question goes.
@@ -210,7 +210,7 @@ impl VjEditor {
             .lines(&project.vj, &project.videos)
             .iter()
             .map(|line| ClashRow {
-                source: line.source.as_str().into(),
+                source: line.source.text(&say, &with).into(),
                 was: line.existing.text(&say, &with).into(),
                 now: line.incoming.text(&say, &with).into(),
                 keep: line.keep,

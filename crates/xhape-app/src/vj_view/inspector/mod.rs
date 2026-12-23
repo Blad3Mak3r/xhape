@@ -472,7 +472,7 @@ pub struct Head {
     /// Drawn dim: the effect is bypassed.
     pub dim: bool,
     /// A second line of small text under the name.
-    pub count: Option<String>,
+    pub count: Option<Word>,
 }
 
 /// What a row holds.

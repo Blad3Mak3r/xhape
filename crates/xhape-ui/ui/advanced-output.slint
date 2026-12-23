@@ -2,7 +2,7 @@ import { EyedropperLayer } from "eyedropper.slint";
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { TitleBar } from "title-bar.slint";
-import { Button, ButtonVariant, Icon, Segments, TextField, TipBubble } from "widgets.slint";
+import { Button, ButtonVariant, Icon, Segments, TextField, TipBubble, KeyPress } from "widgets.slint";
 import { InspectorBody, VjParam } from "vj-inspector.slint";
 
 // The Advanced Output window (plan item V6b), as `src/vj/AdvancedOutput.tsx` draws it: the screens with their slices
@@ -156,7 +156,8 @@ component AoSwitch inherits Rectangle {
         border-radius: 5px;
         background: root.on ? Theme.ink : Theme.ink-dim;
     }
-    TouchArea { clicked => { root.flipped(); } }
+    TouchArea { y: -4px; height: parent.height + 8px; clicked => { root.flipped(); } }
+    KeyPress { pressed => { root.flipped(); } }
 }
 
 // A small key with an icon and words, as the tree's `+ Slice`.
@@ -190,6 +191,7 @@ component AddKey inherits Rectangle {
         }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+    KeyPress { pressed => { root.clicked(); } }
 }
 
 // The screens, their slices and masks.
@@ -236,6 +238,7 @@ component Tree inherits Rectangle {
                             }
                         }
                     }
+                    KeyPress { enabled: row.kind != 3; pressed => { AoData.row-clicked(at, false); } }
                     if row.selected: Rectangle {
                         x: 0;
                         y: 0;
@@ -289,6 +292,12 @@ component Tree inherits Rectangle {
                             eye := TouchArea {
                                 clicked => { AoData.row-hidden(at); }
                             }
+                            accessible-role: button;
+                            accessible-label: @tr("vj.ao.hide" => "Hide or show {0}", row.name);
+                            accessible-checkable: true;
+                            accessible-checked: !row.hidden;
+                            accessible-action-default => { AoData.row-hidden(at); }
+                            KeyPress { pressed => { AoData.row-hidden(at); } }
                         }
                     }
                     if row.kind == 3: HorizontalLayout {
@@ -518,6 +527,7 @@ component AoToggle inherits Rectangle {
         height: 16px;
     }
     touch := TouchArea { clicked => { root.flipped(); } }
+    KeyPress { pressed => { root.flipped(); } }
     Tooltip { TipBubble { text: root.tip; } }
 }
 

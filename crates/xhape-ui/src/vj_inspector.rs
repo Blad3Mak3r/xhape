@@ -202,7 +202,12 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
                 .fold
                 .as_ref()
                 .map_or(-1, |(_, folded)| i32::from(*folded));
-            param.count = head.count.clone().unwrap_or_default().into();
+            param.count = head
+                .count
+                .as_ref()
+                .map(|count| text(count, say))
+                .unwrap_or_default()
+                .into();
             param.dim = head.dim;
             param.buttons = buttons(&head.buttons, say, &mut sig);
             sig.push_str(&format!("h{}{:?}{}", param.fold, head.count, head.dim));
