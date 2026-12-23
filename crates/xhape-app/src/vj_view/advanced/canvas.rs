@@ -28,6 +28,8 @@ pub struct Block {
     pub rotation: f32,
     pub selected: bool,
     pub hidden: bool,
+    /// It lights LEDs, so they can be shown over it.
+    pub leds: bool,
 }
 
 /// A slice's corners or a mask's points on a screen (the output stage).
@@ -253,6 +255,7 @@ impl Canvas {
                     rotation: slice.rotation,
                     selected,
                     hidden: slice.hidden,
+                    leds: slice.pixels.is_some() && !slice.hidden,
                 });
             }
             // A selected one is above the others.

@@ -34,6 +34,8 @@ export struct AoBlock {
     name: string,
     selected: bool,
     hidden: bool,
+    // Its LEDs are shown, so nothing is laid over them.
+    leds: bool,
 }
 
 // A slice's corners or a mask's points on a screen (the output stage), as the commands of a path in a box 1000 high and `aspect` times that wide.
@@ -93,6 +95,11 @@ export global AoData {
     in property <bool> snap-on;
     in property <bool> guides-on;
     in property <bool> linked-on;
+    in property <bool> leds-on;
+    // A slice of the screen lights LEDs, and what each is sent, drawn where it takes it from.
+    in property <bool> has-leds;
+    in property <bool> show-leds;
+    in property <image> leds;
     in property <string> grid-w;
     in property <string> grid-h;
     in property <string> snap-d;
@@ -105,7 +112,7 @@ export global AoData {
     callback pattern-flipped();
     // The files: 0 save a preset, 1 load one, 2 export the screen's slices as SVG, 3 import them.
     callback file-asked(int);
-    // A switch of the tools: 0 grid, 1 snap, 2 guides, 3 linked points.
+    // A switch of the tools: 0 grid, 1 snap, 2 guides, 3 linked points, 4 LEDs.
     callback tool-flipped(int);
     callback tool-typed(int, string);
     callback screen-added();
@@ -334,6 +341,14 @@ component Canvas inherits Rectangle {
         source: AoData.picture;
         image-fit: fill;
     }
+    if AoData.has-leds && AoData.show-leds: Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: AoData.leds;
+        image-fit: fill;
+    }
     if AoData.grid-path != "": Path {
         x: 0;
         y: 0;
@@ -353,7 +368,7 @@ component Canvas inherits Rectangle {
         width: block.w * root.width;
         height: block.h * root.height;
         visible: block.rotation == 0;
-        background: block.selected ? #b4e96624 : #b6b0a61f;
+        background: block.leds ? transparent : block.selected ? #b4e96624 : #b6b0a61f;
         border-width: 1px;
         border-color: block.selected ? Theme.phosphor : Theme.ink-dim;
         opacity: block.hidden ? 0.4 : 1;
@@ -378,7 +393,7 @@ component Canvas inherits Rectangle {
         viewbox-width: 1000 * AoData.aspect;
         viewbox-height: 1000;
         commands: block.commands;
-        fill: block.selected ? #b4e96624 : #b6b0a61f;
+        fill: block.leds ? transparent : block.selected ? #b4e96624 : #b6b0a61f;
         stroke: block.selected ? Theme.phosphor : Theme.ink-dim;
         stroke-width: 1px;
         opacity: block.hidden ? 0.4 : 1;
@@ -589,7 +604,7 @@ component Middle inherits Rectangle {
                 Rectangle {
                     y: (parent.height - self.height) / 2;
                     height: 28px;
-                    width: 2px + 4 * 24px + 3 * 2px + 2px;
+                    width: switches.preferred-width;
                     background: Theme.vj-well;
                     border-radius: Theme.radius-control;
                     switches := HorizontalLayout {
@@ -619,6 +634,12 @@ component Middle inherits Rectangle {
                             on: AoData.linked-on;
                             tip: @tr("vj.ao.linked" => "Linked points");
                             flipped => { AoData.tool-flipped(3); }
+                        }
+                        if AoData.has-leds: AoToggle {
+                            icon: "leds";
+                            on: AoData.leds-on;
+                            tip: @tr("vj.ao.leds" => "Show the colour of each LED");
+                            flipped => { AoData.tool-flipped(4); }
                         }
                     }
                 }

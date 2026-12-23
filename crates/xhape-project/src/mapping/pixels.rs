@@ -12,6 +12,8 @@ use crate::{DmxProtocol, MAX_UNIVERSE, ProjectError, Result, UNIVERSE_SIZE};
 /// Most pixels across or down a slice, and most in all.
 pub const MAX_PIXEL_SIDE: u16 = 512;
 pub const MAX_PIXELS: usize = 8192;
+/// The most the colours can be bent, see [`PixelMap::gamma`].
+pub const MAX_PIXEL_GAMMA: f32 = 3.0;
 
 /// The order the lamps of a pixel take their channels in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +98,8 @@ pub struct PixelMap {
     pub channel: u16,
     /// How bright the LEDs are, 0 to 1 of the picture.
     pub level: f32,
+    /// The power the colours are raised to, for LEDs that take light and not picture values: 1 sends them as they are.
+    pub gamma: f32,
 }
 
 impl Default for PixelMap {
@@ -111,6 +115,7 @@ impl Default for PixelMap {
             universe: 0,
             channel: 1,
             level: 1.0,
+            gamma: 1.0,
         }
     }
 }
@@ -175,6 +180,14 @@ impl PixelMap {
         (column, row)
     }
 
+    /// The colour of every cell, row after row from the slice's top left, as its LED is sent it (see [`Self::write`]).
+    pub fn colours(&self, picture: Rgba<'_>, corners: [Point; 4]) -> Vec<[u8; 3]> {
+        let columns = usize::from(self.columns);
+        (0..self.count())
+            .map(|at| self.colour(picture, corners, (at % columns, at / columns)))
+            .collect()
+    }
+
     /// Writes the colours of the part of `picture` between `corners` (its top left, top right, bottom right and
     /// bottom left) into `frames`; where two maps share a channel the higher value wins. No picture is black.
     pub fn write(&self, picture: Option<Rgba<'_>>, corners: [Point; 4], frames: &mut PixelFrames) {
@@ -197,7 +210,7 @@ impl PixelMap {
         }
     }
 
-    /// The mean colour of a cell, at the map's level.
+    /// The mean colour of a cell, bent by the map's gamma and at its level.
     fn colour(
         &self,
         (rgba, (width, height)): Rgba<'_>,
@@ -236,7 +249,10 @@ impl PixelMap {
                 }
             }
         }
-        sum.map(|v| (v / (nu * nv) as f32 * self.level).round() as u8)
+        sum.map(|v| {
+            let mean = v / (nu * nv) as f32 / 255.0;
+            (mean.powf(self.gamma) * self.level * 255.0).round() as u8
+        })
     }
 
     /// Keeps the numbers in range; a map that runs past the last universe is left to [`Self::validate`].
@@ -250,6 +266,11 @@ impl PixelMap {
             .clamp(1, UNIVERSE_SIZE + 1 - self.order.channels());
         self.level = if self.level.is_finite() {
             self.level.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.gamma = if self.gamma.is_finite() {
+            self.gamma.clamp(1.0, MAX_PIXEL_GAMMA)
         } else {
             1.0
         };
@@ -272,6 +293,9 @@ impl PixelMap {
         }
         if !(0.0..=1.0).contains(&self.level) {
             return invalid("the level is out of range");
+        }
+        if !(1.0..=MAX_PIXEL_GAMMA).contains(&self.gamma) {
+            return invalid("the gamma is out of range");
         }
         if self.host.chars().any(char::is_whitespace) {
             return invalid("a host has no spaces");
@@ -351,6 +375,24 @@ mod tests {
         assert_eq!(frames[&0][4], 64);
         assert_eq!(PixelOrder::Rgbw.values([200, 120, 100]), [100, 20, 0, 100]);
         assert_eq!(PixelOrder::Grbw.values([200, 120, 100]), [20, 100, 0, 100]);
+    }
+
+    #[test]
+    fn the_colours_should_be_what_the_leds_are_sent_whatever_the_wiring() {
+        // Half red, then white.
+        let picture: Vec<u8> = [[128, 0, 0, 255], [255; 4]].concat();
+        let mut two = map(2, 1);
+        two.start = PixelStart::TopRight;
+        two.order = PixelOrder::Bgr;
+        two.gamma = 2.0;
+        two.level = 0.5;
+        assert_eq!(
+            two.colours((&picture, (2, 1)), FULL_CORNERS),
+            [[32, 0, 0], [128; 3]]
+        );
+        let mut frames = PixelFrames::new();
+        two.write(Some((&picture, (2, 1))), FULL_CORNERS, &mut frames);
+        assert_eq!(frames[&0][..6], [128, 128, 128, 0, 0, 32]);
     }
 
     #[test]
