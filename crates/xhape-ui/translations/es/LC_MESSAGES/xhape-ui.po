@@ -1875,6 +1875,78 @@ msgctxt "setup.video.blendOverlapsHint"
 msgid "Fades every slice, on all the screens, over exactly the part of the picture it shares with its neighbour, so that the projectors blend."
 msgstr "Funde cada slice, en todas las pantallas, justo en la parte de la imagen que comparte con su vecino, para que los proyectores se mezclen."
 
+msgctxt "vj.pixels.title"
+msgid "LED pixels over DMX"
+msgstr "Píxeles LED por DMX"
+
+msgctxt "vj.pixels.on"
+msgid "Send to LEDs"
+msgstr "Enviar a LEDs"
+
+msgctxt "vj.pixels.note"
+msgid "Sends this slice's part of the picture to LEDs over Art-Net or sACN, a pixel for each cell, whether the output window is open or not."
+msgstr "Envía la parte de la imagen de este slice a LEDs por Art-Net o sACN, un píxel por celda, esté abierta o no la ventana de salida."
+
+msgctxt "vj.pixels.columns"
+msgid "Pixels across"
+msgstr "Píxeles a lo ancho"
+
+msgctxt "vj.pixels.rows"
+msgid "Pixels down"
+msgstr "Píxeles a lo alto"
+
+msgctxt "vj.pixels.wiring"
+msgid "Wiring"
+msgstr "Cableado"
+
+msgctxt "vj.pixels.wiring.rows"
+msgid "Rows"
+msgstr "Filas"
+
+msgctxt "vj.pixels.wiring.rowsZigzag"
+msgid "Rows, there and back"
+msgstr "Filas, ida y vuelta"
+
+msgctxt "vj.pixels.wiring.columns"
+msgid "Columns"
+msgstr "Columnas"
+
+msgctxt "vj.pixels.wiring.columnsZigzag"
+msgid "Columns, there and back"
+msgstr "Columnas, ida y vuelta"
+
+msgctxt "vj.pixels.start"
+msgid "First pixel"
+msgstr "Primer píxel"
+
+msgctxt "vj.pixels.order"
+msgid "Colour order"
+msgstr "Orden de color"
+
+msgctxt "vj.pixels.protocol"
+msgid "Protocol"
+msgstr "Protocolo"
+
+msgctxt "vj.pixels.host"
+msgid "Host"
+msgstr "Host"
+
+msgctxt "vj.pixels.universe"
+msgid "Universe"
+msgstr "Universo"
+
+msgctxt "vj.pixels.channel"
+msgid "First channel"
+msgstr "Primer canal"
+
+msgctxt "vj.pixels.level"
+msgid "Level, %"
+msgstr "Nivel, %"
+
+msgctxt "vj.pixels.end"
+msgid "Ends at"
+msgstr "Termina en"
+
 msgctxt "setup.video.softEdge"
 msgid "Soft edge, in % of the slice"
 msgstr "Borde suave, en % del slice"

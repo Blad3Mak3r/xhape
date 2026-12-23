@@ -4,12 +4,13 @@
 
 use std::rc::Rc;
 
-use xhape_project::VideoAsset;
 use xhape_project::mapping::{
     Axis, CardMode, EdgeField, MAIN_SCREEN, MAX_MESH_CELLS, MappingOp, Mask, MaskOp, MaskShape,
-    Numbering, RectField, Scheme, ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
+    Numbering, PixelMap, PixelOrder, PixelStart, PixelWiring, RectField, Scheme, ScreenOp, Size,
+    Slice, SliceSource, TestCard, VideoScreen,
 };
 use xhape_project::vj::Vj;
+use xhape_project::{DmxProtocol, VideoAsset};
 
 use super::select::{Kind, Selection};
 use super::words::{Arg, Word};
@@ -632,6 +633,7 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
         })]),
     );
     rows.push(Row::new(k("setup.video.blendOverlapsHint"), Body::Note));
+    pixel_rows(rows, &sid, slice);
 }
 
 /// The cells of the mesh that bends the slice: 1 by 1 is none.
@@ -691,6 +693,199 @@ fn mesh_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice) {
             ),
         );
     }
+}
+
+/// The edits of a slice's pixel mapping: the map as it is, with the one change.
+struct PixelEdit {
+    screen: String,
+    slice: String,
+    map: PixelMap,
+}
+
+impl PixelEdit {
+    fn with(&self, change: impl FnOnce(&mut PixelMap)) -> Outcome {
+        let mut map = self.map.clone();
+        change(&mut map);
+        self.set(Some(map))
+    }
+
+    fn set(&self, pixels: Option<PixelMap>) -> Outcome {
+        mapping(
+            &self.screen,
+            MappingOp::SetPixels {
+                id: self.slice.clone(),
+                pixels,
+            },
+        )
+    }
+}
+
+/// A typed number of the pixel mapping.
+fn pixel_number(
+    label: &'static str,
+    value: u16,
+    edit: &Rc<PixelEdit>,
+    set: fn(&mut PixelMap, u16),
+) -> Row {
+    let edit = Rc::clone(edit);
+    Row::new(
+        k(label),
+        Body::Text {
+            value: value.to_string(),
+            placeholder: None,
+        },
+    )
+    .typing(move |text| {
+        text.trim()
+            .parse()
+            .map_or(Outcome::Nothing, |v| edit.with(|map| set(map, v)))
+    })
+}
+
+/// A dropdown of one of the choices of the pixel mapping.
+fn pixel_choice<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    all: &'static [(T, &'static str)],
+    current: T,
+    edit: &Rc<PixelEdit>,
+    set: fn(&mut PixelMap, T),
+) -> Row {
+    let edit = Rc::clone(edit);
+    // A name with a dot is a key to translate; the others are the names of the hardware.
+    let word = |name: &'static str| {
+        if name.contains('.') {
+            k(name)
+        } else {
+            Word::raw(name)
+        }
+    };
+    Row::new(
+        k(label),
+        Body::Select {
+            options: all.iter().map(|(_, name)| word(name)).collect(),
+            current: all.iter().position(|(choice, _)| *choice == current),
+        },
+    )
+    .picking(move |at| {
+        all.get(at).map_or(Outcome::Nothing, |(choice, _)| {
+            edit.with(|map| set(map, *choice))
+        })
+    })
+}
+
+const WIRINGS: [(PixelWiring, &str); 4] = [
+    (PixelWiring::Rows, "vj.pixels.wiring.rows"),
+    (PixelWiring::RowsZigzag, "vj.pixels.wiring.rowsZigzag"),
+    (PixelWiring::Columns, "vj.pixels.wiring.columns"),
+    (PixelWiring::ColumnsZigzag, "vj.pixels.wiring.columnsZigzag"),
+];
+const STARTS: [(PixelStart, &str); 4] = [
+    (PixelStart::TopLeft, "setup.video.cornerName.topLeft"),
+    (PixelStart::TopRight, "setup.video.cornerName.topRight"),
+    (
+        PixelStart::BottomRight,
+        "setup.video.cornerName.bottomRight",
+    ),
+    (PixelStart::BottomLeft, "setup.video.cornerName.bottomLeft"),
+];
+const ORDERS: [(PixelOrder, &str); 8] = [
+    (PixelOrder::Rgb, "RGB"),
+    (PixelOrder::Rbg, "RBG"),
+    (PixelOrder::Grb, "GRB"),
+    (PixelOrder::Gbr, "GBR"),
+    (PixelOrder::Brg, "BRG"),
+    (PixelOrder::Bgr, "BGR"),
+    (PixelOrder::Rgbw, "RGBW"),
+    (PixelOrder::Grbw, "GRBW"),
+];
+const PROTOCOLS: [(DmxProtocol, &str); 2] = [
+    (DmxProtocol::Artnet, "Art-Net"),
+    (DmxProtocol::Sacn, "sACN"),
+];
+
+/// The LEDs the slice is sent to over DMX.
+fn pixel_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice) {
+    head(rows, "vj.pixels.title");
+    let edit = Rc::new(PixelEdit {
+        screen: screen.into(),
+        slice: slice.id.clone(),
+        map: slice.pixels.clone().unwrap_or_default(),
+    });
+    rows.push(
+        Row::new(k("vj.pixels.on"), Body::Flag(slice.pixels.is_some())).flipping({
+            let edit = Rc::clone(&edit);
+            move |on| edit.set(on.then(|| edit.map.clone()))
+        }),
+    );
+    rows.push(Row::new(k("vj.pixels.note"), Body::Note));
+    let Some(map) = &slice.pixels else {
+        return;
+    };
+    let (universe, channel) = map.end();
+    rows.extend([
+        pixel_number("vj.pixels.columns", map.columns, &edit, |m, v| {
+            m.columns = v;
+        }),
+        pixel_number("vj.pixels.rows", map.rows, &edit, |m, v| m.rows = v),
+        pixel_choice("vj.pixels.wiring", &WIRINGS, map.wiring, &edit, |m, v| {
+            m.wiring = v;
+        }),
+        pixel_choice("vj.pixels.start", &STARTS, map.start, &edit, |m, v| {
+            m.start = v;
+        }),
+        pixel_choice("vj.pixels.order", &ORDERS, map.order, &edit, |m, v| {
+            m.order = v;
+        }),
+        pixel_choice(
+            "vj.pixels.protocol",
+            &PROTOCOLS,
+            map.protocol,
+            &edit,
+            |m, v| m.protocol = v,
+        ),
+        Row::new(
+            k("vj.pixels.host"),
+            Body::Text {
+                value: map.host.clone(),
+                placeholder: Some(Word::raw("192.168.1.50")),
+            },
+        )
+        .typing({
+            let edit = Rc::clone(&edit);
+            move |text| edit.with(|map| map.host = text.into())
+        }),
+        pixel_number("vj.pixels.universe", map.universe, &edit, |m, v| {
+            m.universe = v;
+        }),
+        pixel_number("vj.pixels.channel", map.channel, &edit, |m, v| {
+            m.channel = v;
+        }),
+        Row::new(
+            k("vj.pixels.level"),
+            Body::Slider {
+                text: percent(map.level),
+                fraction: map.level,
+            },
+        )
+        .sliding({
+            let edit = Rc::clone(&edit);
+            move |level| edit.with(|map| map.level = level)
+        })
+        .typing({
+            let edit = Rc::clone(&edit);
+            move |text| {
+                text.trim()
+                    .trim_end_matches('%')
+                    .trim()
+                    .parse::<f32>()
+                    .map_or(Outcome::Nothing, |v| edit.with(|m| m.level = v / 100.0))
+            }
+        }),
+        Row::new(
+            k("vj.pixels.end"),
+            Body::Fact(Word::raw(format!("{universe}:{channel}"))),
+        ),
+    ]);
 }
 
 /// The ready-made shapes of a mask, with the key of the word for each.
