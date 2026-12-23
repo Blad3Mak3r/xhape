@@ -119,6 +119,7 @@ impl App {
     /// pixel mapping and the one that follows the project's screens with the output windows. They end when the app
     /// is dropped. Give the app its windowing (see [`Self::set_windowing`]) first.
     pub fn start_background(self: &Arc<Self>) {
+        self.restore_lighting_network();
         analysis::start(self);
         modulation::start(self);
         vj::link::start(self);

@@ -26,6 +26,16 @@ impl Preferences {
     }
 }
 
+fn use_network(interface: Option<NetworkInterface>) {
+    match &interface {
+        Some(NetworkInterface { name, address }) => {
+            log::info!("Art-Net and sACN leave by {name} ({address})");
+        }
+        None => log::info!("Art-Net and sACN leave by the interface the system chooses"),
+    }
+    xhape_engine::network::choose(interface);
+}
+
 impl App {
     fn read_preferences<T>(&self, get: impl FnOnce(&Preferences) -> T) -> T {
         let mut guard = self
@@ -43,6 +53,13 @@ impl App {
 
     pub fn timecode_inputs(&self) -> (Option<Microphone>, Option<String>) {
         self.read_preferences(|prefs| (prefs.ltc_in.clone(), prefs.mtc_in.clone()))
+    }
+
+    /// Sends the lights by the interface the user chose, from the start.
+    pub(crate) fn restore_lighting_network(&self) {
+        if let Some(interface) = self.read_preferences(|prefs| prefs.lighting_network.clone()) {
+            use_network(Some(interface));
+        }
     }
 
     pub fn preferences_get(&self) -> Result<Preferences, String> {
@@ -63,6 +80,9 @@ impl App {
         next.warning = None;
         save(&path, &next)?;
         next.revision = current.revision + 1;
+        if next.lighting_network != current.lighting_network {
+            use_network(next.lighting_network.clone());
+        }
         *current = next.clone();
         drop(guard);
         let next = next.sent();

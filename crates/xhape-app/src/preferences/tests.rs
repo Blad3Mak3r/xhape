@@ -113,6 +113,22 @@ fn named_hardware_routes_survive_preferences_roundtrip_and_driver_switch_clears_
     assert!(prefs.audio_routes.is_empty());
 }
 #[test]
+fn the_lighting_network_is_saved_with_its_name_and_address_and_can_be_cleared() {
+    let mut prefs = Preferences::default();
+    let interface = NetworkInterface {
+        name: "Ethernet".into(),
+        address: [10, 0, 0, 5].into(),
+    };
+    let change = |interface| Change::LightingNetwork { interface };
+    prefs.apply(change(Some(interface.clone()))).unwrap();
+    let loaded: Preferences =
+        serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
+    assert_eq!(loaded.lighting_network, Some(interface));
+    prefs.apply(change(None)).unwrap();
+    assert_eq!(prefs.lighting_network, None);
+}
+
+#[test]
 fn locale_changes_do_not_count_as_hardware_changes() {
     let before = Preferences::default();
     let mut after = before.clone();

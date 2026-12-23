@@ -21,6 +21,9 @@ pub enum Change {
     Analysis {
         source: Option<AnalysisSource>,
     },
+    LightingNetwork {
+        interface: Option<NetworkInterface>,
+    },
     AudioRoute {
         id: String,
         field: String,
@@ -89,6 +92,7 @@ impl Preferences {
                     });
             }
             Change::Analysis { source } => self.analysis = source,
+            Change::LightingNetwork { interface } => self.lighting_network = interface,
             Change::AudioRoute { id, field, text } => {
                 if !xhape_project::routing::valid_id(&id) {
                     return Err("invalid audio output id".into());
