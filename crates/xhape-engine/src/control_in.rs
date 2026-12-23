@@ -17,7 +17,7 @@ use midir::{Ignore, MidiInput, MidiInputConnection};
 
 use crate::artnet::{ARTNET_PORT, DmxFrame, parse_art_dmx};
 use crate::control::{KeyMsg, MidiMsg, OscMessage, decode_midi_message, decode_osc};
-use crate::devices::find_by_name;
+use crate::devices::{DeviceError, find_by_name, list_midi_inputs};
 
 const MIDI_CLIENT_NAME: &str = "Xhape control";
 
@@ -31,6 +31,8 @@ const PACKET: usize = 4096;
 /// bindings of the cues and the mappings of the VJ grid, which the thread that receives it knows.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
+    /// The MIDI port was opened, with this name: what comes next is heard on it.
+    Port(String),
     /// A note, control change, program change or pitch bend of the port that is open.
     Midi(MidiMsg),
     /// An OSC message, from the socket.
@@ -88,6 +90,12 @@ impl MidiListener {
             name,
             _connection: connection,
         })
+    }
+
+    /// Whether the port a name hint refers to is connected now.
+    pub fn is_connected(hint: &str, index: usize) -> Result<bool, DeviceError> {
+        let ports = list_midi_inputs()?;
+        Ok(find_by_name(hint, &ports, index, |port| &port.name).is_some())
     }
 
     /// The name of the port as the system lists it.

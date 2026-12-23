@@ -113,6 +113,7 @@ export global Words {
         if key == "prefs.off" { return @tr("prefs.off" => "Off"); }
         if key == "prefs.default" { return @tr("prefs.default" => "System default"); }
         if key == "prefs.browse" { return @tr("prefs.browse" => "Choose…"); }
+        if key == "prefs.oscNetwork" { return @tr("prefs.oscNetwork" => "OSC from other devices on the network"); }
         if key == "prefs.port" { return @tr("prefs.port" => "UDP port"); }
         if key == "prefs.universe" { return @tr("prefs.universe" => "Universe (blank for all)"); }
         if key == "prefs.feedback" { return @tr("prefs.feedback" => "MIDI feedback"); }
@@ -614,6 +615,7 @@ export global Words {
         if key == "show.status.delay" { return @tr("show.status.delay" => "Waiting before next entry"); }
         if key == "show.status.completed" { return @tr("show.status.completed" => "Show completed"); }
         if key == "show.status.blocked" { return @tr("show.status.blocked" => "Blocked · stop and check outputs"); }
+        if key == "show.sendsFailed" { return @tr("show.sendsFailed" => "Some MIDI, OSC or DMX messages did not go out · check those outputs"); }
         if key == "show.go.start" { return @tr("show.go.start" => "GO · Start entry"); }
         if key == "show.go.resume" { return @tr("show.go.resume" => "GO · Continue"); }
         if key == "show.go.devamp" { return @tr("show.go.devamp" => "GO · Exit loop after this turn"); }
@@ -1906,6 +1908,7 @@ export global Words {
         if key == "live.at" { return @tr("live.at" => "At {0}", value); }
         if key == "live.notes.left" { return @tr("live.notes.left" => "{0} left", value); }
         if key == "panic.sent" { return @tr("panic.sent" => "MIDI panic sent (ports: {0})", value); }
+        if key == "transport.failed" { return @tr("transport.failed" => "The transport did not do it: {0}", value); }
         if key == "panic.failed" { return @tr("panic.failed" => "MIDI panic could not reach: {0}", value); }
         if key == "show.turn" { return @tr("show.turn" => "Turn {0}", value); }
         if key == "show.sourceSummary" { return @tr("show.sourceSummary" => "Timeline: {0}", value); }

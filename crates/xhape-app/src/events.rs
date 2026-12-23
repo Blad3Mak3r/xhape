@@ -34,6 +34,10 @@ pub enum Event {
     TimelineAdvanced(Box<ProjectState>),
     /// The programme's audio device, lost while the output ran, can be opened again.
     OutputDeviceBack,
+    /// The remote control asked for something of the transport or the show and it was not done; why.
+    TransportFailed(String),
+    /// The MIDI panic of the remote control did not reach everything: the ports, or why.
+    PanicFailed(String),
     /// What only the window can do, asked by the remote control: open the output to play, switch
     /// the view.
     ControlAction(WindowAction),

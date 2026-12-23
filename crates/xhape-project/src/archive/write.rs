@@ -24,7 +24,8 @@ use crate::preview::{StoredPreview, preview_path};
 /// `preview_from` (the file the project was opened or saved as).
 ///
 /// The archive is written to a temporary file next to `path` and renamed over it, so a failed
-/// save leaves any existing file untouched.
+/// save leaves any existing file untouched. It is on the disk before the rename, so a power cut does
+/// too.
 pub fn save(
     path: &Path,
     project: &Project,
@@ -54,6 +55,12 @@ impl PreparedSave {
     pub(crate) fn commit(mut self) -> Result<()> {
         fs::rename(&self.temp, &self.target)?;
         self.temp.clear();
+        // The rename itself is only on the disk once the folder is. The save is good either way, and
+        // some network folders refuse it.
+        #[cfg(unix)]
+        if let Some(folder) = self.target.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = File::open(folder).and_then(|folder| folder.sync_all());
+        }
         Ok(())
     }
 }
@@ -175,7 +182,8 @@ fn write_archive(
 
     // Close the source handles before the caller renames over a possible source archive.
     drop(open_sources);
-    zip.finish()?;
+    // On the disk before the caller renames it over the project: a power cut must find one or the other.
+    zip.finish()?.sync_all()?;
     Ok(())
 }
 

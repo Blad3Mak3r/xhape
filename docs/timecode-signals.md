@@ -450,6 +450,10 @@ start-up, so the deb and rpm declare it as a dependency; JACK loads `libjack` on
 one driver: a project that stored an ALSA device name and names no driver looks it up on the default driver, which is
 PipeWire on a PipeWire system, and shows it as not connected until the device is chosen again.
 
+**System default.** On ALSA the default can be listed and still not open (a machine whose sound server ALSA does not
+reach). Then the first that opens of `pulse`, `pipewire` and the physical outputs takes its place, never the null device;
+`OutputInfo.device` says which, and when none opens the error names those tried. The other systems do not fall back.
+
 ## Lost outputs
 
 A device or port that fails while the output runs is reported output by output. `Position.ltcLost` and

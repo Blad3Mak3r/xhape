@@ -1447,6 +1447,7 @@ impl CueEditor {
                     Ok(report) => editor.say_with("panic.failed", &[&report.failed.join(", ")]),
                     Err(err) => {
                         log::warn!("the MIDI panic did not go out: {err}");
+                        editor.panic_failed(&err);
                         return;
                     }
                 };
@@ -3390,9 +3391,10 @@ impl CueEditor {
         }
         self.background(
             move |app| app.send_transport(command).map_err(|err| err.to_string()),
-            |_, sent| {
+            |editor, sent| {
                 if let Err(err) = sent {
                     log::warn!("the transport did not answer: {err}");
+                    editor.transport_failed(&err);
                 }
             },
         );
@@ -3419,6 +3421,19 @@ impl CueEditor {
             Some(frame) => self.reopen_output_then(Command::Seek(frame)),
             None => self.reopen_output(),
         }
+    }
+
+    /// Play, Stop or a jump was not done: the operator is told why.
+    pub(crate) fn transport_failed(&self, error: &str) {
+        self.window
+            .global::<crate::TimelineData>()
+            .set_message(self.say1("transport.failed", error).into());
+    }
+
+    pub(crate) fn panic_failed(&self, what: &str) {
+        self.window
+            .global::<crate::TimelineData>()
+            .set_message(self.say1("panic.failed", what).into());
     }
 
     pub(crate) fn autosave_failed(&self) {
@@ -3468,7 +3483,10 @@ impl CueEditor {
             |editor, opened| {
                 match opened {
                     Ok(info) => editor.state.borrow_mut().info = Some(info),
-                    Err(err) => log::warn!("the output did not open: {err}"),
+                    Err(err) => {
+                        log::warn!("the output did not open: {err}");
+                        editor.transport_failed(&err);
+                    }
                 }
                 editor.refresh();
             },

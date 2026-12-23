@@ -24,18 +24,22 @@ the page shows ("Missing"), never an error.
 | Edit view, Live view | Switches the view, as Ctrl+1 / Ctrl+2. Refused while the show plays, and while the show is locked (Edit only). |
 | MIDI panic | Stops the transport, then sends All Sound Off, Reset All Controllers and All Notes Off on all 16 channels of every MIDI port the project uses (its MIDI tracks and MTC outputs). It works with no output open and is never refused by the show lock. The window has it as the press-and-hold button of the Live bar, Transport > MIDI panic and **Ctrl+Shift+P** (Cmd+Shift+P on macOS). |
 
-Cue, step and seek actions need an output open (it is the transport's). Without one they are ignored and logged.
+Cue, step and seek actions need an output open (it is the transport's). Without one they are ignored and logged. When
+Play, Stop, GO or the MIDI panic fails, from the window or from a remote control, the status line says why.
 
 ## MIDI
 
 Choose the input port, press **Learn** after picking an action, and touch the pad. Notes (velocity above 0), control
 changes (value above 0) and program changes trigger; releases and the rest of the traffic a controller sends are ignored.
 One pad runs one action: learning a pad that already has one replaces it. Ports are remembered by name, and ports with
-the same name are told apart by their place, as the MTC outputs do.
+the same name are told apart by their place, as the MTC outputs do. A controller that is unplugged is looked for once a
+second and works again when it is back, with nothing to touch; so does one whose port was in use by another program.
 
 ## OSC
 
-Enable it and pick a UDP port (default **9000**). The addresses are fixed:
+Enable it and pick a UDP port (default **9000**). OSC has no password, so Xhape hears only this computer until you turn on
+**OSC from other devices on the network**, which a tablet or a Stream Deck on another machine needs: anyone on that
+network can then run the show. An installation that already listened to the network keeps doing it. The addresses are fixed:
 
 | Address | Argument |
 | --- | --- |
@@ -176,6 +180,7 @@ step. The format is in [project-format.md](project-format.md#mappings-file-xhape
 
 - `xhape-engine/src/control.rs` decodes MIDI and OSC, maps them to a `ControlAction` and finds the frame of a cue action. It
   is pure and tested without hardware. `control_in.rs` holds the MIDI input port and the UDP socket.
+- `crates/xhape-app/src/control/midi.rs` watches the MIDI port on `xhape-control-midi` and reopens it.
 - `crates/xhape-app/src/control/` keeps the preferences, opens the inputs when the app starts or the preferences change, and runs
   the `xhape-control` thread that executes the actions. The inputs live as long as the app, not as long as an output: the
   output is closed and reopened on every timeline change.

@@ -52,6 +52,8 @@ export global ShowData {
     in property <bool> go-enabled;
     in property <bool> cancel-devamp;
     in property <bool> blocked;
+    // What went wrong without stopping the show.
+    in property <string> warning;
     in property <bool> waiting;
     in property <string> notes;
     in property <string> caption;
@@ -148,6 +150,7 @@ export component ShowHead inherits Rectangle {
                 if ShowData.turn != "": Text { text: ShowData.turn; color: root.amber ? Theme.amber : Theme.ink-dim; font-size: 13px; }
                 if ShowData.devamp != "": Text { text: ShowData.devamp; color: Theme.amber; font-size: 13px; font-weight: Theme.weight-semibold; }
             }
+            if ShowData.warning != "": Text { text: ShowData.warning; color: Theme.amber; font-size: 13px; font-weight: Theme.weight-semibold; overflow: elide; }
             HorizontalLayout {
                 spacing: 16px;
                 alignment: start;

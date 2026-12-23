@@ -354,6 +354,17 @@ impl VjEditor {
         );
     }
 
+    /// Play, Stop or a jump was not done: the operator is told why.
+    pub(crate) fn transport_failed(&self, error: &str) {
+        self.data()
+            .set_message(self.say1("transport.failed", error).into());
+    }
+
+    pub(crate) fn panic_failed(&self, what: &str) {
+        self.data()
+            .set_message(self.say1("panic.failed", what).into());
+    }
+
     pub(crate) fn autosave_failed(&self) {
         self.data().set_message(self.say("autosave.failed").into());
     }
@@ -2345,9 +2356,10 @@ impl VjEditor {
         }
         self.background(
             move |app| app.send_transport(command).map_err(|err| err.to_string()),
-            |_, sent| {
+            |editor, sent| {
                 if let Err(err) = sent {
                     log::warn!("the transport did not answer: {err}");
+                    editor.transport_failed(&err);
                 }
             },
         );
@@ -2379,7 +2391,10 @@ impl VjEditor {
             |editor, opened| {
                 match opened {
                     Ok(info) => editor.state.borrow_mut().info = Some(info),
-                    Err(err) => log::warn!("the output did not open: {err}"),
+                    Err(err) => {
+                        log::warn!("the output did not open: {err}");
+                        editor.transport_failed(&err);
+                    }
                 }
                 editor.refresh();
             },

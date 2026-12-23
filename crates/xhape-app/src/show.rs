@@ -142,6 +142,8 @@ pub struct ShowState {
     pub cues: Vec<xhape_engine::cues::Cue>,
     pub duration_frames: Option<u64>,
     pub duration_text: Option<String>,
+    /// A MIDI, OSC or DMX message could not be sent since the show was prepared. The show goes on.
+    pub sends_failed: bool,
 }
 
 pub(crate) fn state(output: &SharedOutput) -> Option<ShowState> {
@@ -163,7 +165,9 @@ pub(crate) fn state(output: &SharedOutput) -> Option<ShowState> {
         }
     };
     let clock = Clock::new(48_000, entry.timeline.timecode.frame_rate);
+    let faults = reader.faults();
     Some(ShowState {
+        sends_failed: faults.mtc_errors + faults.cue_errors > 0,
         setlist_name: plan.overview.name.clone(),
         running_order: plan.overview.progress(
             &entry.entry.id,

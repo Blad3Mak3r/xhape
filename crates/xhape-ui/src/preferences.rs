@@ -484,6 +484,7 @@ impl Data {
                 }
                 rows.push(toggle("osc", "OSC".into(), c.osc.enabled));
                 rows.push(field("port", t("port"), c.osc.port.to_string()));
+                rows.push(toggle("oscnet", t("oscNetwork"), c.osc.from_network()));
                 rows.push(toggle("tcp", "OSC · TCP".into(), c.osc.tcp_enabled));
                 rows.push(toggle("artnet", "DMX · Art-Net".into(), c.artnet.enabled));
                 rows.push(field(
@@ -863,7 +864,7 @@ impl Data {
                     index,
                 }
             }
-            "midi" | "feedback" | "osc" | "tcp" | "port" | "artnet" | "universe" => {
+            "midi" | "feedback" | "osc" | "oscnet" | "tcp" | "port" | "artnet" | "universe" => {
                 let mut c = self.control.clone();
                 match id {
                     "midi" => {
@@ -874,6 +875,7 @@ impl Data {
                     }
                     "feedback" => c.midi.feedback = on,
                     "osc" => c.osc.enabled = on,
+                    "oscnet" => c.osc.set_from_network(on),
                     "tcp" => c.osc.tcp_enabled = on,
                     "port" => {
                         c.osc.port = text

@@ -160,11 +160,11 @@ pub struct VjRunner {
 }
 
 impl VjRunner {
-    pub fn new(app: Arc<App>, learn: SharedLearn, port: String) -> Self {
+    pub fn new(app: Arc<App>, learn: SharedLearn) -> Self {
         Self {
             app,
             learn,
-            port,
+            port: String::new(),
             held: HashSet::new(),
             taps: Vec::new(),
             started: Instant::now(),
@@ -172,6 +172,11 @@ impl VjRunner {
             dmx: DmxState::default(),
             dmx_learn: DmxLearn::default(),
         }
+    }
+
+    /// The controller was opened, with this name.
+    pub fn set_port(&mut self, port: String) {
+        self.port = port;
     }
 
     /// How long the thread may wait for the next message before it has to look at the gesture

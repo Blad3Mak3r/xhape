@@ -240,6 +240,7 @@ impl Renderer {
                             show.tick.go = crate::show::GoAction::None;
                         }
                         self.shared.cue_failed();
+                        self.shared.show_journal_failed();
                     }
                 }
                 self.transport.advance(count);

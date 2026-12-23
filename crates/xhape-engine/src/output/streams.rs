@@ -99,7 +99,9 @@ pub(super) struct OpenedDevice {
     format: SampleFormat,
 }
 
-/// Opens the device `hint` names with the fewest channels that cover `needed`, at `rate`.
+/// Opens the device `hint` names with the fewest channels that cover `needed`, at `rate`. When the
+/// system default cannot be opened the first of [`devices::default_fallbacks`] that can takes its
+/// place; the name of the opened device says which. The error names all that was tried.
 pub(super) fn open_device(
     hint: &str,
     driver: Option<&str>,
@@ -113,6 +115,33 @@ pub(super) fn open_device(
             OutputError::DeviceMissing(hint.to_owned())
         }
     })?;
+    let failed = match open_as(device, hint, needed, rate) {
+        Err(OutputError::Stream(error)) if hint.is_empty() => error,
+        result => return result,
+    };
+    let mut tried = Vec::new();
+    for device in devices::default_fallbacks(driver) {
+        let name = devices::device_name(&device).unwrap_or_default();
+        if let Ok(opened) = open_as(device, &name, needed, rate) {
+            return Ok(opened);
+        }
+        tried.push(name);
+    }
+    if tried.is_empty() {
+        return Err(OutputError::Stream(failed));
+    }
+    Err(OutputError::Stream(format!(
+        "{failed} (also tried: {})",
+        tried.join(", ")
+    )))
+}
+
+fn open_as(
+    device: cpal::Device,
+    hint: &str,
+    needed: u16,
+    rate: u32,
+) -> Result<OpenedDevice, OutputError> {
     let name = device
         .description()
         .map(|description| description.name().to_owned())

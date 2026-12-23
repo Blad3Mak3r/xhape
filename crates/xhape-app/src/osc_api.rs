@@ -297,7 +297,7 @@ impl Server {
         let output = self.app.output().clone();
         if let Some(state) = show::state(&output) {
             json!({"setlistId":state.setlist_id,"entryId":state.entry_id,"timelineId":state.timeline_id,"name":state.name,"next":state.next,
-                "status":state.tick.status,"go":state.tick.go,"turn":state.tick.turn,"devampPending":state.tick.devamp_pending,"position":state.position,"frameRate":state.frame_rate,"currentCue":state.live.current,"nextCue":state.live.next,"running":state.live.running,"outputs":transport::show_reader(&output).map(|r|r.audio_routes()),"tracks":self.track_snapshot()})
+                "status":state.tick.status,"go":state.tick.go,"turn":state.tick.turn,"devampPending":state.tick.devamp_pending,"position":state.position,"frameRate":state.frame_rate,"currentCue":state.live.current,"nextCue":state.live.next,"running":state.live.running,"sendsFailed":state.sends_failed,"outputs":transport::show_reader(&output).map(|r|r.audio_routes()),"tracks":self.track_snapshot()})
         } else {
             json!({"position":transport::show_reader(&output).map(|r|r.position())})
         }

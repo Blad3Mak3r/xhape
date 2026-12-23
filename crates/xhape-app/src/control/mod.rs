@@ -44,12 +44,14 @@ use xhape_project::vj_mapping::{Command as VjCommand, Target};
 pub mod bindings;
 mod dispatch;
 mod lights;
+mod midi;
 mod open;
 mod prefs;
 
 pub use self::dispatch::WindowAction;
 use self::dispatch::*;
 use self::lights::*;
+use self::midi::{MidiLink, SharedLinkState, read};
 pub use self::prefs::normalize;
 use self::prefs::*;
 
@@ -81,12 +83,25 @@ pub struct OscPrefs {
     pub port: u16,
 }
 
+impl OscPrefs {
+    /// Whether other devices of the network can reach it: OSC has no password, so this is a choice.
+    pub fn from_network(&self) -> bool {
+        self.bind_address
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| !address.is_loopback())
+    }
+
+    pub fn set_from_network(&mut self, on: bool) {
+        self.bind_address = if on { "0.0.0.0" } else { "127.0.0.1" }.into();
+    }
+}
+
 impl Default for OscPrefs {
     fn default() -> Self {
         Self {
             enabled: false,
             port: DEFAULT_OSC_PORT,
-            bind_address: "0.0.0.0".into(),
+            bind_address: "127.0.0.1".into(),
             tcp_enabled: true,
         }
     }
@@ -156,7 +171,7 @@ pub struct ControlView {
 /// the inputs first, which ends the thread.
 #[derive(Default)]
 struct Running {
-    midi: Option<MidiListener>,
+    midi: Option<MidiLink>,
     osc: Option<OscServer>,
     artnet: Option<ArtnetListener>,
     /// Where the window's keys go. The worker ends when this and the inputs are dropped.
@@ -183,7 +198,7 @@ impl Drop for Running {
 struct Engine {
     prefs: ControlPrefs,
     running: Running,
-    midi: LinkState,
+    midi: SharedLinkState,
     osc: LinkState,
     artnet: LinkState,
 }
