@@ -72,6 +72,8 @@ export component Checkbox inherits Rectangle {
         vertical-alignment: root.wrap ? top : center;
     }
     touch := TouchArea {
+        y: -3px;
+        height: parent.height + 6px;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? MouseCursor.default : MouseCursor.not-allowed;
         clicked => { root.flip(); }

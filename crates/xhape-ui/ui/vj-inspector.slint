@@ -322,7 +322,8 @@ component ParamSwitch inherits Rectangle {
         background: root.on ? Theme.ink : Theme.ink-dim;
         animate x { duration: Theme.duration-fast; easing: Motion.ease; }
     }
-    TouchArea { clicked => { root.flipped(!root.on); } }
+    TouchArea { y: -3px; height: parent.height + 6px; clicked => { root.flipped(!root.on); } }
+    KeyPress { pressed => { root.flipped(!root.on); } }
 }
 
 // One row of the inspector.

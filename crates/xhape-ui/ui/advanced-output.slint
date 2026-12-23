@@ -156,7 +156,8 @@ component AoSwitch inherits Rectangle {
         border-radius: 5px;
         background: root.on ? Theme.ink : Theme.ink-dim;
     }
-    TouchArea { clicked => { root.flipped(); } }
+    TouchArea { y: -4px; height: parent.height + 8px; clicked => { root.flipped(); } }
+    KeyPress { pressed => { root.flipped(); } }
 }
 
 // A small key with an icon and words, as the tree's `+ Slice`.

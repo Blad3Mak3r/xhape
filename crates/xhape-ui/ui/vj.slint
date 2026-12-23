@@ -1384,7 +1384,8 @@ component LayerName inherits Rectangle {
                 width: 12px;
                 height: 12px;
             }
-            fold-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, 2); } }
+            fold-touch := TouchArea { x: -4px; y: -4px; width: 24px; height: 24px; clicked => { VjData.layer-toggled(root.at, 2); } }
+            KeyPress { pressed => { VjData.layer-toggled(root.at, 2); } }
             Tooltip { TipBubble { text: root.layer.collapsed ? @tr("vj.layer.expand" => "Expand layer") : @tr("vj.layer.collapse" => "Collapse layer"); } }
         }
         Text {
@@ -1487,15 +1488,15 @@ component LayerName inherits Rectangle {
         }
         // `.vj-ab`
         Rectangle {
-            width: 2 * 17px;
-            height: 16px;
+            width: 2 * 22px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
             background: Theme.vj-well;
             border-radius: Theme.radius-control;
             clip: true;
             for letter[i] in ["A", "B"]: Rectangle {
-                x: i * 17px;
-                width: 17px;
+                x: i * 22px;
+                width: 22px;
                 background: root.layer.side == i + 1 ? Theme.vj-ctl-hi : transparent;
                 accessible-role: button;
                 accessible-label: @tr("vj.layer.side" => "Crossfader side") + " " + letter;
@@ -1757,7 +1758,8 @@ component GroupName inherits Rectangle {
                 width: 12px;
                 height: 12px;
             }
-            fold-touch := TouchArea { clicked => { VjData.layer-toggled(root.at, 2); } }
+            fold-touch := TouchArea { x: -4px; y: -4px; width: 24px; height: 24px; clicked => { VjData.layer-toggled(root.at, 2); } }
+            KeyPress { pressed => { VjData.layer-toggled(root.at, 2); } }
             Tooltip { TipBubble { text: root.layer.collapsed ? @tr("vj.group.expand" => "Expand group") : @tr("vj.group.collapse" => "Collapse group"); } }
         }
         Text {

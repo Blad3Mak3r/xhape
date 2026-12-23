@@ -28,7 +28,12 @@ export component ScrollBar inherits Rectangle {
             root.moved(clamp((position - root.grab) / root.travel, 0, 1) * root.max-offset);
         }
     }
+    // Wider than the bar, towards the content, so that it is easy to take.
     touch := TouchArea {
+        x: root.vertical ? -5px : 0px;
+        y: root.vertical ? 0px : -5px;
+        width: root.vertical ? parent.width + 5px : parent.width;
+        height: root.vertical ? parent.height : parent.height + 5px;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 root.grab = (root.vertical ? self.mouse-y : self.mouse-x) - root.travel * clamp(root.offset / root.max-offset, 0, 1);
