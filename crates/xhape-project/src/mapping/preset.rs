@@ -4,7 +4,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Composition, VideoScreen, validate_screens};
+use super::{
+    Composition, Fixture, VideoScreen, link_fixtures, used_fixtures, validate_fixtures,
+    validate_screens,
+};
 use crate::{Project, ProjectError, Result, ShowOutputs};
 
 const VERSION: u32 = 1;
@@ -15,6 +18,9 @@ pub struct OutputPreset {
     version: u32,
     composition: Option<Composition>,
     screens: Vec<VideoScreen>,
+    /// The fixtures the slices use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fixtures: Vec<Fixture>,
 }
 
 impl OutputPreset {
@@ -23,6 +29,7 @@ impl OutputPreset {
             version: VERSION,
             composition: output.composition,
             screens: output.screens.clone(),
+            fixtures: used_fixtures(&output.fixtures, &output.screens),
         }
     }
 
@@ -51,6 +58,13 @@ impl OutputPreset {
         }
         project.output.composition = self.composition;
         project.output.screens = screens;
+        // A fixture the show already has stays as the show has it.
+        for fixture in self.fixtures {
+            if !project.output.fixtures.iter().any(|f| f.id == fixture.id) {
+                project.output.fixtures.push(fixture);
+            }
+        }
+        link_fixtures(&project.output.fixtures, &mut project.output.screens);
         Ok(())
     }
 
@@ -64,6 +78,7 @@ impl OutputPreset {
         if let Some(size) = self.composition {
             size.validate()?;
         }
+        validate_fixtures(&self.fixtures)?;
         validate_screens(&self.screens)
     }
 }

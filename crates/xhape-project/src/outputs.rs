@@ -32,6 +32,9 @@ pub struct ShowOutputs {
     /// the first video, or 1920 x 1080 without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub composition: Option<crate::mapping::Composition>,
+    /// The LED fixtures the slices of the screens can use.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fixtures: Vec<crate::mapping::Fixture>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,6 +84,7 @@ impl ShowOutputs {
             Ok(())
         }
         crate::mapping::validate_screens(&self.screens)?;
+        crate::mapping::validate_fixtures(&self.fixtures)?;
         if let Some(composition) = &self.composition {
             composition.validate()?;
         }
@@ -161,6 +165,7 @@ impl From<OutputConfig> for ShowOutputs {
             audio: Vec::new(),
             screens: Vec::new(),
             composition: None,
+            fixtures: Vec::new(),
             metronome: routes
                 .metronome
                 .as_ref()

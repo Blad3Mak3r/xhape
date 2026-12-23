@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use xhape_project::graph::Library;
-use xhape_project::mapping::{Composition, VideoScreen};
+use xhape_project::mapping::{Composition, Fixture, VideoScreen};
 use xhape_project::vj::{self, VjOp};
-use xhape_project::{AudioAsset, Meta, Project, ProjectMode, TrackKind, VideoAsset};
+use xhape_project::{AudioAsset, Meta, Project, ProjectMode, ShowOutputs, TrackKind, VideoAsset};
 
 /// How many steps each history keeps.
 pub const HISTORY_LIMIT: usize = 200;
@@ -30,28 +30,41 @@ pub enum OutputChange {
         before: Option<Composition>,
         after: Option<Composition>,
     },
-    /// Screens and composition at once, as a preset or a file of slices changes them.
-    Mapping {
-        before: (Vec<VideoScreen>, Option<Composition>),
-        after: (Vec<VideoScreen>, Option<Composition>),
-    },
+    /// Screens, composition and fixtures at once, as a preset, a file of slices or a fixture changes them.
+    Mapping { before: Mapping, after: Mapping },
     /// A video or image added to the project's media, at `index` of `Project::videos`.
     Media { asset: VideoAsset, index: usize },
+}
+
+/// The whole mapping of the video output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mapping {
+    screens: Vec<VideoScreen>,
+    composition: Option<Composition>,
+    fixtures: Vec<Fixture>,
+}
+
+impl Mapping {
+    fn of(output: &ShowOutputs) -> Self {
+        Self {
+            screens: output.screens.clone(),
+            composition: output.composition,
+            fixtures: output.fixtures.clone(),
+        }
+    }
 }
 
 /// Mapping and media of a newly created document, independently of either undo history.
 #[derive(Debug, Clone, PartialEq)]
 struct OutputBaseline {
-    screens: Vec<VideoScreen>,
-    composition: Option<Composition>,
+    mapping: Mapping,
     videos: Vec<VideoAsset>,
 }
 
 impl OutputBaseline {
     fn of(project: &Project) -> Self {
         Self {
-            screens: project.output.screens.clone(),
-            composition: project.output.composition,
+            mapping: Mapping::of(&project.output),
             videos: project.videos.clone(),
         }
     }
@@ -239,12 +252,12 @@ fn rebase(project: &mut Project, change: &OutputChange, forward: bool) -> bool {
             changed
         }
         OutputChange::Mapping { before, after } => {
-            let (screens, composition) = if forward { after } else { before };
-            let changed =
-                project.output.screens != *screens || project.output.composition != *composition;
+            let value = if forward { after } else { before };
+            let changed = Mapping::of(&project.output) != *value;
             if changed {
-                project.output.screens = screens.clone();
-                project.output.composition = *composition;
+                project.output.screens = value.screens.clone();
+                project.output.composition = value.composition;
+                project.output.fixtures = value.fixtures.clone();
             }
             changed
         }
@@ -255,14 +268,16 @@ fn rebase(project: &mut Project, change: &OutputChange, forward: bool) -> bool {
 /// or one added media entry changed.
 fn output_change(before: &Project, after: &Project) -> Option<OutputChange> {
     let (old, new) = (&before.output, &after.output);
+    let whole = || OutputChange::Mapping {
+        before: Mapping::of(old),
+        after: Mapping::of(new),
+    };
     let change = match (
         old.screens != new.screens,
         old.composition != new.composition,
     ) {
-        (true, true) => OutputChange::Mapping {
-            before: (old.screens.clone(), old.composition),
-            after: (new.screens.clone(), new.composition),
-        },
+        _ if old.fixtures != new.fixtures => whole(),
+        (true, true) => whole(),
         (true, false) => OutputChange::Screens {
             before: old.screens.clone(),
             after: new.screens.clone(),
@@ -458,7 +473,9 @@ impl Document {
         let relevant = |change: &OutputChange| match change {
             OutputChange::Screens { .. } => same_screens,
             OutputChange::Composition { .. } => same_composition,
-            OutputChange::Mapping { .. } => same_screens && same_composition,
+            OutputChange::Mapping { .. } => {
+                same_screens && same_composition && old.fixtures == new.fixtures
+            }
             OutputChange::Media { asset, .. } => {
                 unchanged_output_media(&asset.id, &before, &self.project)
             }
@@ -811,6 +828,25 @@ mod tests {
             serde_json::json!({"id": "logo", "name": "Logo", "file": "video/logo.png"}),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_fixture_edit_is_one_step_of_the_output_history_with_the_slices_it_changed() {
+        let mut doc = Document::new(project());
+        let start = doc.project().clone();
+        let mut edited = start.clone();
+        edited.output.screens = screens("Wall");
+        edited.output.fixtures = vec![Fixture {
+            id: "f".into(),
+            name: "Bar".into(),
+            shape: Default::default(),
+        }];
+        doc.output_apply(edited.clone(), TL.into());
+        assert!(doc.past.is_empty());
+        doc.output_undo();
+        assert_eq!(*doc.project(), start);
+        doc.output_redo();
+        assert_eq!(*doc.project(), edited);
     }
 
     #[test]

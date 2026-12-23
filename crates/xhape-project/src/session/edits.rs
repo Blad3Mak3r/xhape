@@ -238,8 +238,21 @@ impl Session {
         op: crate::mapping::MappingOp,
     ) -> Result<ProjectState> {
         self.change(|project, _| {
-            let screen = crate::mapping::screen_mut(&mut project.output.screens, screen)?;
-            crate::mapping::apply(&mut screen.slices, op, || Uuid::new_v4().to_string())
+            let output = &mut project.output;
+            let screen = crate::mapping::screen_mut(&mut output.screens, screen)?;
+            crate::mapping::apply(&mut screen.slices, op, || Uuid::new_v4().to_string())?;
+            crate::mapping::link_fixtures(&output.fixtures, &mut output.screens);
+            Ok(())
+        })
+    }
+
+    /// Edits the LED fixtures of the video output; the slices that use one follow it.
+    pub fn edit_fixtures(&mut self, op: crate::mapping::FixtureOp) -> Result<ProjectState> {
+        self.change(|project, _| {
+            let output = &mut project.output;
+            crate::mapping::edit_fixtures(&mut output.fixtures, &mut output.screens, op, || {
+                Uuid::new_v4().to_string()
+            })
         })
     }
 
