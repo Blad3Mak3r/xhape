@@ -74,6 +74,10 @@ pub const ACTIONS: &[ActionDef] = &[
     action("selectAll", "edit", &["Mod+A"], false, true),
     action("delete", "edit", &["Delete", "Backspace"], true, false),
     action("deselect", "edit", &["Escape"], false, false),
+    action("previousItem", "edit", &["Mod+ArrowLeft"], false, true),
+    action("nextItem", "edit", &["Mod+ArrowRight"], false, true),
+    action("previousTrack", "edit", &["ArrowUp"], false, true),
+    action("nextTrack", "edit", &["ArrowDown"], false, true),
     action("split", "edit", &["S"], false, true),
     action("addNote", "edit", &["N"], false, true),
     action("renameTrack", "edit", &["F2"], false, true),
@@ -228,6 +232,26 @@ pub fn validate(overrides: &Overrides) -> Result<(), KeymapError> {
     Ok(())
 }
 
+/// Leaves without its default key any action whose key the stored changes give to another: the ones saved before that
+/// action was made knew nothing of it, and the user's own key wins.
+pub fn settle(overrides: &mut Overrides) {
+    let taken: Vec<String> = overrides.values().flatten().cloned().collect();
+    for action in ACTIONS {
+        if !overrides.contains_key(action.id)
+            && action.keys.iter().any(|key| taken.iter().any(|t| t == key))
+        {
+            let left = action
+                .keys
+                .iter()
+                .filter(|key| !taken.iter().any(|t| t == *key));
+            overrides.insert(
+                action.id.to_owned(),
+                left.map(|key| (*key).to_owned()).collect(),
+            );
+        }
+    }
+}
+
 /// Gives an action these keys alone, or none. Refuses keys another action has.
 pub fn set(overrides: &mut Overrides, id: &str, combo: Option<&str>) -> Result<(), KeymapError> {
     let action = def(id)?;
@@ -296,6 +320,17 @@ pub fn view(overrides: &Overrides) -> Vec<ActionView> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_the_user_gave_away_before_should_win_over_a_new_default() {
+        let mut o = Overrides::from([("addMarker".to_owned(), vec!["ArrowUp".to_owned()])]);
+        assert!(validate(&o).is_err());
+        settle(&mut o);
+        assert_eq!(validate(&o), Ok(()));
+        assert_eq!(o["previousTrack"], Vec::<String>::new());
+        assert_eq!(o["addMarker"], ["ArrowUp"]);
+        assert_eq!(o.len(), 2);
+    }
 
     #[test]
     fn defaults_are_canonical_and_do_not_conflict() {

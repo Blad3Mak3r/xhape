@@ -133,6 +133,30 @@ impl Lanes {
         })
     }
 
+    /// The item before (`forward` false) or after the item `id` on its lane.
+    pub fn beside(&self, id: &str, forward: bool) -> Option<&str> {
+        let &(lane, index) = self.index.get(id)?;
+        let index = if forward {
+            index + 1
+        } else {
+            index.checked_sub(1)?
+        };
+        Some(self.lanes[lane].items.get(index)?.id.as_str())
+    }
+
+    /// The nearest item of a lane from `frame` on, or (`forward` false) the last that starts before it. With none on
+    /// that side it is the last or the first of the lane.
+    pub fn nearest(&self, lane: usize, frame: f64, forward: bool) -> Option<&str> {
+        let items = &self.lanes.get(lane)?.items;
+        let from = items.partition_point(|item| item.start < frame);
+        let index = if forward {
+            from.min(items.len().checked_sub(1)?)
+        } else {
+            from.saturating_sub(1)
+        };
+        Some(items.get(index)?.id.as_str())
+    }
+
     /// The ids of every pickable item, in lane order.
     pub fn all_ids(&self) -> Vec<String> {
         self.lanes
@@ -1151,6 +1175,18 @@ mod tests {
             &Media::default(),
             &Words { say: &say },
         )
+    }
+
+    #[test]
+    fn the_keyboard_should_go_from_item_to_item_of_a_track() {
+        let lanes = lanes();
+        assert_eq!(lanes.beside("c1", true), Some("c2"));
+        assert_eq!(lanes.beside("c1", false), None);
+        assert_eq!(lanes.beside("c3", true), None);
+        assert_eq!(lanes.nearest(0, 300.0, true), Some("c2"));
+        assert_eq!(lanes.nearest(0, 300.0, false), Some("c1"));
+        assert_eq!(lanes.nearest(0, 900.0, true), Some("c3"));
+        assert_eq!(lanes.nearest(5, 0.0, true), None);
     }
 
     #[test]

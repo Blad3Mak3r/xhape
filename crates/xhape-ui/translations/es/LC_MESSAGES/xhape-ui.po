@@ -12006,3 +12006,35 @@ msgstr "El límite es {0}."
 msgctxt "error.other"
 msgid "Could not complete the operation: {0}"
 msgstr "No se pudo completar la operación: {0}"
+
+msgctxt "shortcuts.action.previousItem"
+msgid "Select the previous item"
+msgstr "Seleccionar el elemento anterior"
+
+msgctxt "shortcuts.action.nextItem"
+msgid "Select the next item"
+msgstr "Seleccionar el elemento siguiente"
+
+msgctxt "shortcuts.action.previousTrack"
+msgid "Select the track above"
+msgstr "Seleccionar la pista de arriba"
+
+msgctxt "shortcuts.action.nextTrack"
+msgid "Select the track below"
+msgstr "Seleccionar la pista de abajo"
+
+msgctxt "vj.library.noCell"
+msgid "Select a cell of the grid first."
+msgstr "Selecciona antes una celda de la rejilla."
+
+msgctxt "vj.grid.keys"
+msgid "Arrow keys choose a cell, Return launches it and F2 names it"
+msgstr "Las flechas eligen una celda, Intro la lanza y F2 le cambia el nombre"
+
+msgctxt "vj.ao.hide"
+msgid "Hide or show {0}"
+msgstr "Ocultar o mostrar {0}"
+
+msgctxt "vj.grid.name"
+msgid "Clip grid"
+msgstr "Rejilla de clips"

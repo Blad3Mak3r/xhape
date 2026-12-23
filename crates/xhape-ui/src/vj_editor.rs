@@ -2258,6 +2258,8 @@ impl VjEditor {
             | Run::ViewLive
             | Run::Panic
             | Run::SelectAll
+            | Run::StepItem(_)
+            | Run::StepTrack(_)
             | Run::Delete
             | Run::Split
             | Run::ToggleSnap

@@ -1090,6 +1090,61 @@ impl TimelineView {
         self.update(window);
     }
 
+    /// The lane of the item or of the header that is selected.
+    fn selected_lane(&self) -> Option<usize> {
+        if let Some(id) = self.selected.last() {
+            return self.lanes.index.get(id).map(|&(lane, _)| lane);
+        }
+        let track = self.selected_track.as_deref()?;
+        self.lanes.lanes.iter().position(|lane| lane.id == track)
+    }
+
+    /// Selects the item before or after the one selected on its track; with none selected, the nearest to the playhead
+    /// on the track selected (the first track when none is).
+    pub fn step_item(&mut self, window: &EditorWindow, forward: bool) {
+        let next = match self.selected.last() {
+            Some(id) => self.lanes.beside(id, forward),
+            None => {
+                let lane = self.selected_lane().unwrap_or(0);
+                self.lanes.nearest(lane, self.playhead, forward)
+            }
+        };
+        let Some(id) = next.map(str::to_owned) else {
+            return;
+        };
+        let &(lane, index) = &self.lanes.index[&id];
+        self.set_selection(window, vec![id]);
+        let (x, w) = self.lanes.extent_px(lane, index, self.px);
+        self.reveal(window, lane, Some((x, x + w)));
+    }
+
+    /// Selects the track above or under the one selected, or the first.
+    pub fn step_track(&mut self, window: &EditorWindow, down: bool) {
+        let last = self.lanes.lanes.len().saturating_sub(1);
+        let lane = match self.selected_lane() {
+            Some(lane) if down => (lane + 1).min(last),
+            Some(lane) => lane.saturating_sub(1),
+            None => 0,
+        };
+        if let Some(id) = self.track_at(lane) {
+            self.select_track(window, &id);
+            self.reveal(window, lane, None);
+        }
+    }
+
+    /// Scrolls the least that shows the lane and, if it is given, the stretch of it between two pixels.
+    fn reveal(&mut self, window: &EditorWindow, lane: usize, span: Option<(f64, f64)>) {
+        let into = |scroll: f64, view: f64, from: f64, to: f64| scroll.max(to - view).min(from);
+        let (y, h) = (self.lanes.lanes[lane].y, self.lanes.lanes[lane].h);
+        let top = into(self.scroll_y, self.view_h, y, y + h);
+        let left = span.map_or(self.scroll_x, |(from, to)| {
+            into(self.scroll_x, self.view_w, from, to)
+        });
+        if (left, top) != (self.scroll_x, self.scroll_y) {
+            self.scrolled_by_hand(window, left, top);
+        }
+    }
+
     /// The kind of lane of the one item that is selected.
     pub fn selected_kind(&self) -> Option<Kind> {
         let [id] = &self.selected[..] else {

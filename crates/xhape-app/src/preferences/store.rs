@@ -8,7 +8,10 @@ pub(super) fn file(paths: &Paths) -> PathBuf {
 
 pub(super) fn load(path: &Path) -> Preferences {
     match fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice::<Preferences>(&bytes) {
+        Ok(bytes) => match serde_json::from_slice::<Preferences>(&bytes).map(|mut prefs| {
+            xhape_project::keymap::settle(&mut prefs.shortcuts);
+            prefs
+        }) {
             Ok(prefs) if validate(&prefs).is_ok() => prefs,
             _ => {
                 log::warn!("invalid local preferences; using defaults");

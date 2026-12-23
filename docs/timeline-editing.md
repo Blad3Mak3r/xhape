@@ -66,12 +66,19 @@ fill the view. With nothing selected it fits the whole active timeline.
 Only the items near the screen are drawn, so a timeline with thousands of notes stays smooth when you scroll and zoom.
 An item you are dragging or have selected always stays.
 
+## Using it without the mouse
+
+**Up** and **Down** choose a track, and **Mod+Left** and **Mod+Right** go from item to item on it: with nothing selected they
+start from the playhead. The timeline scrolls to show what they select, and the other keys (nudge, split, delete) act on it.
+**Tab** goes from control to control; a thin outline shows where it is, and **Return** or **Space** presses it.
+
 ## Keyboard shortcuts
 
 Every key of the timeline can be changed in **Preferences > Application > Keyboard shortcuts** (Ctrl/Cmd+,). Click the keys of
 an action and press the new combination (Esc cancels). **Clear** leaves an action without a key, **Reset** gives it back
 its default, and **Reset all** restores every default. A key that another action already uses is refused, with the name
-of that action: clear or change that one first. The menus and tooltips always show the keys in use.
+of that action: clear or change that one first. If you had given an action a key that a later version uses by default for
+another, yours stays and the new action starts without that key. The menus and tooltips always show the keys in use.
 
 The changes are kept on this computer, not in the project. They apply to a timeline show; a VJ show keeps Resolume's
 shortcuts. `Mod` below is Ctrl, or Cmd on macOS. Keys marked *editor* only work in the Edit view, and keys marked *lock*
@@ -93,6 +100,8 @@ are refused while the show is locked.
 | Edit | Select all (*editor*) | Mod+A |
 | Edit | Delete selection (*lock*) | Delete, Backspace |
 | Edit | Deselect | Esc |
+| Edit | Select the previous / next item of the track (*editor*) | Mod+Left / Mod+Right |
+| Edit | Select the track above / below (*editor*) | Up / Down |
 | Edit | Split clip at playhead (*editor*) | S |
 | Edit | Add note (*editor*) | N |
 | Edit | Rename track (*editor*) | F2 |

@@ -3185,6 +3185,14 @@ impl CueEditor {
                 self.timeline.borrow_mut().select_all(&self.window);
                 self.after_edit_state();
             }
+            Run::StepItem(forward) => {
+                self.timeline.borrow_mut().step_item(&self.window, forward);
+                self.after_edit_state();
+            }
+            Run::StepTrack(down) => {
+                self.timeline.borrow_mut().step_track(&self.window, down);
+                self.after_edit_state();
+            }
             Run::Deselect => {
                 let dragging = self.timeline.borrow_mut().lane_cancel(&self.window)
                     || self.timeline.borrow_mut().rail_cancel(&self.window);
