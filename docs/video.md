@@ -31,6 +31,10 @@ headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdev
 `avdevice` and `avfilter` DLLs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
 closes it when none does. See [Live input](vj-generators.md#live-input-liveinput).
 
+Spout, on Windows, is the work of `xhape-spout` (`crates/xhape-spout/`): the list of senders and their descriptions in shared
+memory, and Direct3D 11 textures opened by their shared handle. A picture is copied through memory in both directions.
+Its test sends and receives in one process, and runs on the software GPU of Windows where there is no other.
+
 NDI sources and screens are the work of `xhape-ndi` (`crates/xhape-ndi/`). It loads the NDI runtime when Xhape first needs
 it, so building needs nothing, no NDI file ships with Xhape, and a computer without the runtime only lacks NDI. The test
 that sends and receives a picture needs the runtime: `cargo test -p xhape-ndi -- --ignored`.

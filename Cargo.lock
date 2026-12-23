@@ -8003,6 +8003,7 @@ dependencies = [
  "xhape-ndi",
  "xhape-project",
  "xhape-render",
+ "xhape-spout",
  "xhape-svg",
  "xhape-text",
  "xhape-video",
@@ -8109,6 +8110,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xhape-spout"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "xhape-svg"
 version = "0.3.0"
 dependencies = [
@@ -8172,6 +8180,7 @@ dependencies = [
  "xhape-core",
  "xhape-ndi",
  "xhape-project",
+ "xhape-spout",
  "xhape-svg",
  "xhape-text",
 ]
