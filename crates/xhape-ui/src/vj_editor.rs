@@ -2114,6 +2114,7 @@ impl VjEditor {
                 },
             ),
             Run::ImportMedia => self.import_media(),
+            Run::ImportSequence => self.import_sequence(),
             Run::OutputPresetImport
             | Run::OutputPresetExport
             | Run::DisableOutput

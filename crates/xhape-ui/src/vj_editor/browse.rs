@@ -553,6 +553,27 @@ impl VjEditor {
         );
     }
 
+    /// Asks for a picture of an image sequence, writes the sequence as a HAP video and adds that to the media.
+    pub(super) fn import_sequence(self: &Rc<Self>) {
+        self.background(
+            |_| {
+                let pictures: Vec<&str> = IMAGE_EXTENSIONS
+                    .iter()
+                    .copied()
+                    .filter(|extension| *extension != "svg")
+                    .collect();
+                rfd::FileDialog::new()
+                    .add_filter("Image", &pictures)
+                    .pick_file()
+            },
+            |editor, picture| {
+                if let Some(picture) = picture {
+                    editor.convert_sequence(picture);
+                }
+            },
+        );
+    }
+
     /// "Show in media browser" on a clip of a video.
     pub(super) fn show_in_media(self: &Rc<Self>, clip: &str) {
         let asset = library::asset_of(&self.state.borrow().document.project().vj, clip);

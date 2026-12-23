@@ -3333,6 +3333,7 @@ impl CueEditor {
             | Run::MapImport
             | Run::MapExport
             | Run::ImportMedia
+            | Run::ImportSequence
             | Run::SaveTemplate
             | Run::ManageTemplates
             | Run::Panel(_)

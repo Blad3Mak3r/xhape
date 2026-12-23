@@ -10319,6 +10319,14 @@ msgctxt "vj.menu.newCue"
 msgid "New cue show"
 msgstr "Nuevo show de cues"
 
+msgctxt "vj.menu.importSequence"
+msgid "Import image sequence…"
+msgstr "Importar secuencia de imágenes…"
+
+msgctxt "media.error.sequence"
+msgid "Pick one picture of a numbered sequence, such as shot_0001.png beside shot_0002.png."
+msgstr "Elige una imagen de una secuencia numerada, como shot_0001.png junto a shot_0002.png."
+
 msgctxt "vj.menu.importMedia"
 msgid "Import media…"
 msgstr "Importar medios…"

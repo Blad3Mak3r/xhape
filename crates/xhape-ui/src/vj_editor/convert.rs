@@ -4,6 +4,7 @@
 //! as one step of undo. The show cannot be edited meanwhile: the window is modal.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -178,6 +179,64 @@ impl VjEditor {
                         .set_message(editor.say1("status.convertCancelled", &name).into()),
                     Err(err) => {
                         log::warn!("video {name} was not converted: {err}");
+                        let shown = if err.starts_with("media.error.") {
+                            editor.say(&err)
+                        } else {
+                            err
+                        };
+                        editor.convert.borrow_mut().error = Some(shown);
+                    }
+                }
+                editor.sync_convert();
+            },
+        );
+    }
+
+    /// Writes the image sequence `picture` is one of as a HAP video, with the window showing how far it is and letting
+    /// it be stopped, and adds the video to the media of the show.
+    pub(super) fn convert_sequence(self: &Rc<Self>, picture: PathBuf) {
+        if self.convert.borrow().running.is_some() {
+            return;
+        }
+        let name = picture
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        self.open_convert(None);
+        self.convert.borrow_mut().running = Some(Running {
+            asset: picture.to_string_lossy().into_owned(),
+            name: name.clone(),
+            percent: 0,
+            cancelled: false,
+        });
+        self.sync_convert();
+        let rate = self.rate();
+        self.background(
+            move |app| {
+                app.video_convert_sequence(&picture, rate)
+                    .map_err(|err| err.to_string())
+            },
+            move |editor, done| {
+                let cancelled = editor
+                    .convert
+                    .borrow_mut()
+                    .running
+                    .take()
+                    .is_some_and(|run| run.cancelled);
+                match done {
+                    Ok(video) => {
+                        editor.convert.borrow_mut().open = false;
+                        editor.add_media(&[video]);
+                    }
+                    Err(_) if cancelled => {
+                        editor.convert.borrow_mut().open = false;
+                        editor
+                            .data()
+                            .set_message(editor.say1("status.convertCancelled", &name).into());
+                    }
+                    Err(err) => {
+                        log::warn!("the image sequence of {name} was not imported: {err}");
                         let shown = if err.starts_with("media.error.") {
                             editor.say(&err)
                         } else {

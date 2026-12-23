@@ -18,6 +18,7 @@ mod mapping;
 mod player;
 mod record;
 mod reverse;
+mod sequence;
 mod still;
 mod thumbs;
 
@@ -30,12 +31,16 @@ pub use decode::{
     D3d12Stats, Decoding, Frame, Texture, VideoError, VideoFile, VideoInfo, d3d12_stats,
 };
 pub use grid::{Fade, GridPlay, Launched, Leaving, frame_at, video_seconds};
-pub use hap::{convert_to_hap, convert_to_hap_scaled, hap_available, hap_bytes, hap_size};
+pub use hap::{
+    convert_sequence_to_hap, convert_to_hap, convert_to_hap_scaled, hap_available, hap_bytes,
+    hap_size,
+};
 pub use layers::{Cue, GroupLook, Layer, Probe, TransitionMix, layers, upcoming};
 pub use mapping::{Rate, source_frame, timeline_frames};
 pub use player::{DecodeTiming, PlayerState, PlayerStats, VideoPlayer};
 pub use record::{Config as RecordConfig, Counters as RecordCounters, Recorder, encoded_size};
 pub use reverse::interframe;
+pub use sequence::{image_sequence, sequence_name};
 pub use still::{first_frame, info};
 pub use thumbs::{
     POSTER_HEIGHT, THUMB_HEIGHT, Thumbs, hover_preview, jpeg, poster, poster_at, thumbnails,
