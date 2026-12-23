@@ -76,6 +76,10 @@ pub struct Slice {
     /// Where that part's top left, top right, bottom right and bottom left corners go on the
     /// output.
     pub corners: [Point; 4],
+    /// The grid of points that bends the slice, whose outer corners are `corners` (so a build without meshes still
+    /// opens the file and draws them); absent is a slice placed by its corners alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh: Option<Mesh>,
     /// Left out of the output without losing its place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
@@ -87,6 +91,40 @@ pub struct Slice {
     /// What the slice cuts: the whole composition or one layer or group of the grid.
     #[serde(default, skip_serializing_if = "SliceSource::is_composition")]
     pub source: SliceSource,
+}
+
+impl Slice {
+    /// The points that place it on the output: its mesh's, or its four corners.
+    pub fn output_points(&self) -> &[Point] {
+        self.mesh
+            .as_ref()
+            .map_or(&self.corners, |mesh| mesh.points.as_slice())
+    }
+
+    /// Moves [`Self::output_points`]; there must be as many as before.
+    pub fn set_output_points(&mut self, points: &[Point]) -> Result<()> {
+        if points.len() != self.output_points().len() {
+            return Err(ProjectError::Invalid(
+                "a slice's points do not match".into(),
+            ));
+        }
+        match &mut self.mesh {
+            Some(mesh) => {
+                mesh.points.copy_from_slice(points);
+                self.corners = mesh.corners();
+            }
+            None => self.corners.copy_from_slice(points),
+        }
+        Ok(())
+    }
+
+    /// Moves the corners, and with them the mesh's outer ones.
+    pub(super) fn set_corners(&mut self, corners: [Point; 4]) {
+        self.corners = corners;
+        if let Some(mesh) = &mut self.mesh {
+            mesh.set_corners(corners);
+        }
+    }
 }
 
 /// The picture a slice cuts its part from. A layer or a group is drawn alone, with its own
@@ -192,6 +230,15 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
             .all(|p| reach.contains(&p.x) && reach.contains(&p.y))
         {
             return invalid("a slice's corner is too far off the screen");
+        }
+        if let Some(mesh) = &slice.mesh
+            && !(mesh.is_valid()
+                && mesh
+                    .points
+                    .iter()
+                    .all(|p| reach.contains(&p.x) && reach.contains(&p.y)))
+        {
+            return invalid("a slice's mesh is not a grid of points near the screen");
         }
         let e = slice.soft_edge;
         let fraction = |v: f32| (0.0..=1.0).contains(&v);

@@ -148,7 +148,7 @@ enum Edit {
     },
     SliceOutput {
         id: String,
-        corners: [Point; 4],
+        points: Vec<Point>,
     },
     Mask {
         id: String,
@@ -199,9 +199,10 @@ impl Draft {
                         slice.rotation = *rotation;
                     }
                 }
-                Edit::SliceOutput { id, corners } => {
+                Edit::SliceOutput { id, points } => {
                     if let Some(slice) = screen.slices.iter_mut().find(|s| s.id == *id) {
-                        slice.corners = *corners;
+                        // As many as the screen's slice has: the preview was made from it.
+                        let _ = slice.set_output_points(points);
                     }
                 }
                 Edit::Mask { id, points } => {

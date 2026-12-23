@@ -3,7 +3,8 @@
 //! the output window.
 
 use crate::composite::tap;
-use crate::{Mask, Quad, vertices};
+use crate::geometry::quad_vertices;
+use crate::{Mask, Quad};
 
 fn ramp(t: f32, width: f32) -> f32 {
     if width <= 0.0 {
@@ -59,7 +60,9 @@ pub fn map_screen_from(
     if width == 0 || height == 0 {
         return out;
     }
-    for quad in quads {
+    // The last quad that drew each pixel: the triangles of one share edges, which must not fade twice.
+    let mut drawn = vec![0usize; width * height];
+    for (index, quad) in quads.iter().enumerate() {
         let Some(&(_, src, (sw, sh))) = pictures.iter().find(|(source, ..)| *source == quad.source)
         else {
             continue;
@@ -78,9 +81,9 @@ pub fn map_screen_from(
             }
             rgb
         };
-        let v = vertices(quad);
+        let v = quad_vertices(quad);
         let soft = v[0].soft;
-        for tri in [[v[0], v[1], v[2]], [v[3], v[4], v[5]]] {
+        for &tri in v.as_chunks::<3>().0 {
             // Window coordinates in pixels.
             let p = tri.map(|t| {
                 [
@@ -117,9 +120,11 @@ pub fn map_screen_from(
                         - (c[0] - p[0][0]) * (p[1][1] - p[0][1]))
                         / area;
                     let w0 = 1.0 - w1 - w2;
-                    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    // A hair outside counts, so that rounding leaves no gap between two triangles.
+                    if w0.min(w1).min(w2) < -1e-5 || drawn[y * width + x] == index + 1 {
                         continue;
                     }
+                    drawn[y * width + x] = index + 1;
                     let mix = |f: fn(&crate::Vertex) -> [f32; 3]| {
                         let a = f(&tri[0]);
                         let b = f(&tri[1]);
@@ -213,6 +218,7 @@ mod tests {
             rotation: 0.0,
             aspect: 1.0,
             corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
+            mesh: None,
             soft: [0.0; 4],
             gamma: 1.0,
             source,
@@ -226,6 +232,27 @@ mod tests {
         assert_eq!(&out[28..32], [0, 0, 128, 255]);
         let out = map_screen_from(&pictures, &[half(0.5, Some(9))], &[], (8, 4));
         assert_eq!(&out[28..32], [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_flat_mesh_should_draw_what_the_corners_do_and_a_bent_one_should_not() {
+        let src = picture(32, 18);
+        let mut quad = fitted_quad((16, 9), (16, 9));
+        quad.soft = [0.5, 0.0, 0.0, 0.0];
+        let plain = map_screen(&src, (32, 18), &[quad.clone()], &[], (32, 18));
+        let mut mesh =
+            xhape_project::mapping::Mesh::flat(3, 2, xhape_project::mapping::FULL_CORNERS);
+        quad.mesh = Some(mesh.clone());
+        let flat = map_screen(&src, (32, 18), &[quad.clone()], &[], (32, 18));
+        let worst = plain.iter().zip(&flat).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(worst <= Some(1), "{worst:?}");
+        // The middle of the top edge pulled down leaves black above it.
+        mesh.points[1].y = 0.5;
+        mesh.points[2].y = 0.5;
+        quad.mesh = Some(mesh);
+        let bent = map_screen(&src, (32, 18), &[quad], &[], (32, 18));
+        assert_eq!(&bent[(2 * 32 + 16) * 4..][..3], [0, 0, 0]);
+        assert_ne!(&bent[(16 * 32 + 16) * 4..][..3], [0, 0, 0]);
     }
 
     #[test]

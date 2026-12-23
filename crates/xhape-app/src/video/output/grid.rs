@@ -301,6 +301,7 @@ pub(super) fn quad_of(
         rotation: slice.rotation,
         aspect,
         corners: slice.corners.map(|p| [p.x, p.y]),
+        mesh: slice.mesh.clone(),
         soft: [
             slice.soft_edge.left,
             slice.soft_edge.right,

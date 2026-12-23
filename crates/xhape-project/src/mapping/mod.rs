@@ -1,7 +1,8 @@
 //! How the video reaches the screen, like the advanced output of a media server: the picture of
 //! the timeline (the composition) is cut into slices, and each slice is a rectangle of it placed on
 //! the output by its four corners, which can lean it to fit a surface seen at an angle. No slices
-//! is the plain output: the whole picture fitted to the screen.
+//! is the plain output: the whole picture fitted to the screen. A slice can also have a mesh, a grid of points
+//! that bends it to a curved or uneven surface.
 //!
 //! A slice can fade to black towards its edges (a soft edge), so two projectors whose pictures
 //! overlap blend into one; a screen's masks black out shapes of it, or everything but them.
@@ -16,6 +17,7 @@
 mod apply;
 mod card;
 mod mask;
+mod mesh;
 mod preset;
 mod screen;
 mod slice;
@@ -26,6 +28,7 @@ mod transform;
 pub use apply::*;
 pub use card::*;
 pub use mask::*;
+pub use mesh::*;
 pub use preset::OutputPreset;
 pub use screen::*;
 pub use slice::*;

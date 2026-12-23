@@ -50,6 +50,7 @@ mod tests;
 use thiserror::Error;
 pub use wgpu::rwh;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
+use xhape_project::mapping::Mesh;
 
 #[derive(Debug, Error)]
 pub enum RenderError {
@@ -62,7 +63,7 @@ pub enum RenderError {
 }
 
 /// A rectangle of the picture shown between four points of the window: the slice of a mapping.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Quad {
     /// `[x, y, width, height]` of the picture, each 0 to 1, from its top left corner.
     pub input: [f32; 4],
@@ -73,6 +74,8 @@ pub struct Quad {
     /// Where the rectangle's top left, top right, bottom right and bottom left corners go, as
     /// `[x, y]` from 0 to 1 of the window's width and height, from its top left corner.
     pub corners: [[f32; 2]; 4],
+    /// Bends the rectangle through the points of a mesh, which go before the corners.
+    pub mesh: Option<Mesh>,
     /// How far in from its left, right, top and bottom edges the quad fades to black, each a
     /// fraction (0 to 1) of its width or height; 0 is a hard edge.
     pub soft: [f32; 4],
@@ -727,12 +730,10 @@ impl Screen {
             label: Some("picture crisp"),
             ..Default::default()
         });
-        let vertices = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("quads"),
-            size: VERTEX_SIZE * 6 * (MAX_QUADS * MAX_DRAW_SLOTS) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let vertices = vertex_buffer(
+            &device,
+            VERTEX_SIZE * 6 * (MAX_QUADS * MAX_DRAW_SLOTS) as u64,
+        );
         let gpu_timer = timed.then(|| timing::GpuTimer::new(&device, &queue));
         Ok(Self {
             surface,
@@ -1197,7 +1198,7 @@ impl Screen {
                 None => None,
             };
             let at = data.len() as u32;
-            data.extend(vertices(quad));
+            data.extend(quad_vertices(quad));
             match result.last_mut() {
                 Some((last, range)) if *last == source => range.end = data.len() as u32,
                 _ => result.push((source, at..data.len() as u32)),
@@ -1212,8 +1213,12 @@ impl Screen {
             self.queue.write_buffer(buffer, 0, &effect_bytes(bank));
         }
         if !data.is_empty() {
-            self.queue
-                .write_buffer(&self.vertices, 0, &vertex_bytes(&data));
+            let bytes = vertex_bytes(&data);
+            // Meshes take many more vertices than plain quads: the buffer grows to the most a frame needed.
+            if bytes.len() as u64 > self.vertices.size() {
+                self.vertices = vertex_buffer(&self.device, bytes.len() as u64);
+            }
+            self.queue.write_buffer(&self.vertices, 0, &bytes);
         }
         if let Some(renderer) = &mut self.ordered_effects {
             renderer.forget_inactive(&uses_scratch);

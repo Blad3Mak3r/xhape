@@ -28,6 +28,23 @@ pub enum MappingOp {
         id: String,
         corners: [Point; 4],
     },
+    /// Moves the points of the slice on the output: its mesh's, or its corners.
+    SetOutputPoints {
+        id: String,
+        points: Vec<Point>,
+    },
+    /// Bends the slice by a mesh of this many cells, the surface staying where it is; one cell of straight lines
+    /// is the four corners alone, without a mesh.
+    SetMesh {
+        id: String,
+        columns: u8,
+        rows: u8,
+    },
+    /// Runs curves through the points of the mesh, or straight lines.
+    SetMeshSmooth {
+        id: String,
+        smooth: bool,
+    },
     /// Sets one side of the rectangle to a typed number of pixels of a picture of `size`.
     SetInputValue {
         id: String,
@@ -49,7 +66,7 @@ pub enum MappingOp {
         field: EdgeField,
         text: String,
     },
-    /// Puts the slice's corners back on the corners of its rectangle, as the screen's.
+    /// Puts the slice's corners back on the corners of its rectangle, as the screen's, and flattens its mesh.
     ResetCorners {
         id: String,
     },
@@ -136,6 +153,7 @@ pub fn apply(
                 input: Rect::FULL,
                 rotation: 0.0,
                 corners: FULL_CORNERS,
+                mesh: None,
                 hidden: false,
                 soft_edge: SoftEdge::default(),
                 test_card: TestCard::default(),
@@ -172,10 +190,31 @@ pub fn apply(
         }
         MappingOp::SetCorners { id, corners } => {
             let at = find(slices, &id)?;
-            slices[at].corners = corners.map(|p| Point {
-                x: p.x.clamp(-CORNER_REACH, 1.0 + CORNER_REACH),
-                y: p.y.clamp(-CORNER_REACH, 1.0 + CORNER_REACH),
+            slices[at].set_corners(corners.map(within_reach));
+        }
+        MappingOp::SetOutputPoints { id, points } => {
+            let at = find(slices, &id)?;
+            let points: Vec<_> = points.into_iter().map(within_reach).collect();
+            slices[at].set_output_points(&points)?;
+        }
+        MappingOp::SetMesh { id, columns, rows } => {
+            let at = find(slices, &id)?;
+            let slice = &mut slices[at];
+            slice.mesh = (columns > 1 || rows > 1).then(|| {
+                let mut mesh = match &slice.mesh {
+                    Some(mesh) => mesh.resampled(columns, rows),
+                    None => Mesh::flat(columns, rows, slice.corners),
+                };
+                // A curve may bulge past the points it runs through.
+                mesh.points = mesh.points.into_iter().map(within_reach).collect();
+                mesh
             });
+        }
+        MappingOp::SetMeshSmooth { id, smooth } => {
+            let at = find(slices, &id)?;
+            if let Some(mesh) = &mut slices[at].mesh {
+                mesh.smooth = smooth;
+            }
         }
         MappingOp::SetInputValue {
             id,
@@ -207,8 +246,8 @@ pub fn apply(
             size,
         } => {
             let at = find(slices, &id)?;
-            let point = slices[at]
-                .corners
+            let mut corners = slices[at].corners;
+            let point = corners
                 .get_mut(corner)
                 .ok_or_else(|| ProjectError::Invalid(format!("no corner {corner}")))?;
             let reach = -CORNER_REACH..=1.0 + CORNER_REACH;
@@ -220,6 +259,7 @@ pub fn apply(
                     point.y = fraction(&text, size.height)?.clamp(*reach.start(), *reach.end())
                 }
             }
+            slices[at].set_corners(corners);
         }
         MappingOp::SetSoftEdge { id, field, text } => {
             let at = find(slices, &id)?;
@@ -249,7 +289,8 @@ pub fn apply(
                 width,
                 height,
             } = slices[at].input;
-            slices[at].corners = [
+            let slice = &mut slices[at];
+            slice.corners = [
                 Point { x, y },
                 Point { x: x + width, y },
                 Point {
@@ -258,6 +299,9 @@ pub fn apply(
                 },
                 Point { x, y: y + height },
             ];
+            if let Some(mesh) = &mut slice.mesh {
+                mesh.points = Mesh::flat(mesh.columns, mesh.rows, slice.corners).points;
+            }
         }
         MappingOp::SetHidden { id, hidden } => {
             let at = find(slices, &id)?;
@@ -289,6 +333,13 @@ pub fn apply(
         MappingOp::Clear => slices.clear(),
     }
     Ok(())
+}
+
+fn within_reach(p: Point) -> Point {
+    Point {
+        x: p.x.clamp(-CORNER_REACH, 1.0 + CORNER_REACH),
+        y: p.y.clamp(-CORNER_REACH, 1.0 + CORNER_REACH),
+    }
 }
 
 /// Keeps a rectangle inside the composition and at least [`MIN_SIDE`] on each side.
@@ -343,6 +394,53 @@ mod tests {
         let r = slices[0].input;
         assert_eq!((r.x, r.y, r.width, r.height), (0.5, 0.0, 0.5, MIN_SIDE));
         assert!(validate(&slices).is_ok());
+    }
+
+    #[test]
+    fn a_mesh_should_keep_its_outer_points_on_the_corners() {
+        let mut slices = added();
+        let mut go = |op| {
+            apply(&mut slices, op, String::new).unwrap();
+            validate(&slices).unwrap();
+            slices[0].clone()
+        };
+        let id = || "s1".to_owned();
+        let cells = |columns, rows| MappingOp::SetMesh {
+            id: id(),
+            columns,
+            rows,
+        };
+        assert_eq!(go(cells(3, 2)).output_points().len(), 12);
+        // A corner typed or placed moves the mesh's point, and a mesh's outer point moves the corner.
+        let mut corners = FULL_CORNERS;
+        corners[2] = Point { x: 0.9, y: 0.8 };
+        let set = go(MappingOp::SetCorners { id: id(), corners });
+        assert_eq!(set.output_points()[11], corners[2]);
+        let mut points = set.output_points().to_vec();
+        points[0] = Point { x: 0.1, y: -5.0 };
+        let moved = go(MappingOp::SetOutputPoints { id: id(), points });
+        assert_eq!(moved.corners[0], Point { x: 0.1, y: -1.0 });
+        let flat = go(MappingOp::ResetCorners { id: id() });
+        assert_eq!(flat.corners, FULL_CORNERS);
+        let middle = flat.output_points()[5];
+        assert!((middle.x - 1.0 / 3.0).abs() < 1e-5 && (middle.y - 0.5).abs() < 1e-5);
+        // One cell is the corners alone, and is not written.
+        let plain = go(cells(1, 1));
+        assert!(serde_json::to_value(&plain).unwrap().get("mesh").is_none());
+        let wrong = MappingOp::SetOutputPoints {
+            id: id(),
+            points: vec![Point { x: 0.0, y: 0.0 }],
+        };
+        assert!(apply(&mut slices, wrong, String::new).is_err());
+    }
+
+    #[test]
+    fn a_mesh_with_missing_points_should_be_refused() {
+        let mut slices = added();
+        let mut mesh = Mesh::flat(2, 2, FULL_CORNERS);
+        mesh.points.pop();
+        slices[0].mesh = Some(mesh);
+        assert!(validate(&slices).is_err());
     }
 
     #[test]

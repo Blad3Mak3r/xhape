@@ -70,7 +70,8 @@ pub enum MappingGeometryEdit {
     },
     SliceOutput {
         id: String,
-        corners: [Point; 4],
+        /// The slice's [`Slice::output_points`].
+        points: Vec<Point>,
     },
     Mask {
         id: String,
@@ -191,7 +192,7 @@ impl<'a> Shape<'a> {
                     turned = slice.rotation != 0.0;
                     input_corners(slice, viewport).to_vec()
                 } else {
-                    slice.corners.to_vec()
+                    slice.output_points().to_vec()
                 }
             }
             Kind::Mask => screen
@@ -246,12 +247,7 @@ impl<'a> Shape<'a> {
                     rotation,
                 }
             }
-            Kind::SliceOutput => MappingGeometryEdit::SliceOutput {
-                id,
-                corners: points
-                    .try_into()
-                    .map_err(|_| invalid("invalid slice corners"))?,
-            },
+            Kind::SliceOutput => MappingGeometryEdit::SliceOutput { id, points },
             Kind::Mask => MappingGeometryEdit::Mask { id, points },
         })
     }
@@ -266,7 +262,7 @@ fn stationary_geometry(
     let mut points = FULL_CORNERS.to_vec();
     points.push(center(&FULL_CORNERS));
     let mut segments = Vec::new();
-    let mut add = |kind: Kind, id: &str, geometry: &[Point]| {
+    let mut add = |kind: Kind, id: &str, geometry: &[Point], looped: bool| {
         let target = targets
             .iter()
             .find(|s| s.target.kind == kind && s.target.id == id);
@@ -277,11 +273,9 @@ fn stationary_geometry(
                 .enumerate()
                 .filter_map(|(index, point)| fixed(index).then_some(*point)),
         );
-        for (index, &from) in geometry
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| fixed(*index))
-        {
+        // The points of a mesh are a grid, not a loop with sides to follow.
+        let sides = if looped { geometry } else { &[] };
+        for (index, &from) in sides.iter().enumerate().filter(|(index, _)| fixed(*index)) {
             let next = (index + 1) % geometry.len();
             let to = geometry[next];
             // Axis-aligned edges already provide horizontal or vertical guides.
@@ -295,14 +289,24 @@ fn stationary_geometry(
     };
     for slice in screen.slices.iter().filter(|s| !s.hidden) {
         if input {
-            add(Kind::SliceInput, &slice.id, &input_corners(slice, viewport));
+            add(
+                Kind::SliceInput,
+                &slice.id,
+                &input_corners(slice, viewport),
+                true,
+            );
         } else {
-            add(Kind::SliceOutput, &slice.id, &slice.corners);
+            add(
+                Kind::SliceOutput,
+                &slice.id,
+                slice.output_points(),
+                slice.mesh.is_none(),
+            );
         }
     }
     if !input {
         for mask in screen.masks.iter().filter(|m| !m.hidden) {
-            add(Kind::Mask, &mask.id, &mask.points);
+            add(Kind::Mask, &mask.id, &mask.points, true);
         }
     }
     (points, segments)
@@ -916,10 +920,10 @@ pub fn apply_mapping_transform(
                     String::new,
                 )?;
             }
-            MappingGeometryEdit::SliceOutput { id, corners } => {
+            MappingGeometryEdit::SliceOutput { id, points } => {
                 apply(
                     &mut screen.slices,
-                    MappingOp::SetCorners { id, corners },
+                    MappingOp::SetOutputPoints { id, points },
                     String::new,
                 )?;
             }
@@ -973,7 +977,7 @@ mod tests {
             [
                 MappingGeometryEdit::SliceOutput {
                     id: "slice".into(),
-                    corners: screen.slices[0].corners
+                    points: screen.slices[0].corners.to_vec()
                 },
                 MappingGeometryEdit::Mask {
                     id: "mask".into(),
@@ -986,6 +990,36 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_should_move_one_point_of_a_mesh_even_with_linked_corners() {
+        let mut screen = screen();
+        let id = "slice".to_owned();
+        let mesh = MappingOp::SetMesh {
+            id,
+            columns: 2,
+            rows: 2,
+        };
+        apply(&mut screen.slices, mesh, String::new).unwrap();
+        let before = screen.slices[0].clone();
+        let transform = serde_json::from_value(json!({
+            "targets": [{"kind": "sliceOutput", "id": "slice", "points": [4], "linked": true}],
+            "gesture": {"kind": "move", "from": {"x": 0.5, "y": 0.5}, "to": {"x": 0.6, "y": 0.7}},
+            "viewport": {"width": 100, "height": 100},
+        }))
+        .unwrap();
+        apply_mapping_transform(&mut screen, &transform).unwrap();
+        let after = &screen.slices[0];
+        assert_eq!(after.corners, before.corners);
+        for (at, (a, b)) in after
+            .output_points()
+            .iter()
+            .zip(before.output_points())
+            .enumerate()
+        {
+            assert_eq!(a != b, at == 4, "point {at}");
+        }
+    }
+
+    #[test]
     fn a_linked_corner_drags_the_corners_on_its_edges() {
         let screen = screen();
         let go = |linked: bool| {
@@ -995,7 +1029,7 @@ mod tests {
                 "viewport": {"width": 100, "height": 100},
             }))
             .unwrap();
-            let MappingGeometryEdit::SliceOutput { corners, .. } =
+            let MappingGeometryEdit::SliceOutput { points, .. } =
                 preview_mapping_transform(&screen, &transform)
                     .unwrap()
                     .edits
@@ -1003,7 +1037,7 @@ mod tests {
             else {
                 unreachable!()
             };
-            corners
+            points
         };
         let free = go(false);
         assert_eq!(free[3], FULL_CORNERS[3]);
