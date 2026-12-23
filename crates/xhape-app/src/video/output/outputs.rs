@@ -87,8 +87,8 @@ impl VideoOutputs {
             {
                 break;
             }
-            if route.display == NDI_DISPLAY {
-                output.apply_ndi(app, route);
+            if sending::available(&route.display).is_some() {
+                output.apply_sent(app, route);
             } else {
                 let display = displays.iter().find(|(d, _)| d.id == route.display);
                 output.apply(app, route, display);
@@ -115,11 +115,7 @@ impl VideoOutputs {
             .map(|screen| {
                 let chosen = screen.display;
                 let missing = chosen.as_ref().is_some_and(|id| {
-                    if id == NDI_DISPLAY {
-                        !xhape_ndi::available()
-                    } else {
-                        !displays.iter().any(|d| &d.id == id)
-                    }
+                    !sending::available(id).unwrap_or_else(|| displays.iter().any(|d| &d.id == id))
                 });
                 let output = outputs
                     .get(&screen.id)

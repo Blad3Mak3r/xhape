@@ -1,13 +1,43 @@
-//! A screen sent through NDI instead of shown in a window: the pace of its pictures, and the sound
-//! of the programme, which every screen sent carries.
+//! A screen sent to other programs, through NDI or Spout, instead of shown in a window: the pace of its
+//! pictures, and the sound of the programme, which every screen sent through NDI carries.
 
 use super::*;
 use xhape_engine::analysis;
 use xhape_ndi::Sender;
 
+/// What a screen is sent with.
+#[derive(Clone)]
+pub(super) enum Sink {
+    Ndi(Arc<Sender>),
+    Spout(Arc<xhape_spout::Sender>),
+}
+
+/// Whether this computer can send a screen whose display is `display`; `None` when that is not a way
+/// of sending but a display.
+pub(super) fn available(display: &str) -> Option<bool> {
+    match display {
+        NDI_DISPLAY => Some(xhape_ndi::available()),
+        SPOUT_DISPLAY => Some(xhape_spout::available()),
+        _ => None,
+    }
+}
+
+impl Sink {
+    /// Offers the screen called `screen` to the other programs, as `display` says.
+    pub(super) fn open(display: &str, screen: &str) -> Option<Self> {
+        let name = format!("Xhape - {screen}");
+        if display == SPOUT_DISPLAY {
+            let sender = xhape_spout::Sender::new(&name)?;
+            return Some(Self::Spout(Arc::new(sender)));
+        }
+        let sender = Arc::new(Sender::new(&name, env!("CARGO_PKG_VERSION"))?);
+        Some(Self::Ndi(sender))
+    }
+}
+
 /// What a render thread sends its pictures with.
 pub(super) struct Sending {
-    sender: Arc<Sender>,
+    sink: Sink,
     /// Pictures a second, as numerator and denominator.
     rate: (u32, u32),
     /// When the next picture is due.
@@ -24,9 +54,9 @@ fn sent_rate((num, den): (u64, u64)) -> (u32, u32) {
 }
 
 impl Sending {
-    pub(super) fn new(sender: Arc<Sender>) -> Self {
+    pub(super) fn new(sink: Sink) -> Self {
         Self {
-            sender,
+            sink,
             rate: (50, 1),
             due: Instant::now(),
             drawn: 0,
@@ -61,11 +91,15 @@ impl Sending {
     ) -> bool {
         self.drawn += 1;
         let ready = screen.capture_through(items, size, quads, masks, post, self.drawn);
+        let mut sent = !ready.is_empty();
         for frame in &ready {
-            self.sender
-                .video((frame.width, frame.height), &frame.rgba, self.rate);
+            let size = (frame.width, frame.height);
+            match &self.sink {
+                Sink::Ndi(sender) => sender.video(size, &frame.rgba, self.rate),
+                Sink::Spout(sender) => sent &= sender.video(size, &frame.rgba),
+            }
         }
-        !ready.is_empty()
+        sent
     }
 }
 

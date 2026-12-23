@@ -85,6 +85,18 @@ mixer, a streaming program or another Xhape.
 
 NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/).
 
+## Sharing a screen through Spout
+
+On **Windows**, choose **Spout (this computer)** as the **Display** of a screen to share it with the other programs of the
+computer instead of opening a window. There is nothing to install. The others find it as `Xhape - <screen name>`, for
+example TouchDesigner, OBS with its Spout plugin or another Xhape. If a program already sends that name, `_1` follows it.
+
+- The picture, its size and its rate are those of a screen [sent through NDI](#sending-a-screen-through-ndi). It is shared
+  without transparency and without sound.
+- The other program must draw on the same graphics card as Xhape's: on a laptop with two, choose the same one for both in
+  the graphics settings of Windows.
+- Spout only exists on Windows. A show that uses it opens on other systems with that screen closed.
+
 ## Reusing a video output
 
 Use **Export video output…** in **Preferences > Outputs > Video** or the VJ **Output** menu to save an

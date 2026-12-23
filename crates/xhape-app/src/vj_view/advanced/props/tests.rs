@@ -1,4 +1,6 @@
-use xhape_project::mapping::{MappingOp, MaskOp, NDI_DISPLAY, ScreenOp, Size, VideoScreen};
+use xhape_project::mapping::{
+    MappingOp, MaskOp, NDI_DISPLAY, SPOUT_DISPLAY, ScreenOp, Size, VideoScreen,
+};
 
 use super::super::select::{Selection, Surface};
 
@@ -331,8 +333,8 @@ fn a_screen_names_its_display_and_a_pick_assigns_it() {
     let Body::Select { options, current } = &display.body else {
         panic!("not a select");
     };
-    // Off, the two displays and NDI.
-    assert_eq!(options.len(), 4);
+    // Off, the two displays, NDI and, on Windows, Spout.
+    assert_eq!(options.len(), 4 + usize::from(cfg!(windows)));
     assert_eq!(*current, Some(2));
     let Outcome::Edit(Request::Screen(op), _) = display.picked(1) else {
         panic!("not an edit");
@@ -373,9 +375,13 @@ fn a_screen_sent_through_ndi_should_say_who_watches_and_have_no_window_mode() {
     });
     let sent = rows(&Selection::default(), &context(&screen, &status));
     let has = |rows: &[Row], word: &Word| rows.iter().any(|row| row.label == *word);
-    assert!(sent.iter().any(
-        |row| matches!(&row.body, Body::Select { options, current: Some(3) } if options.len() == 4)
-    ));
+    assert!(sent.iter().any(|row| matches!(
+        &row.body,
+        Body::Select {
+            current: Some(3),
+            ..
+        }
+    )));
     assert!(has(&sent, &Word::with("setup.video.ndiProgram", "2")));
     assert!(!has(&sent, &Word::Key("setup.video.windowMode")));
     // Without the runtime it says what to install.
@@ -383,6 +389,24 @@ fn a_screen_sent_through_ndi_should_say_who_watches_and_have_no_window_mode() {
     status.screens[0].missing = true;
     let missing = rows(&Selection::default(), &context(&screen, &status));
     assert!(has(&missing, &Word::Key("setup.video.ndiMissing")));
+}
+
+#[test]
+fn a_screen_shared_through_spout_should_be_named_and_have_no_window_mode() {
+    let (screen, mut status) = (screen(), status());
+    status.screens[0].chosen = Some(SPOUT_DISPLAY.into());
+    let shared = rows(&Selection::default(), &context(&screen, &status));
+    let has = |rows: &[Row], word: &'static str| rows.iter().any(|row| row.label == k(word));
+    assert!(shared.iter().any(
+        |row| matches!(&row.body, Body::Select { options, current: Some(4) } if options.len() == 5)
+    ));
+    assert!(has(&shared, "setup.video.spoutOpen"));
+    assert!(!has(&shared, "setup.video.windowMode"));
+    // A show made on Windows and opened elsewhere.
+    status.screens[0].open = false;
+    status.screens[0].missing = true;
+    let missing = rows(&Selection::default(), &context(&screen, &status));
+    assert!(has(&missing, "setup.video.spoutMissing"));
 }
 
 #[test]

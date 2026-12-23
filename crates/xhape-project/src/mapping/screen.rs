@@ -7,6 +7,8 @@ use crate::{ProjectError, Result};
 
 /// The `display` of a screen that is not a window but a source on the network, sent through NDI.
 pub const NDI_DISPLAY: &str = "ndi";
+/// The `display` of a screen shared with the other programs of a Windows computer, through Spout.
+pub const SPOUT_DISPLAY: &str = "spout";
 
 /// A window of the output, on a display of its own, and the slices drawn on it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -14,7 +16,8 @@ pub const NDI_DISPLAY: &str = "ndi";
 pub struct VideoScreen {
     pub id: String,
     pub name: String,
-    /// The display this project's screen opens on, or [`NDI_DISPLAY`]; absent leaves it closed.
+    /// The display this project's screen opens on, or [`NDI_DISPLAY`] or
+    /// [`SPOUT_DISPLAY`]; absent leaves it closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<String>,
     /// Absent uses the automatic mode based on the display hosting the editor.

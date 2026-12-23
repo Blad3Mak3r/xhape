@@ -2299,6 +2299,18 @@ msgctxt "setup.video.ndi"
 msgid "NDI (network)"
 msgstr "NDI (red)"
 
+msgctxt "setup.video.spout"
+msgid "Spout (this computer)"
+msgstr "Spout (este equipo)"
+
+msgctxt "setup.video.spoutOpen"
+msgid "Shared through Spout with the other programs of this computer."
+msgstr "Compartida por Spout con los demás programas de este equipo."
+
+msgctxt "setup.video.spoutMissing"
+msgid "Spout only exists on Windows. Choose another display, or NDI."
+msgstr "Spout solo existe en Windows. Elige otra pantalla, o NDI."
+
 msgctxt "setup.video.ndiMissing"
 msgid "The NDI runtime is not installed on this computer. Get it in Preferences > Network, then start Xhape again."
 msgstr "El runtime de NDI no está instalado en este equipo. Consíguelo en Preferencias > Red y vuelve a abrir Xhape."
