@@ -68,6 +68,7 @@ slint = { version = "~1.19", default-features = false, features = [
     "software-renderer-path",
 ] }
 png = "0.18"
+tempfile = "3.27.0"
 
 # The rpm, built by `cargo generate-rpm` (cargo-packager has no RPM format); see scripts/package-linux.sh.
 [package.metadata.generate-rpm]

@@ -114,3 +114,57 @@ fn follow(app: &App, session: &mut Joined, bpm: f64) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{edit, vj_app};
+
+    /// A session that is not joined, so no test reaches the network.
+    fn session(bpm: f64) -> Joined {
+        Joined {
+            link: Arc::new(Link::new(bpm)),
+            known: bpm,
+            applied: None,
+        }
+    }
+
+    fn tempo(app: &App) -> f64 {
+        app.session().lock().unwrap().tempo_bpm()
+    }
+
+    #[test]
+    fn the_operators_tempo_should_go_to_the_session() {
+        let (_dir, app) = vj_app();
+        let mut joined = session(tempo(&app));
+        edit(&app, VjOp::SetBpm { bpm: 140.0 });
+        follow(&app, &mut joined, tempo(&app));
+        assert!((joined.link.tempo() - 140.0).abs() < xhape_link::TEMPO_EPSILON);
+        assert_eq!(tempo(&app), 140.0);
+    }
+
+    #[test]
+    fn a_peers_tempo_should_come_into_the_show_and_not_bounce_back() {
+        let (_dir, app) = vj_app();
+        let mut joined = session(tempo(&app));
+        joined.link.set_tempo(133.337);
+        follow(&app, &mut joined, tempo(&app));
+        assert_eq!(tempo(&app), 133.34, "to the two decimals the show keeps");
+        follow(&app, &mut joined, tempo(&app));
+        assert!((joined.link.tempo() - 133.337).abs() < 0.001, "it stays");
+    }
+
+    #[test]
+    fn a_peer_dragging_its_tempo_should_change_the_show_at_a_pace() {
+        let (_dir, app) = vj_app();
+        let mut joined = session(tempo(&app));
+        joined.link.set_tempo(130.0);
+        follow(&app, &mut joined, tempo(&app));
+        joined.link.set_tempo(131.0);
+        follow(&app, &mut joined, tempo(&app));
+        assert_eq!(tempo(&app), 130.0, "too soon after the last");
+        joined.applied = Instant::now().checked_sub(APPLY_EVERY);
+        follow(&app, &mut joined, tempo(&app));
+        assert_eq!(tempo(&app), 131.0);
+    }
+}

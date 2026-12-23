@@ -8,7 +8,9 @@
 use std::sync::OnceLock;
 
 use slint::wgpu_30::wgpu;
-use slint::{ComponentHandle, GraphicsAPI, PlatformError, RenderingState};
+use slint::{
+    ComponentHandle, GraphicsAPI, PlatformError, RenderingState, SetRenderingNotifierError,
+};
 
 /// The device and queue of the UI. Clones share the same GPU objects.
 #[derive(Clone)]
@@ -26,20 +28,23 @@ pub fn gpu() -> Option<&'static Gpu> {
 
 /// Keeps the device Slint sets `window` up with. Call it before the window is first shown.
 pub fn watch(window: &impl ComponentHandle) -> Result<(), PlatformError> {
-    window
-        .window()
-        .set_rendering_notifier(|state, api| {
-            if let (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) =
-                (state, api)
-                && GPU
-                    .set(Gpu {
-                        device: device.clone(),
-                        queue: queue.clone(),
-                    })
-                    .is_ok()
-            {
-                log::info!("the UI renders on a wgpu device");
-            }
-        })
-        .map_err(|err| PlatformError::Other(err.to_string()))
+    let watched = window.window().set_rendering_notifier(|state, api| {
+        if let (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) =
+            (state, api)
+            && GPU
+                .set(Gpu {
+                    device: device.clone(),
+                    queue: queue.clone(),
+                })
+                .is_ok()
+        {
+            log::info!("the UI renders on a wgpu device");
+        }
+    });
+    match watched {
+        // A renderer with no graphics API, as in the tests, has no device to give: the monitors take their pictures
+        // from the CPU.
+        Ok(()) | Err(SetRenderingNotifierError::Unsupported) => Ok(()),
+        Err(err) => Err(PlatformError::Other(err.to_string())),
+    }
 }

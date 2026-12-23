@@ -8124,6 +8124,7 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
  "url",
  "wayland-client",
  "windows-sys 0.61.2",

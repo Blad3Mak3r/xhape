@@ -547,6 +547,7 @@ fn reply(address: &str, id: &str, ok: bool, value: &Value) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::vj_app;
     #[test]
     fn retry_is_cached_but_new_commands_and_other_clients_are_independent() {
         let mut cache = RequestCache::default();
@@ -624,5 +625,118 @@ mod tests {
     fn tcp_rejects_zero_and_oversized_frames() {
         assert!(take_frame(&mut vec![0; 4]).is_err());
         assert!(take_frame(&mut vec![255; 4]).is_err());
+    }
+
+    /// A server with no socket, over an app with a show open.
+    fn server(app: Arc<App>) -> (Server, std::sync::mpsc::Receiver<Input>) {
+        let (legacy, inputs) = std::sync::mpsc::channel();
+        let server = Server {
+            app,
+            legacy,
+            cache: RequestCache::default(),
+            subscriptions: HashMap::new(),
+            revision: 0,
+            last_state: Value::Null,
+            messages: Allowance::new(NETWORK_RATE, Instant::now()),
+            requests: Allowance::new(REQUEST_RATE, Instant::now()),
+        };
+        (server, inputs)
+    }
+
+    fn client(n: u8) -> SocketAddr {
+        SocketAddr::from(([10, 0, 0, n], 9000))
+    }
+
+    /// Whether the request `address` with `args` after its id went well, and what it answered.
+    fn ask(server: &mut Server, id: &str, address: &str, args: &[OscArg]) -> (bool, Value) {
+        let args: Vec<_> = [OscArg::String(id.into())]
+            .into_iter()
+            .chain(args.iter().cloned())
+            .collect();
+        let replies = server.packet(client(1), &encode(address, &args), false);
+        let reply = decode_osc(&replies[0]).remove(0);
+        let [_, OscArg::Bool(ok), OscArg::String(json)] = &reply.args[..] else {
+            panic!("{reply:?}");
+        };
+        (*ok, serde_json::from_str(json).unwrap())
+    }
+
+    #[test]
+    fn requests_should_answer_what_the_show_holds() {
+        let (_dir, app) = vj_app();
+        let project = crate::testing::project(&app);
+        let (mut server, _inputs) = server(app);
+        let (ok, timelines) = ask(&mut server, "a", "/xhape/v1/timelines/get", &[]);
+        assert!(ok);
+        assert_eq!(timelines[0]["id"], json!(project.timelines[0].id));
+        let (ok, state) = ask(&mut server, "b", "/xhape/v1/state/get", &[]);
+        assert!(ok && state["revision"] == json!(0), "{state}");
+    }
+
+    #[test]
+    fn requests_that_cannot_be_done_should_say_why() {
+        let (_dir, app) = vj_app();
+        let (mut server, _inputs) = server(app);
+        let text = |s: &str| OscArg::String(s.into());
+        for (n, (address, args, error)) in [
+            ("nothing", vec![], "unknownAddress"),
+            ("cues/get", vec![], "outputNotRunning"),
+            ("cue/goto", vec![text("x")], "outputNotRunning"),
+            (
+                "timeline/select",
+                vec![OscArg::Int(1)],
+                "stringArgumentRequired",
+            ),
+            (
+                "transport/seek",
+                vec![OscArg::Int(-1)],
+                "nonnegativeIntegerRequired",
+            ),
+            (
+                "track/gain",
+                vec![text("x"), text("y")],
+                "numericArgumentRequired",
+            ),
+            ("subscribe", vec![OscArg::Int(31)], "rateMustBe1To30"),
+            (
+                "subscribe",
+                vec![OscArg::Int(1), OscArg::Int(53)],
+                "invalidReplyPort",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let address = format!("/xhape/v1/{address}");
+            let answer = ask(&mut server, &n.to_string(), &address, &args);
+            assert_eq!(answer, (false, json!({ "error": error })), "{address}");
+        }
+        let replies = server.packet(client(1), &encode("/xhape/v1/go", &[]), false);
+        let reply = &decode_osc(&replies[0])[0];
+        assert!(matches!(&reply.args[2], OscArg::String(e) if e.contains("requestIdRequired")));
+    }
+
+    #[test]
+    fn a_subscription_should_last_until_it_is_ended() {
+        let (_dir, app) = vj_app();
+        let (mut server, _inputs) = server(app);
+        let args = [OscArg::Int(5), OscArg::Int(9100)];
+        assert!(ask(&mut server, "a", "/xhape/v1/subscribe", &args).0);
+        let lease = &server.subscriptions[&client(1)];
+        assert_eq!((lease.hz, lease.target.port()), (5, 9100));
+        assert!(ask(&mut server, "b", "/xhape/v1/unsubscribe", &[]).0);
+        assert!(server.subscriptions.is_empty());
+    }
+
+    #[test]
+    fn a_message_outside_the_api_should_go_to_the_controls_without_an_answer() {
+        let (_dir, app) = vj_app();
+        let (mut server, inputs) = server(app);
+        let packet = encode("/composition/layers/1/master", &[OscArg::Float(0.5)]);
+        assert!(server.packet(client(1), &packet, false).is_empty());
+        assert!(matches!(
+            inputs.try_recv(),
+            Ok(Input::Osc(message)) if message.address == "/composition/layers/1/master"
+        ));
     }
 }
