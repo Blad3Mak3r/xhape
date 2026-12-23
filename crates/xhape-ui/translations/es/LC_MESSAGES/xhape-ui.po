@@ -1951,6 +1951,134 @@ msgctxt "vj.pixels.end"
 msgid "Ends at"
 msgstr "Termina en"
 
+msgctxt "vj.pixels.order.white"
+msgid "White"
+msgstr "Blanco"
+
+msgctxt "vj.fixture.title"
+msgid "Fixture"
+msgstr "Fixture"
+
+msgctxt "vj.fixture.own"
+msgid "None, set here"
+msgstr "Ninguno, se ajusta aquí"
+
+msgctxt "vj.fixture.size"
+msgid "Pixels"
+msgstr "Píxeles"
+
+msgctxt "vj.fixture.edit"
+msgid "Edit fixture"
+msgstr "Editar fixture"
+
+msgctxt "vj.fixture.fromSlice"
+msgid "Make a fixture of this"
+msgstr "Crear un fixture con esto"
+
+msgctxt "vj.fixture.name"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "vj.fixture.duplicate"
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgctxt "vj.fixture.save"
+msgid "Keep on this computer"
+msgstr "Guardar en este ordenador"
+
+msgctxt "vj.fixture.remove"
+msgid "Remove from the show"
+msgstr "Quitar del show"
+
+msgctxt "vj.fixture.channels"
+msgid "Channels"
+msgstr "Canales"
+
+msgctxt "vj.fixture.channelsNote"
+msgid "The channels in the order the fixture takes them. A fixed channel is always sent the same value, as a dimmer that has to be open."
+msgstr "Los canales en el orden en que los recibe el fixture. Un canal fijo recibe siempre el mismo valor, como un dimmer que tiene que estar abierto."
+
+msgctxt "vj.fixture.extraName"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "vj.fixture.extraValue"
+msgid "Value, 0 – 255"
+msgstr "Valor, 0 – 255"
+
+msgctxt "vj.fixture.pixels"
+msgid "Pixels"
+msgstr "Píxeles"
+
+msgctxt "vj.fixture.addExtra"
+msgid "Add a fixed channel"
+msgstr "Añadir un canal fijo"
+
+msgctxt "vj.fixture.addBefore"
+msgid "Before the pixels"
+msgstr "Antes de los píxeles"
+
+msgctxt "vj.fixture.addAfter"
+msgid "After the pixels"
+msgstr "Después de los píxeles"
+
+msgctxt "vj.fixture.moveUp"
+msgid "Move up"
+msgstr "Subir"
+
+msgctxt "vj.fixture.moveDown"
+msgid "Move down"
+msgstr "Bajar"
+
+msgctxt "vj.fixture.removeExtra"
+msgid "Remove channel"
+msgstr "Quitar canal"
+
+msgctxt "vj.fixture.total"
+msgid "Channels in all"
+msgstr "Canales en total"
+
+msgctxt "vj.fixture.uses"
+msgid "Slices that use it"
+msgstr "Slices que lo usan"
+
+msgctxt "vj.fixture.library"
+msgid "On this computer"
+msgstr "En este ordenador"
+
+msgctxt "vj.fixture.libraryNote"
+msgid "The fixtures kept here can be used in any show."
+msgstr "Los fixtures guardados aquí se pueden usar en cualquier show."
+
+msgctxt "vj.fixture.use"
+msgid "Add to the show"
+msgstr "Añadir al show"
+
+msgctxt "vj.fixture.forget"
+msgid "Delete"
+msgstr "Eliminar"
+
+msgctxt "vj.fixture.none"
+msgid "No fixtures yet: add one here, or make one of the LEDs of a slice."
+msgstr "Aún no hay fixtures: añade uno aquí o créalo con los LEDs de un slice."
+
+msgctxt "vj.fixture.hint"
+msgid "The pixels as they are wired, from the lit square. Every slice that uses the fixture follows its changes."
+msgstr "Los píxeles según su cableado, desde el cuadrado encendido. Todos los slices que usan el fixture siguen sus cambios."
+
+msgctxt "vj.pixels.clash"
+msgid "Shares channels with"
+msgstr "Comparte canales con"
+
+msgctxt "vj.fixture.extra"
+msgid "Channel {0}"
+msgstr "Canal {0}"
+
+msgctxt "vj.ao.fixtures"
+msgid "LED fixtures"
+msgstr "Fixtures LED"
+
 msgctxt "setup.video.softEdge"
 msgid "Soft edge, in % of the slice"
 msgstr "Borde suave, en % del slice"

@@ -5,6 +5,7 @@
 //! user did as an edit of the show, which enters the undo history of the editor like any other.
 
 mod files;
+mod fixtures;
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -21,7 +22,7 @@ use xhape_app::vj_view::advanced::{
     Row, RowKind, Stage, Switch, TreeRow, Word,
 };
 use xhape_project::ProjectState;
-use xhape_project::mapping::{MappingOp, Point, ScreenOp, Size, VideoScreen};
+use xhape_project::mapping::{Fixture, MappingOp, Point, ScreenOp, Size, VideoScreen};
 
 use crate::monitors::{self, Stream};
 use crate::windowing::{self, WindowPresentation};
@@ -42,15 +43,17 @@ struct View {
     picture: Size,
     display: Size,
     images: Vec<(String, String)>,
+    fixtures: Vec<Fixture>,
     vj: xhape_project::vj::Vj,
 }
 
 impl View {
     /// What the middle shows is this large.
-    fn stage(&self, stage: Stage) -> Size {
-        match stage {
+    fn stage(&self, ao: &Advanced) -> Size {
+        match ao.stage {
             Stage::Input => self.picture,
             Stage::Output => self.display,
+            Stage::Fixtures => fixtures::size(ao.current_fixture(&self.fixtures)),
         }
     }
 }
@@ -59,6 +62,7 @@ struct Inner {
     ao: Advanced,
     navigation: Navigation,
     status: Option<VideoOutputStatus>,
+    library: fixtures::Library,
     /// The size of the composition as the backend says, for when the show does not set one.
     composition: Option<(u32, u32)>,
     asking: bool,
@@ -82,6 +86,7 @@ struct Models {
     shapes: Rc<VecModel<AoShape>>,
     grips: Rc<VecModel<AoGrip>>,
     marks: Rc<VecModel<AoMark>>,
+    labels: Rc<VecModel<AoMark>>,
     props: Rc<VecModel<VjParam>>,
 }
 
@@ -294,6 +299,7 @@ impl<E: Host> AdvancedOutput<E> {
             shapes: Rc::default(),
             grips: Rc::default(),
             marks: Rc::default(),
+            labels: Rc::default(),
             props: Rc::default(),
         };
         let data = window.global::<AoData>();
@@ -302,6 +308,7 @@ impl<E: Host> AdvancedOutput<E> {
         data.set_shapes(ModelRc::from(models.shapes.clone()));
         data.set_grips(ModelRc::from(models.grips.clone()));
         data.set_marks(ModelRc::from(models.marks.clone()));
+        data.set_labels(ModelRc::from(models.labels.clone()));
         data.set_props(ModelRc::from(models.props.clone()));
         let ao = Rc::new(Self {
             editor: Rc::downgrade(editor),
@@ -311,6 +318,7 @@ impl<E: Host> AdvancedOutput<E> {
                 ao: Advanced::default(),
                 navigation: Navigation::default(),
                 status: None,
+                library: Vec::new(),
                 composition: None,
                 asking: false,
                 tree: Vec::new(),
@@ -355,6 +363,7 @@ impl<E: Host> AdvancedOutput<E> {
                 ao.ask();
             }
         });
+        self.load_library();
         self.ask();
         self.draw();
     }
@@ -469,6 +478,7 @@ impl<E: Host> AdvancedOutput<E> {
                 height: dh as f32,
             },
             images: xhape_app::vj_view::advanced::images(&project.videos),
+            fixtures: project.output.fixtures.clone(),
             vj: project.vj.clone(),
             overlaps: xhape_project::mapping::has_overlaps(&screens),
             screens,
@@ -490,7 +500,7 @@ impl<E: Host> AdvancedOutput<E> {
         let text = |word: &Word| word.text(&say, &many);
         let data = self.window.global::<AoData>();
         let stage = inner.ao.stage;
-        let size = view.stage(stage);
+        let size = view.stage(&inner.ao);
         let current = inner.ao.current(&view.screens).cloned();
         let Some(current) = current else {
             return;
@@ -498,6 +508,7 @@ impl<E: Host> AdvancedOutput<E> {
 
         // The picture and what is over it.
         let aspect = size.width / size.height.max(1.0);
+        let fixture = inner.ao.current_fixture(&view.fixtures);
         let mut has_leds = false;
         // Where a drag takes a slice is not in the show yet, so its LEDs wait for the end of it.
         let show_leds = inner.ao.tools.leds && !inner.ao.dragging();
@@ -596,12 +607,20 @@ impl<E: Host> AdvancedOutput<E> {
                     .into(),
             );
             data.set_guides_path(guides_path(&canvas, aspect).into());
+            data.set_wire_path(Default::default());
+            self.models.labels.set_vec(Vec::new());
+        } else {
+            self.draw_fixture(&data, fixture, aspect);
         }
         data.set_aspect(aspect);
         self.write_navigation(&inner.navigation);
 
         // The tree.
-        inner.tree = inner.ao.tree(&view.screens, inner.status.as_ref());
+        inner.tree = if stage == Stage::Fixtures {
+            inner.ao.fixture_rows(&view.fixtures)
+        } else {
+            inner.ao.tree(&view.screens, inner.status.as_ref())
+        };
         self.models.tree.set_vec(
             inner
                 .tree
@@ -612,6 +631,7 @@ impl<E: Host> AdvancedOutput<E> {
                         RowKind::Slice => 1,
                         RowKind::Mask => 2,
                         RowKind::Adds => 3,
+                        RowKind::Fixture => 4,
                     },
                     name: row.name.as_str().into(),
                     hidden: row.hidden,
@@ -623,10 +643,7 @@ impl<E: Host> AdvancedOutput<E> {
         );
 
         // The tools, the composition and the hints.
-        data.set_stage(match stage {
-            Stage::Input => 0,
-            Stage::Output => 1,
-        });
+        data.set_stage(stage.index());
         data.set_mode(inner.ao.mode.index());
         let tools = inner.ao.tools;
         data.set_grid_on(tools.grid);
@@ -645,6 +662,8 @@ impl<E: Host> AdvancedOutput<E> {
         let hint = match stage {
             Stage::Input if current.slices.is_empty() => say("vj.ao.noSlices"),
             Stage::Input => say("vj.ao.inputHint"),
+            Stage::Fixtures if fixture.is_none() => say("vj.fixture.none"),
+            Stage::Fixtures => say("vj.fixture.hint"),
             Stage::Output => many(
                 "vj.ao.outputHint",
                 &[
@@ -655,7 +674,7 @@ impl<E: Host> AdvancedOutput<E> {
         };
         data.set_hint(hint.into());
         data.set_hint_more(
-            if stage == Stage::Output || !current.slices.is_empty() {
+            if stage == Stage::Output || (stage == Stage::Input && !current.slices.is_empty()) {
                 say("vj.ao.selectHint")
             } else {
                 String::new()
@@ -673,6 +692,9 @@ impl<E: Host> AdvancedOutput<E> {
                 picture: view.picture,
                 display: view.display,
                 images: view.images.clone(),
+                screens: &view.screens,
+                fixtures: &view.fixtures,
+                library: &inner.library,
                 vj: Some(&view.vj),
             });
             let params: Vec<(VjParam, String)> = rows.iter().map(|row| param(row, &text)).collect();
@@ -681,7 +703,12 @@ impl<E: Host> AdvancedOutput<E> {
                 .zip(&params)
                 .map(|(row, (_, label))| format!("{label}|{:?}|{:?}", row.hint, row.body))
                 .collect();
-            let shown = (current.id.clone(), inner.ao.selection.surfaces.len());
+            let shown = if stage == Stage::Fixtures {
+                let id = fixture.map(|f| f.id.clone()).unwrap_or_default();
+                (id, usize::MAX)
+            } else {
+                (current.id.clone(), inner.ao.selection.surfaces.len())
+            };
             let fresh = shown != inner.shown;
             if fresh {
                 inner.serial += 1;
@@ -727,14 +754,18 @@ impl<E: Host> AdvancedOutput<E> {
             });
         }
 
-        // The picture follows the stage and the screen.
+        // The picture follows the stage and the screen; a fixture has none.
+        if stage == Stage::Fixtures {
+            inner.stream = None;
+            return;
+        }
         let want = (stage, current.id.clone());
         if inner.stream.as_ref().map(|(of, _)| of) != Some(&want) {
             inner.stream = None;
             data.set_picture(slint::Image::default());
             let source = match stage {
-                Stage::Input => FrameSource::Input(current.id),
                 Stage::Output => FrameSource::Screen(current.id),
+                _ => FrameSource::Input(current.id),
             };
             let weak = self.window.as_weak();
             inner.stream = monitors::follow(&self.app, source, &self.textured, move |image| {
@@ -767,11 +798,14 @@ impl<E: Host> AdvancedOutput<E> {
         self.on(
             |d, f| d.on_stage_picked(f),
             |ao, i| {
-                ao.inner.borrow_mut().ao.set_stage(if i == 1 {
-                    Stage::Output
-                } else {
-                    Stage::Input
-                });
+                if let Some(stage) = Stage::from_index(i) {
+                    let mut inner = ao.inner.borrow_mut();
+                    // A fixture has nothing to do with the size of the picture, so neither has its zoom.
+                    if (stage == Stage::Fixtures) != (inner.ao.stage == Stage::Fixtures) {
+                        inner.navigation.fit();
+                    }
+                    inner.ao.set_stage(stage);
+                }
                 ao.draw();
             },
         );
@@ -836,6 +870,9 @@ impl<E: Host> AdvancedOutput<E> {
         self.on(
             |d, f| d.on_screen_added(move || f(())),
             |ao, ()| {
+                if ao.inner.borrow().ao.stage == Stage::Fixtures {
+                    return ao.add_fixture();
+                }
                 ao.edit(
                     Request::Screen(ScreenOp::Add),
                     After::Last(xhape_app::vj_view::advanced::Added::Screen),
@@ -875,6 +912,10 @@ impl<E: Host> AdvancedOutput<E> {
             |ao, (at, shift)| {
                 let row = ao.row(at);
                 if let Some(row) = row {
+                    if row.kind == RowKind::Fixture {
+                        ao.inner.borrow_mut().ao.show_fixture(&row.id);
+                        return ao.draw();
+                    }
                     let surface = match row.kind {
                         RowKind::Slice => {
                             Some(xhape_app::vj_view::advanced::Surface::slice(&row.id))
@@ -941,7 +982,7 @@ impl<E: Host> AdvancedOutput<E> {
                 let Some(view) = ao.view(&inner) else {
                     return;
                 };
-                let size = view.stage(inner.ao.stage);
+                let size = view.stage(&inner.ao);
                 let (at, pixels) = inner.navigation.picture_point(size, at);
                 let changed = inner.ao.press(&view.screens, size, at, pixels, shift);
                 drop(inner);
@@ -966,7 +1007,7 @@ impl<E: Host> AdvancedOutput<E> {
                 let Some(view) = ao.view(&inner) else {
                     return;
                 };
-                let size = view.stage(inner.ao.stage);
+                let size = view.stage(&inner.ao);
                 let (at, _) = inner.navigation.picture_point(size, at);
                 let changed = inner.ao.drag(&view.screens, size, at, alt);
                 drop(inner);
@@ -995,7 +1036,7 @@ impl<E: Host> AdvancedOutput<E> {
                     let Some(view) = ao.view(&inner) else {
                         return;
                     };
-                    let size = view.stage(inner.ao.stage);
+                    let size = view.stage(&inner.ao);
                     let (at, _) = inner.navigation.picture_point(size, Point { x, y });
                     inner.ao.release(size, at, alt)
                 };
@@ -1173,8 +1214,18 @@ impl<E: Host> AdvancedOutput<E> {
                 .and_then(|i| inner.rows.get(i))
                 .map_or(Outcome::Nothing, ask)
         };
-        if let Outcome::Edit(request, after) = outcome {
-            self.edit(request, after);
+        match outcome {
+            Outcome::Nothing => {}
+            Outcome::Edit(request, after) => self.edit(request, after),
+            Outcome::Library(op) => self.edit_library(op),
+            Outcome::ShowFixture(id) => {
+                {
+                    let mut inner = self.inner.borrow_mut();
+                    inner.navigation.fit();
+                    inner.ao.show_fixture(&id);
+                }
+                self.draw();
+            }
         }
     }
 
@@ -1236,6 +1287,9 @@ impl<E: Host> AdvancedOutput<E> {
             Request::Screen(op) => {
                 self.apply(|app, project| app.video_screen_edit(project, op), after)
             }
+            Request::Fixture(op) => {
+                self.apply(|app, project| app.video_fixture_edit(project, op), after)
+            }
             Request::ImportLogo {
                 screen,
                 slice,
@@ -1264,6 +1318,11 @@ impl<E: Host> AdvancedOutput<E> {
                 inner.message.clear();
                 let screens = xhape_project::mapping::screens(&editor.project().output.screens);
                 inner.ao.after(&after, &screens);
+                if after == After::Last(xhape_app::vj_view::advanced::Added::Fixture)
+                    && let Some(added) = editor.project().output.fixtures.last()
+                {
+                    inner.ao.show_fixture(&added.id);
+                }
             }
             Err(err) => {
                 log::warn!("the output was not changed: {err}");

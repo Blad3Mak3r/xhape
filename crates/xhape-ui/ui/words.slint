@@ -1745,6 +1745,36 @@ export global Words {
         if key == "vj.pixels.level" { return @tr("vj.pixels.level" => "Level, %"); }
         if key == "vj.pixels.gamma" { return @tr("vj.pixels.gamma" => "Gamma"); }
         if key == "vj.pixels.end" { return @tr("vj.pixels.end" => "Ends at"); }
+        if key == "vj.pixels.order.white" { return @tr("vj.pixels.order.white" => "White"); }
+        if key == "vj.pixels.clash" { return @tr("vj.pixels.clash" => "Shares channels with"); }
+        if key == "vj.fixture.title" { return @tr("vj.fixture.title" => "Fixture"); }
+        if key == "vj.fixture.own" { return @tr("vj.fixture.own" => "None, set here"); }
+        if key == "vj.fixture.size" { return @tr("vj.fixture.size" => "Pixels"); }
+        if key == "vj.fixture.edit" { return @tr("vj.fixture.edit" => "Edit fixture"); }
+        if key == "vj.fixture.fromSlice" { return @tr("vj.fixture.fromSlice" => "Make a fixture of this"); }
+        if key == "vj.fixture.name" { return @tr("vj.fixture.name" => "Name"); }
+        if key == "vj.fixture.duplicate" { return @tr("vj.fixture.duplicate" => "Duplicate"); }
+        if key == "vj.fixture.save" { return @tr("vj.fixture.save" => "Keep on this computer"); }
+        if key == "vj.fixture.remove" { return @tr("vj.fixture.remove" => "Remove from the show"); }
+        if key == "vj.fixture.channels" { return @tr("vj.fixture.channels" => "Channels"); }
+        if key == "vj.fixture.channelsNote" { return @tr("vj.fixture.channelsNote" => "The channels in the order the fixture takes them. A fixed channel is always sent the same value, as a dimmer that has to be open."); }
+        if key == "vj.fixture.extraName" { return @tr("vj.fixture.extraName" => "Name"); }
+        if key == "vj.fixture.extraValue" { return @tr("vj.fixture.extraValue" => "Value, 0 – 255"); }
+        if key == "vj.fixture.pixels" { return @tr("vj.fixture.pixels" => "Pixels"); }
+        if key == "vj.fixture.addExtra" { return @tr("vj.fixture.addExtra" => "Add a fixed channel"); }
+        if key == "vj.fixture.addBefore" { return @tr("vj.fixture.addBefore" => "Before the pixels"); }
+        if key == "vj.fixture.addAfter" { return @tr("vj.fixture.addAfter" => "After the pixels"); }
+        if key == "vj.fixture.moveUp" { return @tr("vj.fixture.moveUp" => "Move up"); }
+        if key == "vj.fixture.moveDown" { return @tr("vj.fixture.moveDown" => "Move down"); }
+        if key == "vj.fixture.removeExtra" { return @tr("vj.fixture.removeExtra" => "Remove channel"); }
+        if key == "vj.fixture.total" { return @tr("vj.fixture.total" => "Channels in all"); }
+        if key == "vj.fixture.uses" { return @tr("vj.fixture.uses" => "Slices that use it"); }
+        if key == "vj.fixture.library" { return @tr("vj.fixture.library" => "On this computer"); }
+        if key == "vj.fixture.libraryNote" { return @tr("vj.fixture.libraryNote" => "The fixtures kept here can be used in any show."); }
+        if key == "vj.fixture.use" { return @tr("vj.fixture.use" => "Add to the show"); }
+        if key == "vj.fixture.forget" { return @tr("vj.fixture.forget" => "Delete"); }
+        if key == "vj.fixture.none" { return @tr("vj.fixture.none" => "No fixtures yet: add one here, or make one of the LEDs of a slice."); }
+        if key == "vj.fixture.hint" { return @tr("vj.fixture.hint" => "The pixels as they are wired, from the lit square. Every slice that uses the fixture follows its changes."); }
         if key == "setup.video.softEdge" { return @tr("setup.video.softEdge" => "Soft edge, in % of the slice"); }
         if key == "setup.video.edge.left" { return @tr("setup.video.edge.left" => "Left"); }
         if key == "setup.video.edge.right" { return @tr("setup.video.edge.right" => "Right"); }
@@ -2102,6 +2132,7 @@ export global Words {
         if key == "setup.video.thisScreen" { return @tr("setup.video.thisScreen" => "{0} (this screen)", value); }
         if key == "setup.video.disconnected" { return @tr("setup.video.disconnected" => "{0} (disconnected)", value); }
         if key == "setup.video.decodingGpu" { return @tr("setup.video.decodingGpu" => "The clips are decoded on the graphics card ({0}).", value); }
+        if key == "vj.fixture.extra" { return @tr("vj.fixture.extra" => "Channel {0}", value); }
         if key == "vj.ao.selectionCount" { return @tr("vj.ao.selectionCount" => "Selected: {0}", value); }
         return Words.label1-vj-map(key, value);
     }
