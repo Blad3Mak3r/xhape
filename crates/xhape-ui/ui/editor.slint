@@ -104,6 +104,11 @@ export component EditorWindow inherits BaseWindow {
             if AboutState.visible { return accept; }
             reject
         }
+        // What the control that has the focus does not use is a shortcut of the window.
+        key-pressed(event) => {
+            if root.asking-unsaved || root.asking-name || LtcExport.visible || MediaData.visible || ShowData.managing || ShowData.checking || TimelineData.confirm-name != "" { return reject; }
+            root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) ? accept : reject
+        }
         VerticalLayout {
             x: 0;
             y: 0;

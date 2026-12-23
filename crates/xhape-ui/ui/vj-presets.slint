@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { LibraryData } from "vj-library.slint";
 import { ConfirmDialog } from "dialogs.slint";
-import { Button, ButtonVariant, Icon, Legend, ModalFrame, TextField, TipBubble } from "widgets.slint";
+import { Button, ButtonVariant, Icon, Legend, ModalFrame, TextField, TipBubble, KeyPress } from "widgets.slint";
 
 // The dialogs of the presets and templates of the VJ screen (plan item V5b), as `src/vj/PresetDialogs.tsx` and
 // `src/vj/styles/map.css` draw them: the question for a name, the list to rename and delete from, and the
@@ -79,6 +79,7 @@ component RowKey inherits Rectangle {
         }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+    KeyPress { pressed => { root.clicked(); } }
     if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
 }
 

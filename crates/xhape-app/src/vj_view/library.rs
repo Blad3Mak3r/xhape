@@ -500,6 +500,49 @@ pub struct Flow {
     pub height: f32,
 }
 
+impl Flow {
+    /// The entry the arrows go to from the entry `at` (none yet: the first): `across` is by one, and `down` is to the
+    /// row under it (or, negative, over it), at the nearest column. A heading is passed over.
+    pub fn step(
+        &self,
+        entries: &[Entry],
+        at: Option<usize>,
+        across: i32,
+        down: i32,
+    ) -> Option<usize> {
+        let picked = |place: &usize| !matches!(entries.get(*place), None | Some(Entry::Heading(_)));
+        let places = 0..self.rects.len().min(entries.len());
+        let Some(from) = at.and_then(|at| self.rects.get(at).map(|rect| (at, rect))) else {
+            return places.into_iter().find(picked);
+        };
+        let (at, rect) = from;
+        let next = if down == 0 {
+            if across > 0 {
+                (at + 1..places.end).find(picked)
+            } else {
+                (0..at).rev().find(picked)
+            }
+        } else {
+            places
+                .filter(picked)
+                .filter(|place| {
+                    let y = self.rects[*place].y;
+                    if down > 0 { y > rect.y } else { y < rect.y }
+                })
+                .min_by(|a, b| {
+                    let far = |place: &usize| {
+                        let to = &self.rects[*place];
+                        ((to.y - rect.y).abs(), (to.x - rect.x).abs())
+                    };
+                    far(a)
+                        .partial_cmp(&far(b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        };
+        Some(next.unwrap_or(at))
+    }
+}
+
 const PAD: f32 = 12.0;
 /// Under a picture: the name and the codec, and (for a file that was read) the size and the rate.
 const NAME_H: f32 = 22.0;
@@ -1160,6 +1203,40 @@ mod tests {
         let manage = b.rects.last().unwrap();
         assert_eq!(manage.x, PAD);
         assert!(manage.y + manage.h < b.height);
+    }
+
+    #[test]
+    fn the_arrows_should_go_from_entry_to_entry_past_the_headings() {
+        let entries = vec![
+            Entry::Heading(Word::raw("a")),
+            Entry::Manage,
+            Entry::Manage,
+            Entry::Heading(Word::raw("b")),
+            Entry::Manage,
+        ];
+        let at = |x: f32, y: f32| Rect {
+            x,
+            y,
+            w: 10.0,
+            h: 10.0,
+        };
+        let flow = Flow {
+            rects: vec![
+                at(0.0, 0.0),
+                at(0.0, 20.0),
+                at(20.0, 20.0),
+                at(0.0, 40.0),
+                at(0.0, 60.0),
+            ],
+            height: 80.0,
+        };
+        let step = |from, across, down| flow.step(&entries, from, across, down);
+        assert_eq!(step(None, 1, 0), Some(1));
+        assert_eq!(step(Some(2), 1, 0), Some(4));
+        assert_eq!(step(Some(1), -1, 0), Some(1));
+        assert_eq!(step(Some(2), 0, 1), Some(4));
+        assert_eq!(step(Some(4), 0, -1), Some(1));
+        assert_eq!(Flow::default().step(&[], None, 1, 0), None);
     }
 
     #[test]

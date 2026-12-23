@@ -789,6 +789,20 @@ applied.
 The right of the status bar shows one short tip about the thumbnails, and only while there is no message of its own to
 show; below a window width of 1400 px the tip is not shown at all.
 
+## Using it without the mouse
+
+**Tab** and **Shift+Tab** go from control to control of the window. A thin outline shows where they are, and **Return** or
+**Space** presses it. The larger parts are a single stop each, and the arrows move inside them:
+
+| Where | Keys |
+| --- | --- |
+| Grid | The arrows select a cell, **Return** or **Space** launches it (or stops the layer, on an empty cell) and **F2** renames its clip. Clips that play while held play while the key is down. |
+| Media, Generators and Effects | The arrows go from entry to entry. **Return** puts a file or a generator on the cell selected in the grid, adds an effect where a double click would, and folds or unfolds a folder. |
+| The bars between the panels | The arrows move the bar and **Return** gives both sides the same size. |
+| Faders and the crossfader | The arrows change the value. |
+
+The show's shortcuts and your keyboard mappings work wherever the focus is, but for the keys the focused control uses.
+
 ## Keys
 
 A VJ show binds only the keys Resolume has by default, with the same function ([Resolume's shortcuts](https://resolume.com/support/en/shortcuts)).

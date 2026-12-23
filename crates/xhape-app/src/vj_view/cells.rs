@@ -67,6 +67,28 @@ impl Cells {
     pub fn next(&self, column: usize) -> Option<&str> {
         self.columns.get(column + 1).map(String::as_str)
     }
+
+    /// The cell (row, column) the arrows go to from the cell `at` (none yet: the first). The rows of groups have no
+    /// cells and are passed over; at an edge it stays.
+    pub fn step(
+        &self,
+        at: Option<(usize, usize)>,
+        across: i32,
+        down: i32,
+    ) -> Option<(usize, usize)> {
+        let last = self.columns.len().checked_sub(1)?;
+        let cells = |row: &usize| !self.rows[*row].is_empty();
+        let Some((row, column)) = at else {
+            return Some(((0..self.rows.len()).find(cells)?, 0));
+        };
+        let next = match down {
+            0 => None,
+            1.. => (row + 1..self.rows.len()).find(cells),
+            _ => (0..row).rev().find(cells),
+        };
+        let column = column.saturating_add_signed(across as isize).min(last);
+        Some((next.unwrap_or(row), column))
+    }
 }
 
 /// The cells of the deck shown, laid out by the rows the headers have.
@@ -506,6 +528,19 @@ mod tests {
             format!("n{n}")
         })
         .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    #[test]
+    fn the_arrows_should_pass_over_groups_and_stay_at_the_edges() {
+        let grid = Cells {
+            columns: vec!["a".into(), "b".into()],
+            rows: vec![Vec::new(), vec![None, None], Vec::new(), vec![None, None]],
+        };
+        assert_eq!(grid.step(None, 1, 0), Some((1, 0)));
+        assert_eq!(grid.step(Some((1, 1)), 1, 0), Some((1, 1)));
+        assert_eq!(grid.step(Some((1, 1)), 0, 1), Some((3, 1)));
+        assert_eq!(grid.step(Some((1, 1)), 0, -1), Some((1, 1)));
+        assert_eq!(Cells::default().step(None, 0, 1), None);
     }
 
     #[test]

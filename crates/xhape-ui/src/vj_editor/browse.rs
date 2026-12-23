@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use xhape_app::video::VideoThumbs;
-use xhape_app::vj_view::cells::Media;
+use xhape_app::vj_view::cells::{self, Media};
 use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::inspector::{Focus, Tab as Inspected};
 use xhape_app::vj_view::library::{self, Badge, Dragged, Entry, Kind, Picture, Tab};
@@ -252,6 +252,41 @@ impl VjEditor {
                 e.add_effect(&kind);
             },
         );
+        let weak = Rc::downgrade(self);
+        self.window
+            .global::<LibraryData>()
+            .on_stepped(move |tab, from, across, down| {
+                let (Some(editor), Some(tab)) = (weak.upgrade(), Tab::from_index(tab)) else {
+                    return -1;
+                };
+                editor.library.borrow().step(tab, from, across, down)
+            });
+        self.on_library(
+            |d, f| d.on_item_used(move |tab, at| f((tab, at))),
+            |e, (tab, at)| {
+                let Some(which) = Tab::from_index(tab) else {
+                    return;
+                };
+                let payload = match e.library.borrow().entry(which, at) {
+                    Some(Entry::Tile(tile)) => Some(tile.payload.clone()),
+                    Some(Entry::Card(_)) => None,
+                    Some(_) => {
+                        e.window
+                            .global::<LibraryData>()
+                            .invoke_item_clicked(tab, at);
+                        return;
+                    }
+                    None => return,
+                };
+                match payload {
+                    Some(payload) => e.use_tile(&payload),
+                    None => e
+                        .window
+                        .global::<LibraryData>()
+                        .invoke_item_activated(tab, at),
+                }
+            },
+        );
         self.on_library(
             |d, f| d.on_width_changed(move |tab, width| f((tab, width))),
             |e, (tab, width)| {
@@ -287,6 +322,25 @@ impl VjEditor {
                 }
             },
         );
+    }
+
+    /// Puts a file or a generator on the cell that is selected, as a drop of it there does.
+    fn use_tile(self: &Rc<Self>, payload: &str) {
+        let Some((row, column)) = self.selected_cell() else {
+            self.data()
+                .set_message(self.say("vj.library.noCell").into());
+            return;
+        };
+        let (row, column) = (row as i32, column as i32);
+        let target = self.view.borrow().target(row, column);
+        let (Some(target), Some(dragged)) = (target, library::dragged(payload)) else {
+            return;
+        };
+        let at = cells::drop_at(cells::Edge::Middle, &target.column, None);
+        let over = target.clip.as_ref().map(|clip| clip.id.as_str());
+        self.drop_on_grid(&dragged, &target.layer, at, over);
+        // The clip put there is the one the keys act on next.
+        self.select(row, column);
     }
 
     /// Writes the words of the library, once the window knows its language.

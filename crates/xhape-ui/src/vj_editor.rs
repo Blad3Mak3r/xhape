@@ -881,44 +881,51 @@ impl VjEditor {
         });
         self.on(
             |d, f| d.on_cell_launched(move |row, column| f((row, column))),
-            |e, (row, column)| {
-                let Some(target) = e.view.borrow().target(row, column) else {
+            |e, (row, column)| e.launch_cell(row, column),
+        );
+        self.on(
+            |d, f| d.on_cell_released(move |row, column| f((row, column))),
+            |e, (row, column)| e.release_cell(row, column),
+        );
+        self.on(
+            |d, f| d.on_grid_step(move |across, down| f((across, down))),
+            |e, (across, down)| {
+                let at = e.selected_cell();
+                let Some((row, column)) = e.view.borrow().grid.step(at, across, down) else {
                     return;
                 };
-                let media = target
-                    .clip
-                    .as_ref()
-                    .and_then(|clip| clip.asset.as_deref())
-                    .map_or(cells::Media::Ready, |asset| {
-                        e.state.borrow().library.media(asset)
-                    });
-                match cells::press(target.clip.as_ref(), media) {
-                    Press::Launch(clip) => {
-                        if !e.state.borrow().selection.contains(&clip) {
-                            e.select(row, column);
-                        }
-                        e.play_answer(|app| app.vj_launch(&clip));
-                    }
-                    Press::Stop => e.play_answer(|app| app.vj_stop(Some(&target.layer))),
-                    Press::Select(clip) => {
-                        if !e.state.borrow().selection.contains(&clip) {
-                            e.select(row, column);
-                        }
-                    }
+                let (row, column) = (row as i32, column as i32);
+                e.select(row, column);
+                let data = e.data();
+                data.set_grid_row(row);
+                data.set_grid_column(column);
+                data.set_grid_serial(data.get_grid_serial() + 1);
+            },
+        );
+        self.on(
+            |d, f| d.on_grid_launched(move || f(())),
+            |e, ()| {
+                if let Some((row, column)) = e.selected_cell() {
+                    e.launch_cell(row as i32, column as i32);
                 }
             },
         );
         self.on(
-            |d, f| d.on_cell_released(move |row, column| f((row, column))),
-            |e, (row, column)| {
-                let clip = e
-                    .view
-                    .borrow()
-                    .target(row, column)
-                    .and_then(|target| target.clip)
-                    .filter(|clip| clip.trigger == Trigger::Piano);
-                if let Some(clip) = clip {
-                    e.play_answer(|app| app.vj_release(&clip.id));
+            |d, f| d.on_grid_released(move || f(())),
+            |e, ()| {
+                if let Some((row, column)) = e.selected_cell() {
+                    e.release_cell(row as i32, column as i32);
+                }
+            },
+        );
+        self.on(
+            |d, f| d.on_grid_rename(move || f(())),
+            |e, ()| {
+                if e.state.borrow().selection.clip.is_some()
+                    && let Some((row, column)) = e.selected_cell()
+                {
+                    let columns = e.view.borrow().grid.columns.len();
+                    e.data().set_renaming_cell((row * columns + column) as i32);
                 }
             },
         );
@@ -2308,6 +2315,54 @@ impl VjEditor {
         };
         if let Some(op) = op {
             self.edit(op);
+        }
+    }
+
+    /// The row and the column of the cell the keys act on, when it is on the deck shown.
+    fn selected_cell(&self) -> Option<(usize, usize)> {
+        let state = self.state.borrow();
+        let (layer, column) = state.selection.target(&state.document.project().vj)?;
+        self.view.borrow().place(&layer, &column)
+    }
+
+    /// Launches the clip of a cell, or stops the layer of an empty one.
+    fn launch_cell(self: &Rc<Self>, row: i32, column: i32) {
+        let Some(target) = self.view.borrow().target(row, column) else {
+            return;
+        };
+        let media = target
+            .clip
+            .as_ref()
+            .and_then(|clip| clip.asset.as_deref())
+            .map_or(cells::Media::Ready, |asset| {
+                self.state.borrow().library.media(asset)
+            });
+        match cells::press(target.clip.as_ref(), media) {
+            Press::Launch(clip) => {
+                if !self.state.borrow().selection.contains(&clip) {
+                    self.select(row, column);
+                }
+                self.play_answer(|app| app.vj_launch(&clip));
+            }
+            Press::Stop => self.play_answer(|app| app.vj_stop(Some(&target.layer))),
+            Press::Select(clip) => {
+                if !self.state.borrow().selection.contains(&clip) {
+                    self.select(row, column);
+                }
+            }
+        }
+    }
+
+    /// Lets go of the clip of a cell that plays while it is held.
+    fn release_cell(self: &Rc<Self>, row: i32, column: i32) {
+        let clip = self
+            .view
+            .borrow()
+            .target(row, column)
+            .and_then(|target| target.clip)
+            .filter(|clip| clip.trigger == Trigger::Piano);
+        if let Some(clip) = clip {
+            self.play_answer(|app| app.vj_release(&clip.id));
         }
     }
 

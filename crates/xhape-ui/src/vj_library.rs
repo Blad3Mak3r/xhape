@@ -12,7 +12,7 @@ use xhape_app::timeline_view::tiles::Strip;
 use xhape_app::vj_view::cells::{self, Library, Media};
 use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::library::{
-    self, Badge, Card, Entry, Filter, Group, Info, Kind, Picture, PresetCard, Tab, Tile,
+    self, Badge, Card, Entry, Filter, Flow, Group, Info, Kind, Picture, PresetCard, Tab, Tile,
 };
 use xhape_project::Project;
 use xhape_project::vj_presets::EffectPreset;
@@ -38,6 +38,8 @@ struct Pane {
     sigs: Vec<String>,
     /// The entries as last made, for the controls that name one by its place.
     entries: Vec<Entry>,
+    /// Where each entry sits.
+    flow: Flow,
     /// The width of the list, which the entries are laid out in.
     width: f32,
     /// The project, the tab or the words changed since the entries were made.
@@ -103,6 +105,15 @@ impl LibraryView {
 
     pub fn entry(&self, tab: Tab, at_: i32) -> Option<&Entry> {
         self.panes[at(tab)].entries.get(usize::try_from(at_).ok()?)
+    }
+
+    /// The entry the arrows go to from the entry `from` (-1 for none), or -1 when the list has none.
+    pub fn step(&self, tab: Tab, from: i32, across: i32, down: i32) -> i32 {
+        let pane = &self.panes[at(tab)];
+        pane.flow
+            .step(&pane.entries, usize::try_from(from).ok(), across, down)
+            .and_then(|place| i32::try_from(place).ok())
+            .unwrap_or(-1)
     }
 
     /// The tabs that something shows; only those are made.
@@ -290,6 +301,7 @@ impl LibraryView {
                 list.focus_serial = pane.serial;
             }
         }
+        pane.flow = flow;
         let changed = (list.content_height - pane.list.content_height).abs() > 0.5
             || list.note != pane.list.note
             || list.empty != pane.list.empty
