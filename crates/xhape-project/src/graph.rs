@@ -372,7 +372,10 @@ impl NodeMedia {
                 Err(invalid("a media node's asset name is not valid"))
             }
             // No device chosen yet is fine: it shows nothing.
-            Self::Live { device } if device.len() > 128 || device.chars().any(char::is_control) => {
+            Self::Live { device }
+                if device.chars().count() > crate::generator::MAX_DEVICE
+                    || device.chars().any(char::is_control) =>
+            {
                 Err(invalid("a media node's device name is not valid"))
             }
             Self::Asset { .. } | Self::Live { .. } => Ok(()),

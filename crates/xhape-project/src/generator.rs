@@ -128,6 +128,16 @@ pub fn number_range(name: &str) -> Option<(f32, f32)> {
 pub const MAX_TEXT: usize = 4000;
 /// Longest a font family or style name is.
 const MAX_NAME: usize = 128;
+/// The most characters of a live input's device: an NDI source's name, the longest, has up to 253.
+pub(crate) const MAX_DEVICE: usize = 260;
+/// What the `device` of a live input starts with when it is an NDI source of the network and not a
+/// device of this computer; the source's name, `COMPUTER (source)`, follows it.
+pub const NDI_PREFIX: &str = "ndi:";
+
+/// The name of the NDI source `device` is, `None` when it is a camera or capture card.
+pub fn ndi_source(device: &str) -> Option<&str> {
+    device.strip_prefix(NDI_PREFIX)
+}
 /// What a text block's advance can be, in beats; 0 is by hand.
 pub const ADVANCES: [u32; 6] = [0, 1, 2, 4, 8, 16];
 
@@ -261,8 +271,9 @@ pub enum Generator {
         #[serde(default = "noise_rate")]
         rate: f32,
     },
-    /// The picture of a camera or capture card, by the name the system gives it; black while there
-    /// is none (no `device` yet, or it is not connected). It is stored by name, never by position.
+    /// The picture of a camera or capture card, by the name the system gives it, or of an NDI source
+    /// (see [`NDI_PREFIX`]); black while there is none (no `device` yet, or it is not connected). It
+    /// is stored by name, never by position. An NDI source sends the size and rate it wants.
     LiveInput {
         #[serde(default)]
         device: String,
@@ -619,7 +630,7 @@ impl Generator {
             )));
         }
         if let Self::LiveInput { device, .. } = self
-            && (device.chars().count() > MAX_NAME || device.chars().any(char::is_control))
+            && (device.chars().count() > MAX_DEVICE || device.chars().any(char::is_control))
         {
             return Err(ProjectError::Invalid(
                 "a live input's device name is too long or holds control characters".into(),
@@ -840,6 +851,8 @@ mod tests {
             serde_json::from_str(r#"{"kind":"liveInput","device":"/dev/video0"}"#).unwrap();
         assert!(named.validate().is_ok());
         assert!(named.numbers().is_empty());
+        assert_eq!(ndi_source("/dev/video0"), None);
+        assert_eq!(ndi_source("ndi:STAGE (Camera 1)"), Some("STAGE (Camera 1)"));
         let bad = Generator::LiveInput {
             device: "a\nb".into(),
             size: LiveSize::Auto,

@@ -338,6 +338,11 @@ export component GraphWindow inherits BaseWindow {
     in property <bool> group-linked;
     in property <bool> output-capable;
     in property <bool> media-selected;
+    in property <bool> live-selected;
+    // The device of the live input selected, as it is stored, and its row in `devices` (-1 when it is not connected).
+    in property <string> live-device;
+    in property <int> live-index: -1;
+    in property <[MenuEntry]> devices;
     in property <bool> shader-selected;
     in property <bool> saved;
     in property <bool> mixer;
@@ -689,6 +694,7 @@ export component GraphWindow inherits BaseWindow {
                         if root.selected-group: GraphButton { text: root.group-linked ? @tr("graph.updateMacro" => "Update macro") : @tr("graph.saveMacro" => "Save as macro…"); clicked => { root.action("macro"); } }
                         if root.group-linked: GraphButton { text: @tr("graph.unlinkMacro" => "Unlink"); clicked => { root.action("unlink"); } }
                         if root.media-selected: Select { options: root.media; placeholder: @tr("graph.mediaFile" => "Video or image"); picked(row) => { root.choice("media",row); } }
+                        if root.live-selected: Select { options: root.devices; current: root.live-index; placeholder: root.live-device != "" ? root.live-device : @tr("graph.liveDevice" => "Camera or NDI source"); picked(row) => { root.choice("device",row); } }
                         if root.shader-selected: GraphButton { text: @tr("graph.shaderCode" => "Shader code (WGSL)"); clicked => { root.action("shader"); } }
                         for input in root.parameters: VerticalLayout {
                             spacing: 4px;

@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -14,7 +14,7 @@ use xhape_app::graph::{
 };
 use xhape_app::{App, video::MonitorFrame};
 use xhape_project::graph::{
-    CanvasClipboard, CanvasEdit, Macro, NodeKind, NodeMedia, Patch, PatchKind, ValueType,
+    CanvasClipboard, CanvasEdit, Macro, Node, NodeKind, NodeMedia, Patch, PatchKind, ValueType,
 };
 
 use crate::shell::{ProjectWork, Shell};
@@ -104,6 +104,10 @@ pub struct GraphEditor {
     patches: RefCell<Vec<Patch>>,
     macros: RefCell<Vec<Macro>>,
     media: RefCell<Vec<MediaAsset>>,
+    /// The cameras and NDI sources, as `(name, label)`, listed off the UI thread each time a live
+    /// input node is selected; the node they were last listed for.
+    devices: Arc<Mutex<Vec<(String, String)>>>,
+    devices_for: RefCell<Option<String>>,
     presets: Vec<&'static Patch>,
     picks: RefCell<Vec<Pick>>,
     macro_pick: RefCell<Option<String>>,
@@ -206,6 +210,14 @@ fn entry(label: impl Into<slint::SharedString>) -> MenuEntry {
     }
 }
 
+/// Where `device` is among `devices`, -1 when it is not connected.
+fn place(devices: &[(String, String)], device: &str) -> i32 {
+    devices
+        .iter()
+        .position(|(name, _)| name == device)
+        .map_or(-1, |at| at as i32)
+}
+
 impl GraphEditor {
     pub fn new(
         shell: &Rc<Shell>,
@@ -233,6 +245,8 @@ impl GraphEditor {
             patches: RefCell::default(),
             macros: RefCell::default(),
             media: RefCell::default(),
+            devices: Arc::default(),
+            devices_for: RefCell::default(),
             picks: RefCell::default(),
             macro_pick: RefCell::default(),
             search: RefCell::default(),
@@ -845,6 +859,7 @@ impl GraphEditor {
             .set_group_name(group.map_or("", |group| group.name.as_str()).into());
         self.window
             .set_media_selected(node.is_some_and(|node| node.kind == NodeKind::Media));
+        self.live_input(node.filter(|node| node.kind == NodeKind::LiveInput));
         self.window
             .set_shader_selected(node.is_some_and(|node| node.kind == NodeKind::Shader));
         self.window
@@ -987,6 +1002,44 @@ impl GraphEditor {
         }
         drop(draft);
         self.refresh();
+    }
+
+    /// Shows the device of the live input `node` selected, if one is, and lists the devices for it.
+    fn live_input(&self, node: Option<&Node>) {
+        self.window.set_live_selected(node.is_some());
+        let device = match node.and_then(|node| node.media.as_ref()) {
+            Some(NodeMedia::Live { device }) => device.as_str(),
+            _ => "",
+        };
+        self.window.set_live_device(device.into());
+        self.window.set_live_index(place(
+            &self.devices.lock().unwrap_or_else(PoisonError::into_inner),
+            device,
+        ));
+        let selected = node.map(|node| node.id.clone());
+        if *self.devices_for.borrow() == selected {
+            return;
+        }
+        self.devices_for.replace(selected.clone());
+        if selected.is_none() {
+            return;
+        }
+        let (app, devices) = (Arc::clone(&self.app), Arc::clone(&self.devices));
+        let window = self.window.as_weak();
+        let listing = std::thread::Builder::new()
+            .name("xhape-graph-devices".into())
+            .spawn(move || {
+                let found = app.vj_capture_devices();
+                let labels: Vec<_> = found.iter().map(|(_, label)| label.clone()).collect();
+                let _ = window.upgrade_in_event_loop(move |window| {
+                    window.set_devices(model(labels.into_iter().map(entry)));
+                    window.set_live_index(place(&found, &window.get_live_device()));
+                    *devices.lock().unwrap_or_else(PoisonError::into_inner) = found;
+                });
+            });
+        if let Err(err) = listing {
+            log::warn!("the live inputs cannot be listed: {err}");
+        }
     }
 
     fn change(&self, update: impl FnOnce(&mut Patch, Option<&str>) -> xhape_project::Result<()>) {
@@ -1156,6 +1209,25 @@ impl GraphEditor {
                         .find(|node| Some(node.id.as_str()) == id)
                     {
                         node.media = asset.map(|asset| NodeMedia::Asset { asset });
+                    }
+                    Ok(())
+                });
+            }
+            "device" => {
+                let name = self
+                    .devices
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get(at)
+                    .map(|(name, _)| name.clone());
+                self.change(|patch, id| {
+                    if let Some(node) = patch
+                        .nodes
+                        .iter_mut()
+                        .find(|node| Some(node.id.as_str()) == id)
+                        && let Some(device) = name
+                    {
+                        node.media = Some(NodeMedia::Live { device });
                     }
                     Ok(())
                 });

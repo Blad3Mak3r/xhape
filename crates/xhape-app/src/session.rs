@@ -730,13 +730,19 @@ impl App {
             .collect()
     }
 
-    /// The cameras and capture cards a Live input clip can show, each as `(name, label)`: `name`
-    /// is what the clip stores, `label` what to show. Empty when there are none. Listing asks the
-    /// system, which can take a moment.
+    /// The cameras, capture cards and NDI sources a Live input clip can show, each as `(name,
+    /// label)`: `name` is what the clip stores, `label` what to show. Empty when there are none.
+    /// Listing asks the system and the network, which can take a moment.
     pub fn vj_capture_devices(&self) -> Vec<(String, String)> {
         xhape_capture::devices()
             .into_iter()
             .map(|d| (d.name, d.label))
+            .chain(xhape_ndi::sources().into_iter().map(|name| {
+                (
+                    format!("{}{name}", xhape_project::generator::NDI_PREFIX),
+                    format!("NDI · {name}"),
+                )
+            }))
             .collect()
     }
 

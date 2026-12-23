@@ -8,7 +8,8 @@ use std::time::Duration;
 use xhape_capture::{Capture, Request};
 use xhape_project::playhead::Tick;
 
-use xhape_project::generator::{Generator, LiveRate, LiveSize};
+use xhape_ndi::Receiver;
+use xhape_project::generator::{Generator, LiveRate, LiveSize, ndi_source};
 use xhape_project::graph::{Library, NodeMedia, Patch};
 use xhape_project::mapping::OutlineInput;
 use xhape_project::vj::Vj;
@@ -285,10 +286,49 @@ fn probe_of(
 
 /// A live input and the newest of its pictures made into a [`Frame`].
 struct Live {
-    capture: Capture,
+    source: LiveSource,
     /// The format asked, to open it again when a clip asks another.
     request: Request,
     frame: Option<Arc<Frame>>,
+}
+
+/// What a live input reads: a device of this computer or a source of the network.
+enum LiveSource {
+    Device(Capture),
+    Ndi(Receiver),
+}
+
+impl LiveSource {
+    fn open(device: &str, request: Request, fit: (u32, u32)) -> Self {
+        match ndi_source(device) {
+            Some(name) => Self::Ndi(Receiver::start(name)),
+            None => Self::Device(Capture::start(device, request, fit)),
+        }
+    }
+
+    /// The newest picture when it is not the one `shown`, by index, already.
+    fn newer(&self, shown: Option<u64>) -> Option<Frame> {
+        let (index, width, height, rgba, alpha) = match self {
+            Self::Device(capture) => {
+                let new = capture.latest().filter(|new| shown != Some(new.index))?;
+                let rgba = Arc::from(new.rgba.as_slice());
+                (new.index, new.width, new.height, rgba, false)
+            }
+            Self::Ndi(receiver) => {
+                let new = receiver.latest().filter(|new| shown != Some(new.index))?;
+                (new.index, new.width, new.height, new.rgba, new.alpha)
+            }
+        };
+        Some(Frame {
+            texture: None,
+            shared: None,
+            index,
+            width,
+            height,
+            rgba,
+            alpha,
+        })
+    }
 }
 
 /// The format a live input clip asks of its device.
@@ -626,25 +666,16 @@ impl VideoDeck {
         // Without a composition (a timeline's cue) a picture is kept to full HD.
         let fit = if fit == (0, 0) { (1920, 1080) } else { fit };
         let live = self.lives.entry(device.to_owned()).or_insert_with(|| Live {
-            capture: Capture::start(device, request, fit),
+            source: LiveSource::open(device, request, fit),
             request,
             frame: None,
         });
-        live.capture.fit(fit);
-        if let Some(new) = live.capture.latest() {
-            // The index tells the screens a picture is new: the capture's own, which counts up.
-            let current = live.frame.as_ref().map(|f| f.index);
-            if current != Some(new.index) {
-                live.frame = Some(Arc::new(Frame {
-                    texture: None,
-                    shared: None,
-                    index: new.index,
-                    width: new.width,
-                    height: new.height,
-                    rgba: Arc::from(new.rgba.as_slice()),
-                    alpha: false,
-                }));
-            }
+        if let LiveSource::Device(capture) = &live.source {
+            capture.fit(fit);
+        }
+        // The index tells the screens a picture is new: the source's own, which counts up.
+        if let Some(new) = live.source.newer(live.frame.as_ref().map(|f| f.index)) {
+            live.frame = Some(Arc::new(new));
         }
         live.frame.clone().or_else(black)
     }
@@ -991,6 +1022,19 @@ mod tests {
         // No layer shows it any more.
         deck.pictures(Vec::new(), (0, 0), &Default::default(), &[]);
         assert!(deck.lives.is_empty());
+    }
+
+    #[test]
+    fn an_ndi_source_not_there_shows_black_and_opens_no_camera() {
+        let mut deck = VideoDeck::new(|_| None);
+        let shown = deck
+            .live("ndi:NOWHERE (nothing)", Request::default(), (0, 0))
+            .unwrap();
+        assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
+        assert!(matches!(
+            deck.lives["ndi:NOWHERE (nothing)"].source,
+            LiveSource::Ndi(_)
+        ));
     }
 
     #[test]

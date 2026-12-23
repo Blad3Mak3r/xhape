@@ -19,7 +19,7 @@ backticks, `like this`.
 | [Text Block](#text-block-text) | Lines of text over a clear background. |
 | [Outline](#outline-outline) | The outline of the output's slices. |
 | [Chaser](#chaser-chaser) | A beat-synced strobe that runs across the output's slices. |
-| [Live input](#live-input-liveinput) | A camera or capture card. |
+| [Live input](#live-input-liveinput) | A camera, a capture card or an NDI source. |
 | [Graph](#graph-graph) | The picture made by a generator graph. |
 
 All colours are `#rrggbb`.
@@ -233,12 +233,13 @@ flashes, with no echoes, nothing is drawn.
 The picture of a camera or a capture card, like a source in Resolume. The clip stores the device by **name**, so the
 project finds it again on the same machine, and the picture is stretched to the composition like any generator.
 Pick the device in the clip inspector, from the cameras the computer lists; if it lists none, type the name.
+[NDI sources](#ndi-sources) of the network are in the same list.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
-| Device | a camera or capture card the system lists | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
-| Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. |
-| Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. |
+| Device | a camera or capture card the system lists, or an NDI source | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
+| Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Not for NDI. |
+| Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Not for NDI. |
 
 - A device that is missing is a normal state, never an error: with no device chosen, or one that is not connected, the
   clip draws **black** and the inspector says "Not connected". Xhape keeps trying to open it, so the picture appears by
@@ -268,9 +269,24 @@ Cards such as the Elgato HD60 S+ / HD60 X and the Cam Link 4K appear as cameras.
 - On Windows Xhape raises DirectShow's real-time buffer to stop dropped frames at 1080p60, and every system opens with low
   latency, keeping only the newest picture.
 
+### NDI sources
+
+NDI® sends video over the network. Every source Xhape finds is in the **Device** list as `NDI · COMPUTER (source)`:
+cameras, other computers, phones, or another Xhape that [sends a screen](video-output.md#sending-a-screen-through-ndi).
+
+- Receiving needs the free **NDI runtime** on this computer. **Preferences > Network** says whether it is installed and
+  has a button to download it; start Xhape again after installing it.
+- A source takes a few seconds to appear after Xhape starts looking: press **↻** again. For a source on another network,
+  type its computer's IP address in **Preferences > Network**.
+- The picture has the size and rate the source sends, and its transparency: a title with a clear background lies over the
+  layers below. A source larger than the composition is scaled down to it.
+- A source that is not there draws black, and appears by itself when it comes back. While a clip shows it, the source is
+  told it is on air (its tally light turns red).
+- The sound of a source is not received yet.
+
 It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto" }`, where `size` is `auto`,
 `1280x720`, `1920x1080` or `3840x2160` and `rate` is `auto`, `25`, `30`, `50`, `59.94` or `60`; a file without them
-reads as `auto` (see the
+reads as `auto`. The `device` of an NDI source is `ndi:` and its name (see the
 [project format](project-format.md)).
 
 ## Duration of generators and stills
