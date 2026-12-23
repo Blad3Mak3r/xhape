@@ -14,6 +14,7 @@ use xhape_project::{MediaKind, VideoAsset, VideoFit, media_kind};
 use super::colour;
 use super::dashboard;
 use super::effects::stack;
+use super::graph;
 use super::modulation::{self, Range};
 use super::params::generator_rows;
 use super::{Button, Choice, Control, Do, Focus, Head, Number, Row, State, Tab, Word};
@@ -250,7 +251,7 @@ fn with_button(number: Number, modulated: &Option<Modulated>, state: &State) -> 
 }
 
 /// One row of numbers, and the rows of the modulation of the ones that are modulated.
-fn number_row(
+pub(super) fn number_row(
     id: String,
     label: Word,
     numbers: Vec<(Number, Option<Modulated>)>,
@@ -886,13 +887,14 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         ));
     }
     if let Some(generator) = &clip.generator {
-        let settings = generator_rows(
+        let mut settings = generator_rows(
             clip,
             generator,
             &Rc::new(vj.master_colours.clone()),
             &state.open,
             &state.cameras,
         );
+        settings.extend(graph::clip(vj, clip, state));
         if !settings.is_empty() {
             out.push(section(
                 &format!("{id}/generator-section"),
@@ -1062,6 +1064,7 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
         &blend_pick,
         move |row| grid::blend_edit(&layer_id, row),
     ));
+    out.extend(graph::layer(vj, layer, state));
     let transition_mixers = mixer(&transition_pick);
     let transition_mixers: Vec<&str> = transition_mixers.iter().map(String::as_str).collect();
     let own = layer.clone();
@@ -1178,6 +1181,7 @@ fn group_rows(vj: &Vj, group: &Group, state: &State) -> Vec<Row> {
         &pick,
         move |row| grid::group_blend_edit(&group_id, row),
     ));
+    out.extend(graph::group(vj, group, state));
     for (field, tag, label, value) in [
         ("master", "M", "vj.fader.master", group.master),
         ("opacity", "V", "vj.fader.video", group.opacity),
@@ -1309,6 +1313,7 @@ fn composition(vj: &Vj, state: &State) -> Vec<Row> {
         Word::key("vj.composition.note"),
     )];
     out.extend(masters(vj, &state.open));
+    out.extend(graph::composition(vj));
     out.extend(stack(
         vj,
         &EffectTarget::Composition,
