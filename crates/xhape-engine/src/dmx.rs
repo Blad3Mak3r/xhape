@@ -13,16 +13,17 @@
 //! that lost it recovers. Nothing here logs: a failed send is counted for the log lane to report.
 
 use std::collections::BTreeMap;
-use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use xhape_core::Clock;
 use xhape_project::{DmxDestination, DmxProtocol, Timeline, TrackKind, UNIVERSE_SIZE};
 
 use super::artnet::ARTNET_PORT;
+use super::network;
 use super::output::SharedClock;
 use super::transport::TransportState;
 
@@ -32,6 +33,8 @@ pub const SACN_PORT: u16 = 5568;
 const TICK: Duration = Duration::from_millis(25);
 /// A frame that has not changed is still sent this often.
 const KEEPALIVE_NANOS: u64 = 1_000_000_000;
+/// How long a socket that failed waits before it is opened again.
+const REOPEN: Duration = Duration::from_secs(2);
 const SLOTS: usize = UNIVERSE_SIZE as usize;
 
 /// The 512 values of a universe.
@@ -240,10 +243,15 @@ pub fn encode_sacn(
     out
 }
 
-/// A UDP socket that sends DMX to a destination, in the destination's protocol.
+/// A UDP socket that sends DMX to a destination, in the destination's protocol, by the network interface the user
+/// chose. It is opened again when that choice changes and after a failure, since an adapter that
+/// is plugged back can have another address.
 pub struct DmxSink {
-    socket: UdpSocket,
-    address: SocketAddr,
+    socket: Option<UdpSocket>,
+    /// The choice of interface the socket was opened with.
+    network: u64,
+    reopen_at: Option<Instant>,
+    address: SocketAddrV4,
     protocol: DmxProtocol,
     cid: [u8; 16],
     sequences: BTreeMap<u16, u8>,
@@ -265,17 +273,18 @@ impl DmxSink {
         let address = (destination.host.as_str(), port)
             .to_socket_addrs()
             .map_err(|err| format!("{}: {err}", destination.host))?
-            .find(SocketAddr::is_ipv4)
+            .find_map(|address| match address {
+                SocketAddr::V4(v4) => Some(v4),
+                SocketAddr::V6(_) => None,
+            })
             .ok_or_else(|| format!("{}: no IPv4 address", destination.host))?;
+        let network = network::version();
         let socket =
-            UdpSocket::bind("0.0.0.0:0").map_err(|err| format!("{}: {err}", destination.host))?;
-        // Art-Net is often broadcast; a full send buffer must drop the frame, not hold the thread.
-        socket
-            .set_broadcast(true)
-            .and_then(|()| socket.set_nonblocking(true))
-            .map_err(|err| err.to_string())?;
+            network::sender(*address.ip()).map_err(|err| format!("{}: {err}", destination.host))?;
         Ok(Self {
-            socket,
+            socket: Some(socket),
+            network,
+            reopen_at: None,
             address,
             protocol: destination.protocol,
             cid: source_id(),
@@ -285,6 +294,12 @@ impl DmxSink {
 
     /// Sends the values of `universe`. `false` means they could not be sent.
     pub fn send(&mut self, universe: u16, data: &Universe) -> bool {
+        let network = network::version();
+        if self.network != network || self.reopen_at.is_some_and(|at| Instant::now() >= at) {
+            self.network = network;
+            self.reopen_at = None;
+            self.socket = network::sender(*self.address.ip()).ok();
+        }
         let sequence = self.sequences.entry(universe).or_insert(0);
         // Art-Net numbers from 1 (0 turns the sequence off); sACN wraps through 0.
         *sequence = match self.protocol {
@@ -295,7 +310,14 @@ impl DmxSink {
             DmxProtocol::Artnet => encode_artnet(*sequence, universe, data),
             DmxProtocol::Sacn => encode_sacn(&self.cid, "Xhape", *sequence, universe + 1, data),
         };
-        self.socket.send_to(&packet, self.address).is_ok()
+        let sent = self
+            .socket
+            .as_ref()
+            .is_some_and(|socket| socket.send_to(&packet, self.address).is_ok());
+        if !sent && self.reopen_at.is_none() {
+            self.reopen_at = Some(Instant::now() + REOPEN);
+        }
+        sent
     }
 }
 
@@ -705,6 +727,26 @@ mod tests {
             sequences.push(frame.sequence);
         }
         assert_eq!(sequences, [1, 2]);
+    }
+
+    #[test]
+    fn an_open_sink_should_follow_the_chosen_interface_and_stay_silent_while_it_is_gone() {
+        let destination = DmxDestination {
+            host: "192.0.2.1".into(),
+            ..destination(DmxProtocol::Artnet)
+        };
+        let mut sink = DmxSink::connect(&destination).unwrap();
+        network::choose(Some(network::NetworkInterface {
+            name: "unplugged".into(),
+            address: [192, 0, 2, 77].into(),
+        }));
+        assert!(!sink.send(0, &[0; 512]));
+        assert!(sink.socket.is_none());
+        let error = DmxSink::connect(&destination).err().unwrap();
+        assert!(error.contains("unplugged is not connected"), "{error}");
+        network::choose(None);
+        sink.send(0, &[0; 512]);
+        assert!(sink.socket.is_some());
     }
 
     fn follower() -> Follower {
