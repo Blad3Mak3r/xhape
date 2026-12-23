@@ -151,6 +151,35 @@ fn a_linked_corner_takes_the_corners_on_its_edges_along() {
 }
 
 #[test]
+fn rotate_turns_the_whole_slice_from_a_corner_and_the_box_turns_with_it() {
+    let mut ao = Advanced::default();
+    let mut screens = screens();
+    ao.set_stage(Stage::Output);
+    ao.press(&screens, SIZE, pt(0.25, 0.25), VIEW, false);
+    ao.release(SIZE, pt(0.25, 0.25), false);
+    // A corner picked in Move is no longer picked alone in Rotate.
+    ao.press(&screens, SIZE, pt(0.5, 0.5), VIEW, false);
+    ao.release(SIZE, pt(0.5, 0.5), false);
+    assert_eq!(ao.selection.points, [2]);
+    ao.set_mode(Mode::Rotate);
+    assert!(ao.selection.points.is_empty());
+    let commit = {
+        ao.press(&screens, SIZE, pt(0.5, 0.5), VIEW, false);
+        assert!(ao.drag(&screens, SIZE, pt(0.4, 0.6), false));
+        ao.release(SIZE, pt(0.4, 0.6), false).unwrap()
+    };
+    apply_mapping_transform(&mut screens[0], &commit.transform).unwrap();
+    let corners = screens[0].slices[0].corners;
+    let turn = xhape_project::mapping::turn_of(&corners, 1920.0 / 1080.0);
+    assert!(turn > 0.1, "a turned rectangle: {corners:?}");
+    ao.set_mode(Mode::Scale);
+    let frame = ao.canvas(&screens, SIZE).unwrap().frame.unwrap();
+    for (a, b) in frame.iter().zip(corners) {
+        assert!((a.x - b.x).hypot(a.y - b.y) < 1e-4, "{frame:?} {corners:?}");
+    }
+}
+
+#[test]
 fn escape_puts_a_drag_back_and_then_lets_go_of_the_selection() {
     let mut ao = Advanced::default();
     let screens = screens();

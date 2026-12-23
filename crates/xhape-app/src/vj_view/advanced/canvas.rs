@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use xhape_project::mapping::{Point, Rect, VideoScreen};
+use xhape_project::mapping::{FULL_CORNERS, Point, Rect, VideoScreen, turn_of};
 
 use super::gesture::{Draft, Guide, Segment};
 use super::select::{Kind, Selection, Surface};
@@ -92,7 +92,9 @@ pub struct Canvas {
     pub shapes: Vec<Shape>,
     pub grips: Vec<Grip>,
     pub marks: Vec<Mark>,
-    pub bounds: Option<Rect>,
+    /// The box round what is picked, clockwise from its top left; turned with a slice or a mask that is a turned
+    /// rectangle.
+    pub frame: Option<[Point; 4]>,
     pub guides: Vec<Guide>,
     pub segments: Vec<Segment>,
     /// A grid cell, as fractions of the picture, when the grid is on.
@@ -118,6 +120,39 @@ pub fn visible_bounds(points: &[Point]) -> Option<Rect> {
         width: right - left,
         height: bottom - top,
     })
+}
+
+/// The box round points, turned by `turn` radians in a picture `aspect` times as wide as it is high.
+fn frame(points: &[Point], turn: f64, aspect: f32) -> Option<[Point; 4]> {
+    let spin = |p: Point, angle: f64| {
+        if angle == 0.0 {
+            return p;
+        }
+        let (sin, cos) = angle.sin_cos();
+        let aspect = f64::from(aspect);
+        let (x, y) = (f64::from(p.x) * aspect, f64::from(p.y));
+        Point {
+            x: ((x * cos - y * sin) / aspect) as f32,
+            y: (x * sin + y * cos) as f32,
+        }
+    };
+    let upright: Vec<Point> = points.iter().map(|p| spin(*p, -turn)).collect();
+    let b = visible_bounds(&upright)?;
+    Some(FULL_CORNERS.map(|p| {
+        let corner = Point {
+            x: b.x + p.x * b.width,
+            y: b.y + p.y * b.height,
+        };
+        spin(corner, turn)
+    }))
+}
+
+/// The point of a box at these fractions of its top and left sides.
+fn place([origin, right, _, down]: [Point; 4], (fx, fy): (f32, f32)) -> Point {
+    Point {
+        x: origin.x + fx * (right.x - origin.x) + fy * (down.x - origin.x),
+        y: origin.y + fx * (right.y - origin.y) + fy * (down.y - origin.y),
+    }
 }
 
 /// Whether `p` is inside the polygon `points` (even-odd).
@@ -190,6 +225,8 @@ impl Canvas {
             canvas.segments.clone_from(&draft.segments);
         }
         let single = selection.single();
+        let aspect = size.0 / size.1.max(1.0);
+        let mut turn = 0.0;
         let mut bounds: Vec<Point> = Vec::new();
         if stage == Stage::Input {
             for slice in &screen.slices {
@@ -203,7 +240,7 @@ impl Canvas {
                         },
                         name: String::new(),
                     });
-                    bounds.extend(r.turned_corners(slice.rotation, size.0 / size.1.max(1.0)));
+                    bounds.extend(r.turned_corners(slice.rotation, aspect));
                 }
                 canvas.blocks.push(Block {
                     id: slice.id.clone(),
@@ -248,6 +285,18 @@ impl Canvas {
                 });
             }
             let alone = single.and_then(|s| canvas.shapes.iter().find(|shape| shape.surface == *s));
+            // Some of its points have no turn of their own.
+            let whole = |shape: &Shape| {
+                selection.points.is_empty() || selection.points.len() == shape.points.len()
+            };
+            if let Some(shape) = alone.filter(|shape| whole(shape)) {
+                turn = match screen.slices.iter().find(|s| *shape.surface.id == s.id) {
+                    Some(slice) if shape.surface.kind == Kind::Slice => {
+                        turn_of(&slice.corners, aspect)
+                    }
+                    _ => turn_of(&shape.points, aspect),
+                };
+            }
             if let Some(shape) = alone {
                 let mask = shape.surface.kind == Kind::Mask;
                 for (index, &at) in shape.points.iter().enumerate() {
@@ -263,7 +312,7 @@ impl Canvas {
                 }
             }
             bounds = match alone {
-                Some(shape) if !selection.points.is_empty() => shape
+                Some(shape) if !whole(shape) => shape
                     .points
                     .iter()
                     .enumerate()
@@ -286,12 +335,8 @@ impl Canvas {
                 });
             }
         }
-        canvas.bounds = visible_bounds(&bounds);
-        if let Some(b) = canvas.bounds {
-            let place = |(fx, fy): (f32, f32)| Point {
-                x: b.x + fx * b.width,
-                y: b.y + fy * b.height,
-            };
+        canvas.frame = frame(&bounds, turn, aspect);
+        if let Some(frame) = canvas.frame {
             let grip = |handle, at, side| Grip {
                 handle,
                 at,
@@ -307,16 +352,18 @@ impl Canvas {
                 .any(|g| matches!(g.handle, Handle::Point(_)));
             if mode == Mode::Scale || (mode == Mode::Move && !points) {
                 for (index, &fraction) in BOX_PLACES.iter().enumerate() {
-                    canvas
-                        .grips
-                        .push(grip(Handle::Scale(index), place(fraction), SCALE_SIDE));
+                    canvas.grips.push(grip(
+                        Handle::Scale(index),
+                        place(frame, fraction),
+                        SCALE_SIDE,
+                    ));
                 }
             }
             if mode == Mode::Rotate {
                 for (index, &fraction) in BOX_PLACES[..4].iter().enumerate() {
                     canvas.grips.push(grip(
                         Handle::Rotate(index),
-                        place(fraction),
+                        place(frame, fraction),
                         RING_OUTER * 2.0,
                     ));
                 }
@@ -345,17 +392,10 @@ impl Canvas {
         for grip in boxed {
             if over(grip) {
                 let from = grip.at;
-                return match (grip.handle, self.bounds) {
-                    (Handle::Scale(index), Some(b)) => {
+                return match (grip.handle, self.frame) {
+                    (Handle::Scale(index), Some(frame)) => {
                         let (fx, fy) = BOX_PLACES[index];
-                        Hit::Grip(
-                            grip.handle,
-                            from,
-                            Some(Point {
-                                x: b.x + (1.0 - fx) * b.width,
-                                y: b.y + (1.0 - fy) * b.height,
-                            }),
-                        )
+                        Hit::Grip(grip.handle, from, Some(place(frame, (1.0 - fx, 1.0 - fy))))
                     }
                     _ => Hit::Grip(grip.handle, from, None),
                 };
@@ -574,7 +614,7 @@ mod tests {
                 .iter()
                 .all(|g| matches!(g.handle, Handle::Scale(_)))
         );
-        assert!(canvas.bounds.is_some());
+        assert!(canvas.frame.is_some());
         let canvas = in_mode(Stage::Input, &alone(), Mode::Rotate);
         let rings = canvas
             .grips
@@ -594,7 +634,7 @@ mod tests {
     fn a_group_gets_one_box_and_no_points_to_grab() {
         let both = alone().pick_surface(&Surface::mask("m"), true, false);
         let canvas = of(Stage::Output, &both);
-        let b = canvas.bounds.unwrap();
+        let b = visible_bounds(&canvas.frame.unwrap()).unwrap();
         assert_eq!((b.x, b.y), (0.0, 0.0));
         assert!((b.width - 0.9).abs() < 1e-6);
         // Several surfaces have no points to grab, so Move shows the box's handles.
@@ -612,7 +652,7 @@ mod tests {
         let selection = Selection::default().pick_point(&Surface::mask("m"), 0, false);
         let selection = selection.pick_point(&Surface::mask("m"), 2, true);
         let canvas = of(Stage::Output, &selection);
-        let b = canvas.bounds.unwrap();
+        let b = visible_bounds(&canvas.frame.unwrap()).unwrap();
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
         assert!(near(b.x, 0.4) && near(b.y, 0.4) && near(b.width, 0.5) && near(b.height, 0.5));
     }

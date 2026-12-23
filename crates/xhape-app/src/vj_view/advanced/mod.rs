@@ -139,6 +139,10 @@ impl Advanced {
 
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        if mode == Mode::Rotate && self.selection.points.len() == 1 {
+            // A point has nothing to turn: the shape does.
+            self.selection.points.clear();
+        }
     }
 
     /// A click in the tree: `surface` of screen `screen`, or the screen alone.
@@ -327,7 +331,13 @@ impl Advanced {
                 self.selection = self.selection.pick_surface(&surface, shift, true);
             }
             Hit::Point(surface, index) => {
-                self.selection = self.selection.pick_point(&surface, index, shift);
+                let picked = self.selection.pick_point(&surface, index, shift);
+                // Turning one point about the middle would bend the shape: it is the whole that turns.
+                self.selection = if tool == Mode::Rotate && !shift && picked.points.len() == 1 {
+                    self.selection.pick_surface(&surface, false, true)
+                } else {
+                    picked
+                };
             }
             Hit::Grip(which, from, anchor) => {
                 grip = true;

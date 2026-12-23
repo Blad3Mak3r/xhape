@@ -561,7 +561,6 @@ impl<E: Host> AdvancedOutput<E> {
                     })
                     .collect::<Vec<_>>(),
             );
-            let bounds = canvas.bounds;
             self.models.marks.set_vec(
                 canvas
                     .marks
@@ -573,10 +572,13 @@ impl<E: Host> AdvancedOutput<E> {
                     })
                     .collect::<Vec<_>>(),
             );
-            data.set_box_x(bounds.map_or(0.0, |b| b.x));
-            data.set_box_y(bounds.map_or(0.0, |b| b.y));
-            data.set_box_w(bounds.map_or(0.0, |b| b.width));
-            data.set_box_h(bounds.map_or(0.0, |b| b.height));
+            data.set_frame_path(
+                canvas
+                    .frame
+                    .map(|frame| path(&frame, true, aspect))
+                    .unwrap_or_default()
+                    .into(),
+            );
             data.set_grid_path(
                 canvas
                     .grid

@@ -763,13 +763,13 @@ the screen's properties, and it is part of the show, so it is undone like any ot
 It works even when the grid and guides are hidden. **Snap distance** controls how close you must drag in interface
 pixels. **Guides** shows the active alignment lines. **Linked points** (on by default) makes a slice corner dragged alone pull the two corners that share its edges along
 the same axis: move the bottom-right corner up and the bottom-left rises with it, move it sideways and the top-right
-follows, so the slice stays a rectangle. Turn it off to move one corner freely. Hold **Alt** while dragging to toggle snapping for that drag.
+follows, so the slice stays a rectangle, also when it is turned: the corners then follow along its own sides. Turn it off to move one corner freely. Hold **Alt** while dragging to toggle snapping for that drag.
 These settings are saved on this computer.
 
 Click a shape or point to select it. **Shift-click** adds or removes shapes from the selection, or points within one
-shape. Drag a corner of the selection box to scale the selection, or its top handle to rotate it in **Output
-transformation**. You can also use the **Move**, **Scale** and **Rotate** tools to drag a selected shape or point.
-**Rotate** works in both stages. In **Output transformation** it turns the slice's corners about the middle of what is
+shape. Drag a corner of the selection box to scale the selection. The box of a turned slice turns with it, so it scales
+along its own sides and stays a rectangle; several shapes together get an upright box. You can also use the **Move**, **Scale** and **Rotate** tools to drag a selected shape or point.
+**Rotate** works in both stages: drag a ring at a corner of the box, the shape or one of its corners. In **Output transformation** it turns the slice's corners about the middle of what is
 selected; in **Input selection** it turns the part of the composition the slice cuts, which the slice then shows
 upright on the screen. The turned part keeps its corners inside the composition, and so does the same part upright. With **Snap** on, rotating a
 whole slice or shape also snaps its edges to steps of 15 degrees (horizontal, vertical and the diagonals in
