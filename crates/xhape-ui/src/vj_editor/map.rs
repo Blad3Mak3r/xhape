@@ -8,12 +8,12 @@ use std::rc::Rc;
 use slint::ComponentHandle;
 use slint::platform::Key;
 use xhape_app::control::LinkState;
-use xhape_app::vj::control::{Change, Controlled};
+use xhape_app::vj::control::Controlled;
 use xhape_app::vj_view::map::{self, Escaped, MapMode, Marks, Picked};
 use xhape_engine::control::KeyMsg;
 use xhape_project::vj::{Scope, Vj};
 use xhape_project::vj_mapping::Source;
-use xhape_project::{Project, ProjectState, VjOp};
+use xhape_project::{Project, VjOp};
 
 use super::VjEditor;
 use crate::MapState;
@@ -299,43 +299,28 @@ impl VjEditor {
 
     /// A controller changed the show: what it did is the project from now on, as one step of undo once it is over.
     pub fn controlled(self: &Rc<Self>, controlled: Controlled) {
-        if controlled.document != self.document_id || !self.project_work.active() {
+        let Controlled {
+            document,
+            mut project,
+            active,
+            commit,
+        } = controlled;
+        if document != self.document_id || !self.project_work.active() {
             return;
         }
-        match controlled.change {
-            Change::Moves { ops, upto } => {
-                {
-                    let document = &mut self.state.borrow_mut().document;
-                    for op in ops {
-                        if let Err(err) = document.moved(op) {
-                            log::warn!("a move of a controller was refused: {err}");
-                        }
-                    }
-                }
-                self.app.vj_moves_seen(upto);
-                self.redraw_inspector_and_grid();
+        {
+            let mut state = self.state.borrow_mut();
+            let shown: &Project = state.document.project();
+            // The graphs are edited in their own window: a snapshot of the grid does not take them back.
+            if shown.meta.id == project.meta.id && shown.vj.graphs != project.vj.graphs {
+                project.vj.graphs = shown.vj.graphs.clone();
             }
-            Change::Rest => {
-                self.state.borrow_mut().document.rest();
-                self.after_edit();
-            }
-            Change::Edit(edited) => {
-                let ProjectState {
-                    mut project,
-                    active,
-                    ..
-                } = *edited;
-                {
-                    let mut state = self.state.borrow_mut();
-                    let shown: &Project = state.document.project();
-                    // The graphs are edited in their own window: a snapshot of the grid does not take them back.
-                    if shown.meta.id == project.meta.id && shown.vj.graphs != project.vj.graphs {
-                        project.vj.graphs = shown.vj.graphs.clone();
-                    }
-                    state.document.controlled(project, active, true);
-                }
-                self.after_edit();
-            }
+            state.document.controlled(project, active, commit);
+        }
+        if commit {
+            self.after_edit();
+        } else {
+            self.redraw_inspector_and_grid();
         }
     }
 

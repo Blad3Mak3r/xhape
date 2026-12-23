@@ -7347,30 +7347,6 @@ msgctxt "vj.clip.trigger"
 msgid "Trigger"
 msgstr "Disparo"
 
-msgctxt "vj.clip.ignoreColumn"
-msgid "Ignore columns"
-msgstr "Ignorar columnas"
-
-msgctxt "vj.clip.ignoreColumnHint"
-msgid "Launching a column neither starts this clip nor replaces it while it plays."
-msgstr "Lanzar una columna no inicia este clip ni lo sustituye mientras se reproduce."
-
-msgctxt "vj.clip.transition"
-msgid "Fade"
-msgstr "Fundido"
-
-msgctxt "vj.clip.transitionHint"
-msgid "Seconds the clip takes to come in, and to go out when the layer stops; leave empty to use the layer's transition."
-msgstr "Segundos que tarda el clip en entrar, y en salir cuando se para la capa; deja el campo vacío para usar la transición de la capa."
-
-msgctxt "vj.clip.timecode"
-msgid "Launch at"
-msgstr "Lanzar en"
-
-msgctxt "vj.clip.timecodeHint"
-msgid "The clip launches when the show's clock passes this timecode while it runs; leave empty for none."
-msgstr "El clip se lanza cuando el reloj del show pasa por este timecode en marcha; deja el campo vacío para no usarlo."
-
 msgctxt "vj.clip.playback"
 msgid "At the end"
 msgstr "Al terminar"
@@ -7487,10 +7463,6 @@ msgctxt "vj.trigger.piano"
 msgid "Piano"
 msgstr "Piano"
 
-msgctxt "vj.trigger.toggle"
-msgid "Toggle"
-msgstr "Alternar"
-
 msgctxt "vj.trigger.short.normal"
 msgid "N"
 msgstr "N"
@@ -7498,10 +7470,6 @@ msgstr "N"
 msgctxt "vj.trigger.short.piano"
 msgid "P"
 msgstr "P"
-
-msgctxt "vj.trigger.short.toggle"
-msgid "T"
-msgstr "A"
 
 msgctxt "vj.fit.inherit"
 msgid "Layer"

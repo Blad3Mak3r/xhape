@@ -5,17 +5,12 @@
 //! `xhape-control` thread, through the same backend paths as the window: an edit of the project
 //! goes through the session as `vj_edit` does, a launch or a stop through [`crate::vj_commands`].
 //!
-//! **Undo.** A discrete edit (an effect's bypass, a learned mapping) is sent to the window at once
-//! as the whole project, one entry of the undo history. A value moved by a controller (a fader, a
-//! knob) is applied in place, as a fader drag is, and only the edits themselves go to the window, the
-//! last of each target, at most [`EMIT_EVERY`] apart; once the control has been still for
-//! [`COMMIT_AFTER`] the window is told to close the gesture. So a sweep of a knob is one undo step,
-//! not hundreds, and the output follows the hand at once. The live state (a bypass, a deck, the
-//! tempo) goes the same way and is no step at all.
-//!
-//! **Crossing edits.** The window sends its whole project with an edit of its own, which may be from
-//! before a move it was not shown yet. [`Moves`] keeps the moves until the window says it has them,
-//! and [`Moves::replay`] makes them again over what it sends.
+//! **Undo.** A discrete edit (a bypass, a deck, a tempo button, a learned mapping) is sent to the
+//! window at once with `commit`, so it is one entry of the undo history. A value moved by a
+//! controller (a fader, a knob) is applied in place, as a fader drag is, and sent to the window at
+//! most [`EMIT_EVERY`] apart without `commit`; once the control has been still for
+//! [`COMMIT_AFTER`] the last state is sent again with `commit`, which closes the gesture. So a
+//! sweep of a knob is one undo step, not hundreds, and the output follows the hand at once.
 //!
 //! **Locks.** The session is locked only to read the mappings, plan and apply the edit, which is
 //! all CPU; the window is told and the grid played with no lock held. Nothing here logs from the
@@ -24,6 +19,8 @@
 use std::collections::HashSet;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
+
+use serde::Serialize;
 
 use super::{BeatOp, beat, play};
 use crate::control::SharedLearn;
@@ -34,7 +31,7 @@ use xhape_project::vj_feedback::{self, Lights as PadLights, Pad};
 use xhape_project::vj_mapping::{
     Command, Heard, Plan, PlayAction, Source, Target, coalesce, osc_command, osc_level, plan, react,
 };
-use xhape_project::{ProjectError, ProjectState, Session, VjOp};
+use xhape_project::{Project, ProjectError, VjOp};
 
 /// The least time between two states sent while a control moves.
 const EMIT_EVERY: Duration = Duration::from_millis(33);
@@ -45,122 +42,45 @@ const COMMIT_AFTER: Duration = Duration::from_millis(500);
 /// How many taps the tempo is read from.
 const TAPS: usize = 16;
 
-/// What the window hears with [`Event::VjControl`], about the document with this id.
-#[derive(Debug, Clone)]
+/// What the window hears with [`Event::VjControl`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Controlled {
+    #[serde(skip)]
     pub document: String,
-    pub change: Change,
+    pub project: Project,
+    pub active: String,
+    /// The gesture is over: this state is the one for the undo history.
+    pub commit: bool,
 }
 
-#[derive(Debug, Clone)]
-pub enum Change {
-    /// The edits that bring the window's project to the backend's; the window answers with
-    /// [`App::vj_moves_seen`] of `upto`.
-    Moves { ops: Vec<VjOp>, upto: u64 },
-    /// The controls are still: the moves since the last rest are one step of the undo history.
-    Rest,
-    /// A discrete edit, a step of its own: the project after it.
-    Edit(Box<ProjectState>),
-}
-
-/// The moves the window has not taken yet, the last of each target.
-#[derive(Debug, Default)]
-pub struct Moves {
-    document: String,
-    unseen: Vec<(u64, Target, VjOp)>,
-    /// The number of the last move, and of the last one sent to the window.
-    last: u64,
-    sent: u64,
-}
-
-impl Moves {
-    fn push(&mut self, document: &str, target: &Target, op: VjOp) {
-        if self.document != document {
-            self.document = document.to_owned();
-            self.unseen.clear();
-        }
-        self.last += 1;
-        self.unseen.retain(|(_, moved, _)| moved != target);
-        self.unseen.push((self.last, target.clone(), op));
-    }
-
-    /// The moves not sent yet.
-    fn send(&mut self) -> Option<Controlled> {
-        let sent = std::mem::replace(&mut self.sent, self.last);
-        let ops: Vec<VjOp> = self
-            .unseen
-            .iter()
-            .filter(|(number, ..)| *number > sent)
-            .map(|(.., op)| op.clone())
-            .collect();
-        (!ops.is_empty()).then(|| Controlled {
-            document: self.document.clone(),
-            change: Change::Moves {
-                ops,
-                upto: self.last,
-            },
-        })
-    }
-
-    /// Makes the moves the window has not taken again, over a project it has just sent.
-    pub(crate) fn replay(&self, session: &mut Session) {
-        if session.recovery_revision().0 != self.document {
-            return;
-        }
-        for (.., op) in &self.unseen {
-            // Refused when the window took away what it moved.
-            if let Err(err) = session.preview_vj(op.clone()) {
-                log::debug!("vj control: a move was not kept: {err}");
-            }
-        }
-    }
-}
-
-/// Makes `op`, a preview or live state, in the project and keeps it for the window.
-/// [`send_moves`] tells the window.
-pub(crate) fn make_move(app: &App, target: &Target, op: VjOp) -> Result<(), ProjectError> {
-    let mut session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
-    session.preview_vj(op.clone())?;
-    // A relative or a tapped tempo is told as the tempo it came to, so it can be made twice.
-    let (target, op) = match op {
-        VjOp::NudgeBpm { .. } | VjOp::ScaleBpm { .. } | VjOp::TapBpm { .. } => (
-            &Target::Bpm,
-            VjOp::SetBpm {
-                bpm: session.tempo_bpm(),
-            },
-        ),
-        op => (target, op),
+/// Tells the window the project as it is, as a change of the backend's own (a controller, the
+/// Link session's tempo): `commit` closes the gesture, making the state a step of the undo history.
+pub(crate) fn tell(app: &App, commit: bool) {
+    let (document, state) = {
+        let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            session.recovery_revision().0.to_owned(),
+            session.project_state(),
+        )
     };
-    app.vj_moves
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(session.recovery_revision().0, target, op);
-    Ok(())
-}
-
-/// Tells the window the moves it was not told yet.
-pub(crate) fn send_moves(app: &App) {
-    let moves = app
-        .vj_moves
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .send();
-    if let Some(moves) = moves {
-        app.events().emit(Event::VjControl(Box::new(moves)));
+    if let Some(state) = state {
+        let controlled = Controlled {
+            document,
+            project: state.project,
+            active: state.active,
+            commit,
+        };
+        app.events().emit(Event::VjControl(Box::new(controlled)));
     }
-}
-
-fn document(app: &App) -> String {
-    let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
-    session.recovery_revision().0.to_owned()
 }
 
 /// What a gesture has to do at an instant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Send the moves, the gesture goes on.
+    /// Send the state, the gesture goes on.
     Send,
-    /// Close the gesture.
+    /// Send the state and close the gesture.
     Commit,
     /// Nothing yet; look again after this long.
     Wait(Duration),
@@ -277,7 +197,8 @@ impl VjRunner {
     /// The inputs were closed: what is still open is closed, so the window keeps what was done.
     pub fn finish(&mut self) {
         if self.gesture.open {
-            self.rest();
+            self.tell(true);
+            self.gesture.closed();
         }
     }
 
@@ -293,24 +214,21 @@ impl VjRunner {
         }
         match self.gesture.step(now) {
             Step::Send => {
-                send_moves(&self.app);
+                self.tell(false);
                 self.gesture.sent(now);
             }
-            Step::Commit => self.rest(),
+            Step::Commit => {
+                self.tell(true);
+                self.gesture.closed();
+            }
             Step::Wait(_) | Step::Idle => {}
         }
     }
 
-    /// Closes the gesture, with what was not sent of it.
-    fn rest(&mut self) {
-        send_moves(&self.app);
-        self.app
-            .events()
-            .emit(Event::VjControl(Box::new(Controlled {
-                document: document(&self.app),
-                change: Change::Rest,
-            })));
-        self.gesture.closed();
+    /// Tells the window the project as it is. A gesture still open is closed by a discrete edit,
+    /// which is a state of its own.
+    fn tell(&self, commit: bool) {
+        tell(&self.app, commit);
     }
 
     /// Whether the open project is a VJ show, the only one that has mappings.
@@ -508,7 +426,6 @@ impl VjRunner {
                 continue;
             };
             let result = match planned {
-                Plan::Edit(op) if op.is_preview() || op.is_live() => self.move_value(&target, op),
                 Plan::Edit(op) => self.edit(op),
                 Plan::Play(action) => self.play(action),
                 Plan::Tap => self.tap(),
@@ -519,39 +436,32 @@ impl VjRunner {
         }
     }
 
-    /// Moves a value, or the live state, in place; the window is told when the gesture says.
-    fn move_value(&mut self, target: &Target, op: VjOp) -> Result<(), ProjectError> {
-        make_move(&self.app, target, op)?;
-        // A level, a side, a bypass or a solo changes how loud the playing clips are.
-        crate::modulation::wake();
-        self.app.vj_refresh_sound();
-        self.gesture.moved(Instant::now());
-        Ok(())
-    }
-
-    /// Applies a discrete edit of the project as the window's own would be, and tells the window. It
-    /// is a step of its own, after the gesture that was open.
+    /// Applies an edit of the project as the window's own would be: a value in place, anything
+    /// else through the session's check, and the window told.
     fn edit(&mut self, op: VjOp) -> Result<(), ProjectError> {
-        if self.gesture.open {
-            self.rest();
-        }
-        let (document, state) = {
+        let preview = op.is_preview();
+        {
             let mut session = self
                 .app
                 .session()
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let state = session.edit_vj(op)?;
-            (session.recovery_revision().0.to_owned(), state)
-        };
+            if preview {
+                session.preview_vj(op)?;
+            } else {
+                session.edit_vj(op)?;
+            }
+        }
+        // A level, a side, a bypass or a solo changes how loud the playing clips are.
         crate::modulation::wake();
         self.app.vj_refresh_sound();
-        self.app
-            .events()
-            .emit(Event::VjControl(Box::new(Controlled {
-                document,
-                change: Change::Edit(Box::new(state)),
-            })));
+        if preview {
+            self.gesture.moved(Instant::now());
+        } else {
+            // Closes a gesture that was open, and is a step of its own.
+            self.tell(true);
+            self.gesture.closed();
+        }
         Ok(())
     }
 
@@ -561,8 +471,9 @@ impl VjRunner {
         if self.taps.len() > TAPS {
             self.taps.remove(0);
         }
-        let taps = self.taps.clone();
-        self.move_value(&Target::Bpm, VjOp::TapBpm { taps })
+        self.edit(VjOp::TapBpm {
+            taps: self.taps.clone(),
+        })
     }
 
     fn play(&self, action: PlayAction) -> Result<(), ProjectError> {
@@ -642,15 +553,6 @@ impl App {
         })
     }
 
-    /// The window has made the moves up to number `upto`, so what it sends from now on holds them.
-    pub fn vj_moves_seen(&self, upto: u64) {
-        self.vj_moves
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unseen
-            .retain(|(number, ..)| *number > upto);
-    }
-
     /// Waits for the next control the user touches, or the next OSC message, and makes it the
     /// source of `target`; `None` stops waiting. The window asks while it is in map mode.
     pub fn vj_learn_set(&self, target: Option<Target>) {
@@ -669,75 +571,6 @@ mod tests {
         // One fixed origin: instants are only compared with each other.
         static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
         *ORIGIN.get_or_init(Instant::now) + Duration::from_millis(ms)
-    }
-
-    #[test]
-    fn moves_should_be_sent_once_and_kept_until_the_window_has_them() {
-        let mut moves = Moves::default();
-        let bpm = |bpm| VjOp::SetBpm { bpm };
-        moves.push("doc", &Target::Bpm, bpm(100.0));
-        moves.push("doc", &Target::Bpm, bpm(110.0));
-        let Some(Controlled {
-            change: Change::Moves { ops, upto },
-            ..
-        }) = moves.send()
-        else {
-            panic!("the moves");
-        };
-        assert_eq!(ops, [bpm(110.0)], "only the last of a target");
-        assert!(moves.send().is_none());
-        assert_eq!(moves.unseen.len(), 1);
-        moves.push("doc", &Target::Bpm, bpm(120.0));
-        moves.unseen.retain(|(number, ..)| *number > upto);
-        assert_eq!(moves.unseen.len(), 1, "the one made since stays");
-        moves.push("other", &Target::Crossfader, bpm(90.0));
-        assert_eq!(moves.unseen.len(), 1, "another document starts afresh");
-    }
-
-    #[test]
-    fn a_project_from_before_a_move_should_not_take_it_back() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let app = App::new(crate::Paths {
-            data: dir.path().into(),
-            logs: dir.path().into(),
-            cache: dir.path().into(),
-        });
-        let before = app
-            .project_new(
-                "Show".into(),
-                xhape_project::FrameRate::Fps25,
-                Some(xhape_project::ProjectMode::Vj),
-            )
-            .unwrap()
-            .project;
-        let layer = before.vj.layers[0].id.clone();
-        let target = Target::LayerMaster {
-            layer: layer.clone(),
-        };
-        let master = |value| VjOp::LayerMaster {
-            layer: layer.clone(),
-            value,
-        };
-        make_move(&app, &target, master(0.5)).unwrap();
-        make_move(&app, &Target::Bpm, VjOp::NudgeBpm { by: 1.0 }).unwrap();
-        let bpm = before.timelines[0].tempo.bpm + 1.0;
-        // The window edits its older copy twice before it hears of the moves.
-        for on in [true, false] {
-            let bypass = VjOp::LayerBypass {
-                layer: layer.clone(),
-                on,
-            };
-            let edited = app.vj_edit(Some(before.clone()), bypass).unwrap().project;
-            assert_eq!(edited.vj.layers[0].master, 0.5);
-            assert_eq!(edited.timelines[0].tempo.bpm, bpm, "moved once, not twice");
-        }
-        app.vj_moves_seen(u64::MAX);
-        let edited = app.vj_edit(Some(before), master(0.8)).unwrap().project;
-        assert_eq!(
-            edited.vj.layers[0].master, 0.8,
-            "the window's own move wins"
-        );
-        assert_eq!(edited.timelines[0].tempo.bpm, bpm - 1.0);
     }
 
     #[test]

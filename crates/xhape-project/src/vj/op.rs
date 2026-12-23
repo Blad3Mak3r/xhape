@@ -405,20 +405,6 @@ pub enum VjOp {
         clip: String,
         trigger: Trigger,
     },
-    ClipIgnoreColumn {
-        clip: String,
-        on: bool,
-    },
-    /// The clip's own transition, in seconds as typed; empty goes back to the layer's.
-    ClipTransition {
-        clip: String,
-        value: String,
-    },
-    /// The timecode that launches the clip, as typed at the show's frame rate; empty is none.
-    ClipTimecode {
-        clip: String,
-        value: String,
-    },
     /// Sizes the clip into the composition; `None` makes it inherit its layer's fit.
     ClipFit {
         clip: String,
@@ -636,24 +622,6 @@ impl VjOp {
                 | Self::SetModulation { .. }
                 | Self::DashboardValue { .. }
                 | Self::SetMapping { .. }
-        )
-    }
-
-    /// Whether the op plays the show rather than edits it: the deck shown, what is bypassed or
-    /// soloed, the tempo and Link. It is saved with the project but is no step of the undo history.
-    pub fn is_live(&self) -> bool {
-        matches!(
-            self,
-            Self::LayerBypass { .. }
-                | Self::LayerSolo { .. }
-                | Self::GroupBypass { .. }
-                | Self::GroupSolo { .. }
-                | Self::SetBpm { .. }
-                | Self::NudgeBpm { .. }
-                | Self::ScaleBpm { .. }
-                | Self::TapBpm { .. }
-                | Self::SetLink { .. }
-                | Self::SelectDeck { .. }
         )
     }
 

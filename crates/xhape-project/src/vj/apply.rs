@@ -428,32 +428,6 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             *line = crate::generator::step_line(text, *line, step);
         }
         VjOp::ClipTrigger { clip, trigger } => vj.clip_mut(&clip)?.trigger = trigger,
-        VjOp::ClipIgnoreColumn { clip, on } => vj.clip_mut(&clip)?.ignore_column = on,
-        VjOp::ClipTransition { clip, value } => {
-            let value = value.trim().replace(',', ".");
-            vj.clip_mut(&clip)?.transition = if value.is_empty() {
-                None
-            } else {
-                let seconds = value
-                    .parse()
-                    .map_err(|_| ProjectError::Invalid("a transition is in seconds".into()))?;
-                Some(within(seconds, 0.0, MAX_TRANSITION)?)
-            };
-        }
-        VjOp::ClipTimecode { clip, value } => {
-            let rate = project
-                .timelines
-                .first()
-                .map_or(FrameRate::Fps25, |timeline| timeline.timecode.frame_rate);
-            vj.clip_mut(&clip)?.timecode = if value.trim().is_empty() {
-                None
-            } else {
-                let frame = Timecode::parse_frames(&value, rate).ok_or_else(|| {
-                    ProjectError::Invalid("not a timecode at the show's frame rate".into())
-                })?;
-                Some(Timecode::from_frames(frame, rate).to_string())
-            };
-        }
         VjOp::ClipFit { clip, fit } => vj.clip_mut(&clip)?.fit = fit,
         VjOp::LayerFit { layer, fit } => vj.layer_mut(&layer)?.fit = fit,
         VjOp::ClipScale { clip, value } => {

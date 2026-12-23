@@ -29,12 +29,11 @@ pub struct ClipCell {
 }
 
 impl ClipCell {
-    /// The small line under the name: the trigger (`N`, `P` or `T`), what happens at the end, the motion.
+    /// The small line under the name: the trigger (`N` or `P`), what happens at the end, the motion.
     pub fn meta(&self, say: &dyn Fn(&str) -> String) -> String {
         let trigger = match self.trigger {
             Trigger::Normal => "normal",
             Trigger::Piano => "piano",
-            Trigger::Toggle => "toggle",
         };
         let mut parts = vec![say(&format!("vj.trigger.short.{trigger}"))];
         match self.playback {

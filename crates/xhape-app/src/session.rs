@@ -50,14 +50,7 @@ impl App {
     /// Keeps the latest state of the project being edited, for `project_document` to give back.
     /// Answers with the active timeline, which an undo in the window can have changed.
     pub fn project_sync(&self, project: Project) -> Result<String> {
-        self.run(move |s| {
-            let active = s.sync(project)?;
-            self.vj_moves
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .replay(s);
-            Ok(active)
-        })
+        self.run(move |s| s.sync(project))
     }
 
     /// Whether the project can be replaced: a locked show cannot.
@@ -584,10 +577,6 @@ impl App {
         let state = self.run(|s| {
             if let Some(project) = project {
                 s.update(project)?;
-                self.vj_moves
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .replay(s);
             }
             if let xhape_project::VjOp::SetVideoBpm { asset, .. } = &op
                 && let Some(mut prepared) = s.vj_project().cloned()

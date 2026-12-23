@@ -205,21 +205,8 @@ pub(super) fn layer_routes(vj: &Vj) -> Result<()> {
     Ok(())
 }
 
-/// The speed, tempo, region, cues, transition and launch timecode of a clip are within their ranges.
+/// The speed, tempo, region and cues of a clip are within their ranges.
 fn check_transport(clip: &Clip) -> Result<()> {
-    if clip
-        .transition
-        .is_some_and(|seconds| !(0.0..=MAX_TRANSITION).contains(&seconds))
-        || clip
-            .timecode
-            .as_deref()
-            .is_some_and(|text| clip::launch_timecode(text).is_none())
-    {
-        return Err(ProjectError::Invalid(format!(
-            "clip {} needs a transition of 0 to {MAX_TRANSITION} s and a launch timecode HH:MM:SS:FF",
-            clip.id
-        )));
-    }
     let tempo = match clip.tempo {
         Tempo::Free => true,
         Tempo::Beats { beats } => TEMPO_BEATS.contains(&beats),

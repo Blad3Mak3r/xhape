@@ -1555,24 +1555,18 @@ impl VjEditor {
 
     // ---- Editing ----
 
-    /// Makes an edit of the grid: one step of undo, unless it is live state. The backend answers with the project, or says why not.
+    /// Makes an edit of the grid: one step of undo. The backend answers with the project, or says why not.
     fn edit(self: &Rc<Self>, op: VjOp) {
         if !self.accepts_project_input() {
             return;
         }
         let project = self.state.borrow().document.project().clone();
-        let live = op.is_live();
         match self.app.vj_edit(Some(project), op) {
             Ok(state) => {
-                {
-                    // Let go before `after_edit`, which borrows the state again.
-                    let document = &mut self.state.borrow_mut().document;
-                    if live {
-                        document.apply_live(state.project, state.active);
-                    } else {
-                        document.apply(state.project, state.active);
-                    }
-                }
+                self.state
+                    .borrow_mut()
+                    .document
+                    .apply(state.project, state.active);
                 self.after_edit();
             }
             Err(err) => {
@@ -1760,12 +1754,12 @@ impl VjEditor {
                             .set_renaming_cell(i32::try_from(cell).unwrap_or(-1));
                     }
                     5 => self.run(Run::ClearClip),
-                    6 | 7 | 15 => self.edit(VjOp::ClipTrigger {
+                    6 | 7 => self.edit(VjOp::ClipTrigger {
                         clip: clip.id,
-                        trigger: match index {
-                            6 => Trigger::Normal,
-                            7 => Trigger::Piano,
-                            _ => Trigger::Toggle,
+                        trigger: if index == 6 {
+                            Trigger::Normal
+                        } else {
+                            Trigger::Piano
                         },
                     }),
                     12 => self.show_in_media(&clip.id),
@@ -2215,9 +2209,9 @@ impl VjEditor {
             Some(clip) => {
                 state.context = Context::Clip(row, column);
                 let found = state.document.project().vj.find_clip(&clip.id);
-                let (trigger, fit) = found.map_or((Trigger::Normal, 0), |(_, found)| {
+                let (piano, fit) = found.map_or((false, 0), |(_, found)| {
                     (
-                        found.trigger,
+                        found.trigger == Trigger::Piano,
                         match found.fit {
                             None => 0,
                             Some(VideoFit::Fit) => 1,
@@ -2229,7 +2223,7 @@ impl VjEditor {
                 });
                 let video =
                     browse::on_disk(state.document.project(), &state.library.offline, &clip.id);
-                editor::vj_clip_rows(trigger, fit, can_paste, video)
+                editor::vj_clip_rows(piano, fit, can_paste, video)
             }
         };
         self.show_context(&mut state, rows);

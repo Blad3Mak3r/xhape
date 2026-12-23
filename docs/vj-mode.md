@@ -97,7 +97,7 @@ selects it, so it is the way to move a clip without playing it. A click on the n
 renames the clip in place.
 
 **Right-click** a clip for its menu, in Resolume Arena's order: **Cut**, **Copy**, **Paste** (disabled while the clipboard
-is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal, Piano or Toggle) and **Resize**
+is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal or Piano) and **Resize**
 (Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
 file is online); and **Properties**, which shows the clip in the inspector. Right-click an empty cell for **Paste**.
 The clipboard holds the clip inside Xhape (not the system clipboard); a paste or a duplicate makes a new clip with its own
@@ -129,13 +129,6 @@ in the Clip inspector (**↻** looks for devices again). It shows the device's p
 in the inspector, while the device is missing, so a show never stops for a cable. See
 [Live input](vj-generators.md#live-input-liveinput).
 
-## Undo and live state
-
-What you do to play the show is not an edit to take back: the deck shown, **B** and **S** of layers and groups, the tempo
-(typed, tapped, from a controller or from Link) and the **LINK** button. They are saved with the show and mark it as
-unsaved, but Ctrl+Z and Ctrl+Y leave them as they are, so undoing an edit during a show never brings a layer back or moves
-the tempo. The clips playing, the crossfader, the composition master and the blackout are not saved at all.
-
 ## Launching clips
 
 Click a clip to launch it on its layer, from its first frame, in place of what was playing there. Launching a clip that
@@ -146,15 +139,6 @@ chooses what a press does:
 | --- | --- |
 | Normal | Launches the clip, which plays on until something else replaces it. |
 | Piano | Plays the clip while the button is held and stops it when released. |
-| Toggle | Launches the clip, and the next press stops it. While a launch is queued, a second press takes it back. |
-
-The Clip inspector also has, for each clip:
-
-| Control | Does |
-| --- | --- |
-| **Ignore columns** | Launching a column neither starts the clip nor replaces it while it plays: a logo or a mask stays while the columns change. |
-| **Fade** | Seconds, 0 to 10, the clip takes to come in, and to go out when its layer stops. Empty uses the layer's **T**, which the box shows. |
-| **Launch at** | A timecode that launches the clip (see [Launching clips by timecode](#launching-clips-by-timecode)). |
 
 Other ways to launch:
 
@@ -364,7 +348,7 @@ applications on the same network that use Link (Ableton Live, Resolume, DJ and m
 tempo and one beat phase with Xhape, and the number beside the button is how many of them are in the session.
 
 - **Tempo goes both ways.** Change the BPM in Xhape and every peer follows; when a peer changes it, the BPM here follows
-  (undo does not take it back, as with any change of tempo).
+  (a drag on the peer is one step of the undo history).
 - **Phase.** Xhape's beats keep the phase of the session's bar of four, so the beat lights, the beat-based clips and the
   modulations land on the same beat as the other applications.
 - **Hold and nudge are yours.** While the beats are held or nudged they leave the session's phase, and go back to it when
@@ -397,19 +381,6 @@ Next to the tempo is the show's **timecode clock**. Its source is chosen with it
 
 Where LTC and MTC come in is chosen in Preferences > Remote control > Timecode input. Click the tag to open that page. Xhape
 shows the incoming timecode; it does not chase it with its own transport.
-
-### Launching clips by timecode
-
-Type a timecode in **Launch at**, in the Clip inspector, and the clip launches when the clock passes it, whatever its
-source (INT, LTC or MTC) and whichever deck is shown. The timecode is typed at the show's frame rate; when the clock
-coming in runs at another rate, the same hours, minutes, seconds and frame number are used, or the nearest frame that
-rate has.
-
-- Only running timecode launches. Moving the clock while it is stopped starts nothing.
-- When the clock starts or jumps, it launches what is up to half a second behind it. The clips it jumped over are not
-  launched.
-- The launch is immediate, whatever the **Launch** control says, and a Toggle clip that already plays starts again.
-- Of two clips on one layer passed at once, the later one is launched.
 
 ## Clip transport
 
@@ -512,7 +483,7 @@ write the mappings as a `.xhapemap` file for another show (see [Remote control](
 import that would overwrite mappings asks, per mapping or for all at once.
 
 The trash button deletes a mapping. The mappings are part of the show and go through undo like any other edit. One
-sweep of a fader is **one** undo step, however many values it sent (the [live state](#undo-and-live-state) is none). A mapping whose target is removed (a deleted clip,
+sweep of a fader is **one** undo step, however many values it sent. A mapping whose target is removed (a deleted clip,
 layer or effect) is removed with it; a file that holds a mapping to something that is not there is refused.
 
 ### DMX 16-bit
