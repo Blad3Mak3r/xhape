@@ -282,3 +282,88 @@ impl Sound {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{drop_video, edit, project, vj_app};
+    use xhape_project::VjOp;
+
+    /// The clip of a video with sound, playing on the first layer.
+    fn playing(app: &App) -> String {
+        let clip = drop_video(app, "tone.mp4");
+        app.vj_launch(&clip).unwrap();
+        clip
+    }
+
+    /// The voices of what plays, which has sound. The streamed sounds are the whole process's and a test beside this
+    /// one drops them when it opens a show, so they are prepared again when they are gone.
+    fn heard(app: &App) -> Vec<GridVoice> {
+        for _ in 0..100 {
+            app.vj_prepare_sound(&project(app).videos[0]);
+            let voices = app.vj_sound().build().voices;
+            if !voices.is_empty() {
+                return voices;
+            }
+        }
+        panic!("nothing is heard");
+    }
+
+    fn gains(app: &App) -> Vec<f32> {
+        heard(app).iter().map(|voice| voice.gain).collect()
+    }
+
+    #[test]
+    fn a_launched_video_should_sound_at_the_volume_of_its_layer() {
+        let (_dir, app) = vj_app();
+        playing(&app);
+        assert_eq!(gains(&app), [1.0]);
+        let layer = project(&app).vj.layers[0].id.clone();
+        edit(&app, VjOp::LayerVolume { layer, value: 0.5 });
+        assert_eq!(gains(&app), [0.5]);
+    }
+
+    #[test]
+    fn a_clip_whose_sound_was_removed_should_be_silent_and_sound_again_when_it_is_restored() {
+        let (_dir, app) = vj_app();
+        let clip = playing(&app);
+        let removed = |removed| VjOp::ClipAudioRemoved {
+            clip: clip.clone(),
+            removed,
+        };
+        assert_eq!(heard(&app).len(), 1);
+        edit(&app, removed(true));
+        assert!(app.vj_sound().build().voices.is_empty());
+        edit(&app, removed(false));
+        assert_eq!(heard(&app).len(), 1);
+    }
+
+    #[test]
+    fn a_bypassed_layer_should_not_be_heard() {
+        let (_dir, app) = vj_app();
+        playing(&app);
+        let layer = project(&app).vj.layers[0].id.clone();
+        edit(&app, VjOp::LayerBypass { layer, on: true });
+        assert_eq!(gains(&app), [0.0]);
+    }
+
+    #[test]
+    fn a_silent_video_should_have_no_voice() {
+        let (_dir, app) = vj_app();
+        let clip = drop_video(&app, "gray25.mp4");
+        app.vj_prepare_sound(&project(&app).videos[0]);
+        app.vj_launch(&clip).unwrap();
+        assert!(app.vj_sound().build().voices.is_empty());
+    }
+
+    #[test]
+    fn a_relaunched_clip_should_be_another_voice() {
+        let (_dir, app) = vj_app();
+        let clip = playing(&app);
+        let key = |app: &App| heard(app)[0].key;
+        let first = key(&app);
+        assert_eq!(key(&app), first, "the same launch keeps its voice");
+        app.vj_launch(&clip).unwrap();
+        assert_ne!(key(&app), first);
+    }
+}

@@ -28,6 +28,8 @@ pub mod session;
 pub mod show;
 pub mod show_view;
 pub mod startup;
+#[cfg(test)]
+mod testing;
 pub mod timecode_in;
 pub mod timeline_view;
 pub mod transport;

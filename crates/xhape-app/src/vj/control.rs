@@ -664,6 +664,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{drop_video, project, vj_app};
+    use std::sync::Mutex;
+    use xhape_engine::control::WireKind;
 
     fn at(ms: u64) -> Instant {
         // One fixed origin: instants are only compared with each other.
@@ -782,5 +785,132 @@ mod tests {
             Step::Wait(Duration::from_millis(300)),
             "the 500 ms count from the last move"
         );
+    }
+
+    /// A runner with the events it told the window.
+    fn runner(app: &Arc<App>) -> (VjRunner, Arc<Mutex<Vec<Event>>>) {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&told);
+        app.events()
+            .subscribe(move |event| events.lock().unwrap().push(event.clone()));
+        let mut runner = VjRunner::new(Arc::clone(app), Arc::clone(app.vj_learn()));
+        runner.set_port("Controller".into());
+        (runner, told)
+    }
+
+    fn cc(value: u16) -> MidiMsg {
+        MidiMsg {
+            kind: WireKind::Cc,
+            channel: 1,
+            number: 7,
+            value,
+        }
+    }
+
+    fn learn(runner: &mut VjRunner, app: &App, target: Target, value: u16) {
+        app.vj_learn_set(Some(target));
+        assert!(runner.midi(&cc(value), &mut Vec::new()));
+    }
+
+    #[test]
+    fn a_learned_fader_should_move_its_target_and_close_as_one_gesture() {
+        let (_dir, app) = vj_app();
+        let (mut runner, told) = runner(&app);
+        let layer = project(&app).vj.layers[0].id.clone();
+        learn(&mut runner, &app, Target::LayerMaster { layer }, 0);
+        assert_eq!(project(&app).vj.mappings.len(), 1);
+        told.lock().unwrap().clear();
+
+        for value in [30, 60, 127, 0] {
+            let mut commands = Vec::new();
+            assert!(runner.midi(&cc(value), &mut commands));
+            runner.run(commands);
+        }
+        assert_eq!(project(&app).vj.layers[0].master, 0.0);
+        runner.finish();
+        let told = told.lock().unwrap();
+        let changes: Vec<_> = told
+            .iter()
+            .filter_map(|event| match event {
+                Event::VjControl(controlled) => Some(&controlled.change),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(changes[..], [Change::Moves { ops, .. }, Change::Rest] if ops.len() == 1),
+            "{changes:?}"
+        );
+    }
+
+    #[test]
+    fn a_control_nothing_is_mapped_to_should_be_left_for_the_cues() {
+        let (_dir, app) = vj_app();
+        let (mut runner, _) = runner(&app);
+        let mut commands = Vec::new();
+        assert!(!runner.midi(&cc(64), &mut commands));
+        assert!(commands.is_empty());
+    }
+
+    #[test]
+    fn a_shortcut_of_the_app_should_not_be_learned_and_the_wait_should_go_on() {
+        let (_dir, app) = vj_app();
+        let (mut runner, told) = runner(&app);
+        app.vj_learn_set(Some(Target::StopAll));
+        let key = |code: &str, ctrl| KeyMsg {
+            code: code.into(),
+            ctrl,
+            alt: false,
+            shift: false,
+            meta: false,
+            down: true,
+        };
+        runner.key(&key("KeyZ", true), &mut Vec::new());
+        assert!(project(&app).vj.mappings.is_empty());
+        assert!(matches!(
+            told.lock().unwrap()[..],
+            [Event::VjLearnRefused(_)]
+        ));
+        runner.key(&key("KeyQ", false), &mut Vec::new());
+        assert_eq!(project(&app).vj.mappings.len(), 1, "the next key is taken");
+    }
+
+    #[test]
+    fn a_mapped_button_should_launch_and_stop_a_clip() {
+        let (_dir, app) = vj_app();
+        let clip = drop_video(&app, "gray25.mp4");
+        let (mut runner, _) = runner(&app);
+        learn(
+            &mut runner,
+            &app,
+            Target::ClipLaunch { clip: clip.clone() },
+            127,
+        );
+        let mut commands = Vec::new();
+        runner.midi(&cc(0), &mut commands);
+        runner.midi(&cc(127), &mut commands);
+        runner.run(commands);
+        let playing = || {
+            let grid = app.grid().lock().unwrap();
+            let clips = grid.play.playing().values();
+            clips.filter_map(|p| p.clip.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(playing(), [clip]);
+        runner.run(vec![(Target::StopAll, Command::Press)]);
+        assert!(playing().is_empty());
+    }
+
+    #[test]
+    fn an_osc_message_should_reach_a_layer_by_its_place_and_leave_the_api_alone() {
+        let (_dir, app) = vj_app();
+        let (mut runner, _) = runner(&app);
+        let message = |address: &str| OscMessage {
+            address: address.into(),
+            args: vec![xhape_project::OscArg::Float(0.25)],
+        };
+        let mut commands = Vec::new();
+        assert!(runner.osc(&message("/composition/layers/1/master"), &mut commands));
+        runner.run(commands);
+        assert_eq!(project(&app).vj.layers[0].master, 0.25);
+        assert!(!runner.osc(&message("/xhape/v1/go"), &mut Vec::new()));
     }
 }
