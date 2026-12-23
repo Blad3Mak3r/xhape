@@ -12,9 +12,10 @@ use xhape_app::{
     preferences::{AnalysisSource, Change, Locale, Microphone, Preferences, UNASSIGNED},
 };
 use xhape_engine::control::{Feedback, TriggerKind};
+use xhape_engine::network::{self, NetworkInterface};
 
-const PAGES: [&str; 8] = [
-    "audio", "sync", "inputs", "control", "video", "keys", "voices", "general",
+const PAGES: [&str; 9] = [
+    "audio", "sync", "inputs", "control", "network", "video", "keys", "voices", "general",
 ];
 
 #[derive(Default, Clone)]
@@ -25,6 +26,7 @@ struct Data {
     recordings_folder: String,
     control: ControlPrefs,
     links: [LinkState; 3],
+    networks: Vec<NetworkInterface>,
     buses: Vec<(String, String)>,
     ltc: Vec<xhape_project::LtcSignal>,
     mtc: Vec<xhape_project::MtcSignal>,
@@ -493,6 +495,28 @@ impl Data {
                     c.artnet.universe.map(|v| v.to_string()).unwrap_or_default(),
                 ));
             }
+            "network" => {
+                let chosen = p.lighting_network.as_ref();
+                let place = |i: &NetworkInterface| format!("{} · {}", i.name, i.address);
+                let mut items = vec![t("automatic")];
+                items.extend(self.networks.iter().map(|i| place(i).into()));
+                let mut row = select(
+                    "lightnet",
+                    t("lightnet"),
+                    items,
+                    chosen.map_or(Some(0), |c| {
+                        network::position(c, &self.networks).map(|i| i + 1)
+                    }),
+                    chosen.map(place).unwrap_or_default().into(),
+                );
+                row.fault = row.current < 0;
+                row.detail = t(if row.fault {
+                    "lightnetGone"
+                } else {
+                    "lightnetHelp"
+                });
+                rows.push(row);
+            }
             "video" => {
                 let mut size = field(
                     "composition",
@@ -758,6 +782,10 @@ impl Data {
             .map(|d| d.name)
             .collect();
         self.set_control(app.control_view());
+        self.networks = network::interfaces().unwrap_or_else(|err| {
+            log::warn!("the network interfaces cannot be listed: {err}");
+            Vec::new()
+        });
         self.inputs.clear();
         for device in app.voice_inputs(driver.clone()).unwrap_or_default() {
             for channel in device.channels {
@@ -853,6 +881,17 @@ impl Data {
                         }
                     }
                 }),
+            },
+            "lightnet" => Change::LightingNetwork {
+                interface: match index {
+                    0 => None,
+                    _ => Some(
+                        self.networks
+                            .get((index - 1) as usize)
+                            .cloned()
+                            .ok_or("prefs.invalid")?,
+                    ),
+                },
             },
             "mtcin" => Change::MtcIn {
                 port: self.ports.get((index - 1) as usize).cloned(),
@@ -1025,6 +1064,11 @@ impl Data {
         if !self.prefs.same_routing(&saved) {
             crate::shell::on_editor(|editor| editor.reopen_output());
             crate::shell::on_vj(|editor| editor.routes_changed());
+        } else if self.prefs.lighting_network != saved.lighting_network
+            && !xhape_app::transport::is_playing(app.output())
+        {
+            // The lights that are on follow by themselves; this tries those that could not be reached.
+            crate::shell::on_editor(|editor| editor.reopen_output());
         }
         self.prefs = saved;
         if id == "driver" {
@@ -1460,6 +1504,26 @@ mod tests {
                         .iter()
                         .any(|r| r.id == "advanced" && !r.command.is_empty())
                 );
+            }
+            if *id == "network" {
+                let connected = |last| NetworkInterface {
+                    name: format!("Ethernet {last}"),
+                    address: [10, 0, 0, last].into(),
+                };
+                state.networks = vec![connected(1), connected(2)];
+                for (chosen, current, fault) in [
+                    (None, 0, false),
+                    (Some(connected(2)), 2, false),
+                    (Some(connected(3)), -1, true),
+                ] {
+                    state.prefs.lighting_network = chosen;
+                    state.draw(&w);
+                    let row = w.get_rows().row_data(0).unwrap();
+                    assert_eq!((row.current, row.fault), (current, fault));
+                    assert_eq!(row.options.row_count(), 3);
+                    assert!(!row.detail.starts_with("prefs."));
+                    assert_eq!(row.value == "Ethernet 3 · 10.0.0.3", fault);
+                }
             }
             if *id == "sync" {
                 assert!(w.get_rows().iter().any(|r| r.id == "ltc.7"));

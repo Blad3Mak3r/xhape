@@ -651,6 +651,30 @@ msgctxt "transport.failed"
 msgid "The transport did not do it: {0}"
 msgstr "El transporte no ha respondido: {0}"
 
+msgctxt "prefs.network"
+msgid "Network"
+msgstr "Red"
+
+msgctxt "prefs.networkHint"
+msgid "Choose the network interface Art-Net and sACN leave by. It is saved on this computer."
+msgstr "Elige la interfaz de red por la que salen Art-Net y sACN. Se guarda en este equipo."
+
+msgctxt "prefs.lightnet"
+msgid "Art-Net and sACN"
+msgstr "Art-Net y sACN"
+
+msgctxt "prefs.automatic"
+msgid "Automatic"
+msgstr "Automática"
+
+msgctxt "prefs.lightnetHelp"
+msgid "Automatic leaves it to the system. Choose the lighting network when this computer has more than one."
+msgstr "Automática lo deja en manos del sistema. Elige la red de iluminación cuando este equipo tenga más de una."
+
+msgctxt "prefs.lightnetGone"
+msgid "Not connected. Nothing is sent to the lights until it is back or you choose another."
+msgstr "No está conectada. No se envía nada a las luces hasta que vuelva o elijas otra."
+
 msgctxt "prefs.oscNetwork"
 msgid "OSC from other devices on the network"
 msgstr "OSC desde otros dispositivos de la red"
