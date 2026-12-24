@@ -6,9 +6,12 @@
 //! every track) is made up by shifting what comes after it by the same amount.
 
 use std::collections::{HashMap, HashSet};
+use std::mem::discriminant;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::clipboard::append;
 use super::error::{ProjectError, Result};
 use super::model::{Project, Timeline, TrackKind};
 
@@ -24,6 +27,40 @@ pub enum Ripple {
     All,
 }
 
+/// Takes the items picked on the track `from` to the track `to`, of the same kind, or to a new track under the others.
+/// The ones picked on other tracks of the kind go as many tracks up or down (see [`landing`]); the rest stay on theirs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Onto {
+    pub from: String,
+    pub to: Option<String>,
+}
+
+/// Where the items of each track of `picked` go when those of `from` go to `to`: they keep the distances between their
+/// tracks, counted among `alike`, the tracks of that kind, and the group stops at the first and the last of these.
+/// All are places in the order of the tracks, and `alike` and `picked` are in that order.
+pub fn landing(alike: &[usize], picked: &[usize], from: usize, to: usize) -> Vec<(usize, usize)> {
+    let place = |track: usize| alike.iter().position(|at| *at == track);
+    let places: Vec<usize> = picked.iter().filter_map(|track| place(*track)).collect();
+    let (Some(from), Some(to), Some(&first), Some(&last)) =
+        (place(from), place(to), places.first(), places.last())
+    else {
+        return Vec::new();
+    };
+    let room = alike.len() - 1 - last;
+    places
+        .iter()
+        .map(|&at| {
+            let lands = if to >= from {
+                at + (to - from).min(room)
+            } else {
+                at - (from - to).min(first)
+            };
+            (alike[at], alike[lands])
+        })
+        .collect()
+}
+
 /// An operation on several items of the active timeline.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -36,6 +73,9 @@ pub enum ItemsOp {
         delta: i64,
         #[serde(default)]
         ripple: Ripple,
+        /// The change of track, if there is one.
+        #[serde(default)]
+        onto: Option<Onto>,
     },
     /// Removes the items. With ripple, the later items close up over the room they took.
     Remove {
@@ -255,6 +295,74 @@ fn move_items(
     Ok(())
 }
 
+/// Changes the track of the items `ids` (see [`Onto`]).
+fn change_track(timeline: &mut Timeline, ids: &HashSet<&str>, onto: &Onto) -> Result<()> {
+    let place = |id: &str| {
+        timeline
+            .tracks
+            .iter()
+            .position(|track| track.id == id)
+            .ok_or_else(|| ProjectError::Invalid(format!("there is no track {id}")))
+    };
+    let from = place(&onto.from)?;
+    let to = onto.to.as_deref().map(place).transpose()?;
+    let kind = discriminant(&timeline.tracks[from].kind);
+    let pairs = match to {
+        Some(to) => {
+            if discriminant(&timeline.tracks[to].kind) != kind {
+                return Err(ProjectError::Invalid(
+                    "items only go to a track of their kind".into(),
+                ));
+            }
+            let mut alike = Vec::new();
+            let mut held = Vec::new();
+            for (at, track) in timeline.tracks.iter_mut().enumerate() {
+                if discriminant(&track.kind) == kind {
+                    alike.push(at);
+                    if slots(&mut track.kind, &Lengths::default())
+                        .iter()
+                        .any(|slot| picked(slot, ids))
+                    {
+                        held.push(at);
+                    }
+                }
+            }
+            landing(&alike, &held, from, to)
+        }
+        None => {
+            let mut track = timeline.tracks[from].clone();
+            track.id = Uuid::new_v4().to_string();
+            retain(&mut track.kind, |_| false);
+            timeline.tracks.push(track);
+            vec![(from, timeline.tracks.len() - 1)]
+        }
+    };
+    // All leave before any arrives: an item that arrives must not leave again with the next pair.
+    let leaving: Vec<(usize, TrackKind)> = pairs
+        .into_iter()
+        .map(|(from, to)| {
+            let mut gone = timeline.tracks[from].kind.clone();
+            retain(&mut gone, |id| ids.contains(id));
+            retain(&mut timeline.tracks[from].kind, |id| !ids.contains(id));
+            (to, gone)
+        })
+        .collect();
+    for (to, items) in leaving {
+        append(&mut timeline.tracks[to].kind, items);
+    }
+    drop_empty(timeline);
+    Ok(())
+}
+
+/// As the other ways of removing do: a song or a video left with no clip leaves the timeline.
+fn drop_empty(timeline: &mut Timeline) {
+    timeline.tracks.retain(|track| match &track.kind {
+        TrackKind::Audio { clips } => !clips.is_empty(),
+        TrackKind::Video { clips } => !clips.is_empty(),
+        _ => true,
+    });
+}
+
 fn remove_items(
     project: &mut Project,
     active: &str,
@@ -298,12 +406,7 @@ fn remove_items(
     if ripple == Ripple::All && !everywhere.is_empty() {
         crate::marks::ripple(timeline, |at| at - closed_by(at, &everywhere));
     }
-    // As the other ways of removing do: a song or a video left with no clip leaves the timeline.
-    timeline.tracks.retain(|track| match &track.kind {
-        TrackKind::Audio { clips } => !clips.is_empty(),
-        TrackKind::Video { clips } => !clips.is_empty(),
-        _ => true,
-    });
+    drop_empty(timeline);
     if audio_removed {
         let used: HashSet<String> = project
             .used_assets()
@@ -326,9 +429,21 @@ pub(crate) fn timeline_mut<'a>(project: &'a mut Project, id: &str) -> Result<&'a
 /// Applies `op` to the timeline `active` of `project`.
 pub fn apply(project: &mut Project, active: &str, op: ItemsOp, lengths: &Lengths) -> Result<()> {
     match op {
-        ItemsOp::Move { ids, delta, ripple } => {
+        ItemsOp::Move {
+            ids,
+            delta,
+            ripple,
+            onto,
+        } => {
             let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
-            move_items(timeline_mut(project, active)?, &ids, delta, ripple, lengths)
+            let timeline = timeline_mut(project, active)?;
+            // What stays on a track does not follow an item that leaves it.
+            let ripple = match (ripple, &onto) {
+                (Ripple::Track, Some(_)) => Ripple::Off,
+                _ => ripple,
+            };
+            move_items(timeline, &ids, delta, ripple, lengths)?;
+            onto.map_or(Ok(()), |onto| change_track(timeline, &ids, &onto))
         }
         ItemsOp::Remove { ids, ripple } => {
             let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
@@ -467,6 +582,19 @@ mod tests {
             ids: ids.iter().map(ToString::to_string).collect(),
             delta,
             ripple,
+            onto: None,
+        }
+    }
+
+    fn onto(ids: &[&str], delta: i64, from: &str, to: Option<&str>) -> ItemsOp {
+        ItemsOp::Move {
+            ids: ids.iter().map(ToString::to_string).collect(),
+            delta,
+            ripple: Ripple::Track,
+            onto: Some(Onto {
+                from: from.into(),
+                to: to.map(Into::into),
+            }),
         }
     }
 
@@ -504,6 +632,38 @@ mod tests {
         assert_eq!(at(&mut project, 1), [5, 30]);
         assert_eq!(at(&mut project, 2), [10, 33, 50]);
         assert_eq!(at(&mut project, 3), [18, 35]);
+    }
+
+    #[test]
+    fn move_should_take_the_items_to_another_track_of_their_kind() {
+        let mut project = project();
+        // The note only moves in time, and nothing left behind follows.
+        run(&mut project, onto(&["c2", "n1"], 2, "t1", Some("t2"))).unwrap();
+        assert_eq!(at(&mut project, 0), [0, 40]);
+        assert_eq!(at(&mut project, 1), [5, 30, 22]);
+        assert_eq!(at(&mut project, 2), [12, 30, 50]);
+        assert!(run(&mut project, onto(&["c1"], 0, "t1", Some("t3"))).is_err());
+        // A track left with no clip goes, as when they are removed.
+        run(&mut project, onto(&["c1", "c3"], 0, "t1", Some("t2"))).unwrap();
+        assert_eq!(project.timelines[0].tracks[0].id, "t2");
+    }
+
+    #[test]
+    fn move_to_a_new_track_should_leave_the_others_picked_on_theirs() {
+        let mut project = project();
+        run(&mut project, onto(&["c2", "c4"], 0, "t1", None)).unwrap();
+        assert_eq!(at(&mut project, 0), [0, 40]);
+        assert_eq!(at(&mut project, 1), [5, 30]);
+        assert_eq!(at(&mut project, 4), [20]);
+        project.validate().unwrap();
+    }
+
+    #[test]
+    fn a_group_should_keep_its_tracks_apart_and_stop_at_the_last() {
+        let alike = [0, 2, 3, 5];
+        assert_eq!(landing(&alike, &[0, 2], 0, 2), [(0, 2), (2, 3)]);
+        assert_eq!(landing(&alike, &[0, 2], 0, 5), [(0, 3), (2, 5)]);
+        assert_eq!(landing(&alike, &[2, 5], 5, 0), [(2, 0), (5, 3)]);
     }
 
     #[test]

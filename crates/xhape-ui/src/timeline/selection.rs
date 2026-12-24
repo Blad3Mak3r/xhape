@@ -491,6 +491,7 @@ impl TimelineView {
             ids,
             delta,
             ripple: self.ripple,
+            onto: None,
         })
     }
 

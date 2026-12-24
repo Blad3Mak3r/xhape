@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    BeatSegment, ClipCurve, ClipOp, CueOp, CueTrackKind, EnvCurve, ItemOp, ItemsOp, MarksOp,
+    BeatSegment, ClipCurve, ClipOp, CueOp, CueTrackKind, EnvCurve, ItemOp, ItemsOp, MarksOp, Onto,
     OperatorOp, Project, ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp,
     show::ShowControlKind,
 };
@@ -56,7 +56,13 @@ pub fn pickable(kind: Kind) -> bool {
 
 impl Lanes {
     /// Move voice orders by their original anchor, including when the audio starts between frames.
-    pub fn move_request(&self, ids: Vec<String>, delta: i64, ripple: Ripple) -> Request {
+    pub fn move_request(
+        &self,
+        ids: Vec<String>,
+        delta: i64,
+        ripple: Ripple,
+        onto: Option<Onto>,
+    ) -> Request {
         if let [id] = ids.as_slice()
             && let Some(&(lane, index)) = self.index.get(id)
             && let Some(anchor) = self.lanes[lane].items[index].voice_anchor
@@ -66,7 +72,55 @@ impl Lanes {
                 at: anchor.saturating_add_signed(delta),
             });
         }
-        Request::Move { ids, delta, ripple }
+        Request::Move {
+            ids,
+            delta,
+            ripple,
+            onto,
+        }
+    }
+
+    /// Where the items `ids` go when the one `held` is dragged to `y` pixels from the top of the lanes, and the lanes
+    /// they leave and reach (the last plus one for a new track). `None` where they stay on their tracks: over their own
+    /// or over one of another kind, or under all of them when the track would be left empty for a new one.
+    pub fn onto(&self, ids: &[String], held: &str, y: f64) -> Option<(Onto, Vec<(usize, usize)>)> {
+        let from = self.index.get(held)?.0;
+        let kind = self.lanes[from].kind;
+        if !pickable(kind) || y < 0.0 {
+            return None;
+        }
+        let mut picked: Vec<usize> = ids
+            .iter()
+            .filter_map(|id| Some(self.index.get(id)?.0))
+            .collect();
+        picked.sort_unstable();
+        let alone = picked.iter().filter(|lane| **lane == from).count();
+        picked.dedup();
+        let id = |lane: usize| self.lanes[lane].id.clone();
+        let Some(to) = self.lane_at(y) else {
+            let new = alone < self.lanes[from].items.len();
+            let onto = Onto {
+                from: id(from),
+                to: None,
+            };
+            return new.then(|| (onto, vec![(from, self.lanes.len())]));
+        };
+        if to == from || self.lanes[to].kind != kind {
+            return None;
+        }
+        let alike: Vec<usize> = (0..self.lanes.len())
+            .filter(|lane| self.lanes[*lane].kind == kind)
+            .collect();
+        let landing = xhape_project::landing(&alike, &picked, from, to);
+        let onto = Onto {
+            from: id(from),
+            to: Some(id(to)),
+        };
+        // A group that is already at the first or the last track does not move.
+        landing
+            .iter()
+            .any(|(from, to)| from != to)
+            .then_some((onto, landing))
     }
 
     /// The lane at `y` pixels from the top of the lanes.
@@ -615,11 +669,12 @@ pub const BEAT_UNITS: [u8; 5] = [1, 2, 4, 8, 16];
 /// with the project as it is now, which the window puts into its history as one step.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// Moves the items by `delta` frames, with ripple if asked.
+    /// Moves the items by `delta` frames, with ripple if asked, and to another track if asked.
     Move {
         ids: Vec<String>,
         delta: i64,
         ripple: Ripple,
+        onto: Option<Onto>,
     },
     Remove {
         ids: Vec<String>,
@@ -879,9 +934,20 @@ impl App {
         match request {
             Request::Paste { at } => self.paste_items(project, at),
             Request::PasteCurves { ids } => self.paste_curves(project, &ids),
-            Request::Move { ids, delta, ripple } => {
-                self.items_edit(project, ItemsOp::Move { ids, delta, ripple })
-            }
+            Request::Move {
+                ids,
+                delta,
+                ripple,
+                onto,
+            } => self.items_edit(
+                project,
+                ItemsOp::Move {
+                    ids,
+                    delta,
+                    ripple,
+                    onto,
+                },
+            ),
             Request::Remove { ids, ripple } => {
                 self.items_edit(project, ItemsOp::Remove { ids, ripple })
             }
@@ -1458,11 +1524,45 @@ mod tests {
             ids: vec!["c2".into()],
             delta,
             ripple: Ripple::Off,
+            onto: None,
         };
         let over = app.timeline_edit(project.clone(), by(-120)).unwrap();
         assert!(clips(&over.project).iter().all(|c| c.envelope.len() == 2));
         let back = app.timeline_edit(over.project, by(120)).unwrap();
         assert_eq!(clips(&back.project), clips(&project));
+    }
+
+    #[test]
+    fn a_drag_over_another_track_should_say_where_the_items_land() {
+        let mut project = song();
+        let mut other = project.timelines[0].tracks[0].clone();
+        other.id = "t2".into();
+        if let TrackKind::Audio { clips } = &mut other.kind {
+            *clips = vec![clip("c3", 0, 100)];
+        }
+        let notes = track("n", TrackKind::Notes { notes: vec![] });
+        project.timelines[0].tracks.extend([notes, other]);
+        let say = |key: &str| key.to_owned();
+        let lanes = Lanes::build(
+            &project.timelines[0],
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Words { say: &say },
+        );
+        let y = |lane: usize| lanes.lanes[lane].y + 5.0;
+        let to = |ids: &[&str], held, y| {
+            let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+            lanes.onto(&ids, held, y).map(|(_, landing)| landing)
+        };
+        assert_eq!(to(&["c2"], "c2", y(2)), Some(vec![(0, 2)]));
+        assert_eq!(to(&["c2"], "c2", y(0)), None);
+        assert_eq!(to(&["c2"], "c2", y(1)), None);
+        // Both tracks are held: there is no other for either.
+        assert_eq!(to(&["c2", "c3"], "c2", y(2)), None);
+        let under = lanes.rows_h + 5.0;
+        assert_eq!(to(&["c2"], "c2", under), Some(vec![(0, 3)]));
+        assert_eq!(to(&["c1", "c2"], "c2", under), None);
     }
 
     #[test]
@@ -1522,6 +1622,7 @@ mod tests {
                     ids: vec!["n1".into()],
                     delta: 50,
                     ripple: Ripple::Off,
+                    onto: None,
                 },
             )
             .unwrap();

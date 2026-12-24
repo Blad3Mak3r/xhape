@@ -1209,7 +1209,7 @@ mod tests {
             );
             // Dragging the visible start to zero moves the end anchor to frame 25.
             assert_eq!(
-                lanes.move_request(vec!["order".into()], -75, xhape_project::Ripple::Off),
+                lanes.move_request(vec!["order".into()], -75, xhape_project::Ripple::Off, None),
                 super::super::edit::Request::Operator(xhape_project::OperatorOp::MoveOrder {
                     id: "order".into(),
                     at: 25,

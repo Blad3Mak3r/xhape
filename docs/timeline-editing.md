@@ -23,6 +23,11 @@ Drag any selected item and the whole selection moves by the same number of frame
 timeline, so the items keep their distances. The arrow keys nudge the group by a frame, Shift by 25 frames.
 Delete removes the selection.
 
+Drag up or down to take an item to another track of the same kind: a clip to another audio or video track, a message to
+another MIDI track. The outline shows where it lands. Below the last track it goes to a new one, with the same name and
+output. With several selected, the ones of that kind keep the distance between their tracks and the rest only move in
+time. An audio or video track left with no clip goes away, and undo brings it back.
+
 Right-click a clip for all it can do where the pointer is: split it there, make it start or end there, add a point to its
 curve, or fade. The place follows the Snap control. The same menu duplicates the clip (the copy starts where it ends),
 cuts, copies, renames or deletes it, and holds the actions of its track. A video clip can have a name of its own too, from the
@@ -56,6 +61,8 @@ Ripple editing makes the later items follow an edit. Choose the mode with the Ri
 - **Per track**: on each track the edit touches, the items after it move by the same amount. Deleting a clip closes
   up the room it took; moving one by some frames shifts what follows it by the same frames.
 - **All tracks**: the same, on every track, from the first selected item on.
+
+With **Per track**, an item that goes to another track leaves what comes after it where it is.
 
 The mode is remembered on this computer.
 

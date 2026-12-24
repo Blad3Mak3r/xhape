@@ -55,7 +55,7 @@ pub mod vj_presets;
 pub use show::{ControlKind, Setlist, SetlistEntry, ShowEdit, TimelineControl, Transition};
 
 pub use archive::{AssetSource, ProjectArchive, ProjectMeta, open, read_meta, save};
-pub use bulk_ops::{Extent, ItemsOp, Lengths, Ripple};
+pub use bulk_ops::{Extent, ItemsOp, Lengths, Onto, Ripple, landing};
 pub use clipboard::{Copied, CopiedCurves};
 pub use clips::{ClipOp, apply as apply_clip_op};
 pub use cue_ops::{CueEdited, CueOp, CueTrackKind};
