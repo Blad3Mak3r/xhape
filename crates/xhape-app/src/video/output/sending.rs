@@ -364,7 +364,9 @@ mod tests {
             let mut drawn = other.capture(&items, size, &Post::default(), 1);
             drawn.extend(other.capture_finish());
             assert_eq!(other.errors().lock().unwrap().take(), None);
-            assert_eq!(other.take_stats().shared, 1, "opened, not copied");
+            let stats = other.take_stats();
+            let refusal = stats.shared_refusal.map(|refusal| refusal.to_string());
+            assert_eq!((stats.shared, refusal), (1, None), "{adapters:?}");
             let rgba = &drawn[0].rgba;
             for (x, colour) in [(8, left), (56, right)] {
                 let at = (16 * 64 + x) * 4;
