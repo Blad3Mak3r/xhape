@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { FocusRing, KeyFocus, Legend } from "base.slint";
+import { FocusRing, Keyboard, KeyFocus, Legend } from "base.slint";
 
 // A labelled control (`.field`): the label above, a note (or the error) below.
 export component Field inherits VerticalLayout {
@@ -95,6 +95,7 @@ export component TextField inherits Rectangle {
                     root.dirty = false;
                     self.text = root.value;
                     self.clear-focus();
+                    Keyboard.release();
                     root.escaped();
                     return accept;
                 }

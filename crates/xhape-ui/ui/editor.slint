@@ -7,7 +7,7 @@ import { BrandMark } from "brand.slint";
 import { UnsavedDialog, SaveNameDialog } from "dialogs.slint";
 import { MaximizeButton, WindowButton } from "window-buttons.slint";
 import { Faceplate, LampRow, TransportMode } from "faceplate.slint";
-import { MenuBar, MenuTitle, ViewSwitch } from "widgets.slint";
+import { Keyboard, MenuBar, MenuTitle, ViewSwitch } from "widgets.slint";
 import { InspectorShell, StatusBar, TimelineData, TimelineScreen } from "timeline.slint";
 import { LiveData, LiveScreen } from "live.slint";
 import { ShowData, SetlistsDialog, CheckDialog } from "show.slint";
@@ -84,6 +84,9 @@ export component EditorWindow inherits BaseWindow {
     init => { keys.focus(); Theme.compact = root.height <= 820px; }
     changed height => { Theme.compact = root.height <= 820px; }
     public function focus-keys() { if !AboutState.visible { keys.focus(); } }
+    private property <bool> dialog-open: root.asking-unsaved || root.asking-name || LtcExport.visible || MediaData.visible || ShowData.managing || ShowData.checking || TimelineData.confirm-name != "";
+    private property <int> released: Keyboard.released;
+    changed released => { if !root.dialog-open { root.focus-keys(); } }
     private property <bool> about-open: AboutState.visible;
     changed about-open => { if !root.about-open { keys.focus(); } }
 
@@ -106,7 +109,7 @@ export component EditorWindow inherits BaseWindow {
         }
         // What the control that has the focus does not use is a shortcut of the window.
         key-pressed(event) => {
-            if root.asking-unsaved || root.asking-name || LtcExport.visible || MediaData.visible || ShowData.managing || ShowData.checking || TimelineData.confirm-name != "" { return reject; }
+            if root.dialog-open { return reject; }
             root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) ? accept : reject
         }
         VerticalLayout {

@@ -1,12 +1,21 @@
 import { ScrollBar } from "scroll.slint";
 import { Theme } from "theme.slint";
-import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble, KeyPress } from "widgets.slint";
+import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble, KeyPress, Keyboard } from "widgets.slint";
 import { ConfirmDialog } from "dialogs.slint";
 import { InspectorBody, InspectorRow } from "inspector.slint";
 
 // The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
 // over them. Slint only places them, and the scroll is one property of the container that holds them.
+
+// A name typed over where it is drawn. Enter and Escape give the keyboard back to the window.
+component RenameField inherits TextField {
+    value: TimelineData.rename-text;
+    init => { self.focus-all(); }
+    entered => { Keyboard.release(); }
+    committed(text) => { TimelineData.rename-committed(text); }
+    changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
+}
 
 export component WorkBar inherits Rectangle {
     in property <float> fraction: -1;
@@ -970,15 +979,11 @@ component TimelineTabs inherits Rectangle {
         width: 2px;
         background: Theme.phosphor;
     }
-    if TimelineData.rename-on && TimelineData.rename-in == 3: TextField {
+    if TimelineData.rename-on && TimelineData.rename-in == 3: RenameField {
         x: TimelineData.rename-x;
         y: (parent.height - self.height) / 2;
         width: TimelineData.tab-w;
         height: 26px;
-        value: TimelineData.rename-text;
-        init => { self.focus-all(); }
-        committed(text) => { TimelineData.rename-committed(text); }
-        changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
     }
 }
 
@@ -1241,15 +1246,11 @@ export component TimelineScreen inherits Rectangle {
                             vertical-alignment: center;
                         }
                     }
-                    if TimelineData.rename-on && TimelineData.rename-in == 1: TextField {
+                    if TimelineData.rename-on && TimelineData.rename-in == 1: RenameField {
                         x: 24px + 16px + 6px - 4px;
                         y: TimelineData.rename-y - TimelineData.scroll-y;
                         width: parent.width - self.x - 12px - 28px;
                         height: 28px;
-                        value: TimelineData.rename-text;
-                        init => { self.focus-all(); }
-                        committed(text) => { TimelineData.rename-committed(text); }
-                        changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
                     }
                 }
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.rule-strong; }
@@ -1363,15 +1364,11 @@ export component TimelineScreen inherits Rectangle {
                             accept
                         }
                     }
-                    if TimelineData.rename-on && TimelineData.rename-in == 2: TextField {
+                    if TimelineData.rename-on && TimelineData.rename-in == 2: RenameField {
                         x: TimelineData.rename-x - TimelineData.scroll-x;
                         y: TimelineData.rename-y - TimelineData.scroll-y;
                         width: max(120px, TimelineData.rename-w);
                         height: 24px;
-                        value: TimelineData.rename-text;
-                        init => { self.focus-all(); }
-                        committed(text) => { TimelineData.rename-committed(text); }
-                        changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
                     }
                     ScrollBar {
                         x: 0;
@@ -1538,15 +1535,11 @@ export component TimelineScreen inherits Rectangle {
                     }
                 }
                 // The name of a mark typed over where it is drawn.
-                if TimelineData.rename-on && TimelineData.rename-in == 0: TextField {
+                if TimelineData.rename-on && TimelineData.rename-in == 0: RenameField {
                     x: TimelineData.rename-x - TimelineData.scroll-x;
                     y: TimelineData.rename-rail == 0 ? 34px : 56px;
                     width: max(120px, TimelineData.rename-w);
                     height: TimelineData.rename-rail == 0 ? 22px : 28px;
-                    value: TimelineData.rename-text;
-                    init => { self.focus-all(); }
-                    committed(text) => { TimelineData.rename-committed(text); }
-                    changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
                 }
                 if TimelineData.pop-kind != 0: RailPopover {
                     x: clamp(TimelineData.pop-x - TimelineData.scroll-x, 8px, max(8px, root.width - self.width - side.width - 8px));

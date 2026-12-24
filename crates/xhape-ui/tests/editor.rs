@@ -5,7 +5,7 @@ mod common;
 use slint::{ComponentHandle, Model as _};
 use xhape_app::vj_view::output;
 use xhape_ui::editor::{self, Label, MenuState};
-use xhape_ui::{EditorWindow, Words};
+use xhape_ui::{EditorWindow, TimelineData, Words};
 
 #[test]
 fn every_word_the_menus_use_should_have_its_text() {
@@ -335,4 +335,45 @@ fn ltc_confirmation_shows_the_saved_path_until_dismissed() {
     update_timers_and_animations();
     assert!(shown("Export…") && !shown(path));
     assert_eq!(panel.get_pre_roll(), "5");
+}
+
+/// A name typed over a track gives the keyboard back when it is left with a key, changed or not.
+#[test]
+fn the_shortcuts_work_after_a_name_is_left() {
+    use slint::platform::{Key, WindowEvent, update_timers_and_animations};
+    use std::{cell::RefCell, rc::Rc};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let window = EditorWindow::new().unwrap();
+    window.show().unwrap();
+    let keys = Rc::new(RefCell::new(String::new()));
+    let heard = keys.clone();
+    window.on_key(move |text, _, _, _, _| {
+        heard.borrow_mut().push_str(&text);
+        true
+    });
+    let press = |text: slint::SharedString| {
+        let window = window.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+        update_timers_and_animations();
+    };
+    let data = window.global::<TimelineData>();
+    let weak = window.as_weak();
+    data.on_rename_done(move || {
+        let window = weak.unwrap();
+        window.global::<TimelineData>().set_rename_on(false);
+    });
+    data.set_rename_in(1);
+    for leave in [Key::Escape, Key::Return] {
+        data.set_rename_on(true);
+        update_timers_and_animations();
+        press("a".into());
+        assert_eq!(*keys.borrow(), "", "the name takes what is typed");
+        data.set_rename_text("Song".into());
+        press(leave.into());
+        assert!(!data.get_rename_on());
+        press("z".into());
+        assert_eq!(keys.take(), "z");
+    }
 }

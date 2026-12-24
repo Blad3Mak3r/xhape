@@ -8,6 +8,13 @@ export component FocusRing inherits Rectangle {
     background: transparent;
 }
 
+// The keyboard of the window: a field that was left with a key has no focus to give to anyone, and the window takes it
+// back when `released` changes, so its shortcuts go on working.
+export global Keyboard {
+    out property <int> released;
+    public function release() { self.released += 1; }
+}
+
 // A `FocusScope` that tells whether the focus came from the keyboard or the program, not a click, so
 // the ring only shows to those who use the keys.
 export component KeyFocus inherits FocusScope {
