@@ -125,10 +125,9 @@ fn a_composition_with_effects_should_draw_on_a_real_device() {
             mapped_at_creation: false,
         })
     };
-    let (masks, effects) = (uniform(MASKS_SIZE), uniform(EFFECTS_SIZE));
+    let effects = uniform(EFFECTS_SIZE);
     let shared = Shared {
         masks_layout: &masks_layout,
-        masks: &masks,
         effects: [&effects; 2],
     };
     let mut compose = Compose::new(&device, format, &shared, |format, paint| {

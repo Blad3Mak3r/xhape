@@ -142,6 +142,24 @@ pub(super) fn vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
+/// Writes `data` in `buffer`, which grows to the most a frame needed: meshes take many more vertices
+/// than plain quads.
+pub(super) fn fill_vertices(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &mut wgpu::Buffer,
+    data: &[Vertex],
+) {
+    if data.is_empty() {
+        return;
+    }
+    let bytes = vertex_bytes(data);
+    if bytes.len() as u64 > buffer.size() {
+        *buffer = vertex_buffer(device, bytes.len() as u64);
+    }
+    queue.write_buffer(buffer, 0, &bytes);
+}
+
 /// The quad that draws a picture over the whole of a target of the composition's size.
 pub(super) fn whole_quad() -> Quad {
     Quad {

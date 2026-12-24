@@ -146,13 +146,6 @@ impl Compose {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        // A new buffer is zeros, which is no effect at all.
-        let no_effects = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("no effects"),
-            size: EFFECTS_SIZE,
-            usage: wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: false,
-        });
         let group = |label, masks: &wgpu::Buffer, effects: [&wgpu::Buffer; 2]| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
@@ -197,7 +190,6 @@ impl Compose {
             }),
             pictures_group: group("composition pictures", &no_masks, shared.effects),
             program_group: group("composition program", &no_masks, [&program_effects; 2]),
-            window_group: group("composition on the window", shared.masks, [&no_effects; 2]),
             program_effects,
             post_layout,
             targets: None,
@@ -250,6 +242,18 @@ impl Compose {
     /// Forgets the history: the frame before is not drawn again by the next frame with effects.
     pub(crate) fn forget(&mut self) {
         self.history_valid = false;
+    }
+
+    /// Whether it has drawn something it still holds.
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.targets.is_some()
+    }
+
+    /// Lets go of the textures, which the next frame makes again; the pipelines are kept.
+    /// Whether it had any.
+    pub(crate) fn release(&mut self) -> bool {
+        self.forget();
+        self.targets.take().is_some()
     }
 
     /// The group of the work texture the last draw ended in, drawn as a picture.
