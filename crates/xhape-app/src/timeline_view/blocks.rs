@@ -6,10 +6,11 @@
 
 use xhape_engine::mixer::fade_shape;
 use xhape_project::{
-    ClipCurve, CurvePoint, ENVELOPE_TICKS_PER_FRAME, EnvCurve, FadeCurve, opacity_at,
+    Bezier, ClipCurve, CurvePoint, ENVELOPE_TICKS_PER_FRAME, EnvCurve, FadeCurve, gain_at_height,
+    gain_height, opacity_at,
 };
 
-use super::meter::{db_to_fader, fader_to_db};
+use super::meter::fader_to_db;
 
 /// The envelope's lowest and highest gain, in dB (the lowest is silence).
 pub const ENVELOPE_MIN_DB: f32 = -60.0;
@@ -18,8 +19,10 @@ pub const ENVELOPE_MAX_DB: f32 = 6.0;
 pub const HANDLE_PX: f64 = 10.0;
 const HANDLE_REACH_PX: f64 = 9.0;
 /// Side of the square of an envelope point, and how far a press still takes it.
-pub const POINT_PX: f64 = 8.0;
+pub const POINT_PX: f64 = 10.0;
 const POINT_REACH_PX: f64 = 7.0;
+/// The narrowest stretch of a curve whose handles are shown: in less they would cover its points.
+const MIN_BEND_PX: f64 = 24.0;
 /// Segments a fade or a curved envelope segment is drawn with.
 const FADE_STEPS: usize = 24;
 const SEGMENT_STEPS: usize = 12;
@@ -37,6 +40,99 @@ pub enum Handle {
     Fade(Fade),
     /// A point of a curve, by its index.
     Point(ClipCurve, usize),
+    /// One of the two handles that bend a stretch: that of its second end when `second`.
+    Bend {
+        of: Bend,
+        second: bool,
+    },
+}
+
+/// What a pair of handles bends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bend {
+    Fade(Fade),
+    /// A curve, from the point of this index to the next.
+    Curve(ClipCurve, usize),
+}
+
+/// A stretch of a curve as it is drawn: the pixels between its two ends, which run to the left in a fade out, and the
+/// height of each (0 to 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stretch {
+    pub x0: f64,
+    pub x1: f64,
+    pub from: f64,
+    pub to: f64,
+    /// The pixels from the top of the box to the greatest height, and from there to the least.
+    pub top: f64,
+    pub travel: f64,
+}
+
+impl Stretch {
+    /// Where the point `along` (0 to 1) the stretch and at `height` is.
+    fn at(&self, (along, height): (f64, f64)) -> (f64, f64) {
+        (
+            self.x0 + (self.x1 - self.x0) * along,
+            self.top + (1.0 - height) * self.travel,
+        )
+    }
+
+    pub fn ends(&self) -> [(f64, f64); 2] {
+        [self.at((0.0, self.from)), self.at((1.0, self.to))]
+    }
+
+    /// Where the two handles of `bezier` are.
+    pub fn handles(&self, bezier: &Bezier) -> [(f64, f64); 2] {
+        let [y1, y2] = bezier.heights(self.from, self.to);
+        [self.at((bezier.x1, y1)), self.at((bezier.x2, y2))]
+    }
+
+    /// `bezier` with one of its handles dragged to (`x`, `y`): over the stretch, and inside the range of the curve.
+    pub fn pulled(&self, bezier: Bezier, second: bool, (x, y): (f64, f64)) -> Bezier {
+        let along = ((x - self.x0) / (self.x1 - self.x0)).clamp(0.0, 1.0);
+        let height = (1.0 - (y - self.top) / self.travel).clamp(0.0, 1.0);
+        if second {
+            Bezier {
+                x2: along,
+                y2: height - self.to,
+                ..bezier
+            }
+        } else {
+            Bezier {
+                x1: along,
+                y1: height - self.from,
+                ..bezier
+            }
+        }
+    }
+
+    pub fn wide_enough(&self) -> bool {
+        (self.x1 - self.x0).abs() >= MIN_BEND_PX
+    }
+
+    /// The vertices of the line `bezier` draws, from the first end to the second.
+    fn line(&self, bezier: &Bezier) -> impl Iterator<Item = (f64, f64)> {
+        (0..=FADE_STEPS).map(|step| {
+            let s = step as f64 / FADE_STEPS as f64;
+            self.at(bezier.point(s, self.from, self.to))
+        })
+    }
+}
+
+/// A fade `width` pixels wide over the box `g`, from silence at the clip's edge to full level.
+pub fn fade_stretch(fade: Fade, width: f64, g: &Geometry) -> Stretch {
+    let (x0, x1) = match fade {
+        Fade::In => (0.0, width),
+        Fade::Out => (g.width, g.width - width),
+    };
+    Stretch {
+        x0,
+        x1,
+        from: 0.0,
+        to: 1.0,
+        top: POINT_PX / 2.0,
+        travel: (g.height - POINT_PX).max(1.0),
+    }
 }
 
 /// The size of a clip's box and the zoom, for placing what is drawn over it.
@@ -65,7 +161,7 @@ impl CurveStrip {
     /// How far up the strip `value` is, 0 to 1: a gain as on the fader, an opacity as it is.
     fn position(&self, value: f32) -> f64 {
         f64::from(match self.of {
-            ClipCurve::Volume => db_to_fader(value),
+            ClipCurve::Volume => gain_height(value),
             ClipCurve::Opacity => value,
         })
     }
@@ -99,24 +195,40 @@ impl CurveStrip {
         (self.g.height - POINT_PX).max(1.0)
     }
 
+    /// The stretch of a curve from the point `index` to the next one, if there is one.
+    pub fn stretch(&self, points: &[CurvePoint], index: usize) -> Option<Stretch> {
+        let (from, to) = (points.get(index)?, points.get(index + 1)?);
+        Some(Stretch {
+            x0: env_x(from.at as f64, &self.g),
+            x1: env_x(to.at as f64, &self.g),
+            from: self.position(from.value),
+            to: self.position(to.value),
+            top: self.top + POINT_PX / 2.0,
+            travel: self.travel(),
+        })
+    }
+
     /// Where a value is, in pixels from the box's top: the highest is at the strip's top, silence or clear at its bottom.
     pub fn y(&self, value: f32) -> f64 {
         self.top + POINT_PX / 2.0 + (1.0 - self.position(value)) * self.travel()
     }
 }
 
-/// The points of the line of a fade `width` pixels wide in a box `height` tall: a fade in rises from the bottom left,
-/// a fade out falls from the top left (so it is drawn from its own left edge).
-pub fn fade_line(curve: FadeCurve, fade: Fade, width: f64, height: f64) -> Vec<(f64, f64)> {
-    (0..=FADE_STEPS)
-        .map(|step| {
-            let along = step as f64 / FADE_STEPS as f64;
-            let x = if fade == Fade::In { along } else { 1.0 - along };
-            let gain = f64::from(fade_shape(curve, x as f32));
-            // The line stays half a pixel inside the box's top and bottom, so its 1 px stroke is not cut.
-            (along * width, (1.0 - gain) * (height - 1.0).max(0.0) + 0.5)
-        })
-        .collect()
+/// The line of a fade over its stretch, from left to right.
+pub fn fade_line(curve: FadeCurve, stretch: &Stretch) -> Vec<(f64, f64)> {
+    let mut line: Vec<(f64, f64)> = match curve {
+        FadeCurve::Bezier(bezier) => stretch.line(&bezier).collect(),
+        _ => (0..=FADE_STEPS)
+            .map(|step| {
+                let along = step as f64 / FADE_STEPS as f64;
+                stretch.at((along, f64::from(fade_shape(curve, along as f32))))
+            })
+            .collect(),
+    };
+    if stretch.x1 < stretch.x0 {
+        line.reverse();
+    }
+    line
 }
 
 /// The curve a double click on a fade handle sets after `curve`, in the order the inspector lists them.
@@ -125,13 +237,18 @@ pub fn next_fade_curve(curve: FadeCurve) -> FadeCurve {
         FadeCurve::Linear => FadeCurve::EqualPower,
         FadeCurve::EqualPower => FadeCurve::SCurve,
         FadeCurve::SCurve => FadeCurve::Exponential,
-        FadeCurve::Exponential => FadeCurve::Linear,
+        FadeCurve::Exponential | FadeCurve::Bezier(_) => FadeCurve::Linear,
     }
 }
 
-/// The left edge of the square of a fade handle whose fade ends at `end` pixels: centred on it, inside the box.
+/// The left edge of a fade handle whose fade ends at `end` pixels: centred on it, inside the box.
 pub fn handle_left(end: f64, width: f64) -> f64 {
     (end - HANDLE_PX / 2.0).clamp(0.0, (width - 2.0 - HANDLE_PX).max(0.0))
+}
+
+/// The middle of the handle of a fade that ends at `end` pixels.
+pub fn ring(end: f64, width: f64) -> (f64, f64) {
+    (handle_left(end, width) + HANDLE_PX / 2.0, HANDLE_PX / 2.0)
 }
 
 /// How wide each fade is drawn, in pixels, held inside the box.
@@ -194,7 +311,12 @@ pub fn db_at(points: &[CurvePoint], tick: f64) -> f32 {
         return from.value;
     };
     let t = (tick - from.at as f64) / (to.at as f64 - from.at as f64);
-    let u = from.curve.shape(t);
+    if let EnvCurve::Bezier(_) = from.curve {
+        let height = |value| f64::from(gain_height(value));
+        let height = from.curve.between(t, height(from.value), height(to.value));
+        return gain_at_height(height as f32);
+    }
+    let u = from.curve.between(t, 0.0, 1.0);
     let (a, b) = (linear(from.value), linear(to.value));
     let gain = if a > 0.0 && b > 0.0 {
         linear(from.value + ((to.value - from.value) as f64 * u) as f32)
@@ -221,6 +343,21 @@ fn vertices(points: &[CurvePoint], of: ClipCurve) -> Vec<(f64, f32)> {
             && (point.value <= ENVELOPE_MIN_DB || next.value <= ENVELOPE_MIN_DB);
         if point.curve == EnvCurve::Hold {
             line.push((next.at as f64, point.value));
+        } else if let EnvCurve::Bezier(bezier) = point.curve {
+            // Evenly along the curve and not along the time: where it is steep it has more vertices.
+            let height = |value: f32| match of {
+                ClipCurve::Volume => f64::from(gain_height(value)),
+                ClipCurve::Opacity => f64::from(value),
+            };
+            line.extend((1..FADE_STEPS).map(|step| {
+                let s = step as f64 / FADE_STEPS as f64;
+                let (along, height) = bezier.point(s, height(point.value), height(next.value));
+                let value = match of {
+                    ClipCurve::Volume => gain_at_height(height as f32),
+                    ClipCurve::Opacity => height as f32,
+                };
+                (point.at as f64 + (next.at - point.at) as f64 * along, value)
+            }));
         } else if bent || silent {
             for step in 1..SEGMENT_STEPS {
                 let at = point.at as f64
@@ -313,6 +450,20 @@ pub fn handle_at(
     })
 }
 
+/// The handle of `bends` nearest to (`x`, `y`) of the box and how far it is, if one is within reach.
+pub fn bend_at(bends: &[(Bend, Stretch, Bezier)], (x, y): (f64, f64)) -> Option<(Handle, f64)> {
+    bends
+        .iter()
+        .flat_map(|(of, stretch, bezier)| {
+            let [first, second] = stretch.handles(bezier);
+            [(false, first), (true, second)].map(|(second, (hx, hy))| {
+                (Handle::Bend { of: *of, second }, (hx - x).hypot(hy - y))
+            })
+        })
+        .filter(|(_, far)| *far <= POINT_REACH_PX)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
 /// `points` with the point `index` at `tick` and `value` while it is dragged: between its neighbours and inside the
 /// range of the curve, so the line does not cross itself. Only what is drawn until the button is released; the backend
 /// decides where the point lands.
@@ -388,19 +539,50 @@ mod tests {
 
     #[test]
     fn a_fade_in_should_rise_and_a_fade_out_fall_over_its_width() {
-        let up = fade_line(FadeCurve::Linear, Fade::In, 80.0, 100.0);
-        // Both ends sit half a pixel inside the box, on its bottom and top edges.
-        assert_eq!(up.first(), Some(&(0.0, 99.5)));
-        assert_eq!(up.last(), Some(&(80.0, 0.5)));
-        let down = fade_line(FadeCurve::EqualPower, Fade::Out, 80.0, 100.0);
+        let up = fade_line(FadeCurve::Linear, &fade_stretch(Fade::In, 80.0, &g()));
+        // Both ends sit half a point inside the box, on its bottom and top edges.
+        assert_eq!(up.first(), Some(&(0.0, 95.0)));
+        assert_eq!(up.last(), Some(&(80.0, 5.0)));
+        let bent = FadeCurve::Bezier(FadeCurve::EqualPower.handles());
+        for curve in [FadeCurve::EqualPower, bent] {
+            let down = fade_line(curve, &fade_stretch(Fade::Out, 80.0, &g()));
+            let (first, last) = (down[0], down[down.len() - 1]);
+            assert_eq!((first.0, last), (320.0, (400.0, 95.0)), "silent at its end");
+            assert!((first.1 - 5.0).abs() < 1e-5, "full at its start");
+        }
+    }
+
+    #[test]
+    fn a_handle_should_be_taken_where_it_is_drawn_and_bend_the_line_there() {
+        let mut points = [point(0, -12.0), point(100_000, 0.0)];
+        let strip = volume(g());
+        let stretch = strip.stretch(&points, 0).unwrap();
         assert!(
-            (down.first().unwrap().1 - 0.5).abs() < 1e-6,
-            "full at its start"
+            strip.stretch(&points, 1).is_none(),
+            "nothing after the last"
         );
-        assert!(
-            (down.last().unwrap().1 - 99.5).abs() < 1e-6,
-            "silent at its end"
-        );
+        let straight = EnvCurve::Linear.handles(stretch.from, stretch.to).unwrap();
+        // Pulled down and to the right of the first point, as far as the bottom of the strip.
+        let bent = stretch.pulled(straight, false, (80.0, 500.0));
+        let of = Bend::Curve(ClipCurve::Volume, 0);
+        let [first, second] = stretch.handles(&bent);
+        assert_eq!(first, (80.0, 95.0));
+        assert_eq!(second, stretch.handles(&straight)[1]);
+        let at = |at| bend_at(&[(of, stretch, bent)], at).map(|(handle, _)| handle);
+        assert_eq!(at((82.0, 93.0)), Some(Handle::Bend { of, second: false }));
+        assert_eq!(at(second), Some(Handle::Bend { of, second: true }));
+        assert_eq!(at((120.0, 60.0)), None);
+        points[0].curve = EnvCurve::Bezier(bent);
+        let line = env_line(&points, &strip);
+        let lowest = line.iter().map(|p| p.1).fold(0.0, f64::max);
+        assert!(lowest > 55.0, "it dips below its first point: {lowest}");
+        // The line is the gain that is heard.
+        let (x, y) = line[10];
+        assert!((strip.y(db_at(&points, x * 500.0)) - y).abs() < 0.05);
+        // In a fade out the handles run from the clip's end.
+        let out = fade_stretch(Fade::Out, 80.0, &g());
+        let pulled = out.pulled(FadeCurve::Linear.handles(), false, (380.0, 95.0));
+        assert_eq!((pulled.x1, pulled.y1), (0.25, 0.0));
     }
 
     #[test]
@@ -451,13 +633,13 @@ mod tests {
     fn the_line_should_follow_the_points_and_run_flat_to_the_edges() {
         let points = [point(50_000, 0.0), point(150_000, -60.0)];
         let line = env_line(&points, &volume(g()));
-        // 0 dB is 80% up the fader, a fifth of the 92 px between the highest and silence, which end 4 px from the edges.
+        // 0 dB is 80% up the fader, a fifth of the 90 px between the highest and silence, which end 5 px from the edges.
         let (first, last) = (line.first().unwrap(), line.last().unwrap());
-        assert!(first.0 == 0.0 && (first.1 - 22.4).abs() < 1e-3);
-        assert_eq!(*last, (400.0, 96.0));
+        assert!(first.0 == 0.0 && (first.1 - 23.0).abs() < 1e-3);
+        assert_eq!(*last, (400.0, 95.0));
         assert!(
             line.iter()
-                .any(|&(x, y)| x == 100.0 && (y - 22.4).abs() < 1e-3)
+                .any(|&(x, y)| x == 100.0 && (y - 23.0).abs() < 1e-3)
         );
         assert!(env_line(&[], &volume(g())).is_empty());
     }
@@ -543,12 +725,12 @@ mod tests {
             ..g()
         };
         let g = volume(g);
-        // 20 px right at 2 px a frame is 10 frames; 9.2 px down is a tenth of the fader.
-        let (tick, db) = dragged(20_000, 0.0, 20.0, 9.2, &g);
+        // 20 px right at 2 px a frame is 10 frames; 9.0 px down is a tenth of the fader.
+        let (tick, db) = dragged(20_000, 0.0, 20.0, 9.0, &g);
         assert_eq!(tick, 30_000.0);
         assert!((db - fader_to_db(0.7)).abs() < 1e-3);
         // x = 0 is the clip's first frame, `offset` frames into the file.
-        let (tick, db) = new_point(0.0, 22.4, &g);
+        let (tick, db) = new_point(0.0, 23.0, &g);
         assert_eq!(tick, 10_000);
         assert!(db.abs() < 1e-3);
         assert_eq!(new_point(-100.0, 100.0, &g).0, 0, "never before the file");
@@ -580,11 +762,11 @@ mod tests {
         let at = |y| handle_at(&curves, 0, 0, true, &box_, (200.0, y));
         assert_eq!(at(30.0), Some(Handle::Point(ClipCurve::Opacity, 0)));
         assert_eq!(at(68.0), Some(Handle::Point(ClipCurve::Volume, 0)));
-        assert_eq!(new_point(200.0, 17.0, &picture), (100_000, 0.75));
+        assert_eq!(new_point(200.0, 17.5, &picture), (100_000, 0.75));
         assert!(new_point(200.0, sound.y(0.0), &sound).1.abs() < 1e-3);
-        // 13 px of the 52 are a quarter; past the edge it stops.
-        assert_eq!(dragged(0, 0.5, 0.0, 13.0, &picture).1, 0.25);
+        // 12.5 px of the 50 are a quarter; past the edge it stops.
+        assert_eq!(dragged(0, 0.5, 0.0, 12.5, &picture).1, 0.25);
         assert_eq!(dragged(0, 0.5, 0.0, 99.0, &picture).1, 0.0);
-        assert_eq!(idle_line(&picture), [(0.0, 4.0), (400.0, 4.0)]);
+        assert_eq!(idle_line(&picture), [(0.0, 5.0), (400.0, 5.0)]);
     }
 }

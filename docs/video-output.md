@@ -41,7 +41,7 @@ black. See [Volume and opacity curves](timeline-editing.md#volume-and-opacity-cu
 
 ### Fades
 
-The small squares at the top corners of a video clip set its fades, as on an audio clip: drag the left one in for a fade
+The rings at the top corners of a video clip set its fades, as on an audio clip: drag the left one in for a fade
 in, the right one for a fade out. A clip fades in from black, or from whatever the tracks below show, and fades out the
 same way, and its sound fades with it. To cross-fade two clips, overlap them, on one track or on two, and fade in the
 one that starts later: while it fades, the clip under it shows through.

@@ -83,7 +83,7 @@ pub(super) fn path(lines: &[Vec<(f64, f64)>]) -> SharedString {
 /// Width of the columns the part a fade takes away is shaded with, and the most columns one fade gets.
 const SHADE_PX: f64 = 2.0;
 const SHADE_COLUMNS: f64 = 1200.0;
-/// Room around a fade's line for its stroke and the diamonds on its ends.
+/// Room around a fade's line for its stroke.
 const FADE_MARGIN: f64 = 6.0;
 
 /// What is drawn for one fade, in the pixels of a box of its own: it starts `x` pixels from the clip's left edge and is
@@ -95,7 +95,6 @@ pub(super) struct FadeDrawing {
     line: SharedString,
     area: SharedString,
     area_width: f64,
-    dots: SharedString,
 }
 
 pub(super) fn fade_draw(line: &[(f64, f64)]) -> FadeDraw {
@@ -106,7 +105,6 @@ pub(super) fn fade_draw(line: &[(f64, f64)]) -> FadeDraw {
         line: drawing.line,
         area: drawing.area,
         area_w: len(drawing.area_width),
-        dots: drawing.dots,
     }
 }
 
@@ -138,35 +136,40 @@ pub(super) fn fade_drawing(line: &[(f64, f64)]) -> FadeDrawing {
         }
         column += step;
     }
-    let mut dots = String::new();
-    for (px, py) in [first, last] {
-        let _ = write!(
-            dots,
-            "M {px:.1} {:.1} l 3.5 3.5 l -3.5 3.5 l -3.5 -3.5 z ",
-            py - 3.5
-        );
-    }
     FadeDrawing {
         x,
         width: last.0 + FADE_MARGIN,
         line: path(std::slice::from_ref(&local)),
         area: area.into(),
         area_width: step,
-        dots: dots.into(),
     }
 }
 
-/// The squares that mark envelope points, centred on `points`.
-pub(super) fn squares(points: &[(f64, f64)]) -> SharedString {
-    let half = blocks::POINT_PX / 2.0;
+/// The rings that mark the points of a curve and the ends of the fades, centred on `points`.
+pub(super) fn circles(points: &[(f64, f64)]) -> SharedString {
+    const RADIUS: f64 = 4.0;
     let mut commands = String::new();
     for (x, y) in points {
         let _ = write!(
             commands,
-            "M {:.1} {:.1} h {2} v {2} h -{2} z ",
-            x - half,
-            y - half,
-            blocks::POINT_PX
+            "M {:.1} {y:.1} a {RADIUS} {RADIUS} 0 1 0 {1} 0 a {RADIUS} {RADIUS} 0 1 0 -{1} 0 z ",
+            x - RADIUS,
+            RADIUS * 2.0
+        );
+    }
+    commands.into()
+}
+
+/// What the handles that bend a line end in: a square for that of its first end, a diamond for that of its second.
+pub(super) fn bend_grips(bends: &[[[(f64, f64); 2]; 2]]) -> SharedString {
+    let mut commands = String::new();
+    for [[_, (x, y)], [_, (dx, dy)]] in bends {
+        let _ = write!(
+            commands,
+            "M {:.1} {:.1} h 6 v 6 h -6 z M {dx:.1} {:.1} l 4 4 l -4 4 l -4 -4 z ",
+            x - 3.0,
+            y - 3.0,
+            dy - 4.0
         );
     }
     commands.into()

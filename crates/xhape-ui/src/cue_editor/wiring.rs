@@ -232,7 +232,7 @@ impl CueEditor {
                     return;
                 }
                 // On a selected clip a double click adds a point of its envelope; on a point it removes it.
-                let envelope = e.timeline.borrow().envelope_request(x, y);
+                let envelope = e.timeline.borrow_mut().envelope_request(x, y);
                 if let Some(request) = envelope {
                     e.edit(request);
                     return;

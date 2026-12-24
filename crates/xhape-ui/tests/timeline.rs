@@ -873,6 +873,31 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         view.lanes().lanes[lane].items[index].envelope[1].at,
         200_000
     );
+    // Pressing the point shows the handles that bend the line on both sides of it; a straight one has them on its thirds.
+    view.press(&window, at(200.0), top + y18, none);
+    assert!(view.release(&window).is_none());
+    let third = 200.0 + 130.0 / 3.0;
+    let height = y18 + (strip.y(-3.0) - y18) / 3.0;
+    view.press(&window, at(third), top + height, none);
+    view.pointer(&window, at(third), top + height + 20.0, true);
+    shoot(&window, 1366, 768, "c3-bend-drag.png");
+    match view.release(&window) {
+        Some(Request::EnvelopeCurve {
+            index: 1,
+            curve: EnvCurve::Bezier(bezier),
+            ..
+        }) => assert!((bezier.x1 - 1.0 / 3.0).abs() < 1e-6 && bezier.y1 < 0.0),
+        other => panic!("the stretch after the second point bent, not {other:?}"),
+    }
+    view.load(&window, &project, &state.active, &say);
+    assert!(matches!(
+        view.envelope_request(at(third), top + height),
+        Some(Request::EnvelopeCurve {
+            index: 1,
+            curve: EnvCurve::Linear,
+            ..
+        })
+    ));
     // A double click on a point removes it, and on the body of the selected clip adds one there.
     assert!(matches!(
         view.envelope_request(at(200.0), top + y18),

@@ -188,13 +188,20 @@ pub struct Panel {
     start: u64,
 }
 
+/// The names of the shapes to pick and the place of `current`. One bent by hand is not in the list: it is shown after
+/// them, and picking it changes nothing.
+fn shapes<T: Copy + PartialEq>(say: Say, list: &[(T, &str)], current: T) -> (Vec<String>, usize) {
+    let mut labels: Vec<String> = list.iter().map(|(_, key)| say(key, &[])).collect();
+    let at = list.iter().position(|(shape, _)| *shape == current);
+    if at.is_none() {
+        labels.push(say("curve.byHand", &[]));
+    }
+    (labels, at.unwrap_or(list.len()))
+}
+
 /// The row that picks the shape of a fade; it waits for a fade to exist.
 fn fade_row(say: Say, key: &str, label: &str, curve: FadeCurve, length: u64) -> Row {
-    let at = FADE_CURVES
-        .iter()
-        .position(|(c, _)| *c == curve)
-        .unwrap_or(0);
-    let labels = FADE_CURVES.iter().map(|(_, k)| say(k, &[])).collect();
+    let (labels, at) = shapes(say, &FADE_CURVES, curve);
     let row = Row::new(Shape::Choice, key, say(label, &[]))
         .choose(labels, at)
         .disabled(length == 0);
@@ -229,15 +236,9 @@ fn curve_rows(
         if let Some((_, at)) = selected.filter(|(which, _)| which == of)
             && let Some(point) = points.get(at)
         {
-            let current = ENV_CURVES
-                .iter()
-                .position(|(c, _)| *c == point.curve)
-                .unwrap_or(0);
+            let (labels, current) = shapes(say, &ENV_CURVES, point.curve);
             rows.push(
-                Row::new(Shape::Choice, "env.curve", say(title, &[])).choose(
-                    ENV_CURVES.iter().map(|(_, k)| say(k, &[])).collect(),
-                    current,
-                ),
+                Row::new(Shape::Choice, "env.curve", say(title, &[])).choose(labels, current),
             );
         }
         if !points.is_empty() {

@@ -1515,6 +1515,10 @@ msgctxt "envelope.curve.slow"
 msgid "Slow then fast"
 msgstr "Lenta y luego rápida"
 
+msgctxt "curve.byHand"
+msgid "Bent by hand"
+msgstr "Curvada a mano"
+
 msgctxt "envelope.curve.hold"
 msgid "Hold, then step"
 msgstr "Mantener y saltar"

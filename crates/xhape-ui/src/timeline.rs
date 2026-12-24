@@ -13,12 +13,12 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::rc::Rc;
 
-use self::draw::{TileCache, color, fade_draw, kind_number, path, squares};
+use self::draw::{TileCache, bend_grips, circles, color, fade_draw, kind_number, path};
 use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
     VecModel,
 };
-use xhape_app::timeline_view::blocks::{self, Fade, Handle};
+use xhape_app::timeline_view::blocks::{self, Bend, Fade, Handle, Stretch};
 use xhape_app::timeline_view::context::{self, Spot as Where};
 use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
@@ -26,8 +26,8 @@ use xhape_app::timeline_view::edit::{
 use xhape_app::timeline_view::follow::Follower;
 use xhape_app::timeline_view::inspector::{self, Live, Outcome, Panel, Say, Shape};
 use xhape_app::timeline_view::lanes::{
-    CLIP_INSET, CONTROL_RAIL_H, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View, VoiceMedia,
-    Words, dim,
+    CLIP_INSET, CONTROL_RAIL_H, Item, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View,
+    VoiceMedia, Words, dim,
 };
 use xhape_app::timeline_view::marks::{self, Mark, MarkKind, MarkSlot};
 use xhape_app::timeline_view::meter::{self, Bar};
@@ -37,7 +37,8 @@ use xhape_app::timeline_view::scale::{
 };
 use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
 use xhape_project::{
-    BeatSegment, ClipCurve, Project, TempoChange, TempoMap, Timeline, TimelineControl,
+    BeatSegment, Bezier, ClipCurve, EnvCurve, FadeCurve, Project, TempoChange, TempoMap, Timeline,
+    TimelineControl,
 };
 
 use crate::editor;
@@ -287,6 +288,17 @@ enum Gesture {
         moved: Option<(i64, f32)>,
         targets: Vec<edit::Target>,
         was: Vec<xhape_project::CurvePoint>,
+    },
+    /// A handle that bends a line. `grab` is what to take from the pointer to have the handle in the pixels of the clip's
+    /// box, `was` the clip before the drag.
+    Bend {
+        of: Bend,
+        second: bool,
+        stretch: Stretch,
+        grab: (f64, f64),
+        was: Box<Item>,
+        bezier: Bezier,
+        moved: bool,
     },
     Box {
         x0: f64,
@@ -555,6 +567,7 @@ impl TimelineView {
             height: self.view_h,
             scale: self.scale,
         };
+        let chosen = self.selected.first().and_then(|id| self.chosen(id));
         for (at, lane) in self.lanes.lanes.iter().enumerate() {
             // A lane under or over the viewport is not drawn: its pool is left as it was.
             let below = lane.y > self.scroll_y + self.view_h;
@@ -565,6 +578,21 @@ impl TimelineView {
             self.lanes.fill(lane, &view, &self.media, &mut self.scratch);
             for slot in &mut self.scratch {
                 slot.selected = !slot.id.is_empty() && self.picked.contains(&slot.id);
+                if slot.selected
+                    && let Some(&(l, i)) = self.lanes.index.get(&slot.id)
+                {
+                    let chosen = chosen.filter(|_| self.selected[0] == slot.id);
+                    let lane = &self.lanes.lanes[l];
+                    slot.bends = lane
+                        .bends(&lane.items[i], self.px, chosen)
+                        .iter()
+                        .map(|(_, stretch, bezier)| {
+                            let ([a, b], [first, second]) =
+                                (stretch.ends(), stretch.handles(bezier));
+                            [[a, first], [b, second]]
+                        })
+                        .collect();
+                }
                 slot.hot = !slot.id.is_empty() && self.hot.as_deref() == Some(slot.id.as_str());
             }
             for (index, slot) in self.scratch.iter().enumerate() {
@@ -621,10 +649,17 @@ impl TimelineView {
             sound_shade: path(std::slice::from_ref(&slot.sound_shade)),
             envelope_path: path(&slot.curves),
             idle_path: path(&slot.idle),
-            points_path: squares(&slot.points),
-            grips: slot.handles.is_some(),
-            handle_in: len(slot.handles.map_or(0.0, |h| h[0])),
-            handle_out: len(slot.handles.map_or(0.0, |h| h[1])),
+            points_path: circles(&slot.points),
+            bends_path: path(
+                &slot
+                    .bends
+                    .iter()
+                    .flatten()
+                    .map(|line| line.to_vec())
+                    .collect::<Vec<_>>(),
+            ),
+            bend_grips_path: bend_grips(&slot.bends),
+            fades_path: circles(slot.handles.as_ref().map_or(&[], |ends| &ends[..])),
             wave_x: wave.as_ref().map_or(0.0, |(l, _)| len(l.x)),
             wave_y: wave.as_ref().map_or(0.0, |(l, _)| len(l.y)),
             wave_w: wave.as_ref().map_or(0.0, wide),

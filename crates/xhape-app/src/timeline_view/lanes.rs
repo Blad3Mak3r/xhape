@@ -10,10 +10,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use xhape_project::{
-    ClipCurve, CurvePoint, FadeCurve, MidiMessage, Timeline, TrackKind, VoiceStatus,
+    Bezier, ClipCurve, CurvePoint, EnvCurve, FadeCurve, MidiMessage, Timeline, TrackKind,
+    VoiceStatus,
 };
 
-use super::blocks::{self, CurveStrip, Fade, Geometry};
+use super::blocks::{self, Bend, CurveStrip, Fade, Geometry, Handle, Stretch};
 use super::scale::frame_x;
 use super::tiles::{Peaks, Strip, TileReq, slice};
 
@@ -146,6 +147,19 @@ impl Item {
             ClipCurve::Opacity => &mut self.opacity,
         }
     }
+
+    /// Bends a fade or a stretch of a curve, as it is drawn while a handle is dragged.
+    pub fn bend(&mut self, of: Bend, bezier: Bezier) {
+        match of {
+            Bend::Fade(Fade::In) => self.fade_in_curve = FadeCurve::Bezier(bezier),
+            Bend::Fade(Fade::Out) => self.fade_out_curve = FadeCurve::Bezier(bezier),
+            Bend::Curve(of, index) => {
+                if let Some(point) = self.points_mut(of).get_mut(index) {
+                    point.curve = EnvCurve::Bezier(bezier);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -210,6 +224,46 @@ impl Lane {
         curves
     }
 
+    /// The handles shown over the clip `item` while it is selected: those of its fades, and those on both sides of the
+    /// point `chosen` of a curve.
+    pub fn bends(
+        &self,
+        item: &Item,
+        px: f64,
+        chosen: Option<(ClipCurve, usize)>,
+    ) -> Vec<(Bend, Stretch, Bezier)> {
+        let Some(g) = self.geometry(item, px).filter(|_| !self.collapsed) else {
+            return Vec::new();
+        };
+        let (fade_in, fade_out) = blocks::fade_px(item.fade_in, item.fade_out, &g);
+        let mut bends = vec![
+            (
+                Bend::Fade(Fade::In),
+                blocks::fade_stretch(Fade::In, fade_in, &g),
+                item.fade_in_curve.handles(),
+            ),
+            (
+                Bend::Fade(Fade::Out),
+                blocks::fade_stretch(Fade::Out, fade_out, &g),
+                item.fade_out_curve.handles(),
+            ),
+        ];
+        for (strip, points) in self.curves(item, px) {
+            let Some((_, at)) = chosen.filter(|(of, _)| *of == strip.of) else {
+                continue;
+            };
+            for index in at.saturating_sub(1)..=at {
+                if let Some(stretch) = strip.stretch(points, index)
+                    && let Some(bezier) = points[index].curve.handles(stretch.from, stretch.to)
+                {
+                    bends.push((Bend::Curve(strip.of, index), stretch, bezier));
+                }
+            }
+        }
+        bends.retain(|(_, stretch, _)| stretch.wide_enough());
+        bends
+    }
+
     /// The grip of the clip `item` under (`x`, `y`) pixels from the top left of its box, if any.
     pub fn grip(
         &self,
@@ -217,14 +271,47 @@ impl Lane {
         px: f64,
         at: (f64, f64),
         points: bool,
-    ) -> Option<blocks::Handle> {
+        chosen: Option<(ClipCurve, usize)>,
+    ) -> Option<Handle> {
         let g = self.geometry(item, px).filter(|_| !self.collapsed)?;
         let curves = if points {
             self.curves(item, px)
         } else {
             Vec::new()
         };
-        blocks::handle_at(&curves, item.fade_in, item.fade_out, true, &g, at)
+        let grip = blocks::handle_at(&curves, item.fade_in, item.fade_out, true, &g, at);
+        let bends = if points {
+            self.bends(item, px, chosen)
+        } else {
+            Vec::new()
+        };
+        // On top of a point or a fade's end the handle is taken only when it is the nearer one.
+        let far = |(x, y): (f64, f64)| (x - at.0).hypot(y - at.1);
+        let taken = match grip {
+            Some(Handle::Fade(fade)) => {
+                let (fade_in, fade_out) = blocks::fade_px(item.fade_in, item.fade_out, &g);
+                let end = match fade {
+                    Fade::In => fade_in,
+                    Fade::Out => g.width - fade_out,
+                };
+                far(blocks::ring(end, g.width))
+            }
+            Some(Handle::Point(of, index)) => curves
+                .iter()
+                .find(|(strip, _)| strip.of == of)
+                .map_or(0.0, |(strip, points)| {
+                    let point = &points[index];
+                    far((
+                        blocks::env_x(point.at as f64, &strip.g),
+                        strip.y(point.value),
+                    ))
+                }),
+            _ => f64::INFINITY,
+        };
+        blocks::bend_at(&bends, at)
+            .filter(|(_, bend)| *bend < taken)
+            .map(|(handle, _)| handle)
+            .or(grip)
     }
 
     /// How many slots the window keeps for this lane.
@@ -625,7 +712,7 @@ pub struct Slot {
     pub wave: Option<Layer>,
     pub thumbs: Option<Layer>,
     /// What is drawn over a clip, in the pixels of its box: the lines of its fades (the fade out is already moved to
-    /// where it is), the lines and the squares of its curves, and the left edge of the two fade handles.
+    /// where it is), the lines and the points of its curves, and the middle of the two fade handles.
     pub fade_in: Vec<(f64, f64)>,
     pub fade_out: Vec<(f64, f64)>,
     pub curves: Vec<Vec<(f64, f64)>>,
@@ -637,7 +724,9 @@ pub struct Slot {
     pub idle: Vec<Vec<(f64, f64)>>,
     /// The bands of an offline clip, in the pixels of its box.
     pub stripes: Vec<[(f64, f64); 2]>,
-    pub handles: Option<[f64; 2]>,
+    pub handles: Option<[(f64, f64); 2]>,
+    /// The handles that bend its lines, each with the end it leaves from. Set by the window, like `selected`.
+    pub bends: Vec<[[(f64, f64); 2]; 2]>,
     /// How far the fade bar of a DMX scene reaches from its line, in pixels.
     pub bar: f64,
     /// The state of a voice order (see [`Item::state`]).
@@ -759,26 +848,24 @@ impl Lanes {
         if let Some(g) = lane.geometry(item, view.px) {
             let (fade_in, fade_out) = blocks::fade_px(item.fade_in, item.fade_out, &g);
             if fade_in > 0.0 {
-                slot.fade_in = blocks::fade_line(item.fade_in_curve, Fade::In, fade_in, g.height);
+                let stretch = blocks::fade_stretch(Fade::In, fade_in, &g);
+                slot.fade_in = blocks::fade_line(item.fade_in_curve, &stretch);
                 // The start on the clip's left edge stays inside the box, so its stroke is not cut.
                 if let Some(first) = slot.fade_in.first_mut() {
                     first.0 = first.0.max(0.5);
                 }
             }
             if fade_out > 0.0 {
-                slot.fade_out =
-                    blocks::fade_line(item.fade_out_curve, Fade::Out, fade_out, g.height);
-                for point in &mut slot.fade_out {
-                    point.0 += g.width - fade_out;
-                }
+                let stretch = blocks::fade_stretch(Fade::Out, fade_out, &g);
+                slot.fade_out = blocks::fade_line(item.fade_out_curve, &stretch);
                 // The end on the clip's right edge stays inside the box, so its stroke is not cut.
                 if let Some(last) = slot.fade_out.last_mut() {
                     last.0 = last.0.min(g.width - 0.5);
                 }
             }
             slot.handles = (!lane.collapsed).then_some([
-                blocks::handle_left(fade_in, g.width),
-                blocks::handle_left(g.width - fade_out, g.width),
+                blocks::ring(fade_in, g.width),
+                blocks::ring(g.width - fade_out, g.width),
             ]);
             if item.offline {
                 let (x0, x1) = slice(x, g.width, view.scroll_x, view.width);
@@ -986,7 +1073,7 @@ mod tests {
         let line = slot.curves[0].len();
         assert_eq!(slot.sound_shade[..line], slot.curves[0]);
         assert_eq!(slot.sound_shade[line..], [(200.0, bottom), (0.0, bottom)]);
-        assert_eq!(slot.handles, Some([35.0, 175.0]));
+        assert_eq!(slot.handles, Some([(40.0, 5.0), (180.0, 5.0)]));
         // Too narrow for a handle: a plain colour and nothing over it.
         lanes.fill(
             &lanes.lanes[0],
@@ -1055,7 +1142,10 @@ mod tests {
         let slot = out.iter().find(|s| s.shown).unwrap();
         assert!(slot.handles.is_none() && slot.idle.is_empty());
         let lane = &lanes.lanes[0];
-        assert!(lane.grip(&lane.items[0], 2.0, (2.0, 2.0), true).is_none());
+        assert!(
+            lane.grip(&lane.items[0], 2.0, (2.0, 2.0), true, None)
+                .is_none()
+        );
     }
 
     #[test]

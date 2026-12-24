@@ -72,10 +72,20 @@ so that it stands out over the picture or the waveform:
 | Double-click a selected clip | Adds a point there, to the curve of that part of the clip. |
 | Drag a point | Moves it, between its neighbours. Alt turns snapping the other way. |
 | Double-click a point | Removes it. |
+| Click a point | Shows the handles that bend the curve on both sides of it. |
+| Drag a handle | Bends that stretch of the curve. Each handle belongs to a point and goes with it when you move it. |
+| Double-click a handle | Makes that stretch straight again. |
 | Right-click a point | Chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
 
 The curves multiply the clip's fades and the track's fader. Points belong to the media, so they stay in place on it when
 you move, trim or split the clip. The Inspector has a button to remove each curve.
+
+## Fades
+
+The ring at each top corner of a clip sets its fades: drag the left one in for a fade in, the right one for a fade out.
+What the fade takes away is darkened. While the clip is selected, a fade wide enough on the screen has two handles that
+bend it, as those of a curve; double-click one to make the fade straight. Double-click the ring to go through the
+ready-made shapes (linear, equal power, S-curve and exponential), or choose one in the Inspector.
 
 ## Collapsing tracks
 
