@@ -448,6 +448,8 @@ pub enum Action {
     CopyCurves(String),
     /// Pastes them on the clips that are selected.
     PasteCurves,
+    /// Makes the clips that are selected equally loud.
+    Normalise,
     /// Types the value of a point of a curve of the clip `id`.
     TypePoint {
         id: String,
@@ -571,6 +573,7 @@ impl Action {
             | Action::RenameClip(_)
             | Action::CopyCurves(_)
             | Action::PasteCurves
+            | Action::Normalise
             | Action::TypePoint { .. }
             | Action::RenameTimeline(_)
             | Action::RemoveTimeline(_)

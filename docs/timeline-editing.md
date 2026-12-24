@@ -52,6 +52,15 @@ A crossfade is made of ordinary [fades](#fades), so you can bend it or change it
 trim one of the clips again, and goes away when they no longer touch. A fade you changed, or points you drew there, stay
 as you left them. A clip that lies whole inside another does not cross.
 
+## Even volume
+
+**Even out volume**, in the right-click menu of an audio or video clip, sets the volume of the clips that are selected
+so that they sound equally loud. **Edit > Even out all volumes** does it for every clip of the timeline that is not
+on a locked track. Each clip is measured as it is heard (its loudness in LUFS, over the part of the file it plays, without
+the silences) and gets a volume that takes it to -16 LUFS. When one would go over -1 dB at its highest peak, all go to a
+lower level together, down to -23 LUFS, so that they stay alike and none distorts. Only the volume in the Inspector
+changes, in one step of undo: curves and faders stay as they are.
+
 ## Solo and lock
 
 Each track header has a mute button and, beside it, a solo button. With one or more tracks in **solo**, only those play:

@@ -374,6 +374,7 @@ impl CueEditor {
             request,
             Request::Trim { .. }
                 | Request::PasteCurves { .. }
+                | Request::Normalise { .. }
                 | Request::Split { .. }
                 | Request::Remove {
                     ripple: xhape_project::Ripple::Track | xhape_project::Ripple::All,

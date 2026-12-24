@@ -149,6 +149,7 @@ impl CueEditor {
                     self.tell("status.nothingToPaste");
                 }
             }
+            Run::Normalise => self.edit(Request::Normalise { ids: Vec::new() }),
             Run::SelectAll => {
                 self.timeline.borrow_mut().select_all(&self.window);
                 self.after_edit_state();

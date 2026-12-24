@@ -37,6 +37,7 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
                 fade_out_curve: Default::default(),
                 envelope: Vec::new(),
                 opacity: Vec::new(),
+                ..Default::default()
             }],
         },
     });

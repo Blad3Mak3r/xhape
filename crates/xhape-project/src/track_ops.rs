@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use super::error::{ProjectError, Result};
-use super::item_ops::{MAX_TRACK_NAME, clip_mut};
+use super::item_ops::{MAX_TRACK_NAME, clip_mut, video_clip_mut};
 use super::model::{AudioAsset, AudioClip, Note, Project, Tempo, Timeline, Track, TrackKind};
 
 fn invalid(message: String) -> ProjectError {
@@ -126,7 +126,10 @@ pub(crate) fn set_clip_gain(project: &mut Project, active: &str, id: &str, db: f
     if !db.is_finite() {
         return Err(invalid("a gain must be a number".into()));
     }
-    clip_mut(project, active, id)?.gain_db = db;
+    match video_clip_mut(project, active, id) {
+        Ok(clip) => clip.gain_db = db,
+        Err(_) => clip_mut(project, active, id)?.gain_db = db,
+    }
     Ok(())
 }
 

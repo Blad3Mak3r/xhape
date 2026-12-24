@@ -412,7 +412,7 @@ impl AudioClip {
 }
 
 /// A stretch of a video file placed on the timeline. Positions are frames at the timeline's rate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoClip {
     pub id: String,
@@ -443,6 +443,9 @@ pub struct VideoClip {
     /// Shape of the fade out; absent is a straight line.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out_curve: FadeCurve,
+    /// The volume of its sound in dB, as [`AudioClip::gain_db`]; absent is 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gain_db: f32,
     /// The volume drawn over the sound of the clip, as [`AudioClip::envelope`]; absent is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub envelope: Vec<EnvPoint>,

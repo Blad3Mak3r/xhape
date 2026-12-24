@@ -405,6 +405,11 @@ impl CueEditor {
                 }
                 return;
             }
+            Action::Normalise => {
+                let ids = self.timeline.borrow().selection().to_vec();
+                self.edit(Request::Normalise { ids });
+                return;
+            }
             Action::PasteCurves => {
                 let ids = self.timeline.borrow().selection().to_vec();
                 self.edit(Request::PasteCurves { ids });

@@ -218,6 +218,8 @@ pub enum Run {
     ViewLive,
     Panic,
     SelectAll,
+    /// Makes every clip of the timeline equally loud.
+    Normalise,
     /// The item before or after (true) the one selected, on its track.
     StepItem(bool),
     /// The track above or under (true) the one selected.
@@ -638,6 +640,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::item("menu.deselect", Some("deselect"), Some(Run::Deselect))
                     .off(!s.edit.has_selection),
                 Row::rule(),
+                Row::item("menu.normaliseAll", None, Some(Run::Normalise)).off(locked),
                 Row::submenu("ripple.label", ripple_rows(&s.edit)),
             ],
         },

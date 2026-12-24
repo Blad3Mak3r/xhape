@@ -772,6 +772,10 @@ pub enum Request {
     Paste {
         at: u64,
     },
+    /// Makes the clips `ids` equally loud, or all of the timeline when there are none (see `App::normalise`).
+    Normalise {
+        ids: Vec<String>,
+    },
     /// The curves that were copied, on the clips `ids`.
     PasteCurves {
         ids: Vec<String>,
@@ -928,6 +932,7 @@ impl App {
     fn request(&self, project: Project, request: Request) -> Result<ProjectState> {
         match request {
             Request::Paste { at } => self.paste_items(project, at),
+            Request::Normalise { ids } => self.normalise(project, &ids),
             Request::PasteCurves { ids } => self.paste_curves(project, &ids),
             Request::Move {
                 ids,

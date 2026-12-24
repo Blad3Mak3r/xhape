@@ -184,7 +184,7 @@ app's cache folder (`video/thumbs/<asset id>.jpg`), so opening the project again
 
 ## Sound
 
-The sound of a video plays with its clips, like an audio clip at 0 dB with its volume curve. A video
+The sound of a video plays with its clips, like an audio clip, with its volume and its volume curve. A video
 track has a fader, a level meter and an output in the routing, as an audio track does. Pulling the fader
 down silences the sound and leaves the picture; muting the track takes both away. FFmpeg decodes the
 video's main audio stream once (`xhape_video::audio_wav`), and the audio crate converts it to the

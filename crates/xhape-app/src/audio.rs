@@ -6,9 +6,14 @@ use std::sync::{Arc, PoisonError};
 use crate::progress::Stage;
 use crate::{App, SharedSession};
 use xhape_audio::{
-    AudioError, Decoded, PEAKS_PER_SECOND, SharedAudio, decode_with, detect_bpm, peaks,
+    AudioError, Decoded, ENGINE_RATE, Loudness, PEAKS_PER_SECOND, SharedAudio, decode_with,
+    detect_bpm, loudness, peaks,
 };
-use xhape_project::{AudioAsset, AudioStamp, Preview, VideoAsset};
+use xhape_core::Clock;
+use xhape_project::{
+    AudioAsset, AudioStamp, ItemOp, Preview, Project, ProjectError, ProjectState, TrackKind,
+    VideoAsset,
+};
 
 /// The decoded audio of `asset`, decoding it the first time and remembering it afterwards.
 pub fn load(
@@ -71,6 +76,27 @@ fn analyze(
     Ok(preview)
 }
 
+/// How loud normalised clips are: as streaming services and phones expect, with room for what plays over them.
+const NORMAL_LUFS: f64 = -16.0;
+/// The lowest level that a clip with high peaks can pull the others down to (what broadcast uses).
+const LOWEST_LUFS: f64 = -23.0;
+/// What the highest sample of a normalised clip may reach.
+const PEAK_CEILING_DB: f64 = -1.0;
+
+/// The gain in dB, to a tenth, that takes each sound to one level (see [`App::normalise`]).
+fn level(sounds: &[Loudness]) -> Vec<f32> {
+    let most = |sound: &Loudness| PEAK_CEILING_DB - sound.peak_db;
+    let level = sounds
+        .iter()
+        .map(|sound| sound.lufs + most(sound))
+        .fold(NORMAL_LUFS, f64::min)
+        .max(LOWEST_LUFS);
+    sounds
+        .iter()
+        .map(|sound| ((level - sound.lufs).min(most(sound)) * 10.0).floor() as f32 / 10.0)
+        .collect()
+}
+
 impl App {
     /// Returns the real length and waveform of an asset. Run when audio is imported or a project is
     /// opened; it decodes only an asset that has no stored preview yet.
@@ -94,6 +120,69 @@ impl App {
         Ok(detect_bpm(&decoded))
     }
 
+    /// Sets the gain of the clips `ids` of the active timeline, or of all when there are none, so that they sound equally
+    /// loud: each is measured over the stretch of its file that it plays. The level is [`NORMAL_LUFS`], or a lower one
+    /// when a clip would go over [`PEAK_CEILING_DB`] at it, down to [`LOWEST_LUFS`]. Clips that cannot be read or are
+    /// silent stay as they are. It decodes them, so call it off the UI thread.
+    pub(crate) fn normalise(
+        &self,
+        project: Project,
+        ids: &[String],
+    ) -> xhape_project::Result<ProjectState> {
+        let timeline = self.active_timeline(&project)?;
+        let clock = Clock::new(ENGINE_RATE, timeline.timecode.frame_rate);
+        let stretch = |offset: u64, length: Option<u64>| {
+            let from = clock.frames_to_samples(offset) as usize;
+            let to = length.map_or(usize::MAX, |length| {
+                clock.frames_to_samples(offset + length) as usize
+            });
+            (from, to)
+        };
+        let mut measured: Vec<(String, Loudness)> = Vec::new();
+        let mut add = |id: &String, sound: Option<Arc<Decoded>>, (from, to): (usize, usize)| {
+            if let Some(loud) = sound.and_then(|sound| loudness(&sound, from, to)) {
+                measured.push((id.clone(), loud));
+            }
+        };
+        let asked = |id: &String| ids.is_empty() || ids.contains(id);
+        for track in timeline
+            .tracks
+            .iter()
+            .filter(|track| !track.locked || !ids.is_empty())
+        {
+            match &track.kind {
+                TrackKind::Audio { clips } => {
+                    for clip in clips.iter().filter(|clip| asked(&clip.id)) {
+                        let asset = project.assets.iter().find(|asset| asset.id == clip.asset);
+                        let sound =
+                            asset.and_then(|asset| load(&self.session, &self.audio, asset).ok());
+                        add(&clip.id, sound, stretch(clip.offset, clip.length));
+                    }
+                }
+                TrackKind::Video { clips } => {
+                    for clip in clips.iter().filter(|clip| asked(&clip.id)) {
+                        let asset = project.videos.iter().find(|asset| asset.id == clip.asset);
+                        let sound = asset.and_then(|asset| {
+                            let files = self.video_probes();
+                            files.load_audio(&self.session, &self.audio, asset).ok()?
+                        });
+                        add(&clip.id, sound, stretch(clip.offset, clip.length));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if measured.is_empty() {
+            return Err(ProjectError::Invalid(
+                "show.error.nothingToNormalise".into(),
+            ));
+        }
+        let gains = level(&measured.iter().map(|(_, loud)| *loud).collect::<Vec<_>>());
+        let gains = measured.into_iter().map(|(id, _)| id).zip(gains).collect();
+        self.item_edit(project, ItemOp::SetClipGains { gains })
+            .map(|edited| edited.state)
+    }
+
     /// The tempo of the sound of a video in BPM, or `None` when it has no sound or the sound
     /// shows no steady pulse. Like [`audio_detect_bpm`](Self::audio_detect_bpm) it decodes the
     /// file just for this and keeps nothing; it reads the whole sound, so call it off the UI thread.
@@ -114,6 +203,17 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normalised_sounds_should_be_equally_loud_and_never_clip() {
+        let sound = |lufs, peak_db| Loudness { lufs, peak_db };
+        // Room for both: the usual level.
+        assert_eq!(level(&[sound(-9.0, 0.0), sound(-20.0, -6.0)]), [-7.0, 4.0]);
+        // The second would clip at it, so both go lower, together.
+        assert_eq!(level(&[sound(-9.0, 0.0), sound(-20.0, -2.0)]), [-10.0, 1.0]);
+        // One that cannot reach the lowest level goes as far as it can and the rest do not follow it.
+        assert_eq!(level(&[sound(-9.0, 0.0), sound(-40.0, 0.0)]), [-14.0, -1.0]);
+    }
+
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
