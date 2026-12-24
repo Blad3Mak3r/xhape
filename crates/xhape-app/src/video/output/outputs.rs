@@ -8,6 +8,11 @@ impl VideoOutputs {
         &self.deck
     }
 
+    /// The frames drawn once for every screen, which the recorder shares.
+    pub(crate) fn stage(&self) -> &Arc<Stage> {
+        &self.stage
+    }
+
     /// The files that failed to open or to decode since the last call.
     fn take_failures(&self) -> Vec<std::path::PathBuf> {
         self.deck
@@ -65,6 +70,7 @@ impl VideoOutputs {
                             controls: Arc::clone(&self.controls),
                             deck: Arc::clone(&self.deck),
                             frame: Arc::clone(&self.frame),
+                            stage: Arc::clone(&self.stage),
                             windows: Arc::clone(&self.windows),
                         })
                     });

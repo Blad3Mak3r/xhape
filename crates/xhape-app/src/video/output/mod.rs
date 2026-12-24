@@ -4,7 +4,8 @@
 //! clock.
 //!
 //! Each window has a render thread that owns its GPU surface; every window shares one
-//! [`VideoDeck`], so a clip is decoded once however many screens show it. Each refresh a render
+//! [`VideoDeck`], so a clip is decoded once however many screens show it. Where windows can share a
+//! GPU device the composition is drawn once for all of them too ([`stage`]). Each refresh a render
 //! thread reads where the transport is, asks the deck for the pictures at that frame and draws the
 //! top one; the decoding runs on the deck's own threads. The render loop logs nothing per frame: failures are counted and
 //! the status command reports them, and a window writes one summary line of its frame times
@@ -43,6 +44,7 @@ pub(crate) mod outputs;
 mod preview;
 mod render;
 mod sending;
+mod stage;
 pub(crate) mod trace;
 mod window;
 
@@ -58,6 +60,7 @@ pub use self::outputs::restore;
 use self::preview::*;
 pub(crate) use self::preview::{ensure_deck, preview_media};
 use self::render::*;
+pub(crate) use self::stage::{Pace, Stage, show_of};
 
 /// A display the output can open on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -145,8 +148,9 @@ struct VideoOutput {
     pattern: Arc<AtomicBool>,
     controls: Arc<Controls>,
     deck: SharedDeck,
-    /// The grid frame the windows share.
+    /// The grid frame shared by the windows that draw their own composition.
     frame: Arc<SharedFrame>,
+    stage: Arc<Stage>,
     windows: Arc<Windows>,
 }
 
@@ -192,8 +196,11 @@ pub struct VideoOutputs {
     pattern: Arc<AtomicBool>,
     controls: Arc<Controls>,
     deck: SharedDeck,
-    /// The grid frame the windows share, so each refresh evaluates the grid once.
+    /// The grid frame shared by the windows that draw their own composition, so each refresh
+    /// evaluates the grid once.
     frame: Arc<SharedFrame>,
+    /// The frames whose composition is drawn once for the screens that share a device.
+    stage: Arc<Stage>,
     windows: Arc<Windows>,
     /// The app is quitting: no window opens again.
     closing: AtomicBool,

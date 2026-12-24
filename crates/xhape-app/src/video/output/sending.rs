@@ -84,6 +84,11 @@ impl Sending {
         self.rate = sent_rate(fraction);
     }
 
+    /// Whether it needs a composition of its own, over nothing instead of black.
+    pub(super) fn transparent(&self) -> bool {
+        self.transparent
+    }
+
     pub(super) fn set_transparent(&mut self, transparent: bool) {
         self.transparent = transparent;
     }
