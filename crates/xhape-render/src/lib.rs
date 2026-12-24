@@ -428,6 +428,9 @@ fn request_device(
         required_features,
         ..Default::default()
     }))?;
+    if let Some(luid) = shared::adapter_luid(&device) {
+        xhape_core::set_screens_adapter(luid);
+    }
     let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = std::sync::Arc::clone(&lost);
     // Dropping a device reports it as destroyed, which is not a loss.

@@ -82,6 +82,20 @@ impl PartialEq for dyn SharedPicture {
 
 impl Eq for dyn SharedPicture {}
 
+/// The adapter the screens draw on; 0 until one that opens textures of others is made.
+static SCREENS_ADAPTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tells what makes [`SharedPicture`]s that a screen draws on the adapter `luid` (a Windows LUID).
+pub fn set_screens_adapter(luid: u64) {
+    SCREENS_ADAPTER.store(luid, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The adapter the screens draw on, where a [`SharedPicture`] is best made.
+pub fn screens_adapter() -> Option<u64> {
+    let luid = SCREENS_ADAPTER.load(std::sync::atomic::Ordering::Relaxed);
+    (luid != 0).then_some(luid)
+}
+
 static D3D12_PREFERENCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// Sets what the saved preference says about keeping pictures in D3D12 textures. Call it at

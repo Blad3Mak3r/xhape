@@ -15,8 +15,7 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE as HIGH_PERFORMANCE, IDXGIAdapter,
-    IDXGIFactory6, IDXGIKeyedMutex, IDXGIResource,
+    CreateDXGIFactory1, IDXGIFactory1, IDXGIKeyedMutex, IDXGIResource,
 };
 use windows::Win32::System::Memory::{
     CreateFileMappingA, FILE_MAP_ALL_ACCESS, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS,
@@ -241,21 +240,22 @@ impl Opened {
             .ok()?;
             Some((gpu, texture?))
         };
-        // A texture opens only on the GPU it was made on. The first one tried is the one the screens
-        // choose, which is where a picture need not leave the GPU.
-        // SAFETY: the calls have no requirements.
-        let on_any = || unsafe {
-            let factory: IDXGIFactory6 = CreateDXGIFactory1().ok()?;
-            let nth = |at| {
-                factory
-                    .EnumAdapterByGpuPreference(at, HIGH_PERFORMANCE)
-                    .ok()
-            };
-            (0..)
-                .map_while(nth)
-                .find_map(|adapter: IDXGIAdapter| Gpu::new(Some(&adapter)).and_then(open))
+        // A texture opens only on the GPU it was made on. The first one tried is that of the screens,
+        // where a picture need not leave it.
+        let on_any = || {
+            // SAFETY: the calls have no requirements.
+            unsafe {
+                let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+                (0..)
+                    .map_while(|at| factory.EnumAdapters(at).ok())
+                    .find_map(|adapter| Gpu::new(Some(&adapter)).and_then(open))
+            }
         };
-        let (gpu, texture) = on_any().or_else(|| Gpu::new(None).and_then(open))?;
+        let (gpu, texture) = xhape_core::screens_adapter()
+            .and_then(Gpu::on)
+            .and_then(open)
+            .or_else(|| Gpu::new(None).and_then(open))
+            .or_else(on_any)?;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: the texture is alive and `desc` has room for the answer.
         unsafe { texture.GetDesc(&mut desc) };
