@@ -39,6 +39,7 @@ fn project() -> Project {
     });
     p.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: "operator".into(),
         name: "Operator".into(),
         muted: false,
@@ -223,6 +224,7 @@ fn cue_project(kind: TrackKind) -> Project {
     let mut p = Project::new("Show", FrameRate::Fps25);
     p.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: "cues".into(),
         name: "Cues".into(),
         muted: false,

@@ -232,6 +232,7 @@ mod tests {
     fn track(id: &str, muted: bool, clips: Vec<VideoClip>) -> Track {
         Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: id.into(),
             muted,

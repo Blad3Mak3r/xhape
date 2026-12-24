@@ -553,6 +553,7 @@ mod tests {
     fn track(id: &str, muted: bool, kind: TrackKind) -> Track {
         Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: format!("Track {id}"),
             muted,

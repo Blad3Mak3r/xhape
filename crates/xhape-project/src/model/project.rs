@@ -308,6 +308,7 @@ mod tests {
         let clip = AudioClip::new("c2", "a1", 0);
         project.timelines[1].tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "t4".into(),
             name: "Backing".into(),
             muted: false,

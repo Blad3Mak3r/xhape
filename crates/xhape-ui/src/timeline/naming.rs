@@ -21,6 +21,7 @@ impl TimelineView {
                         kind: lane.kind,
                         track: lane.id.clone(),
                         muted: lane.muted,
+                        collapsed: lane.collapsed,
                         unity: lane.gain_db == 0.0,
                         playhead,
                         snap,
@@ -100,14 +101,18 @@ impl TimelineView {
     /// A double click in the headers, at `y` from the top of the rows: the track whose name it landed on.
     pub fn header_name_at(&self, x: f64, y: f64) -> Option<String> {
         let lane = &self.lanes.lanes[self.lanes.lane_at(y)?];
-        let top = Self::name_top(lane.kind);
+        let top = Self::name_top(lane);
         let inside = y - lane.y >= top && y - lane.y < top + 28.0;
         (inside && (NAME_FROM..=HEADER_W - NAME_TO).contains(&x)).then(|| lane.id.clone())
     }
 
     /// Where the name row of a header begins.
-    pub(super) fn name_top(kind: Kind) -> f64 {
-        if kind.is_audio() { 8.0 } else { 4.0 }
+    pub(super) fn name_top(lane: &xhape_app::timeline_view::lanes::Lane) -> f64 {
+        if lane.kind.is_audio() && !lane.collapsed {
+            8.0
+        } else {
+            4.0
+        }
     }
 
     pub(super) fn start_naming(
@@ -130,7 +135,7 @@ impl TimelineView {
         let Some(lane) = self.lanes.lanes.iter().find(|l| l.id == id) else {
             return;
         };
-        let (y, name) = (lane.y + Self::name_top(lane.kind), lane.name.clone());
+        let (y, name) = (lane.y + Self::name_top(lane), lane.name.clone());
         self.start_naming(window, Naming::Track(id.to_owned()), 1, &name);
         window.global::<TimelineData>().set_rename_y(len(y));
     }

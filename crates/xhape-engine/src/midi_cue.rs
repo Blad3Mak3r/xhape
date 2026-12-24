@@ -277,6 +277,7 @@ mod tests {
     fn track(id: &str, muted: bool, port: Option<&str>, events: Vec<MidiEvent>) -> Track {
         Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: id.into(),
             muted,

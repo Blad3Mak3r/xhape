@@ -3747,6 +3747,30 @@ msgctxt "menu.addSong"
 msgid "Add song…"
 msgstr "Añadir canción…"
 
+msgctxt "menu.collapseTrack"
+msgid "Collapse track"
+msgstr "Contraer pista"
+
+msgctxt "menu.expandTrack"
+msgid "Expand track"
+msgstr "Expandir pista"
+
+msgctxt "menu.collapseAllTracks"
+msgid "Collapse all tracks"
+msgstr "Contraer todas las pistas"
+
+msgctxt "menu.expandAllTracks"
+msgid "Expand all tracks"
+msgstr "Expandir todas las pistas"
+
+msgctxt "track.expand"
+msgid "Expand {0}"
+msgstr "Expandir {0}"
+
+msgctxt "track.collapse"
+msgid "Collapse {0}"
+msgstr "Contraer {0}"
+
 msgctxt "menu.muteTrack"
 msgid "Mute track"
 msgstr "Silenciar pista"

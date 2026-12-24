@@ -108,6 +108,7 @@ fn every_word_the_context_menus_use_should_have_its_text() {
                 kind,
                 track: "t".into(),
                 muted,
+                collapsed: muted,
                 unity: !muted,
                 playhead: 0,
                 snap: false,

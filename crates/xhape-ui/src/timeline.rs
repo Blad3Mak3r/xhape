@@ -67,7 +67,7 @@ fn len(px: f64) -> f32 {
 /// Pixels each timeline tab is wide (`TimelineData.tab-w`), so that where a dragged one lands is worked out here.
 const TAB_W: f64 = 104.0;
 /// Pixels from the left of a header to its name, and from its right edge to the end of the name's room.
-const NAME_FROM: f64 = 36.0;
+const NAME_FROM: f64 = 46.0;
 const NAME_TO: f64 = 40.0;
 /// The width of the headers (`Theme.header-w`).
 const HEADER_W: f64 = 248.0;
@@ -486,6 +486,7 @@ impl TimelineView {
                 h: len(lane.h),
                 kind: kind_number(lane.kind),
                 muted: lane.muted,
+                collapsed: lane.collapsed,
                 trace,
                 trace_dim,
                 slots: ModelRc::from(pool.clone()),
@@ -496,6 +497,7 @@ impl TimelineView {
                 kind: kind_number(lane.kind),
                 name: lane.name.as_str().into(),
                 muted: lane.muted,
+                collapsed: lane.collapsed,
                 trace,
                 colored: lane.color.is_some(),
                 fader: meter::db_to_fader(lane.gain_db),

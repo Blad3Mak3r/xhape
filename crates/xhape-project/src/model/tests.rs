@@ -69,6 +69,7 @@ pub fn sample_project() -> Project {
             tracks: vec![
                 Track {
                     audio_output: Default::default(),
+                    collapsed: false,
                     id: "t1".into(),
                     name: "Backing".into(),
                     muted: false,
@@ -83,6 +84,7 @@ pub fn sample_project() -> Project {
                 },
                 Track {
                     audio_output: Default::default(),
+                    collapsed: false,
                     id: "t2".into(),
                     name: "Notes".into(),
                     muted: true,
@@ -107,6 +109,7 @@ pub fn sample_project() -> Project {
                 },
                 Track {
                     audio_output: Default::default(),
+                    collapsed: false,
                     id: "t3".into(),
                     name: "Console".into(),
                     muted: false,
@@ -146,6 +149,7 @@ pub fn sample_project() -> Project {
                 },
                 Track {
                     audio_output: Default::default(),
+                    collapsed: false,
                     id: "t4".into(),
                     name: "QLab".into(),
                     muted: false,
@@ -303,6 +307,7 @@ pub fn two_timelines() -> Project {
     let mut second = Timeline::new("Second", FrameRate::Fps25);
     second.tracks.push(Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: "t9".into(),
         name: "Notes".into(),
         muted: false,
@@ -334,6 +339,7 @@ pub fn video_project() -> Project {
     });
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: "tv".into(),
         name: "Screen".into(),
         muted: false,

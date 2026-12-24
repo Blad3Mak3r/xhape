@@ -43,6 +43,7 @@ pub enum Spot {
         kind: Kind,
         track: String,
         muted: bool,
+        collapsed: bool,
         unity: bool,
         playhead: u64,
         snap: bool,
@@ -87,6 +88,19 @@ fn mute(track: &str, muted: bool) -> Item {
             track: track.to_owned(),
         }),
     )
+}
+
+fn collapse(key: &'static str, track: Option<&str>, on: bool) -> Item {
+    let track = track.map(str::to_owned);
+    row(key, Action::Edit(Request::Collapse { track, on }))
+}
+
+/// Folding and unfolding every track of the timeline.
+fn collapse_all() -> [Item; 2] {
+    [
+        collapse("menu.collapseAllTracks", None, true),
+        collapse("menu.expandAllTracks", None, false),
+    ]
 }
 
 fn reset_volume(track: &str, unity: bool) -> Item {
@@ -283,6 +297,7 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             kind,
             track,
             muted,
+            collapsed,
             unity,
             playhead,
             snap: on,
@@ -332,9 +347,16 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                     ]);
                 }
             }
+            let one = if *collapsed {
+                "menu.expandTrack"
+            } else {
+                "menu.collapseTrack"
+            };
+            rows.extend([Item::Rule, collapse(one, Some(track), !collapsed)]);
+            rows.extend(collapse_all());
             rows
         }
-        Spot::Tracks { playhead } => vec![
+        Spot::Tracks { playhead } => [
             Item::Off {
                 key: "menu.addSong",
             },
@@ -349,7 +371,11 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             row("menu.addMidiTrack", Action::AddTrack(NewTrack::Midi)),
             row("menu.addOscTrack", Action::AddTrack(NewTrack::Osc)),
             row("menu.addDmxTrack", Action::AddTrack(NewTrack::Dmx)),
-        ],
+            Item::Rule,
+        ]
+        .into_iter()
+        .chain(collapse_all())
+        .collect(),
         Spot::Tab {
             id,
             index,
@@ -556,7 +582,10 @@ mod tests {
                 "voice.addTrack",
                 "menu.addMidiTrack",
                 "menu.addOscTrack",
-                "menu.addDmxTrack"
+                "menu.addDmxTrack",
+                "-",
+                "menu.collapseAllTracks",
+                "menu.expandAllTracks"
             ]
         );
         assert!(matches!(
@@ -574,6 +603,7 @@ mod tests {
             kind,
             track: "t".into(),
             muted: false,
+            collapsed: false,
             unity: true,
             playhead: 9,
             snap: true,
@@ -587,7 +617,11 @@ mod tests {
                 "-",
                 "context.deleteSong",
                 "-",
-                "context.snap"
+                "context.snap",
+                "-",
+                "menu.collapseTrack",
+                "menu.collapseAllTracks",
+                "menu.expandAllTracks"
             ]
         );
         assert_eq!(
@@ -598,7 +632,11 @@ mod tests {
                 "-",
                 "menu.deleteTrack",
                 "-",
-                "context.snap"
+                "context.snap",
+                "-",
+                "menu.collapseTrack",
+                "menu.collapseAllTracks",
+                "menu.expandAllTracks"
             ]
         );
         assert_eq!(keys(&menu(&header(Kind::Dmx)))[0], "context.addDmxHere");

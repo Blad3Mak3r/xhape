@@ -22,6 +22,9 @@ pub struct Track {
     /// The colour the track is drawn in, `#rrggbb`; absent is the default for its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The timeline draws the track as a thin row; it plays as before.
+    #[serde(default, skip_serializing_if = "crate::serde_util::is_false")]
+    pub collapsed: bool,
     pub kind: TrackKind,
 }
 

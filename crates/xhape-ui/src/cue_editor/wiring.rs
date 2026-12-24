@@ -338,6 +338,20 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_collapse_toggled(move |i| {
+            if let Some(e) = weak.upgrade() {
+                let fold = usize::try_from(i).ok().and_then(|i| {
+                    let timeline = e.timeline.borrow();
+                    let lane = timeline.lanes().lanes.get(i)?;
+                    Some((lane.id.clone(), !lane.collapsed))
+                });
+                if let Some((track, on)) = fold {
+                    let track = Some(track);
+                    e.edit(Request::Collapse { track, on });
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_mute_toggled(move |i| {
             if let Some(e) = weak.upgrade() {
                 let track = usize::try_from(i)

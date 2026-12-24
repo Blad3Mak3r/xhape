@@ -216,6 +216,7 @@ mod tests {
             color: None,
             kind,
             audio_output: AudioAssignment::Inherit,
+            collapsed: false,
         }
     }
     #[test]

@@ -591,6 +591,7 @@ mod tests {
         let destination = plan_of(Vec::new()).destination;
         let track = |id: &str, muted: bool, to: Option<&str>| Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: id.into(),
             muted,

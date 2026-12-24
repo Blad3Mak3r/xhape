@@ -121,6 +121,11 @@ pub enum ItemOp {
     ToggleMute {
         id: String,
     },
+    /// Folds the track to a thin row, or unfolds it; every track of the timeline when there is no id.
+    CollapseTrack {
+        id: Option<String>,
+        on: bool,
+    },
     /// The fader of an audio or video track; 0 dB is stored as no value.
     SetTrackGain {
         id: String,
@@ -349,6 +354,15 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
         }
         ItemOp::RemoveTrack { id } => track_ops::remove_track(project, active, &id)?,
         ItemOp::MoveTrack { id, to } => track_ops::move_track(project, active, &id, to)?,
+        ItemOp::CollapseTrack { id: Some(id), on } => {
+            track_ops::track_mut(project, active, &id)?.collapsed = on;
+        }
+        ItemOp::CollapseTrack { id: None, on } => project
+            .timelines
+            .iter_mut()
+            .filter(|timeline| timeline.id == active)
+            .flat_map(|timeline| &mut timeline.tracks)
+            .for_each(|track| track.collapsed = on),
         ItemOp::ToggleMute { id } => track_ops::toggle_mute(project, active, &id)?,
         ItemOp::SetTrackGain { id, gain_db } => {
             track_ops::set_track_gain(project, active, &id, gain_db)?;
@@ -649,6 +663,37 @@ mod tests {
         assert_eq!(clip.envelope[0].gain_db, -6.0);
         assert_eq!(clip.opacity[0].value, 1.0, "held inside its range");
         assert!(add(&mut session, "c1", ClipCurve::Opacity, 0.5).is_err());
+    }
+
+    #[test]
+    fn collapsing_should_fold_one_track_or_all_and_be_left_out_of_the_file_when_unfolded() {
+        let mut session = session();
+        let fold = |session: &mut Session, id: Option<&str>, on| {
+            let id = id.map(str::to_owned);
+            let project = edit(session, ItemOp::CollapseTrack { id, on }).unwrap();
+            let tracks = &project.timelines[0].tracks;
+            assert!(
+                serde_json::to_value(tracks).unwrap()[1]
+                    .get("collapsed")
+                    .is_some()
+                    == tracks[1].collapsed
+            );
+            tracks
+                .iter()
+                .map(|track| track.collapsed)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            fold(&mut session, Some("t1"), true),
+            [true, false, false, false]
+        );
+        assert_eq!(fold(&mut session, None, true), [true; 4]);
+        assert_eq!(fold(&mut session, None, false), [false; 4]);
+        let nowhere = ItemOp::CollapseTrack {
+            id: Some("nope".into()),
+            on: true,
+        };
+        assert!(edit(&mut session, nowhere).is_err());
     }
 
     #[test]

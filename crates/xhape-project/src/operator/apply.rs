@@ -83,6 +83,7 @@ pub fn apply(project: &mut Project, active: &str, op: OperatorOp) -> Result<()> 
         }
         timeline.tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: Uuid::new_v4().to_string(),
             name: name.into(),
             muted: false,
@@ -261,6 +262,7 @@ mod tests {
         let mut project = Project::new("Show", FrameRate::Fps25);
         project.timelines[0].tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "track".into(),
             name: "Operator".into(),
             muted: false,
@@ -362,6 +364,7 @@ mod tests {
             gain_db: None,
             color: None,
             audio_output: Default::default(),
+            collapsed: false,
             kind: TrackKind::Operator {
                 voice: None,
                 orders: vec![o.clone()],

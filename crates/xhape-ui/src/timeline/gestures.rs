@@ -268,7 +268,8 @@ impl TimelineView {
                 let (top, h) = if lane.kind.is_clip() {
                     (6.0, lane.h - 12.0)
                 } else if lane.kind == Kind::Voice {
-                    (10.0, lane.h - 20.0)
+                    let top = if lane.collapsed { 6.0 } else { 10.0 };
+                    (top, lane.h - 2.0 * top)
                 } else {
                     (8.0, 20.0)
                 };

@@ -18,6 +18,7 @@ fn timeline(asset: &str) -> Timeline {
     let mut timeline = Timeline::new("Show", FrameRate::Fps25);
     timeline.tracks.push(Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: "t".into(),
         name: "Screen".into(),
         muted: false,
