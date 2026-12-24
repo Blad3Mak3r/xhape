@@ -483,6 +483,7 @@ What can be modulated: a knob of the [dashboard](#dashboard), a clip's Scale and
 | | Lasts, Length | Seconds (0.05 to 60) or Beats (1/4 to 16) | How long the curve takes. Not used along the clip. |
 | | Smooth curve | Off, on | Straight lines between the points, or easing in and out of each. |
 | | Point 1 to 8 | At and Value, 0 to 100% | The keyframes. The value holds before the first and after the last; two points at the same place make a jump. **Add point** puts one in the widest gap. |
+| | Curve | 2 to 8 points | The same points drawn, time across and value up. Drag a point to move it, between its neighbours; double-click the curve to add one, or a point to remove it. A drag is one step of undo. |
 
 An envelope starts with a hit: up at once and down over four beats. On a clip and its effects it starts when that clip is
 launched; on a layer, when any clip of the layer is; on a group, with the last launch of its layers; on the composition

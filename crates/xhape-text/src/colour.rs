@@ -281,7 +281,7 @@ impl Paintbox<'_> {
                 // The isolines run along p0 p2; the gradient line is p0 p1 skewed to meet them.
                 let (nx, ny) = (-(g.y2 - g.y0), g.x2 - g.x0);
                 let den = dx * nx + dy * ny;
-                let t = (den.abs() > 1e-9).then(|| ((x - g.x0) * nx + (y - g.y0) * ny) / den);
+                let t = (den.abs() > 1e-9).then_some(((x - g.x0) * nx + (y - g.y0) * ny) / den);
                 (stops_of(g.stops(0, &[])), g.extend, t)
             }
             Paint::RadialGradient(g) => {
@@ -293,7 +293,7 @@ impl Paintbox<'_> {
                 let valid = |s: f32| g.r0 + s * dr >= 0.0;
                 let t = if a.abs() < 1e-9 {
                     (b.abs() > 1e-9)
-                        .then(|| c / (2.0 * b))
+                        .then_some(c / (2.0 * b))
                         .filter(|s| valid(*s))
                 } else if b * b - a * c >= 0.0 {
                     let root = (b * b - a * c).sqrt();
