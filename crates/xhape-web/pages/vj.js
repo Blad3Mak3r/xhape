@@ -1,0 +1,315 @@
+// The page of a VJ show: the clips of the deck, and the master, video, audio and transition faders of each layer.
+
+import { el, send } from "/app.js";
+import { t } from "/words.js";
+
+const FADERS = ["master", "video", "audio", "transition"];
+/** The least time between two values of a fader. */
+const SEND_MS = 33;
+/** How long a fader that was let go waits for Xhape to say its value back. */
+const SETTLE_MS = 400;
+
+export function vjScreen(view, role) {
+  const launches = role !== "viewer";
+  const fades = role === "operator";
+  const decks = el("nav", { className: "decks" });
+  const grid = el("div", { className: "grid" });
+  const mixer = el("section", { className: "mixer" });
+  const tabs = ["clips", "faders"].map((key) =>
+    el(
+      "button",
+      {
+        onclick: () => {
+          view.dataset.tab = key;
+          for (const tab of tabs) tab.setAttribute("aria-pressed", tab.value === key);
+        },
+        value: key,
+        ariaPressed: key === "clips",
+      },
+      t(key),
+    ),
+  );
+  const stopAll = el("button", { disabled: !launches, onclick: () => send({ do: "stopAll" }) }, t("stopAll"));
+  view.className = "vj";
+  view.dataset.tab = "clips";
+  view.replaceChildren(
+    el("nav", { className: "tabs" }, ...tabs),
+    el("section", { className: "clips" }, el("div", { className: "tools" }, decks, stopAll), grid),
+    mixer,
+  );
+
+  let cells = new Map();
+  let columns = new Map();
+  let strips = new Map();
+  let composition = null;
+  let layers = "";
+
+  return (parts, changed) => {
+    if (changed.has("grid")) {
+      drawGrid(parts.grid);
+      // The mixer is built again only when its layers changed, never under a finger that holds a fader.
+      const now = JSON.stringify([parts.grid.layers.map(({ id, name, number, color }) => [id, name, number, color])]);
+      if (now !== layers) {
+        layers = now;
+        buildMixer(parts.grid);
+        changed.add("levels").add("air");
+      }
+    }
+    if (changed.has("levels")) {
+      for (const [id, faders] of strips) {
+        for (const key of FADERS) faders[key].set(parts.levels[id]?.[key] ?? 0);
+      }
+    }
+    if (changed.has("air") || changed.has("grid")) drawAir(parts.air);
+  };
+
+  function drawGrid(show) {
+    decks.replaceChildren(
+      ...show.decks.map((deck, at) =>
+        el(
+          "button",
+          {
+            disabled: !launches,
+            ariaPressed: deck.id === show.deck,
+            onclick: () => send({ do: "deck", deck: deck.id }),
+          },
+          deck.name ?? t("deck", at + 1),
+        ),
+      ),
+    );
+    cells = new Map();
+    columns = new Map();
+    grid.style.setProperty("--columns", show.columns.length);
+    const heads = show.columns.map((column, at) => {
+      const head = el(
+        "button",
+        {
+          className: "column",
+          disabled: !launches,
+          ariaLabel: column.name ?? t("column", at + 1),
+          onclick: () => send({ do: "column", column: column.id }),
+        },
+        column.name ?? String(at + 1),
+      );
+      columns.set(column.id, head);
+      return head;
+    });
+    const rows = show.layers.flatMap((layer) => {
+      const name = layer.name ?? t("layer", layer.number);
+      const head = el(
+        "div",
+        { className: "layer" },
+        el("span", { className: "name" }, name),
+        el(
+          "button",
+          {
+            className: "stop",
+            disabled: !launches,
+            ariaLabel: t("stopLayer", name),
+            onclick: () => send({ do: "stopLayer", layer: layer.id }),
+          },
+          "■",
+        ),
+      );
+      tint(head, layer);
+      return [head, ...layer.clips.map(cell)];
+    });
+    grid.replaceChildren(el("span", { className: "corner" }), ...heads, ...rows);
+  }
+
+  function cell(clip) {
+    if (!clip) return el("span", { className: "empty" });
+    const left = el("span", { className: "left" });
+    const bar = el("progress", { max: 1, value: 0 });
+    const node = el(
+      "button",
+      { className: "clip", disabled: !launches },
+      el("span", { className: "name" }, clip.word ? t(clip.word) : clip.name),
+      left,
+      bar,
+    );
+    if (clip.held) {
+      left.textContent = t("clip.held");
+      node.classList.add("held");
+      holds(node, clip.id);
+    } else {
+      // A tap, so that the finger that scrolls the grid launches nothing.
+      node.addEventListener("click", () => {
+        send({ do: "press", clip: clip.id });
+        send({ do: "release", clip: clip.id });
+      });
+    }
+    cells.set(clip.id, { node, left, bar, rest: left.textContent });
+    return node;
+  }
+
+  function drawAir(air) {
+    const playing = new Map((air?.playing ?? []).map((clip) => [clip.clip, clip]));
+    const waiting = new Map((air?.waiting ?? []).map((clip) => [clip.clip, clip]));
+    for (const [id, { node, left, bar, rest }] of cells) {
+      const on = playing.get(id);
+      const wait = waiting.get(id);
+      node.classList.toggle("on", Boolean(on));
+      node.classList.toggle("stopping", Boolean(on?.stopping));
+      node.classList.toggle("waiting", Boolean(wait));
+      node.ariaPressed = Boolean(on);
+      const text = wait ? t("clip.waiting", wait.beats) : on ? `▶ ${on.left ?? ""}` : rest;
+      if (left.textContent !== text) left.textContent = text;
+      bar.value = on?.progress ?? 0;
+    }
+    for (const [id, head] of columns) head.classList.toggle("on", id === air?.column);
+    composition?.master.set(air?.master ?? 1);
+    composition?.blackout(Boolean(air?.blackout));
+  }
+
+  function buildMixer(show) {
+    let dark = false;
+    const blackout = el(
+      "button",
+      { className: "blackout", disabled: !fades, onclick: () => send({ do: "blackout", on: !dark }) },
+      t("blackout"),
+    );
+    const master = fader("master", fades, percent, (value) => ({ do: "master", value }));
+    composition = {
+      master,
+      blackout(on) {
+        dark = on;
+        blackout.ariaPressed = on;
+        blackout.textContent = t(on ? "blackout.on" : "blackout");
+      },
+    };
+    strips = new Map();
+    const sections = show.layers.map((layer) => {
+      const name = layer.name ?? t("layer", layer.number);
+      const faders = {};
+      for (const key of FADERS) {
+        const text = key === "transition" ? (value) => `${(value * show.maxTransition).toFixed(1)} s` : percent;
+        faders[key] = fader(key, fades, text, (value) => ({ do: "fader", layer: layer.id, fader: key, value }), name);
+      }
+      strips.set(layer.id, faders);
+      const strip = el("div", { className: "strip" }, el("h2", {}, name), ...FADERS.map((key) => faders[key].node));
+      tint(strip, layer);
+      return strip;
+    });
+    mixer.replaceChildren(
+      el("div", { className: "strip" }, el("h2", {}, t("composition")), master.node, blackout),
+      ...sections,
+    );
+  }
+}
+
+const percent = (value) => `${Math.round(value * 100)} %`;
+
+function tint(node, layer) {
+  if (layer.color) node.style.setProperty("--trace", `rgb(${layer.color.join(" ")})`);
+}
+
+/** Plays a clip while the finger is on it. */
+function holds(node, clip) {
+  let down = false;
+  const press = () => {
+    if (down) return;
+    down = true;
+    send({ do: "press", clip });
+  };
+  const release = () => {
+    if (!down) return;
+    down = false;
+    send({ do: "release", clip });
+  };
+  const isKey = (event) => event.key === "Enter" || event.key === " ";
+  node.addEventListener("pointerdown", (event) => {
+    node.setPointerCapture(event.pointerId);
+    press();
+  });
+  node.addEventListener("pointerup", release);
+  node.addEventListener("pointercancel", release);
+  node.addEventListener("keydown", (event) => isKey(event) && press());
+  node.addEventListener("keyup", (event) => isKey(event) && release());
+  node.addEventListener("blur", release);
+  node.addEventListener("contextmenu", (event) => event.preventDefault());
+}
+
+/** A fader that moves as much as the finger does, so that touching it never makes the level jump. */
+function fader(key, enabled, text, action, owner = t("composition")) {
+  const fill = el("span", { className: "fill" });
+  const reading = el("output");
+  const node = el(
+    "div",
+    {
+      className: "fader",
+      role: "slider",
+      tabIndex: enabled ? 0 : -1,
+      ariaLabel: `${owner} · ${t(`fader.${key}`)}`,
+      ariaValueMin: 0,
+      ariaValueMax: 100,
+      ariaDisabled: !enabled,
+    },
+    fill,
+    el("span", { className: "name" }, t(`fader.${key}`)),
+    reading,
+  );
+  let value = 0;
+  let finger = null;
+  let settles = 0;
+  let sent = 0;
+  let timer = 0;
+
+  function show(next) {
+    value = next;
+    node.style.setProperty("--value", value);
+    node.ariaValueNow = Math.round(value * 100);
+    reading.textContent = text(value);
+    node.ariaValueText = reading.textContent;
+  }
+
+  function tell() {
+    clearTimeout(timer);
+    const wait = sent + SEND_MS - Date.now();
+    if (wait > 0) {
+      timer = setTimeout(tell, wait);
+      return;
+    }
+    sent = Date.now();
+    settles = sent + SETTLE_MS;
+    send(action(value));
+  }
+
+  function move(next) {
+    next = Math.min(1, Math.max(0, next));
+    if (next === value) return;
+    show(next);
+    tell();
+  }
+
+  if (enabled) {
+    node.addEventListener("pointerdown", (event) => {
+      if (finger) return;
+      node.setPointerCapture(event.pointerId);
+      finger = { id: event.pointerId, x: event.clientX, from: value };
+    });
+    node.addEventListener("pointermove", (event) => {
+      if (event.pointerId === finger?.id) move(finger.from + (event.clientX - finger.x) / node.clientWidth);
+    });
+    const drop = (event) => {
+      if (event.pointerId === finger?.id) finger = null;
+    };
+    node.addEventListener("pointerup", drop);
+    node.addEventListener("pointercancel", drop);
+    node.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      move(value + step);
+    });
+  }
+  show(0);
+  return {
+    node,
+    /** What Xhape says, unless the finger is saying otherwise. */
+    set(next) {
+      if (finger || Date.now() < settles || next === value) return;
+      show(next);
+    },
+  };
+}

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"scripts/**/*.test.mjs\"",
-    "lint:css": "stylelint \"site/src/**/*.css\" \"docs/.vitepress/theme/**/*.css\"",
+    "lint:css": "stylelint \"crates/xhape-web/pages/*.css\" \"site/src/**/*.css\" \"docs/.vitepress/theme/**/*.css\"",
     "docs:dev": "npm --prefix docs run dev",
     "docs:build": "npm --prefix docs run build",
     "site:dev": "npm --prefix site run dev",
