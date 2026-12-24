@@ -7,7 +7,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::{ImportRefusal, Item, Mask, Post, Quad, Screen, SharedGpu, compose, shared};
+use crate::compositor::Lock;
+use crate::{FrameId, ImportRefusal, Item, Mask, Post, Quad, Screen, SharedGpu, compose, shared};
 
 /// What a frame is read back in: what the window's sRGB surface holds.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -189,6 +190,10 @@ impl Screen {
         if self.surface.is_some() {
             return Vec::new();
         }
+        if self.transparent {
+            // The shared composition is over black.
+            self.frame = None;
+        }
         let size = compose::work_size(composition, self.device.limits().max_texture_dimension_2d);
         let mut done = Vec::new();
         let mut capture = match self.capture.take() {
@@ -222,6 +227,8 @@ impl Screen {
         tag: u64,
     ) {
         let size = capture.size;
+        let shared = self.take_shared();
+        let mut composer = shared.as_ref().map(|(shared, id)| (shared.lock(), *id));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.encode_frame(
             &mut encoder,
@@ -232,6 +239,7 @@ impl Screen {
             quads,
             masks,
             post,
+            &mut composer,
         );
         let Some(slot) = capture.slots.iter_mut().find(|slot| slot.tag.is_none()) else {
             return;
@@ -253,6 +261,7 @@ impl Screen {
             },
         );
         self.queue.submit([encoder.finish()]);
+        drop(composer);
         slot.state.store(PENDING, Ordering::Release);
         slot.tag = Some(tag);
         let state = Arc::clone(&slot.state);
@@ -291,6 +300,9 @@ impl Screen {
         target: &xhape_core::SharedTarget,
         done: impl FnOnce() + Send + 'static,
     ) -> Result<(), ImportRefusal> {
+        if self.transparent {
+            self.frame = None;
+        }
         let size = target.size;
         let texture = self.shared.target(&self.device, target)?;
         let drawn = match self.sent.take() {
@@ -298,6 +310,8 @@ impl Screen {
             _ => drawn_texture(&self.device, size, wgpu::TextureUsages::TEXTURE_BINDING)
                 .create_view(&Default::default()),
         };
+        let shared = self.take_shared();
+        let mut composer = shared.as_ref().map(|(shared, id)| (shared.lock(), *id));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.encode_frame(
             &mut encoder,
@@ -308,6 +322,7 @@ impl Screen {
             quads,
             masks,
             post,
+            &mut composer,
         );
         let view = texture.create_view(&Default::default());
         self.shared.copy(
@@ -319,6 +334,7 @@ impl Screen {
         shared::Shared::give_back(&mut encoder, &texture);
         self.sent = Some((size, drawn));
         self.queue.submit([encoder.finish()]);
+        drop(composer);
         self.queue.on_submitted_work_done(done);
         Ok(())
     }
@@ -347,6 +363,8 @@ impl Screen {
             ..Default::default()
         });
         let size = (target.width(), target.height());
+        let shared = self.take_shared();
+        let mut composer = shared.as_ref().map(|(shared, id)| (shared.lock(), *id));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.encode_frame(
             &mut encoder,
@@ -357,6 +375,7 @@ impl Screen {
             &[],
             &[],
             post,
+            &mut composer,
         );
         self.queue.submit([encoder.finish()]);
         true
@@ -385,7 +404,8 @@ impl Screen {
         })
     }
 
-    /// The passes that draw the composition into `view`, of `size` pixels.
+    /// The passes that draw the composition into `view`, of `size` pixels. The `composer` it may be
+    /// drawn by is held until they are submitted.
     #[allow(clippy::too_many_arguments)]
     fn encode_frame(
         &mut self,
@@ -397,19 +417,14 @@ impl Screen {
         quads: &[Quad],
         masks: &[Mask],
         post: &Post,
+        composer: &mut Option<(Lock<'_>, FrameId)>,
     ) {
         (self.config.width, self.config.height) = size;
-        let staged = self.stage(items, composition, quads, masks, post, encoder);
-        self.draw_composition(
-            encoder,
-            &staged.steps,
-            staged.program.clone(),
-            post,
-            composition,
-        );
+        let from = self.compose(encoder, items, composition, post, composer);
+        let placed = self.place(from, quads, masks, composition);
         if !self.transparent {
             let onto = (view, &self.present, wgpu::Color::BLACK);
-            self.present_pass(encoder, onto, items, &staged.result);
+            self.present_pass(encoder, onto, from, &placed);
             return;
         }
         let mut clear = self.clear.take().unwrap_or_else(|| {
@@ -423,7 +438,7 @@ impl Screen {
         });
         let image = clear.image(&self.device, size);
         let onto = (&image, &clear.slices, wgpu::Color::TRANSPARENT);
-        self.present_pass(encoder, onto, items, &staged.result);
+        self.present_pass(encoder, onto, from, &placed);
         clear.finish(encoder, view);
         self.clear = Some(clear);
     }

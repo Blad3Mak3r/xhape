@@ -82,6 +82,31 @@ pub struct DrawStats {
     pub lost: u32,
 }
 
+impl DrawStats {
+    /// Adds what `other` counted.
+    pub fn add(&mut self, other: &Self) {
+        self.frames += other.frames;
+        self.compositions += other.compositions;
+        self.acquire += other.acquire;
+        self.stage += other.stage;
+        self.upload += other.upload;
+        self.uploads += other.uploads;
+        self.upload_bytes += other.upload_bytes;
+        self.yuv += other.yuv;
+        self.shared += other.shared;
+        self.shared_fallbacks += other.shared_fallbacks;
+        self.shared_refusal = self.shared_refusal.or(other.shared_refusal);
+        self.encode += other.encode;
+        self.submit += other.submit;
+        self.submits += other.submits;
+        self.present += other.present;
+        self.timeouts += other.timeouts;
+        self.occluded += other.occluded;
+        self.outdated += other.outdated;
+        self.lost += other.lost;
+    }
+}
+
 const IDLE: u8 = 0;
 const PENDING: u8 = 1;
 const MAPPED: u8 = 2;
