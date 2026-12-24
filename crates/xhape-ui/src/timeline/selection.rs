@@ -446,6 +446,14 @@ impl TimelineView {
         }
     }
 
+    /// Whether the item `id` is on a locked track.
+    pub(super) fn locked(&self, id: &str) -> bool {
+        self.lanes
+            .index
+            .get(id)
+            .is_some_and(|&(l, _)| self.lanes.lanes[l].locked)
+    }
+
     pub fn track_muted(&self, index: usize) -> bool {
         self.lanes.lanes.get(index).is_some_and(|lane| lane.muted)
     }
@@ -459,7 +467,7 @@ impl TimelineView {
                 self.lanes
                     .index
                     .get(*id)
-                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+                    .is_some_and(|&(l, _)| self.lanes.lanes[l].kind != Kind::Voice)
             })
             .cloned()
             .collect();
@@ -479,7 +487,7 @@ impl TimelineView {
                 self.lanes
                     .index
                     .get(*id)
-                    .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+                    .is_some_and(|&(l, _)| self.lanes.lanes[l].kind != Kind::Voice)
             })
             .cloned()
             .collect();
@@ -501,7 +509,7 @@ impl TimelineView {
             self.lanes
                 .index
                 .get(id)
-                .is_some_and(|&(l, _)| pickable(self.lanes.lanes[l].kind))
+                .is_some_and(|&(l, _)| self.lanes.lanes[l].kind != Kind::Voice)
         })
     }
 

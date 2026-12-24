@@ -1367,6 +1367,8 @@ fn a_dragged_note_should_snap_onto_another_one() {
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "t1".into(),
         name: "Notes".into(),
         muted: false,

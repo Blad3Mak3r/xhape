@@ -56,6 +56,8 @@ fn cue_list() -> CueList {
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "t1".into(),
         name: "t1".into(),
         muted: false,

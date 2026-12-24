@@ -86,7 +86,7 @@ pub struct MidiPlan {
 /// Off planned that many frames after it.
 pub fn plan(timeline: &Timeline, clock: &Clock) -> Vec<MidiPlan> {
     let mut plans: Vec<(MidiPortRef, Vec<Planned<Vec<u8>>>)> = Vec::new();
-    for track in timeline.tracks.iter().filter(|track| !track.muted) {
+    for track in timeline.playing() {
         let TrackKind::Midi {
             port: Some(port),
             events,
@@ -278,6 +278,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted,

@@ -40,6 +40,8 @@ fn project() -> Project {
     p.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "operator".into(),
         name: "Operator".into(),
         muted: false,
@@ -225,6 +227,8 @@ fn cue_project(kind: TrackKind) -> Project {
     p.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "cues".into(),
         name: "Cues".into(),
         muted: false,

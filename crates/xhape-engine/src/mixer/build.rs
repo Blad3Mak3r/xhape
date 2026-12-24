@@ -36,7 +36,7 @@ pub fn build_with_video(
     let mut failed: Vec<&str> = Vec::new();
     let mut operator_tracks = Vec::new();
 
-    for track in timeline.tracks.iter().filter(|track| !track.muted) {
+    for track in timeline.playing() {
         if let TrackKind::Operator { orders, .. } = &track.kind {
             let index = tracks.len();
             operator_tracks.push(index);

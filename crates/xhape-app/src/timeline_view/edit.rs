@@ -11,7 +11,7 @@ use xhape_project::{
     show::ShowControlKind,
 };
 
-use super::lanes::{Kind, Lanes};
+use super::lanes::Lanes;
 use super::marks::{Mark, MarkKind};
 use super::scale::{bar_steps, frame_x, pick_ticks};
 use xhape_project::ProjectError;
@@ -49,11 +49,6 @@ pub struct Hit {
     pub item: Option<(String, Part)>,
 }
 
-/// Orders are the voice operator's and are picked alone, never in a group.
-pub fn pickable(kind: Kind) -> bool {
-    kind != Kind::Voice
-}
-
 impl Lanes {
     /// Move voice orders by their original anchor, including when the audio starts between frames.
     pub fn move_request(
@@ -82,11 +77,11 @@ impl Lanes {
 
     /// Where the items `ids` go when the one `held` is dragged to `y` pixels from the top of the lanes, and the lanes
     /// they leave and reach (the last plus one for a new track). `None` where they stay on their tracks: over their own
-    /// or over one of another kind, or under all of them when the track would be left empty for a new one.
+    /// or over one that is locked or of another kind, or under all of them when the track would be left empty for a new one.
     pub fn onto(&self, ids: &[String], held: &str, y: f64) -> Option<(Onto, Vec<(usize, usize)>)> {
         let from = self.index.get(held)?.0;
         let kind = self.lanes[from].kind;
-        if !pickable(kind) || y < 0.0 {
+        if !self.lanes[from].movable() || y < 0.0 {
             return None;
         }
         let mut picked: Vec<usize> = ids
@@ -105,11 +100,11 @@ impl Lanes {
             };
             return new.then(|| (onto, vec![(from, self.lanes.len())]));
         };
-        if to == from || self.lanes[to].kind != kind {
+        if to == from || self.lanes[to].kind != kind || self.lanes[to].locked {
             return None;
         }
         let alike: Vec<usize> = (0..self.lanes.len())
-            .filter(|lane| self.lanes[*lane].kind == kind)
+            .filter(|lane| self.lanes[*lane].kind == kind && !self.lanes[*lane].locked)
             .collect();
         let landing = xhape_project::landing(&alike, &picked, from, to);
         let onto = Onto {
@@ -215,7 +210,7 @@ impl Lanes {
     pub fn all_ids(&self) -> Vec<String> {
         self.lanes
             .iter()
-            .filter(|lane| pickable(lane.kind))
+            .filter(|lane| lane.movable())
             .flat_map(|lane| lane.items.iter().map(|item| item.id.clone()))
             .collect()
     }
@@ -225,7 +220,7 @@ impl Lanes {
     pub fn in_box(&self, from: f64, to: f64, top: f64, bottom: f64) -> Vec<String> {
         let mut found = Vec::new();
         for lane in &self.lanes {
-            if !pickable(lane.kind) || lane.y + lane.h <= top || lane.y >= bottom {
+            if !lane.movable() || lane.y + lane.h <= top || lane.y >= bottom {
                 continue;
             }
             for index in lane.span(from, to) {
@@ -242,7 +237,7 @@ impl Lanes {
     pub fn range(&self, anchor: &str, target: &str) -> Option<Vec<String>> {
         let (lane, a) = *self.index.get(anchor)?;
         let (other, t) = *self.index.get(target)?;
-        if lane != other || !pickable(self.lanes[lane].kind) {
+        if lane != other || !self.lanes[lane].movable() {
             return None;
         }
         let items = &self.lanes[lane].items;
@@ -1255,6 +1250,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted: false,

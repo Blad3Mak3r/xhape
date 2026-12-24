@@ -64,6 +64,8 @@ mod tests {
         project.timelines[0].tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "t".into(),
             name: "Stage".into(),
             muted: false,

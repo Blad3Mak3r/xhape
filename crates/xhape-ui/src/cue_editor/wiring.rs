@@ -352,6 +352,21 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_switch_toggled(move |i, lock| {
+            if let Some(e) = weak.upgrade() {
+                let track = usize::try_from(i)
+                    .ok()
+                    .and_then(|i| e.timeline.borrow().track_id(i).map(str::to_owned));
+                if let Some(id) = track {
+                    e.edit(Request::Item(if lock {
+                        xhape_project::ItemOp::ToggleLock { id }
+                    } else {
+                        xhape_project::ItemOp::ToggleSolo { id }
+                    }));
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_mute_toggled(move |i| {
             if let Some(e) = weak.upgrade() {
                 let track = usize::try_from(i)

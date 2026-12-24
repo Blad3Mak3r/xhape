@@ -157,6 +157,11 @@ pub struct Lane {
     pub kind: Kind,
     pub color: Option<[u8; 3]>,
     pub muted: bool,
+    pub solo: bool,
+    /// It does not play: it is muted, or another track is in solo.
+    pub silent: bool,
+    /// Its items cannot be edited.
+    pub locked: bool,
     pub collapsed: bool,
     pub gain_db: f32,
     pub y: f64,
@@ -168,6 +173,12 @@ pub struct Lane {
 }
 
 impl Lane {
+    /// Whether its items are picked with others and moved: the orders of the voice operator are picked alone, and so
+    /// are the items of a locked track, to look at them.
+    pub fn movable(&self) -> bool {
+        self.kind != Kind::Voice && !self.locked
+    }
+
     /// Frame of the first item that can reach `frame` and one past the last that starts by `to`.
     pub fn span(&self, from: f64, to: f64) -> std::ops::Range<usize> {
         let lo = self.ends.partition_point(|end| *end < from);
@@ -239,6 +250,9 @@ impl Lane {
         at: (f64, f64),
         chosen: Option<(ClipCurve, usize)>,
     ) -> Option<Handle> {
+        if self.locked {
+            return None;
+        }
         let grip = blocks::handle_at(&self.curves(item, px), item.len, at);
         // On top of a point the handle is taken only when it is the nearer one.
         let taken = grip.map_or(f64::INFINITY, |(_, far)| far);
@@ -543,6 +557,9 @@ impl Lanes {
                 kind,
                 color: track.color.as_deref().and_then(hex),
                 muted: track.muted,
+                solo: track.solo,
+                silent: !timeline.plays(track),
+                locked: track.locked,
                 collapsed: track.collapsed,
                 gain_db: track.gain_db.unwrap_or(0.0),
                 y,
@@ -775,8 +792,10 @@ impl Lanes {
                 slot.stripes = blocks::stripes(f64::from(x0), f64::from(x1), g.height);
             }
             for (strip, points) in lane.curves(item, view.px) {
-                let grips = strip.fade_grips(points, item.len).into_iter();
-                slot.fades.extend(grips.map(|(_, at)| at));
+                if !lane.locked {
+                    let grips = strip.fade_grips(points, item.len).into_iter();
+                    slot.fades.extend(grips.map(|(_, at)| at));
+                }
                 if points.is_empty() {
                     slot.idle.push(blocks::idle_line(&strip));
                     continue;
@@ -788,8 +807,10 @@ impl Lanes {
                     ClipCurve::Volume => slot.sound_shade = shade,
                 }
                 slot.curves.push(line);
-                let squares = blocks::env_squares(points, &strip).into_iter();
-                slot.points.extend(squares.map(|(_, x, y)| (x, y)));
+                if !lane.locked {
+                    let squares = blocks::env_squares(points, &strip).into_iter();
+                    slot.points.extend(squares.map(|(_, x, y)| (x, y)));
+                }
             }
         }
         if let (Some(asset), true) = (&item.asset, wide > 0.0) {
@@ -822,7 +843,7 @@ impl Lanes {
                             scale: view.scale,
                             px_per_second: (view.px * self.fps).to_bits(),
                             start_seconds: item.wave_start_seconds.to_bits(),
-                            color: if lane.muted { dim(color) } else { color },
+                            color: if lane.silent { dim(color) } else { color },
                         },
                         x: f64::from(x0),
                         y: picture_height,
@@ -898,6 +919,8 @@ mod tests {
         timeline.tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "t".into(),
             name: "Track".into(),
             muted: false,
@@ -1004,6 +1027,9 @@ mod tests {
                 color: None,
                 muted: false,
                 collapsed: false,
+                solo: false,
+                silent: false,
+                locked: false,
                 gain_db: 0.0,
                 y: 0.0,
                 h: AUDIO_LANE_H,
@@ -1094,6 +1120,8 @@ mod tests {
         timeline.tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "v".into(),
             name: "Voice".into(),
             muted: false,
@@ -1256,6 +1284,8 @@ mod tests {
         timeline.tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "d".into(),
             name: "DMX".into(),
             muted: false,

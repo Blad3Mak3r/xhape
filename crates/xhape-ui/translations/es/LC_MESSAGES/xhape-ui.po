@@ -12562,3 +12562,27 @@ msgstr "Control por web: {0} esperando aprobación"
 msgctxt "status.web.connected"
 msgid "Web remote: {0} connected"
 msgstr "Control por web: {0} en línea"
+
+msgctxt "menu.lockTrack"
+msgid "Lock track"
+msgstr "Bloquear pista"
+
+msgctxt "menu.soloTrack"
+msgid "Solo track"
+msgstr "Pista en solo"
+
+msgctxt "show.error.trackLocked"
+msgid "The track is locked. Unlock it to edit it."
+msgstr "La pista está bloqueada. Desbloquéala para editarla."
+
+msgctxt "check.issue.soloTrack"
+msgid "This track is in solo, so the others of its timeline do not play."
+msgstr "Esta pista está en solo, así que las demás de su timeline no suenan ni se ven."
+
+msgctxt "track.solo"
+msgid "Solo {0}"
+msgstr "Poner {0} en solo"
+
+msgctxt "track.unlock"
+msgid "Unlock {0}"
+msgstr "Desbloquear {0}"

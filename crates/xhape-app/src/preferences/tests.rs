@@ -24,6 +24,8 @@ fn project_destinations_resolve_locally_and_preview_preserves_silent_tracks() {
             gain_db: None,
             audio_output: output,
             collapsed: false,
+            solo: false,
+            locked: false,
             kind: TrackKind::Operator {
                 voice: None,
                 orders: vec![],

@@ -84,6 +84,8 @@ pub fn apply(project: &mut Project, active: &str, op: OperatorOp) -> Result<()> 
         timeline.tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: Uuid::new_v4().to_string(),
             name: name.into(),
             muted: false,
@@ -263,6 +265,8 @@ mod tests {
         project.timelines[0].tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "track".into(),
             name: "Operator".into(),
             muted: false,
@@ -365,6 +369,8 @@ mod tests {
             color: None,
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             kind: TrackKind::Operator {
                 voice: None,
                 orders: vec![o.clone()],

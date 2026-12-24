@@ -25,6 +25,12 @@ pub struct Track {
     /// The timeline draws the track as a thin row; it plays as before.
     #[serde(default, skip_serializing_if = "crate::serde_util::is_false")]
     pub collapsed: bool,
+    /// Only the tracks in solo play, when there is any (see [`Timeline::plays`]).
+    #[serde(default, skip_serializing_if = "crate::serde_util::is_false")]
+    pub solo: bool,
+    /// What the track holds cannot be edited (see [`Session::change`](crate::Session::change)).
+    #[serde(default, skip_serializing_if = "crate::serde_util::is_false")]
+    pub locked: bool,
     pub kind: TrackKind,
 }
 

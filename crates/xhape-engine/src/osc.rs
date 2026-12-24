@@ -63,7 +63,7 @@ pub struct OscPlan {
 /// none) sends nothing.
 pub fn plan(timeline: &Timeline, destinations: &[OscDestination], clock: &Clock) -> Vec<OscPlan> {
     let mut plans: Vec<(&OscDestination, Vec<Planned<Vec<u8>>>)> = Vec::new();
-    for track in timeline.tracks.iter().filter(|track| !track.muted) {
+    for track in timeline.playing() {
         let TrackKind::Osc {
             destination: Some(id),
             events,
@@ -206,6 +206,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted,

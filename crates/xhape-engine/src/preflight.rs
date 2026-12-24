@@ -29,6 +29,8 @@ pub enum IssueCode {
     LtcCollision,
     MtcCollision,
     EmptyTrack,
+    /// The track is in solo, so the others of its timeline do not play.
+    SoloTrack,
     /// The display chosen for the video output is not connected.
     VideoDisplayMissing,
     /// The show has video clips but the video output is off.
@@ -132,7 +134,7 @@ pub fn check_routes(
     for timeline in &project.timelines {
         let clock = Clock::new(ENGINE_RATE, timeline.timecode.frame_rate);
         let mut intervals = Vec::new();
-        for track in timeline.tracks.iter().filter(|track| !track.muted) {
+        for track in timeline.playing() {
             let TrackKind::Operator { orders, .. } = &track.kind else {
                 continue;
             };
@@ -346,7 +348,24 @@ fn valid_destination(destination: &OscDestination) -> bool {
 pub fn check_hardware(project: &Project, output: &OutputConfig, hardware: &Hardware) -> Vec<Issue> {
     let mut issues = Vec::new();
     for timeline in &project.timelines {
-        for track in timeline.tracks.iter().filter(|track| !track.muted) {
+        let issue = |track: &xhape_project::Track, code, area, blocking| Issue {
+            code,
+            area,
+            blocking,
+            timeline_id: Some(timeline.id.clone()),
+            timeline_name: Some(timeline.name.clone()),
+            order_id: None,
+            name: track.name.clone(),
+            frame: None,
+        };
+        issues.extend(
+            timeline
+                .tracks
+                .iter()
+                .filter(|track| track.solo)
+                .map(|track| issue(track, IssueCode::SoloTrack, Area::Outputs, false)),
+        );
+        for track in timeline.playing() {
             let (area, empty, problem) = match &track.kind {
                 TrackKind::Midi { port, events } => {
                     let present = port
@@ -396,16 +415,7 @@ pub fn check_hardware(project: &Project, output: &OutputConfig, hardware: &Hardw
             } else {
                 continue;
             };
-            issues.push(Issue {
-                code,
-                area,
-                blocking,
-                timeline_id: Some(timeline.id.clone()),
-                timeline_name: Some(timeline.name.clone()),
-                order_id: None,
-                name: track.name.clone(),
-                frame: None,
-            });
+            issues.push(issue(track, code, area, blocking));
         }
     }
 

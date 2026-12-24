@@ -217,6 +217,8 @@ mod tests {
             kind,
             audio_output: AudioAssignment::Inherit,
             collapsed: false,
+            solo: false,
+            locked: false,
         }
     }
     #[test]

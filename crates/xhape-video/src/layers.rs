@@ -91,9 +91,7 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
     };
     let rate: FrameRate = timeline.timecode.frame_rate;
     timeline
-        .tracks
-        .iter()
-        .filter(|track| !track.muted)
+        .playing()
         .flat_map(|track| {
             let TrackKind::Video { clips } = &track.kind else {
                 return Vec::new();
@@ -172,9 +170,7 @@ pub fn opacity(clip: &xhape_project::VideoClip, position: u64, length: u64) -> f
 pub fn upcoming(timeline: &Timeline, position: u64, ahead: u64, probe: Probe<'_>) -> Vec<Layer> {
     let rate = timeline.timecode.frame_rate;
     timeline
-        .tracks
-        .iter()
-        .filter(|track| !track.muted)
+        .playing()
         .flat_map(|track| match &track.kind {
             TrackKind::Video { clips } => clips.iter().map(|clip| (track, clip)).collect(),
             _ => Vec::new(),
@@ -233,6 +229,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted,

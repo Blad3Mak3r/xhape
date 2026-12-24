@@ -291,6 +291,8 @@ fn spoken_clips_with(samples: Vec<i16>) -> Arc<ClipSet> {
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "voice".into(),
         name: "Operator".into(),
         muted: false,

@@ -34,6 +34,11 @@ impl TimelineView {
         let lane = &self.lanes.lanes[l];
         let (kind, item) = (lane.kind, &lane.items[i]);
         let (start, len) = (item.start, item.len);
+        if lane.locked {
+            self.set_selection(window, vec![id]);
+            return;
+        }
+        let pick = lane.movable();
         if part != Part::Body {
             self.set_selection(window, vec![id.clone()]);
             let exclude: HashSet<&str> = [id.as_str()].into();
@@ -57,7 +62,6 @@ impl TimelineView {
             };
             return;
         }
-        let pick = pickable(kind);
         if pick && mods.shift {
             let range = self
                 .selected
@@ -131,6 +135,7 @@ impl TimelineView {
                 let cursor = match (self.grip_at(cx, cy), over) {
                     (Some((.., Handle::Fade { .. }, _)), _) => 2,
                     (Some((.., Handle::Point(..) | Handle::Bend { .. }, _)), _) => 3,
+                    (None, Some((id, _))) if self.locked(&id) => 0,
                     (None, Some((_, Part::Body))) => 1,
                     (None, Some(_)) => 2,
                     (None, None) => 0,

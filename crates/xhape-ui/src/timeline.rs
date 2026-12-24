@@ -21,7 +21,7 @@ use slint::{
 use xhape_app::timeline_view::blocks::{self, Handle, Stretch};
 use xhape_app::timeline_view::context::{self, Spot as Where};
 use xhape_app::timeline_view::edit::{
-    self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
+    self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames,
 };
 use xhape_app::timeline_view::follow::Follower;
 use xhape_app::timeline_view::inspector::{self, Live, Outcome, Panel, Say, Shape};
@@ -69,7 +69,9 @@ fn len(px: f64) -> f32 {
 const TAB_W: f64 = 104.0;
 /// Pixels from the left of a header to its name, and from its right edge to the end of the name's room.
 const NAME_FROM: f64 = 46.0;
-const NAME_TO: f64 = 40.0;
+const NAME_TO: f64 = 40.0 + SWITCH_W;
+/// A switch of the header: solo, and the lock while it is on.
+const SWITCH_W: f64 = 28.0;
 /// The width of the headers (`Theme.header-w`).
 const HEADER_W: f64 = 248.0;
 
@@ -509,7 +511,8 @@ impl TimelineView {
                 y: len(lane.y),
                 h: len(lane.h),
                 kind: kind_number(lane.kind),
-                muted: lane.muted,
+                silent: lane.silent,
+                locked: lane.locked,
                 collapsed: lane.collapsed,
                 trace,
                 trace_dim,
@@ -521,6 +524,9 @@ impl TimelineView {
                 kind: kind_number(lane.kind),
                 name: lane.name.as_str().into(),
                 muted: lane.muted,
+                solo: lane.solo,
+                silent: lane.silent,
+                locked: lane.locked,
                 collapsed: lane.collapsed,
                 trace,
                 colored: lane.color.is_some(),

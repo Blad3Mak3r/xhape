@@ -19,6 +19,8 @@ fn timeline(asset: &str) -> Timeline {
     timeline.tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "t".into(),
         name: "Screen".into(),
         muted: false,

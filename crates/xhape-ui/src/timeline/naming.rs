@@ -20,7 +20,7 @@ impl TimelineView {
                     Where::Header {
                         kind: lane.kind,
                         track: lane.id.clone(),
-                        muted: lane.muted,
+                        switches: lane.into(),
                         collapsed: lane.collapsed,
                         unity: lane.gain_db == 0.0,
                         playhead,
@@ -56,7 +56,8 @@ impl TimelineView {
         if let Some((id, _)) = hit.item {
             let (l, i) = self.lanes.index[&id];
             let item = &self.lanes.lanes[l].items[i];
-            let (at, muted, unity) = (item.start as u64, lane.muted, lane.gain_db == 0.0);
+            let (at, unity) = (item.start as u64, lane.gain_db == 0.0);
+            let switches = lane.into();
             let clip = kind.is_clip().then(|| {
                 let add = self.new_point((l, i), (cx, cy));
                 context::clip_spot(item, kind, self.snapped(&id, cx), add)
@@ -70,7 +71,7 @@ impl TimelineView {
                 track,
                 id,
                 at,
-                muted,
+                switches,
                 unity,
                 snap,
                 clip: clip.flatten(),
@@ -79,6 +80,7 @@ impl TimelineView {
         Where::Lane {
             kind,
             track,
+            switches: lane.into(),
             at: (cx / self.px).round().max(0.0) as u64,
             playhead,
             snap,
@@ -114,8 +116,13 @@ impl TimelineView {
     pub fn header_name_at(&self, x: f64, y: f64) -> Option<String> {
         let lane = &self.lanes.lanes[self.lanes.lane_at(y)?];
         let top = Self::name_top(lane);
+        let to = if lane.locked {
+            NAME_TO + SWITCH_W
+        } else {
+            NAME_TO
+        };
         let inside = y - lane.y >= top && y - lane.y < top + 28.0;
-        (inside && (NAME_FROM..=HEADER_W - NAME_TO).contains(&x)).then(|| lane.id.clone())
+        (inside && (NAME_FROM..=HEADER_W - to).contains(&x)).then(|| lane.id.clone())
     }
 
     /// Where the name row of a header begins.

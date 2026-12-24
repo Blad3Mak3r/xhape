@@ -240,6 +240,8 @@ mod tests {
             color: None,
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             kind: TrackKind::Operator {
                 voice: None,
                 orders: vec![order],

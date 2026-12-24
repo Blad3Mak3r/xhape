@@ -62,7 +62,7 @@ fn every_word_the_menus_use_should_have_its_text() {
 /// The rows of the right-click menus of the clips, lanes, headers and tabs, and the names of the tracks they add.
 #[test]
 fn every_word_the_context_menus_use_should_have_its_text() {
-    use xhape_app::timeline_view::context::{ClipSpot, Spot, menu};
+    use xhape_app::timeline_view::context::{ClipSpot, Spot, Switches, menu};
     use xhape_app::timeline_view::lanes::Kind;
     use xhape_app::timeline_view::rails::Item;
     use xhape_project::{ClipCurve, CurvePoint, EnvCurve};
@@ -115,7 +115,11 @@ fn every_word_the_context_menus_use_should_have_its_text() {
                 track: "t".into(),
                 id: "i".into(),
                 at: 0,
-                muted,
+                switches: Switches {
+                    muted,
+                    solo: muted,
+                    locked: false,
+                },
                 unity: !muted,
                 snap: true,
                 clip: Some(ClipSpot {
@@ -133,7 +137,11 @@ fn every_word_the_context_menus_use_should_have_its_text() {
             spots.push(Spot::Header {
                 kind,
                 track: "t".into(),
-                muted,
+                switches: Switches {
+                    muted,
+                    solo: muted,
+                    locked: false,
+                },
                 collapsed: muted,
                 unity: !muted,
                 playhead: 0,
@@ -143,6 +151,7 @@ fn every_word_the_context_menus_use_should_have_its_text() {
         spots.push(Spot::Lane {
             kind,
             track: "t".into(),
+            switches: Switches::default(),
             at: 0,
             playhead: 0,
             snap: true,

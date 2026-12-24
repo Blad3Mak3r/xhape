@@ -11,8 +11,26 @@ use xhape_project::{
 
 use super::clipboard::Pasteable;
 use super::edit::{NewTrack, Request};
-use super::lanes::{Item as Clip, Kind};
+use super::lanes::{Item as Clip, Kind, Lane};
 use super::rails::{Action, Item};
+
+/// The switches of a track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Switches {
+    pub muted: bool,
+    pub solo: bool,
+    pub locked: bool,
+}
+
+impl From<&Lane> for Switches {
+    fn from(lane: &Lane) -> Self {
+        Self {
+            muted: lane.muted,
+            solo: lane.solo,
+            locked: lane.locked,
+        }
+    }
+}
 
 /// What a right click landed on. Frames count from the origin of the timeline.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +41,7 @@ pub enum Spot {
         track: String,
         id: String,
         at: u64,
-        muted: bool,
+        switches: Switches,
         unity: bool,
         snap: bool,
         /// What a clip can do there; none for the other items.
@@ -33,6 +51,7 @@ pub enum Spot {
     Lane {
         kind: Kind,
         track: String,
+        switches: Switches,
         at: u64,
         playhead: u64,
         snap: bool,
@@ -54,7 +73,7 @@ pub enum Spot {
     Header {
         kind: Kind,
         track: String,
-        muted: bool,
+        switches: Switches,
         collapsed: bool,
         unity: bool,
         playhead: u64,
@@ -143,17 +162,71 @@ fn snap(on: bool) -> Item {
     }
 }
 
-fn mute(track: &str, muted: bool) -> Item {
-    row(
-        if muted {
+/// Mute, solo (notes have none) and lock.
+fn switch_rows(kind: Kind, track: &str, on: Switches) -> Vec<Item> {
+    let id = || track.to_owned();
+    let mut rows = vec![row(
+        if on.muted {
             "menu.unmuteTrack"
         } else {
             "menu.muteTrack"
         },
-        Action::Edit(Request::ToggleMute {
-            track: track.to_owned(),
-        }),
-    )
+        Action::Edit(Request::ToggleMute { track: id() }),
+    )];
+    if kind != Kind::Notes {
+        rows.push(Item::Row {
+            key: "menu.soloTrack",
+            action: Action::Edit(Request::Item(ItemOp::ToggleSolo { id: id() })),
+            checked: on.solo,
+        });
+    }
+    rows.push(Item::Row {
+        key: "menu.lockTrack",
+        action: Action::Edit(Request::Item(ItemOp::ToggleLock { id: id() })),
+        checked: on.locked,
+    });
+    rows
+}
+
+/// A right click on an item or the lane of a locked track: what leaves it as it is.
+fn locked_rows(spot: &Spot) -> Option<Vec<Item>> {
+    let (kind, track, switches, snap_on, at) = match spot {
+        Spot::Item {
+            kind,
+            track,
+            switches,
+            snap,
+            at,
+            ..
+        } => (*kind, track, *switches, *snap, Some(*at)),
+        Spot::Lane {
+            kind,
+            track,
+            switches,
+            snap,
+            ..
+        } => (*kind, track, *switches, *snap, None),
+        _ => return None,
+    };
+    if !switches.locked {
+        return None;
+    }
+    let mut rows = Vec::new();
+    if let Some(at) = at {
+        let go = match kind {
+            Kind::Audio | Kind::Video => "context.goToStart",
+            Kind::Notes => "context.goToNote",
+            _ => "context.goToEvent",
+        };
+        rows.push(row(go, Action::GoTo(at)));
+        if kind != Kind::Voice {
+            rows.push(row("menu.copy", Action::Key("copy")));
+        }
+        rows.push(Item::Rule);
+    }
+    rows.extend(switch_rows(kind, track, switches));
+    rows.extend([Item::Rule, snap(snap_on)]);
+    Some(rows)
 }
 
 fn collapse(key: &'static str, track: Option<&str>, on: bool) -> Item {
@@ -305,11 +378,12 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<It
 }
 
 /// What the track of a clip can do, in a submenu. `unity` is none for a track with no fader to reset.
-fn track_rows(track: &str, muted: bool, unity: Option<bool>) -> Item {
-    let mut rows = vec![
-        row("menu.renameTrack", Action::RenameTrack(track.to_owned())),
-        mute(track, muted),
-    ];
+fn track_rows(kind: Kind, track: &str, on: Switches, unity: Option<bool>) -> Item {
+    let mut rows = vec![row(
+        "menu.renameTrack",
+        Action::RenameTrack(track.to_owned()),
+    )];
+    rows.extend(switch_rows(kind, track, on));
     if unity == Some(false) {
         rows.push(reset_volume(track, false));
     }
@@ -357,13 +431,16 @@ pub fn point_spot(item: &Clip, of: ClipCurve, index: usize, playhead: u64) -> Op
 
 /// The rows of the menu for a right click on `spot`, with what there is to paste.
 pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
+    if let Some(rows) = locked_rows(spot) {
+        return rows;
+    }
     match spot {
         Spot::Item {
             kind,
             track,
             id,
             at,
-            muted,
+            switches,
             unity,
             snap: on,
             clip,
@@ -391,42 +468,43 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                 }
                 rows.push(row("context.deleteClip", Action::Key("delete")));
                 rows.push(Item::Rule);
-                rows.push(track_rows(track, *muted, audio.then_some(*unity)));
+                rows.push(track_rows(*kind, track, *switches, audio.then_some(*unity)));
                 rows.push(snap(*on));
                 rows
             }
-            Kind::Voice => vec![
-                row(
+            Kind::Voice => {
+                let mut rows = vec![row(
                     "voice.duplicate",
                     Action::Edit(Request::DuplicateOrder { id: id.clone() }),
-                ),
-                mute(track, *muted),
-                Item::Rule,
-                row(
-                    "inspector.delete",
-                    Action::Edit(Request::RemoveOrder { id: id.clone() }),
-                ),
-            ],
-            Kind::Notes => vec![
-                row("context.goToNote", Action::GoTo(*at)),
-                mute(track, *muted),
-                Item::Rule,
-                row("menu.cut", Action::Key("cut")),
-                row("menu.copy", Action::Key("copy")),
-                row("context.deleteNote", Action::Key("delete")),
-                Item::Rule,
-                snap(*on),
-            ],
-            Kind::Midi | Kind::Osc | Kind::Dmx => vec![
-                row("context.goToEvent", Action::GoTo(*at)),
-                mute(track, *muted),
-                Item::Rule,
-                row("menu.cut", Action::Key("cut")),
-                row("menu.copy", Action::Key("copy")),
-                row("context.deleteEvent", Action::Key("delete")),
-                Item::Rule,
-                snap(*on),
-            ],
+                )];
+                rows.extend(switch_rows(*kind, track, *switches));
+                rows.extend([
+                    Item::Rule,
+                    row(
+                        "inspector.delete",
+                        Action::Edit(Request::RemoveOrder { id: id.clone() }),
+                    ),
+                ]);
+                rows
+            }
+            Kind::Notes | Kind::Midi | Kind::Osc | Kind::Dmx => {
+                let (go, delete) = if *kind == Kind::Notes {
+                    ("context.goToNote", "context.deleteNote")
+                } else {
+                    ("context.goToEvent", "context.deleteEvent")
+                };
+                let mut rows = vec![row(go, Action::GoTo(*at))];
+                rows.extend(switch_rows(*kind, track, *switches));
+                rows.extend([
+                    Item::Rule,
+                    row("menu.cut", Action::Key("cut")),
+                    row("menu.copy", Action::Key("copy")),
+                    row(delete, Action::Key("delete")),
+                    Item::Rule,
+                    snap(*on),
+                ]);
+                rows
+            }
         },
         Spot::Lane {
             kind,
@@ -434,6 +512,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
             at,
             playhead,
             snap: on,
+            ..
         } => vec![
             add_here(*kind, track, *at).unwrap_or_else(|| {
                 row(
@@ -555,7 +634,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
         Spot::Header {
             kind,
             track,
-            muted,
+            switches,
             collapsed,
             unity,
             playhead,
@@ -565,7 +644,9 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
             let mut rows = Vec::new();
             match kind {
                 Kind::Audio => {
-                    rows.extend([rename, mute(track, *muted), reset_volume(track, *unity)]);
+                    rows.push(rename);
+                    rows.extend(switch_rows(*kind, track, *switches));
+                    rows.push(reset_volume(track, *unity));
                     rows.extend([
                         Item::Rule,
                         delete_track(track, "context.deleteSong"),
@@ -575,7 +656,9 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                 }
                 Kind::Voice => {
                     rows.extend(add_here(*kind, track, *playhead));
-                    rows.extend([rename, mute(track, *muted), reset_volume(track, *unity)]);
+                    rows.push(rename);
+                    rows.extend(switch_rows(*kind, track, *switches));
+                    rows.push(reset_volume(track, *unity));
                     rows.extend([
                         Item::Rule,
                         delete_track(track, "menu.deleteTrack"),
@@ -596,14 +679,30 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                     } else {
                         rows.extend(add_here(*kind, track, *playhead));
                     }
+                    rows.push(rename);
+                    rows.extend(switch_rows(*kind, track, *switches));
                     rows.extend([
-                        rename,
-                        mute(track, *muted),
                         Item::Rule,
                         delete_track(track, "menu.deleteTrack"),
                         Item::Rule,
                         snap(*on),
                     ]);
+                }
+            }
+            if switches.locked {
+                for item in &mut rows {
+                    let Item::Row { key, action, .. } = item else {
+                        continue;
+                    };
+                    let edits = matches!(
+                        action,
+                        Action::AddNote { .. }
+                            | Action::AddEvent { .. }
+                            | Action::Edit(Request::AddOrder { .. } | Request::RemoveTrack { .. })
+                    );
+                    if edits {
+                        *item = Item::Off { key };
+                    }
                 }
             }
             let one = if *collapsed {
@@ -715,7 +814,7 @@ mod tests {
             track: "t".into(),
             id: "c".into(),
             at: 50,
-            muted: false,
+            switches: Default::default(),
             unity: true,
             snap: true,
             clip: None,
@@ -810,12 +909,37 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_track_should_offer_nothing_that_edits_it() {
+        let locked = Switches {
+            locked: true,
+            ..Default::default()
+        };
+        let mut spot = item(Kind::Notes);
+        if let Spot::Item { switches, .. } = &mut spot {
+            *switches = locked;
+        }
+        assert_eq!(
+            keys(&menu(&spot)),
+            [
+                "context.goToNote",
+                "menu.copy",
+                "-",
+                "menu.muteTrack",
+                "menu.lockTrack",
+                "-",
+                "context.snap"
+            ]
+        );
+    }
+
+    #[test]
     fn a_note_and_an_order_should_list_what_they_have() {
         assert_eq!(
             keys(&menu(&item(Kind::Notes))),
             [
                 "context.goToNote",
                 "menu.muteTrack",
+                "menu.lockTrack",
                 "-",
                 "menu.cut",
                 "menu.copy",
@@ -826,7 +950,14 @@ mod tests {
         );
         assert_eq!(
             keys(&menu(&item(Kind::Voice))),
-            ["voice.duplicate", "menu.muteTrack", "-", "inspector.delete"]
+            [
+                "voice.duplicate",
+                "menu.muteTrack",
+                "menu.soloTrack",
+                "menu.lockTrack",
+                "-",
+                "inspector.delete"
+            ]
         );
     }
 
@@ -890,7 +1021,10 @@ mod tests {
             track: "t".into(),
             id: "c".into(),
             at: 0,
-            muted: true,
+            switches: Switches {
+                muted: true,
+                ..Default::default()
+            },
             unity: false,
             snap: false,
             clip: None,
@@ -918,6 +1052,7 @@ mod tests {
     fn a_lane_should_add_what_it_holds_where_the_pointer_is() {
         let lane = |kind| Spot::Lane {
             kind,
+            switches: Default::default(),
             track: "t".into(),
             at: 70,
             playhead: 5,
@@ -958,6 +1093,7 @@ mod tests {
         };
         let lane = Spot::Lane {
             kind: Kind::Audio,
+            switches: Default::default(),
             track: "t".into(),
             at: 70,
             playhead: 5,
@@ -1001,7 +1137,7 @@ mod tests {
         let header = |kind| Spot::Header {
             kind,
             track: "t".into(),
-            muted: false,
+            switches: Default::default(),
             collapsed: false,
             unity: true,
             playhead: 9,
@@ -1012,6 +1148,8 @@ mod tests {
             [
                 "menu.renameTrack",
                 "menu.muteTrack",
+                "menu.soloTrack",
+                "menu.lockTrack",
                 "context.resetVolume",
                 "-",
                 "context.deleteSong",
@@ -1028,6 +1166,8 @@ mod tests {
             [
                 "menu.renameTrack",
                 "menu.muteTrack",
+                "menu.soloTrack",
+                "menu.lockTrack",
                 "-",
                 "menu.deleteTrack",
                 "-",

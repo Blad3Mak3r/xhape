@@ -846,9 +846,7 @@ impl VideoDeck {
     /// and closes the others.
     fn keep_players_near(&mut self, timeline: &Timeline, position: u64) {
         let near: Vec<(&str, &str)> = timeline
-            .tracks
-            .iter()
-            .filter(|track| !track.muted)
+            .playing()
             .filter_map(|track| match &track.kind {
                 TrackKind::Video { clips } => Some(clips),
                 _ => None,

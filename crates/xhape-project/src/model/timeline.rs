@@ -34,6 +34,22 @@ pub struct Timeline {
     pub tracks: Vec<Track>,
 }
 
+impl Timeline {
+    /// Whether `track`, one of this timeline, plays: it is not muted and, with a track in solo, it is in solo too. Notes
+    /// make neither sound nor picture, so a solo does not hide them.
+    pub fn plays(&self, track: &Track) -> bool {
+        !track.muted
+            && (track.solo
+                || matches!(track.kind, TrackKind::Notes { .. })
+                || !self.tracks.iter().any(|other| other.solo))
+    }
+
+    /// The tracks that play.
+    pub fn playing(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(|track| self.plays(track))
+    }
+}
+
 /// Slowest and fastest tempo a timeline can hold.
 pub const MIN_BPM: f64 = 20.0;
 pub const MAX_BPM: f64 = 400.0;

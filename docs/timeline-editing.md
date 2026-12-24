@@ -52,6 +52,21 @@ A crossfade is made of ordinary [fades](#fades), so you can bend it or change it
 trim one of the clips again, and goes away when they no longer touch. A fade you changed, or points you drew there, stay
 as you left them. A clip that lies whole inside another does not cross.
 
+## Solo and lock
+
+Each track header has a mute button and, beside it, a solo button. With one or more tracks in **solo**, only those play:
+the other songs and videos are silent and hidden, and the other MIDI, OSC, DMX and voice tracks send nothing. Notes are
+always shown. A track that is both muted and in solo stays muted. The lanes that do not play are dimmed, Live shows their
+cues as muted, and the show check warns while a track is in solo, so that it is not left on by mistake.
+
+**Lock track**, in the right-click menu of a track or of what is on it, keeps everything on the track as it is: nothing
+on it can be moved, trimmed, changed, pasted over or deleted, not even by ripple, and the track cannot be deleted. Its
+items can still be looked at and copied, and the track can be muted, put in solo, renamed and turned up or down. A
+padlock in its header shows that it is locked; click it to unlock. An edit that would change a locked track is refused as
+a whole and the status bar says why.
+
+Both are saved with the project.
+
 ## Ripple
 
 Ripple editing makes the later items follow an edit. Choose the mode with the Ripple control in the timeline bar

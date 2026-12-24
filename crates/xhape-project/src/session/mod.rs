@@ -116,7 +116,8 @@ impl Session {
     }
 
     /// Applies `edit` to a copy of the project and the active id, and keeps the result only when it
-    /// is still a valid project, so a refused change leaves the document as it was.
+    /// is still a valid project and what its locked tracks hold did not change, so a refused change leaves the
+    /// document as it was.
     pub fn change(
         &mut self,
         edit: impl FnOnce(&mut Project, &mut String) -> Result<()>,
@@ -126,6 +127,9 @@ impl Session {
         let mut project = document.project.clone();
         let mut active = document.active.clone();
         edit(&mut project, &mut active)?;
+        if changes_locked(&document.project, &project) {
+            return Err(ProjectError::Invalid("show.error.trackLocked".into()));
+        }
         project.validate()?;
         document.project = project.clone();
         document.active.clone_from(&active);
@@ -143,6 +147,24 @@ impl Session {
             .as_ref()
             .is_some_and(|doc| doc.project != doc.baseline)
     }
+}
+
+/// Whether what a locked track of `before` holds is not the same in `after`. A timeline can go with its tracks.
+fn changes_locked(before: &Project, after: &Project) -> bool {
+    before.timelines.iter().any(|timeline| {
+        let Some(now) = after.timeline(&timeline.id) else {
+            return false;
+        };
+        timeline
+            .tracks
+            .iter()
+            .filter(|track| track.locked)
+            .any(|track| {
+                !now.tracks
+                    .iter()
+                    .any(|other| other.id == track.id && other.kind == track.kind)
+            })
+    })
 }
 
 fn no_project() -> ProjectError {
