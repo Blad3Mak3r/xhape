@@ -50,6 +50,20 @@ pub enum EnvCurve {
     Hold,
 }
 
+impl EnvCurve {
+    /// How far along the line to the next point the curve is when it is `t` (0 to 1) of the way there. The mixer gives
+    /// `Hold` a few ms of ramp of its own; anywhere else it is a step at the end.
+    pub fn shape(self, t: f64) -> f64 {
+        match self {
+            Self::Linear => t,
+            Self::Smooth => t * t * (3.0 - 2.0 * t),
+            Self::Fast => 1.0 - (1.0 - t) * (1.0 - t),
+            Self::Slow => t * t,
+            Self::Hold => f64::from(u8::from(t >= 1.0)),
+        }
+    }
+}
+
 /// One breakpoint of a clip's volume envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,6 +76,63 @@ pub struct EnvPoint {
     /// How the gain gets from this point to the next; absent is a straight line.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub curve: EnvCurve,
+}
+
+/// Which of the curves drawn over a clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClipCurve {
+    /// The gain of the sound, in dB: of an audio clip, or of the sound of a video clip.
+    Volume,
+    /// How much of the picture of a video clip shows, 0 to 1.
+    Opacity,
+}
+
+/// One breakpoint of a clip's opacity curve, and what the editing of either curve works on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurvePoint {
+    /// As [`EnvPoint::at`], from the start of the video.
+    pub at: u64,
+    /// The opacity, 0 to 1 (for a volume curve being edited, the gain in dB).
+    pub value: f32,
+    /// How the value gets from this point to the next; absent is a straight line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub curve: EnvCurve,
+}
+
+impl From<&EnvPoint> for CurvePoint {
+    fn from(point: &EnvPoint) -> Self {
+        Self {
+            at: point.at,
+            value: point.gain_db,
+            curve: point.curve,
+        }
+    }
+}
+
+impl From<CurvePoint> for EnvPoint {
+    fn from(point: CurvePoint) -> Self {
+        Self {
+            at: point.at,
+            gain_db: point.value,
+            curve: point.curve,
+        }
+    }
+}
+
+/// The opacity of `points` at `tick` (thousandths of a frame of the video): full without points, and that of the
+/// nearest one before the first and after the last.
+pub fn opacity_at(points: &[CurvePoint], tick: f64) -> f32 {
+    let next = points.partition_point(|point| point.at as f64 <= tick);
+    match (next.checked_sub(1).map(|i| &points[i]), points.get(next)) {
+        (None, None) => 1.0,
+        (Some(only), None) | (None, Some(only)) => only.value,
+        (Some(from), Some(to)) => {
+            let t = (tick - from.at as f64) / (to.at - from.at) as f64;
+            from.value + (to.value - from.value) * from.curve.shape(t) as f32
+        }
+    }
 }
 
 /// Envelope points per frame: positions are finer than a frame.
@@ -170,6 +241,12 @@ pub struct VideoClip {
     /// Shape of the fade out; absent is a straight line.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out_curve: FadeCurve,
+    /// The volume drawn over the sound of the clip, as [`AudioClip::envelope`]; absent is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub envelope: Vec<EnvPoint>,
+    /// The opacity drawn over the picture, which multiplies the fades; absent is full.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opacity: Vec<CurvePoint>,
 }
 
 /// How a clip's video is sized into the composition, as a media server sizes a clip into its
@@ -310,6 +387,63 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+    }
+
+    fn opacity_point(at: u64, value: f32, curve: EnvCurve) -> CurvePoint {
+        CurvePoint { at, value, curve }
+    }
+
+    #[test]
+    fn opacity_should_run_between_its_points_and_hold_the_nearest_outside_them() {
+        assert_eq!(opacity_at(&[], 5.0), 1.0);
+        let points = [
+            opacity_point(1000, 1.0, EnvCurve::Linear),
+            opacity_point(2000, 0.0, EnvCurve::Hold),
+            opacity_point(3000, 0.5, EnvCurve::Linear),
+        ];
+        let at = |tick| opacity_at(&points, tick);
+        assert_eq!(
+            [
+                at(0.0),
+                at(1000.0),
+                at(1500.0),
+                at(2999.0),
+                at(3000.0),
+                at(9000.0)
+            ],
+            [1.0, 1.0, 0.5, 0.0, 0.5, 0.5]
+        );
+    }
+
+    #[test]
+    fn the_curves_of_a_video_clip_should_round_trip_and_be_left_out_when_empty() {
+        let mut project = video_project();
+        let clip = video_clip(&mut project);
+        let json = serde_json::to_value(&*clip).unwrap();
+        assert!(json.get("opacity").is_none() && json.get("envelope").is_none());
+        clip.opacity = vec![opacity_point(0, 0.25, EnvCurve::Smooth)];
+        clip.envelope = envelope_clip(&[(0, -6.0)]).envelope;
+        let json = serde_json::to_value(&*clip).unwrap();
+        assert_eq!(json["opacity"][0]["value"], 0.25);
+        assert_eq!(&serde_json::from_value::<VideoClip>(json).unwrap(), clip);
+        assert!(project.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_should_reject_an_opacity_curve_out_of_order_or_out_of_range() {
+        for points in [
+            vec![(500, 1.0), (500, 0.0)],
+            vec![(0, 1.1)],
+            vec![(0, -0.1)],
+            vec![(0, f32::NAN)],
+        ] {
+            let mut project = video_project();
+            video_clip(&mut project).opacity = points
+                .iter()
+                .map(|&(at, value)| opacity_point(at, value, EnvCurve::Linear))
+                .collect();
+            assert!(project.validate().is_err(), "{points:?} should be refused");
+        }
     }
 
     #[test]

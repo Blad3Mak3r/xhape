@@ -9,9 +9,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use xhape_project::{EnvPoint, FadeCurve, MidiMessage, Timeline, TrackKind, VoiceStatus};
+use xhape_project::{
+    ClipCurve, CurvePoint, FadeCurve, MidiMessage, Timeline, TrackKind, VoiceStatus,
+};
 
-use super::blocks::{self, Fade, Geometry};
+use super::blocks::{self, CurveStrip, Fade, Geometry};
 use super::scale::frame_x;
 use super::tiles::{Peaks, Strip, TileReq, slice};
 
@@ -118,10 +120,30 @@ pub struct Item {
     pub fade_out: u64,
     pub fade_in_curve: FadeCurve,
     pub fade_out_curve: FadeCurve,
-    /// The volume envelope of an audio clip, by position in the audio file.
-    pub envelope: Vec<EnvPoint>,
+    /// The volume and the opacity drawn over a clip, by position in its file; only a video clip has opacity.
+    pub envelope: Vec<CurvePoint>,
+    pub opacity: Vec<CurvePoint>,
+    /// A video clip whose sound is known: it shows under the picture.
+    pub sound: bool,
     /// The state of a voice order: 1 no audio yet, 2 synced, 3 outdated; 0 for the rest.
     pub state: u8,
+}
+
+impl Item {
+    /// The points of a curve drawn over the clip.
+    pub fn points(&self, of: ClipCurve) -> &[CurvePoint] {
+        match of {
+            ClipCurve::Volume => &self.envelope,
+            ClipCurve::Opacity => &self.opacity,
+        }
+    }
+
+    pub fn points_mut(&mut self, of: ClipCurve) -> &mut Vec<CurvePoint> {
+        match of {
+            ClipCurve::Volume => &mut self.envelope,
+            ClipCurve::Opacity => &mut self.opacity,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -158,8 +180,34 @@ impl Lane {
         })
     }
 
-    /// The grip of the clip `item` under (`x`, `y`) pixels from the top left of its box, if any. A video clip has fades
-    /// and no envelope.
+    /// The curves drawn over a clip of this lane, each with its points and the part of the box it takes; none for the
+    /// other items.
+    pub fn curves<'a>(&self, item: &'a Item, px: f64) -> Vec<(CurveStrip, &'a [CurvePoint])> {
+        let Some(g) = self.geometry(item, px) else {
+            return Vec::new();
+        };
+        let strip = |of, top, height| CurveStrip {
+            of,
+            top,
+            g: Geometry { height, ..g },
+        };
+        if self.kind == Kind::Audio {
+            return vec![(strip(ClipCurve::Volume, 0.0, g.height), &item.envelope[..])];
+        }
+        let sound = if item.sound {
+            sound_height(self.h)
+        } else {
+            0.0
+        };
+        let picture = g.height - sound;
+        let mut curves = vec![(strip(ClipCurve::Opacity, 0.0, picture), &item.opacity[..])];
+        if item.sound {
+            curves.push((strip(ClipCurve::Volume, picture, sound), &item.envelope[..]));
+        }
+        curves
+    }
+
+    /// The grip of the clip `item` under (`x`, `y`) pixels from the top left of its box, if any.
     pub fn grip(
         &self,
         item: &Item,
@@ -168,18 +216,23 @@ impl Lane {
         points: bool,
     ) -> Option<blocks::Handle> {
         let g = self.geometry(item, px)?;
-        let points: &[EnvPoint] = if self.kind == Kind::Audio && points {
-            &item.envelope
+        let curves = if points {
+            self.curves(item, px)
         } else {
-            &[]
+            Vec::new()
         };
-        blocks::handle_at(points, item.fade_in, item.fade_out, true, &g, at)
+        blocks::handle_at(&curves, item.fade_in, item.fade_out, true, &g, at)
     }
 
     /// How many slots the window keeps for this lane.
     pub fn pool(&self) -> usize {
         self.items.len().next_power_of_two().clamp(4, 256)
     }
+}
+
+/// The lower part of a video clip that shows its sound, in a lane `lane_h` tall.
+fn sound_height(lane_h: f64) -> f64 {
+    ((lane_h - 14.0) * 0.4).round()
 }
 
 /// The words the lanes print, from the language of the window.
@@ -287,7 +340,9 @@ impl Lanes {
                             fade_out: clip.fade_out,
                             fade_in_curve: clip.fade_in_curve,
                             fade_out_curve: clip.fade_out_curve,
-                            envelope: clip.envelope.clone(),
+                            envelope: clip.envelope.iter().map(Into::into).collect(),
+                            opacity: Vec::new(),
+                            sound: false,
                             state: 0,
                         });
                     }
@@ -330,6 +385,12 @@ impl Lanes {
                             fade_out: clip.fade_out,
                             fade_in_curve: clip.fade_in_curve,
                             fade_out_curve: clip.fade_out_curve,
+                            envelope: clip.envelope.iter().map(Into::into).collect(),
+                            opacity: clip.opacity.clone(),
+                            sound: media
+                                .audio
+                                .get(&crate::video::files::audio_key(&clip.asset))
+                                .is_some_and(|m| m.peaks.is_some()),
                             ..Item::default()
                         });
                     }
@@ -558,11 +619,13 @@ pub struct Slot {
     pub wave: Option<Layer>,
     pub thumbs: Option<Layer>,
     /// What is drawn over a clip, in the pixels of its box: the lines of its fades (the fade out is already moved to
-    /// where it is), the line and the squares of its envelope, and the left edge of the two fade handles.
+    /// where it is), the lines and the squares of its curves, and the left edge of the two fade handles.
     pub fade_in: Vec<(f64, f64)>,
     pub fade_out: Vec<(f64, f64)>,
-    pub envelope: Vec<(f64, f64)>,
+    pub curves: Vec<Vec<(f64, f64)>>,
     pub points: Vec<(f64, f64)>,
+    /// The flat lines of the curves with no points yet, shown while the clip is selected.
+    pub idle: Vec<Vec<(f64, f64)>>,
     /// The bands of an offline clip, in the pixels of its box.
     pub stripes: Vec<[(f64, f64); 2]>,
     pub handles: Option<[f64; 2]>,
@@ -712,12 +775,14 @@ impl Lanes {
                 let (x0, x1) = slice(x, g.width, view.scroll_x, view.width);
                 slot.stripes = blocks::stripes(f64::from(x0), f64::from(x1), g.height);
             }
-            if lane.kind == Kind::Audio {
-                slot.envelope = blocks::env_line(&item.envelope, &g);
-                slot.points = blocks::env_squares(&item.envelope, &g)
-                    .into_iter()
-                    .map(|(_, x, y)| (x, y))
-                    .collect();
+            for (strip, points) in lane.curves(item, view.px) {
+                if points.is_empty() {
+                    slot.idle.push(blocks::idle_line(&strip));
+                    continue;
+                }
+                slot.curves.push(blocks::env_line(points, &strip));
+                let squares = blocks::env_squares(points, &strip).into_iter();
+                slot.points.extend(squares.map(|(_, x, y)| (x, y)));
             }
         }
         if let (Some(asset), true) = (&item.asset, wide > 0.0) {
@@ -737,7 +802,7 @@ impl Lanes {
                 let mut picture_height = inner;
                 if media.audio.get(key).is_some_and(|m| m.peaks.is_some()) {
                     // CUE reserves the lower 40% for embedded sound, as in VideoBlock.tsx.
-                    let height = if video { (inner * 0.4).round() } else { inner };
+                    let height = if video { sound_height(lane.h) } else { inner };
                     picture_height -= height;
                     slot.wave = Some(Layer {
                         req: TileReq::Wave {
@@ -863,12 +928,12 @@ mod tests {
             clips[0].fade_in = 20;
             clips[0].fade_out = 10;
             clips[0].envelope = vec![
-                EnvPoint {
+                xhape_project::EnvPoint {
                     at: 10_000,
                     gain_db: 0.0,
                     curve: Default::default(),
                 },
-                EnvPoint {
+                xhape_project::EnvPoint {
                     at: 60_000,
                     gain_db: -12.0,
                     curve: Default::default(),
@@ -896,8 +961,8 @@ mod tests {
         assert_eq!(slot.fade_out.first().map(|p| p.0), Some(180.0));
         assert_eq!(slot.fade_out.last().map(|p| p.0), Some(199.5));
         assert_eq!(slot.points.len(), 2);
-        assert_eq!(slot.envelope.first().map(|p| p.0), Some(0.0));
-        assert_eq!(slot.envelope.last().map(|p| p.0), Some(200.0));
+        assert_eq!(slot.curves[0].first().map(|p| p.0), Some(0.0));
+        assert_eq!(slot.curves[0].last().map(|p| p.0), Some(200.0));
         assert_eq!(slot.handles, Some([35.0, 175.0]));
         // Too narrow for a handle: a plain colour and nothing over it.
         lanes.fill(
@@ -908,6 +973,41 @@ mod tests {
         );
         let slot = out.iter().find(|s| s.shown).unwrap();
         assert!(slot.lod && slot.fade_in.is_empty() && slot.handles.is_none());
+    }
+
+    #[test]
+    fn a_video_clip_should_have_its_volume_curve_only_once_its_sound_is_known() {
+        let lane = |sound| {
+            let item = Item {
+                len: 100.0,
+                sound,
+                ..Item::default()
+            };
+            let lane = Lane {
+                id: "t".into(),
+                name: String::new(),
+                kind: Kind::Video,
+                color: None,
+                muted: false,
+                gain_db: 0.0,
+                y: 0.0,
+                h: AUDIO_LANE_H,
+                items: Vec::new(),
+                ends: Vec::new(),
+            };
+            lane.curves(&item, 2.0)
+                .iter()
+                .map(|(strip, _)| (strip.of, strip.top, strip.g.height))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lane(false), [(ClipCurve::Opacity, 0.0, 108.0)]);
+        assert_eq!(
+            lane(true),
+            [
+                (ClipCurve::Opacity, 0.0, 66.0),
+                (ClipCurve::Volume, 66.0, 42.0)
+            ]
+        );
     }
 
     #[test]

@@ -1479,6 +1479,18 @@ msgctxt "envelope.remove"
 msgid "Remove volume envelope"
 msgstr "Quitar la envolvente de volumen"
 
+msgctxt "opacity.title"
+msgid "Opacity curve"
+msgstr "Curva de opacidad"
+
+msgctxt "opacity.remove"
+msgid "Remove opacity curve"
+msgstr "Quitar la curva de opacidad"
+
+msgctxt "videoClip.curvesHint"
+msgid "Double-click the picture to add an opacity point, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it."
+msgstr "Haz doble clic en la imagen para añadir un punto de opacidad, o en el sonido de debajo para añadir uno de volumen; arrastra un punto para moverlo y haz doble clic en él para quitarlo."
+
 msgctxt "envelope.title"
 msgid "Volume envelope"
 msgstr "Envolvente de volumen"

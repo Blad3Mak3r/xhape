@@ -842,7 +842,12 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         px: 1.6,
         offset: 0.0,
     };
-    let y18 = xhape_app::timeline_view::blocks::env_y(-18.0, &g);
+    let strip = xhape_app::timeline_view::blocks::CurveStrip {
+        of: xhape_project::ClipCurve::Volume,
+        top: 0.0,
+        g,
+    };
+    let y18 = strip.y(-18.0);
     view.press(&window, at(200.0), top + y18, none);
     view.pointer(&window, at(220.0), top + y18 - 10.0, true);
     shoot(&window, 1366, 768, "c3-point-drag.png");
@@ -850,11 +855,11 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         Some(Request::EnvelopeMove {
             index: 1,
             at,
-            gain_db,
+            value,
             ..
         }) => {
             assert_eq!(at, 220_000);
-            assert!(gain_db > -18.0);
+            assert!(value > -18.0);
         }
         other => panic!("the second point moved, not {other:?}"),
     }
@@ -874,10 +879,10 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         Some(Request::EnvelopeRemove { index: 1, .. })
     ));
     match view.envelope_request(at(120.0), top + 14.0) {
-        Some(Request::EnvelopeAdd { at, gain_db, .. }) => {
+        Some(Request::EnvelopeAdd { at, value, .. }) => {
             assert_eq!(at % 1000, 0, "the magnet keeps whole frames: {at}");
             assert!((100_000..140_000).contains(&at), "near the click: {at}");
-            assert!(gain_db > 0.0, "14 px from the top is above 0 dB: {gain_db}");
+            assert!(value > 0.0, "14 px from the top is above 0 dB: {value}");
         }
         other => panic!("a point added, not {other:?}"),
     }
@@ -910,6 +915,7 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
             project.clone(),
             Request::EnvelopeRemove {
                 id: clip_id.clone(),
+                of: xhape_project::ClipCurve::Volume,
                 index: 1,
             },
         )

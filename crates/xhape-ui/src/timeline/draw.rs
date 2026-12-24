@@ -67,10 +67,10 @@ pub(super) fn color([r, g, b]: [u8; 3]) -> Color {
     Color::from_rgb_u8(r, g, b)
 }
 
-/// A polyline as the commands of a Slint `Path`; empty without points.
-pub(super) fn path(line: &[(f64, f64)]) -> SharedString {
+/// Polylines as the commands of one Slint `Path`; empty without points.
+pub(super) fn path(lines: &[Vec<(f64, f64)>]) -> SharedString {
     let mut commands = String::new();
-    for (n, (x, y)) in line.iter().enumerate() {
+    for (n, (x, y)) in lines.iter().flat_map(|line| line.iter().enumerate()) {
         let _ = write!(
             commands,
             "{} {x:.1} {y:.1} ",
@@ -149,7 +149,7 @@ pub(super) fn fade_drawing(line: &[(f64, f64)]) -> FadeDrawing {
     FadeDrawing {
         x,
         width: last.0 + FADE_MARGIN,
-        line: path(&local),
+        line: path(std::slice::from_ref(&local)),
         area: area.into(),
         area_width: step,
         dots: dots.into(),

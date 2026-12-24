@@ -30,12 +30,13 @@ impl TimelineView {
             };
         }
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
-        if let Some((l, i, Handle::Point(index), _)) = self.grip_at(cx, cy) {
+        if let Some((l, i, Handle::Point(of, index), _)) = self.grip_at(cx, cy) {
             let item = &self.lanes.lanes[l].items[i];
             return Where::Point {
                 id: item.id.clone(),
+                of,
                 index,
-                curve: item.envelope[index].curve,
+                curve: item.points(of)[index].curve,
             };
         }
         let Some(hit) = self.lanes.hit(self.px, cx, cy) else {

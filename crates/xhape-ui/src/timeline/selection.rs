@@ -165,8 +165,8 @@ impl TimelineView {
         live.point = self
             .selected_point
             .as_ref()
-            .filter(|(id, _)| self.selected.len() == 1 && self.selected[0] == *id)
-            .map(|(_, index)| *index);
+            .filter(|(id, ..)| self.selected.len() == 1 && self.selected[0] == *id)
+            .map(|&(_, of, index)| (of, index));
         let ids = if self.selected.is_empty() {
             &[][..]
         } else {

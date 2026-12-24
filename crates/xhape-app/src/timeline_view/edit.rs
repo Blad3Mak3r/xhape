@@ -6,8 +6,8 @@
 use std::collections::HashSet;
 
 use xhape_project::{
-    BeatSegment, ClipOp, CueOp, CueTrackKind, EnvCurve, ItemOp, ItemsOp, MarksOp, OperatorOp,
-    Project, ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp,
+    BeatSegment, ClipCurve, ClipOp, CueOp, CueTrackKind, EnvCurve, ItemOp, ItemsOp, MarksOp,
+    OperatorOp, Project, ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp,
     show::ShowControlKind,
 };
 
@@ -645,24 +645,28 @@ pub enum Request {
         out: bool,
         curve: xhape_project::FadeCurve,
     },
-    /// A point on the volume envelope of a clip: `at` in thousandths of a frame of its audio file.
+    /// A point on a curve of a clip: `at` in thousandths of a frame of its file, `value` a gain in dB or an opacity.
     EnvelopeAdd {
         id: String,
+        of: ClipCurve,
         at: i64,
-        gain_db: f32,
+        value: f32,
     },
     EnvelopeMove {
         id: String,
+        of: ClipCurve,
         index: usize,
         at: i64,
-        gain_db: f32,
+        value: f32,
     },
     EnvelopeRemove {
         id: String,
+        of: ClipCurve,
         index: usize,
     },
     EnvelopeCurve {
         id: String,
+        of: ClipCurve,
         index: usize,
         curve: EnvCurve,
     },
@@ -894,22 +898,24 @@ impl App {
                 },
                 frame,
             ),
-            Request::EnvelopeAdd { id, at, gain_db } => self
-                .item_edit(project, ItemOp::AddEnvelopePoint { id, at, gain_db })
+            Request::EnvelopeAdd { id, of, at, value } => self
+                .item_edit(project, ItemOp::AddCurvePoint { id, of, at, value })
                 .map(|edited| edited.state),
             Request::EnvelopeMove {
                 id,
+                of,
                 index,
                 at,
-                gain_db,
+                value,
             } => self
                 .item_edit(
                     project,
-                    ItemOp::MoveEnvelopePoint {
+                    ItemOp::MoveCurvePoint {
                         id,
+                        of,
                         index,
                         at,
-                        gain_db,
+                        value,
                     },
                 )
                 .map(|edited| edited.state),
@@ -927,11 +933,24 @@ impl App {
                     },
                 )
                 .map(|edited| edited.state),
-            Request::EnvelopeRemove { id, index } => self
-                .item_edit(project, ItemOp::RemoveEnvelopePoint { id, index })
+            Request::EnvelopeRemove { id, of, index } => self
+                .item_edit(project, ItemOp::RemoveCurvePoint { id, of, index })
                 .map(|edited| edited.state),
-            Request::EnvelopeCurve { id, index, curve } => self
-                .item_edit(project, ItemOp::SetEnvelopeCurve { id, index, curve })
+            Request::EnvelopeCurve {
+                id,
+                of,
+                index,
+                curve,
+            } => self
+                .item_edit(
+                    project,
+                    ItemOp::SetPointCurve {
+                        id,
+                        of,
+                        index,
+                        curve,
+                    },
+                )
                 .map(|edited| edited.state),
             Request::Split {
                 id,

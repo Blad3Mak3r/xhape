@@ -67,12 +67,13 @@ pub use events::{
 pub use item_ops::{Fade, ItemOp, MAX_TRACK_NAME};
 pub use marks::{MarksOp, marker_step};
 pub use model::{
-    AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, DEFAULT_LTC_LEVEL, ENVELOPE_MAX_DB,
-    ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve, EnvPoint, FORMAT_VERSION, FadeCurve,
-    LtcOutput, MAX_BEATS_PER_BAR, MAX_BPM, MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, MAX_OFFSET_MS,
-    MIN_BPM, Marker, MediaLink, Meta, MetronomeOutput, MidiClockOutput, MtcOutput, Note,
-    OutputConfig, Project, Region, Tempo, TempoChange, TimecodeSettings, Timeline, Track,
-    TrackKind, VIDEO_DIR, VideoAsset, VideoClip, VideoFit,
+    AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, ClipCurve, CurvePoint,
+    DEFAULT_LTC_LEVEL, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve,
+    EnvPoint, FORMAT_VERSION, FadeCurve, LtcOutput, MAX_BEATS_PER_BAR, MAX_BPM, MAX_CLIP_NAME,
+    MAX_ENVELOPE_POINTS, MAX_OFFSET_MS, MIN_BPM, Marker, MediaLink, Meta, MetronomeOutput,
+    MidiClockOutput, MtcOutput, Note, OutputConfig, Project, Region, Tempo, TempoChange,
+    TimecodeSettings, Timeline, Track, TrackKind, VIDEO_DIR, VideoAsset, VideoClip, VideoFit,
+    opacity_at,
 };
 pub use preview::{AudioStamp, Preview};
 pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};

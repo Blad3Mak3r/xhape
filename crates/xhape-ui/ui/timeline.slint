@@ -82,6 +82,29 @@ component FadeLayer {
     }
 }
 
+// The curves drawn over a clip, or their points: phosphor over a dark edge, to be read over any picture.
+component CurvePath inherits Rectangle {
+    in property <string> commands;
+    in property <color> tone: Theme.phosphor;
+    in property <brush> fill;
+    width: 100%;
+    height: 100%;
+    // A path is fitted inside its stroke: a viewbox smaller by it keeps one unit a pixel, so the line meets its points.
+    for edge in [true, false]: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: self.stroke-width / 2px;
+        viewbox-y: self.stroke-width / 2px;
+        viewbox-width: (self.width - self.stroke-width) / 1px;
+        viewbox-height: (self.height - self.stroke-width) / 1px;
+        commands: root.commands;
+        fill: root.fill;
+        stroke: edge ? #000000.with-alpha(0.7) : root.tone;
+        stroke-width: edge ? 3.5px : 1.5px;
+        stroke-line-join: round;
+    }
+}
+
 export struct ClipSlot {
     shown: bool,
     kind: int,
@@ -103,6 +126,8 @@ export struct ClipSlot {
     fade-in: FadeDraw,
     fade-out: FadeDraw,
     envelope-path: string,
+    // Where the curves with no points are, while the clip is selected.
+    idle-path: string,
     points-path: string,
     stripes-path: string,
     grips: bool,
@@ -386,25 +411,14 @@ component ClipBlock inherits Rectangle {
     }
     FadeLayer { slot: root.slot.fade-in; shown: !root.slot.lod; width: parent.width; height: parent.height; }
     FadeLayer { slot: root.slot.fade-out; shown: !root.slot.lod; width: parent.width; height: parent.height; }
-    if !root.slot.lod && root.slot.envelope-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: root.slot.envelope-path;
-        stroke: Theme.phosphor;
-        stroke-width: 1.5px;
-        stroke-line-join: round;
+    if !root.slot.lod && root.slot.selected && root.slot.idle-path != "": CurvePath {
+        commands: root.slot.idle-path;
+        tone: Theme.phosphor.with-alpha(0.6);
     }
-    if !root.slot.lod && root.slot.selected && root.slot.points-path != "": Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
+    if !root.slot.lod && root.slot.envelope-path != "": CurvePath { commands: root.slot.envelope-path; }
+    if !root.slot.lod && root.slot.selected && root.slot.points-path != "": CurvePath {
         commands: root.slot.points-path;
         fill: Theme.screen;
-        stroke: Theme.phosphor;
-        stroke-width: 1.5px;
     }
     if !root.slot.lod: Rectangle {
         x: 4px;

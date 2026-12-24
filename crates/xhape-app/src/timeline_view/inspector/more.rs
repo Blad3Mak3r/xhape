@@ -9,8 +9,8 @@ use xhape_project::media::{MediaItem, MediaState};
 use xhape_project::operator::VoiceMode;
 use xhape_project::routing::AudioAssignment;
 use xhape_project::{
-    Alignment, CueOp, DmxChannel, DmxOp, DmxScene, MidiPortRef, OperatorOp, Project, Track,
-    TrackKind, VoiceOrder, VoiceStatus, VoiceView,
+    Alignment, ClipCurve, CueOp, DmxChannel, DmxOp, DmxScene, MidiPortRef, OperatorOp, Project,
+    Track, TrackKind, VoiceOrder, VoiceStatus, VoiceView,
 };
 
 use super::super::edit::Request;
@@ -71,8 +71,8 @@ pub struct Live {
     pub routing: Option<AudioRoutingState>,
     /// Edit is auditioning through the preview output.
     pub audition: bool,
-    /// The envelope point that is selected on the clip of the panel.
-    pub point: Option<usize>,
+    /// The point of a curve that is selected on the clip of the panel.
+    pub point: Option<(ClipCurve, usize)>,
 }
 
 fn fact(label: String, value: impl Into<String>) -> Row {
