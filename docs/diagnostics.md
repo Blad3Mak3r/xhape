@@ -71,7 +71,7 @@ VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20
 | `encode`, `submit`, `submits` | Recording the passes, finishing and submitting the encoder, and `Queue::submit` calls per frame (one: YUV conversions are recorded in the frame's encoder). |
 | `present` | Handing the frame to the display. |
 | `acquire` | Waiting for the next surface texture: the frame pacing, so large while the window keeps up. Not work. |
-| `compositions` | Frames that drew at least one picture, per frame: each window composes by itself today (one per window per tick). |
+| `compositions` | Frames that drew at least one picture, per frame: 1 for a window that draws its own composition. Screens that share one (see [video.md](video.md#one-composition-for-every-screen)) add up to about 1 between those at one refresh rate; the uploads and passes count for the one that drew it. |
 | `gpu median / p95 (n)` | GPU time of the frame's encoder from timestamp queries, `gpu n/a` when the adapter has none. One measurement is in flight at a time and is read a frame or more later, so `n` is lower than the frames; it includes the YUV conversions. |
 
 The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback, and ends with `decoded pictures shared N, copied N`: the GPU-decoded pictures its GPU drew in place from the decoder's texture, and those that were copied to memory first.

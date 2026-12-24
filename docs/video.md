@@ -151,9 +151,10 @@ HAP, HAP Alpha, HAP Q, HAP Q Alpha and HAP R are read as textures (see `VideoFil
 
 1. `xhape-vj-record` (`crates/xhape-app/src/video/record.rs`) ticks at the project's frame rate. Each tick it builds the grid's frame
    exactly as an output window does (`video::output::grid_frame`: the grid's clock, the modulated values, the deck's
-   pictures, the group looks and the composition's effects) and draws it with `xhape_render::Screen::offscreen()`, a
-   device with no surface. `Screen::capture` runs the same passes as `Screen::draw` (`stage`, `draw_composition`,
-   `present_pass`) into an 8-bit sRGB texture of the composition's size, copies it to one of three `MAP_READ` buffers
+   pictures, the group looks and the composition's effects) and draws it with `xhape_render::Screen::offscreen_sharing()`,
+   a screen with no surface that shows the composition the output windows drew when it can (see
+   [One composition for every screen](#one-composition-for-every-screen)). `Screen::capture` runs the same passes as
+   `Screen::draw` (`compose`, `place`, `present_pass`) into an 8-bit sRGB texture of the composition's size, copies it to one of three `MAP_READ` buffers
    (rows padded to 256 bytes, `COPY_BYTES_PER_ROW_ALIGNMENT`) and maps it with `map_async`; a later call polls without
    waiting and returns the frames that arrived, with the tick each was asked for under. If all three buffers are busy the
    frame is simply not drawn. A tick that is late is skipped.
@@ -214,6 +215,28 @@ layers below show, and black under all of them. While the top clip of a track fa
 is drawn under it, which cross-fades them. With no slices the
 composition is fitted to the window keeping its shape, with black around it. It is black while the
 transport is stopped, before a clip and after it. A GPU error is kept for the setup page to show and never panics.
+
+### One composition for every screen
+
+The windows, the screens sent through NDI or Spout and the recording show the same composition, so it is drawn once and
+each draws only its slices and masks from it. The screens of one adapter share a wgpu device
+(`xhape-render/src/compositor.rs`) with one `Composer`: the first screen that asks for a frame of the show
+(`Screen::show_frame`) has it drawn, with its uploads, effects and history, and the others read the texture. Each keeps
+its lock until its own passes are submitted, because the next frame is drawn over this one; the wait for the display
+comes before the lock, so a slow or hidden window does not hold the others back.
+
+- **Who shares.** Windows share on DX12 only, where wgpu waits for the display holding nothing of the device. On Vulkan a
+  driver may wait inside the present, which holds the queue, and one display would pace the others. NDI, Spout and the
+  recording, which wait for no display, share among themselves on every backend but OpenGL. The rest draw their own, as
+  do a screen with a transparent background (its composition is over nothing, not over black), one that shows a test
+  card, and the editor's monitors, which are small and on the device of the interface.
+- **Which frame.** `video/output/stage.rs` keeps the last frame made. A screen takes one that another made if it is under
+  4 ms old, or up to 12 ms old when the frames of the other come at a steady distance, as those of two displays at one
+  rate do; otherwise it makes a new one. So screens at one rate settle on one composition per refresh, and one at another
+  rate does not stutter.
+- **A lost device** is replaced by the first of its screens that notices, and the others join the new one.
+- `composition_costs` (`cargo test --release -p xhape-render composition_costs -- --ignored --nocapture`) prints what one
+  to four screens cost each way on the computer's GPU.
 
 ## VJ grid
 
@@ -401,8 +424,9 @@ Each frame the screen draws:
 With no effect in the stack (or all bypassed) none of this happens: the pictures go straight to the window as before.
 
 **History.** What the history holds is what steps 2 and 3 made, so a feedback draws the picture the viewer saw, less its
-bloom (a glow that is drawn again every frame piles its light up until the frame is white). Each output window keeps its own history, in its own GPU memory, and the editor's monitor keeps one on the
-CPU, so a feedback on two screens is two independent tunnels that start from black when the window opens. The history is
+bloom (a glow that is drawn again every frame piles its light up until the frame is white). Screens that share the
+composition share its history; an output window that draws its own keeps its own, and the editor's monitor keeps one on
+the CPU. A history starts from black when the first window opens. The history is
 forgotten when the composition changes size and when the stack is empty or bypassed for a frame, so bringing it back
 starts clean. The test card the slices are lined up with is never changed by the effects. Time is a frame step:
 `amount`, `decay` and `zoom` are counted per 60th of a second and the movements per second, all scaled by the time since
