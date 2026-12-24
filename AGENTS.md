@@ -130,6 +130,7 @@ its rules, ids and order; when an item lands or is dropped, update its status in
 - VJ mode: [plans/vj-improvements.md](plans/vj-improvements.md).
 - Slint UI migration: [plans/slint-migration.md](plans/slint-migration.md).
 - Analytics and telemetry: [plans/analytics.md](plans/analytics.md).
+- Web remote (phones, tablets and other computers): [plans/web-remote.md](plans/web-remote.md).
 
 A plan describes features by what Xhape does or lacks, never by comparison with another product.
 
