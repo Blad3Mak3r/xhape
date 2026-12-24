@@ -576,6 +576,23 @@ fn a_modulation_should_start_open_and_edit_its_source() {
         xhape_project::vj_modulation::Source::Envelope(_)
     ));
     assert_eq!(source.pick(0), None, "it is the LFO already");
+    // The curve of an envelope is drawn, and what is done to it is an edit of its points.
+    let mut enveloped = project.clone();
+    put(&mut enveloped, source.pick(2).unwrap());
+    let drawn = of(&enveloped, &state, &focus);
+    let edited = find(&drawn, "/curve").curve(|curve| curve.moved(1, [0.4, 0.8]));
+    let Some(VjOp::SetModulation {
+        modulation: Some(edited),
+        ..
+    }) = edited
+    else {
+        panic!("an edit of the curve");
+    };
+    let xhape_project::vj_modulation::Source::Envelope(edited) = edited.source else {
+        panic!("an envelope");
+    };
+    assert_eq!(edited.points.points()[1], [0.4, 0.8]);
+    assert_eq!(source.curve(|curve| Some(*curve)), None, "no curve there");
     // The limits are numbers of the setting, in its own units.
     let between = rows
         .iter()

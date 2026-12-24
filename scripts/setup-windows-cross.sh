@@ -33,6 +33,7 @@ if [[ $cache == true ]]; then
 fi
 # Reuse the version from the native Windows SDK fetcher, but keep this SDK separate.
 name=$(sed -n "s/^\$name = '\([^']*\)'$/\1/p" "$root/scripts/fetch-ffmpeg.ps1")
+pinned=$(sed -n "s/^\$pinned = '\([^']*\)'$/\1/p" "$root/scripts/fetch-ffmpeg.ps1")
 if [[ ! $name =~ ^ffmpeg-[a-zA-Z0-9._-]+-win64-lgpl-shared-[a-zA-Z0-9._-]+$ ]]; then
     echo 'Cannot determine Windows FFmpeg SDK version.' >&2; exit 1
 fi
@@ -42,13 +43,17 @@ mkdir -p "$sdk_root"
 if [[ ! -d $sdk ]]; then
     temp=$(mktemp -d "$sdk_root/.download.XXXXXX")
     trap 'rm -rf -- "$temp"' EXIT
-    curl --proto '=https' --tlsv1.2 -fSL --retry 3 \
-        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.zip" -o "$temp/sdk.zip"
+    releases=https://github.com/BtbN/FFmpeg-Builds/releases/download
+    folder=$name
+    if ! curl --proto '=https' --tlsv1.2 -fSL --retry 3 "$releases/latest/$name.zip" -o "$temp/sdk.zip"; then
+        folder=${pinned##*/}
+        curl --proto '=https' --tlsv1.2 -fSL --retry 3 "$releases/$pinned.zip" -o "$temp/sdk.zip"
+    fi
     unzip -q "$temp/sdk.zip" -d "$temp"
-    test -f "$temp/$name/include/libavutil/avutil.h"
-    test -f "$temp/$name/lib/avutil.lib"
-    compgen -G "$temp/$name/bin/avcodec-*.dll" >/dev/null
-    mv -T -- "$temp/$name" "$sdk"
+    test -f "$temp/$folder/include/libavutil/avutil.h"
+    test -f "$temp/$folder/lib/avutil.lib"
+    compgen -G "$temp/$folder/bin/avcodec-*.dll" >/dev/null
+    mv -T -- "$temp/$folder" "$sdk"
 fi
 test -f "$sdk/include/libavutil/avutil.h"
 test -f "$sdk/lib/avutil.lib"

@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use xhape_project::vj::{MasterColour, Scope, VjOp, followed, reference};
 use xhape_project::vj_mapping::Target;
+use xhape_project::vj_modulation::Curve;
 
 mod build;
 mod colour;
@@ -514,6 +515,12 @@ pub enum Control {
         on: bool,
         set: Setter<bool>,
     },
+    /// The curve of an envelope, drawn, with keyframes to drag.
+    Curve {
+        curve: Curve,
+        smooth: bool,
+        set: Setter<Curve>,
+    },
     Text {
         value: String,
         placeholder: Word,
@@ -627,6 +634,14 @@ impl Row {
     pub fn flag(&self, on: bool) -> Option<VjOp> {
         match &self.control {
             Control::Flag { set, .. } => set(on),
+            _ => None,
+        }
+    }
+
+    /// The edit of what `change` makes of the curve of the row; `None` when it can make nothing of it.
+    pub fn curve(&self, change: impl FnOnce(&Curve) -> Option<Curve>) -> Option<VjOp> {
+        match &self.control {
+            Control::Curve { curve, set, .. } => set(change(curve)?),
             _ => None,
         }
     }
