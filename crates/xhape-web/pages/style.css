@@ -41,12 +41,22 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
+
+  /* Holding a finger on a key must not select its words or the ones around it; Safari only knows the prefixed names. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 button,
 input {
   font: inherit;
   color: inherit;
+}
+
+input {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button {
@@ -56,7 +66,6 @@ button {
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
   touch-action: manipulation;
-  user-select: none;
 
   &:active:not(:disabled) {
     background: var(--panel-lo);
@@ -820,7 +829,6 @@ progress {
     font-size: 13px;
     touch-action: pan-y;
     cursor: ew-resize;
-    user-select: none;
     background: var(--screen);
     border: 1px solid var(--rule-strong);
 
