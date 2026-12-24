@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use windows::Win32::Foundation::{HANDLE, HMODULE};
+use windows::Win32::Foundation::{HANDLE, HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ,
@@ -84,6 +84,20 @@ impl Gpu {
             reached: Owned(reached),
             luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
         })
+    }
+
+    /// A device on the adapter that [`Self::luid`] says as `luid`.
+    pub fn on(luid: u64) -> Option<Self> {
+        let luid = LUID {
+            LowPart: luid as u32,
+            HighPart: (luid >> 32) as i32,
+        };
+        // SAFETY: the calls have no requirements.
+        let adapter: IDXGIAdapter = unsafe {
+            let factory: IDXGIFactory4 = CreateDXGIFactory1().ok()?;
+            factory.EnumAdapterByLuid(luid).ok()?
+        };
+        Self::new(Some(&adapter))
     }
 
     /// The adapter it is on, as [`SharedPicture::adapter_luid`] says it.

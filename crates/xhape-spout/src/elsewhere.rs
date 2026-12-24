@@ -16,7 +16,7 @@ pub fn receive(_: String, _: mpsc::Receiver<()>, _: Arc<Mutex<Option<Frame>>>) {
 pub enum Sender {}
 
 impl Sender {
-    pub fn new(_: &str) -> Option<Self> {
+    pub fn new(_: &str, _: Option<u64>) -> Option<Self> {
         None
     }
 

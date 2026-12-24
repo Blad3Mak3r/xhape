@@ -88,8 +88,15 @@ pub struct Sender(Mutex<sys::Sender>);
 impl Sender {
     /// Offers a source called `name`, or `name_1` and so on when another program has it. It is listed
     /// from its first picture. `None` where there is no Spout or no GPU to share with.
+    ///
+    /// It is on the system's first GPU, where the other programs look for it unless they are told.
     pub fn new(name: &str) -> Option<Self> {
-        Some(Self(Mutex::new(sys::Sender::new(name)?)))
+        Some(Self(Mutex::new(sys::Sender::new(name, None)?)))
+    }
+
+    /// [`Self::new`] on the adapter `luid` (a Windows LUID, high part first).
+    pub fn on_adapter(name: &str, luid: u64) -> Option<Self> {
+        Some(Self(Mutex::new(sys::Sender::new(name, Some(luid))?)))
     }
 
     /// Shares an opaque picture of `rgba` packed pixels; `false` when it could not. A picture that is

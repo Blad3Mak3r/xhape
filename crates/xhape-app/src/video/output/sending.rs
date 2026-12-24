@@ -326,7 +326,9 @@ mod tests {
         let mut screen = Screen::offscreen().expect("a graphics adapter");
         let backend = screen.adapter().backend.clone();
         assert_eq!(backend, "Dx12", "the one that opens shared textures");
-        let sender = xhape_spout::Sender::new(NAME).expect("a Direct3D 11 device");
+        // A runner has two software adapters, and the first need not be the one screens choose.
+        let adapter = screen.adapter_luid().expect("a Direct3D 12 adapter");
+        let sender = xhape_spout::Sender::on_adapter(NAME, adapter).expect("a Direct3D 11 device");
         let mut sending = Sending::new(Sink::Spout(Arc::new(sender)));
         let receiver = xhape_spout::Receiver::start(NAME);
         let size = (64, 32);

@@ -483,6 +483,8 @@ fn most_senders() -> usize {
 
 pub struct Sender {
     name: String,
+    /// The adapter asked for; without one, the system's first GPU.
+    adapter: Option<u64>,
     gpu: Gpu,
     texture: Option<((u32, u32), ID3D11Texture2D)>,
     published: Option<Published>,
@@ -497,15 +499,20 @@ pub struct Sender {
 unsafe impl Send for Sender {}
 
 impl Sender {
-    pub fn new(name: &str) -> Option<Self> {
+    pub fn new(name: &str, adapter: Option<u64>) -> Option<Self> {
         Some(Self {
             name: own_name(name),
-            gpu: Gpu::new(None)?,
+            adapter,
+            gpu: Self::gpu(adapter)?,
             texture: None,
             published: None,
             targets: None,
             pixels: Vec::new(),
         })
+    }
+
+    fn gpu(adapter: Option<u64>) -> Option<Gpu> {
+        adapter.map_or_else(|| Gpu::new(None), Gpu::on)
     }
 
     pub fn target(&mut self, size: (u32, u32), adapter_luid: u64) -> Target {
@@ -567,7 +574,7 @@ impl Sender {
     /// Goes on with another device when the one it had is lost.
     fn renew(&mut self) -> Option<()> {
         if self.gpu.lost() {
-            self.gpu = Gpu::new(None)?;
+            self.gpu = Self::gpu(self.adapter)?;
             (self.texture, self.targets) = (None, None);
         }
         Some(())
