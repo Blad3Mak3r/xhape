@@ -78,6 +78,7 @@ pub fn apply(
             }
             edited.length = Some(frame - clip.start);
             edited.fade_out = 0;
+            edited.fade_out_curve = Default::default();
             let mut second = VideoClip {
                 id: new_id(),
                 asset: clip.asset.clone(),
@@ -89,7 +90,7 @@ pub fn apply(
                 fade_in: 0,
                 fade_out: clip.fade_out,
                 fade_in_curve: Default::default(),
-                fade_out_curve: Default::default(),
+                fade_out_curve: clip.fade_out_curve,
                 envelope: Vec::new(),
                 opacity: Vec::new(),
             };
@@ -126,7 +127,7 @@ fn fit_fades(clip: &mut VideoClip, video_frames: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{CurvePoint, opacity_at};
+    use crate::model::{CurvePoint, FadeCurve, opacity_at};
 
     const VIDEO: u64 = 1000;
 
@@ -248,6 +249,8 @@ mod tests {
     #[test]
     fn a_split_should_keep_the_curves_over_both_halves() {
         let mut curved = clip();
+        curved.fade_out = 50;
+        curved.fade_out_curve = FadeCurve::SCurve;
         curved.opacity = [(0, 1.0), (200_000, 0.0), (400_000, 1.0), (600_000, 0.5)]
             .map(|(at, value)| CurvePoint {
                 at,
@@ -258,6 +261,8 @@ mod tests {
         let halves = apply(&curved, VideoClipOp::Split, 400, VIDEO, || "c2".into()).unwrap();
         // The cut is 300 frames into the video, between the second and the third point.
         assert_eq!(halves[0].opacity, curved.opacity[..3]);
+        assert_eq!(halves[0].fade_out_curve, FadeCurve::Linear);
+        assert_eq!(halves[1].fade_out_curve, FadeCurve::SCurve);
         assert_eq!(halves[1].opacity, curved.opacity[1..]);
         for tick in [299_000.0, 300_000.0, 301_000.0] {
             let whole = opacity_at(&curved.opacity, tick);

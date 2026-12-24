@@ -67,6 +67,23 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
     );
     let (turned_down, _) = mix(&quiet.set, 2 * per_frame as u64, 1);
     assert!((turned_down[0] - left[0] * gain_from_db(-6.0)).abs() < 1e-6);
+    // Its sound fades along the shape its picture has.
+    let mut faded = timeline.clone();
+    let TrackKind::Video { clips } = &mut faded.tracks[0].kind else {
+        unreachable!()
+    };
+    clips[0].fade_in = 1;
+    clips[0].fade_in_curve = FadeCurve::Exponential;
+    let faded = build_with_video(
+        &project,
+        &faded,
+        |_| unreachable!(),
+        |_| Ok(Some(ramp(10_000))),
+    );
+    let half = 2 * per_frame as u64 + per_frame as u64 / 2;
+    let (full, _) = mix(&programme.set, half, 1);
+    let (halfway, _) = mix(&faded.set, half, 1);
+    assert!((halfway[0] - full[0] * 0.25).abs() < 1e-6);
     // A video without sound adds nothing.
     let silent = build_with_video(&project, &timeline, |_| unreachable!(), |_| Ok(None));
     assert!(silent.set.is_empty());

@@ -98,6 +98,8 @@ pub fn build_with_video(
                         as_audio.length = clip.length;
                         // The sound fades with the picture.
                         as_audio.fade_in = clip.fade_in;
+                        as_audio.fade_in_curve = clip.fade_in_curve;
+                        as_audio.fade_out_curve = clip.fade_out_curve;
                         as_audio.fade_out = clip.fade_out;
                         as_audio.envelope.clone_from(&clip.envelope);
                         let span = span(&as_audio, &clock, audio.frames() as u64);
