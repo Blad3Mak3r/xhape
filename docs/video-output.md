@@ -43,8 +43,9 @@ black. See [Volume and opacity curves](timeline-editing.md#volume-and-opacity-cu
 
 A fade is part of the opacity curve: with the clip selected, drag the ring at the left end of its line in for a fade in,
 the one at the right end for a fade out. A clip fades in from black, or from whatever the tracks below show, and fades
-out the same way, and its sound fades with it. See [Fades](timeline-editing.md#fades). To cross-fade two clips, overlap
-them, on one track or on two, and fade in the one that starts later: while it fades, the clip under it shows through.
+out the same way, and its sound fades with it. See [Fades](timeline-editing.md#fades). Two clips that
+overlap on one track [cross-fade](timeline-editing.md#crossfades) by themselves. On two tracks, fade in the upper one: while it
+fades, the clip under it shows through.
 
 ## Composition
 

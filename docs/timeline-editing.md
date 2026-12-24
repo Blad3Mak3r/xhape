@@ -25,7 +25,27 @@ Delete removes the selection.
 
 Right-click a clip for all it can do where the pointer is: split it there, make it start or end there, add a point to its
 curve, or fade. The place follows the Snap control. The same menu duplicates the clip (the copy starts where it ends),
-renames or deletes it, and holds the actions of its track.
+cuts, copies, renames or deletes it, and holds the actions of its track. A video clip can have a name of its own too, from the
+menu or the Inspector.
+
+## Copying and pasting
+
+**Ctrl/Cmd+C** copies the selection, **Ctrl/Cmd+X** cuts it, and **Ctrl/Cmd+V** pastes it with its first item at the playhead. They
+are in the Edit menu too, and **Paste here** in the menu of an empty part of a lane pastes at the pointer. The items keep
+their distances, their fades and their curves, and what is pasted is left selected.
+
+Each item goes back to its own track. When that track is not there, because it was cut empty or you are on another
+timeline, it goes to one of the same kind and name, or its track is created again. What you copy can be pasted in the same
+show, on timelines with the same frame rate. Orders of the voice operator are not copied.
+
+## Crossfades
+
+When you move, trim, paste or drop a clip so that it starts before the clip under it on the same track ends, the two cross: one sound
+falls while the other rises, as long as the overlap. The picture of the later video fades in over the other, which stays whole.
+
+A crossfade is made of ordinary [fades](#fades), so you can bend it or change it. It follows the overlap when you move or
+trim one of the clips again, and goes away when they no longer touch. A fade you changed, or points you drew there, stay
+as you left them. A clip that lies whole inside another does not cross.
 
 ## Ripple
 
@@ -78,11 +98,16 @@ so that it stands out over the picture or the waveform:
 | Double-click a point | Removes it. |
 | Click a point | Chooses it: it turns solid and shows the handles that bend the curve on both sides of it. |
 | Arrow keys, with a point chosen | Left and Right move it a frame (25 with Shift). Up and Down change its value by 1 dB or 5%. |
-| Delete, with a point chosen | Removes the point, not the clip. Esc lets go of the point first, then of the clip. |
+| Ctrl/Cmd+click a point | Adds it to the points chosen on that curve, or takes it out. Shift+click chooses all up to it, and Ctrl/Cmd+A, with a point chosen, all of the curve. |
+| Drag one of several points chosen | Moves them together, keeping their distances. The arrow keys do too. |
+| Delete, with points chosen | Removes the points, not the clip. Esc lets go of the points first, then of the clip. |
 | Drag a handle | Bends that stretch of the curve. Each handle belongs to a point and goes with it when you move it. |
 | Double-click a handle | Makes that stretch straight again. |
 | Right-click a point | Types its exact value, sets it to full or to nothing, moves it to the playhead, chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
 | Right-click a clip | Adds a point where the pointer is, fades in up to there or out from there, or removes a whole curve. |
+
+**Copy curves** in the menu of a clip keeps its curves, and **Paste curves** in the menu of another gives them to every clip
+selected. They are counted from the start of the clip, and a fade out goes to its end. A song takes only the volume.
 
 The curves multiply the track's fader. Points belong to the media, so they stay in place on it when
 you move, trim or split the clip. The Inspector has a button to remove each curve.
@@ -92,7 +117,8 @@ you move, trim or split the clip. The Inspector has a button to remove each curv
 A fade is part of the curve. Select a clip: each of its lines has a ring at both ends. Drag the left one in for a fade
 in, the right one for a fade out. That adds two ordinary points: one on the edge of the clip, silent or clear, and one
 where the curve is whole again; a tag shows how long the fade lasts while you drag. Drag that second point to make the fade longer or shorter, and its handles to bend it.
-Double-click it to take the fade away.
+Double-click it to take the fade away. **Fade in up to here** and **Fade out from here**, in the menu of the clip, make a fade or
+change the one that is there, which keeps its shape.
 
 On a video clip the fade of the picture takes the sound along, unless the sound already has a fade at that end. From
 there each one is edited on its own; drag a ring of the sound's line to fade only the sound.
@@ -155,6 +181,8 @@ are refused while the show is locked.
 | Project | Add audio (*lock*) | I |
 | Edit | Undo (*lock*) | Mod+Z |
 | Edit | Redo (*lock*) | Mod+Shift+Z, Mod+Y |
+| Edit | Cut, paste at playhead (*lock*, *editor*) | Mod+X, Mod+V |
+| Edit | Copy (*editor*) | Mod+C |
 | Edit | Select all (*editor*) | Mod+A |
 | Edit | Delete selection (*lock*) | Delete, Backspace |
 | Edit | Deselect | Esc |
