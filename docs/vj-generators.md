@@ -296,7 +296,9 @@ other programs share is in the **Device** list as `Spout · <name>`, for example
 - A source that is not there draws black until it appears. One that leaves while it is on show keeps its last picture, and
   goes on by itself when it comes back.
 - Spout carries no sound.
-- Textures of 8, 10 and 16 bits for each colour are received, and shown with 8.
+- Textures of 8, 10 and 16 bits for each colour are received, and shown with 8. Those of 8 bits with transparency, the
+  usual ones, stay on the graphics card; the others go through memory, as all do while **Preferences > Video > Keep decoded
+  video on the GPU** is off or Xhape draws on another card.
 
 It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto" }`, where `size` is `auto`,
 `1280x720`, `1920x1080` or `3840x2160` and `rate` is `auto`, `25`, `30`, `50`, `59.94` or `60`; a file without them

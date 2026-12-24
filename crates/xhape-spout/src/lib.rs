@@ -9,6 +9,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 
+use xhape_core::{SharedPicture, SharedTarget};
+
 mod protocol;
 #[cfg(windows)]
 #[path = "windows.rs"]
@@ -31,7 +33,7 @@ pub fn sources() -> Vec<String> {
     sys::sources()
 }
 
-/// One picture received, packed RGBA (rows without padding).
+/// One picture received, still in the GPU or packed RGBA (rows without padding).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     /// Counts up with each picture, so a caller can tell a new one from the one it has.
@@ -39,6 +41,8 @@ pub struct Frame {
     pub width: u32,
     pub height: u32,
     pub rgba: Arc<[u8]>,
+    /// The picture in a texture of the GPU, with `rgba` empty, for the screens that can open it.
+    pub shared: Option<Arc<dyn SharedPicture>>,
     /// The texture has transparency; the colours are not multiplied by it.
     pub alpha: bool,
 }
@@ -69,6 +73,15 @@ impl Receiver {
     }
 }
 
+/// A texture to draw the next picture into.
+pub enum Target {
+    Ready(SharedTarget),
+    /// The GPU is still busy with the pictures before: this one is left out.
+    Busy,
+    /// The screen is not on the GPU the pictures are shared through: they go through memory.
+    Elsewhere,
+}
+
 /// A picture offered to the other programs until it is dropped.
 pub struct Sender(Mutex<sys::Sender>);
 
@@ -86,6 +99,17 @@ impl Sender {
             return false;
         }
         locked(&self.0).video((width, height), rgba)
+    }
+
+    /// A texture for a screen on the adapter `adapter_luid` to draw a picture of `size` into, opaque,
+    /// to be given to [`Self::share`] when the GPU is done with it.
+    pub fn target(&self, size: (u32, u32), adapter_luid: u64) -> Target {
+        locked(&self.0).target(size, adapter_luid)
+    }
+
+    /// Shares the picture drawn into `target`, with no copy to memory; `false` when it could not.
+    pub fn share(&self, target: &SharedTarget) -> bool {
+        locked(&self.0).share(target)
     }
 }
 
@@ -117,6 +141,15 @@ mod tests {
         None
     }
 
+    /// The pixels of a picture, wherever it is.
+    #[cfg(windows)]
+    fn rgba(frame: &Frame) -> Arc<[u8]> {
+        match &frame.shared {
+            Some(shared) => shared.planes().expect("the picture read to memory"),
+            None => Arc::clone(&frame.rgba),
+        }
+    }
+
     /// Shares pictures and receives them back in this process, on the system's software GPU where
     /// there is no other.
     #[test]
@@ -132,11 +165,11 @@ mod tests {
         assert!(sources().iter().any(|name| name == NAME));
         let first = wait(&receiver, |_| true).expect("the picture");
         assert_eq!((first.width, first.height), (30, 2));
-        assert_eq!(first.rgba[..4], [200, 30, 60, 255], "sent opaque");
-        assert_eq!(first.rgba[30 * 4..][..4], [1, 2, 3, 255]);
+        assert_eq!(rgba(&first)[..4], [200, 30, 60, 255], "sent opaque");
+        assert_eq!(rgba(&first)[30 * 4..][..4], [1, 2, 3, 255]);
 
         assert!(sender.video((30, 2), &picture([9; 4], [9; 4])));
-        let next = wait(&receiver, |frame| frame.rgba[0] == 9).expect("a new picture");
+        let next = wait(&receiver, |frame| rgba(frame)[0] == 9).expect("a new picture");
         assert!(next.index > first.index);
 
         // Another size is another texture.
@@ -155,7 +188,7 @@ mod tests {
         // It comes back by itself.
         let again = Sender::new(NAME).expect("a Direct3D 11 device");
         let shown = Instant::now();
-        while receiver.latest().is_none_or(|frame| frame.rgba[0] != 42) {
+        while receiver.latest().is_none_or(|frame| rgba(&frame)[0] != 42) {
             assert!(
                 shown.elapsed() < Duration::from_secs(10),
                 "not received again"

@@ -32,8 +32,13 @@ headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdev
 closes it when none does. See [Live input](vj-generators.md#live-input-liveinput).
 
 Spout, on Windows, is the work of `xhape-spout` (`crates/xhape-spout/`): the list of senders and their descriptions in shared
-memory, and Direct3D 11 textures opened by their shared handle. A picture is copied through memory in both directions.
-Its test sends and receives in one process, and runs on the software GPU of Windows where there is no other.
+memory, and Direct3D 11 textures opened by their shared handle. Spout has one texture for each sender, written again for
+every picture, so a picture is copied out of it inside the GPU, into one of a few textures the Direct3D 12 screens open as
+they open a decoder's (`SharedPicture`); a screen that is sent is drawn into such a texture (`SharedTarget`) and copied the
+other way. What cannot be opened (another graphics card, another graphics API, other formats, `XHAPE_D3D12_DECODE=0`) is
+copied through memory. The tests of the crate and the one in `xhape-app/src/video/output/sending.rs` send and receive in one
+process, and run on the software GPU of Windows where there is no other; `spout_costs`, beside the latter, measures both
+ways on a real one.
 
 NDI sources and screens are the work of `xhape-ndi` (`crates/xhape-ndi/`). It loads the NDI runtime when Xhape first needs
 it, so building needs nothing, no NDI file ships with Xhape, and a computer without the runtime only lacks NDI. The test

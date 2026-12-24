@@ -309,6 +309,7 @@ impl LiveInput {
 
     /// The newest picture when it is not the one `shown`, by index, already.
     fn newer(&self, shown: Option<u64>) -> Option<Frame> {
+        let mut shared = None;
         let (index, width, height, rgba, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
@@ -321,12 +322,13 @@ impl LiveInput {
             }
             Self::Spout(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
+                shared = new.shared;
                 (new.index, new.width, new.height, new.rgba, new.alpha)
             }
         };
         Some(Frame {
             texture: None,
-            shared: None,
+            shared,
             index,
             width,
             height,

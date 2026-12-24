@@ -95,6 +95,8 @@ example TouchDesigner, OBS with its Spout plugin or another Xhape. If a program 
   without transparency and without sound.
 - The other program must draw on the same graphics card as Xhape's: on a laptop with two, choose the same one for both in
   the graphics settings of Windows.
+- The picture stays on that card, with no copy to memory. It goes through memory, which costs more in 4K, while
+  **Preferences > Video > Keep decoded video on the GPU** is off or Xhape draws on another card than the one Spout uses.
 - Spout only exists on Windows. A show that uses it opens on other systems with that screen closed.
 
 ## Reusing a video output

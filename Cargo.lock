@@ -8114,6 +8114,7 @@ name = "xhape-spout"
 version = "0.1.0"
 dependencies = [
  "windows",
+ "xhape-core",
 ]
 
 [[package]]

@@ -2,6 +2,7 @@
 //! pictures, and the sound of the programme, which every screen sent through NDI carries.
 
 use super::*;
+use std::sync::mpsc;
 use xhape_engine::analysis;
 use xhape_ndi::Sender;
 
@@ -44,6 +45,13 @@ pub(super) struct Sending {
     due: Instant,
     /// Counts the pictures drawn, to tell them apart when they are read back.
     drawn: u64,
+    /// The pictures drawn into textures that are shared as they are, once the GPU is done with them.
+    finished: (
+        mpsc::Sender<xhape_core::SharedTarget>,
+        mpsc::Receiver<xhape_core::SharedTarget>,
+    ),
+    /// Whether the pictures go to Spout inside the GPU; `None` until the first one tells.
+    in_gpu: Option<bool>,
 }
 
 /// The rate a show of `fraction` frames a second is sent at: that one, or twice it from 24 to 30, so
@@ -60,6 +68,8 @@ impl Sending {
             rate: (50, 1),
             due: Instant::now(),
             drawn: 0,
+            finished: mpsc::channel(),
+            in_gpu: None,
         }
     }
 
@@ -79,6 +89,62 @@ impl Sending {
         }
     }
 
+    /// Draws a picture of `size` and shares those the GPU has finished, with no copy to memory; whether
+    /// one was shared. `None` when they cannot be shared that way.
+    fn send_in_gpu(
+        &mut self,
+        screen: &mut Screen,
+        items: &[xhape_render::Item<'_>],
+        size: (u32, u32),
+        quads: &[Quad],
+        masks: &[Mask],
+        post: &xhape_render::Post,
+    ) -> Option<bool> {
+        let Sink::Spout(sender) = &self.sink else {
+            return None;
+        };
+        if self.in_gpu == Some(false) {
+            return None;
+        }
+        screen.settle();
+        let mut sent = false;
+        for target in self.finished.1.try_iter() {
+            sent |= sender.share(&target);
+        }
+        let made = match screen.adapter_luid() {
+            Some(luid) => sender.target(screen.captured_size(size), luid),
+            None => xhape_spout::Target::Elsewhere,
+        };
+        let drawn = match made {
+            xhape_spout::Target::Ready(target) => {
+                let (finished, done) = (self.finished.0.clone(), target.clone());
+                let done = move || {
+                    let _ = finished.send(done);
+                };
+                screen
+                    .draw_shared(items, size, quads, masks, post, &target, done)
+                    .map_err(|refusal| refusal.to_string())
+            }
+            xhape_spout::Target::Busy => return Some(sent),
+            xhape_spout::Target::Elsewhere => {
+                Err("the screen and Spout are not on the same GPU".to_owned())
+            }
+        };
+        match drawn {
+            Ok(()) => {
+                if self.in_gpu.replace(true).is_none() {
+                    log::info!("video output: shared through Spout inside the GPU");
+                }
+                Some(sent)
+            }
+            Err(reason) => {
+                log::info!("video output: shared through Spout by way of memory: {reason}");
+                self.in_gpu = Some(false);
+                None
+            }
+        }
+    }
+
     /// Draws a picture of `size` and sends those already read back; whether one was sent.
     pub(super) fn send(
         &mut self,
@@ -89,6 +155,9 @@ impl Sending {
         masks: &[Mask],
         post: &xhape_render::Post,
     ) -> bool {
+        if let Some(sent) = self.send_in_gpu(screen, items, size, quads, masks, post) {
+            return sent;
+        }
         self.drawn += 1;
         let ready = screen.capture_through(items, size, quads, masks, post, self.drawn);
         let mut sent = !ready.is_empty();
@@ -170,6 +239,137 @@ pub(super) fn send_sound(sender: &Arc<Sender>) {
 #[cfg(test)]
 mod tests {
     use super::sent_rate;
+
+    /// A picture that fills the composition.
+    #[cfg(windows)]
+    fn picture<'a>(
+        id: u64,
+        pixels: xhape_render::Pixels<'a>,
+        (width, height): (u32, u32),
+    ) -> xhape_render::Item<'a> {
+        xhape_render::Item::Picture(xhape_render::Picture {
+            id,
+            width,
+            height,
+            pixels,
+            place: [0.0, 0.0, 1.0, 1.0],
+            projection: None,
+            opacity: 1.0,
+            blend: Default::default(),
+            mixer: None,
+            effects: Default::default(),
+            graph: None,
+            graph_effects: None,
+            nearest: true,
+        })
+    }
+
+    /// Prints what a 4K screen shared through Spout costs, and one that receives it. Run it once as it
+    /// is and once with `XHAPE_D3D12_DECODE=0`, which goes through memory:
+    /// `cargo test --release -p xhape-app spout_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measure, to be run on a real GPU"]
+    #[cfg(windows)]
+    fn spout_costs() {
+        use super::*;
+        use xhape_render::{Pixels, Post};
+
+        const NAME: &str = "Xhape measure";
+        let size = (3840, 2160);
+        let (mut screen, mut other) = (Screen::offscreen().unwrap(), Screen::offscreen().unwrap());
+        let sender = xhape_spout::Sender::new(NAME).expect("a Direct3D 11 device");
+        let mut sending = Sending::new(Sink::Spout(Arc::new(sender)));
+        sending.set_rate((60, 1));
+        let receiver = xhape_spout::Receiver::start(NAME);
+        let quads = [xhape_render::fitted_quad(size, size)];
+        let (mut sent, mut drawn) = (Duration::ZERO, Duration::ZERO);
+        let (mut turns, mut received, mut last) = (0u64, 0u64, 0);
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_secs(10) {
+            turns += 1;
+            let colour = [turns as u8, 90, 200, 255];
+            let start = Instant::now();
+            let items = [picture(turns, Pixels::Rgba(&colour), (1, 1))];
+            sending.send(&mut screen, &items, size, &quads, &[], &Post::default());
+            sent += start.elapsed();
+            if let Some(new) = receiver.latest().filter(|new| new.index > last) {
+                last = new.index;
+                received += 1;
+                let start = Instant::now();
+                let pixels = match &new.shared {
+                    Some(shared) => Pixels::Shared(shared),
+                    None => Pixels::Rgba(&new.rgba),
+                };
+                let items = [picture(last, pixels, size)];
+                other.capture(&items, (320, 180), &Post::default(), last);
+                drawn += start.elapsed();
+            }
+            sending.pace(&AtomicBool::new(false));
+        }
+        println!(
+            "{size:?} inside the GPU: {:?}; {turns} sent, {:.2} ms each; {received} received, {:.2} ms each to draw",
+            sending.in_gpu,
+            sent.as_secs_f64() * 1000.0 / turns as f64,
+            drawn.as_secs_f64() * 1000.0 / received.max(1) as f64,
+        );
+    }
+
+    /// A screen drawn through Direct3D 12 is shared, received and drawn again without leaving the GPU,
+    /// which on a runner is the system's software one.
+    #[test]
+    #[cfg(windows)]
+    fn a_screen_should_go_through_spout_inside_the_gpu() {
+        use super::*;
+        use xhape_render::{Pixels, Post};
+
+        const NAME: &str = "Xhape GPU test";
+        let mut screen = Screen::offscreen().expect("a graphics adapter");
+        let backend = screen.adapter().backend.clone();
+        assert_eq!(backend, "Dx12", "the one that opens shared textures");
+        let sender = xhape_spout::Sender::new(NAME).expect("a Direct3D 11 device");
+        let mut sending = Sending::new(Sink::Spout(Arc::new(sender)));
+        let receiver = xhape_spout::Receiver::start(NAME);
+        let size = (64, 32);
+        // The left half of one colour and the right of another.
+        let colours = [[200, 30, 60, 255], [10, 220, 90, 255]];
+        let quads = [xhape_render::fitted_quad(size, size)];
+        let begun = Instant::now();
+        let mut last = 0;
+        for turn in 0..6u64 {
+            let [left, right] = [0, 1].map(|at| colours[(at + turn as usize) % 2]);
+            let sent = [left, right].concat();
+            let items = [picture(turn + 1, Pixels::Rgba(&sent), (2, 1))];
+            let frame = loop {
+                assert!(begun.elapsed() < Duration::from_secs(60), "turn {turn}");
+                sending.send(&mut screen, &items, size, &quads, &[], &Post::default());
+                thread::sleep(Duration::from_millis(5));
+                let new = receiver.latest().filter(|new| new.index > last);
+                let Some(new) = new else { continue };
+                last = new.index;
+                let shared = new.shared.as_ref().expect("a picture inside the GPU");
+                if shared.planes().is_some_and(|rgba| rgba[..4] == left) {
+                    break new;
+                }
+            };
+            assert_eq!(sending.in_gpu, Some(true));
+            assert_eq!((frame.width, frame.height), size);
+
+            // Drawn by another screen it is what was sent, read from its texture.
+            let mut other = Screen::offscreen().expect("a graphics adapter");
+            let shared = frame.shared.as_ref().expect("a picture inside the GPU");
+            let items = [picture(1, Pixels::Shared(shared), size)];
+            let mut drawn = other.capture(&items, size, &Post::default(), 1);
+            drawn.extend(other.capture_finish());
+            assert_eq!(other.errors().lock().unwrap().take(), None);
+            assert_eq!(other.take_stats().shared, 1, "opened, not copied");
+            let rgba = &drawn[0].rgba;
+            for (x, colour) in [(8, left), (56, right)] {
+                let at = (16 * 64 + x) * 4;
+                assert_eq!(rgba[at..at + 4], colour, "turn {turn}, column {x}");
+            }
+        }
+        assert_eq!(screen.errors().lock().unwrap().take(), None);
+    }
 
     #[test]
     fn a_show_should_be_sent_at_its_rate_or_twice_it() {

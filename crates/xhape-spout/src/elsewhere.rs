@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use crate::Frame;
+use xhape_core::SharedTarget;
+
+use crate::{Frame, Target};
 
 pub fn sources() -> Vec<String> {
     Vec::new()
@@ -16,6 +18,14 @@ pub enum Sender {}
 impl Sender {
     pub fn new(_: &str) -> Option<Self> {
         None
+    }
+
+    pub fn target(&mut self, _: (u32, u32), _: u64) -> Target {
+        match *self {}
+    }
+
+    pub fn share(&mut self, _: &SharedTarget) -> bool {
+        match *self {}
     }
 
     pub fn video(&mut self, _: (u32, u32), _: &[u8]) -> bool {

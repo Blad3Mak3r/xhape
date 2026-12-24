@@ -76,7 +76,7 @@ VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20
 
 The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback, and ends with `decoded pictures shared N, copied N`: the GPU-decoded pictures its GPU drew in place from the decoder's texture, and those that were copied to memory first.
 
-In the output line, `upload` also counts `N shared`: pictures drawn in place from the decoder's D3D12 texture (see `XHAPE_D3D12_DECODE` below).
+In the output line, `upload` also counts `N shared`: pictures drawn in place from the decoder's D3D12 texture or from one received through Spout (see `XHAPE_D3D12_DECODE` below).
 
 Other lines of the VJ output and monitor:
 

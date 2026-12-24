@@ -1,27 +1,21 @@
 //! Spout on Windows: named shared memory, and Direct3D 11 textures opened by a shared handle.
 
-use std::ffi::{CString, c_void};
+use std::ffi::CString;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HMODULE, INVALID_HANDLE_VALUE, WAIT_ABANDONED, WAIT_OBJECT_0,
-};
-use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
+    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ,
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, D3D11_SDK_VERSION,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice,
-    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, D3D11_TEXTURE2D_DESC,
+    ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIKeyedMutex, IDXGIResource,
+    CreateDXGIFactory1, IDXGIFactory1, IDXGIKeyedMutex, IDXGIResource,
 };
 use windows::Win32::System::Memory::{
     CreateFileMappingA, FILE_MAP_ALL_ACCESS, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS,
@@ -32,11 +26,14 @@ use windows::Win32::System::Threading::{
     CreateMutexA, CreateSemaphoreA, ReleaseMutex, ReleaseSemaphore, WaitForSingleObject,
 };
 use windows::core::{Interface, PCSTR, s};
+use xhape_core::SharedTarget;
 
-use crate::protocol::{
-    INFO_LEN, Info, Layout, NAME_LEN, names, own_name, shown, to_bgrx, write_names,
-};
-use crate::{Frame, locked};
+use crate::protocol::{INFO_LEN, Info, NAME_LEN, names, own_name, shown, to_bgrx, write_names};
+use crate::{Frame, Target, locked};
+use gpu::{Gpu, Kept, Pool, Reader, Targets};
+
+#[path = "gpu.rs"]
+mod gpu;
 
 const LIST: &str = "SpoutSenderNames";
 const ACTIVE: &str = "ActiveSenderName";
@@ -217,42 +214,14 @@ fn activate(name: &[u8]) -> Option<Shared> {
     Some(active)
 }
 
-/// A device on `adapter`, or on the system's first GPU, or drawn by software without one.
-fn device(adapter: Option<&IDXGIAdapter>) -> Option<(ID3D11Device, ID3D11DeviceContext)> {
-    let kinds: &[_] = match adapter {
-        Some(_) => &[D3D_DRIVER_TYPE_UNKNOWN],
-        None => &[D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP],
-    };
-    kinds.iter().find_map(|&kind| {
-        let (mut device, mut context) = (None, None);
-        // SAFETY: the places for the answers outlive the call.
-        unsafe {
-            D3D11CreateDevice(
-                adapter,
-                kind,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )
-        }
-        .ok()?;
-        Some((device?, context?))
-    })
-}
-
-/// The texture of another program, opened, and the one its pictures are read through.
+/// The texture of another program, opened, and where its pictures are copied to.
 struct Opened {
     info: Info,
-    context: ID3D11DeviceContext,
     texture: ID3D11Texture2D,
-    staging: ID3D11Texture2D,
     keyed: Option<IDXGIKeyedMutex>,
-    size: (u32, u32),
-    layout: Layout,
+    reader: Arc<Reader>,
+    /// Keeps the pictures inside the GPU, where the screens may open them.
+    pool: Option<Pool>,
     access: Option<Owned>,
     counter: Option<Owned>,
     /// The count of pictures at the last one read.
@@ -261,50 +230,41 @@ struct Opened {
 
 impl Opened {
     fn new(name: &[u8], info: Info) -> Option<Self> {
-        let handle = HANDLE(info.handle as usize as *mut c_void);
-        let open = |(device, context): (ID3D11Device, ID3D11DeviceContext)| {
+        let open = |gpu: Gpu| {
             let mut texture = None::<ID3D11Texture2D>;
             // SAFETY: a handle that is not one of a texture is answered with an error.
-            unsafe { device.OpenSharedResource(handle, &mut texture) }.ok()?;
-            Some((device, context, texture?))
+            unsafe {
+                gpu.device
+                    .OpenSharedResource(gpu::legacy(info.handle), &mut texture)
+            }
+            .ok()?;
+            Some((gpu, texture?))
         };
         // A texture opens only on the GPU it was made on.
         // SAFETY: the calls have no requirements.
-        let (device, context, texture) = device(None).and_then(open).or_else(|| unsafe {
+        let (gpu, texture) = Gpu::new(None).and_then(open).or_else(|| unsafe {
             let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
             (0..)
                 .map_while(|at| factory.EnumAdapters(at).ok())
-                .find_map(|adapter| device(Some(&adapter)).and_then(open))
+                .find_map(|adapter| Gpu::new(Some(&adapter)).and_then(open))
         })?;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: the texture is alive and `desc` has room for the answer.
         unsafe { texture.GetDesc(&mut desc) };
-        let layout = Layout::of(desc.Format.0)?;
+        let reader = Arc::new(Reader::new(Arc::new(gpu), &desc)?);
         let keyed = if desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0 as u32 != 0 {
             texture.cast().ok()
         } else {
             None
         };
-        let staging = texture_of(
-            &device,
-            &D3D11_TEXTURE2D_DESC {
-                MipLevels: 1,
-                ArraySize: 1,
-                Usage: D3D11_USAGE_STAGING,
-                BindFlags: 0,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                MiscFlags: 0,
-                ..desc
-            },
-        )?;
         Some(Self {
             info,
-            context,
             texture,
-            staging,
             keyed,
-            size: (desc.Width, desc.Height),
-            layout,
+            pool: xhape_core::d3d12_decode_requested()
+                .then(|| Pool::new(Arc::clone(&reader)))
+                .flatten(),
+            reader,
             access: mutex(name, "_SpoutAccessMutex"),
             counter: semaphore(name),
             counted: -1,
@@ -330,63 +290,54 @@ impl Opened {
         self.counter.is_some() && self.counted > 0
     }
 
-    /// Reads the picture. `Ok(None)` when its sender did not let go of it, `Err` when the GPU is lost.
-    fn read(&self) -> Result<Option<Vec<u8>>, ()> {
-        // SAFETY: both textures are of the same device, size and format.
-        let copy = || unsafe {
-            self.context.CopyResource(&self.staging, &self.texture);
-            self.context.Flush();
-        };
-        let copied = if let Some(keyed) = &self.keyed {
+    /// Runs `copy` while its sender leaves the texture alone; whether it did.
+    fn guarded(&self, copy: &dyn Fn()) -> bool {
+        if let Some(keyed) = &self.keyed {
             // SAFETY: it is released by the same thread, right after. A timeout is a success
             // code other than 0, so it is told apart by asking the vtable's own answer.
             let held = unsafe {
                 (Interface::vtable(keyed).AcquireSync)(Interface::as_raw(keyed), 0, PATIENCE_MS)
             };
-            (held.0 == 0).then(|| {
-                copy();
-                // SAFETY: held since just above.
-                let _ = unsafe { keyed.ReleaseSync(0) };
-            })
+            if held.0 != 0 {
+                return false;
+            }
+            copy();
+            // SAFETY: held since just above.
+            let _ = unsafe { keyed.ReleaseSync(0) };
+            true
         } else if let Some(access) = &self.access {
-            access.holding(copy)
+            access.holding(copy).is_some()
         } else {
             copy();
-            Some(())
-        };
-        if copied.is_none() {
-            return Ok(None);
+            true
         }
-        let (width, height) = (self.size.0 as usize, self.size.1 as usize);
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        // SAFETY: a staging texture that is not mapped; `mapped` has room for the answer.
-        unsafe {
-            self.context
-                .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-        }
-        .map_err(|_| ())?;
-        let mut rgba = Vec::with_capacity(width * height * 4);
-        for y in 0..height {
-            // SAFETY: the map has `height` rows, `RowPitch` bytes apart, of `width` pixels.
-            let row = unsafe {
-                std::slice::from_raw_parts(
-                    mapped.pData.cast::<u8>().add(y * mapped.RowPitch as usize),
-                    width * self.layout.pixel_bytes(),
-                )
-            };
-            self.layout.unpack(row, &mut rgba);
-        }
-        // SAFETY: mapped above.
-        unsafe { self.context.Unmap(&self.staging, 0) };
-        Ok(Some(rgba))
     }
-}
 
-fn texture_of(device: &ID3D11Device, desc: &D3D11_TEXTURE2D_DESC) -> Option<ID3D11Texture2D> {
-    let mut texture = None;
-    // SAFETY: the description and the place for the answer outlive the call.
-    unsafe { device.CreateTexture2D(desc, None, Some(&mut texture)) }.ok()?;
-    texture
+    /// The picture, as the one number `index`: inside the GPU, or read to memory. `Ok(None)` when its
+    /// sender did not let go of it, `Err` when the GPU is lost.
+    fn picture(&mut self, index: u64) -> Result<Option<Frame>, ()> {
+        let (width, height) = self.reader.size();
+        let frame = |rgba: Vec<u8>, shared| Frame {
+            index,
+            width,
+            height,
+            rgba: rgba.into(),
+            shared,
+            alpha: self.reader.alpha(),
+        };
+        if let Some(mut pool) = self.pool.take() {
+            let kept = pool.keep(&self.texture, |copy| self.guarded(copy));
+            self.pool = Some(pool);
+            match kept {
+                Kept::Picture(shared) => return Ok(Some(frame(Vec::new(), Some(shared)))),
+                Kept::Held => return Ok(None),
+                Kept::Lost => return Err(()),
+                Kept::Full => {}
+            }
+        }
+        let read = self.reader.read(&self.texture, |copy| self.guarded(copy))?;
+        Ok(read.map(|rgba| frame(rgba, None)))
+    }
 }
 
 pub fn receive(name: String, stopped: mpsc::Receiver<()>, latest: Arc<Mutex<Option<Frame>>>) {
@@ -426,16 +377,10 @@ pub fn receive(name: String, stopped: mpsc::Receiver<()>, latest: Arc<Mutex<Opti
                 if !new {
                     continue;
                 }
-                match open.read() {
-                    Ok(Some(rgba)) => {
+                match open.picture(index + 1) {
+                    Ok(Some(frame)) => {
                         index += 1;
-                        *locked(&latest) = Some(Frame {
-                            index,
-                            width: open.size.0,
-                            height: open.size.1,
-                            rgba: rgba.into(),
-                            alpha: open.layout.alpha(),
-                        });
+                        *locked(&latest) = Some(frame);
                     }
                     // Its picture is still to be read.
                     Ok(None) => open.counted = -1,
@@ -486,6 +431,17 @@ impl Published {
     }
 }
 
+impl Published {
+    /// Tells the other programs that there is one more picture.
+    fn count(&self) {
+        // One is taken and two are given: one more, without ever holding the count.
+        if self.counter.wait(0) {
+            // SAFETY: the semaphore is open.
+            let _ = unsafe { ReleaseSemaphore(self.counter.0, 2, None) };
+        }
+    }
+}
+
 impl Drop for Published {
     fn drop(&mut self) {
         let next = self.list.change(|bytes| {
@@ -527,99 +483,125 @@ fn most_senders() -> usize {
 
 pub struct Sender {
     name: String,
-    device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    gpu: Gpu,
     texture: Option<((u32, u32), ID3D11Texture2D)>,
     published: Option<Published>,
+    /// The textures a screen is drawn into, once it is shared inside the GPU.
+    targets: Option<Targets>,
     pixels: Vec<u8>,
 }
 
 // SAFETY: the handles and the view belong to the process, not to a thread; a mutex is given back
-// before the call that took it ends; and the device context is used by one thread at a time, as
+// before the call that took it ends; and the textures are used by one thread at a time, as
 // `&mut self` ensures.
 unsafe impl Send for Sender {}
 
 impl Sender {
     pub fn new(name: &str) -> Option<Self> {
-        let (device, context) = device(None)?;
         Some(Self {
             name: own_name(name),
-            device,
-            context,
+            gpu: Gpu::new(None)?,
             texture: None,
             published: None,
+            targets: None,
             pixels: Vec::new(),
         })
     }
 
-    pub fn video(&mut self, size: (u32, u32), rgba: &[u8]) -> bool {
-        self.share(size, rgba).is_some()
+    pub fn target(&mut self, size: (u32, u32), adapter_luid: u64) -> Target {
+        if self.renew().is_none() || self.gpu.luid() != adapter_luid {
+            return Target::Elsewhere;
+        }
+        let targets = match &mut self.targets {
+            Some(targets) if targets.size() == size => targets,
+            other => other.insert(Targets::new(size)),
+        };
+        match targets.next(&self.gpu) {
+            Some(target) => Target::Ready(target),
+            None if targets.work() => Target::Busy,
+            None => Target::Elsewhere,
+        }
     }
 
-    fn share(&mut self, size: (u32, u32), rgba: &[u8]) -> Option<()> {
-        // SAFETY: the device is alive.
-        if unsafe { self.device.GetDeviceRemovedReason() }.is_err() {
-            (self.device, self.context) = device(None)?;
-            self.texture = None;
+    pub fn share(&mut self, target: &SharedTarget) -> bool {
+        let mut shared = || {
+            // One drawn before the size changed is left out.
+            self.targets.as_ref().filter(|t| t.size() == target.size)?;
+            self.publish(target.size)?;
+            let (published, (_, texture)) = (self.published.as_ref()?, self.texture.as_ref()?);
+            self.targets
+                .as_ref()?
+                .copy(&self.gpu, target, texture, |copy| {
+                    published.access.holding(copy).is_some()
+                })
+                .then(|| published.count())
+        };
+        shared().is_some()
+    }
+
+    pub fn video(&mut self, size: (u32, u32), rgba: &[u8]) -> bool {
+        let mut shared = || {
+            self.renew()?;
+            self.publish(size)?;
+            to_bgrx(rgba, &mut self.pixels);
+            let (published, (_, texture)) = (self.published.as_ref()?, self.texture.as_ref()?);
+            let context = locked(&self.gpu.context);
+            // SAFETY: `pixels` holds the rows of the whole texture, `width * 4` bytes apart.
+            published.access.holding(|| unsafe {
+                context.UpdateSubresource(
+                    texture,
+                    0,
+                    None,
+                    self.pixels.as_ptr().cast(),
+                    size.0 * 4,
+                    0,
+                );
+                context.Flush();
+            })?;
+            published.count();
+            Some(())
+        };
+        shared().is_some()
+    }
+
+    /// Goes on with another device when the one it had is lost.
+    fn renew(&mut self) -> Option<()> {
+        if self.gpu.lost() {
+            self.gpu = Gpu::new(None)?;
+            (self.texture, self.targets) = (None, None);
         }
+        Some(())
+    }
+
+    /// Makes the texture the other programs open, of `size`, and tells them of it.
+    fn publish(&mut self, size: (u32, u32)) -> Option<()> {
         if self.published.is_none() {
             self.published = Some(Published::new(&self.name)?);
         }
-        let published = self.published.as_ref()?;
-        if self.texture.as_ref().is_none_or(|(old, _)| *old != size) {
-            let texture = texture_of(
-                &self.device,
-                &D3D11_TEXTURE2D_DESC {
-                    Width: size.0,
-                    Height: size.1,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC {
-                        Count: 1,
-                        Quality: 0,
-                    },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                    CPUAccessFlags: 0,
-                    MiscFlags: D3D11_RESOURCE_MISC_SHARED.0 as u32,
-                },
-            )?;
-            // SAFETY: the texture is alive.
-            let handle = unsafe { texture.cast::<IDXGIResource>().ok()?.GetSharedHandle() }.ok()?;
-            let info = Info {
-                // Handles of shared textures have 32 bits, whatever the program.
-                handle: handle.0 as usize as u32,
-                width: size.0,
-                height: size.1,
-                format: DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32,
-            };
-            let path = std::env::current_exe().unwrap_or_default();
-            let bytes = info.bytes(path.to_string_lossy().as_bytes());
-            published
-                .info
-                .change(|shared| shared[..INFO_LEN].copy_from_slice(&bytes))?;
-            self.texture = Some((size, texture));
+        if self.texture.as_ref().is_some_and(|(old, _)| *old == size) {
+            return Some(());
         }
-        let (_, texture) = self.texture.as_ref()?;
-        to_bgrx(rgba, &mut self.pixels);
-        // SAFETY: `pixels` holds the rows of the whole texture, `width * 4` bytes apart.
-        published.access.holding(|| unsafe {
-            self.context.UpdateSubresource(
-                texture,
-                0,
-                None,
-                self.pixels.as_ptr().cast(),
-                size.0 * 4,
-                0,
-            );
-            self.context.Flush();
-        })?;
-        // One is taken and two are given: one more picture, without ever holding the count.
-        if published.counter.wait(0) {
-            // SAFETY: the semaphore is open.
-            let _ = unsafe { ReleaseSemaphore(published.counter.0, 2, None) };
-        }
+        let texture = self.gpu.texture(&gpu::drawable(
+            size,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            D3D11_RESOURCE_MISC_SHARED.0 as u32,
+        ))?;
+        // SAFETY: the texture is alive.
+        let handle = unsafe { texture.cast::<IDXGIResource>().ok()?.GetSharedHandle() }.ok()?;
+        let info = Info {
+            // Handles of shared textures have 32 bits, whatever the program.
+            handle: handle.0 as usize as u32,
+            width: size.0,
+            height: size.1,
+            format: DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32,
+        };
+        let path = std::env::current_exe().unwrap_or_default();
+        let bytes = info.bytes(path.to_string_lossy().as_bytes());
+        self.published
+            .as_ref()?
+            .info
+            .change(|shared| shared[..INFO_LEN].copy_from_slice(&bytes))?;
+        self.texture = Some((size, texture));
         Some(())
     }
 }
