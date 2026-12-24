@@ -270,6 +270,28 @@ fn fade_shape_should_run_from_silence_to_full_level_on_every_curve() {
 }
 
 #[test]
+fn an_envelope_bent_by_hand_should_follow_its_handles() {
+    let bent = EnvCurve::Bezier(xhape_project::Bezier {
+        x1: 0.3,
+        y1: -0.4,
+        x2: 0.4,
+        y2: 0.0,
+    });
+    let gain = |curve, at| {
+        envelope(vec![
+            point(0, -6.0, curve),
+            point(10, 0.0, EnvCurve::Linear),
+        ])
+        .gain_at(at)
+    };
+    let end = 19_200;
+    for at in [0, end] {
+        assert_eq!(gain(bent, at), gain(EnvCurve::Linear, at));
+    }
+    assert!(gain(bent, end / 6) < gain(EnvCurve::Linear, 0));
+}
+
+#[test]
 fn fade_shape_should_hit_the_known_midpoints() {
     assert_eq!(fade_shape(FadeCurve::Linear, 0.5), 0.5);
     assert!(

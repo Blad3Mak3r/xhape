@@ -35,7 +35,7 @@ transport's `seek` takes a timecode, `timecode.start` included.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `formatVersion` | number | `18`. A file with a newer version is rejected before it is parsed further; an older one is migrated on opening (see Versioning). |
+| `formatVersion` | number | `19`. A file with a newer version is rejected before it is parsed further; an older one is migrated on opening (see Versioning). |
 | `name` | string | |
 | `meta` | object | Identity and history of the project, see below. |
 | `autosave` | `{ enabled, intervalSeconds }` | Project-owned recovery preferences. Defaults to enabled, every 30 seconds; supported intervals are 15, 30 and 60 seconds. Also saves after 2 seconds without edits. Older projects receive these defaults on migration. |
@@ -77,15 +77,23 @@ Track kinds:
     They are kept inside the clip, and `fadeOut` gives way to `fadeIn`.
   - `fadeInCurve` / `fadeOutCurve`: the shape of each fade, one of `"linear"` (a straight line in amplitude; absent
     means this), `"equalPower"` (a quarter sine, `sin(x·π/2)`), `"sCurve"` (`0.5 − 0.5·cos(x·π)`) or `"exponential"`
-    (`x²`), where `x` is how far up from silence the fade is, 0 to 1; a fade out is read from its end. Added without a
-    version bump; any other value is rejected on open. When a clip is split, each half keeps the curve of the fade
+    (`x²`), where `x` is how far up from silence the fade is, 0 to 1; a fade out is read from its end. Or
+    `{ "bezier": { x1, y1, x2, y2 } }` (version 19), a cubic Bézier curve from silence (the clip's edge) to full level:
+    `x1` and `x2` are how far along the fade its two handles are, 0 to 1 from silence; `y1` is how far above silence the
+    first is and `y2` how far above full level the second is (so 0 or negative), each −1 to 1. Any other value is
+    rejected on open. When a clip is split, each half keeps the curve of the fade
     it keeps.
   - `envelope`: the volume drawn over the clip, `[{ at, gainDb, curve? }]`. It multiplies `gainDb` and the fades.
     `at` is in **thousandths of a frame counted from the start of the audio file** (like `start - offset`, not from
     the clip), so moving or trimming a clip never rewrites its points, and a clip split in two gives each half the same
     points, which sound sample for sample as before. `gainDb` runs from `-60` (silence) to `+6`. `curve` shapes the
     line from this point to the next, one of `"linear"` (absent means this), `"smooth"`, `"fast"`, `"slow"` or
-    `"hold"` (keeps the gain, then steps to the next point just before it, with a few milliseconds of ramp). Points
+    `"hold"` (keeps the gain, then steps to the next point just before it, with a few milliseconds of ramp), or
+    `{ "bezier": { x1, y1, x2, y2 } }` (version 19). In that one `x1` and `x2` are how far from this point to the next
+    each handle is, 0 to 1, and `y1` and `y2` how far above its own point each is, −1 to 1, as a part of the height of
+    the curve: a gain is as high as on a fader (0 at `-60`, 0.25 at −30, 0.5 at −12, 0.8 at 0 and 1 at `+6` dB, straight
+    between them) and an opacity is its own value. A handle stops at the edges of that height. It is played as 64
+    straight pieces. The other points
     are interpolated in dB, except when one is silence, which is interpolated in amplitude. Before the first point and
     after the last, the gain is that of the nearest. Up to 256 points, in strictly increasing order of `at`; anything
     else is rejected on open and save. Absent or empty means no envelope. Added without a version bump.
@@ -256,6 +264,8 @@ does not rewrite a file, including files without `meta`; their generated identit
   unknown track kind.
 - **18**: `output.screens[].slices[].input` and the points of `masks` may hang off the picture. Nothing was reshaped, so
   there is no migration. The bump makes an older build say the file is newer instead of calling it invalid.
+- **19**: added the `bezier` shape of `fadeInCurve`, `fadeOutCurve` and the `curve` of the points of `envelope` and
+  `opacity`. Nothing was reshaped, so there is no migration. The bump makes an older build say the file is newer.
 
 ## Saving
 

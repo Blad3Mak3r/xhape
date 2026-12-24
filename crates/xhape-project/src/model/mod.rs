@@ -35,7 +35,8 @@ pub use crate::meta::Meta;
 /// Version 16 adds `link` to audio and video assets: media kept outside the archive, by path.
 /// Version 17 adds the `dmx` track kind and `output.dmx` (nothing was reshaped, but an older build cannot read them).
 /// Version 18 lets a slice's `input` and the points of a mask hang off the picture, which an older build refuses.
-pub const FORMAT_VERSION: u32 = 18;
+/// Version 19 adds the `bezier` shape of fades and curves (nothing was reshaped, but an older build cannot read it).
+pub const FORMAT_VERSION: u32 = 19;
 
 /// Folder inside the archive that holds the audio files (flat, no subfolders).
 pub const AUDIO_DIR: &str = "audio/";
