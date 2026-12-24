@@ -58,7 +58,8 @@ Markers and regions are shown in the editor only; the Live view does not show th
 
 ## Volume and opacity curves
 
-Select a clip and its curves show as thin lines, each over its own part of the clip:
+Select a clip and its curves show as thin lines, each over its own part of the clip. What is under a curve is darkened,
+so that it stands out over the picture or the waveform:
 
 | Clip | Curve | Where |
 | --- | --- | --- |

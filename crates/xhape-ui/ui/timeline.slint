@@ -105,6 +105,14 @@ component CurvePath inherits Rectangle {
     }
 }
 
+// What is under the line of a curve.
+component CurveShade inherits Path {
+    width: 100%;
+    height: 100%;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+}
+
 export struct ClipSlot {
     shown: bool,
     kind: int,
@@ -125,6 +133,9 @@ export struct ClipSlot {
     // bands of an offline clip, and the left edge of the two fade handles.
     fade-in: FadeDraw,
     fade-out: FadeDraw,
+    // What is under the lines of the curves, darkened: over the picture and over the waveform.
+    picture-shade: string,
+    sound-shade: string,
     envelope-path: string,
     // Where the curves with no points are, while the clip is selected.
     idle-path: string,
@@ -411,6 +422,15 @@ component ClipBlock inherits Rectangle {
     }
     FadeLayer { slot: root.slot.fade-in; shown: !root.slot.lod; width: parent.width; height: parent.height; }
     FadeLayer { slot: root.slot.fade-out; shown: !root.slot.lod; width: parent.width; height: parent.height; }
+    if !root.slot.lod && root.slot.picture-shade != "": CurveShade {
+        commands: root.slot.picture-shade;
+        fill: @linear-gradient(180deg, #000000.with-alpha(0.8) 0%, #000000.with-alpha(0.55) 100%);
+    }
+    // The waveform is one colour already, and it has to be read under the line.
+    if !root.slot.lod && root.slot.sound-shade != "": CurveShade {
+        commands: root.slot.sound-shade;
+        fill: @linear-gradient(180deg, #000000.with-alpha(0.55) 0%, #000000.with-alpha(0.25) 100%);
+    }
     if !root.slot.lod && root.slot.selected && root.slot.idle-path != "": CurvePath {
         commands: root.slot.idle-path;
         tone: Theme.phosphor.with-alpha(0.6);

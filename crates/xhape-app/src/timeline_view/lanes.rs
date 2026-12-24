@@ -623,6 +623,9 @@ pub struct Slot {
     pub fade_in: Vec<(f64, f64)>,
     pub fade_out: Vec<(f64, f64)>,
     pub curves: Vec<Vec<(f64, f64)>>,
+    /// What is under those lines, darkened: over the picture and over the waveform.
+    pub picture_shade: Vec<(f64, f64)>,
+    pub sound_shade: Vec<(f64, f64)>,
     pub points: Vec<(f64, f64)>,
     /// The flat lines of the curves with no points yet, shown while the clip is selected.
     pub idle: Vec<Vec<(f64, f64)>>,
@@ -780,7 +783,13 @@ impl Lanes {
                     slot.idle.push(blocks::idle_line(&strip));
                     continue;
                 }
-                slot.curves.push(blocks::env_line(points, &strip));
+                let line = blocks::env_line(points, &strip);
+                let shade = blocks::env_shade(&line, &strip);
+                match strip.of {
+                    ClipCurve::Opacity => slot.picture_shade = shade,
+                    ClipCurve::Volume => slot.sound_shade = shade,
+                }
+                slot.curves.push(line);
                 let squares = blocks::env_squares(points, &strip).into_iter();
                 slot.points.extend(squares.map(|(_, x, y)| (x, y)));
             }
@@ -963,6 +972,11 @@ mod tests {
         assert_eq!(slot.points.len(), 2);
         assert_eq!(slot.curves[0].first().map(|p| p.0), Some(0.0));
         assert_eq!(slot.curves[0].last().map(|p| p.0), Some(200.0));
+        // The shade goes on from the end of the line, along the bottom of the box, to its start.
+        let bottom = lanes.lanes[0].h - 12.0;
+        let line = slot.curves[0].len();
+        assert_eq!(slot.sound_shade[..line], slot.curves[0]);
+        assert_eq!(slot.sound_shade[line..], [(200.0, bottom), (0.0, bottom)]);
         assert_eq!(slot.handles, Some([35.0, 175.0]));
         // Too narrow for a handle: a plain colour and nothing over it.
         lanes.fill(

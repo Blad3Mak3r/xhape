@@ -257,6 +257,14 @@ pub fn env_line(points: &[CurvePoint], strip: &CurveStrip) -> Vec<(f64, f64)> {
     line
 }
 
+/// The part of the strip under a curve's line, as a closed shape: it is darkened so that the line stands out.
+pub fn env_shade(line: &[(f64, f64)], strip: &CurveStrip) -> Vec<(f64, f64)> {
+    let bottom = strip.top + strip.g.height;
+    let mut shape = line.to_vec();
+    shape.extend([(strip.g.width, bottom), (0.0, bottom)]);
+    shape
+}
+
 /// The flat line of a curve with no points yet, which shows where a double click adds the first.
 pub fn idle_line(strip: &CurveStrip) -> Vec<(f64, f64)> {
     let y = strip.y(strip.untouched());

@@ -615,6 +615,8 @@ impl TimelineView {
             },
             fade_in: fade_draw(&slot.fade_in),
             fade_out: fade_draw(&slot.fade_out),
+            picture_shade: path(std::slice::from_ref(&slot.picture_shade)),
+            sound_shade: path(std::slice::from_ref(&slot.sound_shade)),
             envelope_path: path(&slot.curves),
             idle_path: path(&slot.idle),
             points_path: squares(&slot.points),
