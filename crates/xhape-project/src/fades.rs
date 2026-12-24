@@ -4,10 +4,11 @@
 
 use xhape_core::FrameRate;
 
+use super::bulk_ops::{Lengths, slots};
 use super::model::{
     AudioAsset, AudioClip, Bezier, ClipCurve, CurvePoint, ENVELOPE_MIN_DB,
     ENVELOPE_TICKS_PER_FRAME, EnvCurve, EnvPoint, FadeCurve, MAX_ENVELOPE_POINTS, Project,
-    TrackKind, VideoAsset, VideoClip, db_at, gain_height, opacity_at,
+    Timeline, TrackKind, VideoAsset, VideoClip, db_at, gain_height, opacity_at,
 };
 
 /// How far from the edge the first point of a fade can be: the window and the backend can round the end of a clip to
@@ -21,6 +22,14 @@ fn floor(of: ClipCurve) -> f32 {
     match of {
         ClipCurve::Volume => ENVELOPE_MIN_DB,
         ClipCurve::Opacity => 0.0,
+    }
+}
+
+/// The value a curve with no points has.
+fn full(of: ClipCurve) -> f32 {
+    match of {
+        ClipCurve::Volume => 0.0,
+        ClipCurve::Opacity => 1.0,
     }
 }
 
@@ -64,7 +73,8 @@ pub fn fade_at(points: &[CurvePoint], of: ClipCurve, out: bool, edge: u64) -> Op
 }
 
 /// `points` with a fade between the edge `edge` and `to`, where the curve keeps the value it had. The points in between
-/// and past the edge go. Nothing changes when there is a fade already, or no room for one.
+/// and past the edge go. A fade that is there already takes that length, with the value and the shape it had. Nothing
+/// changes when there is no room for one.
 pub fn faded(
     points: &[CurvePoint],
     of: ClipCurve,
@@ -72,13 +82,17 @@ pub fn faded(
     edge: u64,
     to: u64,
 ) -> Vec<CurvePoint> {
-    let value = value_at(points, of, to);
-    if (out && to >= edge)
-        || (!out && to <= edge)
-        || value <= floor(of)
-        || fade_at(points, of, out, edge).is_some()
+    let had = fade_at(points, of, out, edge);
+    let shape = had.map(|[first, whole]| points[first.min(whole)].curve);
+    let mut points = points.to_vec();
+    if let Some([_, whole]) = had
+        && to.abs_diff(edge) < points[whole].at.abs_diff(edge)
     {
-        return points.to_vec();
+        points[whole].at = to;
+    }
+    let value = value_at(&points, of, to);
+    if (out && to >= edge) || (!out && to <= edge) || value <= floor(of) {
+        return points;
     }
     let ends = if out {
         (value, floor(of))
@@ -88,9 +102,17 @@ pub fn faded(
     let stretch = [(edge.min(to), ends.0), (edge.max(to), ends.1)].map(|(at, value)| CurvePoint {
         at,
         value,
-        curve: straight(of, ends.0, ends.1),
+        curve: shape.unwrap_or_else(|| straight(of, ends.0, ends.1)),
     });
-    replaced(points, out, to, stretch.to_vec())
+    replaced(&points, out, to, stretch.to_vec())
+}
+
+/// Whether the sound of a video clip fades with its picture on the edge `edge`: it has no fade of its own there.
+pub fn sound_follows(opacity: &[CurvePoint], volume: &[CurvePoint], out: bool, edge: u64) -> bool {
+    fade_at(volume, ClipCurve::Volume, out, edge).is_none_or(|[_, sound]| {
+        fade_at(opacity, ClipCurve::Opacity, out, edge)
+            .is_some_and(|[_, picture]| opacity[picture].at == volume[sound].at)
+    })
 }
 
 /// `points` with all from `to` to the edge of the clip, and past it, changed for `stretch`.
@@ -116,6 +138,35 @@ fn replaced(
     }
     stretch.extend_from_slice(&points[next..]);
     stretch
+}
+
+/// `points` without the fade on the edge `edge`, as they were before it was made on a curve that was flat there.
+pub(crate) fn unfaded(
+    points: &[CurvePoint],
+    of: ClipCurve,
+    out: bool,
+    edge: u64,
+) -> Vec<CurvePoint> {
+    let Some([first, whole]) = fade_at(points, of, out, edge) else {
+        return points.to_vec();
+    };
+    // The point where the fade was whole goes too when the curve is the same without it.
+    let beside = if out {
+        whole.checked_sub(1)
+    } else {
+        Some(whole + 1)
+    };
+    let level = beside
+        .and_then(|index| points.get(index))
+        .map_or(full(of), |point| point.value);
+    let flat = points[whole].value == level;
+    let mut rest = points.to_vec();
+    let mut index = 0;
+    rest.retain(|_| {
+        index += 1;
+        index - 1 != first && !(flat && index - 1 == whole)
+    });
+    rest
 }
 
 /// Takes the fade on an edge that was trimmed from `was` to `edge` along with it, as long as it was. `other` is the
@@ -170,6 +221,82 @@ pub(crate) fn with_volume(envelope: &mut Vec<EnvPoint>, edit: impl FnOnce(&mut V
     let mut points = envelope.iter().map(CurvePoint::from).collect();
     edit(&mut points);
     *envelope = points.into_iter().map(EnvPoint::from).collect();
+}
+
+/// The curve `points` of a clip that plays `from` of its file, for one that plays `to`: from the start of it, with the
+/// fade out at its end.
+pub(crate) fn fitted(
+    points: &[CurvePoint],
+    of: ClipCurve,
+    from: Edges,
+    to: Edges,
+) -> Vec<CurvePoint> {
+    // What is before the start of the file is only the value the curve has there.
+    let hidden = from.0.saturating_sub(to.0);
+    let mut moved: Vec<CurvePoint> = points
+        .iter()
+        .filter(|point| point.at >= hidden)
+        .cloned()
+        .collect();
+    let last = points.partition_point(|point| point.at < hidden);
+    if last > 0 && moved.first().is_none_or(|point| point.at > hidden) {
+        moved.insert(
+            0,
+            CurvePoint {
+                at: hidden,
+                value: value_at(points, of, hidden),
+                curve: points[last - 1].curve,
+            },
+        );
+    }
+    for point in &mut moved {
+        point.at = point.at - hidden + to.0.saturating_sub(from.0);
+    }
+    let end = to.0 + (from.1 - from.0);
+    follow_edges(&mut moved, of, (to.0, end), to);
+    moved
+}
+
+/// Calls `edit` with each curve of the clip `id` and the edges of the clip. A clip whose file could not be read keeps the
+/// fades of an older project, which are none of its curves: it is left alone.
+pub(crate) fn clip_curves(
+    timeline: &mut Timeline,
+    id: &str,
+    lengths: &Lengths,
+    mut edit: impl FnMut(ClipCurve, &mut Vec<CurvePoint>, Edges),
+) {
+    for track in &mut timeline.tracks {
+        let length = slots(&mut track.kind, lengths)
+            .into_iter()
+            .find(|slot| slot.id.as_deref().is_some_and(|own| own == id))
+            .map(|slot| slot.len);
+        let Some(length) = length else {
+            continue;
+        };
+        match &mut track.kind {
+            TrackKind::Audio { clips } => {
+                let clip = clips.iter_mut().find(|clip| clip.id == id);
+                if let Some(clip) = clip.filter(|clip| clip.fade_in + clip.fade_out == 0) {
+                    let edges = edges(clip.offset, length);
+                    with_volume(&mut clip.envelope, |points| {
+                        edit(ClipCurve::Volume, points, edges);
+                    });
+                }
+            }
+            TrackKind::Video { clips } => {
+                let clip = clips.iter_mut().find(|clip| clip.id == id);
+                if let Some(clip) = clip.filter(|clip| clip.fade_in + clip.fade_out == 0) {
+                    let edges = edges(clip.offset, length);
+                    edit(ClipCurve::Opacity, &mut clip.opacity, edges);
+                    with_volume(&mut clip.envelope, |points| {
+                        edit(ClipCurve::Volume, points, edges);
+                    });
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
 }
 
 // ---- The fades of projects before format 19 ----
@@ -401,9 +528,43 @@ mod tests {
             fade_at(&both, ClipCurve::Opacity, true, 100_000),
             Some([4, 3])
         );
-        // It fades there already, and a fade of no length is none.
-        assert_eq!(faded(&both, ClipCurve::Opacity, false, 0, 10_000), both);
+        // A fade that is there already takes another length, and one of no length is none.
+        let shorter = faded(&both, ClipCurve::Opacity, false, 0, 10_000);
+        assert_eq!(places(&shorter)[..3], [(0, 0.0), (10, 0.75), (80, 1.0)]);
+        let longer = faded(&both, ClipCurve::Opacity, true, 100_000, 70_000);
+        assert_eq!(
+            places(&longer)[1..],
+            [(50, 0.75), (70, 0.916_666_7), (100, 0.0)]
+        );
         assert_eq!(faded(&[], ClipCurve::Opacity, false, 5_000, 5_000), []);
+    }
+
+    #[test]
+    fn a_fade_that_is_changed_should_keep_its_shape() {
+        let of = ClipCurve::Opacity;
+        let mut points = faded(&[], of, false, 0, 50_000);
+        points[0].curve = EnvCurve::Smooth;
+        for to in [20_000, 80_000] {
+            let changed = faded(&points, of, false, 0, to);
+            assert_eq!(changed[0].curve, EnvCurve::Smooth);
+            assert_eq!(changed[1].at, to);
+            assert_eq!(changed.len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_fade_that_goes_should_leave_the_curve_as_it_was() {
+        let of = ClipCurve::Opacity;
+        for points in [
+            vec![],
+            vec![point(40, 0.5)],
+            vec![point(40, 0.2), point(60, 0.5)],
+        ] {
+            for (out, edge, to) in [(false, 0, 20_000), (true, 100_000, 80_000)] {
+                let there = faded(&points, of, out, edge, to);
+                assert_eq!(places(&unfaded(&there, of, out, edge)), places(&points));
+            }
+        }
     }
 
     #[test]

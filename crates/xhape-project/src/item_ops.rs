@@ -54,6 +54,19 @@ pub enum ItemOp {
         of: ClipCurve,
         index: usize,
     },
+    /// Moves several points together, `by` thousandths of a frame and their values by `value` (see [`moved_points`]).
+    MoveCurvePoints {
+        id: String,
+        of: ClipCurve,
+        indexes: Vec<usize>,
+        by: i64,
+        value: f32,
+    },
+    RemoveCurvePoints {
+        id: String,
+        of: ClipCurve,
+        indexes: Vec<usize>,
+    },
     /// How the curve gets from the point `index` to the next one.
     SetPointCurve {
         id: String,
@@ -156,6 +169,39 @@ fn tidy_value(of: ClipCurve, value: f32) -> Result<f32> {
     })
 }
 
+/// `points` with those at `indexes` moved `by` ticks, keeping their distances and between the ones that stay, and their
+/// values by `value`, each within the range of the curve.
+pub fn moved_points(
+    points: &[CurvePoint],
+    of: ClipCurve,
+    indexes: &[usize],
+    by: i64,
+    value: f32,
+) -> Result<Vec<CurvePoint>> {
+    let mut moved = points.to_vec();
+    let at = |index: usize| i64::try_from(points[index].at).unwrap_or(i64::MAX);
+    let (mut low, mut high) = (i64::MIN, i64::MAX);
+    for &index in indexes {
+        let point = point_mut(&mut moved, index)?;
+        point.value = tidy_value(of, point.value + value)?;
+        match index.checked_sub(1) {
+            None => low = low.max(-at(index)),
+            Some(before) if !indexes.contains(&before) => {
+                low = low.max(at(before) + 1 - at(index));
+            }
+            Some(_) => {}
+        }
+        if index + 1 < points.len() && !indexes.contains(&(index + 1)) {
+            high = high.min(at(index + 1) - 1 - at(index));
+        }
+    }
+    let by = if low <= high { by.clamp(low, high) } else { 0 };
+    for &index in indexes {
+        moved[index].at = points[index].at.saturating_add_signed(by);
+    }
+    Ok(moved)
+}
+
 pub(crate) fn clip_mut<'a>(
     project: &'a mut Project,
     active: &str,
@@ -224,6 +270,33 @@ fn point_mut(points: &mut [CurvePoint], index: usize) -> Result<&mut CurvePoint>
     })
 }
 
+fn remove_points(
+    project: &mut Project,
+    active: &str,
+    id: &str,
+    of: ClipCurve,
+    indexes: &[usize],
+) -> Result<()> {
+    let floor = tidy_value(of, f32::MIN)?;
+    edit_curve(project, active, id, of, |points| {
+        for &index in indexes {
+            point_mut(points, index)?;
+        }
+        let mut index = 0;
+        points.retain(|_| {
+            index += 1;
+            !indexes.contains(&(index - 1))
+        });
+        // The silent end of a fade alone would silence the whole clip.
+        if let [last] = &points[..]
+            && last.value <= floor
+        {
+            points.clear();
+        }
+        Ok(())
+    })
+}
+
 /// Applies `op` to the active timeline `active` of `project`. Returns the id of what it created.
 pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<String>> {
     let mut created = None;
@@ -244,7 +317,11 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
         }
         ItemOp::RenameClip { id, name } => {
             let name = tidy(&name, MAX_CLIP_NAME);
-            clip_mut(project, active, &id)?.name = (!name.is_empty()).then_some(name);
+            let own = match video_clip_mut(project, active, &id) {
+                Ok(clip) => &mut clip.name,
+                Err(_) => &mut clip_mut(project, active, &id)?.name,
+            };
+            *own = (!name.is_empty()).then_some(name);
         }
         ItemOp::AddCurvePoint { id, of, at, value } => {
             let (at, value) = (at.max(0) as u64, tidy_value(of, value)?);
@@ -287,18 +364,20 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
             })?;
         }
         ItemOp::RemoveCurvePoint { id, of, index } => {
-            let floor = tidy_value(of, f32::MIN)?;
-            edit_curve(project, active, &id, of, |points| {
-                point_mut(points, index)?;
-                points.remove(index);
-                // The silent end of a fade alone would silence the whole clip.
-                if let [last] = &points[..]
-                    && last.value <= floor
-                {
-                    points.clear();
-                }
-                Ok(())
-            })?;
+            remove_points(project, active, &id, of, &[index])?;
+        }
+        ItemOp::MoveCurvePoints {
+            id,
+            of,
+            indexes,
+            by,
+            value,
+        } => edit_curve(project, active, &id, of, |points| {
+            *points = moved_points(points, of, &indexes, by, value)?;
+            Ok(())
+        })?,
+        ItemOp::RemoveCurvePoints { id, of, indexes } => {
+            remove_points(project, active, &id, of, &indexes)?;
         }
         ItemOp::SetPointCurve {
             id,
@@ -458,6 +537,21 @@ mod tests {
     }
 
     #[test]
+    fn rename_clip_should_name_a_video_clip_too() {
+        let mut session = Session::default();
+        session
+            .update(crate::model::tests::video_project())
+            .unwrap();
+        let op = ItemOp::RenameClip {
+            id: "cv".into(),
+            name: "Wall".into(),
+        };
+        let mut project = edit(&mut session, op).unwrap();
+        let clip = crate::model::tests::video_clip(&mut project);
+        assert_eq!(clip.name.as_deref(), Some("Wall"));
+    }
+
+    #[test]
     fn removing_a_point_should_not_leave_the_silent_end_of_a_fade_alone() {
         let mut session = session();
         add(&mut session, 0, -60.0).unwrap();
@@ -544,6 +638,50 @@ mod tests {
             ENVELOPE_MAX_DB
         );
         assert!(mv(&mut session, 9, 0, 0.0).is_err());
+    }
+
+    #[test]
+    fn several_points_should_move_together_and_stop_at_the_ones_that_stay() {
+        let mut session = session();
+        for (at, db) in [(0, 0.0), (1000, -6.0), (2000, -60.0), (5000, 0.0)] {
+            add(&mut session, at, db).unwrap();
+        }
+        let mv = |session: &mut Session, by, value| {
+            let op = ItemOp::MoveCurvePoints {
+                id: "c1".into(),
+                of: ClipCurve::Volume,
+                indexes: vec![1, 2],
+                by,
+                value,
+            };
+            points(&edit(session, op).unwrap())
+        };
+        let moved = [(0, 0.0), (1500, -3.0), (2500, -57.0), (5000, 0.0)];
+        assert_eq!(mv(&mut session, 500, 3.0), moved);
+        assert_eq!(
+            mv(&mut session, 90_000, 0.0)[1..3],
+            [(3999, -3.0), (4999, -57.0)]
+        );
+        assert_eq!(
+            mv(&mut session, -90_000, -9.0)[1..3],
+            [(1, -12.0), (1001, -60.0)]
+        );
+    }
+
+    #[test]
+    fn several_points_should_go_at_once_or_not_at_all() {
+        let mut session = session();
+        for at in [0, 1000, 2000] {
+            add(&mut session, at, 0.0).unwrap();
+        }
+        let remove = |indexes| ItemOp::RemoveCurvePoints {
+            id: "c1".into(),
+            of: ClipCurve::Volume,
+            indexes,
+        };
+        assert!(edit(&mut session, remove(vec![0, 7])).is_err());
+        let project = edit(&mut session, remove(vec![2, 0])).unwrap();
+        assert_eq!(points(&project), [(1000, 0.0)]);
     }
 
     #[test]

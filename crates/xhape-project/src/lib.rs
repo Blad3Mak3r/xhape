@@ -2,7 +2,9 @@
 
 mod archive;
 mod bulk_ops;
+mod clipboard;
 mod clips;
+mod crossfade;
 mod cue_ops;
 mod dmx;
 mod dropped;
@@ -54,6 +56,7 @@ pub use show::{ControlKind, Setlist, SetlistEntry, ShowEdit, TimelineControl, Tr
 
 pub use archive::{AssetSource, ProjectArchive, ProjectMeta, open, read_meta, save};
 pub use bulk_ops::{Extent, ItemsOp, Lengths, Ripple};
+pub use clipboard::{Copied, CopiedCurves};
 pub use clips::{ClipOp, apply as apply_clip_op};
 pub use cue_ops::{CueEdited, CueOp, CueTrackKind};
 pub use dmx::{
@@ -65,8 +68,8 @@ pub use error::{ProjectError, Result};
 pub use events::{
     MidiEvent, MidiMessage, MidiPortRef, MscCommand, OscArg, OscDestination, OscEvent,
 };
-pub use fades::{fade_at, faded, settle_fades, straight};
-pub use item_ops::{ItemOp, MAX_TRACK_NAME};
+pub use fades::{fade_at, faded, settle_fades, sound_follows, straight};
+pub use item_ops::{ItemOp, MAX_TRACK_NAME, moved_points};
 pub use marks::{MarksOp, marker_step};
 pub use model::{
     AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, Bezier, ClipCurve, CurvePoint,

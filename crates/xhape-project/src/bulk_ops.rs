@@ -75,13 +75,13 @@ pub struct Extent {
 
 /// One item as the edits see it: where it starts and how long it lasts. `id` is `None` for what is
 /// shifted by ripple but never picked (the orders of an operator track).
-struct Slot<'a> {
-    id: Option<&'a str>,
-    at: &'a mut u64,
-    len: u64,
+pub(crate) struct Slot<'a> {
+    pub id: Option<&'a mut String>,
+    pub at: &'a mut u64,
+    pub len: u64,
 }
 
-fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
+pub(crate) fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
     match kind {
         TrackKind::Audio { clips } => clips
             .iter_mut()
@@ -91,7 +91,7 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
                     let all = lengths.audio.get(&clip.asset).copied().unwrap_or(0);
                     all.saturating_sub(clip.offset)
                 }),
-                id: Some(clip.id.as_str()),
+                id: Some(&mut clip.id),
                 at: &mut clip.start,
             })
             .collect(),
@@ -102,7 +102,7 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
                     let all = lengths.video.get(&clip.asset).copied().unwrap_or(0);
                     all.saturating_sub(clip.offset)
                 }),
-                id: Some(clip.id.as_str()),
+                id: Some(&mut clip.id),
                 at: &mut clip.start,
             })
             .collect(),
@@ -110,7 +110,7 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
             .iter_mut()
             .map(|note| Slot {
                 len: note.length.unwrap_or(0),
-                id: Some(note.id.as_str()),
+                id: Some(&mut note.id),
                 at: &mut note.at,
             })
             .collect(),
@@ -118,7 +118,7 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
             .iter_mut()
             .map(|event| Slot {
                 len: 0,
-                id: Some(event.id.as_str()),
+                id: Some(&mut event.id),
                 at: &mut event.at,
             })
             .collect(),
@@ -126,7 +126,7 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
             .iter_mut()
             .map(|event| Slot {
                 len: 0,
-                id: Some(event.id.as_str()),
+                id: Some(&mut event.id),
                 at: &mut event.at,
             })
             .collect(),
@@ -134,7 +134,7 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
             .iter_mut()
             .map(|scene| Slot {
                 len: 0,
-                id: Some(scene.id.as_str()),
+                id: Some(&mut scene.id),
                 at: &mut scene.at,
             })
             .collect(),
@@ -150,7 +150,22 @@ fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<'a>> {
 }
 
 fn picked(slot: &Slot, ids: &HashSet<&str>) -> bool {
-    slot.id.is_some_and(|id| ids.contains(id))
+    slot.id
+        .as_deref()
+        .is_some_and(|id| ids.contains(id.as_str()))
+}
+
+/// Keeps only the items of a track that `keep` says. The orders of an operator track are not picked, so they stay.
+pub(crate) fn retain(kind: &mut TrackKind, keep: impl Fn(&str) -> bool) {
+    match kind {
+        TrackKind::Audio { clips } => clips.retain(|clip| keep(&clip.id)),
+        TrackKind::Video { clips } => clips.retain(|clip| keep(&clip.id)),
+        TrackKind::Notes { notes } => notes.retain(|note| keep(&note.id)),
+        TrackKind::Midi { events, .. } => events.retain(|event| keep(&event.id)),
+        TrackKind::Osc { events, .. } => events.retain(|event| keep(&event.id)),
+        TrackKind::Dmx { scenes, .. } => scenes.retain(|scene| keep(&scene.id)),
+        TrackKind::Operator { .. } => {}
+    }
 }
 
 /// Refuses an empty pick and ids that are not items of the timeline.
@@ -263,25 +278,12 @@ fn remove_items(
     let everywhere = merge(spans.iter().flatten().copied().collect());
     let mut audio_removed = false;
     for (track, own) in timeline.tracks.iter_mut().zip(spans) {
-        match &mut track.kind {
-            TrackKind::Audio { clips } => {
-                let before = clips.len();
-                clips.retain(|clip| !ids.contains(clip.id.as_str()));
-                audio_removed |= clips.len() != before;
-            }
-            TrackKind::Video { clips } => clips.retain(|clip| !ids.contains(clip.id.as_str())),
-            TrackKind::Notes { notes } => notes.retain(|note| !ids.contains(note.id.as_str())),
-            TrackKind::Midi { events, .. } => {
-                events.retain(|event| !ids.contains(event.id.as_str()));
-            }
-            TrackKind::Osc { events, .. } => {
-                events.retain(|event| !ids.contains(event.id.as_str()));
-            }
-            TrackKind::Dmx { scenes, .. } => {
-                scenes.retain(|scene| !ids.contains(scene.id.as_str()));
-            }
-            TrackKind::Operator { .. } => {}
-        }
+        let audio = matches!(track.kind, TrackKind::Audio { .. });
+        audio_removed |= audio
+            && slots(&mut track.kind, lengths)
+                .iter()
+                .any(|slot| picked(slot, ids));
+        retain(&mut track.kind, |id| !ids.contains(id));
         let gaps = match ripple {
             Ripple::Off => Vec::new(),
             Ripple::Track => merge(own),
@@ -313,7 +315,7 @@ fn remove_items(
     Ok(())
 }
 
-fn timeline_mut<'a>(project: &'a mut Project, id: &str) -> Result<&'a mut Timeline> {
+pub(crate) fn timeline_mut<'a>(project: &'a mut Project, id: &str) -> Result<&'a mut Timeline> {
     project
         .timelines
         .iter_mut()
@@ -484,7 +486,7 @@ mod tests {
             .map(|track| {
                 slots(&mut track.kind, &none)
                     .into_iter()
-                    .map(|slot| (slot.id.unwrap_or("").to_string(), *slot.at))
+                    .map(|slot| (slot.id.cloned().unwrap_or_default(), *slot.at))
                     .collect()
             })
             .collect()
