@@ -1,0 +1,343 @@
+//! What the pages of the web remote draw, read from the show and the grid, and what they ask for, handed to the thread
+//! that the MIDI and OSC controllers use. Words are left to the page, which is in the language of the device: a name
+//! that is missing goes as the key of what to call it.
+
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use serde_json::{Value, json};
+use xhape_core::Timecode;
+use xhape_engine::control::ControlAction;
+use xhape_engine::control_in::Input;
+use xhape_engine::cues::Cue;
+use xhape_project::Project;
+use xhape_project::vj::Vj;
+use xhape_project::vj_mapping::{Command, Target};
+use xhape_web::{Action, Fader, Mode, Scene, Show};
+
+use crate::App;
+use crate::live_view::follow;
+use crate::show::ShowState;
+use crate::vj::{GridState, play_state};
+use crate::vj_view::grid::{ClipLabel, MAX_TRANSITION, clip_label, clock};
+
+pub struct AppShow {
+    app: Weak<App>,
+    /// The parts that only an edit changes, with the project and the revision they were made of.
+    grid: Mutex<Option<(GridKey, [String; 2])>>,
+}
+
+type GridKey = (String, u64);
+
+impl AppShow {
+    pub fn new(app: &Arc<App>) -> Self {
+        Self {
+            app: Arc::downgrade(app),
+            grid: Mutex::default(),
+        }
+    }
+
+    /// The grid and its levels, made again only when the project changed.
+    fn grid(&self, app: &App) -> Option<[String; 2]> {
+        let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
+        let project = session.vj_project()?;
+        let (id, revision) = session.recovery_revision();
+        let mut held = self.grid.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(((held_id, held_revision), parts)) = &*held
+            && held_id == id
+            && *held_revision == revision
+        {
+            return Some(parts.clone());
+        }
+        let parts = [grid(project).to_string(), levels(&project.vj).to_string()];
+        *held = Some(((id.to_owned(), revision), parts.clone()));
+        Some(parts)
+    }
+}
+
+impl Show for AppShow {
+    fn scene(&self) -> Scene {
+        let Some(app) = self.app.upgrade() else {
+            return Scene::default();
+        };
+        if let Some([grid, levels]) = self.grid(&app) {
+            let air = play_state(&app).map(|state| air(&state));
+            return Scene {
+                mode: Some(Mode::Vj),
+                parts: vec![
+                    ("grid", grid),
+                    ("levels", levels),
+                    ("air", air.unwrap_or_default().to_string()),
+                ],
+            };
+        }
+        let open = app
+            .session()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .project_name()
+            .map(str::to_owned);
+        match (open, app.show_state()) {
+            (None, _) => Scene::default(),
+            (Some(_), Some(show)) => Scene {
+                mode: Some(Mode::Cue),
+                parts: cue_parts(&show),
+            },
+            // On the timeline, or live with no setlist prepared.
+            (Some(name), None) => Scene {
+                mode: Some(Mode::Cue),
+                parts: vec![(
+                    "show",
+                    json!({ "ready": false, "project": name }).to_string(),
+                )],
+            },
+        }
+    }
+
+    fn act(&self, action: Action) {
+        if let Some(app) = self.app.upgrade() {
+            app.control_input(input(action));
+        }
+    }
+
+    fn devices_changed(&self) {
+        if let Some(app) = self.app.upgrade() {
+            app.web_changed();
+        }
+    }
+}
+
+/// What a device asks for, as a controller would say it.
+fn input(action: Action) -> Input {
+    let vj = |target, command| Input::Vj(target, command);
+    match action {
+        Action::Go => Input::Action(ControlAction::Go),
+        Action::Devamp => Input::Action(ControlAction::Devamp),
+        Action::CancelDevamp => Input::Action(ControlAction::CancelDevamp),
+        Action::Play => Input::Action(ControlAction::Play),
+        Action::Pause => Input::Action(ControlAction::Pause),
+        Action::Stop => Input::Action(ControlAction::Stop),
+        Action::Cue { number } => Input::Action(ControlAction::GotoCue(number)),
+        Action::Press { clip } => vj(Target::ClipLaunch { clip }, Command::Press),
+        Action::Release { clip } => vj(Target::ClipLaunch { clip }, Command::Release),
+        Action::Column { column } => vj(Target::ColumnLaunch { column }, Command::Press),
+        Action::StopLayer { layer } => vj(Target::LayerStop { layer }, Command::Press),
+        Action::StopAll => vj(Target::StopAll, Command::Press),
+        Action::Deck { deck } => vj(Target::DeckSelect { deck }, Command::Press),
+        Action::Fader {
+            layer,
+            fader,
+            value,
+        } => match fader {
+            Fader::Master => vj(Target::LayerMaster { layer }, Command::Value(value)),
+            Fader::Video => vj(Target::LayerOpacity { layer }, Command::Value(value)),
+            Fader::Audio => vj(Target::LayerVolume { layer }, Command::Value(value)),
+            Fader::Transition => vj(
+                Target::LayerTransition { layer },
+                Command::Value(value * MAX_TRANSITION),
+            ),
+        },
+        Action::Master { value } => vj(Target::CompositionMaster, Command::Value(value)),
+        Action::Blackout { on } => vj(Target::Blackout, Command::Switch(on)),
+    }
+}
+
+// ---- CUE ----
+
+fn cue_parts(show: &ShowState) -> Vec<(&'static str, String)> {
+    let live = &show.live;
+    let entries: Vec<Value> = show
+        .running_order
+        .iter()
+        .map(|entry| {
+            json!({
+                "id": entry.entry.id,
+                "number": entry.entry.number,
+                "name": entry.entry.name,
+                "status": entry.status,
+            })
+        })
+        .collect();
+    let cues: Vec<Value> = show.cues.iter().map(cue).collect();
+    let running: Vec<Value> = live
+        .running
+        .iter()
+        .map(|run| json!({ "id": run.cue_id, "left": run.remaining, "progress": thousandths(f64::from(run.progress)) }))
+        .collect();
+    let notes: Vec<Value> = live
+        .notes
+        .iter()
+        .map(|note| json!({ "id": note.cue_id, "text": note.text, "left": note.remaining }))
+        .collect();
+    let timecode = Timecode::from_frames(show.position.frame, show.frame_rate);
+    vec![
+        (
+            "show",
+            json!({
+                "ready": true,
+                "setlist": show.setlist_name,
+                "entries": entries,
+                "name": show.name,
+                "notes": show.notes,
+                "duration": show.duration_text,
+            })
+            .to_string(),
+        ),
+        ("cues", json!(cues).to_string()),
+        (
+            "statuses",
+            json!({ "each": live.statuses, "follow": follow(Some(live)) }).to_string(),
+        ),
+        (
+            "tick",
+            json!({
+                "clock": timecode.display(show.frame_rate),
+                "state": show.position.state,
+                "status": show.tick.status,
+                "go": show.tick.go,
+                "devampPending": show.tick.devamp_pending,
+                "next": live.next.as_ref().map(|next| json!({ "id": next.cue_id, "left": next.text })),
+                "running": running,
+                "notes": notes,
+                "sendsFailed": show.sends_failed,
+            })
+            .to_string(),
+        ),
+    ]
+}
+
+fn cue(cue: &Cue) -> Value {
+    let word = match cue.action {
+        Some(action) => Some(format!("action.{}", action.key())),
+        None if cue.name.trim().is_empty() => Some(format!("kind.{}", cue.kind.key())),
+        None => None,
+    };
+    json!({
+        "id": cue.id,
+        "number": cue.number,
+        "name": cue.name,
+        "word": word,
+        "detail": cue.detail,
+        "kind": cue.kind,
+        "track": cue.track_name,
+        "color": cue.color,
+        "time": cue.timecode,
+        "duration": cue.duration,
+    })
+}
+
+// ---- VJ ----
+
+/// The grid as the page draws it: the top layer first, and the clips of the deck shown.
+fn grid(project: &Project) -> Value {
+    let vj = &project.vj;
+    let deck = vj
+        .decks
+        .iter()
+        .find(|deck| deck.id == vj.deck)
+        .or(vj.decks.first());
+    let columns = deck.map(|deck| deck.columns.as_slice()).unwrap_or_default();
+    let layers: Vec<Value> = vj
+        .layers
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(at, layer)| {
+            let clips: Vec<Value> = columns
+                .iter()
+                .enumerate()
+                .map(|(place, column)| {
+                    layer
+                        .clips
+                        .iter()
+                        .find(|clip| {
+                            if layer.global {
+                                clip.slot == Some(place)
+                            } else {
+                                clip.column.as_ref() == Some(&column.id)
+                            }
+                        })
+                        .map_or(Value::Null, |clip| {
+                            let (name, word) = match clip_label(clip, &project.videos, &vj.graphs) {
+                                ClipLabel::Named(name)
+                                | ClipLabel::Video(name)
+                                | ClipLabel::Graph(Some(name)) => (Some(name), None),
+                                ClipLabel::Generator(kind) => {
+                                    (None, Some(format!("generator.{kind}")))
+                                }
+                                ClipLabel::Graph(None) => {
+                                    (None, Some("generator.graphMissing".into()))
+                                }
+                            };
+                            let held = clip.trigger == xhape_project::vj::Trigger::Piano;
+                            json!({ "id": clip.id, "name": name, "word": word, "held": held })
+                        })
+                })
+                .collect();
+            json!({
+                "id": layer.id,
+                "number": at + 1,
+                "name": layer.name,
+                "color": layer.color.map(xhape_project::vj::LayerColor::rgb),
+                "clips": clips,
+            })
+        })
+        .collect();
+    let named = |id: &str, name: &Option<String>| json!({ "id": id, "name": name });
+    json!({
+        "decks": vj.decks.iter().map(|deck| named(&deck.id, &deck.name)).collect::<Vec<_>>(),
+        "deck": deck.map(|deck| &deck.id),
+        "columns": columns.iter().map(|column| named(&column.id, &column.name)).collect::<Vec<_>>(),
+        "layers": layers,
+        "maxTransition": MAX_TRANSITION,
+    })
+}
+
+/// The faders of each layer, from 0 to 1.
+fn levels(vj: &Vj) -> Value {
+    vj.layers
+        .iter()
+        .map(|layer| {
+            let level = json!({
+                "master": layer.master,
+                "video": layer.opacity,
+                "audio": layer.volume,
+                "transition": layer.transition / MAX_TRANSITION,
+            });
+            (layer.id.clone(), level)
+        })
+        .collect()
+}
+
+/// What plays and what waits for its beat.
+fn air(state: &GridState) -> Value {
+    let playing: Vec<Value> = state
+        .playing
+        .iter()
+        .map(|clip| {
+            json!({
+                "layer": clip.layer,
+                "clip": clip.clip,
+                "progress": clip.progress.map(thousandths),
+                "left": clip.remaining.map(clock),
+                "stopping": clip.stopping,
+            })
+        })
+        .collect();
+    let waiting: Vec<Value> = state
+        .pending
+        .iter()
+        .map(|clip| json!({ "clip": clip.clip, "beats": clip.left.ceil() as u64 }))
+        .collect();
+    json!({
+        "playing": playing,
+        "waiting": waiting,
+        "column": state.column,
+        "master": state.master,
+        "blackout": state.blackout,
+    })
+}
+
+/// A fraction with the digits a bar can show: fewer to send.
+fn thousandths(fraction: f64) -> f64 {
+    (fraction * 1000.0).round() / 1000.0
+}

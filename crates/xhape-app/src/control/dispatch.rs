@@ -82,6 +82,8 @@ impl Dispatcher {
             }
             Input::Dmx(frame) => self.vj.dmx(&frame, commands),
             Input::Key(message) => self.vj.key(&message, commands),
+            Input::Vj(target, command) => commands.push((target, command)),
+            Input::Action(action) => self.execute(action),
             Input::Osc(message) => {
                 if self.vj.osc(&message, commands) {
                     return;

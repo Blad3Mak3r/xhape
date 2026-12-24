@@ -53,6 +53,7 @@ use self::dispatch::*;
 use self::lights::*;
 use self::midi::{MidiLink, SharedLinkState, read};
 pub use self::prefs::normalize;
+pub(crate) use self::prefs::save_json;
 use self::prefs::*;
 
 const FILE_NAME: &str = "control.json";
@@ -252,7 +253,12 @@ impl App {
 
     /// A key the window heard in a VJ show, pressed or let go, for the mappings (or to learn).
     pub fn control_key(&self, key: KeyMsg) {
-        self.control.key(key);
+        self.control.send(Input::Key(key));
+    }
+
+    /// What a device of the web remote asked for, already told from what it may not do.
+    pub(crate) fn control_input(&self, input: Input) {
+        self.control.send(input);
     }
 
     /// Starts or cancels waiting for a trigger to learn: the next one is announced with

@@ -49,6 +49,11 @@ pub(crate) fn play(
     Ok(answer)
 }
 
+/// What the grid plays now; `None` when no VJ show is open.
+pub(crate) fn play_state(app: &App) -> Option<GridState> {
+    play(app, |_, _, _| Ok(())).ok()
+}
+
 /// Where the playhead of `clip` is while `grid` plays it, 0 to 1 of its length.
 pub(crate) fn position(app: &App, grid: &mut Grid, vj: &Vj, bpm: f64, clip: &str) -> Option<f64> {
     let probes = app.video_probes();

@@ -48,7 +48,7 @@ pub(super) fn load(file: &Path) -> ControlPrefs {
 }
 
 /// Writes through a temporary file, so a failed write leaves the old preferences as they were.
-pub(super) fn save(file: &Path, prefs: &ControlPrefs) -> io::Result<()> {
+pub(crate) fn save_json(file: &Path, prefs: &impl Serialize) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }

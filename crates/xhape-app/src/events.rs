@@ -49,6 +49,8 @@ pub enum Event {
     VjControl(Box<Controlled>),
     /// The control the user touched while learning the source of a VJ mapping.
     VjLearned(Source),
+    /// The web remote was switched, or its devices changed.
+    WebChanged(crate::web::WebSummary),
     /// The key the learn refused because the app uses it.
     VjLearnRefused(Source),
 }

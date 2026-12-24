@@ -42,6 +42,7 @@ pub mod vj_view;
 pub mod voice;
 mod voice_jobs;
 pub mod watch;
+pub mod web;
 pub mod windows;
 
 use std::sync::{Arc, Mutex, RwLock};
@@ -78,6 +79,7 @@ pub struct App {
     recording: SharedRecording,
     frame_streams: FrameStreams,
     windowing: RwLock<Arc<dyn Windowing>>,
+    web: web::Web,
     updates: update::Updates,
     pending_open: windows::PendingOpen,
 }
@@ -110,6 +112,7 @@ impl App {
             recording: SharedRecording::default(),
             frame_streams: FrameStreams::default(),
             windowing: RwLock::new(Arc::new(video::windowing::NoWindowing)),
+            web: web::Web::default(),
             updates: update::Updates::default(),
             pending_open: windows::PendingOpen::default(),
         }
