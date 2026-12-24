@@ -444,6 +444,10 @@ pub enum Action {
     // `Key`, are for the window to do: it types over a name, asks first, moves the playhead, or runs the key's action.
     RenameTrack(String),
     RenameClip(String),
+    /// Copies the curves of the clip, to paste them on others.
+    CopyCurves(String),
+    /// Pastes them on the clips that are selected.
+    PasteCurves,
     /// Types the value of a point of a curve of the clip `id`.
     TypePoint {
         id: String,
@@ -565,6 +569,8 @@ impl Action {
             Action::Rename(_)
             | Action::RenameTrack(_)
             | Action::RenameClip(_)
+            | Action::CopyCurves(_)
+            | Action::PasteCurves
             | Action::TypePoint { .. }
             | Action::RenameTimeline(_)
             | Action::RemoveTimeline(_)

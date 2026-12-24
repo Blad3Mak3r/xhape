@@ -37,8 +37,8 @@ use xhape_app::timeline_view::scale::{
 };
 use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
 use xhape_project::{
-    BeatSegment, Bezier, ClipCurve, ENVELOPE_TICKS_PER_FRAME, EnvCurve, Project, TempoChange,
-    TempoMap, Timeline, TimelineControl,
+    BeatSegment, Bezier, ClipCurve, ENVELOPE_TICKS_PER_FRAME, EnvCurve, ItemOp, Project,
+    TempoChange, TempoMap, Timeline, TimelineControl, moved_points,
 };
 
 use crate::editor;
@@ -124,7 +124,7 @@ pub struct TimelineView {
     /// The track whose header was clicked, shown in the panel while no item is selected.
     selected_track: Option<String>,
     /// The point of a curve that was pressed last, as the clip, the curve and its index, while that clip stays selected.
-    selected_point: Option<(String, ClipCurve, usize)>,
+    selected_point: Option<(String, ClipCurve, Vec<usize>)>,
     /// What the SELECTION panel lists now, and the model it is drawn from.
     panel: Option<Panel>,
     inspector: Rc<VecModel<InspectorRow>>,
@@ -452,6 +452,16 @@ impl TimelineView {
             &self.media,
             &Words { say },
         );
+        // An undo can take points away that were selected.
+        if let Some((id, of, picked)) = &mut self.selected_point {
+            let count = self.lanes.index.get(id.as_str()).map_or(0, |&(l, i)| {
+                self.lanes.lanes[l].items[i].points(*of).len()
+            });
+            picked.retain(|index| *index < count);
+            if picked.is_empty() {
+                self.selected_point = None;
+            }
+        }
         let (num, den) = timeline.timecode.frame_rate.fraction();
         self.fps = num as f64 / den as f64;
         self.segments = TempoMap::of(timeline).beat_segments(self.fps);
@@ -566,6 +576,11 @@ impl TimelineView {
             scale: self.scale,
         };
         let chosen = self.selected.first().and_then(|id| self.chosen(id));
+        let points = self
+            .selected
+            .first()
+            .and_then(|id| self.points(id))
+            .map(|(of, picked)| (of, picked.to_vec()));
         for (at, lane) in self.lanes.lanes.iter().enumerate() {
             // A lane under or over the viewport is not drawn: its pool is left as it was.
             let below = lane.y > self.scroll_y + self.view_h;
@@ -580,15 +595,20 @@ impl TimelineView {
                     && let Some(&(l, i)) = self.lanes.index.get(&slot.id)
                 {
                     let chosen = chosen.filter(|_| self.selected[0] == slot.id);
+                    let points = points.as_ref().filter(|_| self.selected[0] == slot.id);
                     let lane = &self.lanes.lanes[l];
                     slot.chosen = lane
                         .curves(&lane.items[i], self.px)
                         .iter()
-                        .flat_map(|(strip, points)| {
+                        .flat_map(|(strip, all)| {
                             let of = strip.of;
-                            blocks::env_squares(points, strip)
+                            blocks::env_squares(all, strip)
                                 .into_iter()
-                                .filter(move |&(index, ..)| chosen == Some((of, index)))
+                                .filter(move |(index, ..)| {
+                                    points.is_some_and(|(curve, picked)| {
+                                        *curve == of && picked.contains(index)
+                                    })
+                                })
                                 .map(|(_, x, y)| (x, y))
                         })
                         .collect();

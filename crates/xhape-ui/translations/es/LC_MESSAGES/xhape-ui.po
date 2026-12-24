@@ -1088,8 +1088,8 @@ msgid "Name"
 msgstr "Nombre"
 
 msgctxt "clip.label.hint"
-msgid "Leave it empty to use the audio file name, {0}."
-msgstr "Déjalo vacío para usar el nombre del archivo de audio, {0}."
+msgid "Leave it empty to use the file name, {0}."
+msgstr "Déjalo vacío para usar el nombre del archivo, {0}."
 
 msgctxt "track.mute"
 msgid "Mute {0}"
@@ -1478,6 +1478,22 @@ msgstr "Añadir punto de opacidad aquí"
 msgctxt "envelope.removePoint"
 msgid "Remove point"
 msgstr "Quitar punto"
+
+msgctxt "envelope.removePoints"
+msgid "Remove selected points"
+msgstr "Quitar los puntos seleccionados"
+
+msgctxt "curves.copy"
+msgid "Copy curves"
+msgstr "Copiar las curvas"
+
+msgctxt "curves.paste"
+msgid "Paste curves"
+msgstr "Pegar las curvas"
+
+msgctxt "context.pasteHere"
+msgid "Paste here"
+msgstr "Pegar aquí"
 
 msgctxt "envelope.remove"
 msgid "Remove volume envelope"
@@ -3751,6 +3767,18 @@ msgctxt "menu.split"
 msgid "Split at playhead"
 msgstr "Dividir en el cursor"
 
+msgctxt "menu.cut"
+msgid "Cut"
+msgstr "Cortar"
+
+msgctxt "menu.copy"
+msgid "Copy"
+msgstr "Copiar"
+
+msgctxt "menu.paste"
+msgid "Paste at playhead"
+msgstr "Pegar en el cabezal"
+
 msgctxt "menu.addSong"
 msgid "Add song…"
 msgstr "Añadir canción…"
@@ -4143,6 +4171,18 @@ msgctxt "shortcuts.action.selectAll"
 msgid "Select all"
 msgstr "Seleccionar todo"
 
+msgctxt "shortcuts.action.cut"
+msgid "Cut"
+msgstr "Cortar"
+
+msgctxt "shortcuts.action.copy"
+msgid "Copy"
+msgstr "Copiar"
+
+msgctxt "shortcuts.action.paste"
+msgid "Paste at playhead"
+msgstr "Pegar en el cabezal"
+
 msgctxt "shortcuts.action.delete"
 msgid "Delete selection"
 msgstr "Borrar la selección"
@@ -4450,6 +4490,18 @@ msgstr "Nota añadida"
 msgctxt "status.splitNeedsClip"
 msgid "Select a clip to split it"
 msgstr "Selecciona un clip para dividirlo"
+
+msgctxt "status.copied"
+msgid "Copied"
+msgstr "Copiado"
+
+msgctxt "status.curvesCopied"
+msgid "Curves copied. Paste them from the menu of another clip"
+msgstr "Curvas copiadas. Pégalas desde el menú de otro clip"
+
+msgctxt "status.nothingToPaste"
+msgid "There is nothing copied that fits this timeline"
+msgstr "No hay nada copiado que encaje en este timeline"
 
 msgctxt "status.cursor"
 msgid "Cursor"

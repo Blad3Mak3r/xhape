@@ -718,6 +718,14 @@ pub enum Request {
         id: String,
         name: String,
     },
+    /// What was copied (see [`App::timeline_copy`]), with its first item at the frame `at`.
+    Paste {
+        at: u64,
+    },
+    /// The curves that were copied, on the clips `ids`.
+    PasteCurves {
+        ids: Vec<String>,
+    },
     RenameTimeline {
         id: String,
         name: String,
@@ -824,6 +832,32 @@ impl NewTrack {
     }
 }
 
+impl Request {
+    /// Whether it can change which clips of a track overlap. A cut leaves each half where it was.
+    fn moves_clips(&self) -> bool {
+        matches!(
+            self,
+            Self::Move { .. }
+                | Self::Remove { .. }
+                | Self::Trim { .. }
+                | Self::Paste { .. }
+                | Self::VideoClip {
+                    op: VideoClipOp::Move,
+                    ..
+                }
+                | Self::Item(ItemOp::MoveItem { .. } | ItemOp::DuplicateClip { .. })
+        )
+    }
+
+    /// Whether it puts new items on the timeline that are copies of others, which are then the ones selected.
+    pub fn adds_copies(&self) -> bool {
+        matches!(
+            self,
+            Self::Paste { .. } | Self::Item(ItemOp::DuplicateClip { .. })
+        )
+    }
+}
+
 impl App {
     /// An edit of the voice operator's tracks, with the errors of the project (the window shows their words).
     fn operator(&self, project: Project, op: OperatorOp) -> Result<ProjectState> {
@@ -835,7 +869,16 @@ impl App {
 
     /// Makes `request` on the active timeline of `project`; the answer is the project with the edit made.
     pub fn timeline_edit(&self, project: Project, request: Request) -> Result<ProjectState> {
+        if request.moves_clips() {
+            return self.crossfaded(project, |project| self.request(project, request));
+        }
+        self.request(project, request)
+    }
+
+    fn request(&self, project: Project, request: Request) -> Result<ProjectState> {
         match request {
+            Request::Paste { at } => self.paste_items(project, at),
+            Request::PasteCurves { ids } => self.paste_curves(project, &ids),
             Request::Move { ids, delta, ripple } => {
                 self.items_edit(project, ItemsOp::Move { ids, delta, ripple })
             }
@@ -1370,6 +1413,78 @@ mod tests {
         );
         assert_eq!(snap_point(23.0, &[], &grid, 1.0).frame, 20.0);
         assert!(!snap_point(25.0, &[], &grid, 8.0).landed());
+    }
+
+    fn app(name: &str) -> App {
+        let scratch = std::env::temp_dir().join(name);
+        App::new(crate::Paths {
+            data: scratch.join("data"),
+            logs: scratch.join("logs"),
+            cache: scratch.join("cache"),
+        })
+    }
+
+    /// A show with two clips of a song, of 100 frames, at 0 and 200.
+    fn song() -> Project {
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        project.assets.push(xhape_project::AudioAsset {
+            id: "a".into(),
+            name: "Song".into(),
+            file: "audio/a.wav".into(),
+            link: None,
+            bpm: None,
+        });
+        project.timelines[0].tracks.push(track(
+            "t",
+            TrackKind::Audio {
+                clips: vec![clip("c1", 0, 100), clip("c2", 200, 100)],
+            },
+        ));
+        project
+    }
+
+    fn clips(project: &Project) -> Vec<AudioClip> {
+        match &project.timelines[0].tracks[0].kind {
+            TrackKind::Audio { clips } => clips.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn a_clip_moved_over_another_should_cross_with_it_until_it_leaves() {
+        let app = app("xhape-crossfade-edit-test");
+        let project = song();
+        let by = |delta| Request::Move {
+            ids: vec!["c2".into()],
+            delta,
+            ripple: Ripple::Off,
+        };
+        let over = app.timeline_edit(project.clone(), by(-120)).unwrap();
+        assert!(clips(&over.project).iter().all(|c| c.envelope.len() == 2));
+        let back = app.timeline_edit(over.project, by(120)).unwrap();
+        assert_eq!(clips(&back.project), clips(&project));
+    }
+
+    #[test]
+    fn what_is_copied_should_be_pasted_only_in_the_show_it_came_from() {
+        let app = app("xhape-clipboard-edit-test");
+        let project = song();
+        assert!(!app.timeline_copy(project.clone(), &[]).unwrap());
+        assert_eq!(app.timeline_pasteable(), Default::default());
+        let ids = ["c2".to_owned()];
+        assert!(app.timeline_copy(project.clone(), &ids).unwrap());
+        assert!(app.timeline_pasteable().items);
+        let paste = Request::Paste { at: 400 };
+        let pasted = app.timeline_edit(project, paste.clone()).unwrap();
+        let starts: Vec<_> = clips(&pasted.project).iter().map(|c| c.start).collect();
+        assert_eq!(starts, [0, 200, 400]);
+        let other = app
+            .session
+            .lock()
+            .unwrap()
+            .new_project("Other", FrameRate::Fps25);
+        assert!(!app.timeline_pasteable().items);
+        assert!(app.timeline_edit(other, paste).is_err());
     }
 
     #[test]

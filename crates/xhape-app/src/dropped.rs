@@ -37,7 +37,7 @@ impl App {
         log::info!("{} files dropped on the timeline", paths.len());
         let rate = {
             let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-            s.update(project)?;
+            s.update(project.clone())?;
             s.active_timeline_copy()
                 .ok_or_else(|| ProjectError::Invalid("no timeline".into()))?
                 .timecode
@@ -57,11 +57,9 @@ impl App {
             }
         }
         let skipped = paths.len() - staged.len();
-        let state = self
-            .session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drop_on_timeline(staged, track, at)?;
+        let state = self.crossfaded(project, |_| {
+            self.run(|s| s.drop_on_timeline(staged, track, at))
+        })?;
         Ok(DropPlaced { state, skipped })
     }
 

@@ -46,6 +46,13 @@ impl TimelineView {
         self.point_at(at, of, index).map(|_| (at, of, index))
     }
 
+    /// The points the keys act on, when there are several.
+    pub(super) fn several(&self) -> Option<Vec<usize>> {
+        let (id, ..) = self.selected_point.as_ref()?;
+        let (_, picked) = self.points(id)?;
+        (picked.len() > 1).then(|| picked.to_vec())
+    }
+
     /// Lets go of the point that was pressed last. False when there was none.
     pub fn drop_point(&mut self, window: &EditorWindow) -> bool {
         let had = self.selected_point.take().is_some();
@@ -55,14 +62,15 @@ impl TimelineView {
         had
     }
 
-    /// Delete with a point chosen: it goes, and the clip stays.
+    /// Delete with points chosen: they go, and the clip stays.
     pub fn delete_point_request(&mut self) -> Option<Request> {
         let ((l, i), of, index) = self.point()?;
+        let several = self.several();
         self.selected_point = None;
-        Some(Request::EnvelopeRemove {
-            id: self.lanes.lanes[l].items[i].id.clone(),
-            of,
-            index,
+        let id = self.lanes.lanes[l].items[i].id.clone();
+        Some(match several {
+            Some(indexes) => Request::Item(ItemOp::RemoveCurvePoints { id, of, indexes }),
+            None => Request::EnvelopeRemove { id, of, index },
         })
     }
 
@@ -79,6 +87,20 @@ impl TimelineView {
             ClipCurve::Volume => 1.0,
             ClipCurve::Opacity => 0.05,
         };
+        if let Some(indexes) = self.several() {
+            let by = frames * ENVELOPE_TICKS_PER_FRAME as i64;
+            let value = steps as f32 * step;
+            let to = moved_points(points, of, &indexes, by, value).ok()?;
+            return Some((to != *points).then(|| {
+                Request::Item(ItemOp::MoveCurvePoints {
+                    id: item.id.clone(),
+                    of,
+                    indexes,
+                    by,
+                    value,
+                })
+            }));
+        }
         let tick = was.at as f64 + frames as f64 * ENVELOPE_TICKS_PER_FRAME as f64;
         let value = was.value + steps as f32 * step;
         let to = &blocks::preview_move(points, index, tick, value, strip)[index];
@@ -276,9 +298,30 @@ impl TimelineView {
         }
     }
 
+    /// Every item, or every point of the curve that has one chosen.
     pub fn select_all(&mut self, window: &EditorWindow) {
+        if let Some(((l, i), of, index)) = self.point() {
+            let item = &self.lanes.lanes[l].items[i];
+            let others = (0..item.points(of).len()).filter(|at| *at != index);
+            let picked = others.chain([index]).collect();
+            self.selected_point = Some((item.id.clone(), of, picked));
+            self.update(window);
+            return;
+        }
         let all = self.lanes.all_ids();
         self.set_selection(window, all);
+    }
+
+    pub fn all_ids(&self) -> Vec<String> {
+        self.lanes.all_ids()
+    }
+
+    /// Selects the items that were not among `before`.
+    pub fn select_new(&mut self, window: &EditorWindow, before: &[String]) {
+        let before: HashSet<&String> = before.iter().collect();
+        let mut new = self.lanes.all_ids();
+        new.retain(|id| !before.contains(id));
+        self.set_selection(window, new);
     }
 
     pub fn deselect(&mut self, window: &EditorWindow) {

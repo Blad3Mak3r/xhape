@@ -179,7 +179,7 @@ impl CueEditor {
                     (f64::from(x), f64::from(y)),
                     playhead,
                 );
-                e.show_menu(&context::menu(&spot));
+                e.show_menu(&context::menu(&spot, e.app.timeline_pasteable()));
                 e.after_edit_state();
             }
         });
@@ -199,12 +199,13 @@ impl CueEditor {
                 };
                 if let (Some(id), Ok(index)) = (id, usize::try_from(index)) {
                     let locked = e.playing();
-                    e.show_menu(&context::menu(&context::Spot::Tab {
+                    let tab = context::Spot::Tab {
                         id,
                         index,
                         count,
                         locked,
-                    }));
+                    };
+                    e.show_menu(&context::menu(&tab, Default::default()));
                 }
             }
         });
@@ -394,6 +395,19 @@ impl CueEditor {
             }
             Action::RenameClip(id) => {
                 self.timeline.borrow_mut().rename_clip(&self.window, id);
+                return;
+            }
+            Action::CopyCurves(id) => {
+                let project = self.state.borrow().document.project().clone();
+                match self.app.timeline_copy_curves(project, id) {
+                    Ok(_) => self.tell("status.curvesCopied"),
+                    Err(err) => self.tell_error(&err.to_string()),
+                }
+                return;
+            }
+            Action::PasteCurves => {
+                let ids = self.timeline.borrow().selection().to_vec();
+                self.edit(Request::PasteCurves { ids });
                 return;
             }
             Action::TypePoint { id, of, index } => {

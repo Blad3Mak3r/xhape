@@ -346,6 +346,9 @@ impl Run {
             "viewEdit" => Self::ViewEdit,
             "viewLive" => Self::ViewLive,
             "panic" => Self::Panic,
+            "cut" => Self::CutClip,
+            "copy" => Self::CopyClip,
+            "paste" => Self::PasteClip,
             "selectAll" => Self::SelectAll,
             "previousItem" => Self::StepItem(false),
             "nextItem" => Self::StepItem(true),
@@ -462,6 +465,8 @@ pub struct Menu {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EditMenu {
     pub has_selection: bool,
+    /// Whether something that was copied can go on this timeline.
+    pub can_paste: bool,
     pub snap: bool,
     /// The magnet's sources: grid, items, playhead, markers.
     pub sources: [bool; 4],
@@ -621,6 +626,12 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                 Row::rule(),
                 Row::item("menu.split", Some("split"), Some(Run::Split))
                     .off(locked || !s.edit.has_selection),
+                Row::item("menu.cut", Some("cut"), Some(Run::CutClip))
+                    .off(locked || !s.edit.has_selection),
+                Row::item("menu.copy", Some("copy"), Some(Run::CopyClip))
+                    .off(!s.edit.has_selection),
+                Row::item("menu.paste", Some("paste"), Some(Run::PasteClip))
+                    .off(locked || !s.edit.can_paste),
                 Row::item("menu.delete", Some("delete"), Some(Run::Delete))
                     .off(locked || !s.edit.has_selection),
                 Row::item("menu.selectAll", Some("selectAll"), Some(Run::SelectAll)).off(locked),

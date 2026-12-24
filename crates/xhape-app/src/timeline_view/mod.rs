@@ -14,6 +14,7 @@
 //! - [`meter`]: the fader taper and the segments of a level meter.
 
 pub mod blocks;
+pub mod clipboard;
 pub mod context;
 pub mod edit;
 pub mod follow;

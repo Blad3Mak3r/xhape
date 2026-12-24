@@ -33,10 +33,16 @@ impl TimelineView {
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
         if let Some((l, i, Handle::Point(of, index), _)) = self.grip_at(cx, cy) {
             let item = &self.lanes.lanes[l].items[i];
+            let among = self.points(&item.id).is_some_and(|(curve, picked)| {
+                curve == of && picked.len() > 1 && picked.contains(&index)
+            });
+            if among {
+                return Where::Points;
+            }
             let spot = context::point_spot(item, of, index, playhead);
             if let Some(spot) = spot {
                 // Its handles show, as after a click on it.
-                self.selected_point = Some((item.id.clone(), of, index));
+                self.selected_point = Some((item.id.clone(), of, vec![index]));
                 self.update(window);
                 return spot;
             }

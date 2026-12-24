@@ -89,6 +89,17 @@ impl CueEditor {
         true
     }
 
+    /// Copies the items that are selected. False when there are none.
+    fn copy(&self) -> bool {
+        let ids = self.timeline.borrow().selection().to_vec();
+        let project = self.state.borrow().document.project().clone();
+        let copied = self.app.timeline_copy(project, &ids);
+        copied.unwrap_or_else(|err| {
+            self.tell_error(&err.to_string());
+            false
+        })
+    }
+
     pub(super) fn run(self: &Rc<Self>, run: Run) {
         match run {
             Run::AdvancedOutput => self.open_advanced(),
@@ -116,6 +127,28 @@ impl CueEditor {
             Run::ViewEdit => self.set_view(false),
             Run::ViewLive => self.set_view(true),
             Run::Panic => self.panic(),
+            Run::CutClip => {
+                if self.copy() {
+                    let request = self.timeline.borrow().delete_request();
+                    if let Some(request) = request {
+                        self.edit(request);
+                    }
+                }
+            }
+            Run::CopyClip => {
+                if self.copy() {
+                    self.tell("status.copied");
+                }
+            }
+            Run::PasteClip => {
+                if self.app.timeline_pasteable().items {
+                    self.edit(Request::Paste {
+                        at: self.playhead_offset(),
+                    });
+                } else {
+                    self.tell("status.nothingToPaste");
+                }
+            }
             Run::SelectAll => {
                 self.timeline.borrow_mut().select_all(&self.window);
                 self.after_edit_state();
@@ -306,9 +339,6 @@ impl CueEditor {
             | Run::Snapshot
             | Run::Record
             | Run::LaunchClip
-            | Run::CutClip
-            | Run::CopyClip
-            | Run::PasteClip
             | Run::DuplicateClip
             | Run::ClearClip
             | Run::Context(_) => {}

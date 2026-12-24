@@ -82,6 +82,7 @@ pub struct App {
     web: web::Web,
     updates: update::Updates,
     pending_open: windows::PendingOpen,
+    clipboard: Mutex<timeline_view::clipboard::Clipboard>,
 }
 
 impl App {
@@ -115,6 +116,7 @@ impl App {
             web: web::Web::default(),
             updates: update::Updates::default(),
             pending_open: windows::PendingOpen::default(),
+            clipboard: Mutex::default(),
         }
     }
 
