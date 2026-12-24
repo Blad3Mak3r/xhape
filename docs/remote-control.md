@@ -5,6 +5,8 @@ console). Xhape stays the **master clock**: remote control starts, stops and mov
 The one exception is the clock of a VJ show, which can show the LTC or MTC another machine sends; its input is chosen in
 **Preferences > Remote control > Timecode input** (see [Video](video.md)), and Xhape's own transport still does not chase it.
 
+Phones, tablets and other computers can follow and run the show in a browser: see [Web remote](web-remote.md).
+
 It is set up in **Preferences > Remote control**. The choices belong to the machine (a pad layout follows the
 controller, not the show), so they are **not** in the `.xhape`: they live in `control.json` in the app data folder
 (`app.xhape.desktop`). A missing or unreadable file means the defaults, and a controller that is unplugged is a state

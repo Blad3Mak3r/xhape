@@ -1,6 +1,6 @@
 # Web remote plan
 
-Proposed on 2026-12-24 (code read only); **not agreed yet**, see [Open questions](#open-questions-for-the-owner). Xhape
+Agreed on 2026-12-24: devices are approved in Xhape, with the roles below. Xhape
 runs a small web server on the computer of the show, so phones, tablets and other computers on the same network open a
 page that follows the show and, with the right role, operates it:
 
@@ -44,21 +44,21 @@ Missing: the HTTP and WebSocket server, the devices with their roles, and the pa
 - Server: `axum` (HTTP and WebSocket) on a `tokio` runtime of its own thread, `xhape-web`. Both are maintained, and
   `tokio` is already in `Cargo.lock`. `tiny_http` was discarded: its last release is from October 2022.
 - `xhape-app/src/web/` implements the trait, reads `show_state` and `GridState`, and sends VJ commands to
-  `xhape-control` as a new `Input`. Like the crates of the audio path, `xhape-web` counts in atomics and `xhape-log`
-  writes.
+  `xhape-control` as a new `Input`. `xhape-web` neither logs nor writes to disk:
+  `xhape-app` does.
 - Pages: plain HTML, CSS and JavaScript modules embedded in the binary. No framework, no build step, nothing loaded
   from the internet: a show network often has none. English and Spanish, by the language of the device; a test keeps
   the two word lists in step, as for the `.po`.
 
 **Messages.** On connecting, the page gets a full snapshot (the cue list, or the grid), then only what changes. The
-clock goes out 10 times a second and the page runs it between two messages. Fader moves are sent at most 30 times a
+clock goes out 10 times a second and the page draws it as it comes. Fader moves are sent at most 30 times a
 second. A fader under a finger ignores what comes back until it is let go; for anyone else the last move wins. A
 connection that breaks releases what it held, so a Piano clip never stays on. On reconnecting the page takes a new
 snapshot and never repeats a command.
 
 ## Pages
 
-**CUE.** The running order with the current and next entries; the clock and timecode; playing cues with the time left;
+**CUE.** The running order with the current and next entries; the timecode; playing cues with the time left;
 the cue on standby with its countdown; the cue list, which follows the show; operator notes. Operators also get GO
 (with what it will do), devamp, pause and a press-and-hold Stop. Disconnected is shown over the whole page, because a
 frozen clock that looks alive is worse than none.
@@ -66,7 +66,7 @@ frozen clock that looks alive is worse than none.
 **Not ready.** Shown while no setlist is prepared, also when the window is in Live over an ordinary timeline. It turns
 into the show by itself when a setlist is prepared.
 
-**VJ.** The decks and the grid with the name and colour of each clip, what plays and its progress, and the stop key of
+**VJ.** The decks and the grid with the name of each clip and the colour of each layer, what plays and its progress, and the stop key of
 each layer; the M, V, A and T faders per layer, plus the composition master and blackout. On a phone the grid and the
 faders are two tabs. Clips have text only at first; still thumbnails are a later option (W12) that costs no video.
 
@@ -105,16 +105,16 @@ that stays in the Xhape window.
 
 | Column | Where it comes from | Limits |
 | --- | --- | --- |
-| Name | Typed at sign-in; can be renamed in Xhape | |
+| Name | Typed at sign-in | Text a stranger wrote. |
 | System | What the browser says of itself | iPadOS says it is macOS; the page tells them apart by its touch points. A browser can lie. |
-| Kind (computer, tablet, phone) | The same, with touch points and screen size | A good guess, not a proof. |
+| Kind (computer, tablet, phone) | The same, with touch points | A good guess, not a proof. |
 | IP | The connection | |
 | MAC | The neighbour table of the operating system (ARP) | See below. |
 | Role | Chosen in Xhape | |
 | Log out | Deletes its token and closes its connection | It may ask to enter again. |
 | Ban | Refuses the device and its MAC | Banned devices are listed, to undo it. |
 
-Connected devices come first; the known ones that are away stay below with when they were last seen.
+Those that wait come first, then those that are in, connected or not, and the banned ones last.
 
 ### What a MAC address can and cannot do
 
@@ -143,11 +143,11 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
   check makes a stolen cookie harder to use, not impossible. The guide says to use a show network with a password.
   HTTPS is W13.
 - HTTP also denies the page the browser's screen wake lock, which needs a secure page: phones must have auto-lock off,
-  or W13. The page says so.
+  or W13. The guide says so.
 - `Host` and `Origin` are checked on every request and WebSocket, so another website open on that device cannot use the
-  server.
-- Limits: 16 waiting requests in all, 1 per device, 32 connections, bounded messages and send queues, a rate per
-  device. A flood of requests cannot fill the window.
+  server. The page is opened by address only: a name in `Host` is refused, which stops one pointed here by a stranger.
+- Limits: 16 waiting requests in all, 4 from one address, 32 pages open, bounded messages and
+  connections, a rate per page. A flood of requests cannot fill the window.
 - Names are text typed by strangers: cut to 40 characters, and always drawn as text.
 - Names, IPs and MACs stay in `web.json`, never in a project, the logs or the diagnostics zip. `docs/privacy.md` lists
   them, and removing a device deletes them.
@@ -156,24 +156,22 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 
 | Id | Phase | Work | Status |
 | --- | --- | --- | --- |
-| W1 | 1. Doors | `xhape-web`: server, embedded page, WebSocket, limits, `Host` and `Origin` checks, tests with a fake show | open |
-| W2 | 1. Doors | Devices: sign-in requests, tokens, roles, log out and ban in `web.json` | open |
-| W3 | 1. Doors | System, kind and MAC of a device (Linux and Windows), with the Private label | open |
-| W4 | 1. Doors | Preferences > Web remote: switch, port, interface, QR, requests and device list; the lamp in the status bar | open |
-| W5 | 2. CUE | The CUE page, read-only, and the not-ready screen | open |
-| W6 | 2. CUE | GO, devamp, transport and go to cue for operators | open |
-| W7 | 3. VJ | The VJ grid, read-only, with what plays | open |
-| W8 | 3. VJ | Launching clips and columns, stopping layers, decks | open |
-| W9 | 3. VJ | M, V, A and T faders, composition master and blackout | open |
-| W10 | 4. Finish | `docs/web-remote.md` with its sidebar entry, `docs/privacy.md`, `PRODUCT.md` | open |
+| W1 | 1. Doors | `xhape-web`: server, embedded page, WebSocket, limits, `Host` and `Origin` checks, tests with a fake show | done (#460) |
+| W2 | 1. Doors | Devices: sign-in requests, tokens, roles, log out and ban in `web.json` | done (#460) |
+| W3 | 1. Doors | System, kind and MAC of a device (Linux and Windows), with the Private label | done (#460) |
+| W4 | 1. Doors | Preferences > Web remote: switch, port, interface, QR, requests and device list; the lamp in the status bar | done (#460) |
+| W5 | 2. CUE | The CUE page, read-only, and the not-ready screen | done (#460) |
+| W6 | 2. CUE | GO, devamp, transport and go to cue for operators | done (#460) |
+| W7 | 3. VJ | The VJ grid, read-only, with what plays | done (#460) |
+| W8 | 3. VJ | Launching clips and columns, stopping layers, decks | done (#460) |
+| W9 | 3. VJ | M, V, A and T faders, composition master and blackout | done (#460) |
+| W10 | 4. Finish | `docs/web-remote.md` with its sidebar entry, `docs/privacy.md`, `PRODUCT.md` | done (#460) |
 | W11 | 4. Finish | Rehearsal with real phones and tablets on Windows and Linux: firewall prompt, Wi-Fi loss, many devices during playback | open |
 | W12 | Later | Still thumbnails on the clips of the VJ page | open (needs decision) |
 | W13 | Later | HTTPS with a certificate the user installs on each device; screen wake lock | open (needs decision) |
 
-Phase 1 ships together with phase 2: a server with nothing to show has no use. Phase 3 can follow in the next release.
+Phases 1 to 3 land together.
 
-## Open questions for the owner
+## Decisions of the owner
 
-- How does a device sign in? Proposed: approval in Xhape, as above. The alternative is a password per role, which needs
-  nobody at the computer but is shared and cannot tell who is who.
-- Is the role table right? Proposed: as above, with Stop held so it cannot happen by accident.
+- A device signs in by being approved in Xhape, not with a password for each role (2026-12-24).

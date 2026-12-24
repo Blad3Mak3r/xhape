@@ -1,0 +1,98 @@
+# Web remote
+
+Phones, tablets and other computers on the network of the show can follow it, or help to run it, in their browser.
+There is nothing to install on them. Xhape stays the **master clock**: this moves it, as a MIDI controller or OSC do
+(see [Remote control](remote-control.md)).
+
+It is **off** until you turn it on, and no device sees anything of the show until you let it in.
+
+## Turn it on
+
+1. Open **Preferences > Web remote** and turn on **Let other devices connect**. If the system asks whether Xhape may
+   use the network, allow it on private networks.
+2. On the other device, scan the QR code or type the address below it, such as `http://192.168.1.10:8090`. The device
+   has to be on the same network as this computer.
+
+The port is **8090** until you choose another. With more than one network in the computer, **Network** limits the web
+remote to one of them, for example the one of the show and not the one of the internet.
+
+The choices and the devices belong to the computer, not to the project.
+
+## Let a device in
+
+1. The device asks for a name ("Ana's iPad") and shows a code of four digits.
+2. The status bar of Xhape turns amber: a device waits. Press it, or open **Preferences > Web remote**.
+3. Check that the code is the same, and choose a role in **Let in as…**. **Refuse** sends it away.
+
+The browser of the device remembers it with a cookie, so the next time it comes in by itself with the role it had.
+
+## Roles
+
+A device has one role for CUE shows and another for VJ shows, and the list shows those of the kind of show that is
+open. A change applies at once.
+
+| Role | What it can do |
+| --- | --- |
+| No access | Nothing, and it sees nothing of the show. Every device starts like this in the mode it was not let into. |
+| CUE · Viewer | Follow the show: clock, running order, cues, countdowns and notes. |
+| CUE · Operator | The same, and GO, leaving a loop, play, pause, stop and going to a cue. |
+| VJ · Viewer | Follow the grid: what plays, what waits and the faders. |
+| VJ · Launcher | The same, and launch clips and columns, stop layers and change the deck. |
+| VJ · Operator | The same, and the master, video, audio and transition faders of each layer, the composition master and blackout. |
+
+No role can edit the project or manage devices: that is done in Xhape.
+
+## The CUE page
+
+With a setlist prepared in Live, the page shows the clock, what plays with the time it has left, the cue on standby with
+its countdown, the notes, the running order and the list of cues, which follows the show. With nothing prepared, also on
+the timeline, it says that the show is not ready yet, and changes by itself when it is.
+
+For an operator, **GO** says what it will do. **Stop** has to be held, so that it does not happen by accident, and going
+to a cue takes two taps: the cue, and then **Go to this cue**.
+
+## The VJ page
+
+The grid of the deck with the clips by name, the layers and the columns. A tap launches a clip; a clip whose trigger is
+**Piano** plays while the finger is on it. There is no video on this page.
+
+Each layer has its master, video, audio and transition faders. A fader moves as much as the finger does, so touching it
+does not make the level jump. What is moved here is moved in Xhape, and can be undone there.
+
+On a phone the clips and the faders are two tabs.
+
+## When the connection is lost
+
+The page says **Disconnected** over everything and tries again by itself. The clips it was holding are let go. What is
+pressed meanwhile is not kept.
+
+Let the device keep its screen on: a phone that sleeps stops following the show until it wakes up.
+
+## The devices
+
+Each device in the list has the name it gave, its system, whether it is a computer, a tablet or a phone, its IP address
+and its MAC address. The system and the kind are what its browser says.
+
+- **Log out** forgets the device. It can ask to join again.
+- **Ban** puts it out and keeps it out until you press **Lift ban**.
+
+The MAC address comes from this computer, which only knows it for the devices of its own network: behind a router it is
+shown as `—`. Phones, tablets and some computers use a **private** address, one for each network, which can change after
+some time or when their owner asks for it. A ban covers the device and its MAC address, so one that changes it can ask
+again, but as a new device: it waits for you and sees nothing. For the same reason a device you know can have to wait
+again when it moves from Wi-Fi to cable.
+
+## Security
+
+The connection is not encrypted, because browsers do not trust a certificate of a computer on a local network. Somebody
+on the same network could read it. Use a network with a password, better one only for the show, and turn the web remote
+off when you do not need it.
+
+The names, addresses and roles of the devices are kept in `web.json`, in the app data folder of this computer. They are
+never in a project, in the logs or in the diagnostics. Logging a device out deletes them.
+
+## If a device cannot open the address
+
+- Check that both are on the same network. The Wi-Fi for guests of many routers keeps its devices apart.
+- On Windows, check that the firewall lets Xhape through on the network you use.
+- If Xhape says that the port could not be opened, another application has it: choose another one.
