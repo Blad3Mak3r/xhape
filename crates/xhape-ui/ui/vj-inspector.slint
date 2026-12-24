@@ -2,6 +2,7 @@ import { VerticalPane } from "scroll.slint";
 import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
+import { Words } from "words.slint";
 import { Button, ColourPalette, MasterChoice, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble, KeyPress } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
@@ -38,11 +39,17 @@ export struct VjButton {
     map-id: string,
 }
 
+// A keyframe of a curve: where it is along it and its value, both 0 to 1.
+export struct VjPoint {
+    x: float,
+    y: float,
+}
+
 // What a row is: 0 a head, 1 a note, 2 numbers, 3 segments, 4 select, 5 colour, 6 switch, 7 text, 8 buttons, 9 a
 // fact stated in `text`, 10 a dropdown of ticks that stays open (`entries`, its summary in `text`), 11 a dropdown of
 // actions (`entries`, its title in `text`); each press of 10 and 11 is `pressed(row, entry, false)`.
 // 12 is multiline text, 13 a rotary dashboard control, 14 a font family selector, 15 the transport strip, 16 the
-// palette of the colour above it.
+// palette of the colour above it, 17 the curve of an envelope (`points`, eased in and out of each when `on`).
 export struct VjParam {
     kind: int,
     label: string,
@@ -70,6 +77,7 @@ export struct VjParam {
     // The small text at the end of a head.
     count: string,
     dim: bool,
+    points: [VjPoint],
     // What a mapping of the whole row drives.
     map-kind: string,
     map-id: string,
@@ -96,6 +104,11 @@ export global InspectorData {
     callback eyedrop(int);
     callback pressed(int, int, bool);
     callback folded(int);
+    // A keyframe of the curve of a row was dragged to a place and a value, and whether the hand let go; one was added;
+    // one was removed.
+    callback curve-moved(int, int, float, float, bool);
+    callback curve-added(int, float, float);
+    callback curve-removed(int, int);
     in-out property <string> transport-clip;
     in-out property <float> transport-start;
     in-out property <float> transport-end: 1;
@@ -537,6 +550,123 @@ component TransportStrip inherits Rectangle {
     FocusRing { shown: keys.ring; }
 }
 
+// The curve of an envelope: a drag moves a keyframe, a double click adds one, or removes the one under it.
+component CurveEditor inherits Rectangle {
+    in property <[VjPoint]> points;
+    in property <bool> smooth;
+    callback moved(int, float, float, bool);
+    callback added(float, float);
+    callback removed(int);
+    private property <int> count: root.points.length;
+    // Room around the plot for the keyframes on its edges.
+    private property <length> inset: 8px;
+    private property <length> plot-w: max(1px, root.width - 2 * root.inset);
+    private property <length> plot-h: max(1px, root.height - 2 * root.inset);
+    private property <int> held: -1;
+    pure function px(x: float) -> length { return root.inset + x * root.plot-w; }
+    pure function py(y: float) -> length { return root.inset + (1 - y) * root.plot-h; }
+    pure function along(x: length) -> float { return clamp((x - root.inset) / root.plot-w, 0, 1); }
+    pure function up(y: length) -> float { return clamp(1 - (y - root.inset) / root.plot-h, 0, 1); }
+    background: Theme.vj-well;
+    border-radius: Theme.radius-control;
+
+    for i in 5: Rectangle {
+        x: root.px(i / 4);
+        y: root.inset;
+        width: 1px;
+        height: root.plot-h;
+        background: Theme.vj-line;
+    }
+    for i in 3: Rectangle {
+        x: root.inset;
+        y: root.py(i / 2);
+        width: root.plot-w;
+        height: 1px;
+        background: Theme.vj-line;
+    }
+    // One stretch before each keyframe and one after the last; the value holds in the first and the last.
+    for i in root.count + 1: Path {
+        private property <VjPoint> from: root.points[max(0, i - 1)];
+        private property <VjPoint> to: root.points[min(i, root.count - 1)];
+        private property <float> x0: root.px(i == 0 ? 0 : self.from.x) / 1px;
+        private property <float> x1: root.px(i == root.count ? 1 : self.to.x) / 1px;
+        private property <float> y0: root.py(self.from.y) / 1px;
+        private property <float> y1: root.py(self.to.y) / 1px;
+        // With its handles at a third, this cubic is the line, or the ease the backend plays (3t² - 2t³).
+        private property <float> bend: root.smooth ? 0 : (self.y1 - self.y0) / 3;
+        width: root.width;
+        height: root.height;
+        // A path is fitted inside its stroke: a box smaller by it keeps one unit a pixel, under the keyframes.
+        viewbox-x: self.stroke-width / 2px;
+        viewbox-y: self.stroke-width / 2px;
+        viewbox-width: (self.width - self.stroke-width) / 1px;
+        viewbox-height: (self.height - self.stroke-width) / 1px;
+        stroke: Theme.phosphor;
+        stroke-width: 1.5px;
+        MoveTo { x: x0; y: y0; }
+        CubicTo {
+            control-1-x: x0 + (x1 - x0) / 3;
+            control-1-y: y0 + bend;
+            control-2-x: x1 - (x1 - x0) / 3;
+            control-2-y: y1 - bend;
+            x: x1;
+            y: y1;
+        }
+    }
+    TouchArea {
+        double-clicked => { root.added(root.along(self.mouse-x), root.up(self.mouse-y)); }
+    }
+    // As many as a curve can have, so that the one being dragged stays while the points change under it.
+    for i in 8: Rectangle {
+        private property <VjPoint> at: root.points[i];
+        visible: i < root.count;
+        x: root.px(self.at.x) - self.width / 2;
+        y: root.py(self.at.y) - self.height / 2;
+        width: 18px;
+        height: 18px;
+        Rectangle {
+            width: 9px;
+            height: 9px;
+            background: root.held == i ? Theme.ink : grip.has-hover ? Theme.phosphor : Theme.screen;
+            border-width: 1.5px;
+            border-color: Theme.phosphor;
+        }
+        if i < root.count: Rectangle {
+            accessible-role: slider;
+            accessible-label: Words.label1("vj.mod.point", i + 1);
+            accessible-value: round(parent.at.x * 100) + "%, " + round(parent.at.y * 100) + "%";
+        }
+        grip := TouchArea {
+            // Where the hand took it, from its middle.
+            private property <length> dx;
+            private property <length> dy;
+            private property <bool> dragged;
+            mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+            function drag(end: bool) {
+                root.moved(i, root.along(parent.x + self.mouse-x - self.dx), root.up(parent.y + self.mouse-y - self.dy), end);
+            }
+            double-clicked => { root.removed(i); }
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    root.held = i;
+                    self.dragged = false;
+                    self.dx = self.mouse-x - parent.width / 2;
+                    self.dy = self.mouse-y - parent.height / 2;
+                } else if event.kind == PointerEventKind.move && root.held == i {
+                    self.dragged = true;
+                    self.drag(false);
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.held == i {
+                    root.held = -1;
+                    if self.dragged {
+                        // It stays where the last move left it.
+                        root.moved(i, parent.at.x, parent.at.y, true);
+                    }
+                }
+            }
+        }
+    }
+}
+
 component ParamRow inherits Rectangle {
     in property <VjParam> p;
     in property <int> at;
@@ -551,6 +681,7 @@ component ParamRow inherits Rectangle {
         : root.p.kind == 1 ? note.preferred-height + 8px
         : root.p.kind == 15 ? (InspectorData.transport-has-audio ? 76px : 44px)
         : root.p.kind == 12 ? 116px
+        : root.p.kind == 17 ? 128px
         : root.p.kind == 16 ? palette-measure.preferred-height + 12px
         : root.p.kind == 13 ? (root.bank-start ? (root.width >= 368px ? 104px : 204px) : 0px)
         : max(30px, name-measure.preferred-height + 8px);
@@ -577,9 +708,9 @@ component ParamRow inherits Rectangle {
     }
     // A note, worded over the width of the row.
     note := Text {
-        x: Theme.space-md;
+        x: Theme.space-md + (root.sub ? 14px : 0px);
         y: 4px;
-        width: root.width - 2 * Theme.space-md;
+        width: root.width - self.x - Theme.space-md;
         visible: root.p.kind == 1;
         text: root.p.kind == 1 ? root.p.label : "";
         color: Theme.ink-faint;
@@ -816,6 +947,16 @@ component ParamRow inherits Rectangle {
             unlink => { InspectorData.written(root.at, "@unlink"); }
             rename(name) => { InspectorData.written(root.at, "@rename:" + name); }
             remove => { InspectorData.written(root.at, "@remove"); }
+        }
+        if root.p.kind == 17: CurveEditor {
+            y: 4px;
+            height: parent.height - 8px;
+            horizontal-stretch: 1;
+            points: root.p.points;
+            smooth: root.p.on;
+            moved(point, x, y, end) => { InspectorData.curve-moved(root.at, point, x, y, end); }
+            added(x, y) => { InspectorData.curve-added(root.at, x, y); }
+            removed(point) => { InspectorData.curve-removed(root.at, point); }
         }
         if root.p.kind == 6: HorizontalLayout {
             horizontal-stretch: 1;

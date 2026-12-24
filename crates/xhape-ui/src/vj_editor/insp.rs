@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use xhape_app::vj_view::inspector::{self, Do};
 use xhape_project::VjOp;
+use xhape_project::vj_modulation::Curve;
 
 use super::VjEditor;
 use crate::InspectorData;
@@ -222,6 +223,34 @@ impl VjEditor {
             },
         );
         self.on_inspector(
+            |d, f| d.on_curve_moved(move |row, point, x, y, end| f((row, point, x, y, end))),
+            |e, (row, point, x, y, end)| {
+                if let Some(op) =
+                    e.curve_edit(row, |c| c.moved(usize::try_from(point).ok()?, [x, y]))
+                {
+                    e.hand(op, end);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_curve_added(move |row, x, y| f((row, x, y))),
+            |e, (row, x, y)| {
+                if let Some(op) = e.curve_edit(row, |c| c.with_point_at([x, y])) {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on_inspector(
+            |d, f| d.on_curve_removed(move |row, point| f((row, point))),
+            |e, (row, point)| {
+                if let Some(op) =
+                    e.curve_edit(row, |c| c.without_point(usize::try_from(point).ok()?))
+                {
+                    e.edit(op);
+                }
+            },
+        );
+        self.on_inspector(
             |d, f| d.on_folded(f),
             |e, row| {
                 let act = e.inspector.borrow().row(row).map(|r| r.fold());
@@ -358,6 +387,11 @@ impl VjEditor {
                     .set_message(format!("{}: {}", asset.name, editor.told(&err)).into()),
             },
         );
+    }
+
+    /// The edit of what `change` makes of the curve of `row`.
+    fn curve_edit(&self, row: i32, change: impl FnOnce(&Curve) -> Option<Curve>) -> Option<VjOp> {
+        self.inspector.borrow().row(row)?.curve(change)
     }
 
     /// A slider was moved (or let go) to `at` along its range.
