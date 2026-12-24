@@ -218,6 +218,8 @@ pub(crate) struct Programs {
     pub blend: bool,
     /// For a mixer drawn per picture or group: the result keeps the transparency of what is mixed.
     pub keep_alpha: bool,
+    /// For the composition of a transparent screen: the result is clear where nothing is drawn.
+    pub clear: bool,
     generator: Option<Patch>,
     mixer: Option<Patch>,
     effect: Option<Patch>,
@@ -225,12 +227,12 @@ pub(crate) struct Programs {
 
 impl Programs {
     pub(crate) fn same_control_layout(&self, other: &Self) -> bool {
-        (self.blend, self.keep_alpha) == (other.blend, other.keep_alpha)
+        (self.blend, self.keep_alpha, self.clear) == (other.blend, other.keep_alpha, other.clear)
             && Self::same_patches(self, other, same_controls)
     }
 
     pub(crate) fn same_program(&self, other: &Self) -> bool {
-        (self.blend, self.keep_alpha) == (other.blend, other.keep_alpha)
+        (self.blend, self.keep_alpha, self.clear) == (other.blend, other.keep_alpha, other.clear)
             && Self::same_patches(self, other, same_program)
     }
 
@@ -280,6 +282,7 @@ impl Programs {
         Self {
             blend: false,
             keep_alpha: false,
+            clear: false,
             generator: find(PatchKind::Generator),
             mixer: find(PatchKind::Mixer),
             effect: find(PatchKind::Effect),
@@ -291,6 +294,7 @@ impl Programs {
     }
 
     fn source(&self) -> Result<String> {
+        const STRAIGHT: &str = "vec4f(clamp(color.rgb / max(color.a, 0.00001), vec3f(0.0), vec3f(1.0)), clamp(color.a, 0.0, 1.0))";
         let mut shader = String::from(PRELUDE);
         if self.blend {
             let patch = self
@@ -299,9 +303,14 @@ impl Programs {
                 .ok_or_else(|| invalid("missing mixer"))?;
             let (output, _) = stage(&mut shader, patch, 0, "scene", "layer_image")?;
             let alpha = if self.keep_alpha { "color.a" } else { "1.0" };
+            let result = if self.clear {
+                STRAIGHT.to_owned()
+            } else {
+                format!("vec4f(clamp(color.rgb, vec3f(0.0), vec3f(1.0)), clamp({alpha}, 0.0, 1.0))")
+            };
             let _ = writeln!(
                 shader,
-                "@fragment fn fs(in: Out) -> @location(0) vec4f {{ let color = {output}(in.uv); return vec4f(clamp(color.rgb, vec3f(0.0), vec3f(1.0)), clamp({alpha}, 0.0, 1.0)); }}"
+                "@fragment fn fs(in: Out) -> @location(0) vec4f {{ let color = {output}(in.uv); return {result}; }}"
             );
             return Ok(shader);
         }
@@ -337,7 +346,15 @@ impl Programs {
                 "fn {name}(uv: vec2f) -> vec4f {{ return {expression}; }}"
             );
         }
-        shader.push_str("@fragment fn fs(in: Out) -> @location(0) vec4f { let color = effect(in.uv); return vec4f(color.rgb, 1.0); }\n");
+        let result = if self.clear {
+            STRAIGHT
+        } else {
+            "vec4f(color.rgb, 1.0)"
+        };
+        let _ = writeln!(
+            shader,
+            "@fragment fn fs(in: Out) -> @location(0) vec4f {{ let color = effect(in.uv); return {result}; }}"
+        );
         Ok(shader)
     }
 
@@ -1145,6 +1162,7 @@ mod tests {
         validate(&Programs {
             blend: false,
             keep_alpha: false,
+            clear: false,
             generator: Some(generator),
             mixer: Some(mixer),
             effect: Some(effect),

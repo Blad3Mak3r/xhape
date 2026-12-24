@@ -407,7 +407,35 @@ impl Screen {
             post,
             composition,
         );
-        self.present_pass(encoder, view, items, &staged.result);
+        if !self.transparent {
+            let onto = (view, &self.present, wgpu::Color::BLACK);
+            self.present_pass(encoder, onto, items, &staged.result);
+            return;
+        }
+        let mut clear = self.clear.take().unwrap_or_else(|| {
+            crate::clear::Clear::new(
+                &self.device,
+                &self.shader,
+                &self.pipeline_layouts,
+                self.composition_format,
+                self.config.format,
+            )
+        });
+        let image = clear.image(&self.device, size);
+        let onto = (&image, &clear.slices, wgpu::Color::TRANSPARENT);
+        self.present_pass(encoder, onto, items, &staged.result);
+        clear.finish(encoder, view);
+        self.clear = Some(clear);
+    }
+
+    /// Whether what is captured is clear, with straight colours, where nothing is drawn, instead of
+    /// black. Only for a screen made with [`Screen::offscreen`].
+    pub fn set_transparent(&mut self, transparent: bool) {
+        if self.transparent != transparent {
+            self.transparent = transparent;
+            // The old frames were made over another background.
+            self.forget_capture_history();
+        }
     }
 
     /// Waits for the frames still being read and answers them, oldest first. It blocks until the
@@ -1379,5 +1407,124 @@ mod tests {
         );
         assert_eq!(read, expected.rgba);
         assert_eq!(&read[..4], [255, 0, 0, 255]);
+    }
+
+    /// A transparent screen is clear where nothing is drawn, and over black it is the opaque one,
+    /// whatever effects draw light past the picture.
+    #[test]
+    fn a_transparent_screen_should_be_the_opaque_one_with_nothing_behind() {
+        use xhape_project::vj_effects::{Effect, EffectKind, FeedbackBlend, TrailMode};
+        let size = (64, 32);
+        let post = |kind: Option<EffectKind>| {
+            let effect = kind.map(|kind| Effect {
+                id: "e".into(),
+                bypass: false,
+                solo: false,
+                modulation: Default::default(),
+                kind,
+            });
+            Post::new(effect.as_slice(), crate::Time::default(), 1.0 / 60.0)
+        };
+        let light = [
+            None,
+            Some(EffectKind::Trails {
+                decay: 0.8,
+                mode: TrailMode::Add,
+            }),
+            Some(EffectKind::Feedback {
+                amount: 0.9,
+                zoom: 1.5,
+                rotate: 0.0,
+                x: 0.0,
+                y: 0.0,
+                hue: 40.0,
+                blend: FeedbackBlend::Add,
+            }),
+            Some(EffectKind::Bloom {
+                threshold: 0.1,
+                intensity: 1.0,
+                radius: 1.0,
+            }),
+        ];
+        // The picture is the left half, half there.
+        let picture = |place| {
+            Item::Picture(crate::Picture {
+                id: 1,
+                width: 1,
+                height: 1,
+                pixels: crate::Pixels::Rgba(&[200, 100, 50, 128]),
+                place,
+                projection: None,
+                opacity: 1.0,
+                blend: crate::Blend::Alpha,
+                mixer: None,
+                effects: Default::default(),
+                graph: None,
+                graph_effects: None,
+                nearest: true,
+            })
+        };
+        let items = [picture([0.0, 0.0, 0.5, 1.0])];
+        let draw = |transparent, post: &Post, quads: &[Quad], masks: &[Mask]| {
+            let mut screen = Screen::offscreen().ok()?;
+            screen.set_transparent(transparent);
+            let mut frames = Vec::new();
+            for tag in 0..3 {
+                frames = screen.capture_through(&items, size, quads, masks, post, tag);
+                frames.extend(screen.capture_finish());
+            }
+            assert_eq!(screen.errors().lock().unwrap().take(), None);
+            frames.pop().map(|frame| frame.rgba)
+        };
+        let at = |rgba: &[u8], x: usize| -> [u8; 4] {
+            rgba[(16 * 64 + x) * 4..][..4].try_into().unwrap()
+        };
+        for kind in light {
+            let post = post(kind.clone());
+            let Some(opaque) = draw(false, &post, &[], &[]) else {
+                eprintln!("no graphics adapter: transparent screen test skipped");
+                return;
+            };
+            let clear = draw(true, &post, &[], &[]).unwrap();
+            // Between a picture and what is clear the texels of an old frame mix with colourless ones.
+            for x in (0..29).chain(36..64) {
+                let (solid, seen) = (at(&opaque, x), at(&clear, x));
+                assert_eq!(solid[3], 255);
+                for channel in 0..3 {
+                    let over = f32::from(seen[channel]) * f32::from(seen[3]) / 255.0;
+                    let off = (over - f32::from(solid[channel])).abs();
+                    assert!(off < 6.0, "{kind:?} at {x}: {seen:?} for {solid:?}");
+                }
+            }
+            if kind.is_none() {
+                assert_eq!(
+                    (at(&clear, 8), at(&clear, 56)),
+                    ([200, 100, 50, 128], [0; 4])
+                );
+            }
+        }
+
+        // An effect that changes colours leaves what is clear as it is.
+        let inverted = draw(
+            true,
+            &post(Some(EffectKind::Invert { amount: 1.0 })),
+            &[],
+            &[],
+        );
+        let inverted = inverted.unwrap();
+        assert_eq!((at(&inverted, 8)[3], at(&inverted, 56)), (128, [0; 4]));
+
+        // A soft edge and a mask are clear too, not dark.
+        let soft = Quad {
+            soft: [0.5, 0.0, 0.0, 0.0],
+            ..crate::fitted_quad(size, size)
+        };
+        let faded = draw(true, &post(None), &[soft], &[]).unwrap();
+        let edge = at(&faded, 8);
+        assert!(edge[3] > 5 && edge[3] < 100, "{edge:?}");
+        assert!(
+            edge[0].abs_diff(200) < 4 && edge[1].abs_diff(100) < 4,
+            "{edge:?}"
+        );
     }
 }

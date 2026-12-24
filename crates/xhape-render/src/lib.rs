@@ -8,6 +8,7 @@
 //! two projectors where their pictures overlap), and [`Mask`]s black out parts of the window.
 
 mod capture;
+mod clear;
 mod compose;
 mod composite;
 pub mod effects;
@@ -261,6 +262,10 @@ pub struct Screen {
     capture: Option<capture::Capture>,
     /// What is drawn before it is copied into a target of another device, with its size.
     sent: Option<((u32, u32), wgpu::TextureView)>,
+    /// What is captured is clear, not black, where nothing is drawn.
+    transparent: bool,
+    /// What draws that, made by the first frame that needs it.
+    clear: Option<clear::Clear>,
     adapter: Adapter,
     instance: wgpu::Instance,
     /// Set when the device is lost (the driver reset or the GPU went away); see [`Screen::recover`].
@@ -604,6 +609,7 @@ impl Screen {
             self.errors(),
         )?;
         fresh.window = self.window.take();
+        fresh.transparent = self.transparent;
         std::mem::swap(self, &mut fresh);
         DEVICE_RESETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
@@ -729,7 +735,7 @@ impl Screen {
             })
         });
         let pipeline_layouts = pipeline_layouts(&device, &layout, &masks_layout);
-        let present = picture_pipeline(&device, &shader, &pipeline_layouts, format, false);
+        let present = picture_pipeline(&device, &shader, &pipeline_layouts, format, Paint::Over);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("picture"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -775,6 +781,8 @@ impl Screen {
             compose: None,
             capture: None,
             sent: None,
+            transparent: false,
+            clear: None,
             adapter: Adapter {
                 name: info.name,
                 vendor: info.vendor,
@@ -887,7 +895,8 @@ impl Screen {
             post,
             composition,
         );
-        self.present_pass(&mut encoder, &view, items, &staged.result);
+        let onto = (&view, &self.present, wgpu::Color::BLACK);
+        self.present_pass(&mut encoder, onto, items, &staged.result);
         if let Some(timer) = &mut self.gpu_timer {
             timer.end(&mut encoder);
         }
@@ -1251,11 +1260,12 @@ impl Screen {
         }
     }
 
-    /// Records the pass that draws the composition's result onto `view` through the quads.
+    /// Records the pass that draws the composition's result onto `view`, cleared to `ground`, through
+    /// the quads with `pipeline`.
     fn present_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
+        (view, pipeline, ground): (&wgpu::TextureView, &wgpu::RenderPipeline, wgpu::Color),
         items: &[Item<'_>],
         result: &[(Option<usize>, std::ops::Range<u32>)],
     ) {
@@ -1266,7 +1276,7 @@ impl Screen {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: wgpu::LoadOp::Clear(ground),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -1277,7 +1287,7 @@ impl Screen {
             && let Some(group) = compose.result(items.iter().any(Item::nearest))
         {
             pass.set_bind_group(1, &compose.window_group, &[]);
-            pass.set_pipeline(&self.present);
+            pass.set_pipeline(pipeline);
             for (source, range) in result {
                 let picture = source
                     .and_then(|index| self.routes.get(index)?.as_ref())
@@ -1308,7 +1318,7 @@ impl Screen {
                 device,
                 self.composition_format,
                 &shared,
-                |format, reads| picture_pipeline(device, shader, layouts, format, reads),
+                |format, paint| picture_pipeline(device, shader, layouts, format, paint),
             ));
         }
         let Some(compose) = self.compose.as_mut() else {
@@ -1324,6 +1334,7 @@ impl Screen {
                 program,
                 post,
                 composition,
+                transparent: self.transparent,
             },
             &self.sampler,
             &self.layout,

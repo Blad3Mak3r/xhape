@@ -1,7 +1,3 @@
-pub(super) fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-    clear_to(encoder, view, wgpu::Color::BLACK);
-}
-
 pub(super) fn clear_to(
     encoder: &mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,

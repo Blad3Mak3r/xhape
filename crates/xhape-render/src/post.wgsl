@@ -31,12 +31,30 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 
 const LUMA: vec3f = vec3f(0.2126, 0.7152, 0.0722);
 
-fn read(uv: vec2f) -> vec3f {
-    return textureSampleLevel(first, linear_sampler, uv, 0.0).rgb;
+// The composition is opaque unless its screen is transparent (d.x is 1): its light is then read as it
+// is seen over black, with the encoded values `shader.wgsl` composites in, and written back straight.
+fn held(c: vec4f) -> vec4f {
+    if p.d.x < 0.5 {
+        return vec4f(c.rgb, 1.0);
+    }
+    return vec4f(from_gamma(to_gamma(c.rgb) * c.a), c.a);
 }
 
-fn read_second(uv: vec2f) -> vec3f {
-    return textureSampleLevel(second, linear_sampler, uv, 0.0).rgb;
+fn settled(v: vec4f) -> vec4f {
+    let c = clamp(v, vec4f(0.0), vec4f(1.0));
+    if p.d.x < 0.5 {
+        return vec4f(c.rgb, 1.0);
+    }
+    let straight = to_gamma(c.rgb) / max(c.a, 0.00001);
+    return vec4f(from_gamma(clamp(straight, vec3f(0.0), vec3f(1.0))), c.a);
+}
+
+fn read(uv: vec2f) -> vec4f {
+    return held(textureSampleLevel(first, linear_sampler, uv, 0.0));
+}
+
+fn read_second(uv: vec2f) -> vec4f {
+    return held(textureSampleLevel(second, linear_sampler, uv, 0.0));
 }
 
 @fragment
@@ -69,14 +87,14 @@ fn history_at(uv: vec2f, scale: f32, angle: f32, shift: vec2f, aspect: f32) -> v
     return vec2f(r.x / aspect + 0.5 - shift.x, r.y + 0.5 - shift.y);
 }
 
-fn old_frame(uv: vec2f, turn_hue: bool) -> vec3f {
+fn old_frame(uv: vec2f, turn_hue: bool) -> vec4f {
     let at = history_at(uv, p.a.y, p.a.z, p.b.xy, p.b.w);
-    var old = vec3f(0.0);
+    var old = vec4f(0.0);
     if all(at >= vec2f(0.0)) && all(at <= vec2f(1.0)) {
         old = read_second(at);
     }
     if turn_hue {
-        old = hue_turn(old, p.a.w);
+        old = vec4f(hue_turn(old.rgb, p.a.w), old.a);
     }
     return old;
 }
@@ -95,7 +113,7 @@ fn fs_feedback(in: Out) -> @location(0) vec4f {
     } else {
         v = max(cur, old * keep);
     }
-    return vec4f(clamp(v, vec3f(0.0), vec3f(1.0)), 1.0);
+    return settled(v);
 }
 
 // a: keep; b: mode.
@@ -112,7 +130,7 @@ fn fs_trails(in: Out) -> @location(0) vec4f {
     } else {
         v = cur + old * keep;
     }
-    return vec4f(clamp(v, vec3f(0.0), vec3f(1.0)), 1.0);
+    return settled(v);
 }
 
 // The weight of the bright pass: 0 below the threshold, to 1 at white.
@@ -126,7 +144,7 @@ fn four(uv: vec2f, texel: vec2f, cut: bool) -> vec3f {
     var sum = vec3f(0.0);
     for (var n = 0u; n < 4u; n++) {
         let d = vec2f(select(-1.0, 1.0, (n & 1u) == 1u), select(-1.0, 1.0, n >= 2u));
-        var c = read(uv + d * texel);
+        var c = read(uv + d * texel).rgb;
         if cut {
             c = c * bright(c, p.a.x);
         }
@@ -155,6 +173,9 @@ fn fs_up(in: Out) -> @location(0) vec4f {
 // The picture and its glow, a: intensity.
 @fragment
 fn fs_mix(in: Out) -> @location(0) vec4f {
-    let v = read(in.uv) + read_second(in.uv) * p.a.x;
-    return vec4f(clamp(v, vec3f(0.0), vec3f(1.0)), 1.0);
+    let here = read(in.uv);
+    let v = here.rgb + read_second(in.uv).rgb * p.a.x;
+    let seen = to_gamma(clamp(v, vec3f(0.0), vec3f(1.0)));
+    // The glow is seen past the edge of the picture, as solid as it is bright.
+    return settled(vec4f(v, max(here.a, max(seen.r, max(seen.g, seen.b)))));
 }

@@ -23,18 +23,30 @@ pub(super) fn pipeline_layouts(
     ]
 }
 
-/// The pipeline that draws a picture into a target of `format`: with `reads`, blended with the
-/// light below it (a third group, `fs_blend`); else plainly over the target (`fs`).
+/// How a picture is drawn on what is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Paint {
+    /// Plainly over the target (`fs`).
+    Over,
+    /// Blended with the light below it, a third group (`fs_blend`).
+    Blend,
+    /// In place of the target, its transparency included.
+    Replace,
+    /// Over a transparent target, cut by its soft edges and masks (`fs_slice`).
+    Slice,
+}
+
+/// The pipeline that draws a picture into a target of `format`.
 pub(super) fn picture_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layouts: &[wgpu::PipelineLayout; 2],
     format: wgpu::TextureFormat,
-    reads: bool,
+    paint: Paint,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("picture"),
-        layout: Some(&layouts[usize::from(reads)]),
+        layout: Some(&layouts[usize::from(paint == Paint::Blend)]),
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vs"),
@@ -61,11 +73,16 @@ pub(super) fn picture_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(if reads { "fs_blend" } else { "fs" }),
+            entry_point: Some(match paint {
+                Paint::Over | Paint::Replace => "fs",
+                Paint::Blend => "fs_blend",
+                Paint::Slice => "fs_slice",
+            }),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: (!reads).then_some(wgpu::BlendState::ALPHA_BLENDING),
+                blend: matches!(paint, Paint::Over | Paint::Slice)
+                    .then_some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
