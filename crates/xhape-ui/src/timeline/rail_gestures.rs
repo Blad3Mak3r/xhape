@@ -272,6 +272,17 @@ impl TimelineView {
                 Naming::Track(id) if !name.is_empty() => Some(Request::RenameTrack { id, name }),
                 // A blank name takes the clip's own name away.
                 Naming::Clip(id) => Some(Request::RenameClip { id, name }),
+                Naming::Point(id, of, index) => {
+                    let &(l, i) = self.lanes.index.get(&id)?;
+                    let point = self.lanes.lanes[l].items[i].points(of).get(index)?;
+                    Some(Request::EnvelopeMove {
+                        id,
+                        of,
+                        index,
+                        at: point.at as i64,
+                        value: blocks::typed_value(of, &name)?,
+                    })
+                }
                 Naming::Timeline(id) if !name.is_empty() => {
                     Some(Request::RenameTimeline { id, name })
                 }

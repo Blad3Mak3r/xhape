@@ -119,6 +119,27 @@ pub struct CurveStrip {
     pub g: Geometry,
 }
 
+/// A value of a curve as it is read: "-6.0 dB" or "40 %".
+pub fn value_text(of: ClipCurve, value: f32) -> String {
+    match of {
+        ClipCurve::Volume => format!("{} dB", format_db(value)),
+        ClipCurve::Opacity => format!("{:.0} %", value * 100.0),
+    }
+}
+
+/// The value typed for a point, with or without its unit; what is past an end of the curve is that end.
+pub fn typed_value(of: ClipCurve, text: &str) -> Option<f32> {
+    let text = text.trim().to_lowercase().replace(',', ".");
+    let number = |unit: &str| {
+        let value: f32 = text.trim_end_matches(unit).trim_end().parse().ok()?;
+        (!value.is_nan()).then_some(value)
+    };
+    Some(match of {
+        ClipCurve::Volume => number("db")?.clamp(ENVELOPE_MIN_DB, ENVELOPE_MAX_DB),
+        ClipCurve::Opacity => (number("%")? / 100.0).clamp(0.0, 1.0),
+    })
+}
+
 impl CurveStrip {
     /// How far up the strip `value` is, 0 to 1: a gain as on the fader, an opacity as it is.
     fn position(&self, value: f32) -> f64 {
@@ -216,14 +237,6 @@ impl CurveStrip {
                 (out, (x, self.y(value)))
             })
             .collect()
-    }
-
-    /// A value as it is read: "-6.0 dB" or "40 %".
-    pub fn text(&self, value: f32) -> String {
-        match self.of {
-            ClipCurve::Volume => format!("{} dB", format_db(value)),
-            ClipCurve::Opacity => format!("{:.0} %", value * 100.0),
-        }
     }
 
     /// Where a value is, in pixels from the box's top: the highest is at the strip's top, silence or clear at its bottom.
@@ -660,11 +673,23 @@ mod tests {
 
     #[test]
     fn a_value_should_be_read_in_the_unit_of_its_curve() {
-        let mut strip = volume(g());
-        assert_eq!(strip.text(-6.0), "-6.0 dB");
-        assert_eq!(strip.text(ENVELOPE_MIN_DB), "-inf dB");
-        strip.of = ClipCurve::Opacity;
-        assert_eq!(strip.text(0.4), "40 %");
+        assert_eq!(value_text(ClipCurve::Volume, -6.0), "-6.0 dB");
+        assert_eq!(value_text(ClipCurve::Volume, ENVELOPE_MIN_DB), "-inf dB");
+        assert_eq!(value_text(ClipCurve::Opacity, 0.4), "40 %");
+    }
+
+    #[test]
+    fn a_typed_value_should_be_taken_with_or_without_its_unit() {
+        let volume = |text| typed_value(ClipCurve::Volume, text);
+        assert_eq!(volume("-6.0 dB"), Some(-6.0));
+        assert_eq!(volume(" -4,5 "), Some(-4.5));
+        assert_eq!(volume("-inf dB"), Some(ENVELOPE_MIN_DB));
+        assert_eq!(volume("99"), Some(ENVELOPE_MAX_DB));
+        assert_eq!(volume("loud"), None);
+        assert_eq!(volume("nan"), None);
+        assert_eq!(volume(""), None);
+        assert_eq!(typed_value(ClipCurve::Opacity, "40 %"), Some(0.4));
+        assert_eq!(typed_value(ClipCurve::Opacity, "250"), Some(1.0));
     }
 
     #[test]

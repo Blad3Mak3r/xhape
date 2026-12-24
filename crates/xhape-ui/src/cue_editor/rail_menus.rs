@@ -396,6 +396,12 @@ impl CueEditor {
                 self.timeline.borrow_mut().rename_clip(&self.window, id);
                 return;
             }
+            Action::TypePoint { id, of, index } => {
+                self.timeline
+                    .borrow_mut()
+                    .type_point(&self.window, id, *of, *index);
+                return;
+            }
             Action::RenameTimeline(id) => {
                 let index = {
                     let state = self.state.borrow();

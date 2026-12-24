@@ -3,7 +3,7 @@
 //! `src/marks/MarkerLane.tsx` and `TempoChangeEditor.tsx`; the window only forwards the pointer and draws.
 
 use xhape_core::{FrameRate, Timecode};
-use xhape_project::{ControlKind, CueTrackKind, MarksOp, TempoChange, TimelineControl};
+use xhape_project::{ClipCurve, ControlKind, CueTrackKind, MarksOp, TempoChange, TimelineControl};
 
 use super::edit::{Magnet, NewTrack, Request, Source, Target, parse_bpm};
 use super::marks::{Mark, MarkKind};
@@ -440,10 +440,16 @@ pub enum Action {
     AddTempo(u64),
     AddWait(u64),
     AddLoop(u64),
-    // The rows of the menus of the lanes, the headers and the tabs (see [`super::context`]). The first four are
-    // for the window to do: it types over a name, asks first, moves the playhead, or runs the key's action.
+    // The rows of the menus of the lanes, the headers and the tabs (see [`super::context`]). The first ones, up to
+    // `Key`, are for the window to do: it types over a name, asks first, moves the playhead, or runs the key's action.
     RenameTrack(String),
     RenameClip(String),
+    /// Types the value of a point of a curve of the clip `id`.
+    TypePoint {
+        id: String,
+        of: ClipCurve,
+        index: usize,
+    },
     RenameTimeline(String),
     RemoveTimeline(String),
     /// Moves the playhead to a frame counted from the origin.
@@ -559,6 +565,7 @@ impl Action {
             Action::Rename(_)
             | Action::RenameTrack(_)
             | Action::RenameClip(_)
+            | Action::TypePoint { .. }
             | Action::RenameTimeline(_)
             | Action::RemoveTimeline(_)
             | Action::GoTo(_)
