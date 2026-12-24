@@ -236,6 +236,8 @@ pub enum Do {
     DetectBpm(String),
     /// Lists only the mappings of this kind of source.
     Filter(Filter),
+    /// Opens a page in the browser, by the name of its link.
+    Web(&'static str),
 }
 
 /// What a setting is modulated by, and whether its rows are open.

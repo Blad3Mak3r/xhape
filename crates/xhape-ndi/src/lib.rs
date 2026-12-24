@@ -9,7 +9,7 @@
 use std::ffi::{CStr, CString};
 use std::net::IpAddr;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -19,6 +19,9 @@ mod ffi;
 
 use ffi::{Api, api};
 
+/// The notice its licence asks for, in these words, wherever trademarks are named.
+pub const TRADEMARK: &str = "NDI® is a registered trademark of Vizrt NDI AB.";
+
 /// Where the runtime is downloaded from.
 #[cfg(target_os = "windows")]
 pub const RUNTIME_URL: &str = "https://ndi.link/NDIRedistV6";
@@ -27,12 +30,17 @@ pub const RUNTIME_URL: &str = "https://ndi.link/NDIRedistV6Apple";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub const RUNTIME_URL: &str = "https://ndi.video/for-developers/ndi-sdk/";
 
+/// The sources this process sends: hearing one of them would send its sound round and round.
+static OWN: Mutex<Vec<CString>> = Mutex::new(Vec::new());
+
 /// How long a new finder takes to hear from the sources of the network.
 const FINDING: Duration = Duration::from_millis(1500);
 /// How long before a source that is not there is looked for again.
 const RETRY: Duration = Duration::from_millis(250);
 /// How long a source may be silent, with nobody at the other end, before it is looked for again.
 const GONE: Duration = Duration::from_secs(3);
+/// How long the end of the app waits for what is open to end.
+const CLOSING: Duration = Duration::from_secs(2);
 /// How long one wait for a picture is, which is also how long a stopped receiver takes to end.
 const WAIT_MS: u32 = 100;
 
@@ -74,6 +82,8 @@ struct Finder {
     instance: Option<(ffi::Instance, Instant)>,
     /// The computers asked besides those that announce themselves on the local network.
     extra: String,
+    /// The app is quitting: there are no more sources.
+    closed: bool,
 }
 
 // SAFETY: the instance is only used under the lock of `FINDER`.
@@ -82,12 +92,13 @@ unsafe impl Send for Finder {}
 static FINDER: Mutex<Finder> = Mutex::new(Finder {
     instance: None,
     extra: String::new(),
+    closed: false,
 });
 
 impl Finder {
     /// The finder and when it was made, making it now if there is none.
     fn instance(&mut self, api: &Api) -> Option<(ffi::Instance, Instant)> {
-        if self.instance.is_none() {
+        if self.instance.is_none() && !self.closed {
             let extra = CString::new(self.extra.as_str()).ok()?;
             let create = ffi::FindCreate {
                 show_local: true,
@@ -154,6 +165,52 @@ pub fn look_at(extra: &[IpAddr]) {
     }
 }
 
+/// How many receivers, listeners and senders the runtime has open.
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts one of [`OPEN`] while it lives.
+struct Opened;
+
+impl Opened {
+    fn new() -> Self {
+        OPEN.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        OPEN.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Closes the runtime for good, as it asks before the process ends. Whatever still receives or sends
+/// has to be dropped before; this waits a moment for it to end, and answers how much did not.
+pub fn close() -> usize {
+    let mut finder = locked(&FINDER);
+    finder.closed = true;
+    let instance = finder.instance.take();
+    drop(finder);
+    // Without a runtime loaded there is nothing open: it is not loaded just to be closed.
+    let Some(api) = ffi::loaded() else {
+        return 0;
+    };
+    if let Some((instance, _)) = instance {
+        // SAFETY: made by this runtime and not used again: it was taken out under the lock.
+        unsafe { (api.find_destroy)(instance) };
+    }
+    let asked = Instant::now();
+    while OPEN.load(Ordering::Acquire) > 0 && asked.elapsed() < CLOSING {
+        thread::sleep(Duration::from_millis(5));
+    }
+    let left = OPEN.load(Ordering::Acquire);
+    if left == 0 {
+        // SAFETY: nothing of the runtime is open, and a closed finder opens nothing more.
+        unsafe { (api.destroy)() };
+    }
+    left
+}
+
 /// The names of the sources on the network, in order. The first call waits a moment for them to
 /// answer, so it is not for the thread of the UI. Empty without a runtime.
 pub fn sources() -> Vec<String> {
@@ -205,8 +262,9 @@ pub struct Receiver {
 }
 
 impl Receiver {
-    /// Receives the source called `name` (as [`sources`] lists it). It returns at once.
-    pub fn start(name: &str) -> Self {
+    /// Receives the source called `name` (as [`sources`] lists it), with `low` as the small preview it
+    /// makes of its picture, which takes far less of the network. It returns at once.
+    pub fn start(name: &str, low: bool) -> Self {
         let (stop, stopped) = mpsc::channel::<()>();
         let latest = Arc::new(Mutex::new(None));
         let stats = Arc::new(ReceiverStats::default());
@@ -217,20 +275,10 @@ impl Receiver {
             let _ = thread::Builder::new()
                 .name("xhape-ndi-receive".into())
                 .spawn(move || {
-                    loop {
-                        let found = locked(&FINDER)
-                            .sources(api)
-                            .into_iter()
-                            .find(|(found, _)| found.to_bytes() == name.as_bytes());
-                        if let Some(source) = found
-                            && receive(api, &source, &stopped, &latest, &stats)
-                        {
-                            return;
-                        }
-                        if !matches!(stopped.recv_timeout(RETRY), Err(RecvTimeoutError::Timeout)) {
-                            return;
-                        }
-                    }
+                    let _open = Opened::new();
+                    follow(api, &name, &stopped, |source| {
+                        receive(api, source, low, &stopped, &latest, &stats)
+                    });
                 });
         }
         Self {
@@ -250,14 +298,32 @@ impl Receiver {
     }
 }
 
-/// Receives `source` into `latest` until it goes away (`false`) or `stopped` closes (`true`).
-fn receive(
+/// Looks for the source called `name` and gives it to `receive`, again each time that answers that it
+/// went away (`false`), until `stopped` closes.
+fn follow(
     api: &Api,
-    (name, url): &(CString, CString),
+    name: &str,
     stopped: &mpsc::Receiver<()>,
-    latest: &Mutex<Option<Frame>>,
-    stats: &ReceiverStats,
-) -> bool {
+    mut receive: impl FnMut(&(CString, CString)) -> bool,
+) {
+    loop {
+        let found = locked(&FINDER)
+            .sources(api)
+            .into_iter()
+            .find(|(found, _)| found.to_bytes() == name.as_bytes());
+        if let Some(source) = found
+            && receive(&source)
+        {
+            return;
+        }
+        if !matches!(stopped.recv_timeout(RETRY), Err(RecvTimeoutError::Timeout)) {
+            return;
+        }
+    }
+}
+
+/// Connects to a source for what `bandwidth` says; null when it cannot.
+fn connect(api: &Api, (name, url): &(CString, CString), bandwidth: i32) -> ffi::Instance {
     let create = ffi::RecvCreate {
         source: ffi::Source {
             name: name.as_ptr(),
@@ -268,12 +334,146 @@ fn receive(
             },
         },
         color_format: ffi::COLOR_RGBX_RGBA,
-        bandwidth: ffi::BANDWIDTH_HIGHEST,
+        bandwidth,
         allow_fields: false,
         name: c"Xhape".as_ptr(),
     };
     // SAFETY: `create` and its strings live through the call, which copies them.
-    let instance = unsafe { (api.recv_create)(&create) };
+    unsafe { (api.recv_create)(&create) }
+}
+
+/// The sound of a source being listened to, on a connection of its own so that the picture never waits
+/// for it. Dropping it stops the thread.
+pub struct Listener {
+    /// Dropping this tells the thread to stop.
+    _stop: mpsc::Sender<()>,
+}
+
+/// How long between two looks at how much sound is wanted.
+const LISTEN: Duration = Duration::from_millis(4);
+
+impl Listener {
+    /// Listens to the source called `name`: every few milliseconds `wanted` says how many frames more
+    /// it can take, and `heard` gets them as stereo at `rate` Hz, every left sample and then every right
+    /// one. The runtime stretches the sound so that it keeps the pace it is asked for at, whatever the
+    /// clock of the sender. A source of this same process is not listened to. It returns at once.
+    pub fn start(
+        name: &str,
+        rate: u32,
+        wanted: impl Fn() -> usize + Send + 'static,
+        mut heard: impl FnMut(&[f32]) + Send + 'static,
+    ) -> Self {
+        let (stop, stopped) = mpsc::channel::<()>();
+        if let Some(api) = api() {
+            let name = name.to_owned();
+            // No thread is the same as a source that is not there: it is silent.
+            let _ = thread::Builder::new()
+                .name("xhape-ndi-listen".into())
+                .spawn(move || {
+                    let _open = Opened::new();
+                    follow(api, &name, &stopped, |source| {
+                        if locked(&OWN).contains(&source.0) {
+                            return false;
+                        }
+                        listen(api, source, rate, &stopped, &wanted, &mut heard)
+                    });
+                });
+        }
+        Self { _stop: stop }
+    }
+}
+
+/// Listens to `source` until it goes away (`false`) or `stopped` closes (`true`).
+fn listen(
+    api: &Api,
+    source: &(CString, CString),
+    rate: u32,
+    stopped: &mpsc::Receiver<()>,
+    wanted: &impl Fn() -> usize,
+    heard: &mut impl FnMut(&[f32]),
+) -> bool {
+    let instance = connect(api, source, ffi::BANDWIDTH_AUDIO_ONLY);
+    if instance.is_null() {
+        return false;
+    }
+    // SAFETY: the instance is alive, and outlives the frame sync.
+    let sync = unsafe { (api.framesync_create)(instance) };
+    let mut connected = Instant::now();
+    let mut planar = Vec::new();
+    let ended = !sync.is_null()
+        && loop {
+            match stopped.recv_timeout(LISTEN) {
+                Err(RecvTimeoutError::Timeout) => {}
+                _ => break true,
+            }
+            let count = wanted();
+            if count > 0 {
+                // SAFETY: a zeroed frame is one the runtime fills: numbers and null pointers.
+                let mut audio: ffi::AudioFrame = unsafe { std::mem::zeroed() };
+                // SAFETY: the frame sync is alive. With no sound to give it answers silence.
+                unsafe {
+                    (api.framesync_audio)(sync, &mut audio, rate as i32, 2, count as i32);
+                }
+                planar.clear();
+                // SAFETY: the runtime filled `audio`, whose data stays valid until it is freed.
+                unsafe { stereo(&audio, count, &mut planar) };
+                // SAFETY: it was captured from this frame sync and is freed once.
+                unsafe { (api.framesync_free_audio)(sync, &audio) };
+                heard(&planar);
+            }
+            // SAFETY: the instance is alive.
+            if unsafe { (api.recv_connections)(instance) } > 0 {
+                connected = Instant::now();
+            } else if connected.elapsed() > GONE {
+                break false;
+            }
+        };
+    // SAFETY: both are alive and not used again; the frame sync goes before what it reads.
+    unsafe {
+        if !sync.is_null() {
+            (api.framesync_destroy)(sync);
+        }
+        (api.recv_destroy)(instance);
+    }
+    ended
+}
+
+/// Adds to `out` the first two channels of `audio`, or its only one on both sides, as `count` left
+/// samples and `count` right ones, silent past what it holds.
+///
+/// # Safety
+/// `audio.data` must be null or hold `channels` runs of `samples` numbers `channel_stride` bytes apart.
+unsafe fn stereo(audio: &ffi::AudioFrame, count: usize, out: &mut Vec<f32>) {
+    let channels = usize::try_from(audio.channels).unwrap_or(0);
+    let held = usize::try_from(audio.samples).unwrap_or(0).min(count);
+    let stride = usize::try_from(audio.channel_stride).unwrap_or(0) / size_of::<f32>();
+    for side in 0..2usize {
+        let end = out.len() + count;
+        if !audio.data.is_null() && channels > 0 {
+            let channel = side.min(channels - 1);
+            // SAFETY: the caller's promise.
+            let run = unsafe { std::slice::from_raw_parts(audio.data.add(channel * stride), held) };
+            out.extend_from_slice(run);
+        }
+        out.resize(end, 0.0);
+    }
+}
+
+/// Receives `source` into `latest` until it goes away (`false`) or `stopped` closes (`true`).
+fn receive(
+    api: &Api,
+    source: &(CString, CString),
+    low: bool,
+    stopped: &mpsc::Receiver<()>,
+    latest: &Mutex<Option<Frame>>,
+    stats: &ReceiverStats,
+) -> bool {
+    let bandwidth = if low {
+        ffi::BANDWIDTH_LOWEST
+    } else {
+        ffi::BANDWIDTH_HIGHEST
+    };
+    let instance = connect(api, source, bandwidth);
     if instance.is_null() {
         return false;
     }
@@ -373,6 +573,28 @@ pub struct Audience {
 pub struct Sender {
     api: &'static Api,
     instance: ffi::Instance,
+    /// The name receivers see it by.
+    name: CString,
+    /// The timecode of the last picture that had a new one, in the runtime's units, and when it was
+    /// sent: the sound goes with the same clock.
+    clock: Mutex<Option<(i64, Instant)>>,
+    _open: Opened,
+}
+
+/// How a picture is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent {
+    /// Pictures a second, as numerator and denominator.
+    pub rate: (u32, u32),
+    /// The picture is transparent; its colours are not multiplied by it.
+    pub alpha: bool,
+    /// The show's timecode, as the time of day it reads; without one the runtime counts its own.
+    pub timecode: Option<Duration>,
+}
+
+/// The runtime counts timecodes in tenths of a microsecond.
+fn ticks(time: Duration) -> i64 {
+    (time.as_nanos() / 100) as i64
 }
 
 // SAFETY: the runtime allows video, audio and queries of one sender from different threads.
@@ -398,7 +620,23 @@ impl Sender {
         if instance.is_null() {
             return None;
         }
-        let sender = Self { api, instance };
+        // SAFETY: the instance is alive; the runtime answers a source of its own, valid as long as it.
+        let name = unsafe {
+            let source = (api.send_source)(instance);
+            if source.is_null() || (*source).name.is_null() {
+                name
+            } else {
+                CStr::from_ptr((*source).name).to_owned()
+            }
+        };
+        locked(&OWN).push(name.clone());
+        let sender = Self {
+            api,
+            instance,
+            name,
+            clock: Mutex::new(None),
+            _open: Opened::new(),
+        };
         let product = CString::new(format!(
             r#"<ndi_product long_name="Xhape" short_name="Xhape" manufacturer="Xhape" version="{version}" session="default" model_name="Xhape" serial=""/>"#
         ))
@@ -414,22 +652,29 @@ impl Sender {
         Some(sender)
     }
 
-    /// Sends an opaque picture of `rgba` packed pixels, `rate` (numerator, denominator) a second.
-    /// It is compressed before this returns. A picture that is not `width * height` is left out.
-    pub fn video(&self, (width, height): (u32, u32), rgba: &[u8], rate: (u32, u32)) {
+    /// Sends a picture of `rgba` packed pixels as `sent` says. It is compressed before this returns. A
+    /// picture that is not `width * height` is left out.
+    pub fn video(&self, (width, height): (u32, u32), rgba: &[u8], sent: Sent) {
         if width == 0 || height == 0 || rgba.len() != width as usize * height as usize * 4 {
             return;
+        }
+        let timecode = sent.timecode.map(ticks);
+        {
+            let mut clock = locked(&self.clock);
+            if clock.map(|(last, _)| last) != timecode {
+                *clock = timecode.map(|timecode| (timecode, Instant::now()));
+            }
         }
         let frame = ffi::VideoFrame {
             width: width as i32,
             height: height as i32,
-            four_cc: ffi::RGBX,
-            rate_n: rate.0 as i32,
-            rate_d: rate.1 as i32,
+            four_cc: if sent.alpha { ffi::RGBA } else { ffi::RGBX },
+            rate_n: sent.rate.0 as i32,
+            rate_d: sent.rate.1 as i32,
             // 0: the pixels are square.
             aspect: 0.0,
             format: ffi::PROGRESSIVE,
-            timecode: ffi::SYNTHESIZE,
+            timecode: timecode.unwrap_or(ffi::SYNTHESIZE),
             data: rgba.as_ptr().cast_mut(),
             stride: (width * 4) as i32,
             metadata: ptr::null(),
@@ -450,7 +695,9 @@ impl Sender {
             rate: rate as i32,
             channels: 2,
             samples: samples as i32,
-            timecode: ffi::SYNTHESIZE,
+            timecode: locked(&self.clock).map_or(ffi::SYNTHESIZE, |(timecode, since)| {
+                timecode + ticks(since.elapsed())
+            }),
             data: planar.as_ptr().cast_mut(),
             channel_stride: (samples * size_of::<f32>()) as i32,
             metadata: ptr::null(),
@@ -479,6 +726,11 @@ impl Sender {
 
 impl Drop for Sender {
     fn drop(&mut self) {
+        let mut own = locked(&OWN);
+        if let Some(at) = own.iter().position(|name| *name == self.name) {
+            own.swap_remove(at);
+        }
+        drop(own);
         // SAFETY: the instance is alive and not used again.
         unsafe { (self.api.send_destroy)(self.instance) };
     }
@@ -528,12 +780,151 @@ mod tests {
     #[test]
     fn a_source_that_is_not_there_should_have_no_picture() {
         // With or without a runtime on this computer.
-        let receiver = Receiver::start("NOWHERE (nothing)");
+        let receiver = Receiver::start("NOWHERE (nothing)", false);
         assert!(receiver.latest().is_none());
     }
 
     /// Sends a picture and receives it back on this computer:
     /// `NDI_RUNTIME_DIR_V6=<folder> cargo test -p xhape-ndi -- --ignored`.
+    fn sent() -> Sent {
+        Sent {
+            rate: (50, 1),
+            alpha: false,
+            timecode: None,
+        }
+    }
+
+    #[test]
+    fn sound_should_be_two_sides_whatever_the_source_has() {
+        // Three channels of two samples, with room for a third between them.
+        let mut data = [0.1, 0.2, 9.0, 0.3, 0.4, 9.0, 0.5, 0.6, 9.0];
+        let mut audio = ffi::AudioFrame {
+            rate: 48_000,
+            channels: 3,
+            samples: 2,
+            timecode: 0,
+            data: data.as_mut_ptr(),
+            channel_stride: 12,
+            metadata: ptr::null(),
+            timestamp: 0,
+        };
+        let read = |audio: &ffi::AudioFrame, count| {
+            let mut out = Vec::new();
+            // SAFETY: the runs above.
+            unsafe { stereo(audio, count, &mut out) };
+            out
+        };
+        assert_eq!(read(&audio, 2), [0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(read(&audio, 3), [0.1, 0.2, 0.0, 0.3, 0.4, 0.0], "short");
+        audio.channels = 1;
+        assert_eq!(read(&audio, 2), [0.1, 0.2, 0.1, 0.2]);
+        audio.data = ptr::null_mut();
+        assert_eq!(read(&audio, 2), [0.0; 4]);
+    }
+
+    /// The transparency, the timecode, the small preview and the sound of a source, through the runtime.
+    #[test]
+    #[ignore = "needs the NDI runtime"]
+    fn what_goes_with_a_picture_should_arrive() {
+        let api = api().expect("no runtime");
+        look_at(&addresses("127.0.0.1").unwrap());
+        let sender = Sender::new("All of it", "0").unwrap();
+        assert!(sender.name.to_string_lossy().contains("(All of it)"));
+        let size = (1280, 720);
+        let rgba = [200, 30, 60, 128].repeat(size.0 * size.1);
+        let size = (size.0 as u32, size.1 as u32);
+        let stop = Arc::new(AtomicBool::new(false));
+        let name = sender.name.to_string_lossy().into_owned();
+        // Its own sound is not heard, unless it is taken for another's.
+        locked(&OWN).retain(|own| *own != sender.name);
+        let sending = thread::spawn({
+            let stop = Arc::clone(&stop);
+            move || {
+                let tone: Vec<f32> = [0.25; 960].into_iter().chain([-0.5; 960]).collect();
+                let begun = Instant::now();
+                let mut due = begun;
+                while !stop.load(Ordering::Relaxed) {
+                    let timecode = Some(Duration::from_secs(3_600) + begun.elapsed());
+                    let sent = Sent {
+                        alpha: true,
+                        timecode,
+                        ..sent()
+                    };
+                    sender.audio(&tone, 48_000);
+                    sender.video(size, &rgba, sent);
+                    due += Duration::from_millis(20);
+                    thread::sleep(due.saturating_duration_since(Instant::now()));
+                }
+            }
+        });
+        let started = Instant::now();
+        let until = |what: &str, ready: &dyn Fn() -> bool| {
+            while !ready() {
+                assert!(started.elapsed() < Duration::from_secs(30), "{what}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        until("not found", &|| sources().contains(&name));
+        let (whole, small) = (Receiver::start(&name, false), Receiver::start(&name, true));
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&heard);
+        let _listener = Listener::start(
+            &name,
+            48_000,
+            || 192,
+            move |planar| locked(&into).push((planar[100], planar[292])),
+        );
+        until("no picture", &|| whole.latest().is_some());
+        until("no preview", &|| small.latest().is_some());
+        let near = |(l, r): (f32, f32)| (l - 0.25).abs() < 0.02 && (r + 0.5).abs() < 0.02;
+        until("no sound", &|| {
+            let heard = locked(&heard);
+            heard.len() > 100 && heard.iter().rev().take(20).all(|at| near(*at))
+        });
+        let (whole, small) = (whole.latest().unwrap(), small.latest().unwrap());
+        assert_eq!((whole.width, whole.height, whole.alpha), (1280, 720, true));
+        assert!(whole.rgba[3].abs_diff(128) <= 4 && whole.rgba[0].abs_diff(200) <= 4);
+        println!(
+            "preview {}x{} alpha {}",
+            small.width, small.height, small.alpha
+        );
+        assert!(small.width < 1280);
+
+        // The timecode, read as another program does.
+        let source = locked(&FINDER).sources(api);
+        let source = source
+            .iter()
+            .find(|(found, _)| found.to_string_lossy() == name);
+        let instance = connect(api, source.unwrap(), ffi::BANDWIDTH_HIGHEST);
+        let hour = 3_600 * 10_000_000;
+        let (mut seen, mut sounded) = (None, None);
+        while seen.is_none() || sounded.is_none() {
+            assert!(started.elapsed() < Duration::from_secs(40));
+            // SAFETY: numbers and null pointers, which the runtime fills.
+            let (mut video, mut audio) = unsafe {
+                (
+                    std::mem::zeroed::<ffi::VideoFrame>(),
+                    std::mem::zeroed::<ffi::AudioFrame>(),
+                )
+            };
+            // SAFETY: the instance is alive; the frames are left to the process's end.
+            match unsafe {
+                (api.recv_capture)(instance, &mut video, &mut audio, ptr::null_mut(), 100)
+            } {
+                ffi::FRAME_VIDEO => seen = Some(video.timecode),
+                2 => sounded = Some(audio.timecode),
+                _ => {}
+            }
+        }
+        let (seen, sounded) = (seen.unwrap(), sounded.unwrap());
+        assert!(seen > hour && seen < hour + 40 * 10_000_000, "{seen}");
+        assert!((seen - sounded).abs() < 10_000_000, "{seen} {sounded}");
+        // SAFETY: made above and not used again.
+        unsafe { (api.recv_destroy)(instance) };
+        stop.store(true, Ordering::Relaxed);
+        sending.join().unwrap();
+    }
+
     #[test]
     #[ignore = "needs the NDI runtime"]
     fn a_picture_sent_should_be_received() {
@@ -557,7 +948,7 @@ mod tests {
                     assert!(started.elapsed() < Duration::from_secs(15), "not found");
                     thread::sleep(Duration::from_millis(100));
                 };
-                let receiver = Receiver::start(&name);
+                let receiver = Receiver::start(&name, false);
                 while receiver.stats().frames.load(Ordering::Relaxed) < 10 {
                     assert!(started.elapsed() < Duration::from_secs(20), "no picture");
                     thread::sleep(Duration::from_millis(20));
@@ -571,7 +962,7 @@ mod tests {
         });
         let mut audience = Audience::default();
         while !finding.is_finished() {
-            sender.video((320, 180), &rgba, (50, 1));
+            sender.video((320, 180), &rgba, sent());
             sender.audio(&[0.0; 1920], 48_000);
             if ready.load(Ordering::Relaxed) {
                 audience = sender.audience();

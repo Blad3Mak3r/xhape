@@ -8,8 +8,7 @@ use std::time::Duration;
 use xhape_capture::{Capture, Request};
 use xhape_project::playhead::Tick;
 
-use xhape_ndi::Receiver;
-use xhape_project::generator::{Generator, LiveRate, LiveSize, ndi_source};
+use xhape_project::generator::{Generator, LiveSource};
 use xhape_project::graph::{Library, NodeMedia, Patch};
 use xhape_project::mapping::OutlineInput;
 use xhape_project::vj::Vj;
@@ -286,28 +285,31 @@ fn probe_of(
 
 /// A live input and the newest of its pictures made into a [`Frame`].
 struct Live {
-    source: LiveSource,
+    source: LiveInput,
     /// The format asked, to open it again when a clip asks another.
-    request: Request,
+    asked: Asked,
     frame: Option<Arc<Frame>>,
 }
 
-/// What a live input reads: a device of this computer or a source of the network.
-enum LiveSource {
+/// What a live input reads: a device of this computer, or what NDI or Spout shares.
+enum LiveInput {
     Device(Capture),
-    Ndi(Receiver),
+    Ndi(xhape_ndi::Receiver),
+    Spout(xhape_spout::Receiver),
 }
 
-impl LiveSource {
-    fn open(device: &str, request: Request, fit: (u32, u32)) -> Self {
-        match ndi_source(device) {
-            Some(name) => Self::Ndi(Receiver::start(name)),
-            None => Self::Device(Capture::start(device, request, fit)),
+impl LiveInput {
+    fn open(device: &str, asked: Asked, fit: (u32, u32)) -> Self {
+        match LiveSource::of(device) {
+            LiveSource::Ndi(name) => Self::Ndi(xhape_ndi::Receiver::start(name, asked.low)),
+            LiveSource::Spout(name) => Self::Spout(xhape_spout::Receiver::start(name)),
+            LiveSource::Device(name) => Self::Device(Capture::start(name, asked.format, fit)),
         }
     }
 
     /// The newest picture when it is not the one `shown`, by index, already.
     fn newer(&self, shown: Option<u64>) -> Option<Frame> {
+        let mut shared = None;
         let (index, width, height, rgba, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
@@ -318,10 +320,15 @@ impl LiveSource {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
                 (new.index, new.width, new.height, new.rgba, new.alpha)
             }
+            Self::Spout(receiver) => {
+                let new = receiver.latest().filter(|new| shown != Some(new.index))?;
+                shared = new.shared;
+                (new.index, new.width, new.height, new.rgba, new.alpha)
+            }
         };
         Some(Frame {
             texture: None,
-            shared: None,
+            shared,
             index,
             width,
             height,
@@ -331,11 +338,32 @@ impl LiveSource {
     }
 }
 
-/// The format a live input clip asks of its device.
-fn request(size: LiveSize, rate: LiveRate) -> Request {
-    Request {
-        size: size.pixels(),
-        rate: rate.option(),
+/// What a live input clip asks of its source.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Asked {
+    /// The format, of a device.
+    format: Request,
+    /// The small preview, of an NDI source.
+    low: bool,
+}
+
+/// What `generator` asks of `device`, when it is a live input of it.
+fn asked(generator: &Generator, device: &str) -> Option<Asked> {
+    match generator {
+        Generator::LiveInput {
+            device: named,
+            size,
+            rate,
+            low_bandwidth,
+            ..
+        } if named == device => Some(Asked {
+            format: Request {
+                size: size.pixels(),
+                rate: rate.option(),
+            },
+            low: *low_bandwidth,
+        }),
+        _ => None,
     }
 }
 
@@ -461,15 +489,10 @@ impl VideoDeck {
             })
             .collect();
         self.lives.retain(|device, live| {
-            (graph_devices.contains(device)
-                && live.request == request(Default::default(), Default::default()))
-                || shown.iter().any(|layer| match &layer.generator {
-                    Some(Generator::LiveInput {
-                        device: d,
-                        size: asked,
-                        rate,
-                    }) => d == device && request(*asked, *rate) == live.request,
-                    _ => false,
+            (graph_devices.contains(device) && live.asked == Asked::default())
+                || shown.iter().any(|layer| {
+                    let generator = layer.generator.as_ref();
+                    generator.and_then(|of| asked(of, device)) == Some(live.asked)
                 })
         });
         shown
@@ -477,11 +500,9 @@ impl VideoDeck {
             .map(|layer| {
                 let frame = match &layer.generator {
                     Some(Generator::Graph { .. }) => None,
-                    Some(Generator::LiveInput {
-                        device,
-                        size: asked,
-                        rate,
-                    }) => self.live(device, request(*asked, *rate), size),
+                    Some(input @ Generator::LiveInput { device, .. }) => {
+                        self.live(device, asked(input, device).unwrap_or_default(), size)
+                    }
                     Some(generator) => {
                         let moment = Moment {
                             elapsed: Duration::from_millis(layer.frame),
@@ -639,17 +660,19 @@ impl VideoDeck {
         if device.is_empty() {
             return None;
         }
-        self.live(device, request(Default::default(), Default::default()), fit);
+        self.live(device, Asked::default(), fit);
         self.lives.get(device)?.frame.clone()
     }
 
     /// The newest picture of the live input `device`, opening it if no clip showed it yet; black
     /// while it has none (no device chosen, not connected, or the first picture not here yet).
-    fn live(&mut self, device: &str, request: Request, fit: (u32, u32)) -> Option<Arc<Frame>> {
+    fn live(&mut self, device: &str, asked: Asked, fit: (u32, u32)) -> Option<Arc<Frame>> {
         let none = Generator::LiveInput {
             device: device.to_owned(),
             size: Default::default(),
             rate: Default::default(),
+            low_bandwidth: false,
+            sound: false,
         };
         let black = || {
             let moment = Moment {
@@ -666,11 +689,11 @@ impl VideoDeck {
         // Without a composition (a timeline's cue) a picture is kept to full HD.
         let fit = if fit == (0, 0) { (1920, 1080) } else { fit };
         let live = self.lives.entry(device.to_owned()).or_insert_with(|| Live {
-            source: LiveSource::open(device, request, fit),
-            request,
+            source: LiveInput::open(device, asked, fit),
+            asked,
             frame: None,
         });
-        if let LiveSource::Device(capture) = &live.source {
+        if let LiveInput::Device(capture) = &live.source {
             capture.fit(fit);
         }
         // The index tells the screens a picture is new: the source's own, which counts up.
@@ -782,6 +805,11 @@ impl VideoDeck {
                 .unwrap_or(shown.len());
             shown.insert(at, held.clone());
         }
+    }
+
+    /// Lets go of every camera, capture card and NDI or Spout source. One that is shown opens again.
+    pub fn release_live(&mut self) {
+        self.lives.clear();
     }
 
     /// Tries again the clips whose file failed to open: it may have been relinked.
@@ -1006,7 +1034,7 @@ mod tests {
     #[test]
     fn a_live_input_without_a_device_shows_black_and_opens_nothing() {
         let mut deck = VideoDeck::new(|_| None);
-        let none = deck.live("", Request::default(), (0, 0)).unwrap();
+        let none = deck.live("", Asked::default(), (0, 0)).unwrap();
         assert_eq!(&none.rgba[..], [0, 0, 0, 255]);
         assert!(deck.lives.is_empty());
     }
@@ -1015,9 +1043,13 @@ mod tests {
     fn a_live_input_not_connected_shows_black_and_closes_with_its_clip() {
         let mut deck = VideoDeck::new(|_| None);
         let shown = deck
-            .live("/dev/xhape-no-such-camera", Request::default(), (0, 0))
+            .live("/dev/xhape-no-such-camera", Asked::default(), (0, 0))
             .unwrap();
         assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
+        assert_eq!(deck.lives.len(), 1);
+        deck.release_live();
+        assert!(deck.lives.is_empty());
+        let _ = deck.live("/dev/xhape-no-such-camera", Asked::default(), (0, 0));
         assert_eq!(deck.lives.len(), 1);
         // No layer shows it any more.
         deck.pictures(Vec::new(), (0, 0), &Default::default(), &[]);
@@ -1028,12 +1060,12 @@ mod tests {
     fn an_ndi_source_not_there_shows_black_and_opens_no_camera() {
         let mut deck = VideoDeck::new(|_| None);
         let shown = deck
-            .live("ndi:NOWHERE (nothing)", Request::default(), (0, 0))
+            .live("ndi:NOWHERE (nothing)", Asked::default(), (0, 0))
             .unwrap();
         assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
         assert!(matches!(
             deck.lives["ndi:NOWHERE (nothing)"].source,
-            LiveSource::Ndi(_)
+            LiveInput::Ndi(_)
         ));
     }
 

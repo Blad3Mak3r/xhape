@@ -2299,6 +2299,26 @@ msgctxt "setup.video.ndi"
 msgid "NDI (network)"
 msgstr "NDI (red)"
 
+msgctxt "setup.video.spout"
+msgid "Spout (this computer)"
+msgstr "Spout (este equipo)"
+
+msgctxt "setup.video.transparent"
+msgid "Transparent background"
+msgstr "Fondo transparente"
+
+msgctxt "setup.video.transparentHint"
+msgid "Clear where nothing is drawn, instead of black, to lay the screen over another picture in the program that receives it."
+msgstr "Transparente donde no se dibuja nada, en vez de negro, para poner la pantalla sobre otra imagen en el programa que la recibe."
+
+msgctxt "setup.video.spoutOpen"
+msgid "Shared through Spout with the other programs of this computer."
+msgstr "Compartida por Spout con los demás programas de este equipo."
+
+msgctxt "setup.video.spoutMissing"
+msgid "Spout only exists on Windows. Choose another display, or NDI."
+msgstr "Spout solo existe en Windows. Elige otra pantalla, o NDI."
+
 msgctxt "setup.video.ndiMissing"
 msgid "The NDI runtime is not installed on this computer. Get it in Preferences > Network, then start Xhape again."
 msgstr "El runtime de NDI no está instalado en este equipo. Consíguelo en Preferencias > Red y vuelve a abrir Xhape."
@@ -9402,6 +9422,14 @@ msgstr "Desde"
 msgctxt "vj.gen.to"
 msgid "To"
 msgstr "Hasta"
+
+msgctxt "vj.gen.sound"
+msgid "Sound"
+msgstr "Sonido"
+
+msgctxt "vj.gen.lowBandwidth"
+msgid "Low bandwidth"
+msgstr "Baja resolución"
 
 msgctxt "vj.gen.rate"
 msgid "Rate"

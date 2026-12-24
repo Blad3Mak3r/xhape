@@ -39,10 +39,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .spawn(move || control.control_start())?;
 
     select_backend(windowing.events(Arc::clone(&app)))?;
-    let shell = Shell::install(app);
+    let shell = Shell::install(Arc::clone(&app));
     shell.start()?;
     slint::run_event_loop()?;
-    Ok(())
+    app.quit();
+    xhape_ui::end()
 }
 
 /// wgpu 30, as `xhape-render`: the compositor opens the device and the UI renders on it, so the monitors are textures

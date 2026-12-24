@@ -4,8 +4,32 @@ use std::sync::Arc;
 
 use crate::Yuv420;
 
-/// A decoded NV12 or P010 picture still in the decoder's GPU texture, which a screen on the same
-/// adapter opens through an operating system handle. The picture keeps the texture from being reused
+/// How the pixels of a [`SharedPicture`] are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedFormat {
+    /// NV12 or P010 planes, as a decoder leaves them.
+    Yuv(Yuv420),
+    /// 8-bit sRGB colours with their alpha, in a texture of an sRGB format.
+    Rgba,
+    Bgra,
+}
+
+/// A texture another device draws into, opened through its operating system handle: what a
+/// [`SharedPicture`] is to read, this is to write.
+#[derive(Clone)]
+pub struct SharedTarget {
+    /// The handle, the key and the adapter, as those of a [`SharedPicture`].
+    pub handle: isize,
+    pub key: u64,
+    pub adapter_luid: u64,
+    /// Its width and height; its pixels are [`SharedFormat::Bgra`].
+    pub size: (u32, u32),
+    /// Keeps the texture open, and from being drawn into again, while it lives.
+    pub hold: Arc<dyn std::any::Any + Send + Sync>,
+}
+
+/// A picture still in a GPU texture, a decoder's or one another program shares, which a screen on
+/// the same adapter opens through an operating system handle. The picture keeps the texture from being reused
 /// while it lives; a screen that cannot open it reads [`SharedPicture::planes`] instead.
 pub trait SharedPicture: std::fmt::Debug + Send + Sync {
     /// The operating system handle of the texture (a Windows NT handle), owned by the picture.
@@ -25,11 +49,28 @@ pub trait SharedPicture: std::fmt::Debug + Send + Sync {
     fn array_layer(&self) -> u32;
 
     /// How the planes are laid out and read.
-    fn format(&self) -> Yuv420;
+    fn format(&self) -> SharedFormat;
 
-    /// The picture copied to memory (see [`crate::yuv420_len`]), made on the first call, for what
-    /// cannot open the texture; `None` when the copy fails.
+    /// The picture copied to memory, made on the first call, for what cannot open the texture: its
+    /// planes (see [`crate::yuv420_len`]) or packed RGBA. `None` when the copy fails.
     fn planes(&self) -> Option<Arc<[u8]>>;
+
+    /// The picture of `width * height` pixels as packed RGBA, black when it cannot be copied.
+    fn rgba_into(&self, width: u32, height: u32, out: &mut Vec<u8>) {
+        match (self.planes(), self.format()) {
+            (Some(planes), SharedFormat::Yuv(format)) => {
+                crate::yuv420_to_rgba_into(&planes, width, height, format, out);
+            }
+            (Some(rgba), _) => {
+                out.clear();
+                out.extend_from_slice(&rgba);
+            }
+            (None, _) => {
+                out.clear();
+                out.resize(width as usize * height as usize * 4, 0);
+            }
+        }
+    }
 }
 
 /// Two shared pictures are equal when they are the same one.
@@ -40,6 +81,20 @@ impl PartialEq for dyn SharedPicture {
 }
 
 impl Eq for dyn SharedPicture {}
+
+/// The adapter the screens draw on; 0 until one that opens textures of others is made.
+static SCREENS_ADAPTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tells what makes [`SharedPicture`]s that a screen draws on the adapter `luid` (a Windows LUID).
+pub fn set_screens_adapter(luid: u64) {
+    SCREENS_ADAPTER.store(luid, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The adapter the screens draw on, where a [`SharedPicture`] is best made.
+pub fn screens_adapter() -> Option<u64> {
+    let luid = SCREENS_ADAPTER.load(std::sync::atomic::Ordering::Relaxed);
+    (luid != 0).then_some(luid)
+}
 
 static D3D12_PREFERENCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 

@@ -17,6 +17,7 @@
 
 use std::ops::Range;
 
+use crate::pipelines::Paint;
 use crate::post::{BLOOM_LEVELS, Post, Stage, bloom_gains};
 use crate::{EFFECTS_SIZE, MASKS_SIZE, MAX_DRAW_SLOTS, effects};
 
@@ -29,20 +30,22 @@ pub(crate) use targets::*;
 #[cfg(test)]
 mod tests;
 
-const SHADER: &str = include_str!("post.wgsl");
+const SHADER: &str = concat!(include_str!("blend.wgsl"), include_str!("post.wgsl"));
 /// What a pass's settings take in the uniform: the offsets of a dynamic binding are aligned to this.
 const SLOT: u64 = crate::graph::UNIFORM_BYTES.div_ceil(256) * 256;
 /// Most passes with settings of one frame: the history effects and each bloom's passes.
 const SLOTS: u64 = 128;
 /// The numbers of one pass's settings.
 const PARAMS: usize = crate::graph::UNIFORM_VALUES;
+/// Where the settings of a pass say that the composition is transparent (`d.x` in `post.wgsl`).
+const CLEAR: usize = 12;
 
 impl Compose {
     pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         shared: &Shared<'_>,
-        make: impl Fn(wgpu::TextureFormat, bool) -> wgpu::RenderPipeline,
+        make: impl Fn(wgpu::TextureFormat, Paint) -> wgpu::RenderPipeline,
     ) -> Self {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -184,8 +187,9 @@ impl Compose {
             dry_mix: crate::graph_effects::Mixer::new(device, format),
             dry_frame: None,
             route: pass("fs_route", None),
-            picture: make(format, true),
-            plain: make(format, false),
+            picture: make(format, Paint::Blend),
+            plain: make(format, Paint::Over),
+            plain_clear: make(format, Paint::Replace),
             params,
             nearest: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("composition crisp"),
@@ -453,30 +457,36 @@ impl Compose {
             program,
             post,
             composition,
+            transparent,
         } = inputs;
+        let ground = if transparent {
+            wgpu::Color::TRANSPARENT
+        } else {
+            wgpu::Color::BLACK
+        };
         let size = work_size(composition, device.limits().max_texture_dimension_2d);
         let with_mixer = post.has_graph_mixer();
         let item_mixers = Self::item_mixers(layers);
         self.prepare_mixers(device, &item_mixers);
         if let Some(graph) = &post.graph {
+            let mut programs = graph.programs.clone();
+            programs.clear = transparent;
             if self
                 .graph_programs
                 .as_ref()
-                .is_none_or(|old| !old.same_program(&graph.programs))
+                .is_none_or(|old| !old.same_program(&programs))
             {
                 // A device can reject a valid WGSL module. Keep the previous accepted revision
                 // for the same pass, and retry only when the graph changes again.
                 let old_is_same_pass = self
                     .graph_programs
                     .as_ref()
-                    .is_some_and(|old| old.same_control_layout(&graph.programs));
-                let pipeline = graph
-                    .programs
-                    .pipeline(device, &self.post_layout, self.format);
+                    .is_some_and(|old| old.same_control_layout(&programs));
+                let pipeline = programs.pipeline(device, &self.post_layout, self.format);
                 if pipeline.is_some() || !old_is_same_pass {
                     self.graph_pipeline = pipeline;
                 }
-                self.graph_programs = Some(graph.programs.clone());
+                self.graph_programs = Some(programs);
             }
         } else {
             self.graph_programs = None;
@@ -507,6 +517,13 @@ impl Compose {
             settings.push(slot);
             used.set(settings.len());
             ((settings.len() as u64 - 1) * SLOT) as u32
+        };
+        // The settings of the passes in `post.wgsl` that treat a transparent composition apart.
+        let clearing = |values: &[f32]| {
+            let mut slot = [0.0; CLEAR + 1];
+            slot[..values.len()].copy_from_slice(values);
+            slot[CLEAR] = f32::from(u8::from(transparent));
+            slot
         };
         let aspect = size.0 as f32 / size.1 as f32;
         let graph_pass =
@@ -575,7 +592,7 @@ impl Compose {
         };
 
         if !self.history_valid {
-            clear(encoder, &targets.history.view);
+            clear_to(encoder, &targets.history.view, ground);
         }
 
         // 1. The pictures, one pass for each: what is drawn so far is copied into the other
@@ -583,7 +600,7 @@ impl Compose {
         // texture is the current one from then on. A group's pictures are drawn so in the pair of
         // its own, from clear; the mix is then one more picture of the composition's.
         let mut current = 0;
-        clear(encoder, &targets.work[0].view);
+        clear_to(encoder, &targets.work[0].view, ground);
         for step in layers {
             let processed;
             let routed;
@@ -798,7 +815,7 @@ impl Compose {
                     Some(if keep_alpha {
                         wgpu::Color::TRANSPARENT
                     } else {
-                        wgpu::Color::BLACK
+                        ground
                     }),
                     pipeline,
                     &mt.with_layer[current],
@@ -847,7 +864,7 @@ impl Compose {
             let (pipeline, offset) = match stage {
                 Stage::Feedback(_) => (
                     &self.feedback,
-                    setting(&[
+                    setting(&clearing(&[
                         step.keep,
                         step.scale,
                         step.angle,
@@ -856,18 +873,27 @@ impl Compose {
                         step.shift[1],
                         step.mode as f32,
                         aspect,
-                    ]),
+                    ])),
                 ),
                 Stage::Trails(_) => (
                     &self.trails,
-                    setting(&[step.keep, 0.0, 0.0, 0.0, 0.0, 0.0, step.mode as f32, aspect]),
+                    setting(&clearing(&[
+                        step.keep,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        step.mode as f32,
+                        aspect,
+                    ])),
                 ),
             };
             let group = &targets.with_history[current];
             fullscreen(
                 encoder,
                 &targets.work[1 - current].view,
-                Some(wgpu::Color::BLACK),
+                Some(ground),
                 pipeline,
                 group,
                 offset,
@@ -906,13 +932,17 @@ impl Compose {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(ground),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.plain);
+            pass.set_pipeline(if transparent {
+                &self.plain_clear
+            } else {
+                &self.plain
+            });
             let source = processed.map_or(&targets.as_picture[current], |image| &image.picture);
             pass.set_bind_group(0, source, &[]);
             pass.set_bind_group(1, &self.program_group, &[]);
@@ -956,7 +986,18 @@ impl Compose {
                 [1.0 / w as f32, 1.0 / h as f32]
             };
             let [tx, ty] = texel(0);
-            let offset = setting(&[bloom.threshold, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, tx, ty]);
+            let offset = setting(&clearing(&[
+                bloom.threshold,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                tx,
+                ty,
+            ]));
             fullscreen(
                 encoder,
                 &targets.levels[0].view,
@@ -996,11 +1037,11 @@ impl Compose {
                     offset,
                 );
             }
-            let offset = setting(&[bloom.intensity]);
+            let offset = setting(&clearing(&[bloom.intensity]));
             fullscreen(
                 encoder,
                 &targets.work[1 - current].view,
-                Some(wgpu::Color::BLACK),
+                Some(ground),
                 &self.mix,
                 &targets.with_bloom[current],
                 offset,
@@ -1024,7 +1065,7 @@ impl Compose {
             fullscreen(
                 encoder,
                 &targets.work[1 - current].view,
-                Some(wgpu::Color::BLACK),
+                Some(ground),
                 pipeline,
                 &targets.work_alone[current],
                 offset,

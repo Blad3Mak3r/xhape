@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR};
-use xhape_core::{SharedPicture, Yuv420};
+use xhape_core::{SharedFormat, SharedPicture, Yuv420};
 
 /// `AVD3D12VADeviceContext`.
 #[repr(C)]
@@ -175,8 +175,8 @@ impl SharedPicture for Picture {
         self.layer
     }
 
-    fn format(&self) -> Yuv420 {
-        self.format
+    fn format(&self) -> SharedFormat {
+        SharedFormat::Yuv(self.format)
     }
 
     fn planes(&self) -> Option<Arc<[u8]>> {

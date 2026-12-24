@@ -16,6 +16,7 @@ pub mod devices;
 pub mod dmx;
 pub mod fire;
 pub mod grid_audio;
+pub mod live_sound;
 pub mod ltc;
 pub mod ltc_wav;
 pub mod metronome;

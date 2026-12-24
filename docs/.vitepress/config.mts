@@ -71,6 +71,6 @@ export default defineConfig({
     },
     outline: { level: [2, 3], label: "On this page" },
     docFooter: { prev: "Previous", next: "Next" },
-    footer: { message: "Xhape is in early development and licensed under the GNU General Public License v3.0 or later. Xhape™ and the Xhape logo are trademarks of Juan Luis Caro Benito." },
+    footer: { message: "Xhape is in early development and licensed under the GNU General Public License v3.0 or later. Xhape™ and the Xhape logo are trademarks of Juan Luis Caro Benito. NDI® is a registered trademark of Vizrt NDI AB (<a href=\"https://ndi.video/\">ndi.video</a>)." },
   },
 });

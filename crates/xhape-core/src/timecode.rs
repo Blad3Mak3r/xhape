@@ -81,6 +81,15 @@ impl FrameRate {
 }
 
 impl Timecode {
+    /// The time of day it reads, its frames being shares of the second it counts.
+    pub fn time_of_day(self, rate: FrameRate) -> std::time::Duration {
+        let seconds =
+            u32::from(self.hours) * 3_600 + u32::from(self.minutes) * 60 + u32::from(self.seconds);
+        let share = f64::from(self.frames) / f64::from(rate.nominal_fps());
+        std::time::Duration::from_secs(u64::from(seconds))
+            + std::time::Duration::from_secs_f64(share)
+    }
+
     /// Converts a frame count to timecode, wrapping after 24 hours.
     pub fn from_frames(frames: u64, rate: FrameRate) -> Self {
         let mut n = frames % rate.frames_per_day();

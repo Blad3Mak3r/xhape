@@ -24,6 +24,7 @@ mod launch;
 pub mod layout;
 mod library;
 pub(crate) mod link;
+pub(crate) mod live_sound;
 pub(crate) mod osc_feedback;
 mod play;
 pub mod presets;

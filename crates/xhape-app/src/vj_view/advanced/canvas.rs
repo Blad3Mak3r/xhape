@@ -443,6 +443,7 @@ mod tests {
 
     fn screen() -> VideoScreen {
         let mut screen = VideoScreen {
+            transparent: false,
             id: "main".into(),
             name: "Screen 1".into(),
             display: None,

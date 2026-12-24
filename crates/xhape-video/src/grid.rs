@@ -1650,6 +1650,8 @@ mod tests {
             device: "cam".into(),
             size: Default::default(),
             rate: Default::default(),
+            low_bandwidth: false,
+            sound: true,
         });
         live.asset = String::new();
         live.duration = 3.0;

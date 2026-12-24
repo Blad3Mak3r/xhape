@@ -4,13 +4,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use super::SharedGrid;
+use super::live_sound;
 use super::stream::{self, Found};
 use crate::progress::Stage;
 use crate::transport::SharedOutput;
 use crate::video::SharedProbes;
 use crate::{App, Events, SharedSession};
-use xhape_engine::grid_audio::{GridMix, GridVoice, Ramp};
+use xhape_engine::grid_audio::{GridMix, GridVoice, Ramp, VoiceAudio};
 use xhape_project::VideoAsset;
+use xhape_project::generator::{Generator, LiveSource};
 use xhape_project::playhead::{Playhead, Tick};
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::Clock;
@@ -161,6 +163,11 @@ impl Sound {
                 }
             }
         }
+        let live = mix.voices.iter().filter_map(|voice| match &voice.audio {
+            VoiceAudio::Live(sound) => Some(Arc::clone(sound)),
+            _ => None,
+        });
+        live_sound::keep(&live.collect::<Vec<_>>());
         mix
     }
 }
@@ -186,7 +193,29 @@ impl Sound {
     /// start and end of its sound are read.
     fn voice(&self, vj: &Vj, clip: &str, moving: Moving<'_>, gain: f32) -> Option<GridVoice> {
         let (_, clip) = vj.find_clip(clip)?;
-        if clip.generator.is_some() || clip.audio_removed {
+        if let Some(generator) = &clip.generator {
+            let Generator::LiveInput {
+                device,
+                sound: true,
+                ..
+            } = generator
+            else {
+                return None;
+            };
+            let LiveSource::Ndi(name) = LiveSource::of(device) else {
+                return None;
+            };
+            return Some(GridVoice {
+                key: 0,
+                audio: VoiceAudio::Live(live_sound::listen(name)),
+                course: moving.head.course(moving.tick, 0.0, moving.bpm),
+                length: Duration::ZERO,
+                gain,
+                ramp: None,
+                watch: 0,
+            });
+        }
+        if clip.audio_removed {
             return None;
         }
         let asset = self
@@ -358,6 +387,44 @@ mod tests {
         app.vj_prepare_sound(&project(&app).videos[0]);
         app.vj_launch(&clip).unwrap();
         assert!(app.vj_sound().build().voices.is_empty());
+    }
+
+    #[test]
+    fn an_ndi_source_should_be_heard_while_its_clip_plays_with_its_sound_on() {
+        let (_dir, app) = vj_app();
+        let live = |device: &str, sound: bool| {
+            serde_json::from_value(serde_json::json!({
+                "kind": "liveInput", "device": device, "sound": sound,
+            }))
+            .unwrap()
+        };
+        let vj = project(&app).vj;
+        let place = VjOp::PlaceGenerator {
+            generator: live("ndi:NOWHERE (nothing)", true),
+            layer: vj.layers[0].id.clone(),
+            column: vj.decks[0].columns[0].id.clone(),
+        };
+        edit(&app, place);
+        let clip = project(&app).vj.layers[0].clips[0].id.clone();
+        let source = |device: &str, sound: bool| VjOp::ClipGenerator {
+            clip: clip.clone(),
+            generator: live(device, sound),
+        };
+        let voices = |app: &App| app.vj_sound().build().voices;
+        app.vj_launch(&clip).unwrap();
+        let heard = voices(&app);
+        assert!(matches!(
+            &heard[..],
+            [GridVoice {
+                audio: VoiceAudio::Live(_),
+                gain: 1.0,
+                ..
+            }]
+        ));
+        edit(&app, source("ndi:NOWHERE (nothing)", false));
+        assert!(voices(&app).is_empty(), "its sound is off");
+        edit(&app, source("video0", true));
+        assert!(voices(&app).is_empty(), "a camera has no sound");
     }
 
     #[test]

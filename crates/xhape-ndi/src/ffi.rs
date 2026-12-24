@@ -36,6 +36,9 @@ pub const FRAME_ERROR: c_int = 4;
 pub const PROGRESSIVE: c_int = 1;
 pub const COLOR_RGBX_RGBA: c_int = 2;
 pub const BANDWIDTH_HIGHEST: c_int = 100;
+/// The small preview a source makes of its picture.
+pub const BANDWIDTH_LOWEST: c_int = 0;
+pub const BANDWIDTH_AUDIO_ONLY: c_int = 10;
 /// The sender makes the timecodes, which keeps its sound and pictures together.
 pub const SYNTHESIZE: i64 = i64::MAX;
 
@@ -138,6 +141,7 @@ macro_rules! api {
 
 api! {
     initialize = b"NDIlib_initialize\0": fn() -> bool;
+    destroy = b"NDIlib_destroy\0": fn();
     version = b"NDIlib_version\0": fn() -> *const c_char;
     find_create = b"NDIlib_find_create_v2\0": fn(*const FindCreate) -> Instance;
     find_destroy = b"NDIlib_find_destroy\0": fn(Instance);
@@ -148,12 +152,17 @@ api! {
     recv_free_video = b"NDIlib_recv_free_video_v2\0": fn(Instance, *const VideoFrame);
     recv_set_tally = b"NDIlib_recv_set_tally\0": fn(Instance, *const Tally) -> bool;
     recv_connections = b"NDIlib_recv_get_no_connections\0": fn(Instance) -> c_int;
+    framesync_create = b"NDIlib_framesync_create\0": fn(Instance) -> Instance;
+    framesync_destroy = b"NDIlib_framesync_destroy\0": fn(Instance);
+    framesync_audio = b"NDIlib_framesync_capture_audio\0": fn(Instance, *mut AudioFrame, c_int, c_int, c_int);
+    framesync_free_audio = b"NDIlib_framesync_free_audio\0": fn(Instance, *const AudioFrame);
     send_create = b"NDIlib_send_create\0": fn(*const SendCreate) -> Instance;
     send_destroy = b"NDIlib_send_destroy\0": fn(Instance);
     send_video = b"NDIlib_send_send_video_v2\0": fn(Instance, *const VideoFrame);
     send_audio = b"NDIlib_send_send_audio_v2\0": fn(Instance, *const AudioFrame);
     send_tally = b"NDIlib_send_get_tally\0": fn(Instance, *mut Tally, u32) -> bool;
     send_connections = b"NDIlib_send_get_no_connections\0": fn(Instance, u32) -> c_int;
+    send_source = b"NDIlib_send_get_source_name\0": fn(Instance) -> *const Source;
     send_add_metadata = b"NDIlib_send_add_connection_metadata\0": fn(Instance, *const MetadataFrame);
 }
 
@@ -203,10 +212,16 @@ fn candidates(variable: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     paths
 }
 
+static API: OnceLock<Option<Api>> = OnceLock::new();
+
+/// The runtime, if it was asked for and is there.
+pub fn loaded() -> Option<&'static Api> {
+    API.get()?.as_ref()
+}
+
 /// The runtime, loaded the first time it is asked for; `None` when this computer has none. It is
 /// looked for once: one installed later is found when Xhape starts again.
 pub fn api() -> Option<&'static Api> {
-    static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
         candidates(|name| std::env::var_os(name))
             .into_iter()

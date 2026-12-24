@@ -19,7 +19,7 @@ backticks, `like this`.
 | [Text Block](#text-block-text) | Lines of text over a clear background. |
 | [Outline](#outline-outline) | The outline of the output's slices. |
 | [Chaser](#chaser-chaser) | A beat-synced strobe that runs across the output's slices. |
-| [Live input](#live-input-liveinput) | A camera, a capture card or an NDI source. |
+| [Live input](#live-input-liveinput) | A camera, a capture card, or an NDI or Spout source. |
 | [Graph](#graph-graph) | The picture made by a generator graph. |
 
 All colours are `#rrggbb`.
@@ -233,13 +233,16 @@ flashes, with no echoes, nothing is drawn.
 The picture of a camera or a capture card, like a source in Resolume. The clip stores the device by **name**, so the
 project finds it again on the same machine, and the picture is stretched to the composition like any generator.
 Pick the device in the clip inspector, from the cameras the computer lists; if it lists none, type the name.
-[NDI sources](#ndi-sources) of the network are in the same list.
+[NDI sources](#ndi-sources) of the network and, on Windows, [Spout sources](#spout-sources) of other programs are in the
+same list.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
-| Device | a camera or capture card the system lists, or an NDI source | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
-| Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Not for NDI. |
-| Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Not for NDI. |
+| Device | a camera or capture card the system lists, or an NDI or Spout source | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
+| Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Not for NDI and Spout. |
+| Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Not for NDI and Spout. |
+| Sound | on, off | on | Plays the sound of an NDI source. Only for NDI. |
+| Low bandwidth | on, off | off | Receives the small preview of an NDI source. Only for NDI. |
 
 - A device that is missing is a normal state, never an error: with no device chosen, or one that is not connected, the
   clip draws **black** and the inspector says "Not connected". Xhape keeps trying to open it, so the picture appears by
@@ -282,11 +285,34 @@ cameras, other computers, phones, or another Xhape that [sends a screen](video-o
   layers below. A source larger than the composition is scaled down to it.
 - A source that is not there draws black until it appears. One that leaves while it is on show keeps its last picture, and
   goes on by itself when it comes back. While a clip shows it, the source is told it is on air (its tally light turns red).
-- The sound of a source is not received yet.
+- Its sound plays with the clip, on the outputs of the VJ sound, at the volume of the clip, its layer and the master. Turn
+  **Sound** off to leave it out. It is heard 40 ms or more after it arrives, more on a network that delays it. A source
+  that this same Xhape sends is shown but not heard, since its sound would go round and round.
+- **Low bandwidth** receives the small preview that a source makes of its picture, usually 640 pixels wide, which takes far
+  less of the network. Use it for a small picture or a busy network.
+- In a [graph](vj-graph-editor.md) a source is only a picture: whole, and with no sound.
+- Closing the show lets go of every source and camera.
 
-It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto" }`, where `size` is `auto`,
+NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/).
+
+### Spout sources
+
+Spout shares video between the programs of one **Windows** computer, with nothing to install and no network. What the
+other programs share is in the **Device** list as `Spout · <name>`, for example what TouchDesigner, OBS or a game sends.
+
+- A program appears once it is sending: press **↻** if it started after the list was made.
+- The picture has the size the program sends, and its transparency when its texture has any. A program that leaves its texture
+  transparent without meaning to looks clear here: have it send an opaque picture.
+- A source that is not there draws black until it appears. One that leaves while it is on show keeps its last picture, and
+  goes on by itself when it comes back.
+- Spout carries no sound.
+- Textures of 8, 10 and 16 bits for each colour are received, and shown with 8. Those of 8 bits with transparency, the
+  usual ones, stay on the graphics card; the others go through memory, as all do while **Preferences > Video > Keep decoded
+  video on the GPU** is off or Xhape draws on another card.
+
+It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto", "lowBandwidth": false, "sound": true }`, where `size` is `auto`,
 `1280x720`, `1920x1080` or `3840x2160` and `rate` is `auto`, `25`, `30`, `50`, `59.94` or `60`; a file without them
-reads as `auto`. The `device` of an NDI source is `ndi:` and its name (see the
+reads as `auto`, with `lowBandwidth` false and `sound` true. The `device` of an NDI source is `ndi:` and its name, and that of a Spout one `spout:` and its name (see the
 [project format](project-format.md)).
 
 ## Duration of generators and stills

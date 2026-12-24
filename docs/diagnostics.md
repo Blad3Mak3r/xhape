@@ -76,7 +76,7 @@ VJ output main: 59.9 fps over 10 s (599 frames), frame median 16.67 ms p95 17.20
 
 The editor monitors' line (`VJ monitor ...`, every 30 s) also gives `gpu draw+readback avg`, the time in the GPU capture and its readback, and ends with `decoded pictures shared N, copied N`: the GPU-decoded pictures its GPU drew in place from the decoder's texture, and those that were copied to memory first.
 
-In the output line, `upload` also counts `N shared`: pictures drawn in place from the decoder's D3D12 texture (see `XHAPE_D3D12_DECODE` below).
+In the output line, `upload` also counts `N shared`: pictures drawn in place from the decoder's D3D12 texture or from one received through Spout (see `XHAPE_D3D12_DECODE` below).
 
 Other lines of the VJ output and monitor:
 
@@ -87,6 +87,7 @@ Other lines of the VJ output and monitor:
 | `VJ output NAME: no frame presented in N s (N drawn); draws with no frame: ...` | Written once instead of the output line when a window presented nothing for a whole interval (white or black window). It says why. |
 | `video: D3D12VA: N clips, N fell back, N frames copied to memory by the decoder, N copied to memory for CPU drawing` | Every 30 s while D3D12 decoding is on: clips decoded on D3D12VA, clips that D3D11VA or the CPU decoded instead, pictures the decoder copied to memory, and shared pictures a screen copied to memory to draw them on the CPU. |
 | `video: D3D12VA decoding was asked for, but N clip(s) could not use it ...` | When the count of clips that fell back changes. |
+| `video output: shared through Spout inside the GPU` or `... by way of memory: REASON` | Once for each screen sent through Spout, with its first picture. |
 | warn `... D3D12 pictures could not be opened by this screen and were copied to memory: REASON` | Once per screen (`VJ monitor: a D3D12 picture could not be opened ...` for the monitors): its GPU could not open the decoder's texture, so pictures are copied. |
 
 D3D12 decoding is on by default on Windows. **Preferences > Video > Keep decoded video on the GPU** turns it off (it applies after a restart), and `XHAPE_D3D12_DECODE=1` or `=0` overrides the preference; `--safe-graphics` turns it off for one run. It decodes on D3D12VA into textures that the screens draw in place, selects the DX12 backend of wgpu, and falls back to D3D11VA and then to the transfer, per clip, when D3D12VA cannot decode it. `WGPU_BACKEND` still wins over the backend it selects. H.264 profiles that GPUs do not decode (High 4:2:2, High 4:4:4 Predictive, CAVLC 4:4:4 Intra, as in lossless files) always decode on the CPU.

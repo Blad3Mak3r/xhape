@@ -120,6 +120,7 @@ impl App {
         self.vj_learn_set(None);
         self.modulation.reset_project();
         self.video_output.reset_project();
+        crate::vj::live_sound::keep(&[]);
         Ok(result)
     }
 
@@ -730,18 +731,24 @@ impl App {
             .collect()
     }
 
-    /// The cameras, capture cards and NDI sources a Live input clip can show, each as `(name,
+    /// The cameras, capture cards and NDI and Spout sources a Live input clip can show, each as `(name,
     /// label)`: `name` is what the clip stores, `label` what to show. Empty when there are none.
     /// Listing asks the system and the network, which can take a moment.
     pub fn vj_capture_devices(&self) -> Vec<(String, String)> {
+        use xhape_project::generator::{LiveSource, NDI_PREFIX, SPOUT_PREFIX};
+
+        let shared = [
+            (SPOUT_PREFIX, xhape_spout::sources()),
+            (NDI_PREFIX, xhape_ndi::sources()),
+        ]
+        .into_iter()
+        .flat_map(|(prefix, names)| names.into_iter().map(move |name| format!("{prefix}{name}")));
         xhape_capture::devices()
             .into_iter()
             .map(|d| (d.name, d.label))
-            .chain(xhape_ndi::sources().into_iter().map(|name| {
-                (
-                    format!("{}{name}", xhape_project::generator::NDI_PREFIX),
-                    format!("NDI · {name}"),
-                )
+            .chain(shared.map(|device| {
+                let label = LiveSource::of(&device).label();
+                (device, label)
             }))
             .collect()
     }

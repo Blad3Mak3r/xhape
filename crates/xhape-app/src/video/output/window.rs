@@ -110,36 +110,37 @@ impl VideoOutput {
         result
     }
 
-    /// Sends the screen through NDI, starting again only when its name, which the source has, changes.
-    pub(super) fn apply_ndi(self: &Arc<Self>, app: &App, route: &super::outputs::Route) {
+    /// Sends the screen through NDI or Spout, starting again only when the way or its name, which the
+    /// source has, changes.
+    pub(super) fn apply_sent(self: &Arc<Self>, app: &App, route: &super::outputs::Route) {
+        let (display, name) = (&route.display, &route.name);
         let sending = self
             .live
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .is_some_and(|live| live.display == NDI_DISPLAY && live.name == route.name);
+            .is_some_and(|live| live.display == *display && live.name == *name);
         if sending {
             return;
         }
         self.close();
-        let name = &route.name;
-        // Without the runtime the status says so (`missing`), which is not an error.
-        let result = if xhape_ndi::available() {
-            xhape_ndi::Sender::new(&format!("Xhape - {name}"), env!("CARGO_PKG_VERSION"))
-                .ok_or_else(|| "NDI refused the source".to_owned())
-                .and_then(|sender| {
-                    let sender = Arc::new(sender);
-                    let surface = Surface::Ndi(Arc::clone(&sender));
-                    self.start_render(app, surface, NDI_DISPLAY, name, false)?;
-                    ndi::send_sound(&sender);
+        // Where it cannot be sent the status says so (`missing`), which is not an error.
+        let result = if sending::available(display) == Some(true) {
+            sending::Sink::open(display, name)
+                .ok_or_else(|| "the source was refused".to_owned())
+                .and_then(|sink| {
+                    self.start_render(app, Surface::Sent(sink.clone()), display, name, false)?;
+                    if let sending::Sink::Ndi(sender) = &sink {
+                        sending::send_sound(sender);
+                    }
                     Ok(())
                 })
-                .inspect(|()| log::info!("video output {name} sent through NDI"))
+                .inspect(|()| log::info!("video output {name} sent through {display}"))
                 .inspect_err(|err| {
-                    log::warn!("video output {name} could not be sent through NDI: {err}");
+                    log::warn!("video output {name} could not be sent through {display}: {err}");
                 })
         } else {
-            log::warn!("video output {name} is set to NDI, whose runtime is not installed");
+            log::warn!("video output {name} is set to {display}, which this computer lacks");
             Ok(())
         };
         *self.error.lock().unwrap_or_else(PoisonError::into_inner) = result.err();
@@ -190,17 +191,17 @@ impl VideoOutput {
     ) -> Result<(), String> {
         let size = Arc::new(AtomicU64::new(pack(match &surface {
             Surface::Window(window) => window.size(),
-            Surface::Ndi(_) => CARD_SIZE,
+            Surface::Sent(_) => CARD_SIZE,
         })));
         let stop = Arc::new(AtomicBool::new(false));
         // The device is started on the render thread, which answers once it can draw.
         let target = match &surface {
             Surface::Window(window) => Some(self.target(app, window, &size, &stop)?),
-            Surface::Ndi(_) => None,
+            Surface::Sent(_) => None,
         };
-        let sender = match &surface {
+        let sink = match &surface {
             Surface::Window(_) => None,
-            Surface::Ndi(sender) => Some(Arc::clone(sender)),
+            Surface::Sent(sink) => Some(sink.clone()),
         };
 
         let session = Arc::clone(app.session());
@@ -227,7 +228,7 @@ impl VideoOutput {
         let render = move |screen| Render {
             windowing: render_windowing,
             screen,
-            ndi: sender.map(ndi::Sending::new),
+            sending: sink.map(sending::Sending::new),
             screen_id,
             document,
             assigned_display,
@@ -339,7 +340,7 @@ impl VideoOutput {
     /// Who is watching the screen while it is sent through NDI.
     pub(super) fn audience(&self) -> Option<NdiAudience> {
         let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
-        let Surface::Ndi(sender) = &live.as_ref()?.surface else {
+        let Surface::Sent(sending::Sink::Ndi(sender)) = &live.as_ref()?.surface else {
             return None;
         };
         let seen = sender.audience();

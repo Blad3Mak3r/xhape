@@ -76,6 +76,9 @@ impl VideoOutputs {
         for output in gone {
             output.close();
         }
+        if document.is_none() {
+            self.release_live();
+        }
         let session = app.session().clone();
         for (output, route) in wanted.into_iter().zip(routes) {
             if self.closing.load(Ordering::Relaxed)
@@ -87,8 +90,8 @@ impl VideoOutputs {
             {
                 break;
             }
-            if route.display == NDI_DISPLAY {
-                output.apply_ndi(app, route);
+            if sending::available(&route.display).is_some() {
+                output.apply_sent(app, route);
             } else {
                 let display = displays.iter().find(|(d, _)| d.id == route.display);
                 output.apply(app, route, display);
@@ -115,11 +118,7 @@ impl VideoOutputs {
             .map(|screen| {
                 let chosen = screen.display;
                 let missing = chosen.as_ref().is_some_and(|id| {
-                    if id == NDI_DISPLAY {
-                        !xhape_ndi::available()
-                    } else {
-                        !displays.iter().any(|d| &d.id == id)
-                    }
+                    !sending::available(id).unwrap_or_else(|| displays.iter().any(|d| &d.id == id))
                 });
                 let output = outputs
                     .get(&screen.id)
@@ -178,6 +177,20 @@ impl VideoOutputs {
             std::mem::take(&mut *self.outputs.lock().unwrap_or_else(PoisonError::into_inner));
         for output in outputs.into_values() {
             output.close();
+        }
+        self.release_live();
+    }
+
+    /// Closes the cameras and sources the screens and monitors show. The deck drops one only as it draws
+    /// without it, and with the show closed nothing draws.
+    pub(super) fn release_live(&self) {
+        if let Some(deck) = self
+            .deck
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            deck.release_live();
         }
     }
 

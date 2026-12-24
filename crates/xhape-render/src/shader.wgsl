@@ -515,6 +515,13 @@ fn fs(in: Out) -> @location(0) vec4f {
     return vec4f(l.colour * l.shown, l.cover);
 }
 
+// The composition through a slice of a transparent screen: what a soft edge or a mask hides is clear.
+@fragment
+fn fs_slice(in: Out) -> @location(0) vec4f {
+    let l = layer(in);
+    return vec4f(l.colour, l.cover * l.shown);
+}
+
 // How much of the picture each channel shows, for the keys: its `cover` (alpha times opacity)
 // changed by what the key reads of the picture `s`. The keys are `Blend::ALL`'s 21 to 24 and 27.
 fn key_cover(mode: u32, cover: f32, opacity: f32, s: vec3f) -> vec3f {

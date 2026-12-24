@@ -32,3 +32,17 @@ pub mod welcome;
 pub mod windowing;
 
 slint::include_modules!();
+
+/// Ends the process, with what matters already closed and saved.
+pub fn end() -> ! {
+    log::logger().flush();
+    // Windows ends the other threads first and then tells every library, NDI's and the graphics card's among
+    // them: one that waits for a thread of its own would keep the process, with no window, for ever.
+    #[cfg(target_os = "windows")]
+    // SAFETY: it ends this process; nothing runs after it.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::exit(0)
+}

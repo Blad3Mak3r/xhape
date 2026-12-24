@@ -304,6 +304,7 @@ impl VjEditor {
             Do::ExportMappings => self.export_mappings(),
             Do::ConvertHap(asset) => self.open_convert(Some(asset.clone())),
             Do::DetectBpm(asset) => self.detect_bpm(asset),
+            Do::Web(link) => crate::links::open(link, ""),
         }
     }
 

@@ -134,9 +134,38 @@ pub(crate) const MAX_DEVICE: usize = 260;
 /// device of this computer; the source's name, `COMPUTER (source)`, follows it.
 pub const NDI_PREFIX: &str = "ndi:";
 
-/// The name of the NDI source `device` is, `None` when it is a camera or capture card.
-pub fn ndi_source(device: &str) -> Option<&str> {
-    device.strip_prefix(NDI_PREFIX)
+/// As [`NDI_PREFIX`], for what another program of a Windows computer shares through Spout.
+pub const SPOUT_PREFIX: &str = "spout:";
+
+/// Where the picture of a live input comes from, with its name there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveSource<'a> {
+    /// A camera or capture card of this computer.
+    Device(&'a str),
+    Ndi(&'a str),
+    Spout(&'a str),
+}
+
+impl<'a> LiveSource<'a> {
+    /// The source the `device` of a live input names.
+    pub fn of(device: &'a str) -> Self {
+        if let Some(name) = device.strip_prefix(NDI_PREFIX) {
+            Self::Ndi(name)
+        } else if let Some(name) = device.strip_prefix(SPOUT_PREFIX) {
+            Self::Spout(name)
+        } else {
+            Self::Device(device)
+        }
+    }
+
+    /// How it is shown to the user.
+    pub fn label(self) -> String {
+        match self {
+            Self::Device(name) => name.to_owned(),
+            Self::Ndi(name) => format!("NDI · {name}"),
+            Self::Spout(name) => format!("Spout · {name}"),
+        }
+    }
 }
 /// What a text block's advance can be, in beats; 0 is by hand.
 pub const ADVANCES: [u32; 6] = [0, 1, 2, 4, 8, 16];
@@ -271,9 +300,9 @@ pub enum Generator {
         #[serde(default = "noise_rate")]
         rate: f32,
     },
-    /// The picture of a camera or capture card, by the name the system gives it, or of an NDI source
-    /// (see [`NDI_PREFIX`]); black while there is none (no `device` yet, or it is not connected). It
-    /// is stored by name, never by position. An NDI source sends the size and rate it wants.
+    /// The picture of a camera or capture card, by the name the system gives it, or of an NDI or
+    /// Spout source (see [`LiveSource`]); black while there is none (no `device` yet, or it is not connected). It
+    /// is stored by name, never by position. Those send the size and rate they want.
     LiveInput {
         #[serde(default)]
         device: String,
@@ -283,6 +312,12 @@ pub enum Generator {
         /// The frame rate asked of the device; a device that lacks it is opened as `auto`.
         #[serde(default)]
         rate: LiveRate,
+        /// Of an NDI source, the small preview it makes of its picture, to spare the network.
+        #[serde(default)]
+        low_bandwidth: bool,
+        /// Of an NDI source, whether its sound is heard while the clip plays.
+        #[serde(default = "on")]
+        sound: bool,
     },
     /// A block of text over a transparent background, as Resolume's Text Block. `size` is the height
     /// of the font as a fraction of the composition's, `position_x` and `position_y` the centre of
@@ -409,6 +444,10 @@ fn strobe_rate() -> f32 {
 
 fn noise_rate() -> f32 {
     MAX_RATE
+}
+
+fn on() -> bool {
+    true
 }
 
 fn half() -> f32 {
@@ -827,7 +866,9 @@ mod tests {
             Generator::LiveInput {
                 device: String::new(),
                 size: LiveSize::Auto,
-                rate: LiveRate::Auto
+                rate: LiveRate::Auto,
+                low_bandwidth: false,
+                sound: true,
             }
         );
         let asked: Generator = serde_json::from_str(
@@ -839,7 +880,9 @@ mod tests {
             Generator::LiveInput {
                 device: "x".into(),
                 size: LiveSize::P1080,
-                rate: LiveRate::F59_94
+                rate: LiveRate::F59_94,
+                low_bandwidth: false,
+                sound: true,
             }
         );
         assert_eq!(serde_json::to_value(&asked).unwrap()["rate"], "59.94");
@@ -851,12 +894,21 @@ mod tests {
             serde_json::from_str(r#"{"kind":"liveInput","device":"/dev/video0"}"#).unwrap();
         assert!(named.validate().is_ok());
         assert!(named.numbers().is_empty());
-        assert_eq!(ndi_source("/dev/video0"), None);
-        assert_eq!(ndi_source("ndi:STAGE (Camera 1)"), Some("STAGE (Camera 1)"));
+        assert_eq!(
+            LiveSource::of("/dev/video0"),
+            LiveSource::Device("/dev/video0")
+        );
+        assert_eq!(
+            LiveSource::of("ndi:STAGE (Camera 1)"),
+            LiveSource::Ndi("STAGE (Camera 1)")
+        );
+        assert_eq!(LiveSource::of("spout:Arena").label(), "Spout · Arena");
         let bad = Generator::LiveInput {
             device: "a\nb".into(),
             size: LiveSize::Auto,
             rate: LiveRate::Auto,
+            low_bandwidth: false,
+            sound: true,
         };
         assert!(bad.validate().is_err());
     }

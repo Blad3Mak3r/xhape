@@ -151,6 +151,8 @@ pub(crate) struct Inputs<'a> {
     pub program: Range<u32>,
     pub post: &'a Post,
     pub composition: (u32, u32),
+    /// What nothing is drawn on is clear instead of black.
+    pub transparent: bool,
 }
 
 /// What one step of the first pass draws: a picture (its texture's group and the vertices that
@@ -210,6 +212,8 @@ pub(crate) struct Compose {
     /// one drawing a picture plainly over a cleared one.
     pub(super) picture: wgpu::RenderPipeline,
     pub(super) plain: wgpu::RenderPipeline,
+    /// The same for a transparent composition, which keeps the transparency of the picture.
+    pub(super) plain_clear: wgpu::RenderPipeline,
     pub(super) params: wgpu::Buffer,
     /// Reads a texel as it is, with no blend between texels.
     pub(super) nearest: wgpu::Sampler,

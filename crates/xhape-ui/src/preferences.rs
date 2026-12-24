@@ -531,6 +531,13 @@ impl Data {
                     command: t("ndiGet"),
                     ..Default::default()
                 });
+                rows.push(PreferenceRow {
+                    id: "ndisite".into(),
+                    label: "NDI®".into(),
+                    detail: xhape_app::ndi::TRADEMARK.into(),
+                    command: "ndi.video".into(),
+                    ..Default::default()
+                });
             }
             "video" => {
                 let mut size = field(
@@ -911,6 +918,10 @@ impl Data {
             },
             "ndi" => Change::NdiAddresses { text },
             "ndiget" => {
+                crate::links::open("ndi-runtime", "");
+                return Ok(());
+            }
+            "ndisite" => {
                 crate::links::open("ndi", "");
                 return Ok(());
             }

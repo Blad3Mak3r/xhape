@@ -7,8 +7,8 @@ use std::rc::Rc;
 use xhape_project::VideoAsset;
 use xhape_project::mapping::{
     Axis, CardMode, EdgeField, Fixture, FixtureOp, MAIN_SCREEN, MAX_MESH_CELLS, MappingOp, Mask,
-    MaskOp, MaskShape, NDI_DISPLAY, Numbering, RectField, SavedFixture, Scheme, ScreenOp, Size,
-    Slice, SliceSource, TestCard, VideoScreen, tilt_of,
+    MaskOp, MaskShape, NDI_DISPLAY, Numbering, RectField, SPOUT_DISPLAY, SavedFixture, Scheme,
+    ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen, tilt_of,
 };
 use xhape_project::vj::Vj;
 
@@ -81,6 +81,8 @@ pub enum Outcome {
     Library(LibraryOp),
     /// Shows this fixture in the fixtures stage.
     ShowFixture(String),
+    /// Opens a page in the browser, by the name of its link.
+    Web(&'static str),
 }
 
 /// What a row holds.
@@ -905,13 +907,16 @@ fn screen_note(status: &ScreenStatus) -> Word {
             Word::with("setup.video.ndiOpen", &count)
         }
     } else if status.missing {
-        if status.chosen.as_deref() == Some(NDI_DISPLAY) {
-            k("setup.video.ndiMissing")
-        } else {
-            k("setup.video.missing")
-        }
+        k(match status.chosen.as_deref() {
+            Some(NDI_DISPLAY) => "setup.video.ndiMissing",
+            Some(SPOUT_DISPLAY) => "setup.video.spoutMissing",
+            _ => "setup.video.missing",
+        })
     } else if status.open {
-        k("setup.video.open")
+        k(match status.chosen.as_deref() {
+            Some(SPOUT_DISPLAY) => "setup.video.spoutOpen",
+            _ => "setup.video.open",
+        })
     } else if status.chosen.is_some() {
         k("setup.video.closed")
     } else {
@@ -988,11 +993,13 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                 .map(|(i, d)| display_label(d, i)),
         );
         options.push(k("setup.video.ndi"));
-        let ids: Vec<String> = displays
-            .iter()
-            .map(|d| d.id.clone())
-            .chain([NDI_DISPLAY.to_owned()])
-            .collect();
+        let mut ids: Vec<String> = displays.iter().map(|d| d.id.clone()).collect();
+        ids.push(NDI_DISPLAY.to_owned());
+        // Only Windows has it, but a show made there can be opened here.
+        if xhape_spout::available() || chosen.as_deref() == Some(SPOUT_DISPLAY) {
+            options.push(k("setup.video.spout"));
+            ids.push(SPOUT_DISPLAY.to_owned());
+        }
         let mut current = Some(0);
         if let Some(id) = &chosen {
             current = ids.iter().position(|d| d == id).map(|at| at + 1);
@@ -1023,6 +1030,14 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                     }),
                 }
             }),
+        );
+        // NDI asks for this link wherever it is chosen.
+        rows.push(
+            Row::new(
+                Word::raw(""),
+                Body::Keys(vec![key(Word::raw("NDI® · ndi.video"), false, false)]),
+            )
+            .pressing(vec![Rc::new(|()| Outcome::Web("ndi"))]),
         );
         let mode = match status.fullscreen {
             None => 0,
@@ -1056,8 +1071,26 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                 )
             }
         });
-        // A screen sent through NDI has no window.
-        if chosen.as_deref() != Some(NDI_DISPLAY) {
+        // A screen sent to other programs has no window, and can be laid over what they show.
+        if matches!(chosen.as_deref(), Some(NDI_DISPLAY | SPOUT_DISPLAY)) {
+            rows.push(
+                Row::new(k("setup.video.transparent"), Body::Flag(screen.transparent))
+                    .hint(k("setup.video.transparentHint"))
+                    .flipping({
+                        let sid = sid.clone();
+                        move |transparent| {
+                            screen_op(
+                                ScreenOp::Transparent {
+                                    id: sid.clone(),
+                                    transparent,
+                                },
+                                After::Nothing,
+                            )
+                        }
+                    }),
+            );
+        }
+        if !matches!(chosen.as_deref(), Some(NDI_DISPLAY | SPOUT_DISPLAY)) {
             rows.push(windowed);
             if mode == 0 {
                 rows.push(Row::new(k("setup.video.mainNote"), Body::Note));

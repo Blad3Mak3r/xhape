@@ -25,7 +25,7 @@ use std::time::{Duration, Instant, SystemTime};
 use xhape_engine::output::PositionReader;
 use xhape_engine::transport::TransportState;
 use xhape_project::Timeline;
-use xhape_project::mapping::NDI_DISPLAY;
+use xhape_project::mapping::{NDI_DISPLAY, SPOUT_DISPLAY};
 use xhape_render::pattern::{CardSlice, Logo};
 use xhape_render::{GraphMedia, Mask, Picture, Pixels, Quad, Screen};
 use xhape_video::{Cue, VideoDeck};
@@ -37,12 +37,12 @@ mod grid;
 pub(crate) use grid::tick_grid;
 pub(crate) mod menu;
 mod monitor_gpu;
-mod ndi;
 pub(crate) use self::monitor_gpu::shared_picture_gpu;
 pub use self::monitor_gpu::{MonitorFrame, MonitorTexture, gpu_shared, share_gpu};
 pub(crate) mod outputs;
 mod preview;
 mod render;
+mod sending;
 pub(crate) mod trace;
 mod window;
 
@@ -118,7 +118,7 @@ pub struct NdiAudience {
 #[derive(Clone)]
 enum Surface {
     Window(Arc<dyn OutputWindow>),
-    Ndi(Arc<xhape_ndi::Sender>),
+    Sent(sending::Sink),
 }
 
 struct Live {
@@ -245,6 +245,7 @@ impl VideoOutputs {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+        self.release_live();
     }
 }
 
@@ -310,12 +311,10 @@ fn displays(app: &App) -> Vec<(Display, Monitor)> {
         .collect()
 }
 
-/// Whether the display named `id` is connected; for NDI, whether this computer can send it.
+/// Whether the display named `id` is connected; for NDI and Spout, whether this computer can send it.
 pub fn connected(app: &App, id: &str) -> bool {
-    if id == NDI_DISPLAY {
-        return xhape_ndi::available();
-    }
-    displays(app).iter().any(|(display, _)| display.id == id)
+    sending::available(id)
+        .unwrap_or_else(|| displays(app).iter().any(|(display, _)| display.id == id))
 }
 
 impl App {
@@ -361,9 +360,16 @@ impl App {
         self.video_output.window_gone(label);
     }
 
-    /// Closes the output windows for good: the app is quitting.
-    pub fn video_close_all(&self) {
+    /// The app is quitting: finishes a recording, closes the output windows for good, and lets go of the
+    /// cameras and of NDI, whose runtime asks to be closed before the process ends.
+    pub fn quit(&self) {
+        self.video_record_shutdown();
         self.video_output.close_all();
+        crate::vj::live_sound::keep(&[]);
+        match xhape_ndi::close() {
+            0 => log::info!("closed"),
+            left => log::warn!("closed with {left} NDI connections still ending"),
+        }
     }
 
     /// Sets what the output windows ask of the platform (see [`Windowing`]).

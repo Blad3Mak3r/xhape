@@ -63,8 +63,8 @@ pub(super) struct Render {
     /// Runs what the platform wants on the main thread (making the window's surface again).
     pub(super) windowing: Arc<dyn Windowing>,
     pub(super) screen: Screen,
-    /// Sends what is drawn over the network, for a screen with no window.
-    pub(super) ndi: Option<ndi::Sending>,
+    /// Sends what is drawn to other programs, for a screen with no window.
+    pub(super) sending: Option<sending::Sending>,
     /// The id of the screen it draws, whose slices it shows.
     pub(super) screen_id: String,
     /// The open document and display that created this window.
@@ -146,9 +146,9 @@ impl Render {
                 self.metrics.add(self.screen.take_stats(), &gpu);
                 self.metrics.report(&self.screen_id);
             }
-            if let Some(ndi) = &mut self.ndi {
+            if let Some(sending) = &mut self.sending {
                 // Receivers want a steady stream, black or not, and there is no display to wait for.
-                ndi.pace(&self.stop);
+                sending.pace(&self.stop);
             } else if !drawn {
                 // Nothing on show, or a window the system is not showing: no need for every refresh.
                 thread::sleep(Duration::from_millis(20));
@@ -163,7 +163,7 @@ impl Render {
         self.metrics.lock += refreshing.elapsed();
         if !refreshed {
             self.metrics.paused();
-            if self.ndi.is_some() {
+            if self.sending.is_some() {
                 return false;
             }
             let _ = self
@@ -177,6 +177,11 @@ impl Render {
             .last_frame
             .replace(at)
             .map_or(1.0 / 60.0, |last| at.duration_since(last).as_secs_f32());
+        let timecode = if self.sending.is_some() {
+            self.timecode()
+        } else {
+            None
+        };
         let vj = self.vj.clone();
         let gridding = Instant::now();
         let frame = match &vj {
@@ -307,10 +312,18 @@ impl Render {
         if card {
             cut_cards(quads.to_mut(), |at| on.contains(&at));
         }
-        let presented = match &mut self.ndi {
-            Some(ndi) => {
+        let presented = match &mut self.sending {
+            Some(sending) => {
                 let (size, masks) = (self.card_size, &self.masks);
-                ndi.send(&mut self.screen, &pictures, size, &quads, masks, post)
+                sending.send(
+                    &mut self.screen,
+                    &pictures,
+                    size,
+                    &quads,
+                    masks,
+                    post,
+                    timecode,
+                )
             }
             None => self
                 .screen
@@ -333,12 +346,29 @@ impl Render {
         presented && drawn
     }
 
-    /// The layers the timeline shows where the transport is, topmost first.
-    fn timeline_pictures(&mut self) -> Vec<xhape_video::Shown> {
-        // The transport is locked only while it changes: then the last reader is used.
+    /// The transport is locked only while it changes: then the last reader is used.
+    fn follow_transport(&mut self) {
         if let Ok(output) = self.transport.try_lock() {
             self.reader = output.as_ref().map(|running| running.reader());
         }
+    }
+
+    /// The timecode the show generates now, as a time of day; `None` while it does not run.
+    fn timecode(&mut self) -> Option<Duration> {
+        self.follow_transport();
+        let reader = self.reader.as_ref()?;
+        let position = reader.position();
+        let rate = match reader.show() {
+            Some((plan, tick)) => plan.entries[tick.entry].timeline.timecode.frame_rate,
+            None => self.timeline.as_ref()?.timecode.frame_rate,
+        };
+        (position.state == TransportState::Playing)
+            .then(|| xhape_core::Timecode::from_frames(position.frame, rate).time_of_day(rate))
+    }
+
+    /// The layers the timeline shows where the transport is, topmost first.
+    fn timeline_pictures(&mut self) -> Vec<xhape_video::Shown> {
+        self.follow_transport();
         timeline_pictures(&self.deck, self.reader.as_ref(), self.timeline.clone())
     }
 
@@ -489,6 +519,9 @@ impl Render {
         self.masks = masks_of(&screen.masks);
         self.screen_name.clone_from(&screen.name);
         self.enabled = screen.enabled;
+        if let Some(sending) = &mut self.sending {
+            sending.set_transparent(screen.transparent);
+        }
         let shown = screen.slices.iter().filter(|slice| !slice.hidden);
         self.slice_sources = xhape_project::mapping::slice_sources(&screens);
         // `composition_size` locks the session itself.
@@ -507,11 +540,11 @@ impl Render {
         }
         with_logos(&mut card_slices, &self.session, self.probes.cache());
         let size = picture;
-        if let Some(ndi) = &mut self.ndi {
+        if let Some(sending) = &mut self.sending {
             // Sent at the size of the composition, and at a rate the show's falls on.
             self.size.store(pack(size), Ordering::Relaxed);
             if let Some(timeline) = &self.timeline {
-                ndi.set_rate(timeline.timecode.frame_rate.fraction());
+                sending.set_rate(timeline.timecode.frame_rate.fraction());
             }
         }
         if (size, &card_slices) != (self.card_size, &self.card_slices) {
