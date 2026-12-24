@@ -36,7 +36,7 @@ code is `crates/xhape-project/`.
 
 The backend writes a rotating `xhape.log` in the app's log folder and the Help menu opens that folder or exports a zip
 with the logs and a report of the system and devices. Use `log::info!`/`warn!`/`error!` for events, and **never log
-from an audio callback or `xhape-audio`/`xhape-ltc`/`xhape-click`/`xhape-mtc`/`xhape-midi`/`xhape-osc`/`xhape-video`/`xhape-render`/`xhape-text`/`xhape-capture`/`xhape-ndi`/`xhape-spout`**: count in an atomic and let the `xhape-log`
+from an audio callback or `xhape-audio`/`xhape-ltc`/`xhape-click`/`xhape-mtc`/`xhape-midi`/`xhape-osc`/`xhape-video`/`xhape-render`/`xhape-text`/`xhape-capture`/`xhape-ndi`/`xhape-spout`/`xhape-web`**: count in an atomic and let the `xhape-log`
 lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 
 ## Stack
@@ -77,6 +77,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 | `xhape-svg` | SVG files as pictures: parsed once and rasterised as vectors at whatever size they are drawn (`resvg`). |
 | `xhape-app` | The application API the UI calls: runtime state, one method per operation, the event bus, platform paths: the whole backend API the UIs call, plain and toolkit-free (plans/slint-migration.md, S1). |
 | `xhape-ui` | The Slint UI: `.slint` components in `ui/` and their Rust glue; the `xhape` binary. |
+| `xhape-web` | The web remote: the server for the devices of the network, their sign-in and roles, and the pages (`pages/`, plain HTML, CSS and JavaScript with English and Spanish in `words.js`). It knows the app through the `Show` trait (`xhape-app/src/web/`). |
 | `xhape-voice` | The blocking client of the speech provider that generates voices, called on a worker thread. |
 
 New heavy or native dependencies (e.g. video) go in a crate of their own.
@@ -130,6 +131,7 @@ its rules, ids and order; when an item lands or is dropped, update its status in
 - VJ mode: [plans/vj-improvements.md](plans/vj-improvements.md).
 - Slint UI migration: [plans/slint-migration.md](plans/slint-migration.md).
 - Analytics and telemetry: [plans/analytics.md](plans/analytics.md).
+- Web remote (phones, tablets and other computers): [plans/web-remote.md](plans/web-remote.md).
 
 A plan describes features by what Xhape does or lacks, never by comparison with another product.
 

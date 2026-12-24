@@ -108,6 +108,10 @@ pub fn bridge(app: &Arc<App>) {
             crate::shell::on_editor(move |editor| editor.panic_failed(&cue));
             crate::shell::on_vj(move |editor| editor.panic_failed(&vj));
         }
+        Event::WebChanged(summary) => {
+            let summary = *summary;
+            on_ui(move |shell| shell.web_changed(summary));
+        }
         Event::RecoveryError => {
             crate::shell::on_editor(|editor| editor.autosave_failed());
             crate::shell::on_vj(|editor| editor.autosave_failed());

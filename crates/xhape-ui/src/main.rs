@@ -36,7 +36,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let control = Arc::clone(&app);
     std::thread::Builder::new()
         .name("xhape-control-start".into())
-        .spawn(move || control.control_start())?;
+        .spawn(move || {
+            control.control_start();
+            control.web_start();
+        })?;
 
     select_backend(windowing.events(Arc::clone(&app)))?;
     let shell = Shell::install(Arc::clone(&app));

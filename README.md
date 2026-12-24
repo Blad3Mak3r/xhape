@@ -159,6 +159,8 @@ runs the show.
   and loops with devamp, driven by a GO action.
 - **Remote control.** Start, stop, move between cues and timelines, and switch views from a MIDI controller (pads
   learned by touching them) or from OSC over UDP and TCP, for example a Stream Deck. Xhape stays the master clock.
+- **Web remote.** Follow and run the show from the browser of phones, tablets and other computers of the network, each
+  let in with its own role.
 - **Per-track audio routing.** Send each track to a named destination or to Silent, and let each computer map
   destinations to its own interfaces and channels.
 
@@ -202,6 +204,7 @@ The guides are published at [xhape.app/docs](https://xhape.app/docs/), built fro
 | [DMX lighting](docs/dmx-lighting.md) | DMX tracks and scenes over Art-Net and sACN. |
 | [Setlists and show operation](docs/setlists.md) | Preparing and running a setlist, GO and transitions. |
 | [Remote control](docs/remote-control.md) | MIDI controllers and OSC as a remote. |
+| [Web remote](docs/web-remote.md) | Phones, tablets and computers as a remote, with roles. |
 | [OSC API](docs/osc-api.md) | The `/xhape/...` addresses, queries and feedback. |
 | [Audio routing](docs/audio-routing.md) | Per-track destinations and per-computer interfaces. |
 | [Voice operator](docs/voice-operator.md) | Spoken operator tracks. |

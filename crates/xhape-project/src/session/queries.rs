@@ -28,6 +28,12 @@ impl Session {
         self.document.as_ref().map(|_| self.recovery_id.as_str())
     }
 
+    /// The name of the project that is open.
+    pub fn project_name(&self) -> Option<&str> {
+        let document = self.document.as_ref()?;
+        Some(&document.project.name)
+    }
+
     /// Whether the project open is a VJ project.
     pub fn is_vj(&self) -> bool {
         self.document

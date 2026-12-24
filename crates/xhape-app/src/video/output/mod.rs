@@ -370,6 +370,7 @@ impl App {
     /// The app is quitting: finishes a recording, closes the output windows for good, and lets go of the
     /// cameras and of NDI, whose runtime asks to be closed before the process ends.
     pub fn quit(&self) {
+        self.web_stop();
         self.video_record_shutdown();
         self.video_output.close_all();
         crate::vj::live_sound::keep(&[]);

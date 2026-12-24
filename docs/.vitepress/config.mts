@@ -23,7 +23,7 @@ export default defineConfig({
     siteTitle: "Xhape",
     nav: [
       { text: "Xhape website", link: "../", target: "_self" },
-      { text: "Use Xhape", link: "/setlists", activeMatch: "/(timeline-editing|setlists|video-output|dmx-lighting|remote-control|audio-routing|voice-operator|diagnostics)" },
+      { text: "Use Xhape", link: "/setlists", activeMatch: "/(timeline-editing|setlists|video-output|dmx-lighting|remote-control|web-remote|audio-routing|voice-operator|diagnostics)" },
       { text: "VJ mode", link: "/vj-mode", activeMatch: "/vj-" },
       { text: "Integrate", link: "/osc-api", activeMatch: "/(osc-api|project-format|timecode-signals)" },
       { text: "Download", link: "https://github.com/Blad3Mak3r/xhape/releases/latest" },
@@ -37,6 +37,7 @@ export default defineConfig({
           { text: "Video and projection mapping", link: "/video-output" },
           { text: "DMX lighting", link: "/dmx-lighting" },
           { text: "Remote control", link: "/remote-control" },
+          { text: "Web remote", link: "/web-remote" },
           { text: "Per-track audio outputs", link: "/audio-routing" },
           { text: "Voice operator", link: "/voice-operator" },
           { text: "Logging and diagnostics", link: "/diagnostics" },

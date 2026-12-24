@@ -82,7 +82,7 @@ fn preferences_should_survive_a_save_and_a_load() {
         ..OscPrefs::default()
     };
 
-    save(&file, &prefs).unwrap();
+    save_json(&file, &prefs).unwrap();
 
     assert_eq!(load(&file), prefs);
     assert!(!file.with_extension("json.tmp").exists());
@@ -103,7 +103,7 @@ fn art_net_should_be_off_by_default_hear_every_universe_and_survive_a_save() {
         },
         ..ControlPrefs::default()
     };
-    save(&file, &prefs).unwrap();
+    save_json(&file, &prefs).unwrap();
 
     assert_eq!(load(&file), prefs);
 }

@@ -1,0 +1,29 @@
+[package]
+name = "xhape-web"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+description = "The web remote of Xhape: a local server for the phones, tablets and computers of the network"
+edition = "2024"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "ws"] }
+getrandom = "0.4"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+qrcode = { version = "0.15", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+] }
+
+[dev-dependencies]
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }

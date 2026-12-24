@@ -1,0 +1,190 @@
+//! The web remote: a server on this computer that phones, tablets and other computers of the network open in a
+//! browser, to follow the show or to help run it.
+//!
+//! It knows nothing of the application: [`Show`] says what to draw and takes what a device asks for, so the whole of it
+//! is tested with a made-up show. What is here is who may do what ([`devices`]), the pages and the connections
+//! ([`server`]). Nothing is logged or written to disk: the caller keeps [`Devices::saved`].
+
+pub mod client;
+pub mod devices;
+pub mod neighbours;
+pub mod server;
+
+use serde::{Deserialize, Serialize};
+
+pub use client::{Kind, System};
+pub use devices::{Access, Device, Devices};
+pub use neighbours::Mac;
+pub use server::Server;
+
+/// The two kinds of show, each with its own page and its own roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Cue,
+    Vj,
+}
+
+/// What a device may do in one mode. Each allows what the ones before it do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    #[default]
+    None,
+    /// Follows the show.
+    Viewer,
+    /// VJ only: launches clips and columns, stops layers and changes the deck.
+    Launcher,
+    /// Everything the page has.
+    Operator,
+}
+
+impl Mode {
+    /// The roles there are in this mode, in the order they are chosen from.
+    pub fn roles(self) -> &'static [Role] {
+        match self {
+            Self::Cue => &[Role::None, Role::Viewer, Role::Operator],
+            Self::Vj => &[Role::None, Role::Viewer, Role::Launcher, Role::Operator],
+        }
+    }
+}
+
+/// A fader of a layer; a group has the master and the video only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fader {
+    Master,
+    Video,
+    Audio,
+    Transition,
+}
+
+/// What a device asks for.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Action {
+    Go,
+    Devamp,
+    CancelDevamp,
+    Play,
+    Pause,
+    Stop,
+    /// Moves to a cue, by its number in the list, from 1.
+    Cue {
+        number: u32,
+    },
+    /// A finger on a clip, and off it: what a clip that plays while it is held needs.
+    Press {
+        clip: String,
+    },
+    Release {
+        clip: String,
+    },
+    Column {
+        column: String,
+    },
+    /// A column on the layers of one group only.
+    GroupColumn {
+        group: String,
+        column: String,
+    },
+    StopLayer {
+        layer: String,
+    },
+    StopGroup {
+        group: String,
+    },
+    StopAll,
+    Deck {
+        deck: String,
+    },
+    /// The value goes from 0 to 1.
+    Fader {
+        layer: String,
+        fader: Fader,
+        value: f32,
+    },
+    GroupFader {
+        group: String,
+        fader: Fader,
+        value: f32,
+    },
+    Master {
+        value: f32,
+    },
+    Blackout {
+        on: bool,
+    },
+}
+
+impl Action {
+    /// The mode it belongs to and the least role that may ask for it.
+    pub fn needs(&self) -> (Mode, Role) {
+        match self {
+            Self::Go
+            | Self::Devamp
+            | Self::CancelDevamp
+            | Self::Play
+            | Self::Pause
+            | Self::Stop
+            | Self::Cue { .. } => (Mode::Cue, Role::Operator),
+            Self::Press { .. }
+            | Self::Release { .. }
+            | Self::Column { .. }
+            | Self::GroupColumn { .. }
+            | Self::StopLayer { .. }
+            | Self::StopGroup { .. }
+            | Self::StopAll
+            | Self::Deck { .. } => (Mode::Vj, Role::Launcher),
+            Self::Fader { .. }
+            | Self::GroupFader { .. }
+            | Self::Master { .. }
+            | Self::Blackout { .. } => (Mode::Vj, Role::Operator),
+        }
+    }
+
+    /// Whether its value is one a fader can have.
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::Fader { value, .. } | Self::Master { value } => (0.0..=1.0).contains(value),
+            Self::GroupFader { fader, value, .. } => {
+                matches!(fader, Fader::Master | Fader::Video) && (0.0..=1.0).contains(value)
+            }
+            _ => true,
+        }
+    }
+}
+
+/// What the pages draw now: named parts, each already JSON, so that only those that changed are sent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Scene {
+    /// `None` while no project is open.
+    pub mode: Option<Mode>,
+    pub parts: Vec<(&'static str, String)>,
+}
+
+/// The application behind the server.
+pub trait Show: Send + Sync + 'static {
+    /// What there is to draw. Asked ten times a second while a device is connected, on a thread that may block.
+    fn scene(&self) -> Scene;
+
+    /// The still picture of a clip as a JPEG, if it has one. Called on a thread that may block, a few at a time.
+    fn picture(&self, clip: &str) -> Option<Vec<u8>>;
+
+    /// Does what a device that may do it asked for. It must not block.
+    fn act(&self, action: Action);
+
+    /// A device asked to come in, arrived, left or is another one now. Called on a thread that may block.
+    fn devices_changed(&self);
+}
+
+/// The QR code of `text`: how many squares a side has, and whether each is dark, by rows.
+pub fn qr(text: &str) -> Option<(usize, Vec<bool>)> {
+    let code = qrcode::QrCode::new(text).ok()?;
+    let dark = code
+        .to_colors()
+        .into_iter()
+        .map(|color| color == qrcode::Color::Dark)
+        .collect();
+    Some((code.width(), dark))
+}

@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 
 use crate::artnet::{ARTNET_PORT, DmxFrame, parse_art_dmx};
-use crate::control::{KeyMsg, MidiMsg, OscMessage, decode_midi_message, decode_osc};
+use crate::control::{ControlAction, KeyMsg, MidiMsg, OscMessage, decode_midi_message, decode_osc};
 use crate::devices::{DeviceError, find_by_name, list_midi_inputs};
+use xhape_project::vj_mapping::{Command, Target};
 
 const MIDI_CLIENT_NAME: &str = "Xhape control";
 
@@ -74,6 +75,15 @@ pub enum Input {
     Dmx(DmxFrame),
     /// A key of the keyboard, forwarded by the window.
     Key(KeyMsg),
+    /// What the web remote asks of a VJ show, or of the transport and the cues: there is no control to look up.
+    Vj(Target, Command),
+    Action(ControlAction),
+    /// The web remote stops the layers of a group, or launches a column on them only: no mapping does this.
+    GroupStop(String),
+    GroupColumn {
+        group: String,
+        column: String,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]

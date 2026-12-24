@@ -1,12 +1,12 @@
 use super::*;
 
 impl Control {
-    /// Sends a key of the window to the thread that runs the mappings.
-    pub fn key(&self, message: KeyMsg) {
+    /// Sends a key of the window, or what the web remote asks for, to the thread that carries it out.
+    pub(super) fn send(&self, input: Input) {
         let keys = self.lock().running.keys.clone();
         if let Some(keys) = keys {
             // The thread is gone while the inputs are being replaced.
-            let _ = keys.send(Input::Key(message));
+            let _ = keys.send(input);
         }
     }
 
@@ -40,7 +40,7 @@ impl Control {
     /// inputs are closed first, so that the same UDP port can be bound again.
     pub(super) fn apply(&self, app: &Arc<App>, prefs: ControlPrefs) {
         let prefs = normalize(prefs);
-        if let Err(err) = save(&app.control_file(), &prefs) {
+        if let Err(err) = save_json(&app.control_file(), &prefs) {
             log::warn!("the remote control preferences were not saved: {err}");
         }
         self.learning.store(false, Ordering::Relaxed);

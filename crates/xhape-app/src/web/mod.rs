@@ -1,0 +1,298 @@
+//! The web remote: whether the server of [`xhape_web`] runs and where, and the devices it lets in.
+//!
+//! The choices and the devices belong to this computer, not to the project, so they live in `web.json` in the app data
+//! folder. That file is the only place their names and addresses are kept: they are not logged, nor put in the
+//! diagnostics. It is off until the user switches it on.
+
+mod scene;
+
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use xhape_engine::network::{self, NetworkInterface};
+use xhape_web::{Devices, Server};
+
+pub use xhape_web::{Access, Device, Kind, Mode, Role, System, qr};
+
+use crate::control::LinkState;
+use crate::{App, Event};
+
+const FILE_NAME: &str = "web.json";
+
+/// TCP port of the pages until the user picks another.
+pub const DEFAULT_PORT: u16 = 8090;
+/// Ports below this one belong to the system.
+const FIRST_USER_PORT: u16 = 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WebPrefs {
+    pub enabled: bool,
+    pub port: u16,
+    /// The only interface it is reached by; absent for all of them.
+    pub interface: Option<NetworkInterface>,
+}
+
+impl Default for WebPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: DEFAULT_PORT,
+            interface: None,
+        }
+    }
+}
+
+/// What `web.json` holds.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Saved {
+    prefs: WebPrefs,
+    devices: Vec<Device>,
+}
+
+/// What the preferences page shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebView {
+    pub prefs: WebPrefs,
+    pub state: LinkState,
+    /// What to type in the browser of the other device, while the server listens.
+    pub url: Option<String>,
+    /// What can be chosen; none is all of them.
+    pub interfaces: Vec<NetworkInterface>,
+    /// Every device, those waiting first.
+    pub devices: Vec<Device>,
+}
+
+/// How the web remote is doing, for the lamp of the status bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WebSummary {
+    pub on: bool,
+    /// Devices that wait for an answer.
+    pub waiting: usize,
+    /// Devices that are in and have a page open.
+    pub connected: usize,
+}
+
+#[derive(Default)]
+struct Engine {
+    prefs: WebPrefs,
+    server: Option<Server>,
+    state: LinkState,
+    /// What the file holds, not to write the same again.
+    saved: Option<Saved>,
+}
+
+#[derive(Default)]
+pub struct Web {
+    engine: Mutex<Engine>,
+    devices: Mutex<Option<Arc<Devices>>>,
+}
+
+impl App {
+    /// Reads the preferences and the devices, and starts the server if it was on. Called once the app is up.
+    pub fn web_start(self: &Arc<Self>) {
+        let saved = load(&self.web_file());
+        *lock(&self.web.devices) = Some(Arc::new(Devices::new(saved.devices.clone())));
+        {
+            let mut engine = lock(&self.web.engine);
+            engine.prefs = saved.prefs.clone();
+            engine.saved = Some(saved);
+        }
+        self.web_open();
+    }
+
+    /// Stops the server; the clips that devices hold are let go.
+    pub fn web_stop(&self) {
+        let server = lock(&self.web.engine).server.take();
+        drop(server);
+    }
+
+    /// What the preferences page shows. A server that could not start is tried again.
+    pub fn web_view(self: &Arc<Self>) -> WebView {
+        if matches!(
+            lock(&self.web.engine).state,
+            LinkState::Missing | LinkState::Error(_)
+        ) {
+            self.web_open();
+        }
+        let engine = lock(&self.web.engine);
+        let interfaces = network::interfaces().unwrap_or_default();
+        WebView {
+            url: engine.server.as_ref().and_then(|server| {
+                let address = server.address();
+                let ip = if address.ip().is_unspecified() {
+                    own_address(&interfaces)?
+                } else {
+                    *address.ip()
+                };
+                Some(format!("http://{ip}:{}", address.port()))
+            }),
+            prefs: engine.prefs.clone(),
+            state: engine.state.clone(),
+            interfaces,
+            devices: self.web_devices().list(),
+        }
+    }
+
+    pub fn web_summary(&self) -> WebSummary {
+        let on = lock(&self.web.engine).server.is_some();
+        let list = self.web_devices().list();
+        let count = |access, online: bool| {
+            list.iter()
+                .filter(|d| d.access == access && (!online || d.online > 0))
+                .count()
+        };
+        WebSummary {
+            on,
+            waiting: if on { count(Access::Pending, false) } else { 0 },
+            connected: count(Access::Approved, true),
+        }
+    }
+
+    /// Keeps `prefs` and starts or stops the server as they say.
+    pub fn web_set(self: &Arc<Self>, prefs: WebPrefs) -> Result<(), String> {
+        if prefs.port < FIRST_USER_PORT {
+            return Err("prefs.web.portInvalid".into());
+        }
+        lock(&self.web.engine).prefs = prefs;
+        self.web_open();
+        self.web_changed();
+        Ok(())
+    }
+
+    /// Lets a device that waits in, with `role` in the mode of the project that is open.
+    pub fn web_approve(&self, id: &str, role: Role) {
+        self.web_devices().approve(id, self.web_mode(), role);
+        self.web_changed();
+    }
+
+    /// Changes what a device may do in the mode of the project that is open.
+    pub fn web_role(&self, id: &str, role: Role) {
+        self.web_devices().set_role(id, self.web_mode(), role);
+        self.web_changed();
+    }
+
+    /// Refuses a device that waits, puts one that is in out, or lifts a ban: it can ask again.
+    pub fn web_forget(&self, id: &str) {
+        self.web_devices().forget(id);
+        self.web_changed();
+    }
+
+    /// Puts a device out and keeps it out.
+    pub fn web_ban(&self, id: &str) {
+        self.web_devices().ban(id);
+        self.web_changed();
+    }
+
+    /// The mode whose roles are given now.
+    pub fn web_mode(&self) -> Mode {
+        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        if session.is_vj() { Mode::Vj } else { Mode::Cue }
+    }
+
+    fn web_devices(&self) -> Arc<Devices> {
+        let mut devices = lock(&self.web.devices);
+        Arc::clone(devices.get_or_insert_with(|| Arc::new(Devices::new(Vec::new()))))
+    }
+
+    /// Opens the server the preferences ask for, in the place of the one that ran.
+    fn web_open(self: &Arc<Self>) {
+        let devices = self.web_devices();
+        let mut engine = lock(&self.web.engine);
+        // Closed first, so that the same port can be bound again.
+        engine.server = None;
+        engine.state = LinkState::Off;
+        if !engine.prefs.enabled {
+            return;
+        }
+        let ip = match &engine.prefs.interface {
+            None => Ipv4Addr::UNSPECIFIED,
+            Some(chosen) => {
+                let connected = network::interfaces().unwrap_or_default();
+                let Some(at) = network::position(chosen, &connected) else {
+                    engine.state = LinkState::Missing;
+                    return;
+                };
+                connected[at].address
+            }
+        };
+        let address = SocketAddrV4::new(ip, engine.prefs.port);
+        match Server::start(address, devices, Arc::new(scene::AppShow::new(self))) {
+            Ok(server) => {
+                log::info!("web remote: listening on port {}", address.port());
+                engine.server = Some(server);
+                engine.state = LinkState::Listening(address.port().to_string());
+            }
+            Err(err) => {
+                log::warn!(
+                    "web remote: port {} could not be opened: {err}",
+                    address.port()
+                );
+                engine.state = LinkState::Error(err.to_string());
+            }
+        }
+    }
+
+    /// Something of the preferences or the devices changed: keeps it and tells the windows.
+    fn web_changed(&self) {
+        let devices = self.web_devices().saved();
+        {
+            let mut engine = lock(&self.web.engine);
+            let saved = Saved {
+                prefs: engine.prefs.clone(),
+                devices,
+            };
+            if engine.saved.as_ref() != Some(&saved) {
+                match crate::control::save_json(&self.web_file(), &saved) {
+                    Ok(()) => engine.saved = Some(saved),
+                    Err(err) => log::warn!("the web remote was not saved: {err}"),
+                }
+            }
+        }
+        self.events.emit(Event::WebChanged(self.web_summary()));
+    }
+
+    fn web_file(&self) -> PathBuf {
+        self.paths.data.join(FILE_NAME)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn load(file: &std::path::Path) -> Saved {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Saved::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|err| {
+        log::warn!("the web remote could not be read and starts afresh: {err}");
+        Saved::default()
+    })
+}
+
+/// The address other devices most likely reach this computer by: that of the way out to other networks, or else the
+/// first there is. Connecting a UDP socket sends nothing; it only asks the system for the way.
+fn own_address(interfaces: &[NetworkInterface]) -> Option<Ipv4Addr> {
+    let way_out = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|socket| {
+            socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
+            socket.local_addr()
+        })
+        .ok()
+        .and_then(|address| match address.ip() {
+            std::net::IpAddr::V4(ip) => Some(ip),
+            std::net::IpAddr::V6(_) => None,
+        });
+    interfaces
+        .iter()
+        .map(|interface| interface.address)
+        .find(|address| Some(*address) == way_out)
+        .or_else(|| interfaces.first().map(|interface| interface.address))
+}
+
+#[cfg(test)]
+mod tests;

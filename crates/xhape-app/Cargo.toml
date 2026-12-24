@@ -20,6 +20,7 @@ xhape-spout = { path = "../xhape-spout" }
 xhape-voice = { path = "../xhape-voice" }
 xhape-link = { path = "../xhape-link" }
 xhape-hardware = { path = "../xhape-hardware" }
+xhape-web = { path = "../xhape-web" }
 uuid = { version = "1.29.0", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
