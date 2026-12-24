@@ -52,6 +52,18 @@ A crossfade is made of ordinary [fades](#fades), so you can bend it or change it
 trim one of the clips again, and goes away when they no longer touch. A fade you changed, or points you drew there, stay
 as you left them. A clip that lies whole inside another does not cross.
 
+## Place, size and rotation of a video
+
+The **Horizontal position**, **Vertical position**, **Size** and **Rotation** of a video clip are fields of the Inspector:
+100 % of position is the whole width or height of the composition, right and up are positive, and the size and the
+rotation are about the centre of the picture. What a clip leaves free shows the tracks below.
+
+To move a picture, draw a curve. **Curve on the picture**, in the Inspector and in the right-click menu of a video clip,
+chooses the curve you see over the pictures of the video clips: the opacity, or one of those four, whose name shows beside that of the clip.
+It is drawn and edited like the opacity (double-click to add a point, drag it, bend the line, or right-click it to type
+its value). With more than one point the field of the Inspector says that it follows its curve; removing the curve gives
+the field back. **Copy curves** takes these along too, so a movement can go from one clip to others.
+
 ## Even volume
 
 **Even out volume**, in the right-click menu of an audio or video clip, sets the volume of the clips that are selected

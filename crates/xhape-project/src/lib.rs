@@ -76,9 +76,9 @@ pub use model::{
     DEFAULT_LTC_LEVEL, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve,
     EnvPoint, FORMAT_VERSION, FadeCurve, LtcOutput, MAX_BEATS_PER_BAR, MAX_BPM, MAX_CLIP_NAME,
     MAX_ENVELOPE_POINTS, MAX_OFFSET_MS, MIN_BPM, Marker, MediaLink, Meta, MetronomeOutput,
-    MidiClockOutput, MtcOutput, Note, OutputConfig, Project, Region, Tempo, TempoChange,
+    MidiClockOutput, Motion, MtcOutput, Note, OutputConfig, Project, Region, Tempo, TempoChange,
     TimecodeSettings, Timeline, Track, TrackKind, VIDEO_DIR, VideoAsset, VideoClip, VideoFit,
-    db_at, gain_at_height, gain_height, opacity_at, straightened,
+    db_at, gain_at_height, gain_height, straightened,
 };
 pub use preview::{AudioStamp, Preview};
 pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};

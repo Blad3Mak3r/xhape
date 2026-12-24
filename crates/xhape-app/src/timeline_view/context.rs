@@ -105,6 +105,8 @@ pub struct ClipSpot {
     pub add: Option<(i64, f32)>,
     /// The curves that have points.
     pub curves: Vec<ClipCurve>,
+    /// The curve drawn over the pictures.
+    pub picture: ClipCurve,
 }
 
 /// The place `frame` of the clip `item`; `add` is the point it would get there.
@@ -113,11 +115,12 @@ pub fn clip_spot(
     kind: Kind,
     frame: f64,
     add: Option<(ClipCurve, i64, f32)>,
+    picture: ClipCurve,
 ) -> Option<ClipSpot> {
     let of = match (kind, add) {
         (_, Some((of, ..))) => of,
         (Kind::Audio, None) => ClipCurve::Volume,
-        (Kind::Video, None) => ClipCurve::Opacity,
+        (Kind::Video, None) => picture,
         _ => return None,
     };
     let end = item.start + item.len;
@@ -126,10 +129,12 @@ pub fn clip_spot(
         end: end as u64,
         of,
         add: add.map(|(_, at, value)| (at, value)),
-        curves: [ClipCurve::Opacity, ClipCurve::Volume]
+        curves: ClipCurve::PICTURE
             .into_iter()
+            .chain([ClipCurve::Volume])
             .filter(|&of| !item.points(of).is_empty())
             .collect(),
+        picture,
     })
 }
 
@@ -310,10 +315,24 @@ fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
     Some(row(key, action))
 }
 
+/// The words of a curve: its name, and removing it.
+pub fn curve_keys(of: ClipCurve) -> (&'static str, &'static str) {
+    match of {
+        ClipCurve::Volume => ("envelope.title", "envelope.remove"),
+        ClipCurve::Opacity => ("opacity.title", "opacity.remove"),
+        ClipCurve::X => ("motion.x", "motion.x.remove"),
+        ClipCurve::Y => ("motion.y", "motion.y.remove"),
+        ClipCurve::Scale => ("motion.scale", "motion.scale.remove"),
+        ClipCurve::Rotation => ("motion.rotation", "motion.rotation.remove"),
+    }
+}
+
 /// The rows of what a clip can do where the pointer is, and with its curves.
 fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<Item> {
     let id = || id.to_owned();
     let of = clip.of;
+    // Over the size or the place of the picture, the picture is what fades.
+    let fading = if of.fades() { of } else { ClipCurve::Opacity };
     let here = |key: &'static str, request: &dyn Fn(u64) -> Request| match clip.here {
         Some(frame) => row(key, Action::Edit(request(frame))),
         None => Item::Off { key },
@@ -330,7 +349,7 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<It
         move |frame| Request::Fade {
             id: id(),
             video,
-            of,
+            of: fading,
             out,
             frame,
         }
@@ -350,6 +369,7 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<It
         let key = match of {
             ClipCurve::Volume => "envelope.addHere",
             ClipCurve::Opacity => "opacity.addHere",
+            _ => "motion.addHere",
         };
         let id = id();
         rows.push(row(
@@ -360,15 +380,25 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<It
     rows.push(here("context.fadeInHere", &fade(false)));
     rows.push(here("context.fadeOutHere", &fade(true)));
     for &of in &clip.curves {
-        let key = match of {
-            ClipCurve::Volume => "envelope.remove",
-            ClipCurve::Opacity => "opacity.remove",
-        };
+        let key = curve_keys(of).1;
         let id = id();
         rows.push(row(
             key,
             Action::Edit(Request::Item(ItemOp::ClearCurve { id, of })),
         ));
+    }
+    if video {
+        let shown = if of == ClipCurve::Volume {
+            clip.picture
+        } else {
+            of
+        };
+        rows.push(Item::Sub {
+            key: "curves.shown",
+            rows: ClipCurve::PICTURE
+                .map(|of| (curve_keys(of).0, Action::ShowCurve(of), of == shown))
+                .to_vec(),
+        });
     }
     let copy = Action::CopyCurves(id());
     rows.push(on_or_off("curves.copy", !clip.curves.is_empty(), copy));
@@ -558,15 +588,16 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                 action: to(point.at, value),
                 checked: point.value == value,
             };
-            let [full, none] = match of {
-                ClipCurve::Volume => [
+            let values = match of {
+                ClipCurve::Volume => vec![
                     value_row("envelope.point.full", 0.0),
                     value_row("envelope.point.none", ENVELOPE_MIN_DB),
                 ],
-                ClipCurve::Opacity => [
+                ClipCurve::Opacity => vec![
                     value_row("opacity.point.full", 1.0),
                     value_row("opacity.point.none", 0.0),
                 ],
+                _ => vec![value_row("motion.point.untouched", of.untouched())],
             };
             let curve_row = |key: &'static str, this: EnvCurve| Item::Row {
                 key,
@@ -578,17 +609,16 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                 }),
                 checked: point.curve == this,
             };
-            let mut rows = vec![
-                row(
-                    "envelope.point.type",
-                    Action::TypePoint {
-                        id: id.clone(),
-                        of: *of,
-                        index: *index,
-                    },
-                ),
-                full,
-                none,
+            let mut rows = vec![row(
+                "envelope.point.type",
+                Action::TypePoint {
+                    id: id.clone(),
+                    of: *of,
+                    index: *index,
+                },
+            )];
+            rows.extend(values);
+            rows.extend([
                 match playhead {
                     Some(at) => row("envelope.point.playhead", to(*at, point.value)),
                     None => Item::Off {
@@ -596,7 +626,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                     },
                 },
                 Item::Rule,
-            ];
+            ]);
             if *next {
                 rows.extend([
                     curve_row("envelope.curve.linear", EnvCurve::Linear),
@@ -842,9 +872,35 @@ mod tests {
     fn clip_item(kind: Kind, frame: f64, add: Option<(ClipCurve, i64, f32)>) -> Spot {
         let mut spot = item(kind);
         if let Spot::Item { clip, .. } = &mut spot {
-            *clip = clip_spot(&clip_with_curve(), kind, frame, add);
+            *clip = clip_spot(&clip_with_curve(), kind, frame, add, ClipCurve::Opacity);
         }
         spot
+    }
+
+    #[test]
+    fn a_video_clip_should_offer_the_curves_of_its_picture_and_fade_the_picture_from_any() {
+        let item = Clip {
+            len: 100.0,
+            ..Clip::default()
+        };
+        let of = ClipCurve::X;
+        let spot = clip_spot(&item, Kind::Video, 40.0, Some((of, 40_000, 0.0)), of).unwrap();
+        let rows = clip_rows("c", true, &spot, Pasteable::default());
+        let shown = rows.iter().find_map(|row| match row {
+            Item::Sub { key, rows } if *key == "curves.shown" => Some(rows),
+            _ => None,
+        });
+        let ticked: Vec<_> = shown.unwrap().iter().filter(|(.., on)| *on).collect();
+        assert_eq!(ticked.len(), 1);
+        assert_eq!(ticked[0].1, Action::ShowCurve(of));
+        let fades = |row: &Item| match row {
+            Item::Row {
+                action: Action::Edit(Request::Fade { of, .. }),
+                ..
+            } => Some(*of),
+            _ => None,
+        };
+        assert_eq!(rows.iter().find_map(fades), Some(ClipCurve::Opacity));
     }
 
     #[test]

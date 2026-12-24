@@ -1508,8 +1508,8 @@ msgid "Remove opacity curve"
 msgstr "Quitar la curva de opacidad"
 
 msgctxt "videoClip.curvesHint"
-msgid "Double-click the picture to add an opacity point, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it. Drag an end of a line inwards to fade."
-msgstr "Haz doble clic en la imagen para añadir un punto de opacidad, o en el sonido de debajo para añadir uno de volumen; arrastra un punto para moverlo y haz doble clic en él para quitarlo. Arrastra un extremo de una línea hacia dentro para hacer un fundido."
+msgid "Double-click the picture to add a point to the curve on it, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it. Drag an end of a line inwards to fade."
+msgstr "Haz doble clic en la imagen para añadir un punto a la curva que tiene encima, o en el sonido de debajo para añadir uno de volumen; arrastra un punto para moverlo y haz doble clic en él para quitarlo. Arrastra un extremo de una línea hacia dentro para hacer un fundido."
 
 msgctxt "envelope.title"
 msgid "Volume envelope"
@@ -12606,3 +12606,55 @@ msgstr "Igualar volumen"
 msgctxt "show.error.nothingToNormalise"
 msgid "There is no sound to even out."
 msgstr "No hay sonido que igualar."
+
+msgctxt "motion.x"
+msgid "Horizontal position"
+msgstr "Posición horizontal"
+
+msgctxt "motion.y"
+msgid "Vertical position"
+msgstr "Posición vertical"
+
+msgctxt "motion.scale"
+msgid "Size"
+msgstr "Tamaño"
+
+msgctxt "motion.rotation"
+msgid "Rotation"
+msgstr "Giro"
+
+msgctxt "motion.x.remove"
+msgid "Remove horizontal position curve"
+msgstr "Quitar la curva de posición horizontal"
+
+msgctxt "motion.y.remove"
+msgid "Remove vertical position curve"
+msgstr "Quitar la curva de posición vertical"
+
+msgctxt "motion.scale.remove"
+msgid "Remove size curve"
+msgstr "Quitar la curva de tamaño"
+
+msgctxt "motion.rotation.remove"
+msgid "Remove rotation curve"
+msgstr "Quitar la curva de giro"
+
+msgctxt "motion.addHere"
+msgid "Add point here"
+msgstr "Añadir un punto aquí"
+
+msgctxt "motion.point.untouched"
+msgid "As it was (no change)"
+msgstr "Como estaba (sin cambio)"
+
+msgctxt "motion.moves"
+msgid "Follows its curve"
+msgstr "Sigue su curva"
+
+msgctxt "curves.shown"
+msgid "Curve on the picture"
+msgstr "Curva sobre la imagen"
+
+msgctxt "curves.shownHint"
+msgid "The curve you see and draw over the pictures of the video clips."
+msgstr "La curva que ves y dibujas sobre la imagen de los clips de vídeo."

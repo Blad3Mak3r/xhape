@@ -127,6 +127,8 @@ pub struct TimelineView {
     selected_track: Option<String>,
     /// The point of a curve that was pressed last, as the clip, the curve and its index, while that clip stays selected.
     selected_point: Option<(String, ClipCurve, Vec<usize>)>,
+    /// The curve drawn over the pictures of the video clips.
+    picture: ClipCurve,
     /// What the SELECTION panel lists now, and the model it is drawn from.
     panel: Option<Panel>,
     inspector: Rc<VecModel<InspectorRow>>,
@@ -368,6 +370,7 @@ impl Default for TimelineView {
             picked: HashSet::new(),
             selected_track: None,
             selected_point: None,
+            picture: ClipCurve::default(),
             panel: None,
             inspector: Rc::default(),
             gesture: Gesture::None,
@@ -456,6 +459,8 @@ impl TimelineView {
             &self.media,
             &Words { say },
         );
+        self.lanes
+            .show(self.picture, &say(context::curve_keys(self.picture).0));
         // An undo can take points away that were selected.
         if let Some((id, of, picked)) = &mut self.selected_point {
             let count = self

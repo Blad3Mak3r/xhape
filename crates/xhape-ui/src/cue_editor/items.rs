@@ -329,6 +329,15 @@ impl CueEditor {
         );
     }
 
+    /// Draws another curve over the pictures of the video clips.
+    pub(super) fn show_curve(&self, of: xhape_project::ClipCurve) {
+        let name = self.say(xhape_app::timeline_view::context::curve_keys(of).0);
+        self.timeline
+            .borrow_mut()
+            .show_curve(&self.window, of, &name);
+        self.sync_panel();
+    }
+
     /// Something was used in the SELECTION panel: the edit it asks for is made, or the field says what is wrong.
     pub(super) fn inspect(self: &Rc<Self>, key: &str, used: Used<'_>) {
         if self.state.borrow().show_locked {
@@ -347,6 +356,7 @@ impl CueEditor {
                 }
             }
             Outcome::Run(job) => self.run_job(job),
+            Outcome::Show(of) => self.show_curve(of),
             Outcome::Invalid(message) => self.timeline.borrow().refuse(key, &message),
             Outcome::Nothing => {}
         }

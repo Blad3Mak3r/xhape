@@ -60,7 +60,7 @@ impl TimelineView {
             let switches = lane.into();
             let clip = kind.is_clip().then(|| {
                 let add = self.new_point((l, i), (cx, cy));
-                context::clip_spot(item, kind, self.snapped(&id, cx), add)
+                context::clip_spot(item, kind, self.snapped(&id, cx), add, self.picture)
             });
             if !self.picked.contains(&id) {
                 self.picked_mark = None;

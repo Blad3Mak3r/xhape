@@ -83,7 +83,7 @@ that sends and receives a picture needs the runtime: `cargo test -p xhape-ndi --
 - **`layers`**: what the video tracks of a timeline show for a `Cue` (`Black` when stopped, `At(frame)` when playing
   or paused), topmost first: a track higher in the timeline covers the ones below, a muted track shows nothing, and
   where clips of one track overlap the one that starts later wins, with the one under it too while it fades. Each layer
-  carries its clip's fit and its opacity. `upcoming` lists the clips that start soon.
+  carries its clip's fit, its opacity and its transform (the `motion` curves). `upcoming` lists the clips that start soon.
 - **`VideoDeck`**: turns positions into pictures. Each call opens a player for every clip showing or starting within
   `PRELOAD_FRAMES` (60), closes the others, asks each player for the frame its position maps to, and returns the
   layers with the newest decoded frame of each. It has no timer: the output draws a picture, reads the engine's
@@ -210,7 +210,7 @@ render thread (`xhape-video-output`, one per window, all sharing one `VideoDeck`
 `xhape-render`, from the top one down to the first opaque one that fills the composition (at most `MAX_LAYERS`, 16), one
 over another with alpha blending. Each frame is placed in the composition (`output.composition`, else the first video's
 size) as its clip's `fit` says (`xhape_render::placement`) and covers what is below by its layer's opacity, which the
-clip's `opacity` curve gives (`xhape_video::opacity`); outside its place the
+clip's `opacity` curve gives (`xhape_video::opacity`), moved, sized and turned as its `motion` curves say; outside its place the
 layers below show, and black under all of them. While the top clip of a track fades, the clip it overlaps on that track
 is drawn under it, which cross-fades them. With no slices the
 composition is fitted to the window keeping its shape, with black around it. It is black while the

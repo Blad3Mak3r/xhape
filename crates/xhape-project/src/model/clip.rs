@@ -175,22 +175,101 @@ pub struct EnvPoint {
 }
 
 /// Which of the curves drawn over a clip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ClipCurve {
     /// The gain of the sound, in dB: of an audio clip, or of the sound of a video clip.
     Volume,
     /// How much of the picture of a video clip shows, 0 to 1.
+    #[default]
     Opacity,
+    /// How far right of its place the picture is, in widths of the composition.
+    X,
+    /// How far above its place the picture is, in heights of the composition.
+    Y,
+    /// How large the picture is, 1 as its fit sizes it.
+    Scale,
+    /// How far the picture is turned about its centre, in degrees clockwise.
+    Rotation,
 }
 
-/// One breakpoint of a clip's opacity curve, and what the editing of either curve works on.
+impl ClipCurve {
+    /// Those of the picture of a video clip.
+    pub const PICTURE: [Self; 5] = [Self::Opacity, Self::X, Self::Y, Self::Scale, Self::Rotation];
+
+    /// The lowest and highest value.
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Self::Volume => (ENVELOPE_MIN_DB, ENVELOPE_MAX_DB),
+            Self::Opacity => (0.0, 1.0),
+            Self::X | Self::Y => (-1.5, 1.5),
+            Self::Scale => (0.0, 3.0),
+            Self::Rotation => (-360.0, 360.0),
+        }
+    }
+
+    /// The value a curve with no points has.
+    pub fn untouched(self) -> f32 {
+        match self {
+            Self::Opacity | Self::Scale => 1.0,
+            Self::Volume | Self::X | Self::Y | Self::Rotation => 0.0,
+        }
+    }
+
+    /// Whether a clip fades with it: its lowest value is nothing.
+    pub fn fades(self) -> bool {
+        matches!(self, Self::Volume | Self::Opacity)
+    }
+
+    /// How high a value is drawn, 0 (the lowest) to 1: a gain as on the faders.
+    pub fn height(self, value: f32) -> f32 {
+        let (low, high) = self.range();
+        match self {
+            Self::Volume => gain_height(value),
+            _ => (value - low) / (high - low),
+        }
+    }
+
+    /// The value at a height, the inverse of [`Self::height`].
+    pub fn at_height(self, height: f32) -> f32 {
+        let (low, high) = self.range();
+        match self {
+            Self::Volume => gain_at_height(height),
+            _ => low + height * (high - low),
+        }
+    }
+
+    /// The value of `points` at `tick` (thousandths of a frame of the file): that of the nearest one before the first and
+    /// after the last.
+    pub fn at(self, points: &[CurvePoint], tick: f64) -> f32 {
+        if self == Self::Volume {
+            return db_at(points, tick);
+        }
+        let next = points.partition_point(|point| point.at as f64 <= tick);
+        let (from, to) = match (next.checked_sub(1).map(|i| &points[i]), points.get(next)) {
+            (None, None) => return self.untouched(),
+            (Some(only), None) | (None, Some(only)) => return only.value,
+            (Some(from), Some(to)) => (from, to),
+        };
+        let t = (tick - from.at as f64) / (to.at - from.at) as f64;
+        // The handles of a stretch bent by hand are heights.
+        if let EnvCurve::Bezier(_) = from.curve {
+            let height = |value| f64::from(self.height(value));
+            let height = from.curve.between(t, height(from.value), height(to.value));
+            return self.at_height(height as f32);
+        }
+        let between = from.curve.between(t, from.value.into(), to.value.into());
+        between as f32
+    }
+}
+
+/// One breakpoint of a curve of a clip's picture, and what the editing of any curve works on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurvePoint {
     /// As [`EnvPoint::at`], from the start of the video.
     pub at: u64,
-    /// The opacity, 0 to 1 (for a volume curve being edited, the gain in dB).
+    /// In the unit of its [`ClipCurve`].
     pub value: f32,
     /// How the value gets from this point to the next; absent is a straight line.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -213,21 +292,6 @@ impl From<CurvePoint> for EnvPoint {
             at: point.at,
             gain_db: point.value,
             curve: point.curve,
-        }
-    }
-}
-
-/// The opacity of `points` at `tick` (thousandths of a frame of the video): full without points, and that of the
-/// nearest one before the first and after the last.
-pub fn opacity_at(points: &[CurvePoint], tick: f64) -> f32 {
-    let next = points.partition_point(|point| point.at as f64 <= tick);
-    match (next.checked_sub(1).map(|i| &points[i]), points.get(next)) {
-        (None, None) => 1.0,
-        (Some(only), None) | (None, Some(only)) => only.value,
-        (Some(from), Some(to)) => {
-            let t = (tick - from.at as f64) / (to.at - from.at) as f64;
-            from.curve
-                .between(t, f64::from(from.value), f64::from(to.value)) as f32
         }
     }
 }
@@ -452,9 +516,50 @@ pub struct VideoClip {
     /// The opacity drawn over the picture, which multiplies the fades; absent is full.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opacity: Vec<CurvePoint>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub motion: Motion,
+}
+
+/// Where the picture of a video clip is, how large and how turned, over the place its fit gives it: each a curve as
+/// [`VideoClip::opacity`] (see [`ClipCurve`] for the units), of one point when it does not move, and absent when it is
+/// untouched.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Motion {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub x: Vec<CurvePoint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub y: Vec<CurvePoint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scale: Vec<CurvePoint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rotation: Vec<CurvePoint>,
 }
 
 impl VideoClip {
+    /// The points of a curve of its picture; none for the volume, which is no list of these.
+    pub fn picture(&self, of: ClipCurve) -> &[CurvePoint] {
+        match of {
+            ClipCurve::Volume => &[],
+            ClipCurve::Opacity => &self.opacity,
+            ClipCurve::X => &self.motion.x,
+            ClipCurve::Y => &self.motion.y,
+            ClipCurve::Scale => &self.motion.scale,
+            ClipCurve::Rotation => &self.motion.rotation,
+        }
+    }
+
+    pub fn picture_mut(&mut self, of: ClipCurve) -> Option<&mut Vec<CurvePoint>> {
+        Some(match of {
+            ClipCurve::Volume => return None,
+            ClipCurve::Opacity => &mut self.opacity,
+            ClipCurve::X => &mut self.motion.x,
+            ClipCurve::Y => &mut self.motion.y,
+            ClipCurve::Scale => &mut self.motion.scale,
+            ClipCurve::Rotation => &mut self.motion.rotation,
+        })
+    }
+
     /// How many frames of a video of `video_frames` the clip shows, as [`AudioClip::played_frames`].
     pub fn played_frames(&self, video_frames: u64) -> u64 {
         let rest = video_frames.saturating_sub(self.offset);
@@ -608,13 +713,13 @@ mod tests {
 
     #[test]
     fn opacity_should_run_between_its_points_and_hold_the_nearest_outside_them() {
-        assert_eq!(opacity_at(&[], 5.0), 1.0);
+        assert_eq!(ClipCurve::Opacity.at(&[], 5.0), 1.0);
         let points = [
             opacity_point(1000, 1.0, EnvCurve::Linear),
             opacity_point(2000, 0.0, EnvCurve::Hold),
             opacity_point(3000, 0.5, EnvCurve::Linear),
         ];
-        let at = |tick| opacity_at(&points, tick);
+        let at = |tick| ClipCurve::Opacity.at(&points, tick);
         assert_eq!(
             [
                 at(0.0),
@@ -641,16 +746,16 @@ mod tests {
             opacity_point(0, 0.5, EnvCurve::Bezier(BENT)),
             opacity_point(1000, 1.0, EnvCurve::Linear),
         ];
-        assert_eq!(opacity_at(&points, 0.0), 0.5);
-        assert_eq!(opacity_at(&points, 1000.0), 1.0);
+        assert_eq!(ClipCurve::Opacity.at(&points, 0.0), 0.5);
+        assert_eq!(ClipCurve::Opacity.at(&points, 1000.0), 1.0);
         // The handle pulls it below its start before it rises.
-        assert!(opacity_at(&points, 200.0) < 0.45);
+        assert!(ClipCurve::Opacity.at(&points, 200.0) < 0.45);
         let pulled = Bezier { y1: -1.0, ..BENT };
         points[0].curve = EnvCurve::Bezier(pulled);
-        assert!((0..=100).all(|n| (0.0..=1.0).contains(&opacity_at(&points, f64::from(n) * 10.0))));
+        assert!((0..=100).all(|n| (0.0..=1.0).contains(&ClipCurve::Opacity.at(&points, f64::from(n) * 10.0))));
         // Between two points as high it bends too.
         points[1].value = 0.5;
-        assert!(opacity_at(&points, 300.0) < 0.5);
+        assert!(ClipCurve::Opacity.at(&points, 300.0) < 0.5);
     }
 
     #[test]
