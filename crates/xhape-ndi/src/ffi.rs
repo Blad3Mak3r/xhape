@@ -15,7 +15,7 @@
 //! ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 //! OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{OsString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -157,9 +157,14 @@ api! {
     send_add_metadata = b"NDIlib_send_add_connection_metadata\0": fn(Instance, *const MetadataFrame);
 }
 
-/// Where the runtime may be. Windows' installer names its folder in the environment; a bare name is
-/// left out there, because Windows would also look for it in the current folder.
-fn candidates() -> Vec<PathBuf> {
+/// The versions of the runtime, newest first.
+const VERSIONS: [u32; 2] = [6, 5];
+
+/// Where the runtime may be: the folder its installer names in the environment, then those it installs
+/// to. A program started by one that was open before the installer ran, as Explorer or a terminal, still
+/// has the environment from before, so on Windows the folders themselves are looked at too. A bare name
+/// is left out there, because Windows would also look for it in the current folder.
+fn candidates(variable: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let file = if cfg!(target_os = "windows") {
         "Processing.NDI.Lib.x64.dll"
     } else if cfg!(target_os = "macos") {
@@ -167,10 +172,25 @@ fn candidates() -> Vec<PathBuf> {
     } else {
         "libndi.so.6"
     };
-    let mut paths: Vec<PathBuf> = ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"]
+    let mut folders: Vec<PathBuf> = VERSIONS
         .iter()
-        .filter_map(std::env::var_os)
-        .map(|dir| PathBuf::from(dir).join(file))
+        .filter_map(|version| variable(&format!("NDI_RUNTIME_DIR_V{version}")))
+        .map(PathBuf::from)
+        .collect();
+    if cfg!(target_os = "windows") {
+        let programs = variable("ProgramW6432").or_else(|| variable("ProgramFiles"));
+        let programs = programs.map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from);
+        folders.extend(VERSIONS.iter().map(|version| {
+            let runtime = format!("NDI {version} Runtime");
+            programs
+                .join("NDI")
+                .join(runtime)
+                .join(format!("v{version}"))
+        }));
+    }
+    let mut paths: Vec<PathBuf> = folders
+        .into_iter()
+        .map(|dir| dir.join(file))
         .filter(|path| path.is_absolute())
         .collect();
     if !cfg!(target_os = "windows") {
@@ -188,13 +208,35 @@ fn candidates() -> Vec<PathBuf> {
 pub fn api() -> Option<&'static Api> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
-        candidates().into_iter().find_map(|path| {
-            // SAFETY: the library at the runtime's own name and place is NDI's, whose exported
-            // functions keep these signatures through versions 5 and 6.
-            let api = unsafe { Api::read(Library::new(path).ok()?) }.ok()?;
-            // SAFETY: called once, before any other function. It refuses an old CPU.
-            unsafe { (api.initialize)() }.then_some(api)
-        })
+        candidates(|name| std::env::var_os(name))
+            .into_iter()
+            .find_map(|path| {
+                // SAFETY: the library at the runtime's own name and place is NDI's, whose exported
+                // functions keep these signatures through versions 5 and 6.
+                let api = unsafe { Api::read(Library::new(path).ok()?) }.ok()?;
+                // SAFETY: called once, before any other function. It refuses an old CPU.
+                unsafe { (api.initialize)() }.then_some(api)
+            })
     })
     .as_ref()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn the_runtime_should_be_looked_for_where_it_installs_without_its_variable() {
+        let found = candidates(|name| (name == "ProgramW6432").then(|| r"D:\Programs".into()));
+        let file = r"D:\Programs\NDI\NDI 6 Runtime\v6\Processing.NDI.Lib.x64.dll";
+        assert_eq!(found[0], PathBuf::from(file));
+    }
+
+    #[test]
+    fn the_folder_the_environment_names_should_come_first() {
+        let named = if cfg!(windows) { r"E:\ndi" } else { "/ndi" };
+        let found = candidates(|name| (name == "NDI_RUNTIME_DIR_V6").then(|| named.into()));
+        assert!(found[0].starts_with(named));
+    }
 }
