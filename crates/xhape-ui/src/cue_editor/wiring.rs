@@ -435,6 +435,15 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_go_mark(move |index| {
+            if let Some(e) = weak.upgrade() {
+                let frame = e.live.borrow().frame_of_mark(index);
+                if let Some(frame) = frame {
+                    e.seek_to_frame(frame);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_go_hit(move |index| {
             if let Some(e) = weak.upgrade() {
                 let frame = e.with_say(|say| e.live.borrow_mut().go_hit(&e.window, index, say));

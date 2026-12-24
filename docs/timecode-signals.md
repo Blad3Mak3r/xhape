@@ -122,6 +122,14 @@ track is muted, so it never plays or queues). The state also carries `current` (
 else the last cue done), the countdown to the next cue and, for each running clip, the time elapsed, the time left and
 the progress. Every time is already written as timecode (`;` before the frames in drop-frame).
 
+**The map** shows where in the show you are. A timeline with markers or regions has a strip over its cues in Live, also
+in a prepared show: the name of the region the playhead is in, with the time left of it, the marker or region that comes
+next and how long until it, and a bar of the whole timeline with its regions, markers and playhead. A region inside
+another is named after it (`Song 1 · Chorus`) and the time left is the inner one's; outside every region the last marker
+passed is named. Double-click a region or a marker on the bar to go to it. `CueList::marks` gives the marks and
+`LiveState.place` where the playhead is among them (`state_at`), so it keeps up with the clock like the cues do; with no
+marks there is no strip.
+
 **Notes** are cues of kind `note` that carry their text (`Cue.text`; `Cue.name` is its first line). A note is on show from
 its frame for its `length`, or, without one, until the next note of its track that starts later, or to the end of the
 show. `LiveState.notes` lists those on show, with the time left of one that has a length, so the Live view can write

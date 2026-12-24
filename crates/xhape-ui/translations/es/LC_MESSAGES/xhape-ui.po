@@ -12586,3 +12586,11 @@ msgstr "Poner {0} en solo"
 msgctxt "track.unlock"
 msgid "Unlock {0}"
 msgstr "Desbloquear {0}"
+
+msgctxt "live.map.next"
+msgid "Next"
+msgstr "Siguiente"
+
+msgctxt "live.goTo"
+msgid "Go to {0}"
+msgstr "Ir a {0}"

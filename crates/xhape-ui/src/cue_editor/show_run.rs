@@ -265,9 +265,9 @@ impl CueEditor {
             self.reload_timeline();
             self.live_ticket.set(self.live_ticket.get().wrapping_add(1));
             self.with_say(|say| {
-                self.live
-                    .borrow_mut()
-                    .set_cues(&self.window, state.cues.clone(), say);
+                let mut live = self.live.borrow_mut();
+                live.set_marks(&self.window, state.marks.clone(), say);
+                live.set_cues(&self.window, state.cues.clone(), say);
             });
         }
         self.with_say(|say| {

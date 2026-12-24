@@ -156,6 +156,38 @@ pub struct NoteNow {
     pub remaining: Option<String>,
 }
 
+/// A marker or a region of the timeline, for the map of the Live view.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveMark {
+    pub name: String,
+    pub color: Option<String>,
+    /// Timecode frame where it is, counting the project's start offset: what to seek to.
+    pub frame: u64,
+    /// Where a region ends; a marker has no end.
+    pub end: Option<u64>,
+    /// Where it is on the map, from 0 (the origin) to 1 (the end of the show); the same for a marker.
+    pub from: f32,
+    pub to: f32,
+    /// A region that starts inside another.
+    pub inner: bool,
+}
+
+/// Where the transport stands among the marks, each named by its place in the list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// The playhead on the map, from 0 to 1.
+    pub at: f32,
+    /// The regions it is in, the one that started last at the end, with the time left in that one.
+    pub regions: Vec<usize>,
+    pub remaining: Option<String>,
+    /// The last marker it passed.
+    pub marker: Option<usize>,
+    /// The next marker or region to come, and the time until it.
+    pub next: Option<(usize, String)>,
+}
+
 /// Where the transport stands among the cues.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +200,8 @@ pub struct LiveState {
     pub running: Vec<RunningCue>,
     /// The notes on show now, in the order of the list.
     pub notes: Vec<NoteNow>,
+    /// None when the timeline has no markers or regions.
+    pub place: Option<Place>,
 }
 
 /// The cues of a project, in the order the show reaches them.
@@ -175,6 +209,9 @@ pub struct LiveState {
 pub struct CueList {
     rate: FrameRate,
     cues: Vec<Cue>,
+    marks: Vec<LiveMark>,
+    /// Frames from the start offset that the map covers, and that offset.
+    map: (u64, u64),
     /// Samples (at the engine rate) since the timeline origin where the last cue ends.
     end: u64,
 }
@@ -331,7 +368,63 @@ impl CueList {
         for (cue, end) in cues.iter_mut().zip(ends) {
             cue.shown_until = end;
         }
-        Self { rate, cues, end }
+        let marks = marks(timeline);
+        let last = marks.iter().map(|mark| mark.end.unwrap_or(mark.frame));
+        let length = last
+            .max()
+            .map_or(0, |last| last - start)
+            .max(clock.samples_to_frames(end))
+            .max(1);
+        let mut list = Self {
+            rate,
+            cues,
+            marks,
+            map: (start, length),
+            end,
+        };
+        for index in 0..list.marks.len() {
+            let mark = &list.marks[index];
+            let (from, to) = (
+                list.on_map(mark.frame),
+                list.on_map(mark.end.unwrap_or(mark.frame)),
+            );
+            (list.marks[index].from, list.marks[index].to) = (from, to);
+        }
+        list
+    }
+
+    /// Where `frame` is on the map, from 0 to 1.
+    fn on_map(&self, frame: u64) -> f32 {
+        let (start, length) = self.map;
+        (frame.saturating_sub(start) as f32 / length as f32).min(1.0)
+    }
+
+    /// The markers and regions of the timeline, in order of position.
+    pub fn marks(&self) -> &[LiveMark] {
+        &self.marks
+    }
+
+    fn place_at(&self, frame: u64) -> Option<Place> {
+        let text = |frames| Timecode::from_frames(frames, self.rate).display(self.rate);
+        let mut place = Place {
+            at: self.on_map(frame),
+            ..Place::default()
+        };
+        for (index, mark) in self.marks.iter().enumerate() {
+            if mark.frame > frame {
+                place.next = Some((index, text(mark.frame - frame)));
+                break;
+            }
+            match mark.end {
+                Some(end) if frame < end => {
+                    place.regions.push(index);
+                    place.remaining = Some(text(end - frame));
+                }
+                Some(_) => {}
+                None => place.marker = Some(index),
+            }
+        }
+        (!self.marks.is_empty()).then_some(place)
     }
 
     /// Where the show ends: the latest end among all cues, muted ones too, in samples since the
@@ -412,8 +505,35 @@ impl CueList {
             next,
             running,
             notes,
+            place: self.place_at(frame),
         }
     }
+}
+
+/// The markers and regions of `timeline` in order of position, a region before a marker at its start.
+fn marks(timeline: &Timeline) -> Vec<LiveMark> {
+    let start = timeline.timecode.start;
+    let mut marks: Vec<LiveMark> = Vec::new();
+    let mut reach = 0;
+    for region in &timeline.regions {
+        marks.push(LiveMark {
+            name: region.name.clone(),
+            color: region.color.clone(),
+            frame: start + region.start,
+            end: Some(start + region.end),
+            inner: region.start < reach,
+            ..LiveMark::default()
+        });
+        reach = reach.max(region.end);
+    }
+    marks.extend(timeline.markers.iter().map(|marker| LiveMark {
+        name: marker.name.clone(),
+        color: marker.color.clone(),
+        frame: start + marker.at,
+        ..LiveMark::default()
+    }));
+    marks.sort_by_key(|mark| mark.frame);
+    marks
 }
 
 const NOTE_NAMES: [&str; 12] = [
@@ -609,6 +729,55 @@ mod tests {
 
     fn list(project: &Project) -> CueList {
         CueList::build(project, &project.timelines[0], |_| Some(2 * SECOND))
+    }
+
+    #[test]
+    fn the_place_should_be_the_regions_the_playhead_is_in_and_the_mark_that_comes_next() {
+        let mut p = project(false);
+        let region = |name: &str, start, end| xhape_project::Region {
+            id: name.into(),
+            start,
+            end,
+            name: name.into(),
+            color: None,
+        };
+        p.timelines[0].regions = vec![region("Song", 0, 150), region("Chorus", 50, 100)];
+        p.timelines[0].markers = vec![xhape_project::Marker {
+            id: "k".into(),
+            at: 200,
+            name: "Bows".into(),
+            color: None,
+        }];
+        let list = list(&p);
+        // The map goes to the marker, after the last clip; the timecode starts at 100.
+        let bars: Vec<_> = list
+            .marks()
+            .iter()
+            .map(|m| (m.from, m.to, m.inner))
+            .collect();
+        assert_eq!(
+            bars,
+            [(0.0, 0.75, false), (0.25, 0.5, true), (1.0, 1.0, false)]
+        );
+        let at = |frame: u64| list.state_at(100 + frame).place.unwrap();
+        let start = at(0);
+        assert_eq!(
+            (start.regions, start.next),
+            (vec![0], Some((1, "00:00:02:00".into())))
+        );
+        let chorus = at(75);
+        assert_eq!((chorus.at, chorus.regions), (0.375, vec![0, 1]));
+        assert_eq!(chorus.remaining.as_deref(), Some("00:00:01:00"));
+        assert_eq!(chorus.next, Some((2, "00:00:05:00".into())));
+        // After the inner one the time left is the one of the region around it.
+        assert_eq!(at(125).remaining.as_deref(), Some("00:00:01:00"));
+        let end = at(210);
+        assert_eq!((end.regions, end.marker, end.next), (vec![], Some(2), None));
+    }
+
+    #[test]
+    fn a_timeline_without_marks_should_have_no_place() {
+        assert_eq!(list(&project(false)).state_at(100).place, None);
     }
 
     #[test]

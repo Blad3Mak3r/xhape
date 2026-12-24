@@ -69,6 +69,7 @@ fn state(next: &str) -> LiveState {
         }),
         running: Vec::new(),
         notes: Vec::new(),
+        place: None,
     }
 }
 

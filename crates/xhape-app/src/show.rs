@@ -142,6 +142,7 @@ pub struct ShowState {
     pub position: xhape_engine::output::Position,
     pub frame_rate: xhape_project::FrameRate,
     pub cues: Vec<xhape_engine::cues::Cue>,
+    pub marks: Vec<xhape_engine::cues::LiveMark>,
     pub duration_frames: Option<u64>,
     pub duration_text: Option<String>,
     /// A MIDI, OSC or DMX message could not be sent since the show was prepared. The show goes on.
@@ -187,6 +188,7 @@ pub(crate) fn state(output: &SharedOutput) -> Option<ShowState> {
         position,
         frame_rate: entry.timeline.timecode.frame_rate,
         cues: entry.cues.cues().to_vec(),
+        marks: entry.cues.marks().to_vec(),
         duration_frames: entry.duration_samples().map(|n| clock.samples_to_frames(n)),
         duration_text: entry.duration_samples().map(|n| {
             let seconds = n / 48_000;
