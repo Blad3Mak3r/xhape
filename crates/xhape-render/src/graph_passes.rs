@@ -881,21 +881,30 @@ impl State {
                 }
             });
             media.id = picture.id;
-            // A picture still in its decoder's texture is read from it, as a layer's is.
+            // A picture still in a texture of its own is read from it, as a layer's is.
             if let Pixels::Shared(shared) = picture.pixels
                 && let Some(converter) = upload.yuv.as_deref_mut()
                 && let Some(opener) = upload.shared.as_deref_mut()
-                && let Some(planes) = opener.import(&self.device, shared)
+                && let Some(imported) = opener.import(&self.device, shared)
             {
-                converter
-                    .get_or_insert_with(|| yuv::Converter::new(&self.device))
-                    .convert_views(
-                        (&self.device, &self.queue),
-                        encoder,
-                        (&media.view, size),
-                        (&planes.luma, &planes.chroma),
-                        shared.format(),
-                    );
+                match imported {
+                    crate::shared::Imported::Planes {
+                        luma,
+                        chroma,
+                        format,
+                    } => converter
+                        .get_or_insert_with(|| yuv::Converter::new(&self.device))
+                        .convert_views(
+                            (&self.device, &self.queue),
+                            encoder,
+                            (&media.view, size),
+                            (&luma, &chroma),
+                            format,
+                        ),
+                    crate::shared::Imported::Colours(from) => {
+                        opener.copy(&self.device, encoder, &from, (&media.view, MEDIA_FORMAT))
+                    }
+                }
                 self.media[at] = kept;
                 continue;
             }

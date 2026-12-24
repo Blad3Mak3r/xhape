@@ -21,9 +21,9 @@ pub enum Pixels<'a> {
     /// Opaque luma and interleaved chroma planes (NV12 or P010, see [`xhape_core::yuv420_len`]),
     /// which the GPU converts to RGBA itself: half the data of RGBA to upload.
     Yuv(&'a [u8], xhape_core::Yuv420),
-    /// Luma and chroma planes still in the GPU texture they were decoded into (D3D12 on Windows):
-    /// a screen on the same adapter reads them from there, with no copy to memory, and any other
-    /// reads them as [`Pixels::Yuv`] after one copy.
+    /// A picture still in the GPU texture it was decoded into or that another program shares (D3D12
+    /// on Windows): a screen on the same adapter reads it from there, with no copy to memory, and
+    /// any other reads it as [`Pixels::Yuv`] or [`Pixels::Rgba`] after one copy.
     Shared(&'a std::sync::Arc<dyn xhape_core::SharedPicture>),
     /// A composition-sized texture produced by an earlier routing pass in this frame.
     Routed(usize),
@@ -101,21 +101,7 @@ impl<'a> Pixels<'a> {
                 scratch
             }
             Self::Shared(shared) => {
-                match shared.planes() {
-                    Some(planes) => {
-                        xhape_core::yuv420_to_rgba_into(
-                            &planes,
-                            width,
-                            height,
-                            shared.format(),
-                            scratch,
-                        );
-                    }
-                    None => {
-                        scratch.clear();
-                        scratch.resize(width as usize * height as usize * 4, 0);
-                    }
-                }
+                shared.rgba_into(width, height, scratch);
                 scratch
             }
             Self::Routed(_) => &[],
@@ -135,7 +121,7 @@ impl<'a> Pixels<'a> {
             Self::Bc7(data) => {
                 std::borrow::Cow::Owned(xhape_core::bc7_to_rgba(data, width, height))
             }
-            Self::Ycocg(_) | Self::YcocgAlpha(_) => {
+            Self::Ycocg(_) | Self::YcocgAlpha(_) | Self::Shared(_) => {
                 let mut out = Vec::new();
                 self.rgba_in(width, height, &mut out);
                 std::borrow::Cow::Owned(out)
@@ -143,10 +129,6 @@ impl<'a> Pixels<'a> {
             Self::Yuv(data, format) => {
                 std::borrow::Cow::Owned(xhape_core::yuv420_to_rgba(data, width, height, format))
             }
-            Self::Shared(shared) => std::borrow::Cow::Owned(match shared.planes() {
-                Some(planes) => xhape_core::yuv420_to_rgba(&planes, width, height, shared.format()),
-                None => vec![0; width as usize * height as usize * 4],
-            }),
             Self::Routed(_) => std::borrow::Cow::Borrowed(&[]),
         }
     }

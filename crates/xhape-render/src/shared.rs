@@ -1,14 +1,15 @@
-//! Pictures that stay in the GPU texture they were decoded into (see [`xhape_core::SharedPicture`]).
-//! A screen on the same Windows adapter, drawing through DX12, opens the decoder's texture and reads
-//! its planes in the YUV pass, with no copy to memory; any other screen reads the picture's copy.
+//! Pictures that stay in the GPU texture they were decoded into, or that another program shares (see
+//! [`xhape_core::SharedPicture`]). A screen on the same Windows adapter, drawing through DX12, opens
+//! the texture and reads it, planes in the YUV pass and colours in a copy pass, with no copy to
+//! memory; any other screen reads the picture's copy. It draws into a [`SharedTarget`] the same way.
 //!
-//! The wgpu texture is made again for every picture: the decoder leaves its texture in the COMMON
+//! The wgpu texture is made again for every picture: its owner leaves the texture in the COMMON
 //! state, so each use is a first one, wgpu's barrier goes from COMMON (`TextureUses::UNINITIALIZED`)
-//! to the shader resource states, and no state is remembered that the decoder would not share.
+//! to the state of the use, and no state is remembered that the owner would not share.
 
 use std::sync::Arc;
 
-use xhape_core::SharedPicture;
+use xhape_core::{SharedPicture, SharedTarget};
 
 use crate::timing::ImportRefusal;
 
@@ -16,10 +17,17 @@ use crate::timing::ImportRefusal;
 /// texture before the decoder reuses it. A surface queues at most a few frames ahead.
 const KEEP_FRAMES: u64 = 4;
 
-/// The planes of a shared picture as views, to read in the YUV pass.
-pub(crate) struct Imported {
-    pub luma: wgpu::TextureView,
-    pub chroma: wgpu::TextureView,
+/// A shared picture as views of its texture.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) enum Imported {
+    /// The planes, to read in the YUV pass.
+    Planes {
+        luma: wgpu::TextureView,
+        chroma: wgpu::TextureView,
+        format: xhape_core::Yuv420,
+    },
+    /// The colours, to read in [`Shared::copy`].
+    Colours(wgpu::TextureView),
 }
 
 /// What a screen keeps of the textures it opened.
@@ -35,6 +43,8 @@ pub(crate) struct Shared {
     refusal: Option<ImportRefusal>,
     /// The pictures read lately, with the draw that read them.
     held: std::collections::VecDeque<(u64, Arc<dyn SharedPicture>)>,
+    /// Copies colours from one texture to another of its own format, by the format written.
+    copiers: Vec<(wgpu::TextureFormat, wgpu::util::TextureBlitter)>,
     #[cfg(windows)]
     opened: std::collections::HashMap<u64, Opened>,
 }
@@ -103,8 +113,25 @@ impl Shared {
         )
     }
 
-    /// The planes of `picture` as views of its decoder's texture; `None` when this device cannot
-    /// open them (not DX12, another adapter, a format it lacks): the caller reads its copy then.
+    /// Draws `from` over all of `to`, a texture of `format` with the same size, as it is.
+    pub(crate) fn copy(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &wgpu::TextureView,
+        (to, format): (&wgpu::TextureView, wgpu::TextureFormat),
+    ) {
+        let at = self.copiers.iter().position(|(f, _)| *f == format);
+        let at = at.unwrap_or_else(|| {
+            let copier = wgpu::util::TextureBlitter::new(device, format);
+            self.copiers.push((format, copier));
+            self.copiers.len() - 1
+        });
+        self.copiers[at].1.copy(device, encoder, from, to);
+    }
+
+    /// `picture` as views of its own texture; `None` when this device cannot
+    /// open it (not DX12, another adapter, a format it lacks): the caller reads its copy then.
     /// Counts the outcome either way.
     pub(crate) fn import(
         &mut self,
@@ -130,106 +157,37 @@ impl Shared {
         device: &wgpu::Device,
         picture: &Arc<dyn SharedPicture>,
     ) -> Result<Imported, ImportRefusal> {
-        use wgpu::hal::api::Dx12;
-        use windows::Win32::Foundation::HANDLE;
+        use wgpu::{Features, TextureAspect, TextureFormat};
+        use xhape_core::SharedFormat;
 
-        let format = picture.format();
-        let (texture_format, luma_format, chroma_format) = if format.wide {
-            (
-                wgpu::TextureFormat::P010,
-                wgpu::TextureFormat::R16Unorm,
-                wgpu::TextureFormat::Rg16Unorm,
-            )
-        } else {
-            (
-                wgpu::TextureFormat::NV12,
-                wgpu::TextureFormat::R8Unorm,
-                wgpu::TextureFormat::Rg8Unorm,
-            )
+        let (texture_format, needs) = match picture.format() {
+            SharedFormat::Yuv(format) if format.wide => (
+                TextureFormat::P010,
+                Features::TEXTURE_FORMAT_P010 | Features::TEXTURE_FORMAT_16BIT_NORM,
+            ),
+            SharedFormat::Yuv(_) => (TextureFormat::NV12, Features::TEXTURE_FORMAT_NV12),
+            SharedFormat::Rgba => (TextureFormat::Rgba8UnormSrgb, Features::empty()),
+            SharedFormat::Bgra => (TextureFormat::Bgra8UnormSrgb, Features::empty()),
         };
-        if !device.features().contains(if format.wide {
-            wgpu::Features::TEXTURE_FORMAT_P010 | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-        } else {
-            wgpu::Features::TEXTURE_FORMAT_NV12
-        }) {
+        if !device.features().contains(needs) {
             return Err(ImportRefusal::MissingFormat);
         }
-        // The raw device is cloned out so that wgpu's lock is not held while it makes the texture.
-        // SAFETY: the guard is dropped at the end of the statement and the device only read.
-        let raw = unsafe { device.as_hal::<Dx12>() }
-            .ok_or(ImportRefusal::NotDx12)?
-            .raw_device()
-            .clone();
-        // SAFETY: plain query of the adapter.
-        let luid = unsafe { raw.GetAdapterLuid() };
-        if (u64::from(luid.HighPart as u32) << 32 | u64::from(luid.LowPart))
-            != picture.adapter_luid()
-        {
-            return Err(ImportRefusal::OtherAdapter);
-        }
-        let resource = match self.opened.get_mut(&picture.key()) {
-            Some(opened) => {
-                opened.used = self.frame;
-                opened.resource.clone()
-            }
-            None => {
-                let mut resource = None;
-                // SAFETY: the handle is a texture of a device on this adapter, kept open by the
-                // picture, which `held` keeps for as long as the texture is used.
-                unsafe { raw.OpenSharedHandle(HANDLE(picture.handle() as *mut _), &mut resource) }
-                    .map_err(|error| ImportRefusal::OpenFailed(error.code().0))?;
-                let resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource =
-                    resource.ok_or(ImportRefusal::OpenFailed(0))?;
-                self.opened.insert(
-                    picture.key(),
-                    Opened {
-                        resource: resource.clone(),
-                        used: self.frame,
-                    },
-                );
-                resource
-            }
-        };
-        let (width, height, layers) = picture.texture_size();
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: layers,
-        };
-        // SAFETY: `resource` is a single mip, single sample D3D12 texture of the format and size,
-        // opened on this device; the picture's frame keeps the decoder from writing it meanwhile.
-        let hal = unsafe {
-            wgpu::hal::dx12::Device::texture_from_raw(
-                resource,
-                texture_format,
-                wgpu::TextureDimension::D2,
-                size,
-                1,
-                1,
-            )
-        };
-        let descriptor = wgpu::TextureDescriptor {
-            label: Some("decoded picture"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: texture_format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        };
-        // SAFETY: made from this device's adapter with a matching descriptor; its state is the
-        // decoder's COMMON, which `UNINITIALIZED` stands for.
-        let texture = unsafe {
-            device.create_texture_from_hal::<Dx12>(
-                hal,
-                &descriptor,
-                wgpu::TextureUses::UNINITIALIZED,
-            )
-        };
+        let resource = self.open(
+            device,
+            picture.handle(),
+            picture.key(),
+            picture.adapter_luid(),
+        )?;
+        let texture = wrap(
+            device,
+            resource,
+            texture_format,
+            picture.texture_size(),
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let view = |aspect, format| {
             texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("decoded plane"),
+                label: Some("shared picture"),
                 format: Some(format),
                 dimension: Some(wgpu::TextureViewDimension::D2),
                 aspect,
@@ -240,12 +198,86 @@ impl Shared {
                 usage: None,
             })
         };
-        let imported = Imported {
-            luma: view(wgpu::TextureAspect::Plane0, luma_format),
-            chroma: view(wgpu::TextureAspect::Plane1, chroma_format),
+        let imported = match picture.format() {
+            SharedFormat::Yuv(format) => {
+                let (luma, chroma) = if format.wide {
+                    (TextureFormat::R16Unorm, TextureFormat::Rg16Unorm)
+                } else {
+                    (TextureFormat::R8Unorm, TextureFormat::Rg8Unorm)
+                };
+                Imported::Planes {
+                    luma: view(TextureAspect::Plane0, luma),
+                    chroma: view(TextureAspect::Plane1, chroma),
+                    format,
+                }
+            }
+            SharedFormat::Rgba | SharedFormat::Bgra => {
+                Imported::Colours(view(TextureAspect::All, texture_format))
+            }
         };
         self.held.push_back((self.frame, Arc::clone(picture)));
         Ok(imported)
+    }
+
+    /// `target` as a texture to draw into.
+    #[cfg(windows)]
+    pub(crate) fn target(
+        &mut self,
+        device: &wgpu::Device,
+        target: &SharedTarget,
+    ) -> Result<wgpu::Texture, ImportRefusal> {
+        use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+
+        let resource = self.open(device, target.handle, target.key, target.adapter_luid)?;
+        // Only such a texture goes back to COMMON by itself after it is drawn into.
+        // SAFETY: plain query of a texture that is alive.
+        let flags = unsafe { resource.GetDesc() }.Flags;
+        if !flags.contains(D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) {
+            return Err(ImportRefusal::MissingFormat);
+        }
+        Ok(wrap(
+            device,
+            resource,
+            TARGET_FORMAT,
+            (target.size.0, target.size.1, 1),
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        ))
+    }
+
+    /// Opens the texture `key` through `handle`, once for as long as it is used.
+    #[cfg(windows)]
+    fn open(
+        &mut self,
+        device: &wgpu::Device,
+        handle: isize,
+        key: u64,
+        luid: u64,
+    ) -> Result<windows::Win32::Graphics::Direct3D12::ID3D12Resource, ImportRefusal> {
+        use windows::Win32::Foundation::HANDLE;
+
+        let raw = raw_device(device).ok_or(ImportRefusal::NotDx12)?;
+        if luid_of(&raw) != luid {
+            return Err(ImportRefusal::OtherAdapter);
+        }
+        if let Some(opened) = self.opened.get_mut(&key) {
+            opened.used = self.frame;
+            return Ok(opened.resource.clone());
+        }
+        let mut resource = None;
+        // SAFETY: the handle is a texture of a device on this adapter, kept open by the picture or
+        // the target, which the caller keeps for as long as the texture is used.
+        unsafe { raw.OpenSharedHandle(HANDLE(handle as *mut _), &mut resource) }
+            .map_err(|error| ImportRefusal::OpenFailed(error.code().0))?;
+        let resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource =
+            resource.ok_or(ImportRefusal::OpenFailed(0))?;
+        self.opened.insert(
+            key,
+            Opened {
+                resource: resource.clone(),
+                used: self.frame,
+            },
+        );
+        Ok(resource)
     }
 
     /// Only Windows opens pictures.
@@ -256,5 +288,90 @@ impl Shared {
         _picture: &Arc<dyn SharedPicture>,
     ) -> Result<Imported, ImportRefusal> {
         Err(ImportRefusal::NotDx12)
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn target(
+        &mut self,
+        _device: &wgpu::Device,
+        _target: &SharedTarget,
+    ) -> Result<wgpu::Texture, ImportRefusal> {
+        Err(ImportRefusal::NotDx12)
+    }
+}
+
+/// What a [`SharedTarget`] is drawn as.
+pub(crate) const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
+
+/// The adapter of `device` (a Windows LUID, high part first), when it is a DX12 one.
+#[cfg(windows)]
+pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
+    raw_device(device).map(|raw| luid_of(&raw))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn adapter_luid(_device: &wgpu::Device) -> Option<u64> {
+    None
+}
+
+/// The raw device, cloned out so that wgpu's lock is not held while it is used.
+#[cfg(windows)]
+fn raw_device(device: &wgpu::Device) -> Option<windows::Win32::Graphics::Direct3D12::ID3D12Device> {
+    // SAFETY: the guard is dropped at the end of the statement and the device only read.
+    let guard = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }?;
+    Some(guard.raw_device().clone())
+}
+
+#[cfg(windows)]
+fn luid_of(raw: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> u64 {
+    // SAFETY: plain query of the adapter.
+    let luid = unsafe { raw.GetAdapterLuid() };
+    u64::from(luid.HighPart as u32) << 32 | u64::from(luid.LowPart)
+}
+
+/// `resource`, opened on `device`, as a texture of `format` and `size` (width, height and layers).
+#[cfg(windows)]
+fn wrap(
+    device: &wgpu::Device,
+    resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    format: wgpu::TextureFormat,
+    (width, height, depth_or_array_layers): (u32, u32, u32),
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers,
+    };
+    // SAFETY: `resource` is a single mip, single sample D3D12 texture of the format and size, opened
+    // on this device; what shares it does not touch it while it is held.
+    let hal = unsafe {
+        wgpu::hal::dx12::Device::texture_from_raw(
+            resource,
+            format,
+            wgpu::TextureDimension::D2,
+            size,
+            1,
+            1,
+        )
+    };
+    let descriptor = wgpu::TextureDescriptor {
+        label: Some("shared"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    };
+    // SAFETY: made on this device with a matching descriptor; its state is the COMMON its owner
+    // leaves it in, which `UNINITIALIZED` stands for.
+    unsafe {
+        device.create_texture_from_hal::<wgpu::hal::api::Dx12>(
+            hal,
+            &descriptor,
+            wgpu::TextureUses::UNINITIALIZED,
+        )
     }
 }

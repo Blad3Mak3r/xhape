@@ -12,7 +12,7 @@ use std::time::Duration;
 pub enum ImportRefusal {
     /// The screen is not on DX12.
     NotDx12,
-    /// The screen's adapter is not the decoder's.
+    /// The screen's adapter is not the texture's.
     OtherAdapter,
     /// The adapter lacks the texture format (NV12, or P010 with 16-bit normalised textures).
     MissingFormat,
@@ -25,7 +25,7 @@ impl std::fmt::Display for ImportRefusal {
         match self {
             Self::NotDx12 => f.write_str("the screen is not on DX12"),
             Self::OtherAdapter => {
-                f.write_str("the screen's adapter is not the decoder's (LUID mismatch)")
+                f.write_str("the screen's adapter is not the texture's (LUID mismatch)")
             }
             Self::MissingFormat => {
                 f.write_str("the adapter lacks the NV12/P010 texture format feature")

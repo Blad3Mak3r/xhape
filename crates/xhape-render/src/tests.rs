@@ -219,6 +219,12 @@ fn intel_gen7_should_match_only_intel_gen7() {
 #[derive(Debug)]
 struct Fake(Option<std::sync::Arc<[u8]>>);
 
+const FAKE: xhape_core::Yuv420 = xhape_core::Yuv420 {
+    wide: false,
+    matrix: xhape_core::YuvMatrix::Bt709,
+    range: xhape_core::YuvRange::Full,
+};
+
 impl xhape_core::SharedPicture for Fake {
     fn handle(&self) -> isize {
         0
@@ -235,12 +241,8 @@ impl xhape_core::SharedPicture for Fake {
     fn array_layer(&self) -> u32 {
         0
     }
-    fn format(&self) -> xhape_core::Yuv420 {
-        xhape_core::Yuv420 {
-            wide: false,
-            matrix: xhape_core::YuvMatrix::Bt709,
-            range: xhape_core::YuvRange::Full,
-        }
+    fn format(&self) -> xhape_core::SharedFormat {
+        xhape_core::SharedFormat::Yuv(FAKE)
     }
     fn planes(&self) -> Option<std::sync::Arc<[u8]>> {
         self.0.clone()
@@ -255,7 +257,7 @@ fn a_shared_picture_should_read_as_its_copy_and_as_black_without_one() {
         std::sync::Arc::new(Fake(Some(planes.clone())));
     let pixels = Pixels::Shared(&shared);
     assert!(pixels.fits(2, 2) && pixels.blocks().is_none());
-    let want = Pixels::Yuv(&planes, shared.format()).rgba(2, 2);
+    let want = Pixels::Yuv(&planes, FAKE).rgba(2, 2);
     assert_eq!(pixels.rgba(2, 2), want);
     assert_eq!(pixels.rgba_in(2, 2, &mut Vec::new()), &want[..]);
     let lost: std::sync::Arc<dyn xhape_core::SharedPicture> = std::sync::Arc::new(Fake(None));

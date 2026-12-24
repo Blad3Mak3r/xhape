@@ -227,8 +227,8 @@ pub struct Frame {
     pub rgba: Arc<[u8]>,
     /// The picture as blocks of the GPU's own format, for it to take as they are.
     pub texture: Option<(Texture, Arc<[u8]>)>,
-    /// The picture still in the GPU texture it was decoded into (D3D12VA), with `rgba` empty: the
-    /// screens that can open it do, and [`Frame::rgba`] copies it to memory for the rest.
+    /// The picture still in the GPU texture it was decoded into (D3D12VA) or received in (Spout), with
+    /// `rgba` empty: the screens that can open it do, and [`Frame::rgba`] copies it to memory for the rest.
     pub shared: Option<Arc<dyn xhape_core::SharedPicture>>,
     /// It has an alpha channel: where it is not opaque, what is below it shows.
     pub alpha: bool,
@@ -238,12 +238,9 @@ impl Frame {
     /// The pixels as packed RGBA, decoded on the CPU when the frame is a texture.
     pub fn rgba(&self) -> Cow<'_, [u8]> {
         if let Some(shared) = &self.shared {
-            return Cow::Owned(match shared.planes() {
-                Some(planes) => {
-                    xhape_core::yuv420_to_rgba(&planes, self.width, self.height, shared.format())
-                }
-                None => vec![0; self.width as usize * self.height as usize * 4],
-            });
+            let mut out = Vec::new();
+            shared.rgba_into(self.width, self.height, &mut out);
+            return Cow::Owned(out);
         }
         match &self.texture {
             Some((Texture::Bc1, blocks)) => {

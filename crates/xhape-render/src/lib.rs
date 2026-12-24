@@ -259,6 +259,8 @@ pub struct Screen {
     compose: Option<compose::Compose>,
     /// What reads the composition back, made by the first [`Screen::capture`].
     capture: Option<capture::Capture>,
+    /// What is drawn before it is copied into a target of another device, with its size.
+    sent: Option<((u32, u32), wgpu::TextureView)>,
     adapter: Adapter,
     instance: wgpu::Instance,
     /// Set when the device is lost (the driver reset or the GPU went away); see [`Screen::recover`].
@@ -769,6 +771,7 @@ impl Screen {
             composition_format,
             compose: None,
             capture: None,
+            sent: None,
             adapter: Adapter {
                 name: info.name,
                 vendor: info.vendor,
@@ -1374,23 +1377,36 @@ impl Screen {
         });
         let uploaded =
             reuse.unwrap_or_else(|| self.picture_texture(size, picture.nearest, None, block));
-        // A picture still in its decoder's texture is read from it where this screen can open it;
-        // elsewhere it is copied to memory, and goes on as planes.
+        // A picture still in a texture of its own is read from it where this screen can open it;
+        // elsewhere it is copied to memory, and goes on from there.
         let copied;
         let picture = match picture.pixels {
             Pixels::Shared(shared) => {
-                if let Some(planes) = self.shared.import(&self.device, shared) {
+                if let Some(imported) = self.shared.import(&self.device, shared) {
                     let view = uploaded.texture.create_view(&Default::default());
                     self.stats.uploads += 1;
-                    self.yuv
-                        .get_or_insert_with(|| yuv::Converter::new(&self.device))
-                        .convert_views(
-                            (&self.device, &self.queue),
+                    match imported {
+                        shared::Imported::Planes {
+                            luma,
+                            chroma,
+                            format,
+                        } => self
+                            .yuv
+                            .get_or_insert_with(|| yuv::Converter::new(&self.device))
+                            .convert_views(
+                                (&self.device, &self.queue),
+                                encoder,
+                                (&view, (picture.width, picture.height)),
+                                (&luma, &chroma),
+                                format,
+                            ),
+                        shared::Imported::Colours(from) => self.shared.copy(
+                            &self.device,
                             encoder,
-                            (&view, (picture.width, picture.height)),
-                            (&planes.luma, &planes.chroma),
-                            shared.format(),
-                        );
+                            &from,
+                            (&view, uploaded.texture.format()),
+                        ),
+                    }
                     self.pictures[slot] = Some(Uploaded {
                         id: picture.id,
                         ..uploaded
@@ -1403,7 +1419,10 @@ impl Screen {
                 };
                 copied = planes;
                 Picture {
-                    pixels: Pixels::Yuv(&copied, shared.format()),
+                    pixels: match shared.format() {
+                        xhape_core::SharedFormat::Yuv(format) => Pixels::Yuv(&copied, format),
+                        _ => Pixels::Rgba(&copied),
+                    },
                     ..picture
                 }
             }

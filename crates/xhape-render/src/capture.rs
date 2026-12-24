@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::{Item, Mask, Post, Quad, Screen, SharedGpu, compose};
+use crate::{ImportRefusal, Item, Mask, Post, Quad, Screen, SharedGpu, compose, shared};
 
 /// What a frame is read back in: what the window's sRGB surface holds.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -85,22 +85,31 @@ pub(crate) struct Capture {
     slots: Vec<Slot>,
 }
 
+/// A texture a frame is drawn on, to be read as `usage` says.
+fn drawn_texture(
+    device: &wgpu::Device,
+    (width, height): (u32, u32),
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("capture"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+        view_formats: &[],
+    })
+}
+
 impl Capture {
     fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("capture"),
-            size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let texture = drawn_texture(device, size, wgpu::TextureUsages::COPY_SRC);
         let view = texture.create_view(&Default::default());
         let slots = (0..SLOTS)
             .map(|_| Slot {
@@ -255,6 +264,67 @@ impl Screen {
                     Ordering::Release,
                 );
             });
+    }
+
+    /// The size a composition of `composition` pixels is captured at.
+    pub fn captured_size(&self, composition: (u32, u32)) -> (u32, u32) {
+        compose::work_size(composition, self.device.limits().max_texture_dimension_2d)
+    }
+
+    /// The adapter the screen draws on (a Windows LUID, high part first), when it can draw into the
+    /// textures of other devices on it: only on DX12.
+    pub fn adapter_luid(&self) -> Option<u64> {
+        shared::adapter_luid(&self.device)
+    }
+
+    /// Draws what [`Self::capture_through`] does into `target`, of [`Self::captured_size`], with no
+    /// copy to memory. `done` is told once the GPU has drawn it, from a later call of this or of
+    /// [`Self::settle`]. Nothing is drawn when the target cannot be opened.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_shared(
+        &mut self,
+        items: &[Item<'_>],
+        composition: (u32, u32),
+        quads: &[Quad],
+        masks: &[Mask],
+        post: &Post,
+        target: &xhape_core::SharedTarget,
+        done: impl FnOnce() + Send + 'static,
+    ) -> Result<(), ImportRefusal> {
+        let size = target.size;
+        let texture = self.shared.target(&self.device, target)?;
+        let drawn = match self.sent.take() {
+            Some((old, view)) if old == size => view,
+            _ => drawn_texture(&self.device, size, wgpu::TextureUsages::TEXTURE_BINDING)
+                .create_view(&Default::default()),
+        };
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.encode_frame(
+            &mut encoder,
+            &drawn,
+            size,
+            items,
+            composition,
+            quads,
+            masks,
+            post,
+        );
+        let view = texture.create_view(&Default::default());
+        self.shared.copy(
+            &self.device,
+            &mut encoder,
+            &drawn,
+            (&view, shared::TARGET_FORMAT),
+        );
+        self.sent = Some((size, drawn));
+        self.queue.submit([encoder.finish()]);
+        self.queue.on_submitted_work_done(done);
+        Ok(())
+    }
+
+    /// Tells the pictures of [`Self::draw_shared`] that the GPU has drawn by now, without waiting.
+    pub fn settle(&self) {
+        let _ = self.device.poll(wgpu::PollType::Poll);
     }
 
     /// Draws `items` as [`Screen::capture`] does, but into `target` (made by [`monitor_texture`])
