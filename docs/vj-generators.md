@@ -241,6 +241,8 @@ same list.
 | Device | a camera or capture card the system lists, or an NDI or Spout source | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
 | Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Not for NDI and Spout. |
 | Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Not for NDI and Spout. |
+| Sound | on, off | on | Plays the sound of an NDI source. Only for NDI. |
+| Low bandwidth | on, off | off | Receives the small preview of an NDI source. Only for NDI. |
 
 - A device that is missing is a normal state, never an error: with no device chosen, or one that is not connected, the
   clip draws **black** and the inspector says "Not connected". Xhape keeps trying to open it, so the picture appears by
@@ -283,7 +285,15 @@ cameras, other computers, phones, or another Xhape that [sends a screen](video-o
   layers below. A source larger than the composition is scaled down to it.
 - A source that is not there draws black until it appears. One that leaves while it is on show keeps its last picture, and
   goes on by itself when it comes back. While a clip shows it, the source is told it is on air (its tally light turns red).
-- The sound of a source is not received yet.
+- Its sound plays with the clip, on the outputs of the VJ sound, at the volume of the clip, its layer and the master. Turn
+  **Sound** off to leave it out. It is heard 40 ms or more after it arrives, more on a network that delays it. A source
+  that this same Xhape sends is shown but not heard, since its sound would go round and round.
+- **Low bandwidth** receives the small preview that a source makes of its picture, usually 640 pixels wide, which takes far
+  less of the network. Use it for a small picture or a busy network.
+- In a [graph](vj-graph-editor.md) a source is only a picture: whole, and with no sound.
+- Closing the show lets go of every source and camera.
+
+NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/).
 
 ### Spout sources
 
@@ -300,9 +310,9 @@ other programs share is in the **Device** list as `Spout · <name>`, for example
   usual ones, stay on the graphics card; the others go through memory, as all do while **Preferences > Video > Keep decoded
   video on the GPU** is off or Xhape draws on another card.
 
-It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto" }`, where `size` is `auto`,
+It is stored as `{ "kind": "liveInput", "device": "<name>", "size": "auto", "rate": "auto", "lowBandwidth": false, "sound": true }`, where `size` is `auto`,
 `1280x720`, `1920x1080` or `3840x2160` and `rate` is `auto`, `25`, `30`, `50`, `59.94` or `60`; a file without them
-reads as `auto`. The `device` of an NDI source is `ndi:` and its name, and that of a Spout one `spout:` and its name (see the
+reads as `auto`, with `lowBandwidth` false and `sound` true. The `device` of an NDI source is `ndi:` and its name, and that of a Spout one `spout:` and its name (see the
 [project format](project-format.md)).
 
 ## Duration of generators and stills

@@ -1345,6 +1345,28 @@ fn a_live_input_should_pick_its_camera_from_the_ones_listed() {
         panic!("a pick edits the generator");
     };
     assert!(matches!(generator, Generator::LiveInput { device, .. } if device == "video0"));
+    // What only NDI has, and its link, show with a source of it.
+    let has = |rows: &[Row], name: &str| rows.iter().any(|r| r.id.ends_with(name));
+    let ndi = [
+        "/generator/sound",
+        "/generator/lowBandwidth",
+        "/generator/ndi",
+    ];
+    assert!(ndi.iter().all(|name| !has(&rows, name)));
+    let source = serde_json::json!({ "kind": "liveInput", "device": "ndi:STAGE (Camera)" });
+    put(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip: clip.clone(),
+            generator: serde_json::from_value(source).unwrap(),
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &state, &focus);
+    assert!(ndi.iter().all(|name| has(&rows, name)));
 }
 
 // ---- The controls graphs expose ----

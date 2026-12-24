@@ -312,6 +312,12 @@ pub enum Generator {
         /// The frame rate asked of the device; a device that lacks it is opened as `auto`.
         #[serde(default)]
         rate: LiveRate,
+        /// Of an NDI source, the small preview it makes of its picture, to spare the network.
+        #[serde(default)]
+        low_bandwidth: bool,
+        /// Of an NDI source, whether its sound is heard while the clip plays.
+        #[serde(default = "on")]
+        sound: bool,
     },
     /// A block of text over a transparent background, as Resolume's Text Block. `size` is the height
     /// of the font as a fraction of the composition's, `position_x` and `position_y` the centre of
@@ -438,6 +444,10 @@ fn strobe_rate() -> f32 {
 
 fn noise_rate() -> f32 {
     MAX_RATE
+}
+
+fn on() -> bool {
+    true
 }
 
 fn half() -> f32 {
@@ -856,7 +866,9 @@ mod tests {
             Generator::LiveInput {
                 device: String::new(),
                 size: LiveSize::Auto,
-                rate: LiveRate::Auto
+                rate: LiveRate::Auto,
+                low_bandwidth: false,
+                sound: true,
             }
         );
         let asked: Generator = serde_json::from_str(
@@ -868,7 +880,9 @@ mod tests {
             Generator::LiveInput {
                 device: "x".into(),
                 size: LiveSize::P1080,
-                rate: LiveRate::F59_94
+                rate: LiveRate::F59_94,
+                low_bandwidth: false,
+                sound: true,
             }
         );
         assert_eq!(serde_json::to_value(&asked).unwrap()["rate"], "59.94");
@@ -893,6 +907,8 @@ mod tests {
             device: "a\nb".into(),
             size: LiveSize::Auto,
             rate: LiveRate::Auto,
+            low_bandwidth: false,
+            sound: true,
         };
         assert!(bad.validate().is_err());
     }

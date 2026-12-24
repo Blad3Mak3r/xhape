@@ -1248,6 +1248,7 @@ impl<E: Host> AdvancedOutput<E> {
             Outcome::Nothing => {}
             Outcome::Edit(request, after) => self.edit(request, after),
             Outcome::Library(op) => self.edit_library(op),
+            Outcome::Web(link) => crate::links::open(link, ""),
             Outcome::ShowFixture(id) => {
                 {
                     let mut inner = self.inner.borrow_mut();

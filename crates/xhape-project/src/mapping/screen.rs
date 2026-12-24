@@ -32,6 +32,9 @@ pub struct VideoScreen {
     /// Off: the window stays open and shows black.
     #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
     pub enabled: bool,
+    /// Sent to other programs, it is clear where nothing is drawn, instead of black.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transparent: bool,
 }
 
 fn enabled() -> bool {
@@ -52,6 +55,7 @@ impl VideoScreen {
             slices: Vec::new(),
             masks: Vec::new(),
             enabled: true,
+            transparent: false,
         }
     }
 }
@@ -88,6 +92,11 @@ pub enum ScreenOp {
     Enable {
         id: String,
         enabled: bool,
+    },
+    /// Whether a screen sent to other programs is clear where nothing is drawn.
+    Transparent {
+        id: String,
+        transparent: bool,
     },
     /// Fades every slice that shares part of the picture with a neighbour over exactly that part, on whichever
     /// screens they are, so that their projectors blend. Sides that share nothing keep their fade.
@@ -294,6 +303,7 @@ pub fn edit_screens(
                 slices: Vec::new(),
                 masks: Vec::new(),
                 enabled: true,
+                transparent: false,
             });
         }
         ScreenOp::Remove { id } => {
@@ -322,6 +332,9 @@ pub fn edit_screens(
             screen_mut(screens, &id)?.fullscreen = fullscreen;
         }
         ScreenOp::Enable { id, enabled } => screen_mut(screens, &id)?.enabled = enabled,
+        ScreenOp::Transparent { id, transparent } => {
+            screen_mut(screens, &id)?.transparent = transparent;
+        }
         ScreenOp::BlendOverlaps => blend_overlaps(screens),
     }
     Ok(())
@@ -429,7 +442,15 @@ mod tests {
             enabled: true,
         };
         edit_screens(&mut list, on, String::new).unwrap();
-        assert!(!serde_json::to_string(&list[0]).unwrap().contains("enabled"));
+        let json = serde_json::to_string(&list[0]).unwrap();
+        assert!(!json.contains("enabled") && !json.contains("transparent"));
+        let clear = ScreenOp::Transparent {
+            id: MAIN_SCREEN.into(),
+            transparent: true,
+        };
+        edit_screens(&mut list, clear, String::new).unwrap();
+        let json = serde_json::to_string(&list[0]).unwrap();
+        assert!(json.contains("\"transparent\":true"));
         let old: VideoScreen = serde_json::from_str(r#"{"id":"a","name":"A"}"#).unwrap();
         assert!(old.enabled);
         assert!(old.display.is_none());
@@ -485,6 +506,7 @@ mod tests {
             source: SliceSource::default(),
         };
         let screen = |id: &str, enabled: bool, slices: Vec<Slice>| VideoScreen {
+            transparent: false,
             id: id.into(),
             name: id.into(),
             display: None,

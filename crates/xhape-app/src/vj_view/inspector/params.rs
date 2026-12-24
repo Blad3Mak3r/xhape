@@ -231,11 +231,14 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
             )),
             Some(choice("order", &["list", "leftToRight", "topToBottom"])),
         ],
-        // An NDI or Spout source sends the format it wants: there is nothing to ask of it.
+        // An NDI or Spout source sends the format it wants, and NDI its sound and a small preview.
         "liveInput" => {
             let camera = matches!(generator, Generator::LiveInput { device, .. }
                 if matches!(LiveSource::of(device), LiveSource::Device(_)));
             let asked = |spec| camera.then_some(spec);
+            let ndi = matches!(generator, Generator::LiveInput { device, .. }
+                if matches!(LiveSource::of(device), LiveSource::Ndi(_)));
+            let flag = |key: &str| ndi.then(|| Spec::Flag(key.into()));
             vec![
                 Some(if cameras.is_empty() {
                     // Nothing to pick from: the name can still be typed.
@@ -248,6 +251,8 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                     &["auto", "1280x720", "1920x1080", "3840x2160"],
                 )),
                 asked(choice("rate", &["auto", "25", "30", "50", "59.94", "60"])),
+                flag("sound"),
+                flag("lowBandwidth"),
             ]
         }
         _ => Vec::new(),
@@ -470,13 +475,30 @@ pub(super) fn generator_rows(
     open: &HashSet<String>,
     cameras: &[(String, String)],
 ) -> Vec<Row> {
-    rows(
-        &Owner::Generator(clip, generator),
+    let owner = Owner::Generator(clip, generator);
+    let mut rows = rows(
+        &owner,
         &generator_specs(generator, cameras),
         false,
         masters,
         open,
-    )
+    );
+    // NDI asks for this link wherever it is chosen.
+    let ndi = |device: &str| matches!(LiveSource::of(device), LiveSource::Ndi(_));
+    if let Generator::LiveInput { device, .. } = generator
+        && (ndi(device) || cameras.iter().any(|(name, _)| ndi(name)))
+    {
+        rows.push(Row::new(
+            format!("{}/ndi", owner.id()),
+            Word::raw("NDI®"),
+            Control::Buttons(vec![super::Button::text(
+                "ndi.video",
+                Word::raw("ndi.video"),
+                super::Do::Web("ndi"),
+            )]),
+        ));
+    }
+    rows
 }
 
 fn rows(

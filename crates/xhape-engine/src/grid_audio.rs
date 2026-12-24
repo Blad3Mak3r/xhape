@@ -26,6 +26,7 @@ use xhape_audio::{Decoded, ENGINE_RATE};
 use xhape_project::playhead::{Course, SLICES};
 use xhape_project::vj::Direction;
 
+use crate::live_sound::LiveSound;
 use crate::mixer::MIX_CHUNK;
 use crate::streamed::{Cursor, Heading, StreamedSound};
 
@@ -104,6 +105,8 @@ impl Ramp {
 pub enum VoiceAudio {
     Memory(Arc<Decoded>),
     Streamed(Arc<StreamedSound>),
+    /// Arriving as it plays: it has no place to be at, only a next frame.
+    Live(Arc<LiveSound>),
 }
 
 impl From<Arc<Decoded>> for VoiceAudio {
@@ -123,6 +126,7 @@ impl VoiceAudio {
         match self {
             Self::Memory(audio) => audio.frames(),
             Self::Streamed(audio) => audio.frames(),
+            Self::Live(_) => 0,
         }
     }
 }
@@ -199,6 +203,9 @@ impl GridVoice {
 
     /// Whether `other` is not where this voice would be at `now`, nor moving the same.
     fn jumps_to(&self, other: &Self, now: Duration) -> bool {
+        if matches!(self.audio, VoiceAudio::Live(_)) {
+            return false;
+        }
         let at = |voice: &Self| voice.frame_at(now.as_secs_f64() - voice.course.time.as_secs_f64());
         match (at(self), at(other)) {
             (Some(a), Some(b)) => (a - b).abs() > JUMP,
@@ -222,13 +229,21 @@ impl GridVoice {
         let end = now + Duration::from_secs_f64(frames as f64 * pace / f64::from(ENGINE_RATE));
         let fade = |at| self.ramp.map_or(1.0, |ramp| ramp.at(at));
         let (from, to) = (previous * fade(now), target * fade(end));
-        if (from <= 0.0 && to <= 0.0) || self.course.rate == 0.0 {
+        if from <= 0.0 && to <= 0.0 {
+            return;
+        }
+        if let VoiceAudio::Live(audio) = &self.audio {
+            audio.add((from, to), left, right);
+            return;
+        }
+        if self.course.rate == 0.0 {
             return;
         }
         let base = now.as_secs_f64() - self.course.time.as_secs_f64();
         let mut samples = match &self.audio {
             VoiceAudio::Memory(audio) => Samples::Memory(&audio.samples),
             VoiceAudio::Streamed(audio) => Samples::Streamed(audio.cursor()),
+            VoiceAudio::Live(_) => return,
         };
         let mut reached = (None, 0.0);
         for out in 0..frames {
@@ -309,7 +324,7 @@ impl GridMix {
                         matches!(&earlier.audio, VoiceAudio::Streamed(other) if Arc::ptr_eq(sound, other))
                     })
                     .count(),
-                VoiceAudio::Memory(_) => 0,
+                VoiceAudio::Memory(_) | VoiceAudio::Live(_) => 0,
             };
             self.voices[at].watch = watch;
         }
@@ -385,6 +400,8 @@ pub struct GridPlayer {
     applied: [(u64, f32); MAX_SMOOTHED],
     /// Voices that were taken somewhere else by the last mix, fading out where they were.
     tails: [Option<Tail>; MAX_TAILS],
+    /// Counts the chunks played, which tells the live sounds to move on.
+    chunks: u64,
 }
 
 /// A voice of an earlier mix, fading out over the next chunk.
@@ -412,6 +429,7 @@ impl Default for GridPlayer {
             pace: 1.0,
             applied: [(0, 0.0); MAX_SMOOTHED],
             tails: std::array::from_fn(|_| None),
+            chunks: 0,
         }
     }
 }
@@ -500,6 +518,12 @@ impl GridPlayer {
         } else {
             self.add_tails(now, self.pace, left, right);
             self.mix.mix(now, self.pace, &mut self.applied, left, right);
+        }
+        self.chunks += 1;
+        for voice in &self.mix.voices {
+            if let VoiceAudio::Live(audio) = &voice.audio {
+                audio.advance(self.chunks, frames);
+            }
         }
         self.clock = Some(
             now + Duration::from_secs_f64(left.len() as f64 * self.pace / f64::from(ENGINE_RATE)),

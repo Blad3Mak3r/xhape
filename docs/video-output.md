@@ -74,11 +74,14 @@ mixer, a streaming program or another Xhape.
 - Sending needs the free **NDI runtime** on this computer. **Preferences > Network** says whether it is installed and
   has a button to download it; start Xhape again after installing it.
 - The picture is what a window of that screen would show, with its slices, soft edges, masks and test card. Its size is the
-  composition's, and its rate the project's, or twice the project's when that is 30 fps or less. It is sent without
-  transparency.
+  composition's, and its rate the project's, or twice the project's when that is 30 fps or less. Turn on
+  **Transparent background** to send it clear where nothing is drawn, instead of black, and lay it over another picture
+  in the program that receives it. A soft edge or a mask then fades to clear.
 - To send a clean copy while projecting, add a second screen and send that one: screens are independent, and up to eight
   of them can be windows or NDI in any mix.
-- The sound of the main audio output goes with every screen sent, while the audio output runs. Timecode does not.
+- The sound of the main audio output goes with every screen sent, while the audio output runs.
+- While the transport runs, every picture and its sound carry the show's timecode, as the time of day it reads. The rest
+  of the time NDI counts one of its own.
 - The screen's status says how many receivers it has and whether one has it in preview or on air.
 - NDI needs a wired gigabit network: a 1080p60 screen takes about 150 Mbit/s for each receiver. If nothing appears on the
   other computer, let Xhape through the firewall.
@@ -91,8 +94,8 @@ On **Windows**, choose **Spout (this computer)** as the **Display** of a screen 
 computer instead of opening a window. There is nothing to install. The others find it as `Xhape - <screen name>`, for
 example TouchDesigner, OBS with its Spout plugin or another Xhape. If a program already sends that name, `_1` follows it.
 
-- The picture, its size and its rate are those of a screen [sent through NDI](#sending-a-screen-through-ndi). It is shared
-  without transparency and without sound.
+- The picture, its size and its rate are those of a screen [sent through NDI](#sending-a-screen-through-ndi). It can
+  have a **Transparent background** too. Sound and timecode do not go with it.
 - The other program must draw on the same graphics card as Xhape's: on a laptop with two, choose the same one for both in
   the graphics settings of Windows.
 - The picture stays on that card, with no copy to memory. It goes through memory, which costs more in 4K, while

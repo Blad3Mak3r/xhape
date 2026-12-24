@@ -384,6 +384,9 @@ fn a_screen_sent_through_ndi_should_say_who_watches_and_have_no_window_mode() {
     )));
     assert!(has(&sent, &Word::with("setup.video.ndiProgram", "2")));
     assert!(!has(&sent, &Word::Key("setup.video.windowMode")));
+    assert!(has(&sent, &Word::Key("setup.video.transparent")));
+    let windowed = rows(&Selection::default(), &context(&screen, &self::status()));
+    assert!(!has(&windowed, &Word::Key("setup.video.transparent")));
     // Without the runtime it says what to install.
     status.screens[0].ndi = None;
     status.screens[0].missing = true;

@@ -81,6 +81,8 @@ pub enum Outcome {
     Library(LibraryOp),
     /// Shows this fixture in the fixtures stage.
     ShowFixture(String),
+    /// Opens a page in the browser, by the name of its link.
+    Web(&'static str),
 }
 
 /// What a row holds.
@@ -1029,6 +1031,14 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                 }
             }),
         );
+        // NDI asks for this link wherever it is chosen.
+        rows.push(
+            Row::new(
+                Word::raw(""),
+                Body::Keys(vec![key(Word::raw("NDI® · ndi.video"), false, false)]),
+            )
+            .pressing(vec![Rc::new(|()| Outcome::Web("ndi"))]),
+        );
         let mode = match status.fullscreen {
             None => 0,
             Some(true) => 1,
@@ -1061,7 +1071,25 @@ fn screen_rows(rows: &mut Vec<Row>, ctx: &Context<'_>) {
                 )
             }
         });
-        // A screen sent to other programs has no window.
+        // A screen sent to other programs has no window, and can be laid over what they show.
+        if matches!(chosen.as_deref(), Some(NDI_DISPLAY | SPOUT_DISPLAY)) {
+            rows.push(
+                Row::new(k("setup.video.transparent"), Body::Flag(screen.transparent))
+                    .hint(k("setup.video.transparentHint"))
+                    .flipping({
+                        let sid = sid.clone();
+                        move |transparent| {
+                            screen_op(
+                                ScreenOp::Transparent {
+                                    id: sid.clone(),
+                                    transparent,
+                                },
+                                After::Nothing,
+                            )
+                        }
+                    }),
+            );
+        }
         if !matches!(chosen.as_deref(), Some(NDI_DISPLAY | SPOUT_DISPLAY)) {
             rows.push(windowed);
             if mode == 0 {

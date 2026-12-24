@@ -2,6 +2,7 @@
 //! pictures, and the sound of the programme, which every screen sent through NDI carries.
 
 use super::*;
+use std::collections::VecDeque;
 use std::sync::mpsc;
 use xhape_engine::analysis;
 use xhape_ndi::Sender;
@@ -45,6 +46,10 @@ pub(super) struct Sending {
     due: Instant,
     /// Counts the pictures drawn, to tell them apart when they are read back.
     drawn: u64,
+    /// The background is clear instead of black.
+    transparent: bool,
+    /// The show's timecode when each picture not read back yet was drawn.
+    timecodes: VecDeque<(u64, Option<Duration>)>,
     /// The pictures drawn into textures that are shared as they are, once the GPU is done with them.
     finished: (
         mpsc::Sender<xhape_core::SharedTarget>,
@@ -68,6 +73,8 @@ impl Sending {
             rate: (50, 1),
             due: Instant::now(),
             drawn: 0,
+            transparent: false,
+            timecodes: VecDeque::new(),
             finished: mpsc::channel(),
             in_gpu: None,
         }
@@ -75,6 +82,10 @@ impl Sending {
 
     pub(super) fn set_rate(&mut self, fraction: (u64, u64)) {
         self.rate = sent_rate(fraction);
+    }
+
+    pub(super) fn set_transparent(&mut self, transparent: bool) {
+        self.transparent = transparent;
     }
 
     /// Waits until the next picture is due. One that comes late does not make the next ones hurry.
@@ -145,7 +156,9 @@ impl Sending {
         }
     }
 
-    /// Draws a picture of `size` and sends those already read back; whether one was sent.
+    /// Draws a picture of `size`, at `timecode` in the show, and sends those already read back; whether
+    /// one was sent.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn send(
         &mut self,
         screen: &mut Screen,
@@ -154,19 +167,42 @@ impl Sending {
         quads: &[Quad],
         masks: &[Mask],
         post: &xhape_render::Post,
+        timecode: Option<Duration>,
     ) -> bool {
+        screen.set_transparent(self.transparent);
         if let Some(sent) = self.send_in_gpu(screen, items, size, quads, masks, post) {
             return sent;
         }
         self.drawn += 1;
         let ready = screen.capture_through(items, size, quads, masks, post, self.drawn);
+        self.timecodes.push_back((self.drawn, timecode));
         let mut sent = !ready.is_empty();
         for frame in &ready {
             let size = (frame.width, frame.height);
             match &self.sink {
-                Sink::Ndi(sender) => sender.video(size, &frame.rgba, self.rate),
+                Sink::Ndi(sender) => {
+                    // Those before it were never read back.
+                    while self
+                        .timecodes
+                        .front()
+                        .is_some_and(|(drawn, _)| *drawn < frame.tag)
+                    {
+                        self.timecodes.pop_front();
+                    }
+                    let timecode = self.timecodes.front().and_then(|(_, timecode)| *timecode);
+                    let sent = xhape_ndi::Sent {
+                        rate: self.rate,
+                        alpha: self.transparent,
+                        timecode,
+                    };
+                    sender.video(size, &frame.rgba, sent);
+                }
                 Sink::Spout(sender) => sent &= sender.video(size, &frame.rgba),
             }
+        }
+        // The buffers in flight are a few: what is older is left over from pictures not drawn.
+        while self.timecodes.len() > 8 {
+            self.timecodes.pop_front();
         }
         sent
     }
@@ -290,7 +326,15 @@ mod tests {
             let colour = [turns as u8, 90, 200, 255];
             let start = Instant::now();
             let items = [picture(turns, Pixels::Rgba(&colour), (1, 1))];
-            sending.send(&mut screen, &items, size, &quads, &[], &Post::default());
+            sending.send(
+                &mut screen,
+                &items,
+                size,
+                &quads,
+                &[],
+                &Post::default(),
+                None,
+            );
             sent += start.elapsed();
             if let Some(new) = receiver.latest().filter(|new| new.index > last) {
                 last = new.index;
@@ -343,7 +387,15 @@ mod tests {
             let items = [picture(turn + 1, Pixels::Rgba(&sent), (2, 1))];
             let frame = loop {
                 assert!(begun.elapsed() < Duration::from_secs(60), "turn {turn}");
-                sending.send(&mut screen, &items, size, &quads, &[], &Post::default());
+                sending.send(
+                    &mut screen,
+                    &items,
+                    size,
+                    &quads,
+                    &[],
+                    &Post::default(),
+                    None,
+                );
                 thread::sleep(Duration::from_millis(5));
                 let new = receiver.latest().filter(|new| new.index > last);
                 let Some(new) = new else { continue };
