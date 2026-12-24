@@ -192,6 +192,10 @@ export global TimelineData {
     in property <bool> bpm-invalid;
     in property <[Ghost]> ghosts;
     in property <length> guide-x: -1px;
+    // The point of a curve that is dragged, in content pixels, and what it says; empty when none is.
+    in property <length> value-x;
+    in property <length> value-y;
+    in property <string> value-text;
     // The box of a marquee, in pixels of the clip area.
     in property <length> box-x;
     in property <length> box-y;
@@ -1308,6 +1312,23 @@ export component TimelineScreen inherits Rectangle {
                             border-color: Theme.ink;
                         }
                         if TimelineData.guide-x >= 0px: Rectangle { x: TimelineData.guide-x; width: 1px; background: Theme.signal; }
+                    }
+                    // What the dragged point says, over it: under it when there is no room, and never out of view.
+                    if TimelineData.value-text != "": Rectangle {
+                        private property <length> above: TimelineData.value-y - TimelineData.scroll-y - self.height - 10px;
+                        x: clamp(TimelineData.value-x - TimelineData.scroll-x + 10px, 0px, max(0px, parent.width - self.width));
+                        y: self.above < 0px ? self.above + self.height + 20px : self.above;
+                        width: said.preferred-width + 12px;
+                        height: 20px;
+                        background: Theme.panel-lo;
+                        border-width: 1px;
+                        border-color: Theme.rule-strong;
+                        said := Text {
+                            text: TimelineData.value-text;
+                            color: Theme.ink;
+                            font-family: Theme.font-measure;
+                            font-size: Theme.text-legend;
+                        }
                     }
                     if TimelineData.box-on: Rectangle {
                         x: TimelineData.box-x;

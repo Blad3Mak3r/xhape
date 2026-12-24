@@ -856,6 +856,8 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
     view.press(&window, at(200.0), top + y18, none);
     view.pointer(&window, at(220.0), top + y18 - 10.0, true);
     shoot(&window, 1366, 768, "c3-point-drag.png");
+    let said = || window.global::<TimelineData>().get_value_text();
+    assert!(said().ends_with(" dB"), "{}", said());
     match view.release(&window) {
         Some(Request::EnvelopeMove {
             index: 1,
@@ -874,6 +876,7 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
     view.press(&window, at(200.0), top + y18, none);
     view.pointer(&window, at(250.0), top + y18, true);
     assert!(view.lane_cancel(&window));
+    assert!(said().is_empty());
     assert_eq!(
         view.lanes().lanes[lane].items[index].envelope[1].at,
         200_000
