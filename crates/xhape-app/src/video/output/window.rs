@@ -209,6 +209,7 @@ impl VideoOutput {
         ensure_deck(&self.deck, app)?;
         let deck = Arc::clone(&self.deck);
         let shared_frame = Arc::clone(&self.frame);
+        let stage = Arc::clone(&self.stage);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (width, height) = unpack(size.load(Ordering::Relaxed));
         let transport = Arc::clone(app.output());
@@ -234,6 +235,9 @@ impl VideoOutput {
             assigned_display,
             deck,
             shared_frame,
+            stage,
+            pace: Default::default(),
+            show: 0,
             session,
             probes,
             transport,
@@ -281,7 +285,7 @@ impl VideoOutput {
                 let creating = Instant::now();
                 let screen = match target {
                     Some(target) => Screen::new(target, width, height, frame_latency),
-                    None => Screen::offscreen(),
+                    None => Screen::offscreen_sharing(),
                 };
                 match screen {
                     Ok(screen) => {

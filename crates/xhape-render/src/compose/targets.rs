@@ -221,7 +221,6 @@ pub(crate) struct Compose {
     /// masks, the program's with no masks, and the masks of the window with no effects.
     pub(crate) pictures_group: wgpu::BindGroup,
     pub(super) program_group: wgpu::BindGroup,
-    pub(crate) window_group: wgpu::BindGroup,
     pub(super) program_effects: wgpu::Buffer,
     pub(super) targets: Option<Targets>,
     /// Whether the history holds the frame before.
@@ -233,6 +232,5 @@ pub(crate) struct Compose {
 /// What the groups of the picture shader's second binding are made of.
 pub(crate) struct Shared<'a> {
     pub masks_layout: &'a wgpu::BindGroupLayout,
-    pub masks: &'a wgpu::Buffer,
     pub effects: [&'a wgpu::Buffer; 2],
 }

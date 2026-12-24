@@ -1,6 +1,6 @@
 //! Recording the VJ composition to a HAP QuickTime file (`docs/vj-mode.md`, Recording). A thread draws
-//! the composition on a GPU of its own with no window, one frame for each tick of the project's frame
-//! rate, and hands the frames to `xhape_video::Recorder`, which compresses and writes them on another.
+//! the composition with no window, one frame for each tick of the project's frame rate (or takes the
+//! one the screens show, where it can share their GPU device), and hands the frames to `xhape_video::Recorder`, which compresses and writes them on another.
 //! The sound is the grid's programme mix, which the output's audio callback copies into a lock-free
 //! ring while a recording is on (`xhape_engine::analysis::record_tap`). Nothing here logs from the
 //! frame loop: the counters are read by `vj_record_watch` and written to the log when it stops.
@@ -12,7 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::files::SharedProbes;
-use super::output::{self as video_output, GridSources};
+use super::output::{self as video_output, GridSources, Pace, Stage};
 use crate::watch::Changes;
 use crate::{App, SharedSession};
 use serde::Serialize;
@@ -167,6 +167,7 @@ struct Sources {
     modulation: crate::modulation::SharedModulation,
     deck: video_output::SharedDeck,
     probes: SharedProbes,
+    stage: Arc<Stage>,
 }
 
 /// Draws and records until `stop`; the file is finished before it answers.
@@ -185,7 +186,7 @@ fn record(
         document,
     } = job;
     let path = recorder.path().to_path_buf();
-    let mut screen = match Screen::offscreen() {
+    let mut screen = match Screen::offscreen_sharing() {
         Ok(screen) => screen,
         Err(err) => {
             let _ = recorder.finish(0);
@@ -206,6 +207,8 @@ fn record(
     let (mut seen, mut vj, mut size) = ((u64::MAX, String::new()), None, (1, 1));
     let mut drawn = None;
     let mut outlines = Vec::new();
+    let mut slices = Default::default();
+    let (mut pace, mut show) = (Pace::default(), 0);
     let mut bpm = 120.0;
     let mut detached = false;
     let (mut tick, mut last) = (0u64, started);
@@ -238,6 +241,8 @@ fn record(
                 vj = session.grid_shared();
                 bpm = session.tempo_bpm();
                 drawn = None;
+                show = video_output::show_of(&session);
+                slices = xhape_project::mapping::slice_sources(&session.video_screens());
             }
             changed
         };
@@ -248,7 +253,7 @@ fn record(
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
-        let frame = match &vj {
+        let mut evaluate = |dt, slices: &_| match &vj {
             Some(vj) => video_output::grid_frame(
                 vj,
                 bpm,
@@ -257,10 +262,8 @@ fn record(
                     modulation: &sources.modulation,
                     deck: &sources.deck,
                     probes: &sources.probes,
-                    // Its size and pace are its own: no other window's frame fits.
                     shared: None,
-                    // The recording is of the composition.
-                    slices: &Default::default(),
+                    slices,
                 },
                 &mut drawn,
                 size,
@@ -268,6 +271,16 @@ fn record(
                 dt,
             ),
             None => Default::default(),
+        };
+        let frame = if screen.is_sharing() {
+            // The frame may be shown by the screens, so it has what their slices cut.
+            let make = |dt| evaluate(dt, &slices);
+            let (id, frame) = sources.stage.frame(&mut pace, show, size, make);
+            screen.show_frame(id);
+            frame
+        } else {
+            // The recording is of the composition.
+            evaluate(dt, &Default::default())
         };
         let (shown, looks, time, post) = (&frame.shown, &frame.looks, frame.time, &frame.post);
         let media = video_output::graph_media(shown);
@@ -403,6 +416,7 @@ impl App {
                 modulation: Arc::clone(self.modulation()),
                 deck: Arc::clone(outputs.deck()),
                 probes: Arc::clone(self.video_probes()),
+                stage: Arc::clone(outputs.stage()),
             },
             recorder,
             ring: audio.then(analysis::record_tap),

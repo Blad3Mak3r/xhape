@@ -11,6 +11,7 @@ mod capture;
 mod clear;
 mod compose;
 mod composite;
+mod compositor;
 pub mod effects;
 pub mod mapped;
 pub mod palette;
@@ -19,6 +20,7 @@ pub mod post;
 
 pub use capture::{Captured, monitor_texture};
 pub use composite::{composite, composite_items, composite_post};
+pub use compositor::FrameId;
 pub use effects::{Effects, Time};
 pub use graph::{time_generator, validate_graph, validate_graph_library};
 pub use mapped::{map_screen, map_screen_from};
@@ -158,13 +160,14 @@ struct Uploaded {
 }
 
 /// What [`Screen::stage`] leaves for the passes: the first pass's steps and the vertices of the
-/// program's picture and of the composition on the target.
+/// program's picture.
 struct Staged<'a> {
     steps: Vec<compose::Drawn<'a>>,
     program: std::ops::Range<u32>,
-    /// The vertices of the quads, one run for each stretch of quads with the same source.
-    result: Vec<(Option<usize>, std::ops::Range<u32>)>,
 }
+
+/// The vertices of the quads, one run for each stretch of quads with the same source.
+type Placed = Vec<(Option<usize>, std::ops::Range<u32>)>;
 
 /// A window the GPU can draw on.
 trait Window: HasWindowHandle + HasDisplayHandle + Send + Sync {}
@@ -228,7 +231,11 @@ pub struct Screen {
     /// Draws the composition onto the window.
     present: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
+    /// The vertices of the quads the composition is drawn through.
+    quads: wgpu::Buffer,
     masks: wgpu::Buffer,
+    /// The masks, with no effects: what the composition is drawn with.
+    window_group: wgpu::BindGroup,
     effects: [wgpu::Buffer; 2],
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -258,6 +265,8 @@ pub struct Screen {
     composition_format: wgpu::TextureFormat,
     /// What draws a composition with effects, made when the first one is drawn.
     compose: Option<compose::Compose>,
+    /// The composition has pictures drawn without smoothing, and so is it.
+    crisp: bool,
     /// What reads the composition back, made by the first [`Screen::capture`].
     capture: Option<capture::Capture>,
     /// What is drawn before it is copied into a target of another device, with its size.
@@ -268,6 +277,11 @@ pub struct Screen {
     clear: Option<clear::Clear>,
     adapter: Adapter,
     instance: wgpu::Instance,
+    /// What draws the composition once for all the screens of the device (see [`compositor`]);
+    /// `None` for a screen that always draws its own.
+    compositor: Option<std::sync::Arc<compositor::Compositor>>,
+    /// The frame the next draw is of, when it may be shown from the shared composition.
+    frame: Option<FrameId>,
     /// Set when the device is lost (the driver reset or the GPU went away); see [`Screen::recover`].
     lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The window of `surface`, to make the surface again when it stays lost; `None` offscreen.
@@ -469,15 +483,33 @@ pub struct SharedGpu {
     errors: Errors,
 }
 
+/// The fastest adapter, of those that can draw on `surface`.
+fn best_adapter(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'static>>,
+) -> Result<wgpu::Adapter, RenderError> {
+    let options = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: surface,
+        ..Default::default()
+    };
+    Ok(pollster::block_on(instance.request_adapter(&options))?)
+}
+
 impl SharedGpu {
     /// Opens the best adapter and a device on it, as a screen of its own would.
     pub fn request() -> Result<Self, RenderError> {
         let instance = new_instance();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))?;
-        let errors = Errors::default();
+        let adapter = best_adapter(&instance, None)?;
+        Self::on(instance, adapter, Errors::default())
+    }
+
+    /// Opens a device on `adapter`, whose errors go to `errors`.
+    fn on(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        errors: Errors,
+    ) -> Result<Self, RenderError> {
         let (device, queue, lost) = request_device(&adapter, &errors)?;
         Ok(Self {
             instance,
@@ -511,7 +543,7 @@ impl Screen {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let instance = new_instance();
+        let instance = compositor::instance();
         let window: std::sync::Arc<dyn Window> = std::sync::Arc::new(window);
         let surface = instance.create_surface(std::sync::Arc::clone(&window))?;
         Ok(Target {
@@ -535,15 +567,12 @@ impl Screen {
             surface,
             window,
         } = target;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))?;
-        let mut screen = Self::start(
-            &instance,
-            &adapter,
-            Some(surface),
+        let adapter = best_adapter(&instance, Some(&surface))?;
+        let mut surface = Some(surface);
+        let mut screen = Self::sharing(
+            instance,
+            adapter,
+            &mut surface,
             (width, height),
             frame_latency,
             Errors::default(),
@@ -576,11 +605,54 @@ impl Screen {
     /// Starts the GPU with no window, to draw the composition with [`Screen::capture`].
     pub fn offscreen() -> Result<Self, RenderError> {
         let instance = new_instance();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))?;
-        Self::start(&instance, &adapter, None, (1, 1), 1, Errors::default())
+        let adapter = best_adapter(&instance, None)?;
+        Self::on_gpu(&SharedGpu::on(instance, adapter, Errors::default())?)
+    }
+
+    /// A screen as [`Screen::offscreen`] makes, that can show the composition other screens show
+    /// (see [`Screen::show_frame`]).
+    pub fn offscreen_sharing() -> Result<Self, RenderError> {
+        let instance = compositor::instance();
+        let adapter = best_adapter(&instance, None)?;
+        let errors = Errors::default();
+        Self::sharing(instance, adapter, &mut None, (1, 1), 1, errors)
+    }
+
+    /// Starts on `adapter`, on the device of the other screens there when they can share one. The
+    /// `surface` is taken only once there is a device.
+    fn sharing(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        surface: &mut Option<wgpu::Surface<'static>>,
+        size: (u32, u32),
+        frame_latency: u32,
+        errors: Errors,
+    ) -> Result<Self, RenderError> {
+        let shared = compositor::shares(adapter.get_info().backend, surface.is_some());
+        let (compositor, gpu) = if shared {
+            let compositor =
+                compositor::Compositor::open(instance, adapter, surface.as_ref(), errors)?;
+            let gpu = compositor.gpu.clone();
+            (Some(compositor), gpu)
+        } else {
+            (None, SharedGpu::on(instance, adapter, errors)?)
+        };
+        let mut screen = Self::build(&gpu, surface.take(), size, frame_latency)?;
+        screen.compositor = compositor;
+        Ok(screen)
+    }
+
+    /// Whether this screen can show a composition another one drew.
+    pub fn is_sharing(&self) -> bool {
+        self.compositor.is_some()
+    }
+
+    /// Says that what the next draw is given is the frame `id`: if a screen of this device drew
+    /// that frame or a later one of the same show, its picture is shown, without drawing the
+    /// composition again. A draw with no frame draws its own. Only for a screen
+    /// that [is sharing](Self::is_sharing); for any other it does nothing.
+    pub fn show_frame(&mut self, id: FrameId) {
+        self.frame = Some(id);
     }
 
     /// Whether the graphics device was lost, which leaves the screen drawing nothing until
@@ -594,20 +666,15 @@ impl Screen {
     /// again with the next frame. On failure the screen stays as it was, lost, to try again later.
     pub fn recover(&mut self) -> Result<(), RenderError> {
         let instance = self.instance.clone();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: self.surface.as_ref(),
-            ..Default::default()
-        }))?;
+        let adapter = best_adapter(&instance, self.surface.as_ref())?;
         let size = (self.config.width, self.config.height);
-        let mut fresh = Self::start(
-            &instance,
-            &adapter,
-            self.surface.take(),
-            size,
-            self.config.desired_maximum_frame_latency,
-            self.errors(),
-        )?;
+        let (latency, errors) = (self.config.desired_maximum_frame_latency, self.errors());
+        let mut fresh = if self.is_sharing() {
+            Self::sharing(instance, adapter, &mut self.surface, size, latency, errors)?
+        } else {
+            let gpu = SharedGpu::on(instance, adapter, errors)?;
+            Self::build(&gpu, self.surface.take(), size, latency)?
+        };
         fresh.window = self.window.take();
         fresh.transparent = self.transparent;
         std::mem::swap(self, &mut fresh);
@@ -615,53 +682,26 @@ impl Screen {
         Ok(())
     }
 
-    fn start(
-        instance: &wgpu::Instance,
-        adapter: &wgpu::Adapter,
-        surface: Option<wgpu::Surface<'static>>,
-        size: (u32, u32),
-        frame_latency: u32,
-        errors: Errors,
-    ) -> Result<Self, RenderError> {
-        let (device, queue, lost) = request_device(adapter, &errors)?;
-        Self::build(
-            instance,
-            adapter,
-            (device, queue, lost),
-            surface,
-            size,
-            frame_latency,
-            errors,
-        )
-    }
-
     /// Starts the GPU on the device of `gpu`, with no window: the same device a UI renders on, so
     /// that a texture drawn by [`Screen::render_to`] is shown with no copy through the CPU.
     pub fn on_gpu(gpu: &SharedGpu) -> Result<Self, RenderError> {
-        Self::build(
-            &gpu.instance,
-            &gpu.adapter,
-            (gpu.device.clone(), gpu.queue.clone(), gpu.lost.clone()),
-            None,
-            (1, 1),
-            1,
-            gpu.errors.clone(),
-        )
+        Self::build(gpu, None, (1, 1), 1)
     }
 
     fn build(
-        instance: &wgpu::Instance,
-        adapter: &wgpu::Adapter,
-        (device, queue, lost): (
-            wgpu::Device,
-            wgpu::Queue,
-            std::sync::Arc<std::sync::atomic::AtomicBool>,
-        ),
+        gpu: &SharedGpu,
         surface: Option<wgpu::Surface<'static>>,
         (width, height): (u32, u32),
         frame_latency: u32,
-        errors: Errors,
     ) -> Result<Self, RenderError> {
+        let SharedGpu {
+            instance,
+            adapter,
+            device,
+            queue,
+            lost,
+            errors,
+        } = gpu.clone();
         let info = adapter.get_info();
         let features = device.features();
         let bc_textures = features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
@@ -673,7 +713,7 @@ impl Screen {
 
         let config = match &surface {
             Some(surface) => {
-                let caps = surface.get_capabilities(adapter);
+                let caps = surface.get_capabilities(&adapter);
                 // The pictures are sRGB, so an sRGB surface keeps their colours as they are.
                 let format = caps
                     .formats
@@ -726,6 +766,23 @@ impl Screen {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // A new buffer is zeros, which is no effect at all.
+        let no_effects = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("no effects"),
+            size: EFFECTS_SIZE,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: false,
+        });
+        let window_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("composition on the window"),
+            layout: &masks_layout,
+            entries: &[(0, &masks), (1, &no_effects), (2, &no_effects)].map(|(binding, buffer)| {
+                wgpu::BindGroupEntry {
+                    binding,
+                    resource: buffer.as_entire_binding(),
+                }
+            }),
+        });
         let effects = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("effects"),
@@ -746,10 +803,8 @@ impl Screen {
             label: Some("picture crisp"),
             ..Default::default()
         });
-        let vertices = vertex_buffer(
-            &device,
-            VERTEX_SIZE * 6 * (MAX_QUADS * MAX_DRAW_SLOTS) as u64,
-        );
+        let vertices = vertex_buffer(&device, VERTEX_SIZE * 6 * (MAX_DRAW_SLOTS + 1) as u64);
+        let quads = vertex_buffer(&device, VERTEX_SIZE * 6 * MAX_QUADS as u64);
         let gpu_timer = timed.then(|| timing::GpuTimer::new(&device, &queue));
         Ok(Self {
             surface,
@@ -758,7 +813,9 @@ impl Screen {
             config,
             present,
             vertices,
+            quads,
             masks,
+            window_group,
             effects,
             layout,
             sampler,
@@ -779,6 +836,7 @@ impl Screen {
             masks_layout,
             composition_format,
             compose: None,
+            crisp: false,
             capture: None,
             sent: None,
             transparent: false,
@@ -789,7 +847,9 @@ impl Screen {
                 device: info.device,
                 backend: format!("{:?}", info.backend),
             },
-            instance: instance.clone(),
+            instance,
+            compositor: None,
+            frame: None,
             lost,
             window: None,
             lost_run: LostRun::default(),
@@ -837,9 +897,7 @@ impl Screen {
         masks: &[Mask],
         post: &Post,
     ) -> Result<bool, RenderError> {
-        if self.surface.is_none() {
-            return Ok(false);
-        }
+        let shared = self.take_shared();
         let Some(surface) = &self.surface else {
             return Ok(false);
         };
@@ -885,24 +943,20 @@ impl Screen {
         if let Some(timer) = &mut self.gpu_timer {
             timer.begin(&mut encoder);
         }
-        let staged = self.stage(items, composition, quads, masks, post, &mut encoder);
-        let staged_at = std::time::Instant::now();
-        self.stats.stage += staged_at.duration_since(acquired);
-        self.draw_composition(
-            &mut encoder,
-            &staged.steps,
-            staged.program.clone(),
-            post,
-            composition,
-        );
+        // Held until the frame is submitted: the next composition is drawn over this one.
+        let mut composer = shared.as_ref().map(|(shared, id)| (shared.lock(), *id));
+        let from = self.compose(&mut encoder, items, composition, post, &mut composer);
+        let composed_at = std::time::Instant::now();
+        let placed = self.place(from, quads, masks, composition);
         let onto = (&view, &self.present, wgpu::Color::BLACK);
-        self.present_pass(&mut encoder, onto, items, &staged.result);
+        self.present_pass(&mut encoder, onto, from, &placed);
         if let Some(timer) = &mut self.gpu_timer {
             timer.end(&mut encoder);
         }
         let encoded = std::time::Instant::now();
-        self.stats.encode += encoded.duration_since(staged_at);
+        self.stats.encode += encoded.duration_since(composed_at);
         self.queue.submit([encoder.finish()]);
+        drop(composer);
         if let Some(timer) = &mut self.gpu_timer {
             timer.submitted();
         }
@@ -912,19 +966,17 @@ impl Screen {
         self.queue.present(frame);
         self.stats.present += submitted.elapsed();
         self.stats.frames += 1;
-        self.stats.compositions += u32::from(!items.is_empty());
         Ok(true)
     }
 
     /// What the draws cost since the last call.
     pub fn take_stats(&mut self) -> DrawStats {
         let (shared, shared_fallbacks, shared_refusal) = self.shared.take_counts();
-        DrawStats {
-            shared,
-            shared_fallbacks,
-            shared_refusal,
-            ..std::mem::take(&mut self.stats)
-        }
+        let mut stats = std::mem::take(&mut self.stats);
+        stats.shared += shared;
+        stats.shared_fallbacks += shared_fallbacks;
+        stats.shared_refusal = stats.shared_refusal.or(shared_refusal);
+        stats
     }
 
     /// The GPU time of the frames measured since the last call (none when the adapter has no
@@ -933,33 +985,15 @@ impl Screen {
         std::mem::take(&mut self.gpu_times)
     }
 
-    /// Uploads the pictures and writes the vertices, masks and effects of a frame: what the
-    /// passes of [`Self::draw_composition`] and [`Self::present_pass`] read.
+    /// Uploads the pictures and writes the vertices and effects of a frame: what the passes of
+    /// [`Self::draw_composition`] read.
     fn stage<'a>(
         &mut self,
         items: &[Item<'a>],
         composition: (u32, u32),
-        quads: &[Quad],
-        masks: &[Mask],
         post: &Post,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Staged<'a> {
-        self.shared.begin_frame();
-        self.queue.write_buffer(
-            &self.masks,
-            0,
-            &mask_bytes(masks, (self.config.width, self.config.height)),
-        );
-        let fitted;
-        let quads = if quads.is_empty() {
-            fitted = [fitted_quad(
-                composition,
-                (self.config.width, self.config.height),
-            )];
-            &fitted[..]
-        } else {
-            &quads[..quads.len().min(MAX_QUADS)]
-        };
         // The pictures always go into the composition's textures, each over the whole of it: every
         // blend reads the light below, and the quads and masks cut the result afterwards.
         if post.is_empty()
@@ -1203,27 +1237,10 @@ impl Screen {
                 Some(_) => {}
             }
         }
-        // The composition's program and the composition on the window: one picture the size of
-        // the composition each.
+        // The composition's program: one picture the size of the composition.
         let first = data.len() as u32;
         data.extend(vertices(&whole[0]));
         let program = first..data.len() as u32;
-        let mut result: Vec<(Option<usize>, std::ops::Range<u32>)> = Vec::new();
-        for quad in quads {
-            // A quad cutting a route that is not drawn this frame (its group is bypassed, say)
-            // shows nothing: the composition is not what it was asked to cut.
-            let source = match quad.source {
-                Some(index) if self.routes.get(index).is_some_and(Option::is_some) => Some(index),
-                Some(_) => continue,
-                None => None,
-            };
-            let at = data.len() as u32;
-            data.extend(quad_vertices(quad));
-            match result.last_mut() {
-                Some((last, range)) if *last == source => range.end = data.len() as u32,
-                _ => result.push((source, at..data.len() as u32)),
-            }
-        }
         for (buffer, bank) in self
             .effects
             .iter()
@@ -1232,14 +1249,7 @@ impl Screen {
         {
             self.queue.write_buffer(buffer, 0, &effect_bytes(bank));
         }
-        if !data.is_empty() {
-            let bytes = vertex_bytes(&data);
-            // Meshes take many more vertices than plain quads: the buffer grows to the most a frame needed.
-            if bytes.len() as u64 > self.vertices.size() {
-                self.vertices = vertex_buffer(&self.device, bytes.len() as u64);
-            }
-            self.queue.write_buffer(&self.vertices, 0, &bytes);
-        }
+        fill_vertices(&self.device, &self.queue, &mut self.vertices, &data);
         if let Some(renderer) = &mut self.ordered_effects {
             renderer.forget_inactive(&uses_scratch);
         }
@@ -1253,21 +1263,108 @@ impl Screen {
                 program.release();
             }
         }
-        Staged {
-            steps,
-            program,
-            result,
+        Staged { steps, program }
+    }
+
+    /// The vertices of `quads` (the whole of the composition fitted to the target when there are
+    /// none) and the masks: what [`Self::present_pass`] reads. They cut what `from` composed.
+    fn place(
+        &mut self,
+        from: Option<&Screen>,
+        quads: &[Quad],
+        masks: &[Mask],
+        composition: (u32, u32),
+    ) -> Placed {
+        let target = (self.config.width, self.config.height);
+        self.queue
+            .write_buffer(&self.masks, 0, &mask_bytes(masks, target));
+        let fitted;
+        let quads = if quads.is_empty() {
+            fitted = [fitted_quad(composition, target)];
+            &fitted[..]
+        } else {
+            &quads[..quads.len().min(MAX_QUADS)]
+        };
+        let routes = &from.unwrap_or(self).routes;
+        let mut data: Vec<Vertex> = Vec::new();
+        let mut placed = Placed::new();
+        for quad in quads {
+            // A quad cutting a route that is not drawn this frame (its group is bypassed, say)
+            // shows nothing: the composition is not what it was asked to cut.
+            let source = match quad.source {
+                Some(index) if routes.get(index).is_some_and(Option::is_some) => Some(index),
+                Some(_) => continue,
+                None => None,
+            };
+            let at = data.len() as u32;
+            data.extend(quad_vertices(quad));
+            match placed.last_mut() {
+                Some((last, range)) if *last == source => range.end = data.len() as u32,
+                _ => placed.push((source, at..data.len() as u32)),
+            }
+        }
+        fill_vertices(&self.device, &self.queue, &mut self.quads, &data);
+        placed
+    }
+
+    /// Draws the composition, or finds the frame already drawn by the `composer` shared with other
+    /// screens; the answer is the screen that has it, when it is not this one.
+    fn compose<'c>(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        items: &[Item<'_>],
+        composition: (u32, u32),
+        post: &Post,
+        composer: &'c mut Option<(compositor::Lock<'_>, FrameId)>,
+    ) -> Option<&'c Screen> {
+        self.shared.begin_frame();
+        let Some((composer, id)) = composer else {
+            // Black takes no composition, whose pipelines may take a moment to make the first time.
+            let drawn = self.compose.as_ref().is_some_and(|c| c.is_drawn());
+            if items.is_empty() && post.is_empty() && !drawn {
+                return None;
+            }
+            let started = std::time::Instant::now();
+            let staged = self.stage(items, composition, post, encoder);
+            let staged_at = std::time::Instant::now();
+            self.stats.stage += staged_at.duration_since(started);
+            self.draw_composition(encoder, &staged.steps, staged.program, post, composition);
+            self.crisp = items.iter().any(Item::nearest);
+            self.stats.encode += staged_at.elapsed();
+            self.stats.compositions += u32::from(!items.is_empty());
+            return None;
+        };
+        self.release_composition();
+        let screen = composer.show(*id, composition, |screen| {
+            screen.compose(encoder, items, composition, post, &mut None);
+        });
+        self.stats.add(&screen.take_stats());
+        Some(screen)
+    }
+
+    /// Lets go of the textures of a composition of its own, when it had one.
+    fn release_composition(&mut self) {
+        if self.compose.as_mut().is_some_and(compose::Compose::release) {
+            self.pictures.fill_with(|| None);
+            self.routes.clear();
+            self.ordered_effects = None;
         }
     }
 
+    /// The composition the next draw shares, and which frame of it.
+    fn take_shared(&mut self) -> Option<(std::sync::Arc<compositor::Compositor>, FrameId)> {
+        let id = self.frame.take()?;
+        Some((self.compositor.clone()?, id))
+    }
+
     /// Records the pass that draws the composition's result onto `view`, cleared to `ground`, through
-    /// the quads with `pipeline`.
+    /// the quads with `pipeline`. It is the result of `from`, or this screen's own.
     fn present_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (view, pipeline, ground): (&wgpu::TextureView, &wgpu::RenderPipeline, wgpu::Color),
-        items: &[Item<'_>],
-        result: &[(Option<usize>, std::ops::Range<u32>)],
+        from: Option<&Screen>,
+        placed: &Placed,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("picture"),
@@ -1282,15 +1379,16 @@ impl Screen {
             })],
             ..Default::default()
         });
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        if let Some(compose) = &self.compose
-            && let Some(group) = compose.result(items.iter().any(Item::nearest))
+        pass.set_vertex_buffer(0, self.quads.slice(..));
+        let from = from.unwrap_or(self);
+        if let Some(compose) = &from.compose
+            && let Some(group) = compose.result(from.crisp)
         {
-            pass.set_bind_group(1, &compose.window_group, &[]);
+            pass.set_bind_group(1, &self.window_group, &[]);
             pass.set_pipeline(pipeline);
-            for (source, range) in result {
+            for (source, range) in placed {
                 let picture = source
-                    .and_then(|index| self.routes.get(index)?.as_ref())
+                    .and_then(|index| from.routes.get(index)?.as_ref())
                     .map_or(group, |route| &route.picture);
                 pass.set_bind_group(0, picture, &[]);
                 pass.draw(range.clone(), 0..1);
@@ -1310,7 +1408,6 @@ impl Screen {
         if self.compose.is_none() {
             let shared = compose::Shared {
                 masks_layout: &self.masks_layout,
-                masks: &self.masks,
                 effects: [&self.effects[0], &self.effects[1]],
             };
             let (device, shader, layouts) = (&self.device, &self.shader, &self.pipeline_layouts);

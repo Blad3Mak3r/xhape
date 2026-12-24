@@ -128,26 +128,7 @@ impl WindowMetrics {
 
     /// Adds what the renderer counted and measured on the GPU since the last call.
     pub(super) fn add(&mut self, stats: DrawStats, gpu: &[Duration]) {
-        let d = &mut self.draw;
-        d.frames += stats.frames;
-        d.compositions += stats.compositions;
-        d.acquire += stats.acquire;
-        d.stage += stats.stage;
-        d.upload += stats.upload;
-        d.uploads += stats.uploads;
-        d.upload_bytes += stats.upload_bytes;
-        d.yuv += stats.yuv;
-        d.shared += stats.shared;
-        d.shared_fallbacks += stats.shared_fallbacks;
-        d.shared_refusal = d.shared_refusal.or(stats.shared_refusal);
-        d.encode += stats.encode;
-        d.submit += stats.submit;
-        d.submits += stats.submits;
-        d.present += stats.present;
-        d.timeouts += stats.timeouts;
-        d.occluded += stats.occluded;
-        d.outdated += stats.outdated;
-        d.lost += stats.lost;
+        self.draw.add(&stats);
         self.gpu.extend(gpu.iter().map(|&time| ms(time)));
     }
 

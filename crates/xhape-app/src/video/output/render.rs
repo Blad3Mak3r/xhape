@@ -72,6 +72,11 @@ pub(super) struct Render {
     pub(super) assigned_display: String,
     pub(super) deck: SharedDeck,
     pub(super) shared_frame: Arc<SharedFrame>,
+    /// The frames it shows when it shares the composition, how it follows them, and the state of
+    /// the project they are of.
+    pub(super) stage: Arc<Stage>,
+    pub(super) pace: Pace,
+    pub(super) show: u64,
     pub(super) session: SharedSession,
     /// What FFmpeg read of the videos, and where the project's media is unpacked to be read.
     pub(super) probes: SharedProbes,
@@ -184,39 +189,18 @@ impl Render {
         };
         let vj = self.vj.clone();
         let gridding = Instant::now();
-        let frame = match &vj {
-            Some(vj) => {
-                let frame = grid_frame(
-                    vj,
-                    bpm,
-                    &GridSources {
-                        grid: &self.grid,
-                        modulation: &self.modulation,
-                        deck: &self.deck,
-                        probes: &self.probes,
-                        shared: Some((&self.shared_frame, self.seen.0)),
-                        slices: &self.slice_sources,
-                    },
-                    &mut self.drawn,
-                    self.card_size,
-                    &self.outlines,
-                    dt,
-                );
-                self.graph_feed
-                    .publish(self.seen.0, || graph_feed::GraphFrame {
-                        shown: frame.shown.clone(),
-                        looks: frame.looks.clone(),
-                        routes: frame.routes.clone(),
-                        vj: Arc::clone(vj),
-                        time: frame.time,
-                        size: self.card_size,
-                    });
-                frame
-            }
-            None => Arc::new(GridFrame {
-                shown: self.timeline_pictures(),
-                ..Default::default()
-            }),
+        let transparent = self.sending.as_ref().is_some_and(|s| s.transparent());
+        let sharing = self.screen.is_sharing() && !transparent;
+        let (id, frame) = if sharing {
+            let (stage, show, size) = (Arc::clone(&self.stage), self.show, self.card_size);
+            let mut pace = std::mem::take(&mut self.pace);
+            let (id, frame) = stage.frame(&mut pace, show, size, |dt| {
+                self.evaluate(vj.as_ref(), bpm, dt, false)
+            });
+            self.pace = pace;
+            (Some(id), frame)
+        } else {
+            (None, self.evaluate(vj.as_ref(), bpm, dt, true))
         };
         self.metrics.grid += gridding.elapsed();
         let GridFrame {
@@ -308,6 +292,10 @@ impl Render {
         if self.screen.surface_stale() {
             renew_surface(self.windowing.as_ref(), &mut self.screen);
         }
+        // A card, or a black screen, is this one's alone.
+        if let Some(id) = id.filter(|_| !disabled && !forced && !card) {
+            self.screen.show_frame(id);
+        }
         let mut quads = std::borrow::Cow::Borrowed(&self.quads);
         if card {
             cut_cards(quads.to_mut(), |at| on.contains(&at));
@@ -344,6 +332,49 @@ impl Render {
             self.metrics.paused();
         }
         presented && drawn
+    }
+
+    /// The frame of the show at this instant, `dt` seconds after the one before. `young` may be one
+    /// that another window made a moment ago (see [`grid_frame`]).
+    fn evaluate(
+        &mut self,
+        vj: Option<&Arc<xhape_project::vj::Vj>>,
+        bpm: f64,
+        dt: f32,
+        young: bool,
+    ) -> Arc<GridFrame> {
+        let Some(vj) = vj else {
+            return Arc::new(GridFrame {
+                shown: self.timeline_pictures(),
+                ..Default::default()
+            });
+        };
+        let frame = grid_frame(
+            vj,
+            bpm,
+            &GridSources {
+                grid: &self.grid,
+                modulation: &self.modulation,
+                deck: &self.deck,
+                probes: &self.probes,
+                shared: young.then_some((&*self.shared_frame, self.seen.0)),
+                slices: &self.slice_sources,
+            },
+            &mut self.drawn,
+            self.card_size,
+            &self.outlines,
+            dt,
+        );
+        self.graph_feed
+            .publish(self.seen.0, || graph_feed::GraphFrame {
+                shown: frame.shown.clone(),
+                looks: frame.looks.clone(),
+                routes: frame.routes.clone(),
+                vj: Arc::clone(vj),
+                time: frame.time,
+                size: self.card_size,
+            });
+        frame
     }
 
     /// The transport is locked only while it changes: then the last reader is used.
@@ -512,6 +543,7 @@ impl Render {
             return false;
         };
         self.seen = (revision, active.to_owned());
+        self.show = show_of(&session);
         self.timeline = session.active_timeline_copy();
         self.vj = session.grid_shared();
         self.drawn = None;
