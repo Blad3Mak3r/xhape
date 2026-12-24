@@ -49,7 +49,7 @@ impl Mode {
     }
 }
 
-/// A fader of a layer.
+/// A fader of a layer; a group has the master and the video only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Fader {
@@ -83,8 +83,16 @@ pub enum Action {
     Column {
         column: String,
     },
+    /// A column on the layers of one group only.
+    GroupColumn {
+        group: String,
+        column: String,
+    },
     StopLayer {
         layer: String,
+    },
+    StopGroup {
+        group: String,
     },
     StopAll,
     Deck {
@@ -93,6 +101,11 @@ pub enum Action {
     /// The value goes from 0 to 1.
     Fader {
         layer: String,
+        fader: Fader,
+        value: f32,
+    },
+    GroupFader {
+        group: String,
         fader: Fader,
         value: f32,
     },
@@ -118,12 +131,15 @@ impl Action {
             Self::Press { .. }
             | Self::Release { .. }
             | Self::Column { .. }
+            | Self::GroupColumn { .. }
             | Self::StopLayer { .. }
+            | Self::StopGroup { .. }
             | Self::StopAll
             | Self::Deck { .. } => (Mode::Vj, Role::Launcher),
-            Self::Fader { .. } | Self::Master { .. } | Self::Blackout { .. } => {
-                (Mode::Vj, Role::Operator)
-            }
+            Self::Fader { .. }
+            | Self::GroupFader { .. }
+            | Self::Master { .. }
+            | Self::Blackout { .. } => (Mode::Vj, Role::Operator),
         }
     }
 
@@ -131,6 +147,9 @@ impl Action {
     fn is_valid(&self) -> bool {
         match self {
             Self::Fader { value, .. } | Self::Master { value } => (0.0..=1.0).contains(value),
+            Self::GroupFader { fader, value, .. } => {
+                matches!(fader, Fader::Master | Fader::Video) && (0.0..=1.0).contains(value)
+            }
             _ => true,
         }
     }

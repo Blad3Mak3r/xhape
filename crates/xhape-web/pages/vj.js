@@ -4,6 +4,7 @@ import { el, send } from "/app.js";
 import { t } from "/words.js";
 
 const FADERS = ["master", "video", "audio", "transition"];
+const GROUP_FADERS = ["master", "video"];
 /** The least time between two values of a fader. */
 const SEND_MS = 33;
 /** How long a fader that was let go waits for Xhape to say its value back. */
@@ -42,26 +43,44 @@ export function vjScreen(view, role) {
   let columns = new Map();
   let strips = new Map();
   let composition = null;
-  let layers = "";
+  let rows = "";
+  /** The layers of each group, to say on its header that something of it plays. */
+  let groups = new Map();
+  /** The groups folded or opened on this device, which says nothing to Xhape; the others are as Xhape has them. */
+  const folds = new Map();
+  /** What a folded group hides, in the grid and in the mixer. */
+  let inGrid = [];
+  let inMixer = [];
 
   return (parts, changed) => {
     if (changed.has("grid")) {
       drawGrid(parts.grid);
       // The mixer is built again only when its layers changed, never under a finger that holds a fader.
-      const now = JSON.stringify([parts.grid.layers.map(({ id, name, number, color }) => [id, name, number, color])]);
-      if (now !== layers) {
-        layers = now;
+      const now = JSON.stringify(
+        parts.grid.rows.map(({ id, name, number, color, within }) => [id, name, number, color, within]),
+      );
+      if (now !== rows) {
+        rows = now;
         buildMixer(parts.grid);
         changed.add("levels").add("air");
       }
+      fold();
     }
     if (changed.has("levels")) {
       for (const [id, faders] of strips) {
-        for (const key of FADERS) faders[key].set(parts.levels[id]?.[key] ?? 0);
+        for (const key of Object.keys(faders)) faders[key].set(parts.levels[id]?.[key] ?? 0);
       }
     }
     if (changed.has("air") || changed.has("grid")) drawAir(parts.air);
   };
+
+  function fold() {
+    for (const { nodes, within } of [...inGrid, ...inMixer]) {
+      const hidden = within.some((id) => groups.get(id).folded());
+      for (const node of nodes) node.hidden = hidden;
+    }
+    for (const group of groups.values()) group.toggle.ariaExpanded = !group.folded();
+  }
 
   function drawGrid(show) {
     decks.replaceChildren(
@@ -94,27 +113,69 @@ export function vjScreen(view, role) {
       columns.set(column.id, head);
       return head;
     });
-    const rows = show.layers.flatMap((layer) => {
-      const name = layer.name ?? t("layer", layer.number);
-      const head = el(
-        "div",
-        { className: "layer" },
-        el("span", { className: "name" }, name),
-        el(
-          "button",
-          {
-            className: "stop",
-            disabled: !launches,
-            ariaLabel: t("stopLayer", name),
-            onclick: () => send({ do: "stopLayer", layer: layer.id }),
-          },
-          "■",
-        ),
-      );
-      tint(head, layer);
-      return [head, ...layer.clips.map(cell)];
+    groups = new Map();
+    inGrid = [];
+    const lines = show.rows.flatMap((row) => {
+      const nodes = row.group ? groupLine(row, show) : layerLine(row);
+      inGrid.push({ nodes, within: row.within });
+      for (const id of row.group ? [] : row.within) groups.get(id).layers.add(row.id);
+      return nodes;
     });
-    grid.replaceChildren(el("span", { className: "corner" }), ...heads, ...rows);
+    grid.replaceChildren(el("span", { className: "corner" }), ...heads, ...lines);
+  }
+
+  function groupLine(group, show) {
+    const name = nameOf(group);
+    const folded = () => folds.get(group.id) ?? group.folded;
+    const toggle = el(
+      "button",
+      {
+        className: "fold",
+        onclick: () => {
+          folds.set(group.id, !folded());
+          fold();
+        },
+      },
+      el("span", { className: "name" }, name),
+    );
+    const head = el("div", { className: "layer group" }, toggle, stopKey(name, { do: "stopGroup", group: group.id }));
+    head.style.setProperty("--depth", group.within.length + 1);
+    groups.set(group.id, { folded, toggle, head, layers: new Set() });
+    const columns = show.columns.map((column, at) => {
+      const words = column.name ?? t("column", at + 1);
+      return el(
+        "button",
+        {
+          className: "groupColumn",
+          disabled: !launches,
+          ariaLabel: t("groupColumn", words, name),
+          onclick: () => send({ do: "groupColumn", group: group.id, column: column.id }),
+        },
+        column.name ?? String(at + 1),
+      );
+    });
+    return [head, ...columns];
+  }
+
+  function stopKey(name, action) {
+    return el(
+      "button",
+      { className: "stop", disabled: !launches, ariaLabel: t("stopLayer", name), onclick: () => send(action) },
+      "■",
+    );
+  }
+
+  function layerLine(layer) {
+    const name = nameOf(layer);
+    const head = el(
+      "div",
+      { className: "layer" },
+      el("span", { className: "name" }, name),
+      stopKey(name, { do: "stopLayer", layer: layer.id }),
+    );
+    head.style.setProperty("--depth", layer.within.length);
+    tint(head, layer);
+    return [head, ...layer.clips.map(cell)];
   }
 
   function cell(clip) {
@@ -157,6 +218,8 @@ export function vjScreen(view, role) {
       if (left.textContent !== text) left.textContent = text;
       bar.value = on?.progress ?? 0;
     }
+    const busy = new Set((air?.playing ?? []).map((clip) => clip.layer));
+    for (const { head, layers } of groups.values()) head.classList.toggle("on", [...layers].some((id) => busy.has(id)));
     for (const [id, head] of columns) head.classList.toggle("on", id === air?.column);
     composition?.master.set(air?.master ?? 1);
     composition?.blackout(Boolean(air?.blackout));
@@ -179,16 +242,21 @@ export function vjScreen(view, role) {
       },
     };
     strips = new Map();
-    const sections = show.layers.map((layer) => {
-      const name = layer.name ?? t("layer", layer.number);
+    inMixer = [];
+    const sections = show.rows.map((row) => {
+      const name = nameOf(row);
       const faders = {};
-      for (const key of FADERS) {
+      for (const key of row.group ? GROUP_FADERS : FADERS) {
         const text = key === "transition" ? (value) => `${(value * show.maxTransition).toFixed(1)} s` : percent;
-        faders[key] = fader(key, fades, text, (value) => ({ do: "fader", layer: layer.id, fader: key, value }), name);
+        const action = row.group ? { do: "groupFader", group: row.id } : { do: "fader", layer: row.id };
+        faders[key] = fader(key, fades, text, (value) => ({ ...action, fader: key, value }), name);
       }
-      strips.set(layer.id, faders);
-      const strip = el("div", { className: "strip" }, el("h2", {}, name), ...FADERS.map((key) => faders[key].node));
-      tint(strip, layer);
+      strips.set(row.id, faders);
+      const className = row.group ? "strip group" : "strip";
+      const strip = el("div", { className }, el("h2", {}, name), ...Object.values(faders).map(({ node }) => node));
+      strip.style.setProperty("--depth", row.within.length + (row.group ? 1 : 0));
+      tint(strip, row);
+      inMixer.push({ nodes: [strip], within: row.within });
       return strip;
     });
     mixer.replaceChildren(
@@ -198,6 +266,7 @@ export function vjScreen(view, role) {
   }
 }
 
+const nameOf = (row) => row.name ?? t(row.group ? "group" : "layer", row.number);
 const percent = (value) => `${Math.round(value * 100)} %`;
 
 function tint(node, layer) {

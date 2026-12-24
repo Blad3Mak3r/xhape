@@ -37,8 +37,8 @@ open. A change applies at once.
 | CUE · Viewer | Follow the show: clock, running order, cues, countdowns and notes. |
 | CUE · Operator | The same, and GO, leaving a loop, play, pause, stop and going to a cue. |
 | VJ · Viewer | Follow the grid: what plays, what waits and the faders. |
-| VJ · Launcher | The same, and launch clips and columns, stop layers and change the deck. |
-| VJ · Operator | The same, and the master, video, audio and transition faders of each layer, the composition master and blackout. |
+| VJ · Launcher | The same, and launch clips and columns, stop layers and groups and change the deck. |
+| VJ · Operator | The same, and the master, video, audio and transition faders of each layer, the master and video of each group, the composition master and blackout. |
 
 No role can edit the project or manage devices: that is done in Xhape.
 
@@ -56,7 +56,10 @@ to a cue takes two taps: the cue, and then **Go to this cue**.
 The grid of the deck with the clips by name, the layers and the columns. A tap launches a clip; a clip whose trigger is
 **Piano** plays while the finger is on it. There is no video on this page.
 
-Each layer has its master, video, audio and transition faders. A fader moves as much as the finger does, so touching it
+A [group](vj-mode.md#groups) has a row over its layers, with a key that stops all of them and a key for each column, which
+launches that column on the group only. A tap on its name folds it, on that device alone; at first it is as in Xhape.
+
+Each layer has its master, video, audio and transition faders, and each group its master and video. A fader moves as much as the finger does, so touching it
 does not make the level jump. What is moved here is moved in Xhape, and can be undone there.
 
 On a phone the clips and the faders are two tabs.

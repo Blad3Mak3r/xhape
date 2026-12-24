@@ -78,6 +78,12 @@ pub enum Input {
     /// What the web remote asks of a VJ show, or of the transport and the cues: there is no control to look up.
     Vj(Target, Command),
     Action(ControlAction),
+    /// The web remote stops the layers of a group, or launches a column on them only: no mapping does this.
+    GroupStop(String),
+    GroupColumn {
+        group: String,
+        column: String,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]

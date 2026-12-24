@@ -67,7 +67,7 @@ frozen clock that looks alive is worse than none.
 into the show by itself when a setlist is prepared.
 
 **VJ.** The decks and the grid with the name of each clip and the colour of each layer, what plays and its progress, and the stop key of
-each layer; the M, V, A and T faders per layer, plus the composition master and blackout. On a phone the grid and the
+each layer; the M, V, A and T faders per layer; the groups with their columns, stop, fold and M and V faders, plus the composition master and blackout. On a phone the grid and the
 faders are two tabs. Clips have text only at first; still thumbnails are a later option (W12) that costs no video.
 
 Both follow `DESIGN.md` (dark, phosphor for active, vermilion for live or fault) with touch targets of 44 px or more.

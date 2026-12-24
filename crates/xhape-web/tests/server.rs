@@ -214,6 +214,11 @@ async fn an_operator_should_move_faders_within_their_range() {
     ask(&mut socket, r#"{"do":"master","value":7}"#).await;
     ask(
         &mut socket,
+        r#"{"do":"groupFader","group":"g","fader":"audio","value":0.5}"#,
+    )
+    .await;
+    ask(
+        &mut socket,
         r#"{"do":"fader","layer":"l","fader":"audio","value":0.5}"#,
     )
     .await;

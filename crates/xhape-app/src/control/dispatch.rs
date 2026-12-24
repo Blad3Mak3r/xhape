@@ -84,6 +84,16 @@ impl Dispatcher {
             Input::Key(message) => self.vj.key(&message, commands),
             Input::Vj(target, command) => commands.push((target, command)),
             Input::Action(action) => self.execute(action),
+            Input::GroupStop(group) => {
+                if let Err(err) = self.app.vj_stop_group(&group) {
+                    log::debug!("remote control: the group was not stopped: {err}");
+                }
+            }
+            Input::GroupColumn { group, column } => {
+                if let Err(err) = self.app.vj_launch_group_column(&group, &column) {
+                    log::debug!("remote control: the group column was not launched: {err}");
+                }
+            }
             Input::Osc(message) => {
                 if self.vj.osc(&message, commands) {
                     return;

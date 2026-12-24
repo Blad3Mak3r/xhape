@@ -15,6 +15,8 @@
   --phosphor-dim: oklch(0.6 0.12 128);
   --amber: oklch(0.82 0.15 78);
   --signal: oklch(0.7 0.2 32);
+  --group: oklch(0.255 0.034 176);
+  --group-ink: oklch(0.8 0.09 175);
   --measure: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", menlo, consolas, monospace;
 
   color-scheme: dark;
@@ -658,8 +660,7 @@ progress {
   & .grid {
     display: grid;
     flex: 1;
-    grid-template-columns: 112px repeat(var(--columns), minmax(96px, 1fr));
-    grid-auto-rows: minmax(60px, auto);
+    grid-template-columns: 128px repeat(var(--columns), minmax(96px, 1fr));
     gap: 3px;
     align-content: start;
     padding: 0 3px 3px 0;
@@ -673,8 +674,13 @@ progress {
     position: sticky;
     inset-block-start: 0;
     z-index: 1;
-    min-block-size: 44px;
     background: var(--panel-lo);
+  }
+
+  & .corner,
+  & .column,
+  & .layer:not(.group) {
+    min-block-size: 60px;
   }
 
   & .corner {
@@ -707,20 +713,68 @@ progress {
     display: flex;
     gap: 4px;
     align-items: center;
-    padding-inline-start: 6px;
-    background: var(--panel);
+    background-color: var(--panel);
     border-inline-start: 4px solid var(--trace, var(--rule-strong));
 
     & .name {
+      display: -webkit-box;
       flex: 1;
+      min-inline-size: 0;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       font-size: 13px;
       font-weight: 600;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
 
     & .stop {
       flex: none;
       inline-size: 44px;
       padding: 0;
+    }
+  }
+
+  & .fold {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    align-items: center;
+    min-inline-size: 0;
+    padding: 0;
+    text-align: start;
+    background: none;
+    border: 0;
+
+    &::before {
+      flex: none;
+      font-size: 15px;
+      color: var(--group-ink);
+      content: "▾";
+    }
+
+    &[aria-expanded="false"]::before {
+      content: "▸";
+    }
+  }
+
+  & .group.on .name {
+    color: var(--phosphor);
+  }
+
+  & .groupColumn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    white-space: nowrap;
+    background: var(--group);
+    border-color: var(--rule);
+
+    &:disabled {
+      color: var(--ink-dim);
+      opacity: 1;
     }
   }
 
@@ -804,7 +858,6 @@ progress {
   & .strip {
     display: grid;
     gap: 6px;
-    padding-inline-start: 10px;
     border-inline-start: 4px solid var(--trace, var(--rule-strong));
 
     & h2 {
@@ -816,6 +869,29 @@ progress {
       text-transform: none;
       white-space: nowrap;
     }
+  }
+
+  /* A rail for each group a layer is in, as in Xhape. */
+  & .layer,
+  & .strip {
+    --rails: calc(var(--depth, 0) * 5px);
+
+    background-image: repeating-linear-gradient(to right, transparent 0 2px, var(--group-ink) 2px 5px);
+    background-repeat: no-repeat;
+    background-size: var(--rails) 100%;
+  }
+
+  & .layer {
+    padding-inline-start: calc(var(--rails) + 6px);
+  }
+
+  & .strip {
+    padding-inline-start: calc(var(--rails) + 10px);
+  }
+
+  & .group {
+    background-color: var(--group);
+    border-inline-start-color: transparent;
   }
 
   & .fader {

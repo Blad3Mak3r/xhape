@@ -19,7 +19,7 @@ fn the_grid_should_follow_the_show_and_what_plays() {
     let scene = show.scene();
     assert_eq!(scene.mode, Some(Mode::Vj));
     let grid = part(&scene, "grid");
-    let bottom = grid["layers"].as_array().unwrap().last().unwrap().clone();
+    let bottom = grid["rows"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(bottom["number"], 1);
     let cells = bottom["clips"].as_array().unwrap();
     assert!(cells.iter().any(|cell| cell["id"] == clip.as_str()));
@@ -37,6 +37,56 @@ fn the_grid_should_follow_the_show_and_what_plays() {
     let scene = show.scene();
     assert_eq!(part(&scene, "levels")[&layer]["audio"], 0.25);
     assert_eq!(part(&scene, "air")["playing"][0]["clip"], clip.as_str());
+}
+
+#[test]
+fn a_group_should_be_a_row_over_its_layers() {
+    let (_dir, app) = vj_app();
+    let layers: Vec<String> = project(&app)
+        .vj
+        .layers
+        .iter()
+        .map(|l| l.id.clone())
+        .collect();
+    let group_layers = |layers: &[String]| {
+        edit(
+            &app,
+            VjOp::GroupLayers {
+                layers: layers.to_vec(),
+            },
+        );
+    };
+    group_layers(&layers[..2]);
+    let outer = project(&app).vj.groups[0].id.clone();
+    group_layers(&layers[..1]);
+    let vj = project(&app).vj;
+    let inner = vj.groups.iter().find(|g| g.id != outer).unwrap().id.clone();
+    edit(
+        &app,
+        VjOp::GroupMaster {
+            group: outer.clone(),
+            value: 0.5,
+        },
+    );
+
+    let scene = scene::AppShow::new(&app).scene();
+
+    let grid = part(&scene, "grid");
+    let rows: Vec<(&str, Value)> = grid["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["id"].as_str().unwrap(), row["within"].clone()))
+        .collect();
+    let end = &rows[rows.len() - 4..];
+    let expected = [
+        (outer.as_str(), serde_json::json!([])),
+        (layers[1].as_str(), serde_json::json!([outer])),
+        (inner.as_str(), serde_json::json!([outer])),
+        (layers[0].as_str(), serde_json::json!([outer, inner])),
+    ];
+    assert_eq!(end, expected);
+    assert_eq!(part(&scene, "levels")[&outer]["master"], 0.5);
 }
 
 #[test]

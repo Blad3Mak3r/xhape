@@ -121,6 +121,8 @@ fn input(action: Action) -> Input {
         Action::Release { clip } => vj(Target::ClipLaunch { clip }, Command::Release),
         Action::Column { column } => vj(Target::ColumnLaunch { column }, Command::Press),
         Action::StopLayer { layer } => vj(Target::LayerStop { layer }, Command::Press),
+        Action::StopGroup { group } => Input::GroupStop(group),
+        Action::GroupColumn { group, column } => Input::GroupColumn { group, column },
         Action::StopAll => vj(Target::StopAll, Command::Press),
         Action::Deck { deck } => vj(Target::DeckSelect { deck }, Command::Press),
         Action::Fader {
@@ -135,6 +137,15 @@ fn input(action: Action) -> Input {
                 Target::LayerTransition { layer },
                 Command::Value(value * MAX_TRANSITION),
             ),
+        },
+        Action::GroupFader {
+            group,
+            fader,
+            value,
+        } => match fader {
+            Fader::Master => vj(Target::GroupMaster { group }, Command::Value(value)),
+            // The server lets only these two through.
+            _ => vj(Target::GroupOpacity { group }, Command::Value(value)),
         },
         Action::Master { value } => vj(Target::CompositionMaster, Command::Value(value)),
         Action::Blackout { on } => vj(Target::Blackout, Command::Switch(on)),
@@ -227,7 +238,8 @@ fn cue(cue: &Cue) -> Value {
 
 // ---- VJ ----
 
-/// The grid as the page draws it: the top layer first, and the clips of the deck shown.
+/// The grid as the page draws it: the top layer first, the header of a group over its first layer, and the clips of the
+/// deck shown.
 fn grid(project: &Project) -> Value {
     let vj = &project.vj;
     let deck = vj
@@ -236,76 +248,88 @@ fn grid(project: &Project) -> Value {
         .find(|deck| deck.id == vj.deck)
         .or(vj.decks.first());
     let columns = deck.map(|deck| deck.columns.as_slice()).unwrap_or_default();
-    let layers: Vec<Value> = vj
-        .layers
-        .iter()
-        .enumerate()
-        .rev()
-        .map(|(at, layer)| {
-            let clips: Vec<Value> = columns
-                .iter()
-                .enumerate()
-                .map(|(place, column)| {
-                    layer
-                        .clips
-                        .iter()
-                        .find(|clip| {
-                            if layer.global {
-                                clip.slot == Some(place)
-                            } else {
-                                clip.column.as_ref() == Some(&column.id)
-                            }
-                        })
-                        .map_or(Value::Null, |clip| {
-                            let (name, word) = match clip_label(clip, &project.videos, &vj.graphs) {
-                                ClipLabel::Named(name)
-                                | ClipLabel::Video(name)
-                                | ClipLabel::Graph(Some(name)) => (Some(name), None),
-                                ClipLabel::Generator(kind) => {
-                                    (None, Some(format!("generator.{kind}")))
-                                }
-                                ClipLabel::Graph(None) => {
-                                    (None, Some("generator.graphMissing".into()))
-                                }
-                            };
-                            let held = clip.trigger == xhape_project::vj::Trigger::Piano;
-                            json!({ "id": clip.id, "name": name, "word": word, "held": held })
-                        })
-                })
-                .collect();
-            json!({
-                "id": layer.id,
-                "number": at + 1,
-                "name": layer.name,
-                "color": layer.color.map(xhape_project::vj::LayerColor::rgb),
-                "clips": clips,
+    let mut rows = Vec::new();
+    let mut open: Vec<&str> = Vec::new();
+    for (at, layer) in vj.layers.iter().enumerate().rev() {
+        let mut path: Vec<_> = vj.group_chain(layer.group.as_deref()).collect();
+        path.reverse();
+        let within: Vec<&str> = path.iter().map(|group| group.id.as_str()).collect();
+        for (depth, group) in path.iter().enumerate() {
+            if open.get(..=depth) == Some(&within[..=depth]) {
+                continue;
+            }
+            rows.push(json!({
+                "group": true,
+                "id": group.id,
+                "number": vj.groups.iter().position(|g| g.id == group.id).map_or(0, |at| at + 1),
+                "name": group.name,
+                "within": within[..depth],
+                "folded": group.collapsed,
+            }));
+        }
+        let clips: Vec<Value> = columns
+            .iter()
+            .enumerate()
+            .map(|(place, column)| {
+                layer
+                    .clips
+                    .iter()
+                    .find(|clip| {
+                        if layer.global {
+                            clip.slot == Some(place)
+                        } else {
+                            clip.column.as_ref() == Some(&column.id)
+                        }
+                    })
+                    .map_or(Value::Null, |clip| {
+                        let (name, word) = match clip_label(clip, &project.videos, &vj.graphs) {
+                            ClipLabel::Named(name)
+                            | ClipLabel::Video(name)
+                            | ClipLabel::Graph(Some(name)) => (Some(name), None),
+                            ClipLabel::Generator(kind) => (None, Some(format!("generator.{kind}"))),
+                            ClipLabel::Graph(None) => (None, Some("generator.graphMissing".into())),
+                        };
+                        let held = clip.trigger == xhape_project::vj::Trigger::Piano;
+                        json!({ "id": clip.id, "name": name, "word": word, "held": held })
+                    })
             })
-        })
-        .collect();
+            .collect();
+        rows.push(json!({
+            "id": layer.id,
+            "number": at + 1,
+            "name": layer.name,
+            "within": within,
+            "color": layer.color.map(xhape_project::vj::LayerColor::rgb),
+            "clips": clips,
+        }));
+        open = within;
+    }
     let named = |id: &str, name: &Option<String>| json!({ "id": id, "name": name });
     json!({
         "decks": vj.decks.iter().map(|deck| named(&deck.id, &deck.name)).collect::<Vec<_>>(),
         "deck": deck.map(|deck| &deck.id),
         "columns": columns.iter().map(|column| named(&column.id, &column.name)).collect::<Vec<_>>(),
-        "layers": layers,
+        "rows": rows,
         "maxTransition": MAX_TRANSITION,
     })
 }
 
-/// The faders of each layer, from 0 to 1.
+/// The faders of each layer and of each group, from 0 to 1.
 fn levels(vj: &Vj) -> Value {
-    vj.layers
-        .iter()
-        .map(|layer| {
-            let level = json!({
-                "master": layer.master,
-                "video": layer.opacity,
-                "audio": layer.volume,
-                "transition": layer.transition / MAX_TRANSITION,
-            });
-            (layer.id.clone(), level)
-        })
-        .collect()
+    let layers = vj.layers.iter().map(|layer| {
+        let level = json!({
+            "master": layer.master,
+            "video": layer.opacity,
+            "audio": layer.volume,
+            "transition": layer.transition / MAX_TRANSITION,
+        });
+        (layer.id.clone(), level)
+    });
+    let groups = vj.groups.iter().map(|group| {
+        let level = json!({ "master": group.master, "video": group.opacity });
+        (group.id.clone(), level)
+    });
+    layers.chain(groups).collect()
 }
 
 /// What plays and what waits for its beat.
