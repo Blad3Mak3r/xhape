@@ -11391,6 +11391,10 @@ msgctxt "vj.mod.point.remove"
 msgid "Remove last point"
 msgstr "Quitar el último punto"
 
+msgctxt "vj.mod.curve.hint"
+msgid "Drag a point to move it. Double-click to add one, or on a point to remove it."
+msgstr "Arrastra un punto para moverlo. Haz doble clic para añadir uno, o sobre un punto para quitarlo."
+
 msgctxt "vj.mod.point"
 msgid "Point {0}"
 msgstr "Punto {0}"

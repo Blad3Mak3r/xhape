@@ -145,6 +145,10 @@ mod tests {
         assert_eq!(curve.points(), [[0.0, 1.0], [1.0, 0.0]]);
         let more = curve.with_point().unwrap();
         assert_eq!(more.points()[1], [0.5, 0.5]);
+        let put = curve.with_point_at([0.2, 7.0]).unwrap();
+        assert_eq!(put.points(), [[0.0, 1.0], [0.2, 1.0], [1.0, 0.0]]);
+        let full = Curve::new(&[[0.5, 0.5]; MAX_POINTS]).unwrap();
+        assert_eq!(full.with_point_at([0.2, 0.0]), None);
         // A point stays between its neighbours, and a jump is two points at one place.
         let jump = more.moved(1, [7.0, 1.0]).unwrap();
         assert_eq!(jump.points(), [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);

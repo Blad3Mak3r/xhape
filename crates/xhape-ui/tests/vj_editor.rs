@@ -186,6 +186,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             waits_for_the_beat();
             a_synced_clip_waits_for_the_beat_by_itself();
             faders_are_one_step_each();
+            an_envelope_is_drawn_with_the_pointer();
             groups_eject_their_clips();
             decks_and_columns();
             copies_and_deletes_from_the_keyboard();
@@ -306,6 +307,100 @@ fn faders_are_one_step_each() {
     until("one undo takes the whole drag back", move |e| {
         master(e) == 1.0
     });
+}
+
+/// The points of the first curve the inspector shows.
+fn curve(editor: &VjEditor) -> Vec<(f32, f32)> {
+    let leaves = editor.window().global::<DockData>().get_leaves();
+    leaves
+        .iter()
+        .flat_map(|leaf| leaf.rows.iter().collect::<Vec<_>>())
+        .find(|row| row.points.row_count() > 0)
+        .map(|row| row.points.iter().map(|at| (at.x, at.y)).collect())
+        .unwrap_or_default()
+}
+
+/// Drags with the left button from the middle of the point `nth` of the curve, a move at a time, or double-clicks
+/// `by` away from it when `twice`.
+fn on_point(nth: usize, by: (f32, f32), twice: bool) {
+    ui(move |editor| {
+        let window = editor.window();
+        let label = format!("Point {nth}");
+        let point = ElementHandle::find_by_accessible_label(window, &label)
+            .next()
+            .expect("the point is drawn");
+        let (at, size) = (point.absolute_position(), point.size());
+        let middle = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+        let button = PointerEventButton::Left;
+        let send = |event| window.window().dispatch_event(event);
+        let along =
+            |part: f32| LogicalPosition::new(middle.0 + by.0 * part, middle.1 + by.1 * part);
+        if twice {
+            let position = along(1.0);
+            send(WindowEvent::PointerMoved { position });
+            for _ in 0..2 {
+                send(WindowEvent::PointerPressed { position, button });
+                send(WindowEvent::PointerReleased { position, button });
+            }
+            return;
+        }
+        let position = along(0.0);
+        send(WindowEvent::PointerMoved { position });
+        send(WindowEvent::PointerPressed { position, button });
+        for part in [0.25, 0.5, 0.75, 1.0] {
+            let position = along(part);
+            send(WindowEvent::PointerMoved { position });
+        }
+        let position = along(1.0);
+        send(WindowEvent::PointerReleased { position, button });
+    });
+}
+
+fn an_envelope_is_drawn_with_the_pointer() {
+    // Tall enough for the whole panel, so that nothing has to be scrolled to.
+    let resize = |height: f32| {
+        ui(move |e| {
+            let size = LogicalSize::new(1600.0, height);
+            e.window()
+                .window()
+                .dispatch_event(WindowEvent::Resized { size });
+        });
+    };
+    resize(2400.0);
+    ui(|e| {
+        data(e).invoke_cell_selected(0, 0);
+        let leaves = e.window().global::<DockData>().get_leaves();
+        let row = leaves.iter().find_map(|leaf| {
+            let at = leaf.rows.iter().position(|row| row.a.can_modulate)?;
+            Some(leaf.first + at as i32)
+        });
+        let inspector = e.window().global::<InspectorData>();
+        inspector.invoke_modulate(row.expect("something to modulate"), 0);
+        pick(e, "Envelope");
+    });
+    let start = vec![(0.0, 0.0), (0.1, 1.0), (1.0, 0.0)];
+    let first = start.clone();
+    until("the curve is drawn", move |e| curve(e) == first);
+
+    on_point(2, (200.0, 30.0), false);
+    let dragged = ui(|e| curve(e));
+    assert!(dragged[1].0 > 0.15 && dragged[1].1 < 0.9, "{dragged:?}");
+    assert_eq!((dragged[0], dragged[2]), (start[0], start[2]));
+    // It stops at its neighbour.
+    on_point(2, (-500.0, 0.0), false);
+    assert_eq!(ui(|e| curve(e))[1].0, 0.0);
+    press(&[Key::Control], "z");
+    until("one undo takes a whole drag back", move |e| {
+        curve(e) == dragged
+    });
+    press(&[Key::Control], "z");
+    until("and another the first", move |e| curve(e) == start);
+
+    on_point(2, (60.0, 40.0), true);
+    until("a double click adds a point", |e| curve(e).len() == 4);
+    on_point(3, (0.0, 0.0), true);
+    until("and on a point removes it", |e| curve(e).len() == 3);
+    resize(900.0);
 }
 
 fn groups_eject_their_clips() {

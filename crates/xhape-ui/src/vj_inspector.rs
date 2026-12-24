@@ -21,7 +21,7 @@ use xhape_project::vj_mapping::Target;
 use crate::live::Say;
 use crate::{
     InspectorData, MasterChoice, MenuEntry, MenuKind, Segment, VjButton, VjNumber, VjParam,
-    VjWindow,
+    VjPoint, VjWindow,
 };
 
 /// A number being scrubbed by its handle: which, and what it was when the hand took hold of it.
@@ -194,6 +194,7 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
         fold: -1,
         count: Default::default(),
         dim: false,
+        points: ModelRc::default(),
     };
     match &row.control {
         Control::Head(head) => {
@@ -312,6 +313,17 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             param.kind = 6;
             param.on = *on;
             sig.push_str(&on.to_string());
+        }
+        Control::Curve { curve, smooth, .. } => {
+            param.kind = 17;
+            param.on = *smooth;
+            sig.push_str(&format!("{smooth}{:?}", curve.points()));
+            let points: Vec<VjPoint> = curve
+                .points()
+                .iter()
+                .map(|&[x, y]| VjPoint { x, y })
+                .collect();
+            param.points = ModelRc::from(Rc::new(VecModel::from(points)));
         }
         Control::Text {
             value, placeholder, ..
