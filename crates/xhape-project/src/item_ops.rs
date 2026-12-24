@@ -74,6 +74,11 @@ pub enum ItemOp {
         id: String,
         gain_db: f32,
     },
+    /// Puts a copy of an audio or video clip at `at` of the same track. Answers with the id of the copy.
+    DuplicateClip {
+        id: String,
+        at: u64,
+    },
     SetNoteText {
         id: String,
         text: String,
@@ -311,6 +316,9 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
         ItemOp::MoveItem { id, at } => track_ops::move_item(project, active, &id, at)?,
         ItemOp::SetClipGain { id, gain_db } => {
             track_ops::set_clip_gain(project, active, &id, gain_db)?;
+        }
+        ItemOp::DuplicateClip { id, at } => {
+            created = Some(track_ops::duplicate_clip(project, active, &id, at)?);
         }
         ItemOp::SetNoteText { id, text } => track_ops::set_note_text(project, active, &id, text)?,
         ItemOp::SetNoteLength { id, length } => {

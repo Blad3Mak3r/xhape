@@ -62,7 +62,7 @@ fn every_word_the_menus_use_should_have_its_text() {
 /// The rows of the right-click menus of the clips, lanes, headers and tabs, and the names of the tracks they add.
 #[test]
 fn every_word_the_context_menus_use_should_have_its_text() {
-    use xhape_app::timeline_view::context::{Spot, menu};
+    use xhape_app::timeline_view::context::{ClipSpot, Spot, menu};
     use xhape_app::timeline_view::lanes::Kind;
     use xhape_app::timeline_view::rails::Item;
     use xhape_project::{ClipCurve, CurvePoint, EnvCurve};
@@ -118,12 +118,18 @@ fn every_word_the_context_menus_use_should_have_its_text() {
                 muted,
                 unity: !muted,
                 snap: true,
-                add: Some(if muted {
-                    (ClipCurve::Volume, 0, 0.0)
-                } else {
-                    (ClipCurve::Opacity, 0, 0.0)
+                clip: Some(ClipSpot {
+                    here: Some(1),
+                    end: 2,
+                    of: if muted {
+                        ClipCurve::Volume
+                    } else {
+                        ClipCurve::Opacity
+                    },
+                    faded: [false; 2],
+                    add: Some((0, 0.0)),
+                    curves: vec![ClipCurve::Volume, ClipCurve::Opacity],
                 }),
-                curves: vec![ClipCurve::Volume, ClipCurve::Opacity],
             });
             spots.push(Spot::Header {
                 kind,
@@ -154,7 +160,11 @@ fn every_word_the_context_menus_use_should_have_its_text() {
     for spot in &spots {
         for item in menu(spot) {
             match item {
-                Item::Row { key, .. } | Item::Off { key } | Item::Sub { key, .. } => keys.push(key),
+                Item::Row { key, .. } | Item::Off { key } => keys.push(key),
+                Item::Sub { key, rows } => {
+                    keys.push(key);
+                    keys.extend(rows.into_iter().map(|(key, ..)| key));
+                }
                 Item::Rule => {}
             }
         }
