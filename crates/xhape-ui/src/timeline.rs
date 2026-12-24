@@ -454,9 +454,11 @@ impl TimelineView {
         );
         // An undo can take points away that were selected.
         if let Some((id, of, picked)) = &mut self.selected_point {
-            let count = self.lanes.index.get(id.as_str()).map_or(0, |&(l, i)| {
-                self.lanes.lanes[l].items[i].points(*of).len()
-            });
+            let count = self
+                .lanes
+                .index
+                .get(id.as_str())
+                .map_or(0, |&(l, i)| self.lanes.lanes[l].items[i].points(*of).len());
             picked.retain(|index| *index < count);
             if picked.is_empty() {
                 self.selected_point = None;
