@@ -84,7 +84,12 @@ impl Curve {
             .windows(2)
             .max_by(|a, b| (a[1][0] - a[0][0]).total_cmp(&(b[1][0] - b[0][0])))?;
         let x = (gap[0][0] + gap[1][0]) / 2.0;
-        Self::new(&[self.points(), &[[x, self.at(x, false)]]].concat()).ok()
+        self.with_point_at([x, self.at(x, false)])
+    }
+
+    /// The curve with one more keyframe, at `point`; `None` when it is full.
+    pub fn with_point_at(&self, point: Point) -> Option<Self> {
+        Self::new(&[self.points(), &[point]].concat()).ok()
     }
 
     /// The curve without its keyframe `at`; `None` when only two are left.

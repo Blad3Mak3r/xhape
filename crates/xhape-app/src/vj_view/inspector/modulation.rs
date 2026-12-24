@@ -308,6 +308,17 @@ fn envelope_rows(
         },
     ));
     let points = envelope.points;
+    let pick = change.clone();
+    out.push(row(
+        "curve",
+        Word::raw(""),
+        Control::Curve {
+            curve: points,
+            smooth: envelope.smooth,
+            set: Rc::new(move |points| pick(Envelope { points, ..envelope })),
+        },
+    ));
+    out.push(Row::note(format!("{id}/curveHint"), Word::key("vj.mod.curve.hint")).deep());
     for (at, [x, y]) in points.points().iter().copied().enumerate() {
         let coordinate = |tag: &str, value: f32, across: bool| {
             let pick = change.clone();
