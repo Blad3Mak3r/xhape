@@ -92,7 +92,7 @@ pub fn tapped_bpm(taps: &[f64]) -> Option<f64> {
         return None;
     }
     let mean = (taps[taps.len() - 1] - taps[0]) / (taps.len() - 1) as f64;
-    (mean > 0.0).then(|| 60_000.0 / mean)
+    (mean > 0.0).then_some(60_000.0 / mean)
 }
 
 /// Sets the tempo of the show to `change` of the one it has. It is kept in the show's timeline, so

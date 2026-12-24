@@ -214,7 +214,7 @@ impl Canvas {
         };
         let on = |surface: &Surface| selection.has(surface);
         let mut canvas = Self {
-            grid: tools.grid.then(|| {
+            grid: tools.grid.then_some({
                 (
                     tools.grid_width as f32 / size.0,
                     tools.grid_height as f32 / size.1,
