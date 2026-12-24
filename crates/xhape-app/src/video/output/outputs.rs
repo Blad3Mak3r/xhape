@@ -76,6 +76,9 @@ impl VideoOutputs {
         for output in gone {
             output.close();
         }
+        if document.is_none() {
+            self.release_live();
+        }
         let session = app.session().clone();
         for (output, route) in wanted.into_iter().zip(routes) {
             if self.closing.load(Ordering::Relaxed)
@@ -174,6 +177,20 @@ impl VideoOutputs {
             std::mem::take(&mut *self.outputs.lock().unwrap_or_else(PoisonError::into_inner));
         for output in outputs.into_values() {
             output.close();
+        }
+        self.release_live();
+    }
+
+    /// Closes the cameras and sources the screens and monitors show. The deck drops one only as it draws
+    /// without it, and with the show closed nothing draws.
+    pub(super) fn release_live(&self) {
+        if let Some(deck) = self
+            .deck
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            deck.release_live();
         }
     }
 

@@ -120,6 +120,7 @@ impl App {
         self.vj_learn_set(None);
         self.modulation.reset_project();
         self.video_output.reset_project();
+        crate::vj::live_sound::keep(&[]);
         Ok(result)
     }
 

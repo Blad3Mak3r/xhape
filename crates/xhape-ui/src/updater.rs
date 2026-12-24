@@ -118,8 +118,7 @@ fn relaunch() -> Result<(), String> {
         .args(std::env::args_os().skip(1))
         .spawn()
         .map_err(|err| err.to_string())?;
-    log::logger().flush();
-    std::process::exit(0)
+    crate::end()
 }
 
 #[cfg(test)]
