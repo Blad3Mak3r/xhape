@@ -38,6 +38,59 @@ impl TimelineView {
         self.update(window);
     }
 
+    /// The point the keys act on: the one pressed last, while its clip is the only one selected.
+    fn point(&self) -> Option<((usize, usize), ClipCurve, usize)> {
+        let (id, ..) = self.selected_point.as_ref()?;
+        let (of, index) = self.chosen(id)?;
+        let &at = self.lanes.index.get(id)?;
+        self.point_at(at, of, index).map(|_| (at, of, index))
+    }
+
+    /// Lets go of the point that was pressed last. False when there was none.
+    pub fn drop_point(&mut self, window: &EditorWindow) -> bool {
+        let had = self.selected_point.take().is_some();
+        if had {
+            self.update(window);
+        }
+        had
+    }
+
+    /// Delete with a point chosen: it goes, and the clip stays.
+    pub fn delete_point_request(&mut self) -> Option<Request> {
+        let ((l, i), of, index) = self.point()?;
+        self.selected_point = None;
+        Some(Request::EnvelopeRemove {
+            id: self.lanes.lanes[l].items[i].id.clone(),
+            of,
+            index,
+        })
+    }
+
+    /// An arrow key with a point chosen: it moves by `frames`, or its value by `steps` of 1 dB or 5 %. None when no
+    /// point is chosen; the request is none when there is no room to go.
+    pub fn nudge_point(&self, frames: i64, steps: i64) -> Option<Option<Request>> {
+        let ((l, i), of, index) = self.point()?;
+        let lane = &self.lanes.lanes[l];
+        let item = &lane.items[i];
+        let curves = lane.curves(item, self.px);
+        let (strip, points) = curves.iter().find(|(strip, _)| strip.of == of)?;
+        let was = &points[index];
+        let step = match of {
+            ClipCurve::Volume => 1.0,
+            ClipCurve::Opacity => 0.05,
+        };
+        let tick = was.at as f64 + frames as f64 * ENVELOPE_TICKS_PER_FRAME as f64;
+        let value = was.value + steps as f32 * step;
+        let to = &blocks::preview_move(points, index, tick, value, strip)[index];
+        Some((to != was).then(|| Request::EnvelopeMove {
+            id: item.id.clone(),
+            of,
+            index,
+            at: to.at as i64,
+            value: to.value,
+        }))
+    }
+
     /// The track whose header was clicked, when no item is selected.
     pub fn selected_track(&self) -> Option<&str> {
         self.selected_track.as_deref()

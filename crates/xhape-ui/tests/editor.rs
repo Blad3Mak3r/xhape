@@ -118,6 +118,12 @@ fn every_word_the_context_menus_use_should_have_its_text() {
                 muted,
                 unity: !muted,
                 snap: true,
+                add: Some(if muted {
+                    (ClipCurve::Volume, 0, 0.0)
+                } else {
+                    (ClipCurve::Opacity, 0, 0.0)
+                }),
+                curves: vec![ClipCurve::Volume, ClipCurve::Opacity],
             });
             spots.push(Spot::Header {
                 kind,

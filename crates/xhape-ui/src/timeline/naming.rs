@@ -41,16 +41,21 @@ impl TimelineView {
                 return spot;
             }
         }
+        self.drop_point(window);
         let Some(hit) = self.lanes.hit(self.px, cx, cy) else {
             return Where::Empty { playhead, snap };
         };
         let lane = &self.lanes.lanes[hit.lane];
         let (kind, track) = (lane.kind, lane.id.clone());
-        // Video clips have no menu of their own: the lane's.
-        if let Some((id, _)) = hit.item.filter(|_| kind != Kind::Video) {
+        if let Some((id, _)) = hit.item {
             let (l, i) = self.lanes.index[&id];
             let item = &self.lanes.lanes[l].items[i];
             let (at, muted, unity) = (item.start as u64, lane.muted, lane.gain_db == 0.0);
+            let add = self.new_point((l, i), (cx, cy));
+            let curves = [ClipCurve::Opacity, ClipCurve::Volume]
+                .into_iter()
+                .filter(|&of| !item.points(of).is_empty())
+                .collect();
             if !self.picked.contains(&id) {
                 self.picked_mark = None;
                 self.set_selection(window, vec![id.clone()]);
@@ -63,6 +68,8 @@ impl TimelineView {
                 muted,
                 unity,
                 snap,
+                add,
+                curves,
             };
         }
         Where::Lane {

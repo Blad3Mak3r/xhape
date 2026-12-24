@@ -421,6 +421,9 @@ impl CueEditor {
                 self.seek_to_offset(*frame);
                 return;
             }
+            Action::Edit(Request::EnvelopeAdd { id, of, at, .. }) => {
+                self.timeline.borrow_mut().choose_new(id, *of, *at);
+            }
             _ => {}
         }
         // Moving or removing the timelines waits until the show stops, as adding one does.

@@ -642,6 +642,8 @@ pub struct Slot {
     pub picture_shade: Vec<(f64, f64)>,
     pub sound_shade: Vec<(f64, f64)>,
     pub points: Vec<(f64, f64)>,
+    /// The point that was pressed last, which the keys act on. Set by the window, like `selected`.
+    pub chosen: Vec<(f64, f64)>,
     /// The flat lines of the curves with no points yet, shown while the clip is selected.
     pub idle: Vec<Vec<(f64, f64)>>,
     /// The bands of an offline clip, in the pixels of its box.

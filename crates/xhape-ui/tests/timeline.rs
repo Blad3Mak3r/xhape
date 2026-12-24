@@ -902,6 +902,27 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         assert_eq!(to, value);
         assert!(!data.get_rename_on());
     }
+    // The keys act on the point chosen, and on the clip again once it is let go.
+    let moved = |request| match request {
+        Some(Some(Request::EnvelopeMove { at, value, .. })) => (at, value),
+        other => panic!("the point moves, not {other:?}"),
+    };
+    assert_eq!(moved(view.nudge_point(25, 0)), (225_000, -18.0));
+    assert_eq!(moved(view.nudge_point(0, -1)), (200_000, -19.0));
+    assert!(matches!(
+        view.delete_point_request(),
+        Some(Request::EnvelopeRemove { index: 1, .. })
+    ));
+    assert!(view.nudge_point(1, 0).is_none(), "no point is chosen");
+    view.press(&window, at(200.0), top + y18, none);
+    assert!(view.release(&window).is_none());
+    assert!(view.nudge_point(1, 0).is_some());
+    view.press(&window, at(370.0), top + 80.0, none);
+    assert!(view.release(&window).is_none());
+    assert!(
+        view.delete_point_request().is_none(),
+        "the clip was pressed"
+    );
     // Pressing the point shows the handles that bend the line on both sides of it; a straight one has them on its thirds.
     view.press(&window, at(200.0), top + y18, none);
     assert!(view.release(&window).is_none());

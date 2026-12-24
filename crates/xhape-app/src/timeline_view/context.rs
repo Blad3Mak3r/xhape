@@ -6,6 +6,7 @@
 
 use xhape_project::{
     ClipCurve, CueTrackKind, CurvePoint, ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve,
+    ItemOp,
 };
 
 use super::edit::{NewTrack, Request};
@@ -24,6 +25,10 @@ pub enum Spot {
         muted: bool,
         unity: bool,
         snap: bool,
+        /// The point a clip would get there, as the curve, the tick of the file and the value.
+        add: Option<(ClipCurve, i64, f32)>,
+        /// The curves of a clip that have points.
+        curves: Vec<ClipCurve>,
     },
     /// The empty part of a lane: `at` is the frame under the pointer.
     Lane {
@@ -177,6 +182,37 @@ fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
     Some(row(key, action))
 }
 
+/// The rows of the curves of the clip `id`: a point where the pointer is, and taking away the ones it has.
+fn curve_rows(id: &str, add: Option<(ClipCurve, i64, f32)>, curves: &[ClipCurve]) -> Vec<Item> {
+    let mut rows = Vec::new();
+    if let Some((of, at, value)) = add {
+        let key = match of {
+            ClipCurve::Volume => "envelope.addHere",
+            ClipCurve::Opacity => "opacity.addHere",
+        };
+        let id = id.to_owned();
+        rows.push(row(
+            key,
+            Action::Edit(Request::EnvelopeAdd { id, of, at, value }),
+        ));
+    }
+    for &of in curves {
+        let key = match of {
+            ClipCurve::Volume => "envelope.remove",
+            ClipCurve::Opacity => "opacity.remove",
+        };
+        let id = id.to_owned();
+        rows.push(row(
+            key,
+            Action::Edit(Request::Item(ItemOp::ClearCurve { id, of })),
+        ));
+    }
+    if !rows.is_empty() {
+        rows.push(Item::Rule);
+    }
+    rows
+}
+
 /// A right click on the point `index` of a curve of `item`, with the playhead at the frame `playhead`.
 pub fn point_spot(item: &Clip, of: ClipCurve, index: usize, playhead: u64) -> Option<Spot> {
     let points = item.points(of);
@@ -208,19 +244,39 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             muted,
             unity,
             snap: on,
+            add,
+            curves,
         } => match kind {
-            Kind::Audio | Kind::Video => vec![
-                row("context.goToStart", Action::GoTo(*at)),
-                row("menu.split", Action::Key("split")),
-                row("context.renameClip", Action::RenameClip(id.clone())),
-                row("menu.renameTrack", Action::RenameTrack(track.clone())),
-                mute(track, *muted),
-                reset_volume(track, *unity),
-                Item::Rule,
-                delete_track(track, "context.deleteSong"),
-                Item::Rule,
-                snap(*on),
-            ],
+            Kind::Audio | Kind::Video => {
+                let audio = *kind == Kind::Audio;
+                let mut rows = vec![
+                    row("context.goToStart", Action::GoTo(*at)),
+                    row("menu.split", Action::Key("split")),
+                ];
+                if audio {
+                    rows.push(row("context.renameClip", Action::RenameClip(id.clone())));
+                }
+                rows.push(row("menu.renameTrack", Action::RenameTrack(track.clone())));
+                rows.push(mute(track, *muted));
+                if audio {
+                    rows.push(reset_volume(track, *unity));
+                }
+                rows.push(Item::Rule);
+                rows.extend(curve_rows(id, *add, curves));
+                rows.extend([
+                    delete_track(
+                        track,
+                        if audio {
+                            "context.deleteSong"
+                        } else {
+                            "menu.deleteTrack"
+                        },
+                    ),
+                    Item::Rule,
+                    snap(*on),
+                ]);
+                rows
+            }
             Kind::Voice => vec![
                 row(
                     "voice.duplicate",
@@ -529,6 +585,8 @@ mod tests {
             muted: false,
             unity: true,
             snap: true,
+            add: None,
+            curves: Vec::new(),
         }
     }
 
@@ -580,6 +638,40 @@ mod tests {
             keys(&menu(&item(Kind::Voice))),
             ["voice.duplicate", "menu.muteTrack", "-", "inspector.delete"]
         );
+    }
+
+    #[test]
+    fn a_video_clip_should_add_a_point_where_the_pointer_is_and_remove_its_curves() {
+        let mut spot = item(Kind::Video);
+        if let Spot::Item { add, curves, .. } = &mut spot {
+            *add = Some((ClipCurve::Opacity, 5_000, 0.5));
+            *curves = vec![ClipCurve::Opacity, ClipCurve::Volume];
+        }
+        let rows = menu(&spot);
+        assert_eq!(
+            keys(&rows),
+            [
+                "context.goToStart",
+                "menu.split",
+                "menu.renameTrack",
+                "menu.muteTrack",
+                "-",
+                "opacity.addHere",
+                "opacity.remove",
+                "envelope.remove",
+                "-",
+                "menu.deleteTrack",
+                "-",
+                "context.snap"
+            ]
+        );
+        assert!(matches!(
+            &rows[5],
+            Item::Row {
+                action: Action::Edit(Request::EnvelopeAdd { at: 5_000, .. }),
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -635,6 +727,8 @@ mod tests {
             muted: true,
             unity: false,
             snap: false,
+            add: None,
+            curves: Vec::new(),
         };
         let rows = menu(&spot);
         assert!(keys(&rows).contains(&"menu.unmuteTrack"));

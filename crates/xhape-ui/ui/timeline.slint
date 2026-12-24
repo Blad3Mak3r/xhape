@@ -88,6 +88,8 @@ export struct ClipSlot {
     // Where the curves with no points are, while the clip is selected.
     idle-path: string,
     points-path: string,
+    // The point the keys act on, over the others.
+    chosen-path: string,
     stripes-path: string,
     fades-path: string,
     bends-path: string,
@@ -437,6 +439,12 @@ component ClipBlock inherits Rectangle {
     if !root.slot.lod && root.slot.selected && root.slot.points-path != "": CurvePath {
         commands: root.slot.points-path;
         fill: Theme.ink;
+        weight: 2px;
+    }
+    if !root.slot.lod && root.slot.selected && root.slot.chosen-path != "": CurvePath {
+        commands: root.slot.chosen-path;
+        tone: Theme.ink;
+        fill: Theme.phosphor;
         weight: 2px;
     }
     // The grips of a clip under the pointer or selected: a notch on each edge, and a ring at each end

@@ -1467,6 +1467,14 @@ msgctxt "envelope.point.playhead"
 msgid "Move to the playhead"
 msgstr "Mover al cabezal"
 
+msgctxt "envelope.addHere"
+msgid "Add volume point here"
+msgstr "Añadir punto de volumen aquí"
+
+msgctxt "opacity.addHere"
+msgid "Add opacity point here"
+msgstr "Añadir punto de opacidad aquí"
+
 msgctxt "envelope.removePoint"
 msgid "Remove point"
 msgstr "Quitar punto"
