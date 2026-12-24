@@ -1,0 +1,9 @@
+[package]
+name = "xhape-ndi"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+description = "NDI video over the network: finding, receiving and sending, through the runtime the user installed"
+edition = "2024"
+
+[dependencies]
+libloading = "0.8"

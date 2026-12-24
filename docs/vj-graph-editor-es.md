@@ -141,7 +141,7 @@ Prueba **Plasma de shader**, un generador que es un único nodo Shader con dos c
 Un grafo generador puede traer una imagen de fuera con tres nodos y tratarla como cualquier otra (teñirla, desenfocarla, hacerle una clave, pasarla por **Desplazar**):
 
 - **Medio** reproduce un vídeo, o muestra una imagen o un SVG, de los medios del proyecto (**Archivo → Medios…** los lista). Elígelo en el Inspector. **Velocidad** (1 es normal) y **Desfase** (segundos) fijan dónde está el vídeo en el tiempo del clip: reproduce el fotograma `(tiempo × velocidad + desfase)` y vuelve a empezar al terminar. Son números que fijas o expones como controles; no se pueden conectar.
-- **Entrada en vivo** muestra la imagen más reciente de una cámara o capturadora, elegida en el Inspector. Se abre en el formato predeterminado del dispositivo, y un dispositivo que usan varios nodos o clips se abre una sola vez.
+- **Entrada en vivo** muestra la imagen más reciente de una cámara, una capturadora o una fuente NDI, elegida en el Inspector. Se abre en el formato predeterminado del dispositivo, y un dispositivo que usan varios nodos o clips se abre una sola vez.
 - **Texto** dibuja un bloque de texto: el texto, su tamaño (una fracción de la altura de la imagen), color, alineación y fuente. Es el mismo bloque que el generador **Texto**, en el centro de la imagen y en negrita.
 
 Cada uno tiene una entrada **Opacidad**, que puedes conectar, y la imagen se ajusta a la salida conservando su proporción, sin nada alrededor. Un archivo sin conexión, un medio que el proyecto ya no tiene o un dispositivo desconectado no muestran nada (una imagen transparente) y nunca dan error. El grafo guarda solo el id del medio o el nombre del dispositivo, así que un archivo `.xhapegraph` los conserva tal cual y no muestra nada en un proyecto que no tenga ese medio.
@@ -301,7 +301,7 @@ Estos dos recuerdan lo que dibujaron en el fotograma anterior. Consulta [Filtros
 | **Entrada A** | `inputA` | – | En un efecto, la imagen entrante; en un mezclador, lo que muestran las capas inferiores. |
 | **Entrada B** | `inputB` | – | En un mezclador, la capa que se fusiona. |
 | **Medio** | `media` | Velocidad, Desfase, Opacidad | Un vídeo, imagen o SVG del proyecto, ajustado a la salida. Solo en grafos generadores. Ver [Medios en grafos](#medios-en-grafos). |
-| **Entrada en vivo** | `liveInput` | Opacidad | La imagen más reciente de una cámara o capturadora. Solo en grafos generadores. |
+| **Entrada en vivo** | `liveInput` | Opacidad | La imagen más reciente de una cámara, una capturadora o una fuente NDI. Solo en grafos generadores. |
 | **Texto** | `text` | Opacidad | Un bloque de texto. Solo en grafos generadores. |
 
 ## Crea un generador de círculos

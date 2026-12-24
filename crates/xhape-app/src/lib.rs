@@ -52,6 +52,7 @@ pub use events::{Event, Events};
 pub use paths::Paths;
 pub use session::SharedSession;
 pub use xhape_audio::SharedAudio;
+pub use xhape_ndi as ndi;
 
 pub struct App {
     paths: Paths,
@@ -119,7 +120,7 @@ impl App {
     /// pixel mapping and the one that follows the project's screens with the output windows. They end when the app
     /// is dropped. Give the app its windowing (see [`Self::set_windowing`]) first.
     pub fn start_background(self: &Arc<Self>) {
-        self.restore_lighting_network();
+        self.restore_network();
         analysis::start(self);
         modulation::start(self);
         vj::link::start(self);

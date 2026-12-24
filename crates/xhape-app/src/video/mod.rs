@@ -16,7 +16,7 @@ pub use files::{
 };
 pub use frames::{FrameSource, FrameStreams};
 pub use output::{
-    Control, Display, MonitorFrame, MonitorTexture, OutputState, Scope, ScreenStatus,
+    Control, Display, MonitorFrame, MonitorTexture, NdiAudience, OutputState, Scope, ScreenStatus,
     SharedVideoOutput, Snapshot, VideoOutputStatus, VideoOutputs, gpu_shared, share_gpu,
     video_card_base,
 };

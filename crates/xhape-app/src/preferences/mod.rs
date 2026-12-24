@@ -48,6 +48,10 @@ pub struct Preferences {
     pub midi_clock: Option<MtcOutput>,
     /// The network interface Art-Net and sACN leave by; absent leaves it to the system.
     pub lighting_network: Option<NetworkInterface>,
+    /// The computers asked for NDI sources besides those of the local network, which announce
+    /// themselves: addresses separated by commas.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ndi_addresses: String,
     /// Open the last project again when Xhape starts; absent is on.
     pub reopen_last: Option<bool>,
     /// The folder Output > Snapshot saves into; absent is `Pictures/Xhape Snapshots`.

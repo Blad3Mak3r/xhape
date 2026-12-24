@@ -656,8 +656,8 @@ msgid "Network"
 msgstr "Red"
 
 msgctxt "prefs.networkHint"
-msgid "Choose the network interface Art-Net and sACN leave by. It is saved on this computer."
-msgstr "Elige la interfaz de red por la que salen Art-Net y sACN. Se guarda en este equipo."
+msgid "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."
+msgstr "Por dónde sale la iluminación de este equipo y dónde se buscan fuentes NDI. Se guarda en este equipo."
 
 msgctxt "prefs.lightnet"
 msgid "Art-Net and sACN"
@@ -2295,6 +2295,26 @@ msgctxt "setup.video.mainNote"
 msgid "In Automatic mode, the output opens in a window on Xhape’s display and fills any other display."
 msgstr "En modo automático, la salida se abre en una ventana en el monitor de Xhape y ocupa toda la pantalla en cualquier otro monitor."
 
+msgctxt "setup.video.ndi"
+msgid "NDI (network)"
+msgstr "NDI (red)"
+
+msgctxt "setup.video.ndiMissing"
+msgid "The NDI runtime is not installed on this computer. Get it in Preferences > Network, then start Xhape again."
+msgstr "El runtime de NDI no está instalado en este equipo. Consíguelo en Preferencias > Red y vuelve a abrir Xhape."
+
+msgctxt "setup.video.ndiOpen"
+msgid "Sending through NDI. Receivers: {0}."
+msgstr "Enviando por NDI. Receptores: {0}."
+
+msgctxt "setup.video.ndiPreview"
+msgid "Sending through NDI, in preview on a receiver. Receivers: {0}."
+msgstr "Enviando por NDI, en previo en un receptor. Receptores: {0}."
+
+msgctxt "setup.video.ndiProgram"
+msgid "Sending through NDI, on air on a receiver. Receivers: {0}."
+msgstr "Enviando por NDI, en el aire en un receptor. Receptores: {0}."
+
 msgctxt "setup.video.open"
 msgid "The output is open."
 msgstr "La salida está abierta."
@@ -3206,6 +3226,30 @@ msgstr "Entradas de audio"
 msgctxt "prefs.control"
 msgid "Remote control"
 msgstr "Control remoto"
+
+msgctxt "prefs.ndi"
+msgid "Look for NDI sources at"
+msgstr "Buscar fuentes NDI en"
+
+msgctxt "prefs.ndiHelp"
+msgid "Sources on this network appear by themselves. For computers on another network, type their IP addresses separated by commas."
+msgstr "Las fuentes de esta red aparecen solas. Para equipos de otra red, escribe sus direcciones IP separadas por comas."
+
+msgctxt "prefs.ndiInvalid"
+msgid "Type IP addresses separated by commas, such as 192.168.1.20."
+msgstr "Escribe direcciones IP separadas por comas, como 192.168.1.20."
+
+msgctxt "prefs.ndiRuntime"
+msgid "NDI runtime"
+msgstr "Runtime de NDI"
+
+msgctxt "prefs.ndiMissing"
+msgid "Not installed. Xhape needs it to receive and send NDI®. Install it, then start Xhape again."
+msgstr "No está instalado. Xhape lo necesita para recibir y enviar NDI®. Instálalo y vuelve a abrir Xhape."
+
+msgctxt "prefs.ndiGet"
+msgid "Download…"
+msgstr "Descargar…"
 
 msgctxt "prefs.video"
 msgid "Video & capture"
@@ -4750,6 +4794,10 @@ msgstr "Se aplica al salir del cuadro o con Ctrl+Intro. Define fn shade; source(
 msgctxt "graph.mediaFile"
 msgid "Video or image"
 msgstr "Vídeo o imagen"
+
+msgctxt "graph.liveDevice"
+msgid "Camera or NDI source"
+msgstr "Cámara o fuente NDI"
 
 msgctxt "graph.mediaNone"
 msgid "Choose a file"

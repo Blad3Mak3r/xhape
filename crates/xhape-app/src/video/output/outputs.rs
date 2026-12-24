@@ -87,8 +87,12 @@ impl VideoOutputs {
             {
                 break;
             }
-            let display = displays.iter().find(|(d, _)| d.id == route.display);
-            output.apply(app, route, display);
+            if route.display == NDI_DISPLAY {
+                output.apply_ndi(app, route);
+            } else {
+                let display = displays.iter().find(|(d, _)| d.id == route.display);
+                output.apply(app, route, display);
+            }
             if self.closing.load(Ordering::Relaxed) {
                 output.close();
             }
@@ -110,13 +114,17 @@ impl VideoOutputs {
             .into_iter()
             .map(|screen| {
                 let chosen = screen.display;
-                let missing = chosen
-                    .as_ref()
-                    .is_some_and(|id| !displays.iter().any(|d| &d.id == id));
-                let (open, error) = outputs
+                let missing = chosen.as_ref().is_some_and(|id| {
+                    if id == NDI_DISPLAY {
+                        !xhape_ndi::available()
+                    } else {
+                        !displays.iter().any(|d| &d.id == id)
+                    }
+                });
+                let output = outputs
                     .get(&screen.id)
-                    .filter(|output| Some(output.document.as_str()) == document.as_deref())
-                    .map_or((false, None), |output| output.state());
+                    .filter(|output| Some(output.document.as_str()) == document.as_deref());
+                let (open, error) = output.map_or((false, None), |output| output.state());
                 ScreenStatus {
                     id: screen.id,
                     name: screen.name,
@@ -125,6 +133,7 @@ impl VideoOutputs {
                     open,
                     missing,
                     error,
+                    ndi: output.and_then(|output| output.audience()),
                 }
             })
             .collect();

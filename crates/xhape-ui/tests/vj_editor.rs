@@ -254,10 +254,10 @@ fn waits_for_the_beat() {
     ui(|e| data(e).invoke_quantum_picked(2));
     hold_the_beat(true);
     click("Red", 0);
-    ui(|editor| {
-        let red = cell(editor, "Red").unwrap();
-        assert!(red.pending && !red.live, "it waits for the bar");
-        assert!((1..=4).contains(&red.wait_beats), "{}", red.wait_beats);
+    // What the watcher read just before the click may be drawn for a moment after it.
+    until("it waits for the bar", |e| {
+        cell(e, "Red")
+            .is_some_and(|red| red.pending && !red.live && (1..=4).contains(&red.wait_beats))
     });
     hold_the_beat(false);
     until("it plays at the bar", |e| {
@@ -281,7 +281,9 @@ fn a_synced_clip_waits_for_the_beat_by_itself() {
     });
     hold_the_beat(true);
     click("Tone", 0);
-    ui(|e| assert!(cell(e, "Tone").unwrap().pending, "it waits for the beat"));
+    until("it waits for the beat", |e| {
+        cell(e, "Tone").is_some_and(|cell| cell.pending && !cell.live)
+    });
     hold_the_beat(false);
     until("it plays at the beat", |e| {
         cell(e, "Tone").is_some_and(|cell| cell.live && !cell.pending)

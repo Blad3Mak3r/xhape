@@ -1,9 +1,9 @@
-use xhape_project::mapping::{MappingOp, MaskOp, ScreenOp, Size, VideoScreen};
+use xhape_project::mapping::{MappingOp, MaskOp, NDI_DISPLAY, ScreenOp, Size, VideoScreen};
 
 use super::super::select::{Selection, Surface};
 
 use super::*;
-use crate::video::{Display, ScreenStatus, VideoOutputStatus};
+use crate::video::{Display, NdiAudience, ScreenStatus, VideoOutputStatus};
 
 fn screen() -> VideoScreen {
     serde_json::from_value(serde_json::json!({
@@ -43,6 +43,7 @@ fn status() -> VideoOutputStatus {
             open: true,
             missing: false,
             error: None,
+            ndi: None,
         }],
         decoding: Some("cpu".into()),
     }
@@ -330,7 +331,8 @@ fn a_screen_names_its_display_and_a_pick_assigns_it() {
     let Body::Select { options, current } = &display.body else {
         panic!("not a select");
     };
-    assert_eq!(options.len(), 3);
+    // Off, the two displays and NDI.
+    assert_eq!(options.len(), 4);
     assert_eq!(*current, Some(2));
     let Outcome::Edit(Request::Screen(op), _) = display.picked(1) else {
         panic!("not an edit");
@@ -358,6 +360,29 @@ fn a_screen_names_its_display_and_a_pick_assigns_it() {
         panic!("not a removal");
     };
     assert_eq!((id.as_str(), after), ("s2", After::Screen("main".into())));
+}
+
+#[test]
+fn a_screen_sent_through_ndi_should_say_who_watches_and_have_no_window_mode() {
+    let (screen, mut status) = (screen(), status());
+    status.screens[0].chosen = Some(NDI_DISPLAY.into());
+    status.screens[0].ndi = Some(NdiAudience {
+        receivers: 2,
+        program: true,
+        preview: false,
+    });
+    let sent = rows(&Selection::default(), &context(&screen, &status));
+    let has = |rows: &[Row], word: &Word| rows.iter().any(|row| row.label == *word);
+    assert!(sent.iter().any(
+        |row| matches!(&row.body, Body::Select { options, current: Some(3) } if options.len() == 4)
+    ));
+    assert!(has(&sent, &Word::with("setup.video.ndiProgram", "2")));
+    assert!(!has(&sent, &Word::Key("setup.video.windowMode")));
+    // Without the runtime it says what to install.
+    status.screens[0].ndi = None;
+    status.screens[0].missing = true;
+    let missing = rows(&Selection::default(), &context(&screen, &status));
+    assert!(has(&missing, &Word::Key("setup.video.ndiMissing")));
 }
 
 #[test]

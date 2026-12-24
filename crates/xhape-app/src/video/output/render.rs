@@ -63,6 +63,8 @@ pub(super) struct Render {
     /// Runs what the platform wants on the main thread (making the window's surface again).
     pub(super) windowing: Arc<dyn Windowing>,
     pub(super) screen: Screen,
+    /// Sends what is drawn over the network, for a screen with no window.
+    pub(super) ndi: Option<ndi::Sending>,
     /// The id of the screen it draws, whose slices it shows.
     pub(super) screen_id: String,
     /// The open document and display that created this window.
@@ -144,7 +146,10 @@ impl Render {
                 self.metrics.add(self.screen.take_stats(), &gpu);
                 self.metrics.report(&self.screen_id);
             }
-            if !drawn {
+            if let Some(ndi) = &mut self.ndi {
+                // Receivers want a steady stream, black or not, and there is no display to wait for.
+                ndi.pace(&self.stop);
+            } else if !drawn {
                 // Nothing on show, or a window the system is not showing: no need for every refresh.
                 thread::sleep(Duration::from_millis(20));
             }
@@ -158,6 +163,9 @@ impl Render {
         self.metrics.lock += refreshing.elapsed();
         if !refreshed {
             self.metrics.paused();
+            if self.ndi.is_some() {
+                return false;
+            }
             let _ = self
                 .screen
                 .draw(&[], self.card_size, &[], &[], &Default::default());
@@ -299,13 +307,19 @@ impl Render {
         if card {
             cut_cards(quads.to_mut(), |at| on.contains(&at));
         }
-        let presented = self
-            .screen
-            .draw(&pictures, self.card_size, &quads, &self.masks, post)
-            .unwrap_or_else(|_| {
-                self.metrics.failed();
-                false
-            });
+        let presented = match &mut self.ndi {
+            Some(ndi) => {
+                let (size, masks) = (self.card_size, &self.masks);
+                ndi.send(&mut self.screen, &pictures, size, &quads, masks, post)
+            }
+            None => self
+                .screen
+                .draw(&pictures, self.card_size, &quads, &self.masks, post)
+                .unwrap_or_else(|_| {
+                    self.metrics.failed();
+                    false
+                }),
+        };
         if presented {
             self.frames.fetch_add(1, Ordering::Relaxed);
         }
@@ -493,6 +507,13 @@ impl Render {
         }
         with_logos(&mut card_slices, &self.session, self.probes.cache());
         let size = picture;
+        if let Some(ndi) = &mut self.ndi {
+            // Sent at the size of the composition, and at a rate the show's falls on.
+            self.size.store(pack(size), Ordering::Relaxed);
+            if let Some(timeline) = &self.timeline {
+                ndi.set_rate(timeline.timecode.frame_rate.fraction());
+            }
+        }
         if (size, &card_slices) != (self.card_size, &self.card_slices) {
             self.card_size = size;
             self.card_slices = card_slices;

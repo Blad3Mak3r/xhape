@@ -27,6 +27,8 @@ struct Data {
     control: ControlPrefs,
     links: [LinkState; 3],
     networks: Vec<NetworkInterface>,
+    /// What the NDI runtime of this computer says of itself, when there is one.
+    ndi: Option<String>,
     buses: Vec<(String, String)>,
     ltc: Vec<xhape_project::LtcSignal>,
     mtc: Vec<xhape_project::MtcSignal>,
@@ -516,6 +518,19 @@ impl Data {
                     "lightnetHelp"
                 });
                 rows.push(row);
+                let mut addresses = field("ndi", t("ndi"), p.ndi_addresses.clone());
+                addresses.detail = t("ndiHelp");
+                rows.push(addresses);
+                rows.push(PreferenceRow {
+                    id: "ndiget".into(),
+                    label: t("ndiRuntime"),
+                    detail: match &self.ndi {
+                        Some(version) => version.into(),
+                        None => t("ndiMissing"),
+                    },
+                    command: t("ndiGet"),
+                    ..Default::default()
+                });
             }
             "video" => {
                 let mut size = field(
@@ -786,6 +801,7 @@ impl Data {
             log::warn!("the network interfaces cannot be listed: {err}");
             Vec::new()
         });
+        self.ndi = xhape_app::ndi::version();
         self.inputs.clear();
         for device in app.voice_inputs(driver.clone()).unwrap_or_default() {
             for channel in device.channels {
@@ -893,6 +909,11 @@ impl Data {
                     ),
                 },
             },
+            "ndi" => Change::NdiAddresses { text },
+            "ndiget" => {
+                crate::links::open("ndi", "");
+                return Ok(());
+            }
             "mtcin" => Change::MtcIn {
                 port: self.ports.get((index - 1) as usize).cloned(),
             },

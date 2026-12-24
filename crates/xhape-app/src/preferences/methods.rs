@@ -26,6 +26,12 @@ impl Preferences {
     }
 }
 
+/// Looks for NDI sources on the computers at `addresses` too. Text that is not addresses, which only
+/// a file edited by hand holds, is none.
+fn look_for_ndi(addresses: &str) {
+    xhape_ndi::look_at(&xhape_ndi::addresses(addresses).unwrap_or_default());
+}
+
 fn use_network(interface: Option<NetworkInterface>) {
     match &interface {
         Some(NetworkInterface { name, address }) => {
@@ -55,8 +61,10 @@ impl App {
         self.read_preferences(|prefs| (prefs.ltc_in.clone(), prefs.mtc_in.clone()))
     }
 
-    /// Sends the lights by the interface the user chose, from the start.
-    pub(crate) fn restore_lighting_network(&self) {
+    /// Sends the lights by the interface the user chose, and looks for NDI sources where the user
+    /// said, from the start.
+    pub(crate) fn restore_network(&self) {
+        look_for_ndi(&self.read_preferences(|prefs| prefs.ndi_addresses.clone()));
         if let Some(interface) = self.read_preferences(|prefs| prefs.lighting_network.clone()) {
             use_network(Some(interface));
         }
@@ -82,6 +90,9 @@ impl App {
         next.revision = current.revision + 1;
         if next.lighting_network != current.lighting_network {
             use_network(next.lighting_network.clone());
+        }
+        if next.ndi_addresses != current.ndi_addresses {
+            look_for_ndi(&next.ndi_addresses);
         }
         *current = next.clone();
         drop(guard);

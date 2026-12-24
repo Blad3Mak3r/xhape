@@ -10,6 +10,7 @@ xhape-core = { path = "../xhape-core" }
 xhape-project = { path = "../xhape-project" }
 xhape-text = { path = "../xhape-text" }
 xhape-capture = { path = "../xhape-capture" }
+xhape-ndi = { path = "../xhape-ndi" }
 xhape-svg = { path = "../xhape-svg" }
 thiserror = "2.0.21"
 jpeg-encoder = "0.7"

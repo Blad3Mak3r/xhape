@@ -65,6 +65,26 @@ you choose another one. All screens share the decoded video.
 For shows with video clips, Show check warns when every screen is off and reports an error when an enabled screen’s
 saved display is disconnected.
 
+## Sending a screen through NDI
+
+Choose **NDI (network)** as the **Display** of a screen to send it over the network instead of opening a window. It works
+in CUE and VJ shows. Other programs and computers find it as `COMPUTER (Xhape - <screen name>)`, for example a video
+mixer, a streaming program or another Xhape.
+
+- Sending needs the free **NDI runtime** on this computer. **Preferences > Network** says whether it is installed and
+  has a button to download it; start Xhape again after installing it.
+- The picture is what a window of that screen would show, with its slices, soft edges, masks and test card. Its size is the
+  composition's, and its rate the project's, or twice the project's when that is 30 fps or less. It is sent without
+  transparency.
+- To send a clean copy while projecting, add a second screen and send that one: screens are independent, and up to eight
+  of them can be windows or NDI in any mix.
+- The sound of the main audio output goes with every screen sent, while the audio output runs. Timecode does not.
+- The screen's status says how many receivers it has and whether one has it in preview or on air.
+- NDI needs a wired gigabit network: a 1080p60 screen takes about 150 Mbit/s for each receiver. If nothing appears on the
+  other computer, let Xhape through the firewall.
+
+NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/).
+
 ## Reusing a video output
 
 Use **Export video output…** in **Preferences > Outputs > Video** or the VJ **Output** menu to save an
