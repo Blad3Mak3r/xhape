@@ -187,7 +187,7 @@ impl VjEditor {
                 todo.into_iter()
                     .filter_map(|(video, at)| {
                         let strip = app
-                            .video_poster_jpeg(&video, at)
+                            .video_poster_jpeg(&video, Some(at))
                             .inspect_err(|err| log::warn!("a thumbnail was not read: {err}"))
                             .ok()
                             .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg))?;

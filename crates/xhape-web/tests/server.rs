@@ -25,6 +25,10 @@ impl Show for Fake {
         self.scene.lock().unwrap().clone()
     }
 
+    fn picture(&self, clip: &str) -> Option<Vec<u8>> {
+        (clip == "c").then(|| b"picture".to_vec())
+    }
+
     fn act(&self, action: Action) {
         self.done.lock().unwrap().push(action);
     }
@@ -228,6 +232,33 @@ async fn an_operator_should_move_faders_within_their_range() {
         value: 0.5,
     };
     assert_eq!(bench.did(1).await, [moved]);
+}
+
+#[tokio::test]
+async fn a_picture_should_be_for_who_may_see_the_grid() {
+    let bench = Bench::new(Mode::Vj);
+    let cookie = bench.sign_in().await;
+    let get = async |clip: &str| {
+        let host = bench.server.address();
+        bench
+            .raw(&format!(
+                "GET /picture/{clip}?v=1 HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+            ))
+            .await
+    };
+    let mut socket = bench.open(&cookie).await;
+    hear(&mut socket, "you").await;
+    assert!(get("c").await.starts_with("HTTP/1.1 403"), "it waits");
+    let id = bench.devices.list()[0].id.clone();
+    bench.devices.approve(&id, Mode::Cue, Role::Operator);
+    assert!(
+        get("c").await.starts_with("HTTP/1.1 403"),
+        "not in this mode"
+    );
+    bench.devices.set_role(&id, Mode::Vj, Role::Viewer);
+    let answer = get("c").await;
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("picture"));
+    assert!(get("other").await.starts_with("HTTP/1.1 404"));
 }
 
 #[tokio::test]

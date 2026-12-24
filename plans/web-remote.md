@@ -68,7 +68,7 @@ into the show by itself when a setlist is prepared.
 
 **VJ.** The decks and the grid with the name of each clip and the colour of each layer, what plays and its progress, and the stop key of
 each layer; the M, V, A and T faders per layer; the groups with their columns, stop, fold and M and V faders, plus the composition master and blackout. On a phone the grid and the
-faders are two tabs. Clips have text only at first; still thumbnails are a later option (W12) that costs no video.
+faders are two tabs. Each clip has the still picture of the grid (W12), asked for once and kept by the browser; no video is sent.
 
 Both follow `DESIGN.md` (dark, phosphor for active, vermilion for live or fault) with touch targets of 44 px or more.
 
@@ -167,7 +167,7 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W9 | 3. VJ | M, V, A and T faders, composition master and blackout | done (#460) |
 | W10 | 4. Finish | `docs/web-remote.md` with its sidebar entry, `docs/privacy.md`, `PRODUCT.md` | done (#460) |
 | W11 | 4. Finish | Rehearsal with real phones and tablets on Windows and Linux: firewall prompt, Wi-Fi loss, many devices during playback | open |
-| W12 | Later | Still thumbnails on the clips of the VJ page | open (needs decision) |
+| W12 | 3. VJ | Still thumbnails on the clips of the VJ page | done (#460) |
 | W13 | Later | HTTPS with a certificate the user installs on each device; screen wake lock | open (needs decision) |
 
 Phases 1 to 3 land together.

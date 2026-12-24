@@ -235,6 +235,16 @@ impl Devices {
         found
     }
 
+    /// The device of `token`, if it is in and has a page open: it was looked at when it arrived.
+    pub(crate) fn approved(&self, token: &str) -> Option<Device> {
+        let token = hash(token);
+        self.lock()
+            .iter()
+            .find(|device| device.token == token)
+            .filter(|device| device.access == Access::Approved && device.online > 0)
+            .cloned()
+    }
+
     pub(crate) fn leave(&self, id: &str) {
         self.with(id, |device| {
             device.online = device.online.saturating_sub(1);

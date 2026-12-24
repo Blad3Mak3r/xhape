@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{DefaultBodyLimit, Extension, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, ORIGIN, REFERRER_POLICY,
     SET_COOKIE, USER_AGENT, X_CONTENT_TYPE_OPTIONS,
@@ -26,7 +26,7 @@ use axum::{Json, Router};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Semaphore, oneshot, watch};
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::devices::{Access, Devices, Peer, Refused};
@@ -48,6 +48,8 @@ const MAX_PER_ADDRESS: usize = 16;
 /// The longest message a page sends, and how many in a second.
 const MAX_MESSAGE: usize = 1024;
 const MAX_RATE: u32 = 400;
+/// Pictures of clips made at once: the show needs the processor more.
+const MAX_PICTURES: usize = 2;
 
 const COOKIE_NAME: &str = "xhape";
 /// Browsers keep no cookie for longer. It is given again on every visit.
@@ -98,6 +100,7 @@ struct Shared {
     /// None until the show was looked at for the first time.
     scene: watch::Sender<Option<Arc<Scene>>>,
     pages: AtomicUsize,
+    pictures: Semaphore,
 }
 
 /// The server while it listens. Dropping it closes every connection.
@@ -127,6 +130,7 @@ impl Server {
             devices,
             scene: watch::Sender::new(None),
             pages: AtomicUsize::new(0),
+            pictures: Semaphore::new(MAX_PICTURES),
         });
         let thread = std::thread::Builder::new()
             .name("xhape-web".into())
@@ -265,7 +269,8 @@ async fn accept(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
 fn router(shared: Arc<Shared>) -> Router {
     let mut router = Router::new()
         .route("/sign-in", post(sign_in))
-        .route("/ws", get(open_page));
+        .route("/ws", get(open_page))
+        .route("/picture/{clip}", get(picture));
     for (path, kind, contents) in FILES {
         router = router.route(
             path,
@@ -386,6 +391,38 @@ async fn sign_in(
             };
             (status, Json(refused)).into_response()
         }
+    }
+}
+
+/// The still picture of a clip, for a device that may see the grid. The page asks with a mark that changes with the
+/// picture, so its browser can keep it for good.
+async fn picture(
+    State(shared): State<Arc<Shared>>,
+    Path(clip): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let role = token(&headers)
+        .and_then(|token| shared.devices.approved(token))
+        .map_or(Role::None, |device| device.role(Mode::Vj));
+    if role == Role::None {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(_turn) = shared.pictures.acquire().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let show = Arc::clone(&shared.show);
+    let made = tokio::task::spawn_blocking(move || show.picture(&clip)).await;
+    match made {
+        Ok(Some(jpeg)) => (
+            [
+                (CONTENT_TYPE, "image/jpeg"),
+                (CACHE_CONTROL, "private, max-age=31536000, immutable"),
+                (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            jpeg,
+        )
+            .into_response(),
+        _ => (StatusCode::NOT_FOUND, [(CACHE_CONTROL, "no-store")]).into_response(),
     }
 }
 

@@ -9,6 +9,9 @@ const GROUP_FADERS = ["master", "video"];
 const SEND_MS = 33;
 /** How long a fader that was let go waits for Xhape to say its value back. */
 const SETTLE_MS = 400;
+/** How long after a picture could not be had it is asked for again, at first, and how many times. */
+const RETRY_MS = 2000;
+const RETRIES = 5;
 
 export function vjScreen(view, role) {
   const launches = role !== "viewer";
@@ -40,6 +43,8 @@ export function vjScreen(view, role) {
   );
 
   let cells = new Map();
+  /** The pictures on the grid, kept while it is drawn again so that they do not blink. */
+  let pictures = new Map();
   let columns = new Map();
   let strips = new Map();
   let composition = null;
@@ -115,8 +120,16 @@ export function vjScreen(view, role) {
     });
     groups = new Map();
     inGrid = [];
+    const before = pictures;
+    pictures = new Map();
+    const pictured = (clip) => {
+      const source = `/picture/${clip.id}?v=${clip.picture}`;
+      const node = before.get(source) ?? picture(source);
+      pictures.set(source, node);
+      return node;
+    };
     const lines = show.rows.flatMap((row) => {
-      const nodes = row.group ? groupLine(row, show) : layerLine(row);
+      const nodes = row.group ? groupLine(row, show) : layerLine(row, pictured);
       inGrid.push({ nodes, within: row.within });
       for (const id of row.group ? [] : row.within) groups.get(id).layers.add(row.id);
       return nodes;
@@ -165,7 +178,7 @@ export function vjScreen(view, role) {
     );
   }
 
-  function layerLine(layer) {
+  function layerLine(layer, pictured) {
     const name = nameOf(layer);
     const head = el(
       "div",
@@ -175,19 +188,18 @@ export function vjScreen(view, role) {
     );
     head.style.setProperty("--depth", layer.within.length);
     tint(head, layer);
-    return [head, ...layer.clips.map(cell)];
+    return [head, ...layer.clips.map((clip) => cell(clip, pictured))];
   }
 
-  function cell(clip) {
+  function cell(clip, pictured) {
     if (!clip) return el("span", { className: "empty" });
     const left = el("span", { className: "left" });
     const bar = el("progress", { max: 1, value: 0 });
     const node = el(
       "button",
       { className: "clip", disabled: !launches },
+      el("span", { className: "picture" }, ...(clip.picture ? [pictured(clip)] : []), left, bar),
       el("span", { className: "name" }, clip.word ? t(clip.word) : clip.name),
-      left,
-      bar,
     );
     if (clip.held) {
       left.textContent = t("clip.held");
@@ -271,6 +283,20 @@ const percent = (value) => `${Math.round(value * 100)} %`;
 
 function tint(node, layer) {
   if (layer.color) node.style.setProperty("--trace", `rgb(${layer.color.join(" ")})`);
+}
+
+/** A still picture that says nothing the name does not. It stays out of sight until it is there. */
+function picture(source) {
+  const node = el("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
+  let tries = 0;
+  node.addEventListener("load", () => node.classList.add("ready"));
+  node.addEventListener("error", () => {
+    if (tries >= RETRIES) return;
+    // The file may still be being read, or be missing for now.
+    setTimeout(() => (node.src = `${source}&try=${tries}`), RETRY_MS * 2 ** tries++);
+  });
+  node.src = source;
+  return node;
 }
 
 /** Plays a clip while the finger is on it. */

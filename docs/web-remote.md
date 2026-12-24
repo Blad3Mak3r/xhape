@@ -53,14 +53,16 @@ to a cue takes two taps: the cue, and then **Go to this cue**.
 
 ## The VJ page
 
-The grid of the deck with the clips by name, the layers and the columns. A tap launches a clip; a clip whose trigger is
-**Piano** plays while the finger is on it. There is no video on this page.
+The grid of the deck, with the still picture and the name of each clip, the layers and the columns. A tap launches a
+clip; a clip whose trigger is **Piano** plays while the finger is on it. No video is sent to this page: the pictures are
+the ones of the grid of Xhape and do not move.
 
 A [group](vj-mode.md#groups) has a row over its layers, with a key that stops all of them and a key for each column, which
 launches that column on the group only. A tap on its name folds it, on that device alone; at first it is as in Xhape.
 
-Each layer has its master, video, audio and transition faders, and each group its master and video. A fader moves as much as the finger does, so touching it
-does not make the level jump. What is moved here is moved in Xhape, and can be undone there.
+Each layer has its master, video, audio and transition faders, and each group its master and video. A fader moves as much
+as the finger does, so touching it does not make the level jump. What is moved here is moved in Xhape, and can be undone
+there.
 
 On a phone the clips and the faders are two tabs.
 

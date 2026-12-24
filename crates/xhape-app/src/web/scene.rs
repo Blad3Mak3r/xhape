@@ -2,6 +2,7 @@
 //! that the MIDI and OSC controllers use. Words are left to the page, which is in the language of the device: a name
 //! that is missing goes as the key of what to call it.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::{Value, json};
@@ -9,15 +10,16 @@ use xhape_core::Timecode;
 use xhape_engine::control::ControlAction;
 use xhape_engine::control_in::Input;
 use xhape_engine::cues::Cue;
-use xhape_project::Project;
-use xhape_project::vj::Vj;
+use xhape_project::vj::{Clip, Vj, resolved};
 use xhape_project::vj_mapping::{Command, Target};
+use xhape_project::{Project, VideoAsset};
 use xhape_web::{Action, Fader, Mode, Scene, Show};
 
 use crate::App;
 use crate::live_view::follow;
 use crate::show::ShowState;
 use crate::vj::{GridState, play_state};
+use crate::vj_view::cells::swatch;
 use crate::vj_view::grid::{ClipLabel, MAX_TRANSITION, clip_label, clock};
 
 pub struct AppShow {
@@ -27,6 +29,11 @@ pub struct AppShow {
 }
 
 type GridKey = (String, u64);
+
+/// The size of the picture of a generator.
+const SKETCH: (u16, u16) = (320, 180);
+/// The last bytes of a JPEG that is whole.
+const JPEG_END: [u8; 2] = [0xff, 0xd9];
 
 impl AppShow {
     pub fn new(app: &Arc<App>) -> Self {
@@ -91,6 +98,34 @@ impl Show for AppShow {
                 )],
             },
         }
+    }
+
+    /// What the cell of the clip shows in Xhape: the sketch of a generator, or the picture of its video.
+    fn picture(&self, clip: &str) -> Option<Vec<u8>> {
+        let app = self.app.upgrade()?;
+        let (generator, video) = {
+            let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
+            let project = session.vj_project()?;
+            let vj = resolved(&project.vj);
+            let (_, clip) = vj.find_clip(clip)?;
+            let video = project.videos.iter().find(|video| video.id == clip.asset);
+            (
+                clip.generator.clone(),
+                video.map(|video| (video.clone(), clip.thumbnail)),
+            )
+        };
+        if let Some(generator) = generator {
+            let (width, height) = SKETCH;
+            let pixels = swatch(&generator).pixels(width.into(), height.into());
+            return xhape_video::jpeg(&pixels, width, height).ok();
+        }
+        let (video, position) = video?;
+        let (_, jpeg) = app
+            .video_poster_jpeg(&video, position)
+            .inspect_err(|err| log::debug!("web remote: a clip has no picture: {err}"))
+            .ok()?;
+        // The window may be writing the same file: half a picture would stay in the browser.
+        jpeg.ends_with(&JPEG_END).then_some(jpeg)
     }
 
     fn act(&self, action: Action) {
@@ -241,7 +276,8 @@ fn cue(cue: &Cue) -> Value {
 /// The grid as the page draws it: the top layer first, the header of a group over its first layer, and the clips of the
 /// deck shown.
 fn grid(project: &Project) -> Value {
-    let vj = &project.vj;
+    // A clip that follows a master colour is pictured in the master's colour.
+    let vj = &*resolved(&project.vj);
     let deck = vj
         .decks
         .iter()
@@ -290,7 +326,13 @@ fn grid(project: &Project) -> Value {
                             ClipLabel::Graph(None) => (None, Some("generator.graphMissing".into())),
                         };
                         let held = clip.trigger == xhape_project::vj::Trigger::Piano;
-                        json!({ "id": clip.id, "name": name, "word": word, "held": held })
+                        json!({
+                            "id": clip.id,
+                            "name": name,
+                            "word": word,
+                            "held": held,
+                            "picture": picture_mark(clip, &project.videos),
+                        })
                     })
             })
             .collect();
@@ -312,6 +354,21 @@ fn grid(project: &Project) -> Value {
         "rows": rows,
         "maxTransition": MAX_TRANSITION,
     })
+}
+
+/// A mark that changes when the picture of `clip` does, so that a page asks for it again only then. A clip with
+/// nothing to show has none.
+fn picture_mark(clip: &Clip, videos: &[VideoAsset]) -> Option<String> {
+    let mut hasher = DefaultHasher::new();
+    if let Some(generator) = &clip.generator {
+        serde_json::to_string(generator).ok()?.hash(&mut hasher);
+    } else {
+        let video = videos.iter().find(|video| video.id == clip.asset)?;
+        video.id.hash(&mut hasher);
+        video.link.as_ref().map(|link| &link.path).hash(&mut hasher);
+        clip.thumbnail.map(f32::to_bits).hash(&mut hasher);
+    }
+    Some(format!("{:x}", hasher.finish()))
 }
 
 /// The faders of each layer and of each group, from 0 to 1.

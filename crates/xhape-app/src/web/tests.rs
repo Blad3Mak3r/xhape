@@ -40,6 +40,34 @@ fn the_grid_should_follow_the_show_and_what_plays() {
 }
 
 #[test]
+fn a_clip_should_have_a_picture_whose_mark_changes_with_it() {
+    let (_dir, app) = vj_app();
+    let video = drop_video(&app, "tone.mp4");
+    let show = scene::AppShow::new(&app);
+    let mark = |clip: &str| {
+        let grid = part(&show.scene(), "grid");
+        let rows = grid["rows"].as_array().unwrap().clone();
+        rows.iter()
+            .flat_map(|row| row["clips"].as_array().unwrap().clone())
+            .find(|cell| cell["id"] == clip)
+            .unwrap()["picture"]
+            .clone()
+    };
+    let first = mark(&video);
+    let picture = show.picture(&video).unwrap();
+    assert!(picture.starts_with(&[0xff, 0xd8]));
+    edit(
+        &app,
+        VjOp::ClipThumbnail {
+            clip: video.clone(),
+            at: Some(0.5),
+        },
+    );
+    assert_ne!(mark(&video), first);
+    assert!(show.picture("none").is_none());
+}
+
+#[test]
 fn a_group_should_be_a_row_over_its_layers() {
     let (_dir, app) = vj_app();
     let layers: Vec<String> = project(&app)

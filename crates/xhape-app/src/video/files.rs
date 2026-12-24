@@ -367,18 +367,18 @@ impl App {
         })
     }
 
-    /// The picture of a video at `position`, 0 to 1 of its length, as a JPEG strip of one: the thumbnail chosen for
-    /// a clip (see [`Self::video_thumbnails_jpeg`]).
+    /// The picture of a clip of a video as a JPEG: at `position`, 0 to 1 of its length, when one was chosen for it, else
+    /// the automatic one (see [`Self::video_thumbnails_jpeg`]). No window is told of the work.
     pub fn video_poster_jpeg(
         &self,
         asset: &VideoAsset,
-        position: f32,
+        position: Option<f32>,
     ) -> Result<(VideoThumbs, Vec<u8>)> {
         thumbs_jpeg(
             &self.session,
             &self.video_probes,
             asset,
-            Some(position),
+            position,
             &mut |_| (),
         )
     }

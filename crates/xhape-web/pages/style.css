@@ -660,7 +660,7 @@ progress {
   & .grid {
     display: grid;
     flex: 1;
-    grid-template-columns: 128px repeat(var(--columns), minmax(96px, 1fr));
+    grid-template-columns: 128px repeat(var(--columns), minmax(104px, 200px));
     gap: 3px;
     align-content: start;
     padding: 0 3px 3px 0;
@@ -784,28 +784,63 @@ progress {
   }
 
   & .clip {
-    display: grid;
-    grid-template-rows: 1fr auto auto;
-    gap: 2px;
-    align-items: start;
-    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
     overflow: hidden;
     font-size: 13px;
     text-align: start;
+
+    & > .name {
+      padding: 4px 6px;
+    }
+
+    & .picture {
+      position: relative;
+      display: block;
+      inline-size: 100%;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      background: var(--screen);
+    }
+
+    & img {
+      display: block;
+      inline-size: 100%;
+      block-size: 100%;
+      object-fit: cover;
+      opacity: 0;
+
+      &.ready {
+        opacity: 1;
+      }
+    }
 
     &:disabled {
       opacity: 1;
     }
 
+    /* What it says lies on the picture, over a dark that any picture lets read. */
     & .left {
-      min-block-size: 1.4em;
+      position: absolute;
+      inset-block-end: 6px;
+      inset-inline-end: 3px;
+      max-inline-size: calc(100% - 6px);
+      padding: 1px 4px;
       overflow: hidden;
       font-size: 11px;
-      color: var(--ink-dim);
       white-space: nowrap;
+      background: oklch(0.175 0.024 205 / 0.82);
+
+      &:empty {
+        display: none;
+      }
     }
 
     & progress {
+      position: absolute;
+      inset-block-end: 0;
+      inset-inline: 0;
       visibility: hidden;
     }
 

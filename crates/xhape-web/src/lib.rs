@@ -168,6 +168,9 @@ pub trait Show: Send + Sync + 'static {
     /// What there is to draw. Asked ten times a second while a device is connected, on a thread that may block.
     fn scene(&self) -> Scene;
 
+    /// The still picture of a clip as a JPEG, if it has one. Called on a thread that may block, a few at a time.
+    fn picture(&self, clip: &str) -> Option<Vec<u8>>;
+
     /// Does what a device that may do it asked for. It must not block.
     fn act(&self, action: Action);
 
