@@ -420,8 +420,8 @@ The music is decoded once and mixed in the same callback that renders LTC, on th
   `gainDb` as `10^(dB/20)`. The callback mixes in chunks of 256 frames held on the stack, adds the clips, clamps to
   -1..1 and writes left and right to `output.audio.channels` (one channel receives the mono sum); LTC then writes its
   own channel. A clip plays from `Clock::frames_to_samples(start)` up to its `length` (or the end of its audio),
-  reading its audio from the `offset`; `mixer::span` gives that range and the cues use it too, so both agree. A
-  `fadeIn` / `fadeOut` is a gain per sample shaped by `fadeInCurve` / `fadeOutCurve` (`mixer::fade_shape`; linear when
+  reading its audio from the `offset`; `mixer::span` gives that range and the cues use it too, so both agree. Fades are
+  points of the `envelope`; the `fadeIn` / `fadeOut` that an older project keeps for a file that was offline is a gain per sample shaped by `fadeInCurve` / `fadeOutCurve` (`mixer::fade_shape`; linear when
   absent): silent on the first sample of a fade in and the last of a fade out, whatever the curve.
   A clip's `envelope` is placed on the timeline when the programme is built (`mixer::Envelope`, points in samples
   from the audio file's origin, gains linear) and multiplies the fades and the clip gain per sample, with no allocation

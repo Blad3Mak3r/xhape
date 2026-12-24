@@ -19,7 +19,7 @@ pub struct Bezier {
 
 impl Bezier {
     /// The handles that leave a stretch between the heights `from` and `to` (0 to 1) straight.
-    fn straight(from: f64, to: f64) -> Self {
+    pub(crate) fn straight(from: f64, to: f64) -> Self {
         let third = (to - from) / 3.0;
         Self {
             x1: 1.0 / 3.0,
@@ -75,7 +75,8 @@ impl Bezier {
     }
 }
 
-/// How the gain of a fade runs between silence and full level (the level of the picture for a video clip).
+/// The shape of a fade of a project from before format 19, between silence and full level (the level of the picture for
+/// a video clip).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FadeCurve {
@@ -104,19 +105,6 @@ impl FadeCurve {
             Self::Exponential => x * x,
             Self::Bezier(bezier) => bezier.height(f64::from(x), 0.0, 1.0) as f32,
         }
-    }
-
-    /// The handles that draw this shape (nearly, for the sines), to bend it from there.
-    pub fn handles(self) -> Bezier {
-        const THIRD: f64 = 1.0 / 3.0;
-        let (x1, y1, x2, y2) = match self {
-            Self::Linear => return Bezier::straight(0.0, 1.0),
-            Self::EqualPower => (THIRD, std::f64::consts::FRAC_PI_6, 2.0 * THIRD, 0.0),
-            Self::SCurve => (0.364, 0.0, 0.636, 0.0),
-            Self::Exponential => (THIRD, 0.0, 2.0 * THIRD, -2.0 * THIRD),
-            Self::Bezier(bezier) => return bezier,
-        };
-        Bezier { x1, y1, x2, y2 }
     }
 }
 
@@ -244,6 +232,48 @@ pub fn opacity_at(points: &[CurvePoint], tick: f64) -> f32 {
     }
 }
 
+fn linear(db: f32) -> f64 {
+    if db <= ENVELOPE_MIN_DB {
+        0.0
+    } else {
+        10f64.powf(f64::from(db) / 20.0)
+    }
+}
+
+/// The gain of `points` at `tick` in dB, as the mixer's `gain_at` has it: in dB between two points unless one is
+/// silence. Never below silence.
+pub fn db_at(points: &[CurvePoint], tick: f64) -> f32 {
+    let Some(first) = points.first() else {
+        return 0.0;
+    };
+    let next = points.partition_point(|p| p.at as f64 <= tick);
+    if next == 0 {
+        return first.value;
+    }
+    let from = &points[next - 1];
+    let Some(to) = points.get(next) else {
+        return from.value;
+    };
+    let t = (tick - from.at as f64) / (to.at as f64 - from.at as f64);
+    if let EnvCurve::Bezier(_) = from.curve {
+        let height = |value| f64::from(gain_height(value));
+        let height = from.curve.between(t, height(from.value), height(to.value));
+        return gain_at_height(height as f32);
+    }
+    let u = from.curve.between(t, 0.0, 1.0);
+    let (a, b) = (linear(from.value), linear(to.value));
+    let gain = if a > 0.0 && b > 0.0 {
+        linear(from.value + ((to.value - from.value) as f64 * u) as f32)
+    } else {
+        a + (b - a) * u
+    };
+    if gain <= 0.0 {
+        ENVELOPE_MIN_DB
+    } else {
+        ((20.0 * gain.log10()) as f32).max(ENVELOPE_MIN_DB)
+    }
+}
+
 /// Height (0 to 1) against dB, as straight pieces: more travel around 0 dB than near silence. The faders and the volume
 /// curves share it.
 const TAPER: [(f32, f32); 5] = [
@@ -334,10 +364,11 @@ pub struct AudioClip {
     /// Frames of the asset the clip plays (trim out); absent means up to the end of the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<u64>,
-    /// Frames the clip takes to rise from silence; absent is 0 (a hard start).
+    /// The fades of a project from before format 19, which are now points of the envelope: they stay only while the file
+    /// cannot be read to know where the clip ends. Frames to rise from silence at the start; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_in: u64,
-    /// Frames the clip takes to fall to silence at its end; absent is 0 (a hard cut).
+    /// Frames to fall to silence at the end; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out: u64,
     /// Shape of the fade in; absent is a straight line.
@@ -401,10 +432,9 @@ pub struct VideoClip {
     /// How the video is sized into the composition; absent is [`VideoFit::Fit`].
     #[serde(default, skip_serializing_if = "VideoFit::is_fit")]
     pub fit: VideoFit,
-    /// Frames the picture takes to rise from black, or from what is below it; absent is 0 (a cut).
+    /// The fades of a project from before format 19, as [`AudioClip::fade_in`]; now they are points of the two curves.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_in: u64,
-    /// Frames the picture takes to fall to black, or to what is below it, at its end; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out: u64,
     /// Shape of the fade in; absent is a straight line.
@@ -419,6 +449,14 @@ pub struct VideoClip {
     /// The opacity drawn over the picture, which multiplies the fades; absent is full.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opacity: Vec<CurvePoint>,
+}
+
+impl VideoClip {
+    /// How many frames of a video of `video_frames` the clip shows, as [`AudioClip::played_frames`].
+    pub fn played_frames(&self, video_frames: u64) -> u64 {
+        let rest = video_frames.saturating_sub(self.offset);
+        self.length.map_or(rest, |length| length.min(rest))
+    }
 }
 
 /// How a clip's video is sized into the composition, as a media server sizes a clip into its
@@ -627,18 +665,6 @@ mod tests {
             }
         }
         assert!(EnvCurve::Hold.handles(0.0, 1.0).is_none());
-        for curve in [
-            FadeCurve::Linear,
-            FadeCurve::EqualPower,
-            FadeCurve::SCurve,
-            FadeCurve::Exponential,
-        ] {
-            let bent = FadeCurve::Bezier(curve.handles());
-            for x in [0.0, 0.1, 0.35, 0.5, 0.8, 1.0] {
-                let off = (bent.shape(x) - curve.shape(x)).abs();
-                assert!(off < 0.015, "{curve:?} at {x}: {off}");
-            }
-        }
     }
 
     #[test]

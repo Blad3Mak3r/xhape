@@ -670,13 +670,13 @@ fn the_menus_and_the_tabs_should_draw() {
     assert!(!data.get_selection_detail().is_empty());
 }
 
-/// The blocks of the clips (C3): fades with their curves, the envelope with its points, an offline clip, a DMX scene
+/// The blocks of the clips (C3): the envelope with its points, an offline clip, a DMX scene
 /// with its fade and a voice order, then the pointer taking the handles and the points.
 #[test]
 fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
     use xhape_app::timeline_view::edit::NewTrack;
     use xhape_app::timeline_view::lanes::Kind;
-    use xhape_project::{CueTrackKind, EnvCurve, EnvPoint, FadeCurve, TrackKind, VoiceOrder};
+    use xhape_project::{CueTrackKind, EnvCurve, EnvPoint, TrackKind, VoiceOrder};
     let Some(show) = std::env::var_os("XHAPE_SHOW").map(PathBuf::from) else {
         return;
     };
@@ -723,7 +723,7 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
             at: 300,
         },
     );
-    // The first song: fades with their curves and an envelope of three points.
+    // The first song: an envelope of three points.
     let timeline = &mut project.timelines[0];
     let mut clip_id = String::new();
     for track in &mut timeline.tracks {
@@ -739,10 +739,6 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
             TrackKind::Audio { clips } if clip_id.is_empty() => {
                 let clip = &mut clips[0];
                 clip.length = Some(400);
-                clip.fade_in = 60;
-                clip.fade_out = 90;
-                clip.fade_in_curve = FadeCurve::SCurve;
-                clip.fade_out_curve = FadeCurve::EqualPower;
                 clip.envelope = vec![
                     EnvPoint {
                         at: 60_000,
@@ -811,31 +807,8 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
     view.press(&window, at(150.0), top + 60.0, none);
     assert!(view.release(&window).is_none());
     assert_eq!(view.selection(), [clip_id.clone()]);
-    shoot(&window, 1366, 768, "c3-fades-envelope.png");
+    shoot(&window, 1366, 768, "c3-envelope.png");
 
-    // The fade in handle is at 60 frames, and dragging it to frame 80 asks for a fade that ends there.
-    let begin = view.lanes().lanes[lane].items[index].start;
-    view.press(&window, at(60.0), top + 4.0, none);
-    view.pointer(&window, at(80.0), top + 4.0, true);
-    match view.release(&window) {
-        Some(Request::Fade {
-            out: false,
-            video: false,
-            frame,
-            ..
-        }) => assert_eq!(frame, begin as u64 + 80),
-        other => panic!("a fade in to frame 80, not {other:?}"),
-    }
-    view.load(&window, &project, &state.active, &say);
-    // The fade out handle, 90 frames from the end of a 400 frame clip.
-    view.press(&window, at(310.0), top + 4.0, none);
-    view.pointer(&window, at(300.0), top + 4.0, true);
-    assert!(matches!(
-        view.release(&window),
-        Some(Request::Fade { out: true, .. })
-    ));
-    view.load(&window, &project, &state.active, &say);
-    // The point at 200 frames and -18 dB (a third of the way up the fader) moves, and the magnet keeps whole frames.
     let g = xhape_app::timeline_view::blocks::Geometry {
         width: 640.0,
         height: view.lanes().lanes[lane].h - 12.0,
@@ -847,6 +820,38 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         top: 0.0,
         g,
     };
+    // The end of the line, at 0 dB, dragged to frame 80 asks for a fade that ends there, and shows it meanwhile.
+    let begin = view.lanes().lanes[lane].items[index].start;
+    view.press(&window, start + 10.0, top + strip.y(0.0), none);
+    view.pointer(&window, at(80.0), top + 4.0, true);
+    let points = &view.lanes().lanes[lane].items[index].envelope;
+    assert_eq!((points[0].at, points[0].value), (0, -60.0));
+    assert_eq!((points[1].at, points[2].at), (80_000, 200_000));
+    shoot(&window, 1366, 768, "c3-fade-drag.png");
+    match view.release(&window) {
+        Some(Request::Fade {
+            out: false,
+            video: false,
+            frame,
+            ..
+        }) => assert_eq!(frame, begin as u64 + 80),
+        other => panic!("a fade in to frame 80, not {other:?}"),
+    }
+    view.load(&window, &project, &state.active, &say);
+    // The other end, at -3 dB; dropped on the edge it asks for nothing.
+    let last = start + 630.0;
+    view.press(&window, last, top + strip.y(-3.0), none);
+    view.pointer(&window, at(350.0), top + 4.0, true);
+    view.pointer(&window, at(400.0), top + 4.0, true);
+    assert!(view.release(&window).is_none());
+    view.press(&window, last, top + strip.y(-3.0), none);
+    view.pointer(&window, at(350.0), top + 4.0, true);
+    assert!(matches!(
+        view.release(&window),
+        Some(Request::Fade { out: true, .. })
+    ));
+    view.load(&window, &project, &state.active, &say);
+    // The point at 200 frames and -18 dB (a third of the way up the fader) moves, and the magnet keeps whole frames.
     let y18 = strip.y(-18.0);
     view.press(&window, at(200.0), top + y18, none);
     view.pointer(&window, at(220.0), top + y18 - 10.0, true);
@@ -918,6 +923,7 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
             Request::Fade {
                 id: clip_id.clone(),
                 video: false,
+                of: xhape_project::ClipCurve::Volume,
                 out: false,
                 frame: begin as u64 + 80,
             },
@@ -934,7 +940,8 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
     else {
         unreachable!()
     };
-    assert_eq!(clips.iter().find(|c| c.id == clip_id).unwrap().fade_in, 80);
+    let clip = clips.iter().find(|c| c.id == clip_id).unwrap();
+    assert_eq!((clip.envelope[0].at, clip.envelope[1].at), (0, 80_000));
     let removed = app
         .timeline_edit(
             project.clone(),

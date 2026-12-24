@@ -184,7 +184,7 @@ app's cache folder (`video/thumbs/<asset id>.jpg`), so opening the project again
 
 ## Sound
 
-The sound of a video plays with its clips, like an audio clip at 0 dB with the clip's fades and its volume curve. A video
+The sound of a video plays with its clips, like an audio clip at 0 dB with its volume curve. A video
 track has a fader, a level meter and an output in the routing, as an audio track does. Pulling the fader
 down silences the sound and leaves the picture; muting the track takes both away. FFmpeg decodes the
 video's main audio stream once (`xhape_video::audio_wav`), and the audio crate converts it to the
@@ -210,7 +210,7 @@ render thread (`xhape-video-output`, one per window, all sharing one `VideoDeck`
 `xhape-render`, from the top one down to the first opaque one that fills the composition (at most `MAX_LAYERS`, 16), one
 over another with alpha blending. Each frame is placed in the composition (`output.composition`, else the first video's
 size) as its clip's `fit` says (`xhape_render::placement`) and covers what is below by its layer's opacity, which the
-clip's `fadeIn` and `fadeOut` ramp from 0 on its first and last frame along their `fadeInCurve` / `fadeOutCurve` (`xhape_video::opacity`); outside its place the
+clip's `opacity` curve gives (`xhape_video::opacity`); outside its place the
 layers below show, and black under all of them. While the top clip of a track fades, the clip it overlaps on that track
 is drawn under it, which cross-fades them. With no slices the
 composition is fitted to the window keeping its shape, with black around it. It is black while the

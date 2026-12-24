@@ -5,7 +5,8 @@
 use serde::Deserialize;
 
 use super::error::{ProjectError, Result};
-use super::model::{AudioClip, ENVELOPE_TICKS_PER_FRAME, FadeCurve};
+use super::fades;
+use super::model::{AudioClip, ClipCurve, ENVELOPE_TICKS_PER_FRAME};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,12 +16,11 @@ pub enum ClipOp {
     TrimStart,
     /// Moves the end edge to the frame.
     TrimEnd,
-    /// The fade in ends at the frame.
+    /// Fades the volume in from the clip's start to the frame, unless it fades in already.
     FadeIn,
-    /// The fade out begins at the frame.
+    /// Fades the volume out from the frame to the clip's end, unless it fades out already.
     FadeOut,
-    /// Cuts the clip in two at the frame. A fade the cut falls inside of cannot be shared out, so
-    /// each half keeps what fits of it.
+    /// Cuts the clip in two at the frame.
     Split,
 }
 
@@ -42,6 +42,15 @@ pub fn apply(
     let length = clip.played_frames(asset_frames);
     let end = clip.start + length;
     let mut edited = clip.clone();
+    fades::settle_audio(&mut edited, length);
+    let was = fades::edges(clip.offset, length);
+    let fade = |edited: &mut AudioClip, out, edge| {
+        // A frame before the clip is no fade.
+        let to = (clip.offset + frame.max(clip.start) - clip.start) * ENVELOPE_TICKS_PER_FRAME;
+        fades::with_volume(&mut edited.envelope, |points| {
+            *points = fades::faded(points, ClipCurve::Volume, out, edge, to.min(was.1));
+        });
+    };
     match op {
         ClipOp::TrimStart => {
             if length == 0 {
@@ -64,27 +73,24 @@ pub fn apply(
             let length = frame.saturating_sub(clip.start).max(1).min(rest);
             edited.length = (length < rest || clip.offset > 0).then_some(length);
         }
-        ClipOp::FadeIn => edited.fade_in = frame.saturating_sub(clip.start),
-        ClipOp::FadeOut => edited.fade_out = end.saturating_sub(frame),
+        ClipOp::FadeIn => fade(&mut edited, false, was.0),
+        ClipOp::FadeOut => fade(&mut edited, true, was.1),
         ClipOp::Split => {
             if frame <= clip.start || frame >= end {
                 return Err(refused(clip, "the cut must fall inside the clip"));
             }
             edited.length = Some(frame - clip.start);
-            edited.fade_out = 0;
-            edited.fade_out_curve = FadeCurve::Linear;
             let mut second = AudioClip::new(new_id(), clip.asset.clone(), frame);
             second.gain_db = clip.gain_db;
             second.name = clip.name.clone();
             second.offset = clip.offset + frame - clip.start;
             second.length = Some(end - frame);
-            second.fade_out = clip.fade_out;
-            second.fade_out_curve = clip.fade_out_curve;
             // The points are counted from the file, so both halves read them where they were.
             let cut = clip.offset + frame - clip.start;
+            let envelope = std::mem::take(&mut edited.envelope);
             let within = |from: u64, to: u64| {
                 points_within(
-                    &clip.envelope,
+                    &envelope,
                     |point| point.at,
                     from * ENVELOPE_TICKS_PER_FRAME,
                     to * ENVELOPE_TICKS_PER_FRAME,
@@ -92,12 +98,13 @@ pub fn apply(
             };
             edited.envelope = within(clip.offset, cut);
             second.envelope = within(cut, clip.offset + length);
-            fit_fades(&mut edited, asset_frames);
-            fit_fades(&mut second, asset_frames);
             return Ok(vec![edited, second]);
         }
     }
-    fit_fades(&mut edited, asset_frames);
+    let now = fades::edges(edited.offset, edited.played_frames(asset_frames));
+    fades::with_volume(&mut edited.envelope, |points| {
+        fades::follow_edges(points, ClipCurve::Volume, was, now);
+    });
     Ok(vec![edited])
 }
 
@@ -116,13 +123,6 @@ pub(crate) fn points_within<P: Clone>(
         .partition_point(|point| at(point) < to)
         .min(points.len().saturating_sub(1));
     points.get(first..=last).unwrap_or_default().to_vec()
-}
-
-/// Keeps the fades inside the clip: the second one gives way to the first.
-fn fit_fades(clip: &mut AudioClip, asset_frames: u64) {
-    let length = clip.played_frames(asset_frames);
-    clip.fade_in = clip.fade_in.min(length);
-    clip.fade_out = clip.fade_out.min(length - clip.fade_in);
 }
 
 #[cfg(test)]
@@ -178,25 +178,29 @@ mod tests {
         assert_eq!(edit(&clip(), ClipOp::TrimEnd, 10).length, Some(1));
     }
 
-    #[test]
-    fn fades_should_never_overlap() {
-        let faded = edit(&clip(), ClipOp::TrimEnd, 200);
-        let faded = edit(&faded, ClipOp::FadeIn, 160);
-        let faded = edit(&faded, ClipOp::FadeOut, 120);
-        assert_eq!((faded.fade_in, faded.fade_out), (60, 40));
+    fn frames(clip: &AudioClip) -> Vec<(u64, f32)> {
+        let points = clip.envelope.iter();
+        points
+            .map(|p| (p.at / ENVELOPE_TICKS_PER_FRAME, p.gain_db))
+            .collect()
     }
 
     #[test]
-    fn a_fade_handle_at_the_edge_should_remove_the_fade() {
-        let faded = edit(&clip(), ClipOp::FadeIn, 150);
-        assert_eq!(edit(&faded, ClipOp::FadeIn, 100).fade_in, 0);
-    }
-
-    #[test]
-    fn trimming_should_shrink_the_fades_with_the_clip() {
-        let faded = edit(&edit(&clip(), ClipOp::FadeIn, 300), ClipOp::FadeOut, 900);
-        let trimmed = edit(&faded, ClipOp::TrimEnd, 150);
-        assert_eq!((trimmed.fade_in, trimmed.fade_out), (50, 0));
+    fn a_fade_should_be_points_that_go_with_the_edge() {
+        let faded = edit(&edit(&clip(), ClipOp::FadeIn, 150), ClipOp::FadeOut, 1000);
+        assert_eq!(
+            frames(&faded),
+            [(0, -60.0), (50, 0.0), (900, 0.0), (1000, -60.0)]
+        );
+        let trimmed = edit(&faded, ClipOp::TrimStart, 200);
+        let trimmed = edit(&trimmed, ClipOp::TrimEnd, 600);
+        assert_eq!(
+            frames(&trimmed),
+            [(100, -60.0), (150, 0.0), (400, 0.0), (500, -60.0)]
+        );
+        // Dragged no further than the edge there is none.
+        assert_eq!(edit(&clip(), ClipOp::FadeIn, 100), clip());
+        assert_eq!(edit(&clip(), ClipOp::FadeOut, 5000), clip());
     }
 
     #[test]
@@ -214,8 +218,8 @@ mod tests {
             (second.start, second.offset, second.length),
             (400, 300, Some(700))
         );
-        assert_eq!((first.fade_in, first.fade_out), (20, 0));
-        assert_eq!((second.fade_in, second.fade_out), (0, 100));
+        assert_eq!(frames(first), [(0, -60.0), (20, 0.0), (900, 0.0)]);
+        assert_eq!(frames(second), [(20, 0.0), (900, 0.0), (1000, -60.0)]);
         assert_eq!(second.id, "c2");
         // Both halves measure the asset from the same frame.
         assert_eq!(first.start - first.offset, second.start - second.offset);
@@ -232,29 +236,6 @@ mod tests {
             halves
                 .iter()
                 .all(|half| half.name.as_deref() == Some("Intro"))
-        );
-    }
-
-    #[test]
-    fn split_should_keep_each_fade_curve_with_its_own_half() {
-        let shaped = AudioClip {
-            fade_in: 20,
-            fade_out: 100,
-            fade_in_curve: FadeCurve::SCurve,
-            fade_out_curve: FadeCurve::Exponential,
-            ..clip()
-        };
-        let halves = apply(&shaped, ClipOp::Split, 400, ASSET, || "c2".into()).unwrap();
-        let [first, second] = &halves[..] else {
-            panic!("expected two clips")
-        };
-        assert_eq!(
-            (first.fade_in_curve, first.fade_out_curve),
-            (FadeCurve::SCurve, FadeCurve::Linear)
-        );
-        assert_eq!(
-            (second.fade_in_curve, second.fade_out_curve),
-            (FadeCurve::Linear, FadeCurve::Exponential)
         );
     }
 

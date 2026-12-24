@@ -22,16 +22,6 @@ export component WorkBar inherits Rectangle {
 
 // What a pool slot shows; see `xhape_app::timeline_view::lanes::Slot`. `kind` is 0 audio, 1 video, 2 notes, 3 MIDI,
 // 4 OSC, 5 DMX, 6 voice. `w` 0 is as wide as the label.
-// One fade, in the pixels of a box of its own that starts `x` from the clip's left edge and is `w` wide: the line and the
-// columns that shade what it takes away (`area-w` wide each).
-export struct FadeDraw {
-    x: length,
-    w: length,
-    line: string,
-    area: string,
-    area-w: length,
-}
-
 // The curves drawn over a clip, their points or their handles: a colour over a dark edge, to be read over any picture.
 component CurvePath inherits Rectangle {
     in property <string> commands;
@@ -53,26 +43,6 @@ component CurvePath inherits Rectangle {
         stroke: edge ? #000000.with-alpha(0.7) : root.tone;
         stroke-width: edge ? root.weight + 2px : root.weight;
         stroke-line-join: round;
-    }
-}
-
-// The drawing of one fade over a clip: the shade over what it takes away, and its line as that of the curves.
-component FadeLayer {
-    in property <FadeDraw> slot;
-    in property <bool> shown;
-    if root.shown && root.slot.line != "": Rectangle {
-        x: root.slot.x;
-        width: root.slot.w;
-        Path {
-            width: parent.width;
-            height: parent.height;
-            viewbox-width: self.width / 1px;
-            viewbox-height: self.height / 1px;
-            commands: root.slot.area;
-            stroke: #000000.with-alpha(0.55);
-            stroke-width: root.slot.area-w;
-        }
-        CurvePath { commands: root.slot.line; }
     }
 }
 
@@ -100,10 +70,8 @@ export struct ClipSlot {
     // The width of the fade bar of a DMX scene, and the state of a voice order: 1 no audio, 2 synced, 3 outdated.
     bar: length,
     state: int,
-    // Over a clip, in the pixels of its box, as the commands of a `Path`: the fades, the envelope and its points, the
-    // bands of an offline clip, the ends of the two fades, and the handles that bend the lines with what they end in.
-    fade-in: FadeDraw,
-    fade-out: FadeDraw,
+    // Over a clip, in the pixels of its box, as the commands of a `Path`: the curves and their points, the
+    // bands of an offline clip, the grips that make a fade, and the handles that bend the lines with what they end in.
     // What is under the lines of the curves, darkened: over the picture and over the waveform.
     picture-shade: string,
     sound-shade: string,
@@ -403,29 +371,11 @@ component ClipBlock inherits Rectangle {
         commands: root.slot.sound-shade;
         fill: @linear-gradient(180deg, #000000.with-alpha(0.55) 0%, #000000.with-alpha(0.25) 100%);
     }
-    FadeLayer { slot: root.slot.fade-in; shown: !root.slot.lod; width: parent.width; height: parent.height; }
-    FadeLayer { slot: root.slot.fade-out; shown: !root.slot.lod; width: parent.width; height: parent.height; }
     if !root.slot.lod && root.slot.selected && root.slot.idle-path != "": CurvePath {
         commands: root.slot.idle-path;
         tone: Theme.phosphor.with-alpha(0.6);
     }
     if !root.slot.lod && root.slot.envelope-path != "": CurvePath { commands: root.slot.envelope-path; }
-    if !root.slot.lod && root.slot.selected && root.slot.bends-path != "": CurvePath {
-        commands: root.slot.bends-path;
-        tone: Theme.ink;
-        weight: 1px;
-    }
-    if !root.slot.lod && root.slot.selected && root.slot.bend-grips-path != "": CurvePath {
-        commands: root.slot.bend-grips-path;
-        tone: Theme.ink;
-        fill: Theme.ink;
-        weight: 1px;
-    }
-    if !root.slot.lod && root.slot.selected && root.slot.points-path != "": CurvePath {
-        commands: root.slot.points-path;
-        fill: Theme.ink;
-        weight: 2px;
-    }
     if !root.slot.lod: Rectangle {
         x: 4px;
         y: min(13px, (parent.height - self.height) / 2);
@@ -460,7 +410,24 @@ component ClipBlock inherits Rectangle {
             }
         }
     }
-    // The grips of a clip under the pointer or selected: a notch on each edge, and a ring where each fade ends.
+    if !root.slot.lod && root.slot.selected && root.slot.bends-path != "": CurvePath {
+        commands: root.slot.bends-path;
+        tone: Theme.ink;
+        weight: 1px;
+    }
+    if !root.slot.lod && root.slot.selected && root.slot.bend-grips-path != "": CurvePath {
+        commands: root.slot.bend-grips-path;
+        tone: Theme.ink;
+        fill: Theme.ink;
+        weight: 1px;
+    }
+    if !root.slot.lod && root.slot.selected && root.slot.points-path != "": CurvePath {
+        commands: root.slot.points-path;
+        fill: Theme.ink;
+        weight: 2px;
+    }
+    // The grips of a clip under the pointer or selected: a notch on each edge, and a ring at each end
+    // of a curve that does not fade there, which makes the fade.
     if !root.slot.lod && !root.lane.collapsed && (root.slot.selected || root.slot.hot): Rectangle {
         x: 3px;
         y: parent.height / 2 - 8px;
@@ -475,7 +442,7 @@ component ClipBlock inherits Rectangle {
         height: 16px;
         background: Theme.ink;
     }
-    if !root.slot.lod && root.slot.fades-path != "" && (root.slot.selected || root.slot.hot): CurvePath {
+    if !root.slot.lod && root.slot.selected && root.slot.fades-path != "": CurvePath {
         commands: root.slot.fades-path;
         fill: Theme.ink;
         weight: 2px;

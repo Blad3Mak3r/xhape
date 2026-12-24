@@ -864,6 +864,17 @@ fn mixed(clips: &[AudioClip], asset: &Arc<Decoded>, frames: u64) -> Vec<f32> {
     left
 }
 
+/// `clip`, which plays from frame 7 to 87, with a fade of 10 frames in and one of 12 out.
+fn faded(clip: &AudioClip, asset_frames: u64) -> AudioClip {
+    [(ClipOp::FadeIn, 17), (ClipOp::FadeOut, 75)]
+        .into_iter()
+        .fold(clip.clone(), |clip, (op, frame)| {
+            let mut edited =
+                apply_clip_op(&clip, op, frame, asset_frames, || unreachable!()).unwrap();
+            edited.remove(0)
+        })
+}
+
 #[test]
 fn split_should_play_back_exactly_with_an_envelope_and_fade_curves() {
     let asset = Arc::new(Decoded {
@@ -876,10 +887,6 @@ fn split_should_play_back_exactly_with_an_envelope_and_fade_curves() {
     let mut original = AudioClip::new("c1", "a1", 7);
     original.offset = 13;
     original.length = Some(80);
-    original.fade_in = 10;
-    original.fade_out = 12;
-    original.fade_in_curve = FadeCurve::SCurve;
-    original.fade_out_curve = FadeCurve::Exponential;
     // Points counted from the file, which starts 13 frames before the clip does; the cuts below
     // fall between them, on a segment of every kind.
     original.envelope = vec![
@@ -889,12 +896,13 @@ fn split_should_play_back_exactly_with_an_envelope_and_fade_curves() {
         point(70, ENVELOPE_MIN_DB, EnvCurve::Slow),
         point(100, -3.0, EnvCurve::Linear),
     ];
-    for cut in [20, 33, 61] {
+    let original = faded(&original, asset_frames);
+    for cut in [12, 20, 33, 61] {
         let halves =
             apply_clip_op(&original, ClipOp::Split, cut, asset_frames, || "c2".into()).unwrap();
-        assert_eq!(
-            mixed(&halves, &asset, 100),
-            mixed(std::slice::from_ref(&original), &asset, 100),
+        // Not `assert_eq`, which would print every sample.
+        assert!(
+            mixed(&halves, &asset, 100) == mixed(std::slice::from_ref(&original), &asset, 100),
             "cut at {cut}"
         );
     }
@@ -914,15 +922,14 @@ fn split_should_play_back_exactly_like_the_clip_it_came_from() {
     let mut original = AudioClip::new("c1", "a1", 7);
     original.offset = 13;
     original.length = Some(80);
-    original.fade_in = 10;
-    original.fade_out = 12;
-    // Cuts clear of the fades, which stay with the half that holds them.
-    for cut in [20, 33, 61] {
+    let original = faded(&original, asset_frames);
+    // The first cut falls inside the fade in, which goes on in the second half.
+    for cut in [12, 20, 33, 61] {
         let halves =
             apply_clip_op(&original, ClipOp::Split, cut, asset_frames, || "c2".into()).unwrap();
-        assert_eq!(
-            mixed(&halves, &asset, 100),
-            mixed(std::slice::from_ref(&original), &asset, 100),
+        // Not `assert_eq`, which would print every sample.
+        assert!(
+            mixed(&halves, &asset, 100) == mixed(std::slice::from_ref(&original), &asset, 100),
             "cut at {cut}"
         );
     }

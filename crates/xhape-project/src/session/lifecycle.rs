@@ -260,6 +260,24 @@ impl Session {
         Ok((project, reset))
     }
 
+    /// The project and its baseline when a clip still has the fades of an older project, for [`crate::settle_fades`]:
+    /// the length of the media is read without the session locked.
+    pub fn old_fades(&self) -> Option<(Project, Project)> {
+        let document = self.document.as_ref()?;
+        crate::fades::has_old(&document.project)
+            .then(|| (document.project.clone(), document.baseline.clone()))
+    }
+
+    /// Takes the answer of [`Self::old_fades`] back, `before` being the project it gave, unless it changed since.
+    pub fn set_settled_fades(&mut self, before: &Project, project: Project, baseline: Project) {
+        if let Some(document) = &mut self.document
+            && document.project == *before
+        {
+            document.project = project;
+            document.baseline = baseline;
+        }
+    }
+
     /// Validates and remembers the latest state of the project being edited.
     pub fn update(&mut self, mut project: Project) -> Result<()> {
         if self

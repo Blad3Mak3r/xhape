@@ -1,4 +1,4 @@
-//! The drawing of the lanes: the tiles of the clips, the fades and the envelopes.
+//! The drawing of the lanes: the tiles of the clips, and the curves over them.
 
 use super::*;
 
@@ -80,72 +80,7 @@ pub(super) fn path(lines: &[Vec<(f64, f64)>]) -> SharedString {
     commands.into()
 }
 
-/// Width of the columns the part a fade takes away is shaded with, and the most columns one fade gets.
-const SHADE_PX: f64 = 2.0;
-const SHADE_COLUMNS: f64 = 1200.0;
-/// Room around a fade's line for its stroke.
-const FADE_MARGIN: f64 = 6.0;
-
-/// What is drawn for one fade, in the pixels of a box of its own: it starts `x` pixels from the clip's left edge and is
-/// `width` wide. The GPU renderer draws a path as big as a long clip out of place, so each fade gets only its own width.
-#[derive(Default)]
-pub(super) struct FadeDrawing {
-    x: f64,
-    width: f64,
-    line: SharedString,
-    area: SharedString,
-    area_width: f64,
-}
-
-pub(super) fn fade_draw(line: &[(f64, f64)]) -> FadeDraw {
-    let drawing = fade_drawing(line);
-    FadeDraw {
-        x: len(drawing.x),
-        w: len(drawing.width),
-        line: drawing.line,
-        area: drawing.area,
-        area_w: len(drawing.area_width),
-    }
-}
-
-pub(super) fn fade_drawing(line: &[(f64, f64)]) -> FadeDrawing {
-    let Some(first) = line.first() else {
-        return FadeDrawing::default();
-    };
-    let x = first.0 - FADE_MARGIN;
-    let local: Vec<(f64, f64)> = line.iter().map(|&(px, py)| (px - x, py)).collect();
-    let (first, last) = (local[0], local[local.len() - 1]);
-    // The part a fade takes away is above its line: stroked columns, because the GPU renderer does not fill a large
-    // concave shape right and draws strokes well.
-    let step = SHADE_PX.max((last.0 - first.0) / SHADE_COLUMNS);
-    let mut area = String::new();
-    let mut segment = 0;
-    let mut column = first.0 + step / 2.0;
-    while column < last.0 + 1.0 {
-        while segment + 2 < local.len() && local[segment + 1].0 < column {
-            segment += 1;
-        }
-        let ((x0, y0), (x1, y1)) = (local[segment], local[segment + 1]);
-        let y = if x1 > x0 {
-            y0 + (y1 - y0) * ((column - x0) / (x1 - x0)).clamp(0.0, 1.0)
-        } else {
-            y0
-        };
-        if y > 0.5 {
-            let _ = write!(area, "M {column:.1} 0 L {column:.1} {y:.1} ");
-        }
-        column += step;
-    }
-    FadeDrawing {
-        x,
-        width: last.0 + FADE_MARGIN,
-        line: path(std::slice::from_ref(&local)),
-        area: area.into(),
-        area_width: step,
-    }
-}
-
-/// The rings that mark the points of a curve and the ends of the fades, centred on `points`.
+/// The rings that mark the points of a curve and the grips that make a fade, centred on `points`.
 pub(super) fn circles(points: &[(f64, f64)]) -> SharedString {
     const RADIUS: f64 = 4.0;
     let mut commands = String::new();

@@ -10,20 +10,12 @@ use serde::Deserialize;
 use super::error::{ProjectError, Result};
 use super::model::{
     AudioAsset, AudioClip, ClipCurve, CurvePoint, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, EnvCurve,
-    EnvPoint, FadeCurve, MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
+    EnvPoint, MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
 };
 use super::track_ops;
 
 /// The most characters a track's name can have.
 pub const MAX_TRACK_NAME: usize = 64;
-
-/// Which end of a clip a fade is at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Fade {
-    In,
-    Out,
-}
 
 /// An operation on a clip, a note or a track of the active timeline (and on the project's audio
 /// files and name). Positions of curve points are in thousandths of a frame from the start of
@@ -40,11 +32,6 @@ pub enum ItemOp {
     RenameClip {
         id: String,
         name: String,
-    },
-    SetFadeCurve {
-        id: String,
-        fade: Fade,
-        curve: FadeCurve,
     },
     /// A point at `at` of the curve `of`, in its place in the order. Refused where there is one already, or when the
     /// curve is full.
@@ -254,20 +241,6 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
             let name = tidy(&name, MAX_CLIP_NAME);
             clip_mut(project, active, &id)?.name = (!name.is_empty()).then_some(name);
         }
-        ItemOp::SetFadeCurve { id, fade, curve } => {
-            let audio = clip_mut(project, active, &id).is_ok();
-            let (fade_in, fade_out) = if audio {
-                let clip = clip_mut(project, active, &id)?;
-                (&mut clip.fade_in_curve, &mut clip.fade_out_curve)
-            } else {
-                let clip = video_clip_mut(project, active, &id)?;
-                (&mut clip.fade_in_curve, &mut clip.fade_out_curve)
-            };
-            match fade {
-                Fade::In => *fade_in = curve,
-                Fade::Out => *fade_out = curve,
-            }
-        }
         ItemOp::AddCurvePoint { id, of, at, value } => {
             let (at, value) = (at.max(0) as u64, tidy_value(of, value)?);
             edit_curve(project, active, &id, of, |points| {
@@ -309,9 +282,16 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
             })?;
         }
         ItemOp::RemoveCurvePoint { id, of, index } => {
+            let floor = tidy_value(of, f32::MIN)?;
             edit_curve(project, active, &id, of, |points| {
                 point_mut(points, index)?;
                 points.remove(index);
+                // The silent end of a fade alone would silence the whole clip.
+                if let [last] = &points[..]
+                    && last.value <= floor
+                {
+                    points.clear();
+                }
                 Ok(())
             })?;
         }
@@ -470,44 +450,17 @@ mod tests {
     }
 
     #[test]
-    fn set_fade_curve_should_reach_a_video_clip() {
-        let mut session = Session::default();
-        session
-            .update(crate::model::tests::video_project())
-            .unwrap();
-        let project = edit(
-            &mut session,
-            ItemOp::SetFadeCurve {
-                id: "cv".into(),
-                fade: Fade::Out,
-                curve: FadeCurve::SCurve,
-            },
-        )
-        .unwrap();
-        let TrackKind::Video { clips } = &project.timelines[0].tracks.last().unwrap().kind else {
-            panic!("the last track is video");
-        };
-        assert_eq!(
-            (clips[0].fade_in_curve, clips[0].fade_out_curve),
-            (FadeCurve::Linear, FadeCurve::SCurve)
-        );
-    }
-
-    #[test]
-    fn set_fade_curve_should_set_the_curve_of_one_end() {
+    fn removing_a_point_should_not_leave_the_silent_end_of_a_fade_alone() {
         let mut session = session();
-        let set = |fade, curve| ItemOp::SetFadeCurve {
+        add(&mut session, 0, -60.0).unwrap();
+        add(&mut session, 5000, 0.0).unwrap();
+        let of = ClipCurve::Volume;
+        let remove = |index| ItemOp::RemoveCurvePoint {
             id: "c1".into(),
-            fade,
-            curve,
+            of,
+            index,
         };
-        let project = edit(&mut session, set(Fade::In, FadeCurve::SCurve)).unwrap();
-        assert_eq!(
-            (clip(&project).fade_in_curve, clip(&project).fade_out_curve),
-            (FadeCurve::SCurve, FadeCurve::Linear)
-        );
-        let project = edit(&mut session, set(Fade::Out, FadeCurve::Exponential)).unwrap();
-        assert_eq!(clip(&project).fade_out_curve, FadeCurve::Exponential);
+        assert!(points(&edit(&mut session, remove(1)).unwrap()).is_empty());
     }
 
     #[test]
@@ -719,18 +672,6 @@ mod tests {
                 index: 2,
                 at: 1500,
                 value: -6.5
-            }
-        );
-        let fade: ItemOp = serde_json::from_str(
-            r#"{"op":"setFadeCurve","id":"c1","fade":"out","curve":"equalPower"}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            fade,
-            ItemOp::SetFadeCurve {
-                id: "c1".into(),
-                fade: Fade::Out,
-                curve: FadeCurve::EqualPower
             }
         );
         // A value the window leaves out is none, and a null is none too.

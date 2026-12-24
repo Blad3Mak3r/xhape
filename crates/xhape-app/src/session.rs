@@ -194,7 +194,7 @@ impl App {
         let _voice = self.voice_transition()?;
         let opened = path.clone();
         let voice_directory = self.paths.data.join("generated-voice");
-        let state = self.replace_project(expected, move |s| {
+        let mut state = self.replace_project(expected, move |s| {
             let (project, reset) = s.open_prepared_with(&path, repair, |next, project| {
                 for generation in project
                     .timelines
@@ -224,6 +224,9 @@ impl App {
                 active: s.active(),
             })
         })?;
+        if let Some(project) = self.settle_fades() {
+            state.project = project;
+        }
         log::info!("opened {}", opened.display());
         self.recents_remember(&opened);
         self.video_extract_embedded();
@@ -382,6 +385,29 @@ impl App {
             s.update(project)?;
             s.item_edit(op)
         })
+    }
+
+    /// Turns the fades of a project from before format 19 into points of the curves of its clips. Answers with the
+    /// project when there were any.
+    pub(crate) fn settle_fades(&self) -> Option<Project> {
+        let lock = || self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let (before, mut baseline) = lock().old_fades()?;
+        let mut project = before.clone();
+        for project in [&mut project, &mut baseline] {
+            xhape_project::settle_fades(
+                project,
+                |asset, rate| {
+                    let samples = self.samples_of(asset)?;
+                    Some(Clock::new(ENGINE_RATE, rate).samples_to_frames(samples))
+                },
+                |asset, rate| {
+                    self.video_probes
+                        .timeline_frames(&self.session, asset, rate)
+                },
+            );
+        }
+        lock().set_settled_fades(&before, project.clone(), baseline);
+        Some(project)
     }
 
     /// How long the media of the clips of the active timeline lasts, in frames of it, for those

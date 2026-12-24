@@ -49,7 +49,7 @@ impl App {
     pub fn media_relink(&self, project: Project, id: &str, path: &Path) -> Result<Relinked> {
         log::info!("relinking media to {}", path.display());
         let before = project.clone();
-        let relinked = self.run(|s| {
+        let mut relinked = self.run(|s| {
             s.update(project)?;
             let (state, found) = s.media_relink(id, path)?;
             let missing = xhape_project::media::offline_ids(&state.project).len();
@@ -61,6 +61,9 @@ impl App {
         })?;
         self.video_forget_thumbnails(&before, &relinked.state.project);
         self.video_media_changed();
+        if let Some(project) = self.settle_fades() {
+            relinked.state.project = project;
+        }
         Ok(relinked)
     }
 
@@ -68,7 +71,7 @@ impl App {
     pub fn media_search_folder(&self, project: Project, folder: &Path) -> Result<Relinked> {
         log::info!("searching {} for media", folder.display());
         let before = project.clone();
-        let relinked = self.run(|s| {
+        let mut relinked = self.run(|s| {
             s.update(project)?;
             let (state, found, missing) = s.media_search(folder)?;
             Ok(Relinked {
@@ -79,6 +82,9 @@ impl App {
         })?;
         self.video_forget_thumbnails(&before, &relinked.state.project);
         self.video_media_changed();
+        if let Some(project) = self.settle_fades() {
+            relinked.state.project = project;
+        }
         Ok(relinked)
     }
 

@@ -13,12 +13,12 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::rc::Rc;
 
-use self::draw::{TileCache, bend_grips, circles, color, fade_draw, kind_number, path};
+use self::draw::{TileCache, bend_grips, circles, color, kind_number, path};
 use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
     VecModel,
 };
-use xhape_app::timeline_view::blocks::{self, Bend, Fade, Handle, Stretch};
+use xhape_app::timeline_view::blocks::{self, Handle, Stretch};
 use xhape_app::timeline_view::context::{self, Spot as Where};
 use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames, pickable,
@@ -37,7 +37,7 @@ use xhape_app::timeline_view::scale::{
 };
 use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
 use xhape_project::{
-    BeatSegment, Bezier, ClipCurve, EnvCurve, FadeCurve, Project, TempoChange, TempoMap, Timeline,
+    BeatSegment, Bezier, ClipCurve, EnvCurve, Project, TempoChange, TempoMap, Timeline,
     TimelineControl,
 };
 
@@ -45,7 +45,7 @@ use crate::editor;
 use xhape_project::Ripple;
 
 use crate::{
-    ClipSlot, EditorWindow, FadeDraw, Ghost, HeaderRow, InspectorRow, LaneRow, MarkRow, TickMark,
+    ClipSlot, EditorWindow, Ghost, HeaderRow, InspectorRow, LaneRow, MarkRow, TickMark,
     TimelineData,
 };
 use crate::{MenuEntry, MenuKind, TabItem};
@@ -269,15 +269,14 @@ enum Gesture {
         other: f64,
         targets: Vec<edit::Target>,
     },
-    /// A fade handle: `to` is the frame it is dragged to, `at` the frame it was pressed on.
+    /// The grip that makes a fade: `to` is the frame it is dragged to, `was` the clip before the drag.
     Fade {
-        id: String,
         video: bool,
+        of: ClipCurve,
         out: bool,
-        at: f64,
-        to: f64,
+        to: Option<f64>,
         targets: Vec<edit::Target>,
-        was: Fades,
+        was: Box<Item>,
     },
     /// A point of a curve: `moved` is where it lands, as (thousandths of a frame in the file, dB or opacity).
     Point {
@@ -292,7 +291,8 @@ enum Gesture {
     /// A handle that bends a line. `grab` is what to take from the pointer to have the handle in the pixels of the clip's
     /// box, `was` the clip before the drag.
     Bend {
-        of: Bend,
+        of: ClipCurve,
+        from: usize,
         second: bool,
         stretch: Stretch,
         grab: (f64, f64),
@@ -306,10 +306,6 @@ enum Gesture {
         base: Vec<String>,
     },
 }
-
-/// The fades of a clip before a drag, to put back when it is cancelled.
-#[derive(Debug, Clone, Copy)]
-pub struct Fades(u64, u64);
 
 /// The modifier keys held with a press.
 #[derive(Debug, Clone, Copy, Default)]
@@ -586,7 +582,7 @@ impl TimelineView {
                     slot.bends = lane
                         .bends(&lane.items[i], self.px, chosen)
                         .iter()
-                        .map(|(_, stretch, bezier)| {
+                        .map(|(_, _, stretch, bezier)| {
                             let ([a, b], [first, second]) =
                                 (stretch.ends(), stretch.handles(bezier));
                             [[a, first], [b, second]]
@@ -643,8 +639,6 @@ impl TimelineView {
                 }
                 commands.into()
             },
-            fade_in: fade_draw(&slot.fade_in),
-            fade_out: fade_draw(&slot.fade_out),
             picture_shade: path(std::slice::from_ref(&slot.picture_shade)),
             sound_shade: path(std::slice::from_ref(&slot.sound_shade)),
             envelope_path: path(&slot.curves),
@@ -659,7 +653,7 @@ impl TimelineView {
                     .collect::<Vec<_>>(),
             ),
             bend_grips_path: bend_grips(&slot.bends),
-            fades_path: circles(slot.handles.as_ref().map_or(&[], |ends| &ends[..])),
+            fades_path: circles(&slot.fades),
             wave_x: wave.as_ref().map_or(0.0, |(l, _)| len(l.x)),
             wave_y: wave.as_ref().map_or(0.0, |(l, _)| len(l.y)),
             wave_w: wave.as_ref().map_or(0.0, wide),

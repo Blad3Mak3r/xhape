@@ -73,7 +73,8 @@ Track kinds:
   - `offset`: frames of the asset skipped at the start of the clip (trim in). Absent is 0.
   - `length`: frames of the asset the clip plays (trim out), at least 1. Absent means up to the end of the asset; one
     that reaches past it is cut at the end of the asset. The app always writes it when `offset` is not 0.
-  - `fadeIn` / `fadeOut`: frames to rise from silence at the start / fall to silence at the end. Absent is 0.
+  - `fadeIn` / `fadeOut`: the fades of files from before version 19, which are now points of `envelope` (see
+    [version 19](#versioning)). Frames to rise from silence at the start / fall to silence at the end. Absent is 0.
     They are kept inside the clip, and `fadeOut` gives way to `fadeIn`.
   - `fadeInCurve` / `fadeOutCurve`: the shape of each fade, one of `"linear"` (a straight line in amplitude; absent
     means this), `"equalPower"` (a quarter sine, `sin(x·π/2)`), `"sCurve"` (`0.5 − 0.5·cos(x·π)`) or `"exponential"`
@@ -83,7 +84,8 @@ Track kinds:
     first is and `y2` how far above full level the second is (so 0 or negative), each −1 to 1. Any other value is
     rejected on open. When a clip is split, each half keeps the curve of the fade
     it keeps.
-  - `envelope`: the volume drawn over the clip, `[{ at, gainDb, curve? }]`. It multiplies `gainDb` and the fades.
+  - `envelope`: the volume drawn over the clip, `[{ at, gainDb, curve? }]`. It multiplies `gainDb`. A fade is a
+    point at `-60` on the clip's edge and one where the volume is whole.
     `at` is in **thousandths of a frame counted from the start of the audio file** (like `start - offset`, not from
     the clip), so moving or trimming a clip never rewrites its points, and a clip split in two gives each half the same
     points, which sound sample for sample as before. `gainDb` runs from `-60` (silence) to `+6`. `curve` shapes the
@@ -126,7 +128,8 @@ Track kinds:
   clip and note ids. `fit` is how the picture is sized into the composition (`output.composition`): `fit` (the
   default, written as absent) fits it whole keeping its shape, `fill` covers the composition keeping its shape and crops
   the rest, `stretch` takes exactly the composition, `none` keeps the video's own size in pixels; each is centred and
-  the composition outside it shows the tracks below, or black. `fadeIn` and `fadeOut` are frames, as for audio clips
+  the composition outside it shows the tracks below, or black. `fadeIn` and `fadeOut` are frames, as for audio clips,
+  and only in files from before version 19
   (absent is 0), and `fadeInCurve` / `fadeOutCurve` are their shapes, with the same values as for audio clips (absent is `"linear"`; added without a version bump): the picture and its sound rise from nothing over the first and fall to nothing over the last.
   `envelope` is the volume drawn over the clip's sound, as for audio clips. `opacity` is the opacity drawn over its
   picture, `[{ at, value, curve? }]`: `at` as in `envelope` (from the start of the video), `value` 0 (clear) to 1 (full)
@@ -265,7 +268,10 @@ does not rewrite a file, including files without `meta`; their generated identit
 - **18**: `output.screens[].slices[].input` and the points of `masks` may hang off the picture. Nothing was reshaped, so
   there is no migration. The bump makes an older build say the file is newer instead of calling it invalid.
 - **19**: added the `bezier` shape of `fadeInCurve`, `fadeOutCurve` and the `curve` of the points of `envelope` and
-  `opacity`. Nothing was reshaped, so there is no migration. The bump makes an older build say the file is newer.
+  `opacity`. The fades of a clip became points of `envelope` and `opacity`: `fadeIn` and `fadeOut`, with their curves, are
+  turned into them when the project is opened, because the end of a clip without `length` is known only from its file.
+  When that file is offline the fields stay, and are played, until it is found. The bump makes an older build say the
+  file is newer.
 
 ## Saving
 

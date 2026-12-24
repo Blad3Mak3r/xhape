@@ -5,9 +5,9 @@
 use xhape_core::{FrameRate, Timecode};
 use xhape_project::routing::{self, AudioAssignment};
 use xhape_project::{
-    AudioClip, ClipCurve, CueOp, CurvePoint, DmxChannel, EnvCurve, FadeCurve, ItemOp, MAX_BPM,
-    MIN_BPM, MidiEvent, MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project,
-    Timeline, Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
+    AudioClip, ClipCurve, CueOp, CurvePoint, DmxChannel, EnvCurve, ItemOp, MAX_BPM, MIN_BPM,
+    MidiEvent, MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project, Timeline,
+    Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
 };
 
 use super::edit::Request;
@@ -198,26 +198,6 @@ fn shapes<T: Copy + PartialEq>(say: Say, list: &[(T, &str)], current: T) -> (Vec
     }
     (labels, at.unwrap_or(list.len()))
 }
-
-/// The row that picks the shape of a fade; it waits for a fade to exist.
-fn fade_row(say: Say, key: &str, label: &str, curve: FadeCurve, length: u64) -> Row {
-    let (labels, at) = shapes(say, &FADE_CURVES, curve);
-    let row = Row::new(Shape::Choice, key, say(label, &[]))
-        .choose(labels, at)
-        .disabled(length == 0);
-    if length == 0 {
-        row.note(say("clip.fadeCurve.none", &[]))
-    } else {
-        row
-    }
-}
-
-const FADE_CURVES: [(FadeCurve, &str); 4] = [
-    (FadeCurve::Linear, "fade.curve.linear"),
-    (FadeCurve::EqualPower, "fade.curve.equalPower"),
-    (FadeCurve::SCurve, "fade.curve.sCurve"),
-    (FadeCurve::Exponential, "fade.curve.exponential"),
-];
 
 /// The rows of the curves drawn over a clip: how to edit them, the curve of the point selected, and a button to take
 /// away each one that has points.
@@ -549,20 +529,6 @@ impl Panel {
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
             Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
-            fade_row(
-                say,
-                "fade.in",
-                "clip.fadeInCurve",
-                clip.fade_in_curve,
-                clip.fade_in,
-            ),
-            fade_row(
-                say,
-                "fade.out",
-                "clip.fadeOutCurve",
-                clip.fade_out_curve,
-                clip.fade_out,
-            ),
         ]);
         let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
         rows.extend(curve_rows(
@@ -634,20 +600,6 @@ impl Panel {
             name_row(track, say),
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
-            fade_row(
-                say,
-                "fade.in",
-                "clip.fadeInCurve",
-                clip.fade_in_curve,
-                clip.fade_in,
-            ),
-            fade_row(
-                say,
-                "fade.out",
-                "clip.fadeOutCurve",
-                clip.fade_out_curve,
-                clip.fade_out,
-            ),
             Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
@@ -1136,20 +1088,6 @@ impl Panel {
                     color: TRACK_COLORS.get(index).map(|(_, hex)| (*hex).to_owned()),
                 })
             }
-            (Target::Clip { id, .. } | Target::Video { id, .. }, "fade.in" | "fade.out") => {
-                match FADE_CURVES.get(index) {
-                    Some((curve, _)) => item(ItemOp::SetFadeCurve {
-                        id: id.clone(),
-                        fade: if key == "fade.in" {
-                            xhape_project::Fade::In
-                        } else {
-                            xhape_project::Fade::Out
-                        },
-                        curve: *curve,
-                    }),
-                    None => Outcome::Nothing,
-                }
-            }
             (Target::Video { id, .. }, "fit") => match VIDEO_FITS.get(index) {
                 Some((fit, _)) => Outcome::Edit(Request::VideoClip {
                     id: id.clone(),
@@ -1534,7 +1472,6 @@ mod tests {
         t.timecode.start = 90_000;
         let mut clip = AudioClip::new("c", "a", 50);
         clip.length = Some(100);
-        clip.fade_in = 10;
         t.tracks
             .push(track("audio", TrackKind::Audio { clips: vec![clip] }));
         t.tracks.push(track(
@@ -1653,8 +1590,6 @@ mod tests {
                 "route",
                 "start",
                 "gain",
-                "fade.in",
-                "fade.out",
                 "",
                 "bpm",
                 "bpm.detect",
@@ -1665,8 +1600,6 @@ mod tests {
         );
         // The start is shown with the offset of the timeline: 01:00:00:00 plus two seconds.
         assert_eq!(row(&panel, "start").value, "01:00:02:00");
-        assert!(!row(&panel, "fade.in").disabled);
-        assert!(row(&panel, "fade.out").disabled);
         assert_eq!(row(&panel, "route").choices.len(), 4);
     }
 
