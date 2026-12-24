@@ -230,6 +230,14 @@ component AboutModal inherits ModalFrame {
                 wrap: word-wrap;
                 horizontal-alignment: center;
             }
+            // The words of its licence, in every language.
+            Text {
+                text: "NDI® is a registered trademark of Vizrt NDI AB.";
+                color: Theme.ink-faint;
+                font-size: Theme.text-legend;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
         }
         UpdatePanel {
             update: AboutState.update;
@@ -249,6 +257,9 @@ component AboutModal inherits ModalFrame {
             Row {
                 Link { text: "GitHub"; clicked => { if AboutState.visible { AboutState.open-link("repo"); } } }
                 Link { text: @tr("menu.reportIssue" => "Report a problem"); clicked => { if AboutState.visible { AboutState.open-link("issues"); } } }
+            }
+            Row {
+                Link { text: "ndi.video"; colspan: 2; clicked => { if AboutState.visible { AboutState.open-link("ndi"); } } }
             }
         }
     }

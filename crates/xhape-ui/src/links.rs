@@ -5,6 +5,9 @@ pub const PRIVACY_URL: &str = "https://xhape.app/privacy";
 pub const REPO_URL: &str = "https://github.com/Blad3Mak3r/xhape";
 pub const ISSUES_URL: &str = "https://github.com/Blad3Mak3r/xhape/issues/new";
 
+/// NDI asks to be linked to wherever it is used.
+pub const NDI_URL: &str = "https://ndi.video/";
+
 /// The GitHub Release of a version, whose notes say what it changes.
 pub fn release_url(version: &str) -> String {
     format!("{REPO_URL}/releases/tag/v{version}")
@@ -16,7 +19,8 @@ pub fn address(name: &str, version: &str) -> Option<String> {
         "docs" => Some(DOCS_URL.into()),
         "privacy" => Some(PRIVACY_URL.into()),
         "repo" => Some(REPO_URL.into()),
-        "ndi" => Some(xhape_app::ndi::RUNTIME_URL.into()),
+        "ndi" => Some(NDI_URL.into()),
+        "ndi-runtime" => Some(xhape_app::ndi::RUNTIME_URL.into()),
         "issues" => Some(ISSUES_URL.into()),
         "notes" if !version.is_empty() => Some(release_url(version)),
         _ => None,
