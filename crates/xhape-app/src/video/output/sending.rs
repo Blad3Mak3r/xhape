@@ -50,8 +50,8 @@ pub(super) struct Sending {
         mpsc::Sender<xhape_core::SharedTarget>,
         mpsc::Receiver<xhape_core::SharedTarget>,
     ),
-    /// Whether the pictures go to Spout inside the GPU; `None` until the first one tells.
-    in_gpu: Option<bool>,
+    /// Whether the pictures go to Spout inside the GPU, or why not; `None` until the first one tells.
+    in_gpu: Option<Result<(), String>>,
 }
 
 /// The rate a show of `fraction` frames a second is sent at: that one, or twice it from 24 to 30, so
@@ -103,7 +103,7 @@ impl Sending {
         let Sink::Spout(sender) = &self.sink else {
             return None;
         };
-        if self.in_gpu == Some(false) {
+        if matches!(self.in_gpu, Some(Err(_))) {
             return None;
         }
         screen.settle();
@@ -132,14 +132,14 @@ impl Sending {
         };
         match drawn {
             Ok(()) => {
-                if self.in_gpu.replace(true).is_none() {
+                if self.in_gpu.replace(Ok(())).is_none() {
                     log::info!("video output: shared through Spout inside the GPU");
                 }
                 Some(sent)
             }
             Err(reason) => {
                 log::info!("video output: shared through Spout by way of memory: {reason}");
-                self.in_gpu = Some(false);
+                self.in_gpu = Some(Err(reason));
                 None
             }
         }
@@ -351,12 +351,13 @@ mod tests {
                     break new;
                 }
             };
-            assert_eq!(sending.in_gpu, Some(true));
+            let shared = frame.shared.as_ref().expect("a picture inside the GPU");
+            let adapters = (screen.adapter_luid(), shared.adapter_luid());
+            assert_eq!(sending.in_gpu, Some(Ok(())), "{adapters:?}");
             assert_eq!((frame.width, frame.height), size);
 
             // Drawn by another screen it is what was sent, read from its texture.
             let mut other = Screen::offscreen().expect("a graphics adapter");
-            let shared = frame.shared.as_ref().expect("a picture inside the GPU");
             let items = [picture(1, Pixels::Shared(shared), size)];
             let mut drawn = other.capture(&items, size, &Post::default(), 1);
             drawn.extend(other.capture_finish());

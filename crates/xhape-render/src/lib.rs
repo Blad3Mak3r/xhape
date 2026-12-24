@@ -1400,12 +1400,11 @@ impl Screen {
                                 (&luma, &chroma),
                                 format,
                             ),
-                        shared::Imported::Colours(from) => self.shared.copy(
-                            &self.device,
-                            encoder,
-                            &from,
-                            (&view, uploaded.texture.format()),
-                        ),
+                        shared::Imported::Colours(from) => {
+                            let to = (&view, uploaded.texture.format());
+                            self.shared.copy(&self.device, encoder, &from, to);
+                            shared::Shared::give_back(encoder, from.texture());
+                        }
                     }
                     self.pictures[slot] = Some(Uploaded {
                         id: picture.id,

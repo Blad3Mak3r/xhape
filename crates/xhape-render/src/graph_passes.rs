@@ -902,7 +902,8 @@ impl State {
                             format,
                         ),
                     crate::shared::Imported::Colours(from) => {
-                        opener.copy(&self.device, encoder, &from, (&media.view, MEDIA_FORMAT))
+                        opener.copy(&self.device, encoder, &from, (&media.view, MEDIA_FORMAT));
+                        crate::shared::Shared::give_back(encoder, from.texture());
                     }
                 }
                 self.media[at] = kept;

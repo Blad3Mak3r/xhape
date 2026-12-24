@@ -53,6 +53,8 @@ pub(crate) struct Shared {
 struct Opened {
     resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
     used: u64,
+    /// What it is read as in the draw that made it, so that a picture shown twice is one texture.
+    read: Option<(u64, wgpu::Texture)>,
 }
 
 /// DX12 for every screen (windows and offscreen monitors) when pictures are to be shared and the
@@ -130,6 +132,19 @@ impl Shared {
         self.copiers[at].1.copy(device, encoder, from, to);
     }
 
+    /// Leaves `texture`, of another device, in the COMMON state its owner takes it in, which is
+    /// where the one a window presents is left too.
+    pub(crate) fn give_back(encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) {
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(wgpu::TextureTransition {
+                texture,
+                selector: None,
+                state: wgpu::TextureUses::PRESENT,
+            }),
+        );
+    }
+
     /// `picture` as views of its own texture; `None` when this device cannot
     /// open it (not DX12, another adapter, a format it lacks): the caller reads its copy then.
     /// Counts the outcome either way.
@@ -178,13 +193,23 @@ impl Shared {
             picture.key(),
             picture.adapter_luid(),
         )?;
-        let texture = wrap(
-            device,
-            resource,
-            texture_format,
-            picture.texture_size(),
-            wgpu::TextureUsages::TEXTURE_BINDING,
-        );
+        let frame = self.frame;
+        let opened = self.opened.get_mut(&picture.key());
+        let read = opened.map(|opened| &mut opened.read);
+        let made = || {
+            wrap(
+                device,
+                resource,
+                texture_format,
+                picture.texture_size(),
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            )
+        };
+        let texture = match read {
+            Some(Some((at, texture))) if *at == frame => texture.clone(),
+            Some(read) => read.insert((frame, made())).1.clone(),
+            None => made(),
+        };
         let view = |aspect, format| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("shared picture"),
@@ -226,15 +251,7 @@ impl Shared {
         device: &wgpu::Device,
         target: &SharedTarget,
     ) -> Result<wgpu::Texture, ImportRefusal> {
-        use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-
         let resource = self.open(device, target.handle, target.key, target.adapter_luid)?;
-        // Only such a texture goes back to COMMON by itself after it is drawn into.
-        // SAFETY: plain query of a texture that is alive.
-        let flags = unsafe { resource.GetDesc() }.Flags;
-        if !flags.contains(D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) {
-            return Err(ImportRefusal::MissingFormat);
-        }
         Ok(wrap(
             device,
             resource,
@@ -275,6 +292,7 @@ impl Shared {
             Opened {
                 resource: resource.clone(),
                 used: self.frame,
+                read: None,
             },
         );
         Ok(resource)

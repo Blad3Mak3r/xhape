@@ -316,6 +316,7 @@ impl Screen {
             &drawn,
             (&view, shared::TARGET_FORMAT),
         );
+        shared::Shared::give_back(&mut encoder, &texture);
         self.sent = Some((size, drawn));
         self.queue.submit([encoder.finish()]);
         self.queue.on_submitted_work_done(done);
