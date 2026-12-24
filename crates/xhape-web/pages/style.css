@@ -892,35 +892,46 @@ progress {
       font-size: 60px;
     }
 
-    & .cues {
-      & li {
-        grid-template-columns: 4ch minmax(0, 1fr) minmax(0, 12ch) 10ch 12ch 11ch;
-        align-items: center;
-      }
+    & .standby .left {
+      grid-column: 2;
+    }
 
-      & .track,
-      & .tag,
-      & .time,
-      & .duration {
-        display: block;
-        grid-row: 1;
-        text-align: start;
-      }
+    & .list {
+      container-type: inline-size;
+    }
 
-      & .track {
-        grid-column: 3;
-      }
+    /* One line for each cue, once its name has room beside the rest. */
+    @container (width >= 760px) {
+      & .cues {
+        & li {
+          grid-template-columns: 4ch minmax(0, 1fr) minmax(0, 12ch) 10ch 12ch 11ch;
+          align-items: center;
+        }
 
-      & .tag {
-        grid-column: 4;
-      }
+        & .track,
+        & .tag,
+        & .time,
+        & .duration {
+          display: block;
+          grid-row: 1;
+          text-align: start;
+        }
 
-      & .time {
-        grid-column: 5;
-      }
+        & .track {
+          grid-column: 3;
+        }
 
-      & .duration {
-        grid-column: 6;
+        & .tag {
+          grid-column: 4;
+        }
+
+        & .time {
+          grid-column: 5;
+        }
+
+        & .duration {
+          grid-column: 6;
+        }
       }
     }
 

@@ -12437,4 +12437,4 @@ msgstr "Control por web: {0} esperando aprobación"
 
 msgctxt "status.web.connected"
 msgid "Web remote: {0} connected"
-msgstr "Control por web: {0} conectados"
+msgstr "Control por web: {0} en línea"
