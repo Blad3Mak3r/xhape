@@ -19,6 +19,7 @@ use xhape_app::history::Document;
 use xhape_app::session::ProjectRevision;
 use xhape_app::startup::{Step, StepId, StepState};
 use xhape_app::update::UpdateError;
+use xhape_app::web::WebSummary;
 use xhape_app::windows::{AfterLauncher, OriginalOpening};
 use xhape_project::ProjectMode;
 
@@ -28,7 +29,7 @@ use crate::vj_editor::VjEditor;
 use crate::windowing::WindowPresentation;
 use crate::{
     AboutState, LauncherWindow, OpenErrorWindow, StartupRow, StartupState, UpdateStep, UpdateView,
-    WelcomeWindow, Words, gpu, language, links, welcome, windowing,
+    WebLamp, WelcomeWindow, Words, gpu, language, links, welcome, windowing,
 };
 
 /// Long enough to read the list of checks, short enough not to feel like a wait.
@@ -810,6 +811,36 @@ impl Shell {
         });
     }
 
+    /// The web remote was switched or its devices changed.
+    pub(crate) fn web_changed(self: &Rc<Self>, summary: WebSummary) {
+        self.show_web(summary);
+        if let Some(window) = self.preferences.borrow().as_ref() {
+            window.invoke_web_changed();
+        }
+    }
+
+    /// Lights the lamp of the status bar of the editor that is open.
+    fn show_web(self: &Rc<Self>, summary: WebSummary) {
+        let light = |lamp: WebLamp<'_>| {
+            lamp.set_on(summary.on);
+            lamp.set_waiting(summary.waiting as i32);
+            lamp.set_connected(summary.connected as i32);
+            let shell = Rc::downgrade(self);
+            lamp.on_open(move || {
+                if let Some(shell) = shell.upgrade() {
+                    shell.preferences(crate::preferences::WEB_PAGE);
+                }
+            });
+        };
+        let windows = self.windows.borrow();
+        if let Some(editor) = &windows.editor {
+            light(editor.window().global::<WebLamp>());
+        }
+        if let Some(editor) = &windows.vj {
+            light(editor.window().global::<WebLamp>());
+        }
+    }
+
     pub(crate) fn preferences(&self, page: i32) {
         let mut slot = self.preferences.borrow_mut();
         if slot.is_none() {
@@ -994,6 +1025,7 @@ impl Shell {
             self.windows.borrow_mut().editor = Some(editor.clone());
             editor.start();
         }
+        self.show_web(self.app.web_summary());
         self.app.pending_open().take();
         Ok(())
     }

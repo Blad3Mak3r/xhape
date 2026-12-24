@@ -12290,3 +12290,151 @@ msgstr "No se pudo reproducir {0}"
 msgctxt "error.tooBig"
 msgid "The file is too large to open."
 msgstr "El archivo es demasiado grande para abrirlo."
+
+msgctxt "prefs.web"
+msgid "Web remote"
+msgstr "Control por web"
+
+msgctxt "prefs.webHint"
+msgid "Phones, tablets and other computers of this network follow the show in their browser, and you decide what each one may do."
+msgstr "Los móviles, las tabletas y otros ordenadores de esta red siguen el show en su navegador, y tú decides qué puede hacer cada uno."
+
+msgctxt "prefs.web.on"
+msgid "Let other devices connect"
+msgstr "Permitir que otros dispositivos se conecten"
+
+msgctxt "prefs.web.onHelp"
+msgid "The connection is not encrypted: use a network you trust, better one of the show's own."
+msgstr "La conexión no va cifrada: usa una red de confianza, mejor una propia del show."
+
+msgctxt "prefs.web.gone"
+msgid "That network is not connected."
+msgstr "Esa red no está conectada."
+
+msgctxt "prefs.web.failed"
+msgid "The port could not be opened. Another application may be using it."
+msgstr "No se ha podido abrir el puerto. Puede que lo use otra aplicación."
+
+msgctxt "prefs.web.port"
+msgid "Port"
+msgstr "Puerto"
+
+msgctxt "prefs.web.portInvalid"
+msgid "Type a port from 1024 to 65535."
+msgstr "Escribe un puerto entre 1024 y 65535."
+
+msgctxt "prefs.web.network"
+msgid "Network"
+msgstr "Red"
+
+msgctxt "prefs.web.all"
+msgid "Every network"
+msgstr "Todas las redes"
+
+msgctxt "prefs.web.waiting"
+msgid "Waiting for approval"
+msgstr "Esperando aprobación"
+
+msgctxt "prefs.web.devices"
+msgid "Devices"
+msgstr "Dispositivos"
+
+msgctxt "prefs.web.banned"
+msgid "Banned"
+msgstr "Bloqueados"
+
+msgctxt "prefs.web.code"
+msgid "Code {0}"
+msgstr "Código {0}"
+
+msgctxt "prefs.web.letIn"
+msgid "Let in as…"
+msgstr "Dar acceso como…"
+
+msgctxt "prefs.web.refuse"
+msgid "Refuse"
+msgstr "Rechazar"
+
+msgctxt "prefs.web.logOut"
+msgid "Log out"
+msgstr "Cerrar sesión"
+
+msgctxt "prefs.web.ban"
+msgid "Ban"
+msgstr "Bloquear"
+
+msgctxt "prefs.web.unban"
+msgid "Lift ban"
+msgstr "Desbloquear"
+
+msgctxt "prefs.web.connected"
+msgid "Connected"
+msgstr "Conectado"
+
+msgctxt "prefs.web.away"
+msgid "Not connected"
+msgstr "Sin conexión"
+
+msgctxt "prefs.web.private"
+msgid "private"
+msgstr "privada"
+
+msgctxt "prefs.web.kind.computer"
+msgid "Computer"
+msgstr "Ordenador"
+
+msgctxt "prefs.web.kind.tablet"
+msgid "Tablet"
+msgstr "Tableta"
+
+msgctxt "prefs.web.kind.phone"
+msgid "Phone"
+msgstr "Móvil"
+
+msgctxt "prefs.web.system.unknown"
+msgid "Unknown system"
+msgstr "Sistema desconocido"
+
+msgctxt "prefs.web.role.none"
+msgid "No access"
+msgstr "Sin acceso"
+
+msgctxt "prefs.web.role.viewer"
+msgid "Viewer"
+msgstr "Solo ver"
+
+msgctxt "prefs.web.role.launcher"
+msgid "Launcher"
+msgstr "Lanzar clips"
+
+msgctxt "prefs.web.role.operator"
+msgid "Operator"
+msgstr "Operador"
+
+msgctxt "prefs.web.rolesCue"
+msgid "Roles for CUE shows. VJ shows have their own."
+msgstr "Roles para los shows de CUE. Los de VJ tienen los suyos."
+
+msgctxt "prefs.web.rolesVj"
+msgid "Roles for VJ shows. CUE shows have their own."
+msgstr "Roles para los shows de VJ. Los de CUE tienen los suyos."
+
+msgctxt "prefs.web.open"
+msgid "Open this address on the other device"
+msgstr "Abre esta dirección en el otro dispositivo"
+
+msgctxt "prefs.web.same"
+msgid "It has to be on the same network as this computer."
+msgstr "Tiene que estar en la misma red que este ordenador."
+
+msgctxt "prefs.web.banHint"
+msgid "It leaves now and cannot come back until you lift the ban. A phone that changes its hardware address can ask again, and waits for you as any new device."
+msgstr "Sale ahora y no puede volver hasta que lo desbloquees. Un móvil que cambie su dirección MAC puede volver a pedir acceso, y te esperará como cualquier dispositivo nuevo."
+
+msgctxt "status.web.waiting"
+msgid "Web remote: {0} waiting for approval"
+msgstr "Control por web: {0} esperando aprobación"
+
+msgctxt "status.web.connected"
+msgid "Web remote: {0} connected"
+msgstr "Control por web: {0} conectados"

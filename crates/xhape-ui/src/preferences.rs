@@ -2,7 +2,7 @@
 use crate::advanced::Host;
 use crate::{MenuEntry, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor};
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, ModelRc, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, SharedString};
 use std::sync::{Arc, Mutex};
 use xhape_app::control::bindings;
 use xhape_app::{
@@ -10,12 +10,17 @@ use xhape_app::{
     control::{ControlPrefs, ControlView, LinkState},
     graphics,
     preferences::{AnalysisSource, Change, Locale, Microphone, Preferences, UNASSIGNED},
+    web::{Mode, Role, WebView},
 };
 use xhape_engine::control::{Feedback, TriggerKind};
 use xhape_engine::network::{self, NetworkInterface};
 
-const PAGES: [&str; 9] = [
-    "audio", "sync", "inputs", "control", "network", "video", "keys", "voices", "general",
+mod web;
+
+/// The place of the web remote in [`PAGES`].
+pub(crate) const WEB_PAGE: i32 = 4;
+const PAGES: [&str; 10] = [
+    "audio", "sync", "inputs", "control", "web", "network", "video", "keys", "voices", "general",
 ];
 
 #[derive(Default, Clone)]
@@ -29,6 +34,9 @@ struct Data {
     networks: Vec<NetworkInterface>,
     /// What the NDI runtime of this computer says of itself, when there is one.
     ndi: Option<String>,
+    web: Option<WebView>,
+    /// The mode whose roles the devices are given.
+    web_mode: Option<Mode>,
     buses: Vec<(String, String)>,
     ltc: Vec<xhape_project::LtcSignal>,
     mtc: Vec<xhape_project::MtcSignal>,
@@ -106,6 +114,11 @@ impl Data {
         self.control = view.prefs;
     }
 
+    fn scan_web(&mut self, app: &Arc<App>) {
+        self.web = Some(app.web_view());
+        self.web_mode = Some(app.web_mode());
+    }
+
     fn channel_count(&self, name: &str) -> u16 {
         if name.is_empty() {
             return self.default_channels;
@@ -131,6 +144,8 @@ impl Data {
         w.set_hint(t(&format!("{page}Hint")));
         w.set_shortcuts(page == "keys");
         w.set_voices(page == "voices");
+        let web = self.web.as_ref().filter(|_| page == "web");
+        web::draw_address(w, web.and_then(|web| web.url.as_deref()));
         let mut rows = vec![];
         let toggle = |id: &str, title: SharedString, on: bool| {
             select(
@@ -497,6 +512,7 @@ impl Data {
                     c.artnet.universe.map(|v| v.to_string()).unwrap_or_default(),
                 ));
             }
+            "web" => web::rows(self, w, &mut rows),
             "network" => {
                 let chosen = p.lighting_network.as_ref();
                 let place = |i: &NetworkInterface| format!("{} · {}", i.name, i.address);
@@ -770,7 +786,7 @@ impl Data {
         self.gain = out.metronome.map(|m| m.gain_db);
         self.composition = out.composition;
     }
-    fn scan(&mut self, app: &App) -> Result<(), String> {
+    fn scan(&mut self, app: &Arc<App>) -> Result<(), String> {
         self.prefs = app.preferences_get()?;
         let defaults = Preferences::default();
         self.snapshot_folder = defaults.snapshot_folder(app.paths()).display().to_string();
@@ -809,6 +825,7 @@ impl Data {
             Vec::new()
         });
         self.ndi = xhape_app::ndi::version();
+        self.scan_web(app);
         self.inputs.clear();
         for device in app.voice_inputs(driver.clone()).unwrap_or_default() {
             for channel in device.channels {
@@ -916,6 +933,11 @@ impl Data {
                     ),
                 },
             },
+            _ if id.starts_with("web") => {
+                web::apply(self, app, id, &text, index)?;
+                self.scan_web(app);
+                return Ok(());
+            }
             "ndi" => Change::NdiAddresses { text },
             "ndiget" => {
                 crate::links::open("ndi-runtime", "");
@@ -1324,6 +1346,23 @@ pub fn create(
     });
     let weak = w.as_weak();
     let shared = data.clone();
+    let backend = app.clone();
+    w.on_web_changed(move || {
+        let (weak, shared, backend) = (weak.clone(), shared.clone(), backend.clone());
+        std::thread::spawn(move || {
+            let (view, mode) = (backend.web_view(), backend.web_mode());
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let mut state = shared.lock().unwrap();
+                state.web = Some(view);
+                state.web_mode = Some(mode);
+                if PAGES.get(w.get_page() as usize) == Some(&"web") {
+                    state.draw(&w);
+                }
+            });
+        });
+    });
+    let weak = w.as_weak();
+    let shared = data.clone();
     let stop = app.clone();
     w.on_edit(move |id, text, index| {
         if let Some(w) = weak.upgrade() {
@@ -1418,7 +1457,6 @@ pub fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slint::Model;
 
     #[test]
     fn midi_indices_count_only_ports_with_the_same_name() {
@@ -1486,6 +1524,19 @@ mod tests {
             slot: 7,
             level: None,
         }];
+        assert_eq!(PAGES[WEB_PAGE as usize], "web");
+        state.web = Some(WebView {
+            prefs: Default::default(),
+            state: LinkState::Listening("8090".into()),
+            url: Some("http://192.168.1.10:8090".into()),
+            interfaces: Vec::new(),
+            devices: serde_json::from_value(serde_json::json!([
+                {"id": "a", "name": "Phone", "system": "ios", "kind": "phone", "ip": "192.168.1.20",
+                 "mac": "A6:00:00:00:00:01", "cue": "operator", "access": "approved", "token": ""},
+                {"id": "b", "name": "Old", "ip": "192.168.1.21", "access": "banned", "token": ""},
+            ]))
+            .unwrap(),
+        });
         for (page, id) in PAGES.iter().enumerate() {
             w.set_page(page as i32);
             state.draw(&w);
@@ -1495,6 +1546,14 @@ mod tests {
                 assert!(!row.label.is_empty());
                 assert!(!row.label.starts_with("shortcuts."), "{}", row.label);
                 assert!(!row.label.starts_with("prefs."), "{}", row.label);
+            }
+            assert_eq!(w.get_web_url().is_empty(), *id != "web");
+            if *id == "web" {
+                let phone = w.get_rows().row_data(3).unwrap();
+                assert_eq!(phone.current, 2, "operator, of the roles of a CUE show");
+                assert!(phone.detail.contains("iOS") && phone.detail.contains("192.168.1.20"));
+                assert!(!phone.ban.is_empty());
+                assert_eq!(w.get_rows().row_data(4).unwrap().options.row_count(), 0);
             }
             if *id == "audio" {
                 assert!(

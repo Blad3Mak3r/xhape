@@ -8,6 +8,8 @@ import { ScrollView } from "std-widgets.slint";
 export struct PreferenceRow {
     id: string, label: string, value: string, detail: string, fault: bool, options: [MenuEntry], current: int,
     command:string, shortcut: bool, folder: bool, modified: bool, group: string, signal: ProjectRoute,
+    /// A second command beside the first, asked about before it is done.
+    ban: string,
 }
 
 export component PreferencesWindow inherits BaseWindow {
@@ -32,6 +34,10 @@ export component PreferencesWindow inherits BaseWindow {
     in property <int> learn-action;
     in property <bool> shortcuts;
     in property <bool> voices;
+    /// Where the web remote is opened, while it listens, and the same as a QR code.
+    in property <string> web-url;
+    in property <image> web-qr;
+    private property <string> banned;
     private property <ProjectRoute> removal;
     private property <ProjectRoute> level;
     private property <string> confirm;
@@ -43,6 +49,8 @@ export component PreferencesWindow inherits BaseWindow {
     callback bind-key(string, string, bool, bool, bool, bool);
     callback search(string);
     callback refresh();
+    /// The web remote was switched, or its devices changed.
+    callback web-changed();
     callback done();
 
     VerticalLayout {
@@ -148,6 +156,22 @@ export component PreferencesWindow inherits BaseWindow {
                                 }
                             }
                         }
+                        if root.web-url != "": HorizontalLayout {
+                            alignment: start;
+                            padding-bottom: Theme.space-md;
+                            spacing: Theme.space-lg;
+                            // Light around the code, or no camera reads it.
+                            Rectangle {
+                                width: 148px; height: 148px; background: white;
+                                Image { source: root.web-qr; width: 132px; height: 132px; image-rendering: pixelated; accessible-role: none; }
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: Theme.space-sm;
+                                Text { text: @tr("prefs.web.open" => "Open this address on the other device"); color: Theme.ink-dim; }
+                                url := TextInput { text: root.web-url; read-only: true; color: Theme.phosphor; font-size: 20px; font-family: Theme.font-measure; accessible-label: @tr("prefs.web.open" => "Open this address on the other device"); }
+                                Text { text: @tr("prefs.web.same" => "It has to be on the same network as this computer."); color: Theme.ink-dim; font-size: Theme.text-status; }
+                            }
+                        }
                         for row in root.rows: VerticalLayout {
                             if row.group != "": HorizontalLayout {
                                 padding-top: 16px;
@@ -201,7 +225,7 @@ export component PreferencesWindow inherits BaseWindow {
                                     clicked => { ProjectOutputs.change(row.signal, false); }
                                 }
                                 if row.options.length > 0: Select {
-                                    accessible-label: row.label; width: clamp(root.width * 0.31, 220px, 360px); options: row.options; current: row.current; placeholder: row.value;
+                                    accessible-label: row.label; width: row.ban != "" ? 168px : clamp(root.width * 0.31, 220px, 360px); options: row.options; current: row.current; placeholder: row.value;
                                     enabled: !root.busy;
                                     picked(n) => {
                                         if n != row.current {
@@ -232,6 +256,10 @@ export component PreferencesWindow inherits BaseWindow {
                                         if row.id == "advanced" {root.advanced();}
                                         else {root.edit(row.id,"",-1);}
                                     }
+                                }
+                                if row.ban != "": Button {
+                                    horizontal-stretch: 0; text: row.ban; variant: danger; enabled: !root.busy;
+                                    clicked => { root.banned = row.id; root.confirm = "ban"; }
                                 }
                                 if row.command == "" && !row.shortcut && !row.folder && row.options.length == 0 && (row.signal.kind == "" || row.signal.kind == "level"): TextField {
                                     accessible-label: row.label; width: 160px; value: row.value; enabled: !root.busy;
@@ -276,17 +304,20 @@ export component PreferencesWindow inherits BaseWindow {
     }
     private property <string> confirmation-title: root.confirm == "remove" ? @tr("prefs.remove" => "Remove")
         : root.confirm == "driver" ? @tr("prefs.driver" => "Change audio driver")
+        : root.confirm == "ban" ? @tr("prefs.web.ban" => "Ban")
         : root.confirm == "keys" ? @tr("shortcuts.resetAll" => "Reset all") : @tr("voice.deleteKey" => "Delete key");
     if root.confirm != "": ModalDialog {
         title: root.confirmation-title;
         body: root.confirm == "remove" ? @tr("prefs.removeHint" => "Remove this output? Tracks using it may go silent.")
             : root.confirm == "driver" ? @tr("prefs.driverHint" => "Changing drivers clears all audio and LTC routes on this computer. Continue?")
+            : root.confirm == "ban" ? @tr("prefs.web.banHint" => "It leaves now and cannot come back until you lift the ban. A phone that changes its hardware address can ask again, and waits for you as any new device.")
             : root.confirm == "keys" ? @tr("prefs.resetHint" => "Restore all default shortcuts on this computer?")
             : @tr("prefs.deleteHint" => "Remove the API key from this session and the system credential store?");
         dismissed => { root.confirm = ""; }
         Button { text: @tr("prefs.cancel" => "Cancel"); clicked => { root.confirm = ""; } }
         Button { text: root.confirmation-title; variant: danger; clicked => {
                 if root.confirm == "remove" { ProjectOutputs.change(root.removal, true); }
+                else if root.confirm == "ban" { root.edit(root.banned, "", -4); }
                 else { root.edit(root.confirm == "keys" ? "" : root.confirm, "", root.confirm == "driver" ? root.driver-index : -2); }
                 root.confirm = "";
             } }

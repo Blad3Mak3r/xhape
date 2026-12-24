@@ -59,6 +59,37 @@ export global Words {
         if key == "prefs.sync" { return @tr("prefs.sync" => "Timecode & clock"); }
         if key == "prefs.inputs" { return @tr("prefs.inputs" => "Audio inputs"); }
         if key == "prefs.control" { return @tr("prefs.control" => "Remote control"); }
+        if key == "prefs.web" { return @tr("prefs.web" => "Web remote"); }
+        if key == "prefs.webHint" { return @tr("prefs.webHint" => "Phones, tablets and other computers of this network follow the show in their browser, and you decide what each one may do."); }
+        if key == "prefs.web.on" { return @tr("prefs.web.on" => "Let other devices connect"); }
+        if key == "prefs.web.onHelp" { return @tr("prefs.web.onHelp" => "The connection is not encrypted: use a network you trust, better one of the show's own."); }
+        if key == "prefs.web.gone" { return @tr("prefs.web.gone" => "That network is not connected."); }
+        if key == "prefs.web.failed" { return @tr("prefs.web.failed" => "The port could not be opened. Another application may be using it."); }
+        if key == "prefs.web.port" { return @tr("prefs.web.port" => "Port"); }
+        if key == "prefs.web.portInvalid" { return @tr("prefs.web.portInvalid" => "Type a port from 1024 to 65535."); }
+        if key == "prefs.web.network" { return @tr("prefs.web.network" => "Network"); }
+        if key == "prefs.web.all" { return @tr("prefs.web.all" => "Every network"); }
+        if key == "prefs.web.waiting" { return @tr("prefs.web.waiting" => "Waiting for approval"); }
+        if key == "prefs.web.devices" { return @tr("prefs.web.devices" => "Devices"); }
+        if key == "prefs.web.banned" { return @tr("prefs.web.banned" => "Banned"); }
+        if key == "prefs.web.letIn" { return @tr("prefs.web.letIn" => "Let in as…"); }
+        if key == "prefs.web.refuse" { return @tr("prefs.web.refuse" => "Refuse"); }
+        if key == "prefs.web.logOut" { return @tr("prefs.web.logOut" => "Log out"); }
+        if key == "prefs.web.ban" { return @tr("prefs.web.ban" => "Ban"); }
+        if key == "prefs.web.unban" { return @tr("prefs.web.unban" => "Lift ban"); }
+        if key == "prefs.web.connected" { return @tr("prefs.web.connected" => "Connected"); }
+        if key == "prefs.web.away" { return @tr("prefs.web.away" => "Not connected"); }
+        if key == "prefs.web.private" { return @tr("prefs.web.private" => "private"); }
+        if key == "prefs.web.kind.computer" { return @tr("prefs.web.kind.computer" => "Computer"); }
+        if key == "prefs.web.kind.tablet" { return @tr("prefs.web.kind.tablet" => "Tablet"); }
+        if key == "prefs.web.kind.phone" { return @tr("prefs.web.kind.phone" => "Phone"); }
+        if key == "prefs.web.system.unknown" { return @tr("prefs.web.system.unknown" => "Unknown system"); }
+        if key == "prefs.web.role.none" { return @tr("prefs.web.role.none" => "No access"); }
+        if key == "prefs.web.role.viewer" { return @tr("prefs.web.role.viewer" => "Viewer"); }
+        if key == "prefs.web.role.launcher" { return @tr("prefs.web.role.launcher" => "Launcher"); }
+        if key == "prefs.web.role.operator" { return @tr("prefs.web.role.operator" => "Operator"); }
+        if key == "prefs.web.rolesCue" { return @tr("prefs.web.rolesCue" => "Roles for CUE shows. VJ shows have their own."); }
+        if key == "prefs.web.rolesVj" { return @tr("prefs.web.rolesVj" => "Roles for VJ shows. CUE shows have their own."); }
         if key == "prefs.network" { return @tr("prefs.network" => "Network"); }
         if key == "prefs.networkHint" { return @tr("prefs.networkHint" => "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."); }
         if key == "prefs.lightnet" { return @tr("prefs.lightnet" => "Art-Net and sACN"); }
@@ -2061,6 +2092,7 @@ export global Words {
 
     // The messages that take one value.
     public pure function label1(key: string, value: string) -> string {
+        if key == "prefs.web.code" { return @tr("prefs.web.code" => "Code {0}", value); }
         if key == "voice.duration" { return @tr("voice.duration" => "{0} s", value); }
         if key == "graph.connected" { return @tr("graph.connected" => "Connected from {0}", value); }
         if key == "graph.copyName" { return @tr("graph.copyName" => "{0} (copy)", value); }

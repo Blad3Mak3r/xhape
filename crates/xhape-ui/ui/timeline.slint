@@ -1642,6 +1642,14 @@ export component InspectorShell inherits Rectangle {
 }
 
 // `.statusbar`: the message on the left and the measure of the pointer on the right.
+/// The web remote, for the lamp of the status bar.
+export global WebLamp {
+    in property <bool> on;
+    in property <int> waiting;
+    in property <int> connected;
+    callback open();
+}
+
 export component StatusBar inherits Rectangle {
     in property <string> activity;
     in property <float> fraction: -1;
@@ -1664,5 +1672,32 @@ export component StatusBar inherits Rectangle {
         color: Theme.ink-dim;
         font-size: Theme.text-status;
         vertical-alignment: center;
+    }
+    // Lit while a device follows the show, amber while one waits: never a dialog over a show.
+    if WebLamp.on: Rectangle {
+        private property <string> words: WebLamp.waiting > 0
+            ? @tr("status.web.waiting" => "Web remote: {0} waiting for approval", WebLamp.waiting)
+            : @tr("status.web.connected" => "Web remote: {0} connected", WebLamp.connected);
+        x: (parent.width - self.width) / 2;
+        width: web-row.preferred-width;
+        height: parent.height;
+        web-row := HorizontalLayout {
+            spacing: 7px;
+            Rectangle {
+                width: 8px;
+                Rectangle {
+                    width: 8px; height: 8px; y: (parent.height - self.height) / 2;
+                    background: WebLamp.waiting > 0 ? Theme.amber : WebLamp.connected > 0 ? Theme.phosphor : Theme.lamp-off;
+                }
+            }
+            Text { text: words; color: WebLamp.waiting > 0 ? Theme.amber : Theme.ink-dim; font-size: Theme.text-status; vertical-alignment: center; }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: words;
+            accessible-action-default => { WebLamp.open(); }
+            clicked => { WebLamp.open(); }
+        }
     }
 }
