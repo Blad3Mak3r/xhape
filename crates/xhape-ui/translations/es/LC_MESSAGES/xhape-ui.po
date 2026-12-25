@@ -651,10 +651,6 @@ msgctxt "transport.failed"
 msgid "The transport did not do it: {0}"
 msgstr "El transporte no ha respondido: {0}"
 
-msgctxt "prefs.networkHint"
-msgid "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."
-msgstr "Por dónde sale la iluminación de este equipo y dónde se buscan fuentes NDI. Se guarda en este equipo."
-
 msgctxt "prefs.lightnet"
 msgid "Art-Net and sACN"
 msgstr "Art-Net y sACN"
@@ -12627,10 +12623,6 @@ msgctxt "prefs.page.web"
 msgid "Web remote"
 msgstr "Control por web"
 
-msgctxt "prefs.page.timecode"
-msgid "Timecode input"
-msgstr "Entrada de código de tiempo"
-
 msgctxt "prefs.page.general"
 msgid "General"
 msgstr "General"
@@ -12647,10 +12639,6 @@ msgctxt "prefs.page.graphics"
 msgid "Graphics"
 msgstr "Gráficos"
 
-msgctxt "prefs.page.network"
-msgid "Network"
-msgstr "Red"
-
 msgctxt "prefs.title.device"
 msgid "Audio device"
 msgstr "Dispositivo de audio"
@@ -12666,10 +12654,6 @@ msgstr "Salidas MTC"
 msgctxt "prefs.title.osc"
 msgid "OSC destinations"
 msgstr "Destinos OSC"
-
-msgctxt "prefs.title.dmx"
-msgid "DMX destinations"
-msgstr "Destinos DMX"
 
 msgctxt "prefs.title.midi"
 msgid "MIDI control"
@@ -12718,10 +12702,6 @@ msgstr "Envía el tempo a un dispositivo MIDI."
 msgctxt "prefs.oscHint"
 msgid "Where OSC tracks send their messages."
 msgstr "Adónde envían sus mensajes las pistas OSC."
-
-msgctxt "prefs.dmxHint"
-msgid "Where DMX tracks send their light. Choose the network it leaves by under Application, Network."
-msgstr "Adónde envían su luz las pistas DMX. La red por la que sale se elige en Aplicación, Red."
 
 msgctxt "prefs.midiHint"
 msgid "Assign the pads and buttons of a controller to actions."
@@ -12818,3 +12798,35 @@ msgstr "Escuchar también por TCP"
 msgctxt "prefs.artnetOn"
 msgid "Listen for Art-Net"
 msgstr "Escuchar Art-Net"
+
+msgctxt "prefs.group.inputs"
+msgid "Inputs"
+msgstr "Entradas"
+
+msgctxt "prefs.page.timecode"
+msgid "Timecode"
+msgstr "Código de tiempo"
+
+msgctxt "prefs.title.timecode"
+msgid "Timecode input"
+msgstr "Entrada de código de tiempo"
+
+msgctxt "prefs.title.dmx"
+msgid "DMX output"
+msgstr "Salida DMX"
+
+msgctxt "prefs.page.ndi"
+msgid "NDI"
+msgstr "NDI"
+
+msgctxt "prefs.ndiHint"
+msgid "Where NDI sources are looked for, and the runtime they need."
+msgstr "Dónde se buscan las fuentes NDI y el runtime que necesitan."
+
+msgctxt "prefs.dmxHint"
+msgid "Where DMX tracks send their light."
+msgstr "Adónde envían su luz las pistas DMX."
+
+msgctxt "prefs.dmxVjHint"
+msgid "The network the LEDs leave by. Their protocol and address are set in Advanced Output."
+msgstr "La red por la que salen los LED. Su protocolo y dirección se eligen en Salida avanzada."

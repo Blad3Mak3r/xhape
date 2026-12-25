@@ -81,7 +81,6 @@ export global Words {
         if key == "prefs.web.role.operator" { return @tr("prefs.web.role.operator" => "Operator"); }
         if key == "prefs.web.rolesCue" { return @tr("prefs.web.rolesCue" => "Roles for CUE shows. VJ shows have their own."); }
         if key == "prefs.web.rolesVj" { return @tr("prefs.web.rolesVj" => "Roles for VJ shows. CUE shows have their own."); }
-        if key == "prefs.networkHint" { return @tr("prefs.networkHint" => "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."); }
         if key == "prefs.lightnet" { return @tr("prefs.lightnet" => "Art-Net and sACN"); }
         if key == "prefs.automatic" { return @tr("prefs.automatic" => "Automatic"); }
         if key == "prefs.lightnetHelp" { return @tr("prefs.lightnetHelp" => "Automatic leaves it to the system. Choose the lighting network when this computer has more than one."); }
@@ -676,6 +675,14 @@ export global Words {
 
     // The page list of Preferences and its pages.
     public pure function label-prefs(key: string) -> string {
+        if key == "prefs.group.inputs" { return @tr("prefs.group.inputs" => "Inputs"); }
+        if key == "prefs.page.timecode" { return @tr("prefs.page.timecode" => "Timecode"); }
+        if key == "prefs.title.timecode" { return @tr("prefs.title.timecode" => "Timecode input"); }
+        if key == "prefs.title.dmx" { return @tr("prefs.title.dmx" => "DMX output"); }
+        if key == "prefs.page.ndi" { return @tr("prefs.page.ndi" => "NDI"); }
+        if key == "prefs.ndiHint" { return @tr("prefs.ndiHint" => "Where NDI sources are looked for, and the runtime they need."); }
+        if key == "prefs.dmxHint" { return @tr("prefs.dmxHint" => "Where DMX tracks send their light."); }
+        if key == "prefs.dmxVjHint" { return @tr("prefs.dmxVjHint" => "The network the LEDs leave by. Their protocol and address are set in Advanced Output."); }
         if key == "prefs.group.show" { return @tr("prefs.group.show" => "Show"); }
         if key == "prefs.group.audio" { return @tr("prefs.group.audio" => "Audio"); }
         if key == "prefs.group.outputs" { return @tr("prefs.group.outputs" => "Outputs"); }
@@ -697,17 +704,14 @@ export global Words {
         if key == "prefs.page.oscin" { return @tr("prefs.page.oscin" => "OSC"); }
         if key == "prefs.page.artnet" { return @tr("prefs.page.artnet" => "Art-Net"); }
         if key == "prefs.page.web" { return @tr("prefs.page.web" => "Web remote"); }
-        if key == "prefs.page.timecode" { return @tr("prefs.page.timecode" => "Timecode input"); }
         if key == "prefs.page.general" { return @tr("prefs.page.general" => "General"); }
         if key == "prefs.page.keys" { return @tr("prefs.page.keys" => "Shortcuts"); }
         if key == "prefs.page.capture" { return @tr("prefs.page.capture" => "Capture"); }
         if key == "prefs.page.graphics" { return @tr("prefs.page.graphics" => "Graphics"); }
-        if key == "prefs.page.network" { return @tr("prefs.page.network" => "Network"); }
         if key == "prefs.title.device" { return @tr("prefs.title.device" => "Audio device"); }
         if key == "prefs.title.ltc" { return @tr("prefs.title.ltc" => "LTC outputs"); }
         if key == "prefs.title.mtc" { return @tr("prefs.title.mtc" => "MTC outputs"); }
         if key == "prefs.title.osc" { return @tr("prefs.title.osc" => "OSC destinations"); }
-        if key == "prefs.title.dmx" { return @tr("prefs.title.dmx" => "DMX destinations"); }
         if key == "prefs.title.midi" { return @tr("prefs.title.midi" => "MIDI control"); }
         if key == "prefs.title.oscin" { return @tr("prefs.title.oscin" => "OSC control"); }
         if key == "prefs.title.artnet" { return @tr("prefs.title.artnet" => "Art-Net control"); }
@@ -720,7 +724,6 @@ export global Words {
         if key == "prefs.videoHint" { return @tr("prefs.videoHint" => "Set the composition size and route displays in Advanced Output."); }
         if key == "prefs.clockHint" { return @tr("prefs.clockHint" => "Sends the tempo to a MIDI device."); }
         if key == "prefs.oscHint" { return @tr("prefs.oscHint" => "Where OSC tracks send their messages."); }
-        if key == "prefs.dmxHint" { return @tr("prefs.dmxHint" => "Where DMX tracks send their light. Choose the network it leaves by under Application, Network."); }
         if key == "prefs.midiHint" { return @tr("prefs.midiHint" => "Assign the pads and buttons of a controller to actions."); }
         if key == "prefs.oscinHint" { return @tr("prefs.oscinHint" => "Other applications can control playback with OSC messages. Enable it only on a network you trust."); }
         if key == "prefs.artnetHint" { return @tr("prefs.artnetHint" => "A lighting console can control Xhape over Art-Net. Enable it only on a network you trust."); }

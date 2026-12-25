@@ -42,11 +42,11 @@ pub(crate) enum Page {
     Keys,
     Capture,
     Graphics,
-    Network,
+    Ndi,
 }
 
 /// The groups of the page list, in order.
-const GROUPS: [&str; 5] = ["show", "audio", "outputs", "remote", "app"];
+const GROUPS: [&str; 6] = ["show", "audio", "inputs", "outputs", "remote", "app"];
 
 /// Every page: the key of its words, its group and the only kind of show that has a use for it.
 const PAGES: [(Page, &str, &str, Option<Mode>); 22] = [
@@ -55,23 +55,23 @@ const PAGES: [(Page, &str, &str, Option<Mode>); 22] = [
     (Page::Buses, "buses", "audio", Some(Mode::Cue)),
     (Page::Metronome, "metronome", "audio", Some(Mode::Cue)),
     (Page::Voice, "voice", "audio", Some(Mode::Cue)),
-    (Page::Analysis, "analysis", "audio", Some(Mode::Vj)),
+    (Page::Analysis, "analysis", "inputs", Some(Mode::Vj)),
+    (Page::TimecodeIn, "timecode", "inputs", Some(Mode::Vj)),
     (Page::Video, "video", "outputs", None),
     (Page::Ltc, "ltc", "outputs", None),
     (Page::Mtc, "mtc", "outputs", None),
     (Page::Clock, "clock", "outputs", None),
     (Page::Osc, "osc", "outputs", Some(Mode::Cue)),
-    (Page::Dmx, "dmx", "outputs", Some(Mode::Cue)),
+    (Page::Dmx, "dmx", "outputs", None),
     (Page::Midi, "midi", "remote", None),
     (Page::OscIn, "oscin", "remote", None),
-    (Page::Artnet, "artnet", "remote", None),
+    (Page::Artnet, "artnet", "remote", Some(Mode::Vj)),
     (Page::Web, "web", "remote", None),
-    (Page::TimecodeIn, "timecode", "remote", Some(Mode::Vj)),
     (Page::General, "general", "app", None),
     (Page::Keys, "keys", "app", None),
     (Page::Capture, "capture", "app", Some(Mode::Vj)),
     (Page::Graphics, "graphics", "app", None),
-    (Page::Network, "network", "app", None),
+    (Page::Ndi, "ndi", "app", None),
 ];
 
 impl Page {
@@ -95,7 +95,13 @@ fn fold_bit(group: &str) -> i32 {
 fn draw_pages(w: &Window, mode: Mode) {
     let (_, chosen, chosen_group) = Page::at(w.get_page());
     let mut list: Vec<PreferencePage> = Vec::new();
+    let listed = |group: &str, only: Option<Mode>, name: &str| {
+        group == name && only.is_none_or(|only| only == mode)
+    };
     for name in GROUPS {
+        if !PAGES.iter().any(|p| listed(p.2, p.3, name)) {
+            continue;
+        }
         let open = w.get_folded() & fold_bit(name) == 0;
         let head = list.len() as i32;
         list.push(PreferencePage {
@@ -109,9 +115,7 @@ fn draw_pages(w: &Window, mode: Mode) {
         let pages = PAGES.iter().enumerate();
         list.extend(
             pages
-                .filter(|(_, (_, _, group, only))| {
-                    open && *group == name && only.is_none_or(|only| only == mode)
-                })
+                .filter(|(_, (_, _, group, only))| open && listed(group, *only, name))
                 .map(|(i, (_, key, ..))| PreferencePage {
                     label: label(w, &format!("page.{key}")),
                     head,
@@ -303,17 +307,16 @@ impl Data {
             | Page::Dmx
             | Page::Midi
             | Page::OscIn
-            | Page::Artnet => format!("title.{key}"),
+            | Page::Artnet
+            | Page::TimecodeIn => format!("title.{key}"),
             _ => format!("page.{key}"),
         }));
         w.set_hint(match page {
             Page::Ltc | Page::Mtc => word(w, &format!("setup.{key}.intro")),
+            Page::Dmx if self.mode == Some(Mode::Vj) => t("dmxVjHint"),
             _ => t(&format!("{key}Hint")),
         });
-        w.set_in_project(matches!(
-            page,
-            Page::Project | Page::Osc | Page::Dmx | Page::Video
-        ));
+        w.set_in_project(matches!(page, Page::Project | Page::Osc | Page::Video));
         w.set_shortcuts(page == Page::Keys);
         w.set_voices(page == Page::Voice);
         w.set_web_page(page == Page::Web);
@@ -592,36 +595,60 @@ impl Data {
                 ));
             }
             Page::Dmx => {
-                for target in &self.dmx {
-                    let sacn = target.protocol == xhape_project::DmxProtocol::Sacn;
-                    let signal = crate::ProjectRoute {
-                        host: target.host.as_str().into(),
-                        sacn,
-                        ..route("dmx", &target.id, &target.name)
-                    };
-                    let mut name = field("name", t("name"), target.name.clone());
-                    name.group = target.name.as_str().into();
-                    name.remove = signal.id.clone();
-                    let protocol = select(
-                        "sacn",
-                        t("protocol"),
-                        vec!["Art-Net".into(), "sACN".into()],
-                        Some(usize::from(sacn)),
-                        Default::default(),
-                    );
-                    let host = field("host", t("host"), target.host.clone());
-                    for row in [name, protocol, host] {
-                        rows.push(owned(row, &signal));
+                // The screens of a VJ show hold their own destinations.
+                if self.mode != Some(Mode::Vj) {
+                    for target in &self.dmx {
+                        let sacn = target.protocol == xhape_project::DmxProtocol::Sacn;
+                        let signal = crate::ProjectRoute {
+                            host: target.host.as_str().into(),
+                            sacn,
+                            ..route("dmx", &target.id, &target.name)
+                        };
+                        let mut name = field("name", t("name"), target.name.clone());
+                        name.group = target.name.as_str().into();
+                        name.remove = signal.id.clone();
+                        let protocol = select(
+                            "sacn",
+                            t("protocol"),
+                            vec!["Art-Net".into(), "sACN".into()],
+                            Some(usize::from(sacn)),
+                            Default::default(),
+                        );
+                        let host = field("host", t("host"), target.host.clone());
+                        for row in [name, protocol, host] {
+                            rows.push(owned(row, &signal));
+                        }
                     }
+                    let taken: Vec<_> = self.dmx.iter().map(|d| d.name.as_str()).collect();
+                    rows.push(add(
+                        t("addDmx"),
+                        crate::ProjectRoute {
+                            host: "127.0.0.1".into(),
+                            ..route("dmx", "", &free_name("DMX", &taken))
+                        },
+                    ));
                 }
-                let taken: Vec<_> = self.dmx.iter().map(|d| d.name.as_str()).collect();
-                rows.push(add(
-                    t("addDmx"),
-                    crate::ProjectRoute {
-                        host: "127.0.0.1".into(),
-                        ..route("dmx", "", &free_name("DMX", &taken))
-                    },
-                ));
+                let chosen = p.lighting_network.as_ref();
+                let place = |i: &NetworkInterface| format!("{} · {}", i.name, i.address);
+                let mut items = vec![t("automatic")];
+                items.extend(self.networks.iter().map(|i| place(i).into()));
+                let mut row = select(
+                    "lightnet",
+                    t("lightnet"),
+                    items,
+                    chosen.map_or(Some(0), |c| {
+                        network::position(c, &self.networks).map(|i| i + 1)
+                    }),
+                    chosen.map(place).unwrap_or_default().into(),
+                );
+                row.fault = row.current < 0;
+                row.detail = t(if row.fault {
+                    "lightnetGone"
+                } else {
+                    "lightnetHelp"
+                });
+                row.group = t("inComputer");
+                rows.push(row);
             }
             Page::Analysis => rows.push(self.analysis(w)),
             Page::Midi => {
@@ -737,27 +764,7 @@ impl Data {
                 ));
             }
             Page::Web => web::rows(self, w, &mut rows),
-            Page::Network => {
-                let chosen = p.lighting_network.as_ref();
-                let place = |i: &NetworkInterface| format!("{} · {}", i.name, i.address);
-                let mut items = vec![t("automatic")];
-                items.extend(self.networks.iter().map(|i| place(i).into()));
-                let mut row = select(
-                    "lightnet",
-                    t("lightnet"),
-                    items,
-                    chosen.map_or(Some(0), |c| {
-                        network::position(c, &self.networks).map(|i| i + 1)
-                    }),
-                    chosen.map(place).unwrap_or_default().into(),
-                );
-                row.fault = row.current < 0;
-                row.detail = t(if row.fault {
-                    "lightnetGone"
-                } else {
-                    "lightnetHelp"
-                });
-                rows.push(row);
+            Page::Ndi => {
                 let mut addresses = field("ndi", t("ndi"), p.ndi_addresses.clone());
                 addresses.detail = t("ndiHelp");
                 rows.push(addresses);
@@ -1542,8 +1549,10 @@ pub fn create(
             learning.control_learn(false);
             w.set_learning(false);
             w.set_page(page);
-            // A page opened from elsewhere shows where it is.
-            w.set_folded(w.get_folded() & !fold_bit(Page::at(page).2));
+            // A page opened from elsewhere shows where it is; Project is only where the window starts.
+            if page != Page::Project.index() {
+                w.set_folded(w.get_folded() & !fold_bit(Page::at(page).2));
+            }
             w.set_notice(Default::default());
             w.invoke_captured();
             w.set_failed(false);
@@ -1554,10 +1563,32 @@ pub fn create(
     });
     let weak = w.as_weak();
     let shared = data.clone();
+    let backend = app.clone();
+    if let Ok(prefs) = app.preferences_get() {
+        let groups = GROUPS.iter().filter(|name| {
+            let mut saved = prefs.folded_groups.iter();
+            saved.any(|saved| saved == *name)
+        });
+        w.set_folded(groups.map(|name| fold_bit(name)).sum());
+    }
     w.on_fold(move |bit| {
         if let Some(w) = weak.upgrade() {
             w.set_folded(w.get_folded() ^ bit);
-            draw_pages(&w, shared.lock().unwrap().mode.unwrap_or(Mode::Cue));
+            let (mode, unread) = {
+                let state = shared.lock().unwrap();
+                (state.mode, state.prefs.warning.is_some())
+            };
+            draw_pages(&w, mode.unwrap_or(Mode::Cue));
+            if unread {
+                // Saving would replace a file that could not be read: too much for a fold.
+                return;
+            }
+            let folded = w.get_folded();
+            let groups = GROUPS.iter().filter(|name| folded & fold_bit(name) != 0);
+            let groups = groups.map(ToString::to_string).collect();
+            if let Err(err) = backend.preferences_change(Change::FoldedGroups { groups }) {
+                log::warn!("the folded groups of the preferences were not saved: {err}");
+            }
         }
     });
     let weak = w.as_weak();
@@ -1740,7 +1771,6 @@ mod tests {
             draw_pages(&w, mode);
             let rows: Vec<_> = w.get_pages().iter().collect();
             assert!(rows.iter().all(|r| !r.label.starts_with("prefs.")));
-            assert_eq!(rows.iter().filter(|r| r.group).count(), GROUPS.len());
             assert_eq!(rows.iter().filter(|r| r.chosen).count(), 1);
             assert!(rows[w.get_chosen_row() as usize].chosen);
             rows
@@ -1751,6 +1781,14 @@ mod tests {
         let (cue, vj) = (listed(Mode::Cue), listed(Mode::Vj));
         assert!(has(&cue, Page::Metronome) && !has(&vj, Page::Metronome));
         assert!(has(&vj, Page::Analysis) && !has(&cue, Page::Analysis));
+
+        assert!(has(&vj, Page::Artnet) && !has(&cue, Page::Artnet));
+        // Inputs has nothing for a CUE show, and no header.
+        let groups = |rows: &[PreferencePage]| rows.iter().filter(|r| r.group).count();
+        assert_eq!(
+            (groups(&cue), groups(&vj)),
+            (GROUPS.len() - 1, GROUPS.len())
+        );
 
         w.set_folded(fold_bit("outputs"));
         let folded = listed(Mode::Cue);
@@ -1873,7 +1911,9 @@ mod tests {
                         .any(|r| r.id == "advanced" && !r.command.is_empty())
                 );
             }
-            if page == Page::Network {
+            if page == Page::Dmx {
+                state.dmx.clear();
+                state.mode = Some(Mode::Vj);
                 let connected = |last| NetworkInterface {
                     name: format!("Ethernet {last}"),
                     address: [10, 0, 0, last].into(),
@@ -1892,6 +1932,7 @@ mod tests {
                     assert!(!row.detail.starts_with("prefs."));
                     assert_eq!(row.value == "Ethernet 3 · 10.0.0.3", fault);
                 }
+                state.mode = None;
             }
             if page == Page::Ltc {
                 assert!(w.get_rows().iter().any(|r| r.id == "ltc.7"));
