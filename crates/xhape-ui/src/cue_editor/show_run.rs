@@ -1,6 +1,7 @@
 //! The show screen and its run: the set list, the check before a show, the lock and the panic.
 
 use super::*;
+use crate::preferences::Page;
 
 impl CueEditor {
     /// The prepared show, the setlists dialog and the check of the show.
@@ -349,7 +350,13 @@ impl CueEditor {
         let (id, frame) = match self.show.borrow().visit(index) {
             Some(Visit::Timeline { id, frame }) => (id, frame),
             Some(target @ (Visit::Audio | Visit::Timecode)) => {
-                self.with_shell(|s| s.preferences(if target == Visit::Audio { 0 } else { 1 }));
+                self.with_shell(|s| {
+                    s.preferences(if target == Visit::Audio {
+                        Page::Device
+                    } else {
+                        Page::Ltc
+                    })
+                });
                 return;
             }
             _ => return,

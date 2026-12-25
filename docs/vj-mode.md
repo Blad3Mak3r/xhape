@@ -318,10 +318,10 @@ The **Output** menu has Resolume's functions for the screens, with its shortcuts
 | **Disable output** | Ctrl+Shift+D | Every screen goes black; press it again to bring the picture back. It affects the show, so while it is on the Output panel shows a solid vermilion **Output disabled** tag (click it to turn the screens back on) and the monitor is dimmed and framed in vermilion. Clips keep playing underneath. |
 | **Show test card** | Ctrl+Shift+L | Every screen shows the [test card](#the-test-card) of each slice instead of the picture, so you can line a wall or a projector up. An amber **Test card** tag shows while it is on. Disable output wins over it. |
 | **Snapshot** | Ctrl+Shift+P | Saves a PNG of the composition, at the composition's resolution, in the snapshot folder (`Pictures/Xhape Snapshots` by default, or the app's data folder when there is no Pictures folder) as `Xhape <date> <time>.png`, and says so in the status bar. It is the composition before the slices, as the Output monitor draws it but at full size. It needs a VJ show. |
-| **Full screen output > Display N** | Ctrl+Shift+1 to 9 | Puts the main screen's output full screen on display N (counted from 1, in the order the system lists the displays, the same order as Preferences > Video) and saves the display and window mode in the project. Pressing the same key again, or **Windowed**, takes it back to a window on that display. Other screens keep the display chosen in Preferences. |
+| **Full screen output > Display N** | Ctrl+Shift+1 to 9 | Puts the main screen's output full screen on display N (counted from 1, in the order the system lists the displays, the same order as Preferences > Outputs > Video) and saves the display and window mode in the project. Pressing the same key again, or **Windowed**, takes it back to a window on that display. Other screens keep the display chosen in Preferences. |
 | **Import video output… / Export video output…** | | Apply or save a [reusable video output preset](./video-output.md#reusing-a-video-output). |
 
-**Preferences > Snapshots** sets the snapshot folder and whether each snapshot is also added to the project's media as
+**Preferences > Application > Capture** sets the snapshot folder and whether each snapshot is also added to the project's media as
 an image clip (in the selected layer, as with **File > Import media**). **Disable output** and **Show test card** reset
 when another project opens.
 
@@ -425,7 +425,7 @@ Next to the tempo is the show's **timecode clock**. Its source is chosen with it
 | **LTC** | Shows the LTC timecode another machine sends. It cannot be typed or moved here. |
 | **MTC** | Shows the MTC timecode another machine sends. It cannot be typed or moved here. |
 
-Where LTC and MTC come in is chosen in Preferences > Remote control > Timecode input. Click the tag to open that page. Xhape
+Where LTC and MTC come in is chosen in Preferences > Inputs > Timecode. Click the tag to open that page. Xhape
 shows the incoming timecode; it does not chase it with its own transport.
 
 ### Launching clips by timecode
@@ -707,7 +707,7 @@ that can write HAP: without it the item is disabled and says so.
   pixels added on the right and the bottom. It is the composition before the slices and masks, as **Snapshot** takes it.
   The frames are drawn by the GPU, as the output windows draw them, on a device of their own: recording works with the
   output windows closed, and the file is the GPU's picture, not the Output monitor's approximation.
-- **Where.** The recordings folder of **Preferences > Recordings** (`Videos/Xhape` by default, or `Recordings` in the
+- **Where.** The recordings folder of **Preferences > Application > Capture** (`Videos/Xhape` by default, or `Recordings` in the
   app's data when there is no Videos folder), named `<project> <date> <time>.mov`. When it stops, the file is added to
   the project's media, linked by its path like any other video (one step of undo), so it shows in **File > Media...**
   and can be dropped on a layer.

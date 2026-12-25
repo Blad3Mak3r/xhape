@@ -1,6 +1,7 @@
 //! The controls of the VJ window: which method of the editor each callback calls.
 
 use super::*;
+use crate::preferences::Page;
 
 impl VjEditor {
     /// Hooks the window's callbacks to the methods below.
@@ -629,11 +630,11 @@ impl VjEditor {
         );
         self.on(
             |d, f| d.on_input_clicked(move || f(())),
-            |e, ()| e.with_shell(|shell| shell.preferences(1)),
+            |e, ()| e.with_shell(|shell| shell.preferences(Page::TimecodeIn)),
         );
         self.on(
             |d, f| d.on_meter_clicked(move || f(())),
-            |e, ()| e.with_shell(|shell| shell.preferences(2)),
+            |e, ()| e.with_shell(|shell| shell.preferences(Page::Analysis)),
         );
         self.on(
             |d, f| d.on_fx_bypass_toggled(move || f(())),

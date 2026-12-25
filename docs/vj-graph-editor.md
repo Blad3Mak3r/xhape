@@ -86,7 +86,7 @@ For patterned images, add **Rings**, **Checkerboard**, **Waves**, **Spiral** or 
 
 - **Time** gives elapsed seconds. In a generator clip, it follows the clip's playback position.
 - **Tempo** gives the current show BPM. **Beat** gives the running beat position. Connect either to a numeric input, using **Multiply**, **Add** or **Sine** to shape the signal. For example, multiply **Beat** by about `6.2832` and send that to **Sine** for one cycle per beat.
-- **Bass**, **Mid**, **Treble** and **Audio level** supply the analysed audio levels. Set the source in **Preferences → Audio analysis** and keep the level meter open while testing. The analysis stays running while the meter is open or a grid parameter has an audio modulation. For example, connect **Bass** through **Multiply** to **Tint → Red** to vary the red channel with the low frequencies. See [Modulation](./vj-mode.md#modulation).
+- **Bass**, **Mid**, **Treble** and **Audio level** supply the analysed audio levels. Set the source in **Preferences → Inputs → Audio analysis** and keep the level meter open while testing. The analysis stays running while the meter is open or a grid parameter has an audio modulation. For example, connect **Bass** through **Multiply** to **Tint → Red** to vary the red channel with the low frequencies. See [Modulation](./vj-mode.md#modulation).
 
 ### Filters and feedback
 

@@ -1,0 +1,134 @@
+import { Theme } from "../theme.slint";
+import { FocusRing, KeyFocus } from "base.slint";
+import { Icon } from "icon.slint";
+import { Lamp, LampState } from "toggle.slint";
+import { VerticalPane } from "../scroll.slint";
+
+/// A row of the page list: a page, or the header of a group.
+export struct PreferencePage {
+    label: string,
+    group: bool,
+    /// A group whose pages are listed.
+    open: bool,
+    /// The row of the header of its group.
+    head: int,
+    /// The open page, or the folded group that holds it.
+    chosen: bool,
+    /// What `opened` or `folded` is called with.
+    page: int,
+}
+
+component PageRow inherits Rectangle {
+    in property <PreferencePage> data;
+    in property <bool> focused;
+    callback pressed();
+    private property <length> inset: root.data.group ? 6px : 0px;
+
+    height: root.data.group ? 36px : 30px;
+    accessible-role: button;
+    accessible-label: root.data.label;
+    accessible-expandable: root.data.group;
+    accessible-expanded: root.data.open;
+    accessible-item-selectable: !root.data.group;
+    accessible-item-selected: root.data.chosen && !root.data.group;
+    accessible-action-default => { root.pressed(); }
+
+    Rectangle {
+        y: root.inset;
+        height: 30px;
+        background: root.data.chosen && !root.data.group ? Theme.panel-lo : touch.has-hover ? Theme.panel-hi : transparent;
+        if root.data.group: Icon {
+            x: 8px;
+            width: 14px;
+            height: 14px;
+            name: root.data.open ? "chevron-down" : "chevron-right";
+            tint: Theme.ink-dim;
+        }
+        if root.data.group: Text {
+            x: 27px;
+            width: parent.width - self.x - (root.data.chosen ? 28px : 8px);
+            text: root.data.label.to-uppercase();
+            color: touch.has-hover ? Theme.ink : Theme.ink-dim;
+            font-size: Theme.text-legend;
+            font-weight: Theme.weight-semibold;
+            letter-spacing: 0.1 * Theme.text-legend;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !root.data.group || root.data.chosen: Lamp {
+            x: root.data.group ? parent.width - 22px : 27px;
+            size: Theme.lamp-key-size;
+            state: root.data.chosen ? LampState.on : LampState.off;
+        }
+        if !root.data.group: Text {
+            x: 43px;
+            width: parent.width - self.x - 8px;
+            text: root.data.label;
+            color: root.data.chosen || touch.has-hover ? Theme.ink : Theme.ink-dim;
+            font-weight: root.data.chosen ? Theme.weight-bold : Theme.weight-semibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        FocusRing { shown: root.focused; }
+        touch := TouchArea { clicked => { root.pressed(); } }
+    }
+}
+
+/// The pages of Preferences in groups that fold. One stop for Tab: Up, Down, Home and End walk the rows, Left folds a
+/// group (or goes to the header from a page), Right unfolds it, and Return opens a page.
+export component PageList inherits Rectangle {
+    in property <[PreferencePage]> rows;
+    /// The row of the open page, where the keyboard starts.
+    in property <int> chosen-row;
+    callback opened(int);
+    callback folded(int);
+    private property <int> cursor;
+    // The ring goes with the keys, not with a click after them.
+    private property <bool> walking;
+
+    function press(at: int) {
+        root.cursor = at;
+        if root.rows[at].group { root.folded(root.rows[at].page); } else { root.opened(root.rows[at].page); }
+    }
+
+    keys := KeyFocus {
+        changed has-focus => { if self.has-focus { root.cursor = root.chosen-row; root.walking = true; } }
+        key-pressed(event) => {
+            root.walking = true;
+            if event.text == Key.UpArrow { root.cursor = max(0, root.cursor - 1); return accept; }
+            if event.text == Key.DownArrow { root.cursor = min(root.rows.length - 1, root.cursor + 1); return accept; }
+            if event.text == Key.Home { root.cursor = 0; return accept; }
+            if event.text == Key.End { root.cursor = root.rows.length - 1; return accept; }
+            if event.text == Key.LeftArrow {
+                if root.rows[root.cursor].open { root.press(root.cursor); } else { root.cursor = root.rows[root.cursor].head; }
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                if root.rows[root.cursor].group && !root.rows[root.cursor].open { root.press(root.cursor); }
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " { root.press(root.cursor); return accept; }
+            reject
+        }
+    }
+    pane := VerticalPane {
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            y: 0px;
+            width: pane.width;
+            height: self.preferred-height;
+            padding-top: 2px;
+            padding-bottom: Theme.space-md;
+            for row[i] in root.rows: PageRow {
+                data: row;
+                focused: keys.ring && root.walking && root.cursor == i;
+                pressed => { root.walking = false; root.press(i); }
+                changed focused => {
+                    if self.focused {
+                        pane.content-y = clamp(pane.content-y, pane.height - self.y - self.height, -self.y);
+                    }
+                }
+            }
+        }
+    }
+}

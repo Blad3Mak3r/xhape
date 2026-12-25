@@ -102,7 +102,7 @@ that stays in the Xhape window.
 
 ## Devices
 
-**Preferences > Web remote** holds the switch, port, network interface, address and QR, and the list:
+**Preferences > Remote control > Web remote** holds the switch, port, network interface, address and QR, and the list:
 
 | Column | Where it comes from | Limits |
 | --- | --- | --- |
@@ -162,7 +162,7 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W1 | 1. Doors | `xhape-web`: server, embedded page, WebSocket, limits, `Host` and `Origin` checks, tests with a fake show | done (#460) |
 | W2 | 1. Doors | Devices: sign-in requests, tokens, roles, log out and ban in `web.json` | done (#460) |
 | W3 | 1. Doors | System, kind and MAC of a device (Linux and Windows), with the Private label | done (#460) |
-| W4 | 1. Doors | Preferences > Web remote: switch, port, interface, QR, requests and device list; the lamp in the status bar | done (#460) |
+| W4 | 1. Doors | Preferences > Remote control > Web remote: switch, port, interface, QR, requests and device list; the lamp in the status bar | done (#460) |
 | W5 | 2. CUE | The CUE page, read-only, and the not-ready screen | done (#460) |
 | W6 | 2. CUE | GO, devamp, transport and go to cue for operators | done (#460) |
 | W7 | 3. VJ | The VJ grid, read-only, with what plays | done (#460) |

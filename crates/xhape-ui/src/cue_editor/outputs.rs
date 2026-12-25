@@ -1,95 +1,11 @@
 //! Portable output settings are edits of the current document. The preferences
 //! window has no copy of the undo stack and never owns the editor.
 use super::CueEditor;
-use crate::{PreferencesWindow, ProjectOutputs, ProjectRoute};
-use slint::{ComponentHandle, ModelRc};
+use crate::ProjectRoute;
 use std::rc::Rc;
 use xhape_project::{CueOp, DmxOp, DmxProtocol, ProjectState, SignalOp, routing::AudioRoutingOp};
 
 impl CueEditor {
-    pub(crate) fn draw_outputs(&self, window: &PreferencesWindow) {
-        let state = self.state.borrow();
-        let out = &state.document.project().output;
-        let heading = |name: String| ProjectRoute {
-            kind: "heading".into(),
-            name: name.into(),
-            ..Default::default()
-        };
-        let mut routes = vec![heading(self.say("prefs.signals"))];
-        let signal = |id: String, name: String| ProjectRoute {
-            kind: "signal".into(),
-            id: id.into(),
-            name: name.into(),
-            ..Default::default()
-        };
-        let mut clock = signal(
-            if out.midi_clock {
-                "clock".into()
-            } else {
-                String::new()
-            },
-            self.say("prefs.clock"),
-        );
-        clock.host = "clock".into();
-        routes.push(clock);
-        let mut click = signal(
-            if out.metronome.is_some() {
-                "click".into()
-            } else {
-                String::new()
-            },
-            self.say("prefs.click"),
-        );
-        click.host = "click".into();
-        routes.push(click);
-        routes.push(heading(self.say("prefs.audio")));
-        for bus in &out.audio {
-            routes.push(ProjectRoute {
-                kind: "bus".into(),
-                id: bus.id.as_str().into(),
-                name: bus.name.as_str().into(),
-                ..Default::default()
-            });
-        }
-        routes.push(ProjectRoute {
-            kind: "bus".into(),
-            ..Default::default()
-        });
-        routes.push(heading("OSC".into()));
-        for target in &out.osc {
-            routes.push(ProjectRoute {
-                kind: "osc".into(),
-                id: target.id.as_str().into(),
-                name: target.name.as_str().into(),
-                host: target.host.as_str().into(),
-                number: target.port.to_string().into(),
-                ..Default::default()
-            });
-        }
-        routes.push(ProjectRoute {
-            kind: "osc".into(),
-            ..Default::default()
-        });
-        routes.push(heading("DMX · Art-Net / sACN".into()));
-        for target in &out.dmx {
-            routes.push(ProjectRoute {
-                kind: "dmx".into(),
-                id: target.id.as_str().into(),
-                name: target.name.as_str().into(),
-                host: target.host.as_str().into(),
-                sacn: target.protocol == DmxProtocol::Sacn,
-                ..Default::default()
-            });
-        }
-        routes.push(ProjectRoute {
-            kind: "dmx".into(),
-            ..Default::default()
-        });
-        window
-            .global::<ProjectOutputs>()
-            .set_routes(ModelRc::from(routes.as_slice()));
-    }
-
     pub(crate) fn edit_output(
         self: &Rc<Self>,
         row: ProjectRoute,

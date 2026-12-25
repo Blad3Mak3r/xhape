@@ -651,14 +651,6 @@ msgctxt "transport.failed"
 msgid "The transport did not do it: {0}"
 msgstr "El transporte no ha respondido: {0}"
 
-msgctxt "prefs.network"
-msgid "Network"
-msgstr "Red"
-
-msgctxt "prefs.networkHint"
-msgid "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."
-msgstr "Por dónde sale la iluminación de este equipo y dónde se buscan fuentes NDI. Se guarda en este equipo."
-
 msgctxt "prefs.lightnet"
 msgid "Art-Net and sACN"
 msgstr "Art-Net y sACN"
@@ -3179,14 +3171,6 @@ msgctxt "setup.analysis.levels"
 msgid "What it hears now"
 msgstr "Lo que oye ahora"
 
-msgctxt "prefs.voices"
-msgid "Voices"
-msgstr "Voces"
-
-msgctxt "prefs.voicesHint"
-msgid "Generating speech uses credits from your ElevenLabs account. Saved audio plays offline."
-msgstr "Generar voz consume créditos de tu cuenta de ElevenLabs. El audio guardado se reproduce sin conexión."
-
 msgctxt "prefs.resetHint"
 msgid "Restore all default shortcuts on this computer?"
 msgstr "¿Restaurar todos los atajos predeterminados en este equipo?"
@@ -3215,41 +3199,13 @@ msgctxt "prefs.readWarning"
 msgid "Could not read local preferences. Saving a change will replace them with the current settings."
 msgstr "No se han podido leer las preferencias locales. Si guardas un cambio, se reemplazarán por los ajustes actuales."
 
-msgctxt "prefs.name"
-msgid "Name"
-msgstr "Nombre"
-
 msgctxt "dialog.saveName.title"
 msgid "Save project"
 msgstr "Guardar proyecto"
 
-msgctxt "prefs.projectName"
-msgid "Project name"
-msgstr "Nombre del proyecto"
-
-msgctxt "prefs.addRoute"
-msgid "Add"
-msgstr "Añadir"
-
-msgctxt "prefs.apply"
-msgid "Apply"
-msgstr "Aplicar"
-
 msgctxt "prefs.remove"
 msgid "Remove"
 msgstr "Eliminar"
-
-msgctxt "prefs.host"
-msgid "Host or IP address"
-msgstr "Servidor o dirección IP"
-
-msgctxt "prefs.project"
-msgid "Project outputs"
-msgstr "Salidas del proyecto"
-
-msgctxt "prefs.projectHint"
-msgid "These outputs travel with the project. Assign devices in Audio routing or Timecode & clock."
-msgstr "Estas salidas viajan con el proyecto. Asigna dispositivos en Rutas de audio o Código de tiempo y reloj."
 
 msgctxt "prefs.saveProject"
 msgid "Save the project to keep these changes. Undo is available in the editor."
@@ -3259,29 +3215,9 @@ msgctxt "prefs.removeHint"
 msgid "Remove this output? Tracks using it may go silent."
 msgstr "¿Eliminar esta salida? Las pistas que la usan pueden quedar en silencio."
 
-msgctxt "prefs.signals"
-msgid "Timecode signals"
-msgstr "Señales de código de tiempo"
-
 msgctxt "prefs.stop"
 msgid "Stop playback and leave the prepared or locked show before changing outputs."
 msgstr "Detén la reproducción y sal del espectáculo preparado o bloqueado antes de cambiar las salidas."
-
-msgctxt "prefs.audio"
-msgid "Audio routing"
-msgstr "Rutas de audio"
-
-msgctxt "prefs.sync"
-msgid "Timecode & clock"
-msgstr "Código de tiempo y reloj"
-
-msgctxt "prefs.inputs"
-msgid "Audio inputs"
-msgstr "Entradas de audio"
-
-msgctxt "prefs.control"
-msgid "Remote control"
-msgstr "Control remoto"
 
 msgctxt "prefs.ndi"
 msgid "Look for NDI sources at"
@@ -3307,53 +3243,17 @@ msgctxt "prefs.ndiGet"
 msgid "Download…"
 msgstr "Descargar…"
 
-msgctxt "prefs.video"
-msgid "Video & capture"
-msgstr "Vídeo y captura"
-
-msgctxt "prefs.keys"
-msgid "Shortcuts"
-msgstr "Atajos"
-
-msgctxt "prefs.general"
-msgid "General"
-msgstr "General"
-
-msgctxt "prefs.audioHint"
-msgid "Choose the playback devices, then assign their channels."
-msgstr "Elige los dispositivos de reproducción y asigna sus canales."
-
-msgctxt "prefs.syncHint"
-msgid "Add timecode outputs to the project. Devices and latency are saved on this computer."
-msgstr "Añade salidas de código de tiempo al proyecto. Los dispositivos y la latencia se guardan en este equipo."
-
 msgctxt "prefs.operatorHelp"
 msgid "Plays spoken cues for the operator."
 msgstr "Reproduce las indicaciones de voz para el operador."
-
-msgctxt "prefs.clickHelp"
-msgid "Send the click to a dedicated pair of channels."
-msgstr "Envía el metrónomo a un par de canales independiente."
 
 msgctxt "prefs.mtcHelp"
 msgid "Receive timecode from an external MIDI device."
 msgstr "Recibe código de tiempo de un dispositivo MIDI externo."
 
-msgctxt "prefs.clockHelp"
-msgid "Choose a port to send tempo to a MIDI device."
-msgstr "Elige un puerto para enviar el tempo a un dispositivo MIDI."
-
-msgctxt "prefs.sendClock"
-msgid "Send MIDI clock in this project"
-msgstr "Enviar reloj MIDI en este proyecto"
-
 msgctxt "prefs.ltcHelp"
 msgid "Choose the audio input carrying the timecode signal."
 msgstr "Elige la entrada de audio que recibe la señal de código de tiempo."
-
-msgctxt "prefs.analysisHelp"
-msgid "Audio source for sound-reactive effects."
-msgstr "Fuente de audio para los efectos que reaccionan al sonido."
 
 msgctxt "prefs.micHelp"
 msgid "Input for recording voice cues."
@@ -3370,26 +3270,6 @@ msgstr "Preparando formas de onda y vistas previas de vídeo…"
 msgctxt "prefs.importCount"
 msgid "Importing files ({0})…"
 msgstr "Importando archivos ({0})…"
-
-msgctxt "prefs.projectLevel"
-msgid "Saved in the project"
-msgstr "Se guarda en el proyecto"
-
-msgctxt "prefs.audioGroup"
-msgid "Playback devices"
-msgstr "Dispositivos de reproducción"
-
-msgctxt "prefs.inputsHint"
-msgid "Choose a device and channel for each source."
-msgstr "Elige un dispositivo y un canal para cada fuente."
-
-msgctxt "prefs.controlHint"
-msgid "Enable only the inputs you trust. Network inputs can control playback."
-msgstr "Activa solo entradas de confianza. Las entradas de red pueden controlar la reproducción."
-
-msgctxt "prefs.videoHint"
-msgid "Set the composition size and route displays in Advanced Output. Choose folders for captures and recordings."
-msgstr "Define el tamaño de composición y asigna las pantallas en Salida avanzada. Elige carpetas para capturas y grabaciones."
 
 msgctxt "prefs.size"
 msgid "Composition size (px)"
@@ -3443,10 +3323,6 @@ msgctxt "prefs.operator"
 msgid "Operator"
 msgstr "Operador"
 
-msgctxt "prefs.click"
-msgid "Metronome"
-msgstr "Metrónomo"
-
 msgctxt "prefs.channels"
 msgid "Channels"
 msgstr "Canales"
@@ -3460,8 +3336,8 @@ msgid "Voice microphone"
 msgstr "Micrófono de voz"
 
 msgctxt "prefs.analysis"
-msgid "Audio analysis"
-msgstr "Análisis de audio"
+msgid "Audio source"
+msgstr "Fuente de audio"
 
 msgctxt "prefs.grid"
 msgid "Grid audio"
@@ -3474,10 +3350,6 @@ msgstr "Entrada MTC"
 msgctxt "prefs.ltcin"
 msgid "LTC input"
 msgstr "Entrada LTC"
-
-msgctxt "prefs.clock"
-msgid "MIDI clock output"
-msgstr "Salida de reloj MIDI"
 
 msgctxt "prefs.snap"
 msgid "Snapshots"
@@ -3502,10 +3374,6 @@ msgstr "Mantener el vídeo decodificado en la GPU (requiere reiniciar)"
 msgctxt "prefs.frames"
 msgid "Latency next time the output opens (frames)"
 msgstr "Latencia al volver a abrir la salida (fotogramas)"
-
-msgctxt "prefs.on"
-msgid "On"
-msgstr "Activado"
 
 msgctxt "prefs.off"
 msgid "Off"
@@ -12415,10 +12283,6 @@ msgctxt "error.tooBig"
 msgid "The file is too large to open."
 msgstr "El archivo es demasiado grande para abrirlo."
 
-msgctxt "prefs.web"
-msgid "Web remote"
-msgstr "Control por web"
-
 msgctxt "prefs.webHint"
 msgid "Phones, tablets and other computers of this network follow the show in their browser, and you decide what each one may do."
 msgstr "Los móviles, las tabletas y otros ordenadores de esta red siguen el show en su navegador, y tú decides qué puede hacer cada uno."
@@ -12674,3 +12538,295 @@ msgstr "De -60 a 24 dB."
 msgctxt "clip.speed.hint"
 msgid "From 25 to 400 %; the pitch does not change. Hold Ctrl and drag an end of the clip to fit it to a length."
 msgstr "De 25 a 400 %; el tono no cambia. Mantén Ctrl y arrastra un extremo del clip para ajustarlo a una duración."
+
+msgctxt "prefs.group.show"
+msgid "Show"
+msgstr "Show"
+
+msgctxt "prefs.group.audio"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "prefs.group.outputs"
+msgid "Outputs"
+msgstr "Salidas"
+
+msgctxt "prefs.group.remote"
+msgid "Remote control"
+msgstr "Control remoto"
+
+msgctxt "prefs.group.app"
+msgid "Application"
+msgstr "Aplicación"
+
+msgctxt "prefs.page.project"
+msgid "Project"
+msgstr "Proyecto"
+
+msgctxt "prefs.page.device"
+msgid "Device"
+msgstr "Dispositivo"
+
+msgctxt "prefs.page.buses"
+msgid "Audio outputs"
+msgstr "Salidas de audio"
+
+msgctxt "prefs.page.metronome"
+msgid "Metronome"
+msgstr "Metrónomo"
+
+msgctxt "prefs.page.voice"
+msgid "Voice operator"
+msgstr "Operador de voz"
+
+msgctxt "prefs.page.analysis"
+msgid "Audio analysis"
+msgstr "Análisis de audio"
+
+msgctxt "prefs.page.video"
+msgid "Video"
+msgstr "Vídeo"
+
+msgctxt "prefs.page.ltc"
+msgid "LTC"
+msgstr "LTC"
+
+msgctxt "prefs.page.mtc"
+msgid "MTC"
+msgstr "MTC"
+
+msgctxt "prefs.page.clock"
+msgid "MIDI clock"
+msgstr "Reloj MIDI"
+
+msgctxt "prefs.page.osc"
+msgid "OSC"
+msgstr "OSC"
+
+msgctxt "prefs.page.dmx"
+msgid "DMX"
+msgstr "DMX"
+
+msgctxt "prefs.page.midi"
+msgid "MIDI"
+msgstr "MIDI"
+
+msgctxt "prefs.page.oscin"
+msgid "OSC"
+msgstr "OSC"
+
+msgctxt "prefs.page.artnet"
+msgid "Art-Net"
+msgstr "Art-Net"
+
+msgctxt "prefs.page.web"
+msgid "Web remote"
+msgstr "Control por web"
+
+msgctxt "prefs.page.general"
+msgid "General"
+msgstr "General"
+
+msgctxt "prefs.page.keys"
+msgid "Shortcuts"
+msgstr "Atajos"
+
+msgctxt "prefs.page.capture"
+msgid "Capture"
+msgstr "Capturas y grabaciones"
+
+msgctxt "prefs.page.graphics"
+msgid "Graphics"
+msgstr "Gráficos"
+
+msgctxt "prefs.title.device"
+msgid "Audio device"
+msgstr "Dispositivo de audio"
+
+msgctxt "prefs.title.ltc"
+msgid "LTC outputs"
+msgstr "Salidas LTC"
+
+msgctxt "prefs.title.mtc"
+msgid "MTC outputs"
+msgstr "Salidas MTC"
+
+msgctxt "prefs.title.osc"
+msgid "OSC destinations"
+msgstr "Destinos OSC"
+
+msgctxt "prefs.title.midi"
+msgid "MIDI control"
+msgstr "Control por MIDI"
+
+msgctxt "prefs.title.oscin"
+msgid "OSC control"
+msgstr "Control por OSC"
+
+msgctxt "prefs.title.artnet"
+msgid "Art-Net control"
+msgstr "Control por Art-Net"
+
+msgctxt "prefs.projectHint"
+msgid "These settings travel with the project."
+msgstr "Estos ajustes viajan con el proyecto."
+
+msgctxt "prefs.deviceHint"
+msgid "Choose where the show sounds and which channels it uses."
+msgstr "Elige por dónde suena el show y qué canales usa."
+
+msgctxt "prefs.busesHint"
+msgid "Extra outputs that a track can play through. Their names travel with the project; devices and channels are saved on this computer."
+msgstr "Salidas adicionales por las que puede sonar una pista. Los nombres viajan con el proyecto; los dispositivos y canales se guardan en este equipo."
+
+msgctxt "prefs.metronomeHint"
+msgid "Send the click to a dedicated pair of channels."
+msgstr "Envía el metrónomo a un par de canales independiente."
+
+msgctxt "prefs.voiceHint"
+msgid "Generating speech uses credits from your ElevenLabs account. Saved audio plays offline."
+msgstr "Generar voz consume créditos de tu cuenta de ElevenLabs. El audio guardado se reproduce sin conexión."
+
+msgctxt "prefs.analysisHint"
+msgid "The sound that audio-reactive effects follow."
+msgstr "El sonido que siguen los efectos que reaccionan al audio."
+
+msgctxt "prefs.videoHint"
+msgid "Set the composition size and route displays in Advanced Output."
+msgstr "Define el tamaño de composición y asigna las pantallas en Salida avanzada."
+
+msgctxt "prefs.clockHint"
+msgid "Sends the tempo to a MIDI device."
+msgstr "Envía el tempo a un dispositivo MIDI."
+
+msgctxt "prefs.oscHint"
+msgid "Where OSC tracks send their messages."
+msgstr "Adónde envían sus mensajes las pistas OSC."
+
+msgctxt "prefs.midiHint"
+msgid "Assign the pads and buttons of a controller to actions."
+msgstr "Asigna los pads y botones de un controlador a acciones."
+
+msgctxt "prefs.oscinHint"
+msgid "Other applications can control playback with OSC messages. Enable it only on a network you trust."
+msgstr "Otras aplicaciones pueden controlar la reproducción con mensajes OSC. Actívalo solo en una red de confianza."
+
+msgctxt "prefs.artnetHint"
+msgid "A lighting console can control Xhape over Art-Net. Enable it only on a network you trust."
+msgstr "Una mesa de luces puede controlar Xhape por Art-Net. Actívalo solo en una red de confianza."
+
+msgctxt "prefs.timecodeHint"
+msgid "Where the timecode that an external device sends comes in."
+msgstr "Por dónde entra el código de tiempo que envía un dispositivo externo."
+
+msgctxt "prefs.captureHint"
+msgid "Where snapshots and recordings are saved on this computer."
+msgstr "Dónde se guardan las capturas y grabaciones en este equipo."
+
+msgctxt "prefs.graphicsHint"
+msgid "How video is decoded and shown on this computer."
+msgstr "Cómo se decodifica y se muestra el vídeo en este equipo."
+
+msgctxt "prefs.device"
+msgid "Device"
+msgstr "Dispositivo"
+
+msgctxt "prefs.name"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "prefs.host"
+msgid "Host or IP address"
+msgstr "Servidor o dirección IP"
+
+msgctxt "prefs.projectName"
+msgid "Project name"
+msgstr "Nombre del proyecto"
+
+msgctxt "prefs.protocol"
+msgid "Protocol"
+msgstr "Protocolo"
+
+msgctxt "prefs.action"
+msgid "Action"
+msgstr "Acción"
+
+msgctxt "prefs.addBus"
+msgid "Add audio output"
+msgstr "Añadir salida de audio"
+
+msgctxt "prefs.newBus"
+msgid "Output"
+msgstr "Salida"
+
+msgctxt "prefs.addOsc"
+msgid "Add OSC destination"
+msgstr "Añadir destino OSC"
+
+msgctxt "prefs.addDmx"
+msgid "Add DMX destination"
+msgstr "Añadir destino DMX"
+
+msgctxt "prefs.inProject"
+msgid "This project"
+msgstr "Este proyecto"
+
+msgctxt "prefs.inComputer"
+msgid "This computer"
+msgstr "Este equipo"
+
+msgctxt "prefs.sendClick"
+msgid "Use the metronome in this project"
+msgstr "Usar el metrónomo en este proyecto"
+
+msgctxt "prefs.sendClock"
+msgid "Send MIDI clock in this project"
+msgstr "Enviar reloj MIDI en este proyecto"
+
+msgctxt "prefs.projectLevel"
+msgid "Saved in the project"
+msgstr "Se guarda en el proyecto"
+
+msgctxt "prefs.oscOn"
+msgid "Listen for OSC"
+msgstr "Escuchar OSC"
+
+msgctxt "prefs.oscTcp"
+msgid "Also listen over TCP"
+msgstr "Escuchar también por TCP"
+
+msgctxt "prefs.artnetOn"
+msgid "Listen for Art-Net"
+msgstr "Escuchar Art-Net"
+
+msgctxt "prefs.group.inputs"
+msgid "Inputs"
+msgstr "Entradas"
+
+msgctxt "prefs.page.timecode"
+msgid "Timecode"
+msgstr "Código de tiempo"
+
+msgctxt "prefs.title.timecode"
+msgid "Timecode input"
+msgstr "Entrada de código de tiempo"
+
+msgctxt "prefs.title.dmx"
+msgid "DMX output"
+msgstr "Salida DMX"
+
+msgctxt "prefs.page.ndi"
+msgid "NDI"
+msgstr "NDI"
+
+msgctxt "prefs.ndiHint"
+msgid "Where NDI sources are looked for, and the runtime they need."
+msgstr "Dónde se buscan las fuentes NDI y el runtime que necesitan."
+
+msgctxt "prefs.dmxHint"
+msgid "Where DMX tracks send their light."
+msgstr "Adónde envían su luz las pistas DMX."
+
+msgctxt "prefs.dmxVjHint"
+msgid "The network the LEDs leave by. Their protocol and address are set in Advanced Output."
+msgstr "La red por la que salen los LED. Su protocolo y dirección se eligen en Salida avanzada."

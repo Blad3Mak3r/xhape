@@ -1,6 +1,7 @@
 //! The shortcuts and the menu entries, and what each one runs.
 
 use super::*;
+use crate::preferences::Page;
 
 impl CueEditor {
     pub(super) fn key(
@@ -265,7 +266,7 @@ impl CueEditor {
                     self.import_files(paths, track, self.playhead_offset());
                 }
             }
-            Run::Preferences => self.with_shell(|shell| shell.preferences(0)),
+            Run::Preferences => self.with_shell(|shell| shell.preferences(Page::Project)),
             Run::OpenDocs => links::open("docs", ""),
             Run::ReportIssue => links::open("issues", ""),
             Run::OpenLogs => self.background(
