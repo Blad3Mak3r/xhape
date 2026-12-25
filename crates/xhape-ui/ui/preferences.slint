@@ -201,10 +201,7 @@ export component PreferencesWindow inherits BaseWindow {
                                 // It hides nine squares each way: the code has enough correction for it.
                                 Rectangle {
                                     width: 36px; height: 36px; background: white;
-                                    Rectangle {
-                                        width: 32px; height: 32px; border-radius: 5px; background: Theme.screen;
-                                        Image { source: @image-url("xhape-symbol.svg"); width: 26px; height: 26px; accessible-role: none; }
-                                    }
+                                    Image { source: @image-url("xhape-symbol.svg"); colorize: black; width: 32px; height: 32px; accessible-role: none; }
                                 }
                             }
                             VerticalLayout {
