@@ -906,6 +906,7 @@ impl Data {
             }
             Page::General => {
                 rows.push(toggle("reopen", t("reopen"), p.reopen_last.unwrap_or(true)));
+                rows.push(toggle("updates", t("updates"), p.check_updates));
                 let mut row = select(
                     "language",
                     t("language"),
@@ -933,6 +934,7 @@ impl Data {
                 "mtcin" => "prefs.mtcHelp",
                 "ltcin" => "prefs.ltcHelp",
                 "mic" => "prefs.micHelp",
+                "updates" => "prefs.updatesHelp",
                 _ => continue,
             };
             row.detail = word(w, help);
@@ -1122,6 +1124,7 @@ impl Data {
             "rec" => Change::RecordingsDir { dir: dir() },
             "add" => Change::SnapshotMedia { on },
             "reopen" => Change::ReopenLast { on },
+            "updates" => Change::CheckUpdates { on },
             "frames" => {
                 let mut prefs = graphics::state().saved;
                 prefs.output_frame_latency = index as u32 + 1;

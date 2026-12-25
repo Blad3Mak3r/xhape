@@ -57,6 +57,8 @@ pub struct Preferences {
     /// The groups folded in the page list of Preferences.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folded_groups: Vec<String>,
+    /// Look for a newer release in the launcher, before a show opens.
+    pub check_updates: bool,
     /// The folder Output > Snapshot saves into; absent is `Pictures/Xhape Snapshots`.
     pub snapshot_dir: Option<String>,
     /// A snapshot is also added to the project's media as an image clip.

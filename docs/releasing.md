@@ -3,6 +3,11 @@
 Xhape is published as a GitHub Release of [Blad3Mak3r/xhape](https://github.com/Blad3Mak3r/xhape). The installed app
 checks that Release for a newer version and can install it (About Xhape > Check for updates). What is found, refused (never while the transport plays) and installed is `xhape_app::update`; `xhape-ui/src/updater.rs` implements its `Updater` trait with `cargo-packager-updater`.
 
+With **Preferences > General > Check for updates automatically** (off by default, saved on the computer), the launcher
+makes the same check before a show opens, when the computer has a network. A release found stops there with **Update** and
+**Continue**. A check that fails or takes more than five seconds is logged and the show opens as usual. A copy installed
+from a `deb` or `rpm` package cannot replace itself, so it is never offered one: its package manager updates it.
+
 ## One-time setup
 
 The updater only installs files signed with the project's key. The public half is the `PUBKEY` constant in
