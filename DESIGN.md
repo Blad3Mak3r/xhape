@@ -290,6 +290,10 @@ Remote control is a group of its own in the Preferences list: a MIDI page and an
 
 The magnet pulls dragged clips, notes, handles, envelope points and the playhead onto the grid, the edges of other clips and notes, the playhead and frame 0 when one is within 8px; either edge of a dragged block can land. The Snap control in the timeline bar is a lamp and a name (on is phosphor, off is `lamp-off`, and the word is always printed) with a chevron that opens a flat menu of what it pulls onto and the grid step (automatic, frame, second, beat, bar). G toggles it; holding Alt during a drag turns it the other way for that drag. While it holds a drag a 1px ink guide line runs the height of the lanes: solid for a grid line, dashed for a clip, note, playhead or origin, so the kind never rides on colour. The guide is never vermilion, because vermilion means live or fault.
 
+### Camera page of the web remote
+
+The page that makes a phone a camera follows the camera app of a phone, not the bench: black, round keys, a white disc that turns into a red square while it sends (vermilion stays live only), and amber for the zoom and the focus that are held. Its keys and words never cover the picture: they sit below it, or beside it in landscape. The rest of the web remote stays flat and square.
+
 ### Graphics preferences
 
 The Graphics page of Preferences holds a hardware-acceleration switch and, on Windows, a graphics API list (Automatic, Direct3D 11, Direct3D 12, OpenGL, Vulkan marked experimental). The webview reads them once when it starts, so a choice is saved at once and applied after a restart, which the page offers (asking first about unsaved work, and not while the output plays). `--safe-graphics` or `XHAPE_SAFE_GRAPHICS=1` ignores the saved choice for one run.
