@@ -1148,7 +1148,7 @@ fn the_inspector_should_list_what_is_selected() {
     // The output button of a header selects its track; the panel then lists the picker, which opens on a click.
     view.drop_mark(&window);
     let track = view.track_at(0).unwrap();
-    view.select_track(&window, &track);
+    view.select_track(&window, Some(&track));
     show(&mut view);
     shoot(&window, 1366, 768, "c4-inspector-track.png");
     let surface = LAST.with(|last| last.borrow().clone()).unwrap();

@@ -226,11 +226,12 @@ impl CueEditor {
         let weak = Rc::downgrade(self);
         data.on_header_clicked(move |y| {
             if let Some(e) = weak.upgrade() {
+                e.leave_field();
                 let track = e.timeline.borrow().header_at(f64::from(y));
-                if let Some(track) = track {
-                    e.timeline.borrow_mut().select_track(&e.window, &track);
-                    e.after_edit_state();
-                }
+                e.timeline
+                    .borrow_mut()
+                    .select_track(&e.window, track.as_deref());
+                e.after_edit_state();
             }
         });
         let weak = Rc::downgrade(self);
@@ -238,7 +239,9 @@ impl CueEditor {
             if let Some(e) = weak.upgrade() {
                 let track = e.timeline.borrow().track_at(index as usize);
                 if let Some(track) = track {
-                    e.timeline.borrow_mut().select_track(&e.window, &track);
+                    e.timeline
+                        .borrow_mut()
+                        .select_track(&e.window, Some(&track));
                     e.window
                         .global::<crate::TimelineData>()
                         .set_inspector_open(true);
