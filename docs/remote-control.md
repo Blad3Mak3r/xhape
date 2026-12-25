@@ -3,7 +3,7 @@
 Xhape can be run from a MIDI controller (an AKAI APC, any pad or button surface) and from OSC (a Stream Deck, QLab, a
 console). Xhape stays the **master clock**: remote control starts, stops and moves it, it never follows another timecode.
 The one exception is the clock of a VJ show, which can show the LTC or MTC another machine sends; its input is chosen in
-**Preferences > Remote control > Timecode input** (see [Video](video.md)), and Xhape's own transport still does not chase it.
+**Preferences > Inputs > Timecode** (see [Video](video.md)), and Xhape's own transport still does not chase it.
 
 Phones, tablets and other computers can follow and run the show in a browser: see [Web remote](web-remote.md).
 

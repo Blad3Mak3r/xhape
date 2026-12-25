@@ -279,10 +279,10 @@ Cards such as the Elgato HD60 S+ / HD60 X and the Cam Link 4K appear as cameras.
 NDI® sends video over the network. Every source Xhape finds is in the **Device** list as `NDI · COMPUTER (source)`:
 cameras, other computers, phones, or another Xhape that [sends a screen](video-output.md#sending-a-screen-through-ndi).
 
-- Receiving needs the free **NDI runtime** on this computer. **Preferences > Application > Network** says whether it is installed and
+- Receiving needs the free **NDI runtime** on this computer. **Preferences > Application > NDI** says whether it is installed and
   has a button to download it; start Xhape again after installing it.
 - A source takes a few seconds to appear after Xhape starts looking: press **↻** again. For a source on another network,
-  type its computer's IP address in **Preferences > Application > Network**.
+  type its computer's IP address in **Preferences > Application > NDI**.
 - The picture has the size and rate the source sends, and its transparency: a title with a clear background lies over the
   layers below. A source larger than the composition is scaled down to it.
 - A source that is not there draws black until it appears. One that leaves while it is on show keeps its last picture, and

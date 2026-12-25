@@ -425,7 +425,7 @@ Next to the tempo is the show's **timecode clock**. Its source is chosen with it
 | **LTC** | Shows the LTC timecode another machine sends. It cannot be typed or moved here. |
 | **MTC** | Shows the MTC timecode another machine sends. It cannot be typed or moved here. |
 
-Where LTC and MTC come in is chosen in Preferences > Remote control > Timecode input. Click the tag to open that page. Xhape
+Where LTC and MTC come in is chosen in Preferences > Inputs > Timecode. Click the tag to open that page. Xhape
 shows the incoming timecode; it does not chase it with its own transport.
 
 ### Launching clips by timecode
