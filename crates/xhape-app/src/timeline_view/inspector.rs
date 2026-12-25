@@ -5,9 +5,9 @@
 use xhape_core::{FrameRate, Timecode};
 use xhape_project::routing::{self, AudioAssignment};
 use xhape_project::{
-    AudioClip, CueOp, DmxChannel, EnvCurve, FadeCurve, ItemOp, MAX_BPM, MIN_BPM, MidiEvent,
-    MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project, Timeline, Track,
-    TrackKind, VideoClip, VideoClipOp, VideoFit,
+    AudioClip, ClipCurve, CueOp, CurvePoint, DmxChannel, EnvCurve, FadeCurve, ItemOp, MAX_BPM,
+    MIN_BPM, MidiEvent, MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project,
+    Timeline, Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
 };
 
 use super::edit::Request;
@@ -135,13 +135,14 @@ enum Target {
         asset: String,
         bpm: Option<f64>,
         routes: Vec<String>,
-        /// The envelope point that is selected, if any.
-        point: Option<usize>,
+        /// The point of a curve that is selected, if any.
+        point: Option<(ClipCurve, usize)>,
     },
     Video {
         id: String,
         track: String,
         asset: String,
+        point: Option<(ClipCurve, usize)>,
     },
     Note {
         id: String,
@@ -210,6 +211,41 @@ const FADE_CURVES: [(FadeCurve, &str); 4] = [
     (FadeCurve::SCurve, "fade.curve.sCurve"),
     (FadeCurve::Exponential, "fade.curve.exponential"),
 ];
+
+/// The rows of the curves drawn over a clip: how to edit them, the curve of the point selected, and a button to take
+/// away each one that has points.
+fn curve_rows(
+    say: Say,
+    hint: &str,
+    selected: Option<(ClipCurve, usize)>,
+    curves: &[(ClipCurve, &[CurvePoint])],
+) -> Vec<Row> {
+    let mut rows = vec![Row::new(Shape::Note, "", say(hint, &[]))];
+    for (of, points) in curves {
+        let (title, clear, remove) = match of {
+            ClipCurve::Volume => ("envelope.title", "envelope.clear", "envelope.remove"),
+            ClipCurve::Opacity => ("opacity.title", "opacity.clear", "opacity.remove"),
+        };
+        if let Some((_, at)) = selected.filter(|(which, _)| which == of)
+            && let Some(point) = points.get(at)
+        {
+            let current = ENV_CURVES
+                .iter()
+                .position(|(c, _)| *c == point.curve)
+                .unwrap_or(0);
+            rows.push(
+                Row::new(Shape::Choice, "env.curve", say(title, &[])).choose(
+                    ENV_CURVES.iter().map(|(_, k)| say(k, &[])).collect(),
+                    current,
+                ),
+            );
+        }
+        if !points.is_empty() {
+            rows.push(Row::new(Shape::Button, clear, say(remove, &[])));
+        }
+    }
+    rows
+}
 
 /// The colours a track can be drawn in, as `src/timeline/palette.ts` lists them.
 pub const TRACK_COLORS: [(&str, &str); 8] = [
@@ -526,28 +562,14 @@ impl Panel {
                 clip.fade_out_curve,
                 clip.fade_out,
             ),
-            Row::new(Shape::Note, "", say("envelope.hint", &[])),
         ]);
-        let point = live.point.filter(|at| *at < clip.envelope.len());
-        if let Some(at) = point {
-            let current = ENV_CURVES
-                .iter()
-                .position(|(c, _)| *c == clip.envelope[at].curve)
-                .unwrap_or(0);
-            rows.push(
-                Row::new(Shape::Choice, "env.curve", say("envelope.title", &[])).choose(
-                    ENV_CURVES.iter().map(|(_, k)| say(k, &[])).collect(),
-                    current,
-                ),
-            );
-        }
-        if !clip.envelope.is_empty() {
-            rows.push(Row::new(
-                Shape::Button,
-                "envelope.clear",
-                say("envelope.remove", &[]),
-            ));
-        }
+        let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
+        rows.extend(curve_rows(
+            say,
+            "envelope.hint",
+            live.point,
+            &[(ClipCurve::Volume, &envelope)],
+        ));
         let bpm = asset.and_then(|a| a.bpm);
         if asset.is_some() {
             rows.push(
@@ -571,7 +593,7 @@ impl Panel {
             asset: clip.asset.clone(),
             bpm,
             routes,
-            point,
+            point: live.point,
         };
         Self {
             rows,
@@ -629,6 +651,16 @@ impl Panel {
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
         ]);
+        let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
+        rows.extend(curve_rows(
+            say,
+            "videoClip.curvesHint",
+            live.point,
+            &[
+                (ClipCurve::Opacity, &clip.opacity),
+                (ClipCurve::Volume, &envelope),
+            ],
+        ));
         rows.extend(convert);
         rows.push(delete_row(say));
         Self {
@@ -637,6 +669,7 @@ impl Panel {
                 id: clip.id.clone(),
                 track: track.id.clone(),
                 asset: clip.asset.clone(),
+                point: live.point,
             },
             rate,
             start,
@@ -1127,13 +1160,19 @@ impl Panel {
             (
                 Target::Clip {
                     id,
-                    point: Some(at),
+                    point: Some((of, at)),
+                    ..
+                }
+                | Target::Video {
+                    id,
+                    point: Some((of, at)),
                     ..
                 },
                 "env.curve",
             ) => match ENV_CURVES.get(index) {
                 Some((curve, _)) => Outcome::Edit(Request::EnvelopeCurve {
                     id: id.clone(),
+                    of: *of,
                     index: *at,
                     curve: *curve,
                 }),
@@ -1256,9 +1295,17 @@ impl Panel {
                 Outcome::Edit(Request::RemoveTrack { id: id.clone() })
             }
             (_, "delete") => Outcome::Delete,
-            (Target::Clip { id, .. }, "envelope.clear") => {
-                item(ItemOp::ClearEnvelope { id: id.clone() })
-            }
+            (
+                Target::Clip { id, .. } | Target::Video { id, .. },
+                "envelope.clear" | "opacity.clear",
+            ) => item(ItemOp::ClearCurve {
+                id: id.clone(),
+                of: if key == "opacity.clear" {
+                    ClipCurve::Opacity
+                } else {
+                    ClipCurve::Volume
+                },
+            }),
             (Target::Clip { bpm: Some(bpm), .. }, "bpm.use") => Outcome::Edit(Request::Tempo {
                 bpm: Some(*bpm),
                 beats_per_bar: None,
@@ -2258,7 +2305,7 @@ mod tests {
             ];
         }
         let live = Live {
-            point: Some(1),
+            point: Some((ClipCurve::Volume, 1)),
             ..Live::default()
         };
         let ids = vec!["c".to_owned()];
@@ -2268,17 +2315,38 @@ mod tests {
             panel.pick("env.curve", 1, &say),
             Outcome::Edit(Request::EnvelopeCurve {
                 id: "c".into(),
+                of: ClipCurve::Volume,
                 index: 1,
                 curve: EnvCurve::Smooth
             })
         );
         // A point that is not there shows nothing.
         let live = Live {
-            point: Some(9),
+            point: Some((ClipCurve::Volume, 9)),
             ..Live::default()
         };
         let panel = Panel::of(&project, &project.timelines[0], &ids, None, &live, &say).unwrap();
         assert!(panel.rows.iter().all(|r| r.key != "env.curve"));
+    }
+
+    #[test]
+    fn a_video_clip_should_offer_the_curve_of_its_opacity_point_and_to_take_it_away() {
+        let point = xhape_project::CurvePoint {
+            at: 0,
+            value: 0.5,
+            curve: Default::default(),
+        };
+        let live = Live {
+            point: Some((ClipCurve::Opacity, 0)),
+            ..Live::default()
+        };
+        let curves = [
+            (ClipCurve::Opacity, std::slice::from_ref(&point)),
+            (ClipCurve::Volume, &[][..]),
+        ];
+        let rows = curve_rows(&say, "videoClip.curvesHint", live.point, &curves);
+        let keys: Vec<_> = rows.iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(keys, ["", "env.curve", "opacity.clear"]);
     }
 
     #[test]

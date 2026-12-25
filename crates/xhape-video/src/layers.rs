@@ -144,7 +144,8 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
 }
 
 /// How much of `clip`, which lasts `length` frames of the timeline, shows at `position`: it rises
-/// from 0 on its first frame over its fade in and falls to 0 on its last frame over its fade out, each along its curve.
+/// from 0 on its first frame over its fade in and falls to 0 on its last frame over its fade out, each along its curve,
+/// times the opacity drawn over it.
 pub fn opacity(clip: &xhape_project::VideoClip, position: u64, length: u64) -> f32 {
     let into = position.saturating_sub(clip.start);
     let ramp = |frames: u64, fade: u64, curve: xhape_project::FadeCurve| {
@@ -159,6 +160,10 @@ pub fn opacity(clip: &xhape_project::VideoClip, position: u64, length: u64) -> f
             length.saturating_sub(into + 1),
             clip.fade_out,
             clip.fade_out_curve,
+        )
+        * xhape_project::opacity_at(
+            &clip.opacity,
+            ((clip.offset + into) * xhape_project::ENVELOPE_TICKS_PER_FRAME) as f64,
         )
 }
 
@@ -219,6 +224,8 @@ mod tests {
             fade_out: 0,
             fade_in_curve: Default::default(),
             fade_out_curve: Default::default(),
+            envelope: Vec::new(),
+            opacity: Vec::new(),
         }
     }
 
@@ -303,6 +310,24 @@ mod tests {
         faded.fade_in_curve = xhape_project::FadeCurve::Exponential;
         // Half way up the fade the exponential curve is a quarter of the way, not a half.
         assert_eq!(opacity(&faded, 15, 20), 0.25);
+    }
+
+    #[test]
+    fn the_opacity_drawn_over_a_clip_should_multiply_its_fade_and_follow_the_video() {
+        let point = |at, value| xhape_project::CurvePoint {
+            at,
+            value,
+            curve: Default::default(),
+        };
+        let mut drawn = clip("c", 10, Some(20));
+        drawn.offset = 5;
+        drawn.opacity = vec![point(5_000, 1.0), point(15_000, 0.0)];
+        // The points count from the start of the video, which the clip enters at its fifth frame.
+        assert_eq!(opacity(&drawn, 10, 20), 1.0);
+        assert_eq!(opacity(&drawn, 15, 20), 0.5);
+        assert_eq!(opacity(&drawn, 25, 20), 0.0);
+        drawn.fade_in = 10;
+        assert_eq!(opacity(&drawn, 15, 20), 0.25);
     }
 
     #[test]

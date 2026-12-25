@@ -36,7 +36,7 @@ pub(super) fn validate_track<'a>(
             for clip in clips {
                 ensure_unique(item_ids, "clip/note id", &clip.id)?;
                 check_clip_name(&clip.id, clip.name.as_deref())?;
-                check_envelope(clip)?;
+                check_envelope(&clip.id, &clip.envelope)?;
                 if clip.length == Some(0) {
                     return Err(ProjectError::Invalid(format!(
                         "clip {} plays no time; leave the length out instead",
@@ -106,6 +106,13 @@ pub(super) fn validate_track<'a>(
             for clip in clips {
                 ensure_unique(item_ids, "clip/note id", &clip.id)?;
                 check_clip_name(&clip.id, clip.name.as_deref())?;
+                check_envelope(&clip.id, &clip.envelope)?;
+                check_curve(
+                    &clip.id,
+                    "opacity curve",
+                    clip.opacity.iter().map(|point| (point.at, point.value)),
+                    0.0..=1.0,
+                )?;
                 if clip.length == Some(0) {
                     return Err(ProjectError::Invalid(format!(
                         "clip {} plays no time; leave the length out instead",
@@ -135,34 +142,45 @@ pub(super) fn check_clip_name(id: &str, name: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// An envelope has at most [`MAX_ENVELOPE_POINTS`] points, in order, each within the range of gains.
-pub(super) fn check_envelope(clip: &AudioClip) -> Result<()> {
-    let invalid =
-        |why: &str| ProjectError::Invalid(format!("the envelope of clip {} {why}", clip.id));
-    if clip.envelope.len() > MAX_ENVELOPE_POINTS {
-        return Err(invalid(&format!(
+/// A curve over a clip has at most [`MAX_ENVELOPE_POINTS`] points, in order, each within the `range` of its values.
+fn check_curve(
+    id: &str,
+    name: &str,
+    points: impl ExactSizeIterator<Item = (u64, f32)>,
+    range: std::ops::RangeInclusive<f32>,
+) -> Result<()> {
+    let invalid = |why: String| ProjectError::Invalid(format!("the {name} of clip {id} {why}"));
+    if points.len() > MAX_ENVELOPE_POINTS {
+        return Err(invalid(format!(
             "has more than {MAX_ENVELOPE_POINTS} points"
         )));
     }
-    if clip
-        .envelope
-        .windows(2)
-        .any(|pair| pair[0].at >= pair[1].at)
-    {
-        return Err(invalid(
-            "must have its points in order, none at the same place",
-        ));
-    }
-    if clip
-        .envelope
-        .iter()
-        .any(|point| !(ENVELOPE_MIN_DB..=ENVELOPE_MAX_DB).contains(&point.gain_db))
-    {
-        return Err(invalid(&format!(
-            "has a gain outside {ENVELOPE_MIN_DB} to {ENVELOPE_MAX_DB} dB"
-        )));
+    let mut last = None;
+    for (at, value) in points {
+        if last.is_some_and(|last| last >= at) {
+            return Err(invalid(
+                "must have its points in order, none at the same place".into(),
+            ));
+        }
+        if !range.contains(&value) {
+            return Err(invalid(format!(
+                "has a value outside {} to {}",
+                range.start(),
+                range.end()
+            )));
+        }
+        last = Some(at);
     }
     Ok(())
+}
+
+fn check_envelope(id: &str, points: &[EnvPoint]) -> Result<()> {
+    check_curve(
+        id,
+        "volume envelope",
+        points.iter().map(|point| (point.at, point.gain_db)),
+        ENVELOPE_MIN_DB..=ENVELOPE_MAX_DB,
+    )
 }
 
 pub(super) fn check_offset(offset_ms: Option<i32>) -> Result<()> {

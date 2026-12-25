@@ -99,9 +99,11 @@ pub fn build_with_video(
                         // The sound fades with the picture.
                         as_audio.fade_in = clip.fade_in;
                         as_audio.fade_out = clip.fade_out;
+                        as_audio.envelope.clone_from(&clip.envelope);
+                        let span = span(&as_audio, &clock, audio.frames() as u64);
                         clips.push(ClipPlayer {
-                            span: span(&as_audio, &clock, audio.frames() as u64),
-                            envelope: None,
+                            envelope: Envelope::new(&as_audio, span.origin, &clock),
+                            span,
                             audio,
                             gain: 1.0,
                             track: index,

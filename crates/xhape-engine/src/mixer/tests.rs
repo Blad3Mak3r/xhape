@@ -32,6 +32,8 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
                 fade_out: 0,
                 fade_in_curve: Default::default(),
                 fade_out_curve: Default::default(),
+                envelope: Vec::new(),
+                opacity: Vec::new(),
             }],
         },
     });
@@ -50,6 +52,20 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
     // One frame long: silent after it.
     let (after, _) = mix(&programme.set, 3 * per_frame as u64, 4);
     assert_eq!(after, vec![0.0; 4]);
+    // The volume drawn over the clip turns its sound down.
+    let mut quiet = timeline.clone();
+    let TrackKind::Video { clips } = &mut quiet.tracks[0].kind else {
+        unreachable!()
+    };
+    clips[0].envelope = vec![point(0, -6.0, EnvCurve::Linear)];
+    let quiet = build_with_video(
+        &project,
+        &quiet,
+        |_| unreachable!(),
+        |_| Ok(Some(ramp(10_000))),
+    );
+    let (turned_down, _) = mix(&quiet.set, 2 * per_frame as u64, 1);
+    assert!((turned_down[0] - left[0] * gain_from_db(-6.0)).abs() < 1e-6);
     // A video without sound adds nothing.
     let silent = build_with_video(&project, &timeline, |_| unreachable!(), |_| Ok(None));
     assert!(silent.set.is_empty());

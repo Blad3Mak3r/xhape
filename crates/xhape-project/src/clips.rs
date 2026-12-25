@@ -5,7 +5,7 @@
 use serde::Deserialize;
 
 use super::error::{ProjectError, Result};
-use super::model::{AudioClip, ENVELOPE_TICKS_PER_FRAME, EnvPoint, FadeCurve};
+use super::model::{AudioClip, ENVELOPE_TICKS_PER_FRAME, FadeCurve};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,10 +82,16 @@ pub fn apply(
             second.fade_out_curve = clip.fade_out_curve;
             // The points are counted from the file, so both halves read them where they were.
             let cut = clip.offset + frame - clip.start;
-            let ticks = |frames: u64| frames * ENVELOPE_TICKS_PER_FRAME;
-            edited.envelope = envelope_within(&clip.envelope, ticks(clip.offset), ticks(cut));
-            second.envelope =
-                envelope_within(&clip.envelope, ticks(cut), ticks(clip.offset + length));
+            let within = |from: u64, to: u64| {
+                points_within(
+                    &clip.envelope,
+                    |point| point.at,
+                    from * ENVELOPE_TICKS_PER_FRAME,
+                    to * ENVELOPE_TICKS_PER_FRAME,
+                )
+            };
+            edited.envelope = within(clip.offset, cut);
+            second.envelope = within(cut, clip.offset + length);
             fit_fades(&mut edited, asset_frames);
             fit_fades(&mut second, asset_frames);
             return Ok(vec![edited, second]);
@@ -95,14 +101,19 @@ pub fn apply(
     Ok(vec![edited])
 }
 
-/// The points that shape the envelope between `from` and `to` ticks of the file: those inside, and
+/// The points that shape a curve between `from` and `to` ticks of the file: those inside, and
 /// the nearest one on each side, which the line to the first and from the last still leans on.
-fn envelope_within(points: &[EnvPoint], from: u64, to: u64) -> Vec<EnvPoint> {
+pub(crate) fn points_within<P: Clone>(
+    points: &[P],
+    at: impl Fn(&P) -> u64,
+    from: u64,
+    to: u64,
+) -> Vec<P> {
     let first = points
-        .partition_point(|point| point.at <= from)
+        .partition_point(|point| at(point) <= from)
         .saturating_sub(1);
     let last = points
-        .partition_point(|point| point.at < to)
+        .partition_point(|point| at(point) < to)
         .min(points.len().saturating_sub(1));
     points.get(first..=last).unwrap_or_default().to_vec()
 }
@@ -117,6 +128,7 @@ fn fit_fades(clip: &mut AudioClip, asset_frames: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::EnvPoint;
 
     const ASSET: u64 = 1000;
 

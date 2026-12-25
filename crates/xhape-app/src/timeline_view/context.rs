@@ -4,7 +4,7 @@
 //! the window only forwards the click and draws what this answers. The rows are the generic ones of
 //! [`super::rails`], so the window shows them the way it shows the menus of the rails.
 
-use xhape_project::{CueTrackKind, EnvCurve};
+use xhape_project::{ClipCurve, CueTrackKind, EnvCurve};
 
 use super::edit::{NewTrack, Request};
 use super::lanes::Kind;
@@ -31,9 +31,10 @@ pub enum Spot {
         playhead: u64,
         snap: bool,
     },
-    /// A point of the volume envelope of a clip: the curve to the next point, and removing it.
+    /// A point of a curve of a clip: the curve to the next point, and removing it.
     Point {
         id: String,
+        of: ClipCurve,
         index: usize,
         curve: EnvCurve,
     },
@@ -231,11 +232,17 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             Item::Rule,
             snap(*on),
         ],
-        Spot::Point { id, index, curve } => {
+        Spot::Point {
+            id,
+            of,
+            index,
+            curve,
+        } => {
             let curve_row = |key: &'static str, this: EnvCurve| Item::Row {
                 key,
                 action: Action::Edit(Request::EnvelopeCurve {
                     id: id.clone(),
+                    of: *of,
                     index: *index,
                     curve: this,
                 }),
@@ -252,6 +259,7 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                     "envelope.removePoint",
                     Action::Edit(Request::EnvelopeRemove {
                         id: id.clone(),
+                        of: *of,
                         index: *index,
                     }),
                 ),
@@ -462,6 +470,7 @@ mod tests {
     fn a_point_of_the_envelope_should_offer_its_curves_and_to_go() {
         let rows = menu(&Spot::Point {
             id: "c".into(),
+            of: ClipCurve::Volume,
             index: 2,
             curve: EnvCurve::Smooth,
         });

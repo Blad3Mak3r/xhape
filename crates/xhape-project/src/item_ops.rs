@@ -1,5 +1,5 @@
 //! What the user can do to the tracks and clips and notes on them: names, position, fader, colour,
-//! the shape of a clip's fades and its volume envelope. The window only says which operation and
+//! the shape of a clip's fades and the curves drawn over it. The window only says which operation and
 //! with what; the trimming of names, the order of the points, their limits and the lookups live
 //! here (the edits of tracks and items, in [`track_ops`](super::track_ops)), and
 //! [`Session::item_edit`](super::Session::item_edit) refuses anything that would leave the project
@@ -9,8 +9,8 @@ use serde::Deserialize;
 
 use super::error::{ProjectError, Result};
 use super::model::{
-    AudioAsset, AudioClip, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, EnvCurve, EnvPoint, FadeCurve,
-    MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
+    AudioAsset, AudioClip, ClipCurve, CurvePoint, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, EnvCurve,
+    EnvPoint, FadeCurve, MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
 };
 use super::track_ops;
 
@@ -26,8 +26,8 @@ pub enum Fade {
 }
 
 /// An operation on a clip, a note or a track of the active timeline (and on the project's audio
-/// files and name). Positions of envelope points are in thousandths of a frame from the start of
-/// the clip's audio file (see [`EnvPoint::at`]); the others are in frames from the timeline origin.
+/// files and name). Positions of curve points are in thousandths of a frame from the start of
+/// the clip's file (see [`EnvPoint::at`]); the others are in frames from the timeline origin.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ItemOp {
@@ -46,32 +46,37 @@ pub enum ItemOp {
         fade: Fade,
         curve: FadeCurve,
     },
-    /// A point at `at`, in its place in the order. Refused where there is one already, or when the
-    /// envelope is full.
-    AddEnvelopePoint {
+    /// A point at `at` of the curve `of`, in its place in the order. Refused where there is one already, or when the
+    /// curve is full.
+    AddCurvePoint {
         id: String,
+        of: ClipCurve,
         at: i64,
-        gain_db: f32,
+        value: f32,
     },
     /// Moves the point `index`, which stays between its neighbours.
-    MoveEnvelopePoint {
+    MoveCurvePoint {
         id: String,
+        of: ClipCurve,
         index: usize,
         at: i64,
-        gain_db: f32,
+        value: f32,
     },
-    RemoveEnvelopePoint {
+    RemoveCurvePoint {
         id: String,
+        of: ClipCurve,
         index: usize,
     },
-    /// The curve from the point `index` to the next one.
-    SetEnvelopeCurve {
+    /// How the curve gets from the point `index` to the next one.
+    SetPointCurve {
         id: String,
+        of: ClipCurve,
         index: usize,
         curve: EnvCurve,
     },
-    ClearEnvelope {
+    ClearCurve {
         id: String,
+        of: ClipCurve,
     },
     /// Moves a clip or a note to `at`, to a whole frame and never before the origin.
     MoveItem {
@@ -141,12 +146,17 @@ fn tidy(name: &str, max: usize) -> String {
     name.trim().chars().take(max).collect()
 }
 
-/// A gain within the range of an envelope, to a tenth of a dB.
-fn gain(db: f32) -> Result<f32> {
-    if !db.is_finite() {
-        return Err(ProjectError::Invalid("a gain must be a number".into()));
+/// A value within the range of the curve `of`: a gain to a tenth of a dB, an opacity to a hundredth.
+fn tidy_value(of: ClipCurve, value: f32) -> Result<f32> {
+    if !value.is_finite() {
+        return Err(ProjectError::Invalid("a point must be a number".into()));
     }
-    Ok(((db * 10.0).round() / 10.0).clamp(ENVELOPE_MIN_DB, ENVELOPE_MAX_DB))
+    Ok(match of {
+        ClipCurve::Volume => {
+            ((value * 10.0).round() / 10.0).clamp(ENVELOPE_MIN_DB, ENVELOPE_MAX_DB)
+        }
+        ClipCurve::Opacity => ((value * 100.0).round() / 100.0).clamp(0.0, 1.0),
+    })
 }
 
 pub(crate) fn clip_mut<'a>(
@@ -187,13 +197,33 @@ fn video_clip_mut<'a>(
         .ok_or_else(|| ProjectError::Invalid(format!("there is no clip {id}")))
 }
 
-fn point_mut(clip: &mut AudioClip, index: usize) -> Result<&mut EnvPoint> {
-    let count = clip.envelope.len();
-    clip.envelope.get_mut(index).ok_or_else(|| {
-        ProjectError::Invalid(format!(
-            "the envelope of clip {} has no point {index} (it has {count})",
-            clip.id
-        ))
+/// Changes the points of the curve `of` of the clip `id`, audio or video; an audio clip has no opacity.
+fn edit_curve(
+    project: &mut Project,
+    active: &str,
+    id: &str,
+    of: ClipCurve,
+    edit: impl FnOnce(&mut Vec<CurvePoint>) -> Result<()>,
+) -> Result<()> {
+    let envelope = match of {
+        ClipCurve::Opacity => {
+            return edit(&mut video_clip_mut(project, active, id)?.opacity);
+        }
+        ClipCurve::Volume if clip_mut(project, active, id).is_ok() => {
+            &mut clip_mut(project, active, id)?.envelope
+        }
+        ClipCurve::Volume => &mut video_clip_mut(project, active, id)?.envelope,
+    };
+    let mut points = envelope.iter().map(CurvePoint::from).collect();
+    edit(&mut points)?;
+    *envelope = points.into_iter().map(EnvPoint::from).collect();
+    Ok(())
+}
+
+fn point_mut(points: &mut [CurvePoint], index: usize) -> Result<&mut CurvePoint> {
+    let count = points.len();
+    points.get_mut(index).ok_or_else(|| {
+        ProjectError::Invalid(format!("the curve has no point {index} (it has {count})"))
     })
 }
 
@@ -233,58 +263,66 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
                 Fade::Out => *fade_out = curve,
             }
         }
-        ItemOp::AddEnvelopePoint { id, at, gain_db } => {
-            let clip = clip_mut(project, active, &id)?;
-            let at = at.max(0) as u64;
-            if clip.envelope.len() >= MAX_ENVELOPE_POINTS {
-                return Err(ProjectError::Invalid(format!(
-                    "an envelope has at most {MAX_ENVELOPE_POINTS} points"
-                )));
-            }
-            let place = clip.envelope.partition_point(|point| point.at < at);
-            if clip.envelope.get(place).is_some_and(|point| point.at == at) {
-                return Err(ProjectError::Invalid(
-                    "there is a point there already".into(),
-                ));
-            }
-            clip.envelope.insert(
-                place,
-                EnvPoint {
-                    at,
-                    gain_db: gain(gain_db)?,
-                    curve: EnvCurve::Linear,
-                },
-            );
+        ItemOp::AddCurvePoint { id, of, at, value } => {
+            let (at, value) = (at.max(0) as u64, tidy_value(of, value)?);
+            edit_curve(project, active, &id, of, |points| {
+                if points.len() >= MAX_ENVELOPE_POINTS {
+                    return Err(ProjectError::Invalid(format!(
+                        "a curve has at most {MAX_ENVELOPE_POINTS} points"
+                    )));
+                }
+                let place = points.partition_point(|point| point.at < at);
+                if points.get(place).is_some_and(|point| point.at == at) {
+                    return Err(ProjectError::Invalid(
+                        "there is a point there already".into(),
+                    ));
+                }
+                let curve = EnvCurve::Linear;
+                points.insert(place, CurvePoint { at, value, curve });
+                Ok(())
+            })?;
         }
-        ItemOp::MoveEnvelopePoint {
+        ItemOp::MoveCurvePoint {
             id,
+            of,
             index,
             at,
-            gain_db,
+            value,
         } => {
-            let clip = clip_mut(project, active, &id)?;
-            point_mut(clip, index)?;
-            // Between its neighbours, one thousandth of a frame from each; with no room it stays.
-            let low = index.checked_sub(1).map_or(0, |i| clip.envelope[i].at + 1);
-            let high = clip
-                .envelope
-                .get(index + 1)
-                .map_or(u64::MAX, |next| next.at - 1);
-            let point = &mut clip.envelope[index];
-            if low <= high {
-                point.at = (at.max(0) as u64).clamp(low, high);
-            }
-            point.gain_db = gain(gain_db)?;
+            let value = tidy_value(of, value)?;
+            edit_curve(project, active, &id, of, |points| {
+                point_mut(points, index)?;
+                // Between its neighbours, one thousandth of a frame from each; with no room it stays.
+                let low = index.checked_sub(1).map_or(0, |i| points[i].at + 1);
+                let high = points.get(index + 1).map_or(u64::MAX, |next| next.at - 1);
+                let point = &mut points[index];
+                if low <= high {
+                    point.at = (at.max(0) as u64).clamp(low, high);
+                }
+                point.value = value;
+                Ok(())
+            })?;
         }
-        ItemOp::RemoveEnvelopePoint { id, index } => {
-            let clip = clip_mut(project, active, &id)?;
-            point_mut(clip, index)?;
-            clip.envelope.remove(index);
+        ItemOp::RemoveCurvePoint { id, of, index } => {
+            edit_curve(project, active, &id, of, |points| {
+                point_mut(points, index)?;
+                points.remove(index);
+                Ok(())
+            })?;
         }
-        ItemOp::SetEnvelopeCurve { id, index, curve } => {
-            point_mut(clip_mut(project, active, &id)?, index)?.curve = curve;
-        }
-        ItemOp::ClearEnvelope { id } => clip_mut(project, active, &id)?.envelope.clear(),
+        ItemOp::SetPointCurve {
+            id,
+            of,
+            index,
+            curve,
+        } => edit_curve(project, active, &id, of, |points| {
+            point_mut(points, index)?.curve = curve;
+            Ok(())
+        })?,
+        ItemOp::ClearCurve { id, of } => edit_curve(project, active, &id, of, |points| {
+            points.clear();
+            Ok(())
+        })?,
         ItemOp::MoveItem { id, at } => track_ops::move_item(project, active, &id, at)?,
         ItemOp::SetClipGain { id, gain_db } => {
             track_ops::set_clip_gain(project, active, &id, gain_db)?;
@@ -350,10 +388,11 @@ mod tests {
     fn add(session: &mut Session, at: i64, gain_db: f32) -> Result<Project> {
         edit(
             session,
-            ItemOp::AddEnvelopePoint {
+            ItemOp::AddCurvePoint {
                 id: "c1".into(),
+                of: ClipCurve::Volume,
                 at,
-                gain_db,
+                value: gain_db,
             },
         )
     }
@@ -502,11 +541,12 @@ mod tests {
         let mv = |session: &mut Session, index, at, gain_db| {
             edit(
                 session,
-                ItemOp::MoveEnvelopePoint {
+                ItemOp::MoveCurvePoint {
                     id: "c1".into(),
+                    of: ClipCurve::Volume,
                     index,
                     at,
-                    gain_db,
+                    value: gain_db,
                 },
             )
         };
@@ -539,11 +579,12 @@ mod tests {
         }
         let project = edit(
             &mut session,
-            ItemOp::MoveEnvelopePoint {
+            ItemOp::MoveCurvePoint {
                 id: "c1".into(),
+                of: ClipCurve::Volume,
                 index: 1,
                 at: 500,
-                gain_db: -3.0,
+                value: -3.0,
             },
         )
         .unwrap();
@@ -557,23 +598,57 @@ mod tests {
         add(&mut session, 1000, -6.0).unwrap();
         let project = edit(
             &mut session,
-            ItemOp::SetEnvelopeCurve {
+            ItemOp::SetPointCurve {
                 id: "c1".into(),
+                of: ClipCurve::Volume,
                 index: 0,
                 curve: EnvCurve::Smooth,
             },
         )
         .unwrap();
         assert_eq!(clip(&project).envelope[0].curve, EnvCurve::Smooth);
-        let remove = |index| ItemOp::RemoveEnvelopePoint {
+        let remove = |index| ItemOp::RemoveCurvePoint {
             id: "c1".into(),
+            of: ClipCurve::Volume,
             index,
         };
         let project = edit(&mut session, remove(0)).unwrap();
         assert_eq!(points(&project), [(1000, -6.0)]);
         assert!(edit(&mut session, remove(3)).is_err());
-        let project = edit(&mut session, ItemOp::ClearEnvelope { id: "c1".into() }).unwrap();
+        let project = edit(
+            &mut session,
+            ItemOp::ClearCurve {
+                id: "c1".into(),
+                of: ClipCurve::Volume,
+            },
+        )
+        .unwrap();
         assert!(clip(&project).envelope.is_empty());
+    }
+
+    #[test]
+    fn a_video_clip_should_take_points_on_both_curves_and_an_audio_clip_only_volume() {
+        let mut session = Session::default();
+        session
+            .update(crate::model::tests::video_project())
+            .unwrap();
+        let add = |session: &mut Session, id: &str, of, value| {
+            edit(
+                session,
+                ItemOp::AddCurvePoint {
+                    id: id.into(),
+                    of,
+                    at: 1000,
+                    value,
+                },
+            )
+        };
+        add(&mut session, "cv", ClipCurve::Volume, -6.0).unwrap();
+        let mut project = add(&mut session, "cv", ClipCurve::Opacity, 1.7).unwrap();
+        let clip = crate::model::tests::video_clip(&mut project);
+        assert_eq!(clip.envelope[0].gain_db, -6.0);
+        assert_eq!(clip.opacity[0].value, 1.0, "held inside its range");
+        assert!(add(&mut session, "c1", ClipCurve::Opacity, 0.5).is_err());
     }
 
     #[test]
@@ -588,16 +663,17 @@ mod tests {
     #[test]
     fn ops_should_read_from_the_camel_case_the_window_sends() {
         let op: ItemOp = serde_json::from_str(
-            r#"{"op":"moveEnvelopePoint","id":"c1","index":2,"at":1500,"gainDb":-6.5}"#,
+            r#"{"op":"moveCurvePoint","id":"c1","of":"volume","index":2,"at":1500,"value":-6.5}"#,
         )
         .unwrap();
         assert_eq!(
             op,
-            ItemOp::MoveEnvelopePoint {
+            ItemOp::MoveCurvePoint {
                 id: "c1".into(),
+                of: ClipCurve::Volume,
                 index: 2,
                 at: 1500,
-                gain_db: -6.5
+                value: -6.5
             }
         );
         let fade: ItemOp = serde_json::from_str(

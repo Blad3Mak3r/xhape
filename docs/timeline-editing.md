@@ -56,6 +56,27 @@ on a bar.
 
 Markers and regions are shown in the editor only; the Live view does not show them yet.
 
+## Volume and opacity curves
+
+Select a clip and its curves show as thin lines, each over its own part of the clip. What is under a curve is darkened,
+so that it stands out over the picture or the waveform:
+
+| Clip | Curve | Where |
+| --- | --- | --- |
+| Audio | Volume, from silence to +6 dB | The whole clip. |
+| Video | Opacity, 0 to 100% | Over the picture (the whole clip when the video has no sound). |
+| Video | Volume of the video's sound | Over the waveform under the picture. |
+
+| Gesture | Does |
+| --- | --- |
+| Double-click a selected clip | Adds a point there, to the curve of that part of the clip. |
+| Drag a point | Moves it, between its neighbours. Alt turns snapping the other way. |
+| Double-click a point | Removes it. |
+| Right-click a point | Chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
+
+The curves multiply the clip's fades and the track's fader. Points belong to the media, so they stay in place on it when
+you move, trim or split the clip. The Inspector has a button to remove each curve.
+
 ## Zoom to fit
 
 The button beside the zoom controls, View > Zoom to fit, or Ctrl/Cmd+0 zooms and scrolls so that the selected items

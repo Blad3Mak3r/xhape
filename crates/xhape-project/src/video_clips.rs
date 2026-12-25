@@ -4,8 +4,9 @@
 
 use serde::Deserialize;
 
+use super::clips::points_within;
 use super::error::{ProjectError, Result};
-use super::model::{VideoClip, VideoFit};
+use super::model::{ENVELOPE_TICKS_PER_FRAME, VideoClip, VideoFit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,7 +90,22 @@ pub fn apply(
                 fade_out: clip.fade_out,
                 fade_in_curve: Default::default(),
                 fade_out_curve: Default::default(),
+                envelope: Vec::new(),
+                opacity: Vec::new(),
             };
+            // The points are counted from the file, so both halves read them where they were.
+            let cut = second.offset;
+            for (half, from, to) in [
+                (&mut edited, clip.offset, cut),
+                (&mut second, cut, clip.offset + length),
+            ] {
+                let (from, to) = (
+                    from * ENVELOPE_TICKS_PER_FRAME,
+                    to * ENVELOPE_TICKS_PER_FRAME,
+                );
+                half.envelope = points_within(&clip.envelope, |point| point.at, from, to);
+                half.opacity = points_within(&clip.opacity, |point| point.at, from, to);
+            }
             fit_fades(&mut edited, video_frames);
             fit_fades(&mut second, video_frames);
             return Ok(vec![edited, second]);
@@ -110,6 +126,7 @@ fn fit_fades(clip: &mut VideoClip, video_frames: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{CurvePoint, opacity_at};
 
     const VIDEO: u64 = 1000;
 
@@ -126,6 +143,8 @@ mod tests {
             fade_out: 0,
             fade_in_curve: Default::default(),
             fade_out_curve: Default::default(),
+            envelope: Vec::new(),
+            opacity: Vec::new(),
         }
     }
 
@@ -224,6 +243,30 @@ mod tests {
         assert_eq!(halves[1].id, "c2");
         assert!(apply(&clip(), VideoClipOp::Split, 100, VIDEO, || "c2".into()).is_err());
         assert!(apply(&clip(), VideoClipOp::Split, 1100, VIDEO, || "c2".into()).is_err());
+    }
+
+    #[test]
+    fn a_split_should_keep_the_curves_over_both_halves() {
+        let mut curved = clip();
+        curved.opacity = [(0, 1.0), (200_000, 0.0), (400_000, 1.0), (600_000, 0.5)]
+            .map(|(at, value)| CurvePoint {
+                at,
+                value,
+                curve: Default::default(),
+            })
+            .to_vec();
+        let halves = apply(&curved, VideoClipOp::Split, 400, VIDEO, || "c2".into()).unwrap();
+        // The cut is 300 frames into the video, between the second and the third point.
+        assert_eq!(halves[0].opacity, curved.opacity[..3]);
+        assert_eq!(halves[1].opacity, curved.opacity[1..]);
+        for tick in [299_000.0, 300_000.0, 301_000.0] {
+            let whole = opacity_at(&curved.opacity, tick);
+            assert!(
+                halves
+                    .iter()
+                    .all(|half| opacity_at(&half.opacity, tick) == whole)
+            );
+        }
     }
 
     #[test]

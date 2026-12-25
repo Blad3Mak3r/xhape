@@ -33,6 +33,12 @@ The picture follows the transport frame by frame. It is black while stopped, bef
 tracks overlap, the upper track covers the lower one wherever its picture is; around a clip that does not fill the
 composition, the track below shows.
 
+### Opacity and volume curves
+
+Select a video clip and double-click its picture to add a point of its opacity, or the sound under it to add a point of
+its volume; drag the points to draw the curve. Where the picture is not at 100%, what is below it shows through, or
+black. See [Volume and opacity curves](timeline-editing.md#volume-and-opacity-curves).
+
 ### Fades
 
 The small squares at the top corners of a video clip set its fades, as on an audio clip: drag the left one in for a fade

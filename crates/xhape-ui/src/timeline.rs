@@ -36,7 +36,9 @@ use xhape_app::timeline_view::scale::{
     self, DEFAULT_PX_PER_FRAME, PixelRange, TickPositions, clamp_zoom, frame_x,
 };
 use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
-use xhape_project::{BeatSegment, Project, TempoChange, TempoMap, Timeline, TimelineControl};
+use xhape_project::{
+    BeatSegment, ClipCurve, Project, TempoChange, TempoMap, Timeline, TimelineControl,
+};
 
 use crate::editor;
 use xhape_project::Ripple;
@@ -118,8 +120,8 @@ pub struct TimelineView {
     picked: HashSet<String>,
     /// The track whose header was clicked, shown in the panel while no item is selected.
     selected_track: Option<String>,
-    /// The envelope point that was pressed last, as the clip and its index, while that clip stays selected.
-    selected_point: Option<(String, usize)>,
+    /// The point of a curve that was pressed last, as the clip, the curve and its index, while that clip stays selected.
+    selected_point: Option<(String, ClipCurve, usize)>,
     /// What the SELECTION panel lists now, and the model it is drawn from.
     panel: Option<Panel>,
     inspector: Rc<VecModel<InspectorRow>>,
@@ -276,14 +278,15 @@ enum Gesture {
         targets: Vec<edit::Target>,
         was: Fades,
     },
-    /// A point of an envelope: `moved` is where it lands, as (thousandths of a frame in the file, dB).
+    /// A point of a curve: `moved` is where it lands, as (thousandths of a frame in the file, dB or opacity).
     Point {
         id: String,
+        of: ClipCurve,
         index: usize,
         press: (f64, f64),
         moved: Option<(i64, f32)>,
         targets: Vec<edit::Target>,
-        was: Vec<xhape_project::EnvPoint>,
+        was: Vec<xhape_project::CurvePoint>,
     },
     Box {
         x0: f64,
@@ -612,7 +615,10 @@ impl TimelineView {
             },
             fade_in: fade_draw(&slot.fade_in),
             fade_out: fade_draw(&slot.fade_out),
-            envelope_path: path(&slot.envelope),
+            picture_shade: path(std::slice::from_ref(&slot.picture_shade)),
+            sound_shade: path(std::slice::from_ref(&slot.sound_shade)),
+            envelope_path: path(&slot.curves),
+            idle_path: path(&slot.idle),
             points_path: squares(&slot.points),
             grips: slot.handles.is_some(),
             handle_in: len(slot.handles.map_or(0.0, |h| h[0])),
