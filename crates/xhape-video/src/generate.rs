@@ -113,6 +113,12 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
     Some(hash.finish())
 }
 
+/// The picture `generator` shows at `moment`, `None` when it shows nothing then. Not for a graph,
+/// which only the GPU draws.
+pub fn generated(generator: &Generator, moment: Moment<'_>) -> Option<Frame> {
+    index(generator, moment).map(|index| picture(generator, index, moment))
+}
+
 /// The picture `generator` shows for `index` (from [`index`] at the same `moment`): opaque, but
 /// for those with a clear background, such as a text block.
 pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {

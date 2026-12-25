@@ -61,8 +61,6 @@ pub struct LibraryView {
     pub picked: Option<String>,
     /// The kind written into the window.
     shown_kind: i32,
-    /// The sketches of the generators already drawn, by what a drag of them carries.
-    sketches: HashMap<String, slint::Image>,
     /// The linked folders: what the media tab lists when its source is the library.
     pub folders: Folders,
     /// What the header of the folders says, as last written.
@@ -397,7 +395,12 @@ impl LibraryView {
             tile.detail,
             tile.using,
             tile.state as i32,
-            strip.map_or(0, |s| Arc::as_ptr(s) as usize),
+            match &tile.picture {
+                Picture::Generator(sketch) => sketch.rgba.as_ptr() as usize,
+                Picture::Video(_) | Picture::File(_) => {
+                    strip.map_or(0, |s| Arc::as_ptr(s) as usize)
+                }
+            },
         );
         let sig = format!("{sig}|{:?}", tile.favorite);
         if old == Some(sig.as_str()) {
@@ -405,16 +408,7 @@ impl LibraryView {
         }
         let cover = matches!(tile.picture, Picture::Generator(_));
         let image = match &tile.picture {
-            Picture::Generator(_) => self
-                .sketches
-                .entry(tile.payload.clone())
-                .or_insert_with(|| match &tile.picture {
-                    Picture::Generator(generator) => {
-                        picture(160, 90, &cells::swatch(generator).pixels(160, 90))
-                    }
-                    Picture::Video(_) | Picture::File(_) => slint::Image::default(),
-                })
-                .clone(),
+            Picture::Generator(sketch) => picture(sketch.width, sketch.height, &sketch.rgba),
             Picture::Video(_) | Picture::File(_) => strip
                 .and_then(|strip| cells::frame(strip, THUMB_AT))
                 .map(|(w, h, pixels)| picture(w, h, &pixels))

@@ -9,6 +9,10 @@ To use one, open the **Generators** tab of the media browser and drag a generato
 clip to edit its settings in the inspector. Each entry below is headed by the generator's name and its file name in
 backticks, `like this`.
 
+The picture of a generator, in its cell and in the browser, is what it really draws with its own settings, at one moment.
+Those that follow the sound are drawn as with music playing, Outline and Chaser over four slices, and a strobe as a lamp
+at its flash. Live input shows a drawing of a stage, because a camera is not opened until its clip needs it.
+
 | Generator | Draws |
 | --- | --- |
 | [Solid Color](#solid-color-solid) | One colour over the whole composition. |

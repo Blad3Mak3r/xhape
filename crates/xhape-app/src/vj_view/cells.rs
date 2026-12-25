@@ -129,7 +129,10 @@ pub fn cells(vj: &Vj, videos: &[VideoAsset], rows: &[Row]) -> Cells {
                         label: clip_label(clip, videos, &vj.graphs),
                         asset: (!clip.asset.is_empty()).then(|| clip.asset.clone()),
                         thumbnail: clip.thumbnail,
-                        swatch: clip.generator.as_ref().map(swatch),
+                        swatch: clip
+                            .generator
+                            .as_ref()
+                            .map(|generator| swatch(generator, &vj.graphs)),
                         trigger: clip.trigger,
                         playback: clip.playback,
                         motion: motion(clip),
@@ -591,7 +594,7 @@ mod tests {
         // The first layer is the bottom one: the last row.
         let clip = grid.rows.last().unwrap()[1].as_ref().expect("a clip");
         assert_eq!(
-            &clip.swatch.as_ref().unwrap().pixels(2, 2)[..3],
+            &clip.swatch.as_ref().unwrap().rgba[..3],
             &[255, 0, 0],
             "the colour of the generator"
         );

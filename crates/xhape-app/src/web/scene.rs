@@ -19,8 +19,8 @@ use crate::App;
 use crate::live_view::follow;
 use crate::show::ShowState;
 use crate::vj::{GridState, play_state};
-use crate::vj_view::cells::swatch;
 use crate::vj_view::grid::{ClipLabel, MAX_TRANSITION, clip_label, clock};
+use crate::vj_view::sketch;
 
 pub struct AppShow {
     app: Weak<App>,
@@ -30,8 +30,6 @@ pub struct AppShow {
 
 type GridKey = (String, u64);
 
-/// The size of the picture of a generator.
-const SKETCH: (u16, u16) = (320, 180);
 /// The last bytes of a JPEG that is whole.
 const JPEG_END: [u8; 2] = [0xff, 0xd9];
 
@@ -103,7 +101,7 @@ impl Show for AppShow {
     /// What the cell of the clip shows in Xhape: the sketch of a generator, or the picture of its video.
     fn picture(&self, clip: &str) -> Option<Vec<u8>> {
         let app = self.app.upgrade()?;
-        let (generator, video) = {
+        let (generator, graphs, video) = {
             let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
             let project = session.vj_project()?;
             let vj = resolved(&project.vj);
@@ -111,13 +109,13 @@ impl Show for AppShow {
             let video = project.videos.iter().find(|video| video.id == clip.asset);
             (
                 clip.generator.clone(),
+                vj.graphs.clone(),
                 video.map(|video| (video.clone(), clip.thumbnail)),
             )
         };
         if let Some(generator) = generator {
-            let (width, height) = SKETCH;
-            let pixels = swatch(&generator).pixels(width.into(), height.into());
-            return xhape_video::jpeg(&pixels, width, height).ok();
+            let sketch = sketch::finished(&generator, &graphs);
+            return xhape_video::jpeg(&sketch.rgba, sketch.width as u16, sketch.height as u16).ok();
         }
         let (video, position) = video?;
         let (_, jpeg) = app
