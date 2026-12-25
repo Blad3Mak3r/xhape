@@ -136,7 +136,8 @@ The Live view shows markers and regions as a map of the show (see [Live](./timec
 
 ## Volume and opacity curves
 
-Select a clip and its curves show as thin lines, each over its own part of the clip. What is under a curve is darkened,
+Select a clip and its curves show as thin lines, each over its own part of the clip and in the colour of the track (green
+when it has none). What is under a curve is darkened,
 so that it stands out over the picture or the waveform:
 
 | Clip | Curve | Where |
