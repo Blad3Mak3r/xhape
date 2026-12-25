@@ -231,7 +231,9 @@ flashes, with no echoes, nothing is drawn.
 ## Live input · `liveInput`
 
 The picture of a camera or a capture card, like a source in Resolume. The clip stores the device by **name**, so the
-project finds it again on the same machine, and the picture is stretched to the composition like any generator.
+project finds it again on the same machine. The picture keeps its shape: the clip's **Fit** sizes it into the
+composition as it does a video (Layer, Fit, Fill, Stretch or Original), so a phone held upright shows whole with **Fit** and
+covers the composition with **Fill**.
 Pick the device in the clip inspector, from the cameras the computer lists; if it lists none, type the name.
 [NDI sources](#ndi-sources) of the network, [phones and other devices](#phones-and-other-devices-as-cameras) that send
 their camera and, on Windows, [Spout sources](#spout-sources) of other programs are in the same list.
