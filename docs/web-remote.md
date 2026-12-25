@@ -84,6 +84,10 @@ A device with a VJ role can be a camera of the show, like an NDI camera but with
 phones stop the camera of a page that is not seen. Where the browser lets it, the page keeps the screen on by itself. When
 the connection is lost it tries again until you press **Stop camera**. There is no sound.
 
+Where the browser lets a page zoom the camera, a **Zoom** slider appears above the buttons, and two fingers on the picture
+move it too. Each camera has its own range. Without it, use the **Scale** of the clip in Xhape, which enlarges the picture
+it receives.
+
 Plug the phone in for a long show, and use a 5 GHz Wi-Fi near the stage: the picture takes up to 10 Mb/s for each device.
 
 ### The certificate
