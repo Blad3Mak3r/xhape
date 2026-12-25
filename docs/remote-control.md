@@ -179,7 +179,7 @@ factory settings:
   changes what they launch.
 - Controls are mapped by position, so a pad of an empty slot, or a fader of a layer that is not there yet, waits and
   works as soon as something fills it.
-- The pads are lit in the colours of each controller when its port is the one in **Preferences > Remote control**: yellow
+- The pads are lit in the colours of each controller when its port is the one in **Preferences > Remote control > MIDI**: yellow
   with a clip, green while it plays. The nanoKONTROL2 lights its buttons only with its LED mode set to *External* in
   Korg's editor.
 - The Launchpads must be in **Programmer mode** (hold Session, then the bottom right button on the Mini MK3), on their

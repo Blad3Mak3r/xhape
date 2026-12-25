@@ -8,7 +8,7 @@ It is **off** until you turn it on, and no device sees anything of the show unti
 
 ## Turn it on
 
-1. Open **Preferences > Web remote** and turn on **Let other devices connect**. If the system asks whether Xhape may
+1. Open **Preferences > Remote control > Web remote** and turn on **Let other devices connect**. If the system asks whether Xhape may
    use the network, allow it on private networks.
 2. On the other device, scan the QR code or type the address below it, such as `http://192.168.1.10:8090`. The device
    has to be on the same network as this computer.
@@ -21,7 +21,7 @@ The choices and the devices belong to the computer, not to the project.
 ## Let a device in
 
 1. The device asks for a name ("Ana's iPad") and shows a code of four digits.
-2. The status bar of Xhape turns amber: a device waits. Press it, or open **Preferences > Web remote**.
+2. The status bar of Xhape turns amber: a device waits. Press it, or open **Preferences > Remote control > Web remote**.
 3. Check that the code is the same, and choose a role in **Let in as…**. **Refuse** sends it away.
 
 The browser of the device remembers it with a cookie, so the next time it comes in by itself with the role it had.

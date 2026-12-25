@@ -1,6 +1,6 @@
 # OSC operation API v1
 
-Addresses start with `/xhape/`. Enable OSC in Preferences > Remote control. UDP uses the existing port (9000 by default).
+Addresses start with `/xhape/`. Enable OSC in Preferences > Remote control > OSC. UDP uses the existing port (9000 by default).
 TCP is independently enabled on the same numeric port. The listen address is installation-local,
 defaults to `127.0.0.1`, this computer only, and is `0.0.0.0` with **OSC from other devices on the network** on. No project stores
 network listener settings. This is a trusted local show-control network interface, without login.

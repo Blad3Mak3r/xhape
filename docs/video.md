@@ -308,8 +308,8 @@ the middle, **Input selection** shows the live composition with each slice's rec
 transformation** shows the selected screen as it will look: each slice cut from the composition and placed on its four
 corners in perspective, with the masks over them in black (soft edges are left to the real output). On the right are the
 properties of the screen (name, display), slice or mask selected. It uses the same mapping commands as the Video page
-of Preferences, which a VJ show does not list, together with the pages it has no use for (Timeline, Metronome, Voice
-operator, LTC, MTC and OSC destinations).
+of Preferences, which for a VJ show leaves out the pages it has no use for (Audio outputs, Metronome, Voice operator, and
+the OSC and DMX outputs).
 
 The VJ screen (`src/vj/`) shows the layers as strips with a fader each for master (M), audio (A), video (V) and
 transition time (T), the deck's tabs under the grid and the crossfader. Its Output panel shows what goes to the screens before their mapping: `vj_output_frame` decodes the playing clips through the same deck as the screens, places them as the screens do (`video::output::pictures`) and draws them small on the CPU (`xhape_render::composite`, bilinear, the layers mixed in encoded values with the same blends), and the monitor puts the pixels on a canvas thirty times a second, with two asks on the way at most. The VJ screen stops asking for the picture and the play state while its window is hidden; the screens play on. `xhape-render` and `jpeg-encoder` are built optimized in dev builds too, so the monitor keeps up in a debug build. While a fader or a transform is dragged, `vj_preview` moves the value in the project the backend holds, without the project going back and forth, and only the newest move is sent while one is on its way; `vj_edit` keeps the value when the hand lets go. In a VJ project `video_thumbnails` decodes only the first frame of a video (`xhape_video::poster`), and the waveform and tempo of its sound are not read, so an imported clip is ready sooner; each clip shows while it is importing, being read, or unreadable.

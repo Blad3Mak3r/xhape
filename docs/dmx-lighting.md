@@ -19,7 +19,7 @@ Destinations belong to the project, like OSC destinations, so the project keeps 
 ## Choose the network interface
 
 A computer often has more than one network: a cable to the lights and Wi-Fi to the internet, for example. The system then
-picks which one a broadcast leaves by, and it can pick the wrong one. **Preferences > Network > Art-Net and sACN** lists the
+picks which one a broadcast leaves by, and it can pick the wrong one. **Preferences > Application > Network > Art-Net and sACN** lists the
 interfaces that are connected, each with its IPv4 address; choose the one of the lights. It applies to the DMX tracks and to
 the [LEDs of the video](video-output.md#pixel-mapping-leds-over-dmx).
 

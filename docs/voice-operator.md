@@ -5,7 +5,7 @@ Write the dialogue in the inspector. Choose Start or End to align speech with it
 The inspector shows the effective voice and where it comes from: track, project or Xhape.
 Project and track voice selectors can inherit from the next level.
 
-In Preferences > Voice operator, supply your ElevenLabs API key and load the voices on your account.
+In Preferences > Audio > Voice operator, supply your ElevenLabs API key and load the voices on your account.
 Xhape stores the key in the system credential store (Windows Credential Manager, macOS Keychain, Linux
 Secret Service), or in memory for the current session when explicitly selected. It never includes the key
 in a project, preferences JSON or diagnostic export. Delete key removes the stored credential.
@@ -52,7 +52,7 @@ or undo; attaching one is an undoable edit and never changes the current dialogu
 
 ## Check before the show
 
-Open Check show from Transport, Live or Preferences > Voice operator, with the transport stopped.
+Open Check show from Transport, Live or Preferences > Audio > Voice operator, with the transport stopped.
 The backend checks every timeline, excluding muted tracks, and groups the issues by area:
 
 - **Voice operator**: ungenerated orders, outdated recordings, unreadable audio or incorrect sample
@@ -79,7 +79,7 @@ A real provider/audio-interface check needs a user-supplied API key and appropri
 
 ## Preparing recordings
 
-Preferences > Voice operator includes Test operator output and Stop listening. The test is a bundled
+Preferences > Audio > Voice operator includes Test operator output and Stop listening. The test is a bundled
 English spoken sample generated locally with the Windows speech synthesizer, so it needs no API key or
 network. It opens only the selected operator route, with no fallback, and emits no LTC, MTC or OSC.
 Other recording auditions use the Edit preview route. Changing the transport or closing the relevant
@@ -104,7 +104,7 @@ dialogue first. The source file is copied to durable local storage before attach
 Imported recordings have an explicit origin and do not become outdated when inherited voices or pronunciation
 text change; changing their visible dialogue does mark them outdated. The existing audio plays until replaced.
 
-In the native CUE editor, choose a microphone and mono channel in Preferences → Audio inputs.
+In the native CUE editor, choose a microphone and mono channel in Preferences → Audio → Voice operator.
 Stop playback and select Imported / Recorded in the order inspector. Record from microphone shows
 elapsed time and input level without playing the input through the speakers. Stop recording saves a
 local take for review. Listen to take plays it on the preview route. Use take replaces the audio in
@@ -146,7 +146,7 @@ and zero trims. Old local generation jobs also remain readable. Older app builds
 
 Operator is the inherited destination for spoken tracks, not a compulsory common bus. Each audio or operator track can select Programme, Operator, a named project destination, or Silent in its inspector, including when the track is empty. The track header opens that inspector and displays the backend-resolved destination. Voice inheritance and generated content state are unaffected by routing edits.
 
-Preferences > Audio outputs manages portable destination names and this computer's interface/channel mappings. Removing an output displays its use count across all timelines and retargets those tracks to Silent; undo restores their assignments and the retained local mapping. Named destinations can play the bundled local spoken test without ElevenLabs calls. The regular Listen action continues to audition through Edit preview.
+Preferences > Audio > Audio outputs manages portable destination names and this computer's interface/channel mappings. Removing an output displays its use count across all timelines and retargets those tracks to Silent; undo restores their assignments and the retained local mapping. Named destinations can play the bundled local spoken test without ElevenLabs calls. The regular Listen action continues to audition through Edit preview.
 
 Live displays backend route health separately from speech content state. Preflight checks the effective destination of each operator track; an unavailable route and an LTC channel collision are blocking issues. An intentionally Silent track is reported as a warning. Route changes during playback preserve the active routing and apply on pause or stop. A following Play waits for that application, including remote transport commands. Audio remains bundled and playable without credentials or Internet.
 

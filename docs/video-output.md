@@ -78,7 +78,7 @@ Choose **NDI (network)** as the **Display** of a screen to send it over the netw
 in CUE and VJ shows. Other programs and computers find it as `COMPUTER (Xhape - <screen name>)`, for example a video
 mixer, a streaming program or another Xhape.
 
-- Sending needs the free **NDI runtime** on this computer. **Preferences > Network** says whether it is installed and
+- Sending needs the free **NDI runtime** on this computer. **Preferences > Application > Network** says whether it is installed and
   has a button to download it; start Xhape again after installing it.
 - The picture is what a window of that screen would show, with its slices, soft edges, masks and test card. Its size is the
   composition's, and its rate the project's, or twice the project's when that is 30 fps or less. Turn on
@@ -106,7 +106,7 @@ example TouchDesigner, OBS with its Spout plugin or another Xhape. If a program 
 - The other program must draw on the same graphics card as Xhape's: on a laptop with two, choose the same one for both in
   the graphics settings of Windows.
 - The picture stays on that card, with no copy to memory. It goes through memory, which costs more in 4K, while
-  **Preferences > Video > Keep decoded video on the GPU** is off or Xhape draws on another card than the one Spout uses.
+  **Preferences > Application > Graphics > Keep decoded video on the GPU** is off or Xhape draws on another card than the one Spout uses.
 - Spout only exists on Windows. A show that uses it opens on other systems with that screen closed.
 
 ## Reusing a video output
@@ -226,7 +226,7 @@ picture is divided into a grid of cells, and each cell's mean colour goes to a p
 | **Wiring** | How the line of pixels runs: row after row or column after column, each from the same side or there and back. |
 | **First pixel** | The corner of the slice the line starts in. |
 | **Colour order** | The order of the channels of a pixel, 3 of them, more with a white lamp (**RGBW**, which takes the light the three colours share), an amber one (**RGBA**) or both (**RGBWA**), and one for **White** alone, which shows the brightness of the picture. |
-| **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. With several networks, choose which one it leaves by in [Preferences > Network](dmx-lighting.md#choose-the-network-interface). |
+| **Protocol**, **Host** | The receiver: the address or name of a node, or a broadcast address. Nothing is sent while the host is empty. With several networks, choose which one it leaves by in [Preferences > Application > Network](dmx-lighting.md#choose-the-network-interface). |
 | **Universe**, **First channel** | Where the fixture starts. Universes count from 0, as Art-Net numbers them (sACN sends the same number plus one); channels from 1. |
 | **Level** | How bright the LEDs are, of the picture. |
 | **Gamma** | From 1 to 3. LEDs often look washed out next to the picture, as they take their values as light: 2.2 darkens the middle tones to match it. Leave it at 1, which sends the colours as they are, when the controller has a gamma of its own. |
