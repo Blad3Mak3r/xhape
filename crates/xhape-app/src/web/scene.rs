@@ -13,7 +13,7 @@ use xhape_engine::cues::Cue;
 use xhape_project::vj::{Clip, Vj, resolved};
 use xhape_project::vj_mapping::{Command, Target};
 use xhape_project::{Project, VideoAsset};
-use xhape_web::{Action, Fader, Mode, Scene, Show};
+use xhape_web::{Action, CameraOffer, CameraRefused, Fader, Mode, Scene, Show};
 
 use crate::App;
 use crate::live_view::follow;
@@ -131,6 +131,36 @@ impl Show for AppShow {
     fn act(&self, action: Action) {
         if let Some(app) = self.app.upgrade() {
             app.control_input(input(action));
+        }
+    }
+
+    /// A live input of the VJ show takes it from here, by the name of the device.
+    fn camera(&self, camera: CameraOffer) -> Result<String, CameraRefused> {
+        let app = Weak::clone(&self.app);
+        let vj_is_open = move || app.upgrade().is_some_and(|app| app.web_mode() == Mode::Vj);
+        if !vj_is_open() {
+            return Err(CameraRefused::Show);
+        }
+        let mut may_go_on = camera.may_go_on;
+        let answer = xhape_camera::join(
+            &camera.device,
+            &camera.name,
+            camera.local,
+            &camera.offer,
+            move || may_go_on() && vj_is_open(),
+        );
+        match answer {
+            Ok(answer) => {
+                log::info!("web remote: a device sends its camera");
+                Ok(answer)
+            }
+            Err(why) => {
+                log::warn!("web remote: a camera was not taken: {why:?}");
+                Err(match why {
+                    xhape_camera::Refused::Full => CameraRefused::Full,
+                    xhape_camera::Refused::Offer => CameraRefused::Failed,
+                })
+            }
         }
     }
 

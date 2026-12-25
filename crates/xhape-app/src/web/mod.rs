@@ -6,13 +6,14 @@
 
 mod scene;
 
+use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use xhape_engine::network::{self, NetworkInterface};
-use xhape_web::{Devices, Server};
+use xhape_web::{Certificates, Devices, Kept, Server};
 
 pub use xhape_web::{Access, Device, Kind, Mode, Role, System, qr};
 
@@ -20,6 +21,8 @@ use crate::control::LinkState;
 use crate::{App, Event};
 
 const FILE_NAME: &str = "web.json";
+/// The certificates and their private keys, apart from the rest: nobody else may read them.
+const KEYS_NAME: &str = "web-keys.json";
 
 /// TCP port of the pages until the user picks another.
 pub const DEFAULT_PORT: u16 = 8090;
@@ -89,6 +92,8 @@ struct Engine {
 pub struct Web {
     engine: Mutex<Engine>,
     devices: Mutex<Option<Arc<Devices>>>,
+    /// Made or read the first time the server opens.
+    certificates: Mutex<Option<Arc<Certificates>>>,
 }
 
 impl App {
@@ -198,6 +203,24 @@ impl App {
         Arc::clone(devices.get_or_insert_with(|| Arc::new(Devices::new(Vec::new()))))
     }
 
+    fn web_certificates(&self) -> Result<Arc<Certificates>, String> {
+        let mut held = lock(&self.web.certificates);
+        if let Some(certificates) = &*held {
+            return Ok(Arc::clone(certificates));
+        }
+        let file = self.paths.data.join(KEYS_NAME);
+        let kept = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok());
+        let save = move |kept: &Kept| {
+            if let Err(err) = save_keys(&file, kept) {
+                log::warn!("the certificates of the web remote were not saved: {err}");
+            }
+        };
+        let made = Certificates::new(kept, save).map_err(|err| err.to_string())?;
+        Ok(Arc::clone(held.insert(Arc::new(made))))
+    }
+
     /// Opens the server the preferences ask for, in the place of the one that ran.
     fn web_open(self: &Arc<Self>) {
         let devices = self.web_devices();
@@ -220,7 +243,16 @@ impl App {
             }
         };
         let address = SocketAddrV4::new(ip, engine.prefs.port);
-        match Server::start(address, devices, Arc::new(scene::AppShow::new(self))) {
+        let certificates = match self.web_certificates() {
+            Ok(certificates) => certificates,
+            Err(err) => {
+                log::warn!("web remote: the certificates could not be made: {err}");
+                engine.state = LinkState::Error(err);
+                return;
+            }
+        };
+        let show = Arc::new(scene::AppShow::new(self));
+        match Server::start(address, devices, certificates, show) {
             Ok(server) => {
                 log::info!("web remote: listening on port {}", address.port());
                 engine.server = Some(server);
@@ -264,7 +296,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn load(file: &std::path::Path) -> Saved {
+/// Writes the private keys to a file that only the user reads. On Windows the folder already is only theirs.
+fn save_keys(file: &Path, kept: &Kept) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let new = file.with_extension("json.tmp");
+    let _ = std::fs::remove_file(&new);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    serde_json::to_writer(options.open(&new)?, kept)?;
+    std::fs::rename(&new, file)
+}
+
+fn load(file: &Path) -> Saved {
     let Ok(text) = std::fs::read_to_string(file) else {
         return Saved::default();
     };

@@ -785,15 +785,16 @@ impl App {
             .collect()
     }
 
-    /// The cameras, capture cards and NDI and Spout sources a Live input clip can show, each as `(name,
+    /// The cameras, capture cards, NDI and Spout sources and cameras of the web remote a Live input clip can show, each as `(name,
     /// label)`: `name` is what the clip stores, `label` what to show. Empty when there are none.
     /// Listing asks the system and the network, which can take a moment.
     pub fn vj_capture_devices(&self) -> Vec<(String, String)> {
-        use xhape_project::generator::{LiveSource, NDI_PREFIX, SPOUT_PREFIX};
+        use xhape_project::generator::{LiveSource, NDI_PREFIX, SPOUT_PREFIX, WEB_PREFIX};
 
         let shared = [
             (SPOUT_PREFIX, xhape_spout::sources()),
             (NDI_PREFIX, xhape_ndi::sources()),
+            (WEB_PREFIX, xhape_camera::sources()),
         ]
         .into_iter()
         .flat_map(|(prefix, names)| names.into_iter().map(move |name| format!("{prefix}{name}")));

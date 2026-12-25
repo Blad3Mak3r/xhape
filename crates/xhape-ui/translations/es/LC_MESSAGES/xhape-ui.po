@@ -12428,8 +12428,8 @@ msgid "Let other devices connect"
 msgstr "Permitir que otros dispositivos se conecten"
 
 msgctxt "prefs.web.onHelp"
-msgid "The connection is not encrypted: use a network you trust, better one of the show's own."
-msgstr "La conexión no va cifrada: usa una red de confianza, mejor una propia del show."
+msgid "Only the camera of a device is encrypted: use a network you trust, better one of the show's own."
+msgstr "Solo va cifrada la cámara de un dispositivo: usa una red de confianza, mejor una propia del show."
 
 msgctxt "prefs.web.gone"
 msgid "That network is not connected."
@@ -12522,6 +12522,10 @@ msgstr "Sistema desconocido"
 msgctxt "prefs.web.role.none"
 msgid "No access"
 msgstr "Sin acceso"
+
+msgctxt "prefs.web.role.camera"
+msgid "Camera"
+msgstr "Cámara"
 
 msgctxt "prefs.web.role.viewer"
 msgid "Viewer"

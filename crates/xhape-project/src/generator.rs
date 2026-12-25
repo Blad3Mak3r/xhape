@@ -137,6 +137,9 @@ pub const NDI_PREFIX: &str = "ndi:";
 /// As [`NDI_PREFIX`], for what another program of a Windows computer shares through Spout.
 pub const SPOUT_PREFIX: &str = "spout:";
 
+/// As [`NDI_PREFIX`], for the camera of a device of the web remote, by the name the device gave itself.
+pub const WEB_PREFIX: &str = "web:";
+
 /// Where the picture of a live input comes from, with its name there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveSource<'a> {
@@ -144,6 +147,8 @@ pub enum LiveSource<'a> {
     Device(&'a str),
     Ndi(&'a str),
     Spout(&'a str),
+    /// The camera of a phone, a tablet or another computer that opened the web remote.
+    Web(&'a str),
 }
 
 impl<'a> LiveSource<'a> {
@@ -153,6 +158,8 @@ impl<'a> LiveSource<'a> {
             Self::Ndi(name)
         } else if let Some(name) = device.strip_prefix(SPOUT_PREFIX) {
             Self::Spout(name)
+        } else if let Some(name) = device.strip_prefix(WEB_PREFIX) {
+            Self::Web(name)
         } else {
             Self::Device(device)
         }
@@ -164,6 +171,7 @@ impl<'a> LiveSource<'a> {
             Self::Device(name) => name.to_owned(),
             Self::Ndi(name) => format!("NDI · {name}"),
             Self::Spout(name) => format!("Spout · {name}"),
+            Self::Web(name) => format!("Web · {name}"),
         }
     }
 }
@@ -903,6 +911,10 @@ mod tests {
             LiveSource::Ndi("STAGE (Camera 1)")
         );
         assert_eq!(LiveSource::of("spout:Arena").label(), "Spout · Arena");
+        assert_eq!(
+            LiveSource::of("web:Ana's phone"),
+            LiveSource::Web("Ana's phone")
+        );
         let bad = Generator::LiveInput {
             device: "a\nb".into(),
             size: LiveSize::Auto,

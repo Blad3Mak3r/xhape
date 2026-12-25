@@ -1,7 +1,7 @@
 use serde_json::Value;
 use xhape_engine::cues::CueKind;
 use xhape_project::VjOp;
-use xhape_web::Show;
+use xhape_web::{CameraOffer, CameraRefused, Show};
 
 use super::*;
 use crate::testing::{drop_video, edit, project, vj_app};
@@ -172,4 +172,33 @@ fn every_kind_of_cue_should_have_words_in_the_pages() {
     ] {
         assert!(words.contains(&format!("\"kind.{}\"", kind.key())));
     }
+}
+
+#[test]
+fn a_camera_should_be_only_for_a_vj_show() {
+    let offer = || CameraOffer {
+        device: "d".into(),
+        name: "Phone".into(),
+        local: Ipv4Addr::LOCALHOST,
+        offer: "nonsense".into(),
+        may_go_on: Box::new(|| true),
+    };
+    let (_dir, app) = vj_app();
+    let show = scene::AppShow::new(&app);
+    assert_eq!(show.camera(offer()), Err(CameraRefused::Failed));
+    app.project_new("Cues".into(), xhape_project::FrameRate::Fps25, None)
+        .unwrap();
+    assert_eq!(show.camera(offer()), Err(CameraRefused::Show));
+}
+
+#[test]
+#[cfg(unix)]
+fn the_private_keys_should_be_only_for_the_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, app) = vj_app();
+    let made = app.web_certificates().unwrap();
+    let file = app.paths().data.join(KEYS_NAME);
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(Arc::ptr_eq(&made, &app.web_certificates().unwrap()));
 }

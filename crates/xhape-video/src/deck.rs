@@ -291,11 +291,12 @@ struct Live {
     frame: Option<Arc<Frame>>,
 }
 
-/// What a live input reads: a device of this computer, or what NDI or Spout shares.
+/// What a live input reads: a device of this computer, what NDI or Spout shares, or a camera of the web remote.
 enum LiveInput {
     Device(Capture),
     Ndi(xhape_ndi::Receiver),
     Spout(xhape_spout::Receiver),
+    Web(xhape_camera::Receiver),
 }
 
 impl LiveInput {
@@ -303,6 +304,7 @@ impl LiveInput {
         match LiveSource::of(device) {
             LiveSource::Ndi(name) => Self::Ndi(xhape_ndi::Receiver::start(name, asked.low)),
             LiveSource::Spout(name) => Self::Spout(xhape_spout::Receiver::start(name)),
+            LiveSource::Web(name) => Self::Web(xhape_camera::Receiver::start(name)),
             LiveSource::Device(name) => Self::Device(Capture::start(name, asked.format, fit)),
         }
     }
@@ -313,6 +315,11 @@ impl LiveInput {
         let (index, width, height, rgba, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
+                let rgba = Arc::from(new.rgba.as_slice());
+                (new.index, new.width, new.height, rgba, false)
+            }
+            Self::Web(receiver) => {
+                let new = receiver.latest().filter(|new| shown != Some(new.index))?;
                 let rgba = Arc::from(new.rgba.as_slice());
                 (new.index, new.width, new.height, rgba, false)
             }
