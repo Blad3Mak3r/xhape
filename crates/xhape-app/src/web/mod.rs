@@ -63,6 +63,8 @@ pub struct WebView {
     pub state: LinkState,
     /// What to type in the browser of the other device, while the server listens.
     pub url: Option<String>,
+    /// The same by the name of this computer, which stays when its address changes, while the network can know it.
+    pub name_url: Option<String>,
     /// What can be chosen; none is all of them.
     pub interfaces: Vec<NetworkInterface>,
     /// Every device, those waiting first.
@@ -140,6 +142,14 @@ impl App {
                 };
                 Some(format!("http://{ip}:{}", address.port()))
             }),
+            name_url: engine
+                .announced
+                .as_ref()
+                .zip(engine.server.as_ref())
+                .zip(lock(&self.web.certificates).as_ref())
+                .map(|((_, server), certificates)| {
+                    format!("http://{}:{}", certificates.host(), server.address().port())
+                }),
             prefs: engine.prefs.clone(),
             state: engine.state.clone(),
             interfaces,
