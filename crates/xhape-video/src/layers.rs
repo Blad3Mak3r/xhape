@@ -103,8 +103,7 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
                 .filter_map(|clip| {
                     let (video, frames) = probe(&clip.asset)?;
                     let frame = source_frame(clip, position, rate, video, frames)?;
-                    let rest = timeline_frames(frames, video, rate).saturating_sub(clip.offset);
-                    let length = clip.length.unwrap_or(rest).min(rest);
+                    let length = clip.played_frames(timeline_frames(frames, video, rate));
                     Some((
                         clip.start,
                         Layer {

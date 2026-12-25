@@ -295,6 +295,7 @@ impl App {
                 self.video_probes
                     .load_audio(&self.session, &self.audio, video)
             },
+            |id, audio, speed| self.audio.at_speed(id, audio, speed),
         );
         programme.set = programme.set.with_end(Some(cues.end_samples()));
         programme

@@ -286,7 +286,8 @@ impl CueList {
                         let Some(asset) = project.assets.iter().find(|a| a.id == clip.asset) else {
                             continue;
                         };
-                        let played = length_of(asset).map(|samples| span(clip, &clock, samples));
+                        let played = length_of(asset)
+                            .map(|samples| span(clip, &clock, clip.speed.lasts(samples)));
                         end = end.max(played.map_or(clock.frames_to_samples(clip.start), |s| s.to));
                         let length = played.map(|s| clock.samples_to_frames(s.to - s.from));
                         cues.push(cue(
@@ -341,7 +342,8 @@ impl CueList {
                         let Some(asset) = project.videos.iter().find(|v| v.id == clip.asset) else {
                             continue;
                         };
-                        let rest = video_frames_of(asset).map(|f| f.saturating_sub(clip.offset));
+                        let rest = video_frames_of(asset)
+                            .map(|f| clip.speed.lasts(f).saturating_sub(clip.offset));
                         let length = match (clip.length, rest) {
                             (Some(length), Some(rest)) => Some(length.min(rest)),
                             (length, rest) => length.or(rest),

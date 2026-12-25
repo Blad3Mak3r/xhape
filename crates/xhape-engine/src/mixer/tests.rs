@@ -47,6 +47,7 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
         &timeline,
         |_| unreachable!("no audio clips"),
         |_| Ok(Some(ramp(10_000))),
+        |_, audio, _| audio,
     );
     assert!(programme.warnings.is_empty());
     // Frame 2 at 25 fps is sample 3840, and the clip starts one frame into the video.
@@ -67,6 +68,7 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
         &quiet,
         |_| unreachable!(),
         |_| Ok(Some(ramp(10_000))),
+        |_, audio, _| audio,
     );
     let (turned_down, _) = mix(&quiet.set, 2 * per_frame as u64, 1);
     assert!((turned_down[0] - left[0] * gain_from_db(-6.0)).abs() < 1e-6);
@@ -82,13 +84,20 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
         &faded,
         |_| unreachable!(),
         |_| Ok(Some(ramp(10_000))),
+        |_, audio, _| audio,
     );
     let half = 2 * per_frame as u64 + per_frame as u64 / 2;
     let (full, _) = mix(&programme.set, half, 1);
     let (halfway, _) = mix(&faded.set, half, 1);
     assert!((halfway[0] - full[0] * 0.25).abs() < 1e-6);
     // A video without sound adds nothing.
-    let silent = build_with_video(&project, &timeline, |_| unreachable!(), |_| Ok(None));
+    let silent = build_with_video(
+        &project,
+        &timeline,
+        |_| unreachable!(),
+        |_| Ok(None),
+        |_, audio, _| audio,
+    );
     assert!(silent.set.is_empty());
 }
 
@@ -940,4 +949,18 @@ fn split_should_play_back_exactly_like_the_clip_it_came_from() {
             "cut at {cut}"
         );
     }
+}
+
+#[test]
+fn a_clip_at_another_speed_should_sound_for_as_long_as_it_lasts_then() {
+    let mut slow = clip("c1", "a1", 0, 0.0);
+    slow.speed = xhape_project::Speed::near(0.5);
+    let project = project_with(
+        vec![audio_track("t1", false, vec![slow])],
+        vec![asset("a1")],
+    );
+    let steady = audio(1000, 1000, 48_000);
+    let programme = build(&project, &project.timelines[0], |_| Ok(Arc::clone(&steady)));
+    let sounds = |at| mix(&programme.set, at, 1).0[0] > 0.0;
+    assert!(sounds(94_000) && !sounds(96_000));
 }

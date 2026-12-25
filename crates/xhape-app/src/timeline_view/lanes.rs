@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use xhape_project::{
-    Bezier, ClipCurve, CurvePoint, EnvCurve, MidiMessage, Motion, Timeline, TrackKind, VoiceStatus,
+    Bezier, ClipCurve, CurvePoint, EnvCurve, MidiMessage, Motion, Speed, Timeline, TrackKind,
+    VoiceStatus,
 };
 
 use super::blocks::{self, Bend, CurveStrip, Geometry, Handle};
@@ -112,6 +113,8 @@ pub struct Item {
     pub detail: String,
     pub asset: Option<String>,
     pub offset_frames: u64,
+    /// How fast it plays its file: `offset_frames` and the points are in frames as they are played.
+    pub speed: Speed,
     /// Voice trims have sample precision, even when shorter than one timeline frame.
     pub wave_start_seconds: f64,
     pub offline: bool,
@@ -307,6 +310,24 @@ pub struct Lanes {
     pub index: HashMap<String, (usize, usize)>,
 }
 
+/// How fast a clip plays, when it is not as recorded: "125 %".
+fn speed_text(speed: Speed) -> String {
+    if speed == Speed::default() {
+        return String::new();
+    }
+    percent(speed)
+}
+
+/// A speed as it is read, to a hundredth of a percent.
+pub fn percent(speed: Speed) -> String {
+    format!("{} %", (speed.ratio() * 10_000.0).round() / 100.0)
+}
+
+/// The tempo a song has at the speed its clip plays it.
+pub fn heard_bpm(bpm: f64, speed: Speed) -> f64 {
+    (bpm * speed.ratio() * 100.0).round() / 100.0
+}
+
 pub fn hex(color: &str) -> Option<[u8; 3]> {
     let digits = color.strip_prefix('#')?;
     if digits.len() != 6 {
@@ -371,13 +392,16 @@ impl Lanes {
                             .unwrap_or((clip.asset.clone(), None));
                         let len = clip.length.map_or_else(
                             || {
-                                info.and_then(|m| m.seconds)
-                                    .map_or(guess, |s| (s * fps).round())
+                                info.and_then(|m| m.seconds).map_or(guess, |s| {
+                                    clip.played_frames((s * fps).round() as u64) as f64
+                                })
                             },
                             |l| l as f64,
                         );
                         let detail = [
-                            bpm.map(|b| format!("{b} BPM")).unwrap_or_default(),
+                            bpm.map(|b| format!("{} BPM", heard_bpm(b, clip.speed)))
+                                .unwrap_or_default(),
+                            speed_text(clip.speed),
                             gain_text(clip.gain_db),
                         ]
                         .into_iter()
@@ -393,7 +417,8 @@ impl Lanes {
                             detail,
                             asset: Some(clip.asset.clone()),
                             offset_frames: clip.offset,
-                            wave_start_seconds: clip.offset as f64 / fps,
+                            speed: clip.speed,
+                            wave_start_seconds: clip.offset as f64 / fps * clip.speed.ratio(),
                             offline: info.is_some_and(|m| m.offline),
                             timed: false,
                             envelope: clip.envelope.iter().map(Into::into).collect(),
@@ -413,9 +438,8 @@ impl Lanes {
                                 info.filter(|v| v.rate.0 > 0).map_or(guess, |v| {
                                     let video_fps =
                                         f64::from(v.rate.0) / f64::from(v.rate.1.max(1));
-                                    ((v.frames as f64 / video_fps * fps - 1e-6).ceil()
-                                        - clip.offset as f64)
-                                        .max(0.0)
+                                    let all = v.frames as f64 / video_fps * fps;
+                                    clip.played_frames((all - 1e-6).ceil() as u64) as f64
                                 })
                             },
                             |l| l as f64,
@@ -424,6 +448,11 @@ impl Lanes {
                             .filter(|v| v.width > 0)
                             .map(|v| format!("{}×{} {}", v.width, v.height, v.codec))
                             .unwrap_or_default();
+                        let detail = [detail, speed_text(clip.speed)]
+                            .into_iter()
+                            .filter(|part| !part.is_empty())
+                            .collect::<Vec<_>>()
+                            .join("  ");
                         let name = video_names
                             .get(&clip.asset)
                             .cloned()
@@ -436,7 +465,8 @@ impl Lanes {
                             detail,
                             asset: Some(clip.asset.clone()),
                             offset_frames: clip.offset,
-                            wave_start_seconds: clip.offset as f64 / fps,
+                            speed: clip.speed,
+                            wave_start_seconds: clip.offset as f64 / fps * clip.speed.ratio(),
                             offline: info.is_some_and(|v| v.offline),
                             envelope: clip.envelope.iter().map(Into::into).collect(),
                             opacity: clip.opacity.clone(),
@@ -870,7 +900,7 @@ impl Lanes {
                             x1,
                             height: height as u32,
                             scale: view.scale,
-                            px_per_second: (view.px * self.fps).to_bits(),
+                            px_per_second: (view.px * self.fps / item.speed.ratio()).to_bits(),
                             start_seconds: item.wave_start_seconds.to_bits(),
                             color: if lane.silent { dim(color) } else { color },
                         },
@@ -886,8 +916,9 @@ impl Lanes {
                             x1,
                             height: picture_height as u32,
                             scale: view.scale,
-                            px_per_frame: view.px.to_bits(),
-                            offset_frames: (item.offset_frames as f64).to_bits(),
+                            px_per_frame: (view.px / item.speed.ratio()).to_bits(),
+                            offset_frames: (item.offset_frames as f64 * item.speed.ratio())
+                                .to_bits(),
                             fps: self.fps.to_bits(),
                         },
                         x: f64::from(x0),

@@ -129,7 +129,7 @@ pub(crate) fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<
                 // Only clips that play all their media need it measured (see `Session::length_assets`).
                 len: clip.length.unwrap_or_else(|| {
                     let all = lengths.audio.get(&clip.asset).copied().unwrap_or(0);
-                    all.saturating_sub(clip.offset)
+                    clip.played_frames(all)
                 }),
                 id: Some(&mut clip.id),
                 at: &mut clip.start,
@@ -140,7 +140,7 @@ pub(crate) fn slots<'a>(kind: &'a mut TrackKind, lengths: &Lengths) -> Vec<Slot<
             .map(|clip| Slot {
                 len: clip.length.unwrap_or_else(|| {
                     let all = lengths.video.get(&clip.asset).copied().unwrap_or(0);
-                    all.saturating_sub(clip.offset)
+                    clip.played_frames(all)
                 }),
                 id: Some(&mut clip.id),
                 at: &mut clip.start,

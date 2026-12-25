@@ -19,7 +19,7 @@ impl Rate {
 /// start, after its length, or past the last of the video's `video_frames`.
 ///
 /// The frame on screen at an instant is the last one that started at or before it, so the division
-/// rounds down. The arithmetic is on integers: equal rates map frame for frame, 29.97 included.
+/// rounds down. A clip at another speed takes its frames in larger or smaller steps. The arithmetic is on integers: equal rates map frame for frame, 29.97 included.
 pub fn source_frame(
     clip: &VideoClip,
     position: u64,
@@ -33,8 +33,9 @@ pub fn source_frame(
     }
     let (tl_num, tl_den) = timeline.fraction();
     let at = u128::from(clip.offset + into);
-    let index = at * u128::from(tl_den) * u128::from(video.num)
-        / (u128::from(tl_num) * u128::from(video.den));
+    let (faster, slower) = clip.speed.fraction();
+    let index = at * u128::from(tl_den) * u128::from(video.num) * u128::from(faster)
+        / (u128::from(tl_num) * u128::from(video.den) * u128::from(slower));
     u64::try_from(index)
         .ok()
         .filter(|&index| index < video_frames)
@@ -55,6 +56,24 @@ pub fn timeline_frames(video_frames: u64, video: Rate, timeline: FrameRate) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clip_at_another_speed_should_show_every_frame_of_its_stretch() {
+        let shown = |ratio: f64| {
+            let speed = xhape_project::Speed::near(ratio);
+            let clip = VideoClip {
+                speed,
+                ..Default::default()
+            };
+            let rate = Rate::new(25, 1);
+            let last = speed.lasts(timeline_frames(100, rate, FrameRate::Fps25)) - 1;
+            [0, 1, 10, last].map(|at| source_frame(&clip, at, FrameRate::Fps25, rate, 100))
+        };
+        assert_eq!(shown(2.0), [Some(0), Some(2), Some(20), Some(98)]);
+        assert_eq!(shown(0.5), [Some(0), Some(0), Some(5), Some(99)]);
+        assert_eq!(shown(1.0), [Some(0), Some(1), Some(10), Some(99)]);
+        assert!(shown(1.3)[3].is_some() && shown(0.77)[3].is_some());
+    }
 
     const RATES: [(FrameRate, Rate); 4] = [
         (FrameRate::Fps24, Rate::new(24, 1)),

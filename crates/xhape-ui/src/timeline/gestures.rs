@@ -55,6 +55,7 @@ impl TimelineView {
                 id,
                 video: kind == Kind::Video,
                 end,
+                stretch: mods.ctrl,
                 edge,
                 to: edge,
                 other: if end { start } else { start + len },
@@ -406,14 +407,27 @@ impl TimelineView {
                 id,
                 video,
                 end,
+                stretch,
                 edge,
                 to,
                 ..
-            } => (to != edge).then_some(Request::Trim {
-                id,
-                video,
-                end,
-                frame: to.max(0.0) as u64,
+            } => (to != edge).then(|| {
+                let frame = to.max(0.0) as u64;
+                if stretch {
+                    Request::Stretch {
+                        id,
+                        video,
+                        end,
+                        frame,
+                    }
+                } else {
+                    Request::Trim {
+                        id,
+                        video,
+                        end,
+                        frame,
+                    }
+                }
             }),
             Gesture::Fade {
                 video,

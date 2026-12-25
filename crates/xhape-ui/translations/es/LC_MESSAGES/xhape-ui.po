@@ -12658,3 +12658,11 @@ msgstr "Curva sobre la imagen"
 msgctxt "curves.shownHint"
 msgid "The curve you see and draw over the pictures of the video clips."
 msgstr "La curva que ves y dibujas sobre la imagen de los clips de vídeo."
+
+msgctxt "clip.speed"
+msgid "Speed (%)"
+msgstr "Velocidad (%)"
+
+msgctxt "clip.speed.hint"
+msgid "From 25 to 400 %; the pitch does not change. Hold Ctrl and drag an end of the clip to fit it to a length."
+msgstr "De 25 a 400 %; el tono no cambia. Mantén Ctrl y arrastra un extremo del clip para ajustarlo a una duración."

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::serde_util::is_zero;
+use crate::speed::Speed;
 
 /// The two handles that bend a stretch of a curve, as a cubic Bézier. Each one belongs to the end it leaves from, so it
 /// goes with that end when it moves.
@@ -428,6 +429,10 @@ pub struct AudioClip {
     /// Frames of the asset the clip plays (trim out); absent means up to the end of the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<u64>,
+    /// How fast it plays its file: what the clip says of the file (`offset`, `length`, the points of its curves) is in
+    /// frames as it plays them. Absent is as recorded.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub speed: Speed,
     /// The fades of a project from before format 19, which are now points of the envelope: they stay only while the file
     /// cannot be read to know where the clip ends. Frames to rise from silence at the start; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -459,6 +464,7 @@ impl AudioClip {
             name: None,
             offset: 0,
             length: None,
+            speed: Speed::default(),
             fade_in: 0,
             fade_out: 0,
             fade_in_curve: FadeCurve::Linear,
@@ -470,7 +476,7 @@ impl AudioClip {
     /// How many frames of an asset of `asset_frames` the clip plays: its length, but never past
     /// the end of the asset.
     pub fn played_frames(&self, asset_frames: u64) -> u64 {
-        let rest = asset_frames.saturating_sub(self.offset);
+        let rest = self.speed.lasts(asset_frames).saturating_sub(self.offset);
         self.length.map_or(rest, |length| length.min(rest))
     }
 }
@@ -493,6 +499,10 @@ pub struct VideoClip {
     /// Frames of the video the clip shows (trim out); absent means up to the end of the video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<u64>,
+    /// How fast it plays its file: what the clip says of the file (`offset`, `length`, the points of its curves) is in
+    /// frames as it plays them. Absent is as recorded.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub speed: Speed,
     /// How the video is sized into the composition; absent is [`VideoFit::Fit`].
     #[serde(default, skip_serializing_if = "VideoFit::is_fit")]
     pub fit: VideoFit,
@@ -562,7 +572,7 @@ impl VideoClip {
 
     /// How many frames of a video of `video_frames` the clip shows, as [`AudioClip::played_frames`].
     pub fn played_frames(&self, video_frames: u64) -> u64 {
-        let rest = video_frames.saturating_sub(self.offset);
+        let rest = self.speed.lasts(video_frames).saturating_sub(self.offset);
         self.length.map_or(rest, |length| length.min(rest))
     }
 }

@@ -7,8 +7,8 @@ use std::collections::HashSet;
 
 use xhape_project::{
     BeatSegment, ClipCurve, ClipOp, CueOp, CueTrackKind, EnvCurve, ItemOp, ItemsOp, MarksOp, Onto,
-    OperatorOp, Project, ProjectState, Result, Ripple, ShowEdit, TimelineControl, VideoClipOp,
-    show::ShowControlKind,
+    OperatorOp, Project, ProjectState, Result, Ripple, ShowEdit, Speed, TimelineControl,
+    VideoClipOp, show::ShowControlKind,
 };
 
 use super::lanes::Lanes;
@@ -682,6 +682,19 @@ pub enum Request {
         end: bool,
         frame: u64,
     },
+    /// Plays a clip slower or faster, so that its start, or its `end`, comes to `frame`.
+    Stretch {
+        id: String,
+        video: bool,
+        end: bool,
+        frame: u64,
+    },
+    /// Plays a clip at this speed.
+    Speed {
+        id: String,
+        video: bool,
+        speed: Speed,
+    },
     /// Fades a curve of a clip in from its start to `frame`, or out from there to its end.
     Fade {
         id: String,
@@ -894,6 +907,8 @@ impl Request {
             Self::Move { .. }
                 | Self::Remove { .. }
                 | Self::Trim { .. }
+                | Self::Stretch { .. }
+                | Self::Speed { .. }
                 | Self::Paste { .. }
                 | Self::VideoClip {
                     op: VideoClipOp::Move,
@@ -981,6 +996,46 @@ impl App {
                 },
                 frame,
             ),
+            Request::Stretch {
+                id,
+                video: false,
+                end,
+                frame,
+            } => self.clip_edit(
+                project,
+                &id,
+                if end {
+                    ClipOp::StretchEnd
+                } else {
+                    ClipOp::StretchStart
+                },
+                frame,
+            ),
+            Request::Stretch {
+                id,
+                video: true,
+                end,
+                frame,
+            } => self.video_clip_edit(
+                project,
+                &id,
+                if end {
+                    VideoClipOp::StretchEnd
+                } else {
+                    VideoClipOp::StretchStart
+                },
+                frame,
+            ),
+            Request::Speed {
+                id,
+                video: false,
+                speed,
+            } => self.clip_edit(project, &id, ClipOp::Speed(speed), 0),
+            Request::Speed {
+                id,
+                video: true,
+                speed,
+            } => self.video_clip_edit(project, &id, VideoClipOp::Speed(speed), 0),
             Request::Fade {
                 id,
                 video: false,
