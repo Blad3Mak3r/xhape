@@ -54,6 +54,9 @@ pub struct Preferences {
     pub ndi_addresses: String,
     /// Open the last project again when Xhape starts; absent is on.
     pub reopen_last: Option<bool>,
+    /// The groups folded in the page list of Preferences.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folded_groups: Vec<String>,
     /// The folder Output > Snapshot saves into; absent is `Pictures/Xhape Snapshots`.
     pub snapshot_dir: Option<String>,
     /// A snapshot is also added to the project's media as an image clip.

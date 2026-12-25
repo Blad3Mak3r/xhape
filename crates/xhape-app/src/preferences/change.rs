@@ -44,6 +44,9 @@ pub enum Change {
     ReopenLast {
         on: bool,
     },
+    FoldedGroups {
+        groups: Vec<String>,
+    },
     RecordingsDir {
         dir: Option<String>,
     },
@@ -123,6 +126,7 @@ impl Preferences {
             }
             Change::SnapshotMedia { on } => self.snapshot_media = on,
             Change::ReopenLast { on } => self.reopen_last = Some(on),
+            Change::FoldedGroups { groups } => self.folded_groups = groups,
             Change::RecordingsDir { dir } => {
                 self.recordings_dir = dir.filter(|dir| !dir.trim().is_empty());
             }
