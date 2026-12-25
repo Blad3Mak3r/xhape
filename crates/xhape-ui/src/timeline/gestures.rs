@@ -636,6 +636,20 @@ impl TimelineView {
         }
     }
 
+    /// The frame at `cx` of the content that the magnet picks, for something of the clip `id`.
+    pub(super) fn snapped(&self, id: &str, cx: f64) -> f64 {
+        let targets = edit::targets(
+            &self.lanes,
+            &[id].into(),
+            Some(self.playhead),
+            &self.mark_frames,
+            self.sources,
+        );
+        self.magnet()
+            .point((cx / self.px).round(), &targets, false)
+            .0
+    }
+
     /// The point that (`cx`, `cy`) of the content adds to a clip: the curve of that part of it, the tick of its file (at
     /// the frame the magnet picks) and the value. None where no curve is drawn.
     pub(super) fn new_point(
@@ -651,18 +665,9 @@ impl TimelineView {
             .curves(item, self.px)
             .into_iter()
             .rfind(|(strip, _)| strip.top <= y.max(0.0))?;
-        let exclude: HashSet<&str> = [item.id.as_str()].into();
-        let targets = edit::targets(
-            &self.lanes,
-            &exclude,
-            Some(self.playhead),
-            &self.mark_frames,
-            self.sources,
-        );
         let left = frame_x(item.start, self.px);
-        let whole = (cx / self.px).round();
-        let (snapped, _) = self.magnet().point(whole, &targets, false);
-        let local = if snapped != whole {
+        let snapped = self.snapped(&item.id, cx);
+        let local = if snapped != (cx / self.px).round() {
             (snapped - item.start) * self.px
         } else {
             cx - left

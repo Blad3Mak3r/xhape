@@ -3931,6 +3931,34 @@ msgctxt "menu.renameTrack"
 msgid "Rename track"
 msgstr "Renombrar pista"
 
+msgctxt "context.splitHere"
+msgid "Split here"
+msgstr "Dividir aquí"
+
+msgctxt "context.startHere"
+msgid "Start the clip here"
+msgstr "Empezar el clip aquí"
+
+msgctxt "context.endHere"
+msgid "End the clip here"
+msgstr "Terminar el clip aquí"
+
+msgctxt "context.fadeInHere"
+msgid "Fade in up to here"
+msgstr "Fundido de entrada hasta aquí"
+
+msgctxt "context.fadeOutHere"
+msgid "Fade out from here"
+msgstr "Fundido de salida desde aquí"
+
+msgctxt "context.duplicateClip"
+msgid "Duplicate clip"
+msgstr "Duplicar clip"
+
+msgctxt "context.deleteClip"
+msgid "Delete clip"
+msgstr "Borrar clip"
+
 msgctxt "context.renameClip"
 msgid "Rename clip"
 msgstr "Renombrar clip"

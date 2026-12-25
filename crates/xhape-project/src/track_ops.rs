@@ -81,6 +81,45 @@ pub(crate) fn move_item(project: &mut Project, active: &str, id: &str, at: f64) 
         .map_err(|_| invalid(format!("there is no clip or note {id}")))
 }
 
+/// Puts a copy of the clip `id` at `at` of its track, after it. Returns the id of the copy.
+pub(crate) fn duplicate_clip(
+    project: &mut Project,
+    active: &str,
+    id: &str,
+    at: u64,
+) -> Result<String> {
+    let copy = Uuid::new_v4().to_string();
+    let timeline = project
+        .timelines
+        .iter_mut()
+        .find(|timeline| timeline.id == active);
+    for track in timeline
+        .into_iter()
+        .flat_map(|timeline| &mut timeline.tracks)
+    {
+        match &mut track.kind {
+            TrackKind::Audio { clips } => {
+                if let Some(index) = clips.iter().position(|clip| clip.id == id) {
+                    let mut clip = clips[index].clone();
+                    (clip.id, clip.start) = (copy.clone(), at);
+                    clips.insert(index + 1, clip);
+                    return Ok(copy);
+                }
+            }
+            TrackKind::Video { clips } => {
+                if let Some(index) = clips.iter().position(|clip| clip.id == id) {
+                    let mut clip = clips[index].clone();
+                    (clip.id, clip.start) = (copy.clone(), at);
+                    clips.insert(index + 1, clip);
+                    return Ok(copy);
+                }
+            }
+            _ => {}
+        }
+    }
+    Err(invalid(format!("there is no clip {id}")))
+}
+
 pub(crate) fn set_clip_gain(project: &mut Project, active: &str, id: &str, db: f32) -> Result<()> {
     if !db.is_finite() {
         return Err(invalid("a gain must be a number".into()));
@@ -316,6 +355,38 @@ mod tests {
         assert_eq!(note(&project, "n1").at, 10);
         assert!(edit(&mut session, mv("nope", 1.0)).is_err());
         assert!(edit(&mut session, mv("c1", f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn duplicate_clip_should_put_a_whole_copy_on_the_same_track() {
+        let mut session = session();
+        let op = |id: &str| ItemOp::DuplicateClip {
+            id: id.into(),
+            at: 700,
+        };
+        let CueEdited { state, id, .. } = session.item_edit(op("c1")).unwrap();
+        let id = id.expect("the id of the copy");
+        let clips: Vec<_> = state.project.timelines[0]
+            .tracks
+            .iter()
+            .find_map(|track| match &track.kind {
+                TrackKind::Audio { clips } if clips.iter().any(|clip| clip.id == "c1") => {
+                    Some(clips.clone())
+                }
+                _ => None,
+            })
+            .expect("the track of the clip");
+        let [first, copy] = &clips[..] else {
+            panic!("two clips, not {clips:?}");
+        };
+        assert_eq!((copy.id.as_str(), copy.start), (id.as_str(), 700));
+        let same = AudioClip {
+            id: first.id.clone(),
+            start: first.start,
+            ..copy.clone()
+        };
+        assert_eq!(&same, first);
+        assert!(edit(&mut session, op("n1")).is_err(), "a note is no clip");
     }
 
     #[test]

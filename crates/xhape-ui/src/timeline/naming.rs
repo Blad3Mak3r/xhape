@@ -51,11 +51,10 @@ impl TimelineView {
             let (l, i) = self.lanes.index[&id];
             let item = &self.lanes.lanes[l].items[i];
             let (at, muted, unity) = (item.start as u64, lane.muted, lane.gain_db == 0.0);
-            let add = self.new_point((l, i), (cx, cy));
-            let curves = [ClipCurve::Opacity, ClipCurve::Volume]
-                .into_iter()
-                .filter(|&of| !item.points(of).is_empty())
-                .collect();
+            let clip = kind.is_clip().then(|| {
+                let add = self.new_point((l, i), (cx, cy));
+                context::clip_spot(item, kind, self.snapped(&id, cx), add)
+            });
             if !self.picked.contains(&id) {
                 self.picked_mark = None;
                 self.set_selection(window, vec![id.clone()]);
@@ -68,8 +67,7 @@ impl TimelineView {
                 muted,
                 unity,
                 snap,
-                add,
-                curves,
+                clip: clip.flatten(),
             };
         }
         Where::Lane {

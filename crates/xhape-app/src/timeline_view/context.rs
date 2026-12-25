@@ -9,6 +9,7 @@ use xhape_project::{
     ItemOp,
 };
 
+use super::blocks;
 use super::edit::{NewTrack, Request};
 use super::lanes::{Item as Clip, Kind};
 use super::rails::{Action, Item};
@@ -25,10 +26,8 @@ pub enum Spot {
         muted: bool,
         unity: bool,
         snap: bool,
-        /// The point a clip would get there, as the curve, the tick of the file and the value.
-        add: Option<(ClipCurve, i64, f32)>,
-        /// The curves of a clip that have points.
-        curves: Vec<ClipCurve>,
+        /// What a clip can do there; none for the other items.
+        clip: Option<ClipSpot>,
     },
     /// The empty part of a lane: `at` is the frame under the pointer.
     Lane {
@@ -70,6 +69,49 @@ pub enum Spot {
         count: usize,
         locked: bool,
     },
+}
+
+/// The place of a clip that was right-clicked, and what the clip has.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipSpot {
+    /// The frame under the pointer, when a cut there leaves something on both sides.
+    pub here: Option<u64>,
+    /// Where the clip ends.
+    pub end: u64,
+    /// The curve of the part of the clip under the pointer, and whether it fades in and out already.
+    pub of: ClipCurve,
+    pub faded: [bool; 2],
+    /// The point it would get there: the tick of the file and the value. None where no curve is drawn.
+    pub add: Option<(i64, f32)>,
+    /// The curves that have points.
+    pub curves: Vec<ClipCurve>,
+}
+
+/// The place `frame` of the clip `item`; `add` is the point it would get there.
+pub fn clip_spot(
+    item: &Clip,
+    kind: Kind,
+    frame: f64,
+    add: Option<(ClipCurve, i64, f32)>,
+) -> Option<ClipSpot> {
+    let of = match (kind, add) {
+        (_, Some((of, ..))) => of,
+        (Kind::Audio, None) => ClipCurve::Volume,
+        (Kind::Video, None) => ClipCurve::Opacity,
+        _ => return None,
+    };
+    let end = item.start + item.len;
+    Some(ClipSpot {
+        here: (frame > item.start && frame < end).then_some(frame as u64),
+        end: end as u64,
+        of,
+        faded: [false, true].map(|out| blocks::fade_of(item, of, out).is_some()),
+        add: add.map(|(_, at, value)| (at, value)),
+        curves: [ClipCurve::Opacity, ClipCurve::Volume]
+            .into_iter()
+            .filter(|&of| !item.points(of).is_empty())
+            .collect(),
+    })
 }
 
 fn row(key: &'static str, action: Action) -> Item {
@@ -182,35 +224,99 @@ fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
     Some(row(key, action))
 }
 
-/// The rows of the curves of the clip `id`: a point where the pointer is, and taking away the ones it has.
-fn curve_rows(id: &str, add: Option<(ClipCurve, i64, f32)>, curves: &[ClipCurve]) -> Vec<Item> {
-    let mut rows = Vec::new();
-    if let Some((of, at, value)) = add {
+/// The rows of what a clip can do where the pointer is, and with its curves.
+fn clip_rows(id: &str, video: bool, clip: &ClipSpot) -> Vec<Item> {
+    let id = || id.to_owned();
+    let of = clip.of;
+    let here = |key: &'static str, on: bool, request: &dyn Fn(u64) -> Request| match clip.here {
+        Some(frame) if on => row(key, Action::Edit(request(frame))),
+        _ => Item::Off { key },
+    };
+    let trim = |end| {
+        move |frame| Request::Trim {
+            id: id(),
+            video,
+            end,
+            frame,
+        }
+    };
+    let fade = |out| {
+        move |frame| Request::Fade {
+            id: id(),
+            video,
+            of,
+            out,
+            frame,
+        }
+    };
+    let mut rows = vec![
+        here("context.splitHere", true, &|frame| Request::Split {
+            id: id(),
+            video,
+            frame,
+        }),
+        row("menu.split", Action::Key("split")),
+        here("context.startHere", true, &trim(false)),
+        here("context.endHere", true, &trim(true)),
+        Item::Rule,
+    ];
+    if let Some((at, value)) = clip.add {
         let key = match of {
             ClipCurve::Volume => "envelope.addHere",
             ClipCurve::Opacity => "opacity.addHere",
         };
-        let id = id.to_owned();
+        let id = id();
         rows.push(row(
             key,
             Action::Edit(Request::EnvelopeAdd { id, of, at, value }),
         ));
     }
-    for &of in curves {
+    rows.push(here("context.fadeInHere", !clip.faded[0], &fade(false)));
+    rows.push(here("context.fadeOutHere", !clip.faded[1], &fade(true)));
+    for &of in &clip.curves {
         let key = match of {
             ClipCurve::Volume => "envelope.remove",
             ClipCurve::Opacity => "opacity.remove",
         };
-        let id = id.to_owned();
+        let id = id();
         rows.push(row(
             key,
             Action::Edit(Request::Item(ItemOp::ClearCurve { id, of })),
         ));
     }
-    if !rows.is_empty() {
-        rows.push(Item::Rule);
-    }
+    rows.push(Item::Rule);
     rows
+}
+
+/// What the track of a clip can do, in a submenu. `unity` is none for a track with no fader to reset.
+fn track_rows(track: &str, muted: bool, unity: Option<bool>) -> Item {
+    let mut rows = vec![
+        row("menu.renameTrack", Action::RenameTrack(track.to_owned())),
+        mute(track, muted),
+    ];
+    if unity == Some(false) {
+        rows.push(reset_volume(track, false));
+    }
+    let delete = if unity.is_some() {
+        "context.deleteSong"
+    } else {
+        "menu.deleteTrack"
+    };
+    rows.push(delete_track(track, delete));
+    Item::Sub {
+        key: "menu.track",
+        rows: rows
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Row {
+                    key,
+                    action,
+                    checked,
+                } => Some((key, action, checked)),
+                _ => None,
+            })
+            .collect(),
+    }
 }
 
 /// A right click on the point `index` of a curve of `item`, with the playhead at the frame `playhead`.
@@ -244,37 +350,32 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             muted,
             unity,
             snap: on,
-            add,
-            curves,
+            clip,
         } => match kind {
             Kind::Audio | Kind::Video => {
                 let audio = *kind == Kind::Audio;
-                let mut rows = vec![
-                    row("context.goToStart", Action::GoTo(*at)),
-                    row("menu.split", Action::Key("split")),
-                ];
+                let mut rows = clip
+                    .iter()
+                    .flat_map(|clip| clip_rows(id, !audio, clip))
+                    .collect::<Vec<_>>();
+                rows.push(row("context.goToStart", Action::GoTo(*at)));
                 if audio {
                     rows.push(row("context.renameClip", Action::RenameClip(id.clone())));
                 }
-                rows.push(row("menu.renameTrack", Action::RenameTrack(track.clone())));
-                rows.push(mute(track, *muted));
-                if audio {
-                    rows.push(reset_volume(track, *unity));
+                if let Some(clip) = clip {
+                    let copy = ItemOp::DuplicateClip {
+                        id: id.clone(),
+                        at: clip.end,
+                    };
+                    rows.push(row(
+                        "context.duplicateClip",
+                        Action::Edit(Request::Item(copy)),
+                    ));
                 }
+                rows.push(row("context.deleteClip", Action::Key("delete")));
                 rows.push(Item::Rule);
-                rows.extend(curve_rows(id, *add, curves));
-                rows.extend([
-                    delete_track(
-                        track,
-                        if audio {
-                            "context.deleteSong"
-                        } else {
-                            "menu.deleteTrack"
-                        },
-                    ),
-                    Item::Rule,
-                    snap(*on),
-                ]);
+                rows.push(track_rows(track, *muted, audio.then_some(*unity)));
+                rows.push(snap(*on));
                 rows
             }
             Kind::Voice => vec![
@@ -585,8 +686,7 @@ mod tests {
             muted: false,
             unity: true,
             snap: true,
-            add: None,
-            curves: Vec::new(),
+            clip: None,
         }
     }
 
@@ -606,23 +706,74 @@ mod tests {
         }
     }
 
+    /// A right click at `frame` of the clip with a curve, on a lane of `kind`.
+    fn clip_item(kind: Kind, frame: f64, add: Option<(ClipCurve, i64, f32)>) -> Spot {
+        let mut spot = item(kind);
+        if let Spot::Item { clip, .. } = &mut spot {
+            *clip = clip_spot(&clip_with_curve(), kind, frame, add);
+        }
+        spot
+    }
+
     #[test]
-    fn a_clip_should_list_what_react_lists() {
+    fn a_clip_should_offer_all_it_can_do_where_the_pointer_is() {
+        let add = Some((ClipCurve::Volume, 60_000, -3.0));
+        let rows = menu(&clip_item(Kind::Audio, 150.0, add));
         assert_eq!(
-            keys(&menu(&item(Kind::Audio))),
+            keys(&rows),
             [
-                "context.goToStart",
+                "context.splitHere",
                 "menu.split",
+                "context.startHere",
+                "context.endHere",
+                "-",
+                "envelope.addHere",
+                "context.fadeInHere",
+                "context.fadeOutHere",
+                "envelope.remove",
+                "-",
+                "context.goToStart",
                 "context.renameClip",
-                "menu.renameTrack",
-                "menu.muteTrack",
-                "context.resetVolume",
+                "context.duplicateClip",
+                "context.deleteClip",
                 "-",
-                "context.deleteSong",
-                "-",
+                "menu.track",
                 "context.snap"
             ]
         );
+        let requests: Vec<_> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Item::Row {
+                    action: Action::Edit(request),
+                    ..
+                } => Some(request.clone()),
+                _ => None,
+            })
+            .collect();
+        let id = || "c".to_owned();
+        let trim = |end| Request::Trim {
+            id: id(),
+            video: false,
+            end,
+            frame: 150,
+        };
+        let split = Request::Split {
+            id: id(),
+            video: false,
+            frame: 150,
+        };
+        assert_eq!(requests[..3], [split, trim(false), trim(true)]);
+        // The copy goes where the clip ends.
+        let copy = ItemOp::DuplicateClip { id: id(), at: 300 };
+        assert_eq!(requests.last(), Some(&Request::Item(copy)));
+        // On its edge there is nothing to cut.
+        let edge = menu(&clip_item(Kind::Audio, 100.0, None));
+        assert!(matches!(&edge[0], Item::Off { .. }));
+    }
+
+    #[test]
+    fn a_note_and_an_order_should_list_what_they_have() {
         assert_eq!(
             keys(&menu(&item(Kind::Notes))),
             [
@@ -641,37 +792,16 @@ mod tests {
     }
 
     #[test]
-    fn a_video_clip_should_add_a_point_where_the_pointer_is_and_remove_its_curves() {
-        let mut spot = item(Kind::Video);
-        if let Spot::Item { add, curves, .. } = &mut spot {
-            *add = Some((ClipCurve::Opacity, 5_000, 0.5));
-            *curves = vec![ClipCurve::Opacity, ClipCurve::Volume];
-        }
-        let rows = menu(&spot);
-        assert_eq!(
-            keys(&rows),
-            [
-                "context.goToStart",
-                "menu.split",
-                "menu.renameTrack",
-                "menu.muteTrack",
-                "-",
-                "opacity.addHere",
-                "opacity.remove",
-                "envelope.remove",
-                "-",
-                "menu.deleteTrack",
-                "-",
-                "context.snap"
-            ]
+    fn a_video_clip_should_work_on_the_curve_under_the_pointer() {
+        let rows = |add| keys(&menu(&clip_item(Kind::Video, 150.0, add)));
+        assert!(rows(Some((ClipCurve::Opacity, 5_000, 0.5))).contains(&"opacity.addHere"));
+        assert!(rows(Some((ClipCurve::Volume, 5_000, 0.5))).contains(&"envelope.addHere"));
+        let collapsed = rows(None);
+        assert!(!collapsed.iter().any(|key| key.ends_with("addHere")));
+        assert!(
+            !collapsed.contains(&"context.renameClip"),
+            "it has no name of its own"
         );
-        assert!(matches!(
-            &rows[5],
-            Item::Row {
-                action: Action::Edit(Request::EnvelopeAdd { at: 5_000, .. }),
-                ..
-            }
-        ));
     }
 
     #[test]
@@ -727,16 +857,25 @@ mod tests {
             muted: true,
             unity: false,
             snap: false,
-            add: None,
-            curves: Vec::new(),
+            clip: None,
         };
         let rows = menu(&spot);
-        assert!(keys(&rows).contains(&"menu.unmuteTrack"));
-        assert!(matches!(
-            &rows[5],
-            Item::Row { action: Action::Edit(Request::TrackGain { db, .. }), .. } if *db == 0.0
-        ));
-        assert!(matches!(&rows[9], Item::Row { checked: false, .. }));
+        let Some(Item::Sub { rows, .. }) = rows.iter().find(|row| {
+            matches!(
+                row,
+                Item::Sub {
+                    key: "menu.track",
+                    ..
+                }
+            )
+        }) else {
+            panic!("no track submenu in {rows:?}");
+        };
+        assert!(rows.iter().any(|(key, ..)| *key == "menu.unmuteTrack"));
+        assert!(rows.iter().any(|(_, action, _)| matches!(
+            action,
+            Action::Edit(Request::TrackGain { db, .. }) if *db == 0.0
+        )));
     }
 
     #[test]
