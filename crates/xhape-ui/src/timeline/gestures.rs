@@ -110,6 +110,7 @@ impl TimelineView {
             },
             click,
             by: 0,
+            onto: None,
         };
     }
 
@@ -226,15 +227,27 @@ impl TimelineView {
                 }
             }
             Gesture::Drag {
-                press_x, drag, by, ..
+                press_x,
+                id,
+                drag,
+                by,
+                onto,
+                ..
             } => {
                 let (delta, guide) = drag.delta(cx - *press_x, &magnet, alt);
                 *by = delta;
-                let ghosts = if delta == 0 {
+                // Only what is in view is a place to drop on.
+                let found = (0.0..=self.view_h)
+                    .contains(&y)
+                    .then(|| self.lanes.onto(&drag.ids, id, cy))
+                    .flatten();
+                let landing = found.as_ref().map_or(&[][..], |(_, landing)| landing);
+                let ghosts = if delta == 0 && landing.is_empty() {
                     Vec::new()
                 } else {
-                    self.ghosts(&drag.ids, delta)
+                    self.ghosts(&drag.ids, delta, landing)
                 };
+                *onto = found.map(|(onto, _)| onto);
                 data.set_ghosts(ModelRc::new(VecModel::from(ghosts)));
                 data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
             }
@@ -315,13 +328,27 @@ impl TimelineView {
         }
     }
 
-    /// The boxes the items `ids` would fill moved by `delta` frames.
-    pub(super) fn ghosts(&self, ids: &[String], delta: i64) -> Vec<Ghost> {
+    /// The boxes the items `ids` would fill moved by `delta` frames, and to other lanes as `landing` says.
+    pub(super) fn ghosts(
+        &self,
+        ids: &[String],
+        delta: i64,
+        landing: &[(usize, usize)],
+    ) -> Vec<Ghost> {
         ids.iter()
             .filter_map(|id| self.lanes.index.get(id))
             .map(|&(l, i)| {
-                let lane = &self.lanes.lanes[l];
                 let (x, w) = self.lanes.extent_px(l, i, self.px);
+                let to = landing.iter().find(|(from, _)| *from == l);
+                let Some(lane) = self.lanes.lanes.get(to.map_or(l, |(_, to)| *to)) else {
+                    // A new track, under the others.
+                    return Ghost {
+                        x: len(x + delta as f64 * self.px),
+                        y: len(self.lanes.rows_h + 6.0),
+                        w: len(w),
+                        h: len(FILLER_H - 12.0),
+                    };
+                };
                 // The box the item fills in its lane: a clip nearly all of it, a tag its strip.
                 let (top, h) = if lane.kind.is_clip() {
                     (6.0, lane.h - 12.0)
@@ -354,10 +381,11 @@ impl TimelineView {
                 drag,
                 click,
                 by,
+                onto,
                 ..
             } => {
-                if by != 0 {
-                    return Some(self.lanes.move_request(drag.ids, by, self.ripple));
+                if by != 0 || onto.is_some() {
+                    return Some(self.lanes.move_request(drag.ids, by, self.ripple, onto));
                 }
                 match click {
                     Click::Collapse => self.set_selection(window, vec![id]),

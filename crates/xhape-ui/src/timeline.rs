@@ -42,7 +42,7 @@ use xhape_project::{
 };
 
 use crate::editor;
-use xhape_project::Ripple;
+use xhape_project::{Onto, Ripple};
 
 use crate::{
     ClipSlot, EditorWindow, Ghost, HeaderRow, InspectorRow, LaneRow, MarkRow, TickMark,
@@ -261,6 +261,8 @@ enum Gesture {
         drag: Drag,
         click: Click,
         by: i64,
+        /// The track it is over, when it changes track.
+        onto: Option<Onto>,
     },
     Trim {
         id: String,

@@ -72,7 +72,7 @@ pub(crate) fn copy(project: &Project, active: &str, ids: &[String]) -> Option<Co
 }
 
 /// Moves the items of `from` to the end of `to`, a track of the same kind.
-fn append(to: &mut TrackKind, from: TrackKind) {
+pub(crate) fn append(to: &mut TrackKind, from: TrackKind) {
     match (to, from) {
         (TrackKind::Audio { clips }, TrackKind::Audio { clips: more }) => clips.extend(more),
         (TrackKind::Video { clips }, TrackKind::Video { clips: more }) => clips.extend(more),
