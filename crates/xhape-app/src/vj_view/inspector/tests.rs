@@ -1336,6 +1336,16 @@ fn a_live_input_should_pick_its_camera_from_the_ones_listed() {
     };
     // With no camera listed the name is typed.
     let typed = of(&project, &State::default(), &focus);
+    assert!(
+        matches!(
+            find(&typed, "/fit").pick(2),
+            Some(VjOp::ClipFit {
+                fit: Some(xhape_project::VideoFit::Fill),
+                ..
+            })
+        ),
+        "a camera is sized as a video"
+    );
     assert!(matches!(
         find(&typed, "/generator/device").control,
         Control::Text { .. }

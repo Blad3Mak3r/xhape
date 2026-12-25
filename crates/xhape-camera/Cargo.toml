@@ -1,0 +1,10 @@
+[package]
+name = "xhape-camera"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+description = "The cameras of phones and computers of the network, received from their browser through WebRTC"
+edition = "2024"
+
+[dependencies]
+xhape-capture = { path = "../xhape-capture" }
+str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }

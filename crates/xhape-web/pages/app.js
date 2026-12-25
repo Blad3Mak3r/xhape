@@ -2,24 +2,13 @@
 // screens draw the parts it sends and send back what the finger asked for.
 
 import { cueScreen } from "/cue.js";
+import { el } from "/dom.js";
 import { vjScreen } from "/vj.js";
 import { t } from "/words.js";
 
 const view = document.getElementById("view");
 const who = document.getElementById("who");
 const offline = document.getElementById("offline");
-
-/** An element with its properties and children. Names come from other people, so text is only ever set as text. */
-export function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
-    else if (name in node && name !== "role") node[name] = value;
-    else node.setAttribute(name, value);
-  }
-  node.append(...children.filter((child) => child !== null));
-  return node;
-}
 
 let socket = null;
 let retry = 0;
@@ -73,6 +62,10 @@ function open() {
   who.textContent = you.access ? you.name : "";
   if (you.role !== "none") who.append(el("span", { className: "tag" }, t(`role.${you.role}`)));
   view.className = "";
+  // Whoever follows the grid can also send a camera.
+  if (you.mode === "vj" && !["none", "camera"].includes(you.role)) {
+    who.append(el("a", { className: "key", href: "/camera" }, t("camera")));
+  }
   if (you.access === null) return signIn();
   if (you.access === "banned") return tell(t("banned.title"), t("banned.note"));
   if (you.access === "pending") {
@@ -80,6 +73,9 @@ function open() {
   }
   if (!you.mode) return tell(t("empty.title"), t("empty.note"));
   if (you.role === "none") return tell(t(`noRole.${you.mode}`), t("noRole.note", you.name));
+  if (you.role === "camera") {
+    return tell(t("camera.role.title"), t("camera.role.note"), el("a", { className: "primary", href: "/camera" }, t("camera.open")));
+  }
   const screen = you.mode === "cue" ? cueScreen : vjScreen;
   draw = screen(view, you.role);
 }

@@ -1,6 +1,7 @@
 // The page of a CUE show: where it is, what comes next and, for an operator, the keys that run it.
 
-import { el, send, tell } from "/app.js";
+import { send, tell } from "/app.js";
+import { el } from "/dom.js";
 import { t } from "/words.js";
 
 /** How long Stop is held before it stops, as the lock of Xhape. */

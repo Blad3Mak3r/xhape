@@ -25,6 +25,7 @@ fn url_code(url: &str) -> Option<Image> {
 fn role_key(role: Role) -> &'static str {
     match role {
         Role::None => "web.role.none",
+        Role::Camera => "web.role.camera",
         Role::Viewer => "web.role.viewer",
         Role::Launcher => "web.role.launcher",
         Role::Operator => "web.role.operator",

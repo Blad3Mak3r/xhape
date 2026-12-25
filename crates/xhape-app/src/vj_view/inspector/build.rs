@@ -873,7 +873,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             },
         ));
     }
-    if clip.generator.is_none() {
+    // A live input's picture has a shape of its own, as a video's; any other generator fills the composition.
+    if clip.generator.is_none() || endless {
         let clip_id = id.clone();
         out.push(segments(
             format!("{id}/fit"),

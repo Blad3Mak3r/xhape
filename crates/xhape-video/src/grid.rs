@@ -937,22 +937,21 @@ impl GridPlay {
                            group: Option<String>| {
                 let clip = layer.clips.iter().find(|c| c.id == clip)?;
                 let elapsed = now.saturating_sub(at);
+                let fit = clip.fit.unwrap_or(layer.fit);
                 // A generator fills the composition and lasts its duration: its time is the place in
                 // it, in milliseconds, so a loop starts its strobe and noise over.
                 let length = f64::from(clip.duration);
                 let (frame, fit) = match &clip.generator {
-                    // A live input has no length and never ends: its picture is the device's.
-                    Some(generator) if generator.is_endless() => (0, VideoFit::Stretch),
+                    // A live input has no length and never ends: its picture is the device's, with a
+                    // shape of its own to size as a video's.
+                    Some(generator) if generator.is_endless() => (0, fit),
                     Some(_) => {
                         let place = head.at(tick, length)?;
                         ((place * length * 1000.0) as u64, VideoFit::Stretch)
                     }
                     None => {
                         let (rate, frames) = probe(&clip.asset)?;
-                        (
-                            frame_at(head, tick, rate, frames, length)?,
-                            clip.fit.unwrap_or(layer.fit),
-                        )
+                        (frame_at(head, tick, rate, frames, length)?, fit)
                     }
                 };
                 (opacity > 0.0).then(|| Layer {
@@ -1661,6 +1660,13 @@ mod tests {
         assert_eq!(clip_seconds(&vj.layers[0].clips[1], &|_| None), None);
         // Past its duration, a clip that plays once would have ended.
         assert_eq!(play.layers(&vj, secs(100.0), &probe).len(), 1);
+        // Its picture has a shape of its own: it is sized as a video's.
+        let fit = |vj: &Vj, play: &mut GridPlay| play.layers(vj, secs(1.0), &probe)[0].fit;
+        assert_eq!(fit(&vj, &mut play), VideoFit::Fit);
+        vj.layers[0].fit = VideoFit::Fill;
+        assert_eq!(fit(&vj, &mut play), VideoFit::Fill);
+        vj.layers[0].clips[1].fit = Some(VideoFit::Stretch);
+        assert_eq!(fit(&vj, &mut play), VideoFit::Stretch);
     }
 
     #[test]

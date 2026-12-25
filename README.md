@@ -160,7 +160,7 @@ runs the show.
 - **Remote control.** Start, stop, move between cues and timelines, and switch views from a MIDI controller (pads
   learned by touching them) or from OSC over UDP and TCP, for example a Stream Deck. Xhape stays the master clock.
 - **Web remote.** Follow and run the show from the browser of phones, tablets and other computers of the network, each
-  let in with its own role.
+  let in with its own role. In VJ a phone can also be a camera.
 - **Per-track audio routing.** Send each track to a named destination or to Silent, and let each computer map
   destinations to its own interfaces and channels.
 

@@ -15,6 +15,7 @@ xhape-svg = { path = "../xhape-svg" }
 xhape-render = { path = "../xhape-render" }
 xhape-text = { path = "../xhape-text" }
 xhape-capture = { path = "../xhape-capture" }
+xhape-camera = { path = "../xhape-camera" }
 xhape-ndi = { path = "../xhape-ndi" }
 xhape-spout = { path = "../xhape-spout" }
 xhape-voice = { path = "../xhape-voice" }

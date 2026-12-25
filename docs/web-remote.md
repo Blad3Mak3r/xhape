@@ -36,9 +36,12 @@ open. A change applies at once.
 | No access | Nothing, and it sees nothing of the show. Every device starts like this in the mode it was not let into. |
 | CUE · Viewer | Follow the show: clock, running order, cues, countdowns and notes. |
 | CUE · Operator | The same, and GO, leaving a loop, play, pause, stop and going to a cue. |
+| VJ · Camera | Send its camera, and nothing else: it sees nothing of the show. |
 | VJ · Viewer | Follow the grid: what plays, what waits and the faders. |
 | VJ · Launcher | The same, and launch clips and columns, stop layers and groups and change the deck. |
 | VJ · Operator | The same, and the master, video, audio and transition faders of each layer, the master and video of each group, the composition master and blackout. |
+
+Every VJ role but No access can also [send its camera](#a-device-as-a-camera).
 
 No role can edit the project or manage devices: that is done in Xhape.
 
@@ -66,6 +69,44 @@ there.
 
 On a phone the clips and the faders are two tabs.
 
+## A device as a camera
+
+A device with a VJ role can be a camera of the show, like an NDI camera but with nothing to install.
+
+1. On the device, press **Camera** at the top of the page. With the role **Camera** the page is only that.
+2. The page says that a warning comes next. Press **Continue**, and in the warning of the browser choose to visit the page:
+   **Advanced > Proceed** in Chrome, **Show Details > visit this website** in Safari.
+3. Press **Start camera** and allow the browser to use it. The page says **Sending to Xhape**.
+4. In Xhape, drag **Live input** from **Generators** onto a cell and choose `Web · name` in **Device**. Press **↻** if it is
+   not in the list yet. See [Live input](vj-generators.md#phones-and-other-devices-as-cameras).
+
+**Switch camera** changes between the front and the back one. The page has to stay open, in front and with the screen on:
+phones stop the camera of a page that is not seen. Where the browser lets it, the page keeps the screen on by itself. When
+the connection is lost it tries again until you press **Stop camera**. There is no sound.
+
+Where the browser lets a page zoom the camera, a **Zoom** slider appears above the buttons, and two fingers on the picture
+move it too. Each camera has its own range. Without it, use the **Scale** of the clip in Xhape, which enlarges the picture
+it receives.
+
+Plug the phone in for a long show, and use a 5 GHz Wi-Fi near the stage: the picture takes up to 10 Mb/s for each device.
+
+### The certificate
+
+Browsers give the camera only to a page with an encrypted connection (HTTPS), and nobody gives certificates to a computer
+of a local network. So Xhape makes its own, and the browser warns because it does not know who made it. The same port
+answers both `http://` and `https://`.
+
+To have no warning, install the certificate of Xhape on the device: press **Download the certificate** on the page
+before the warning. Do it on a network you trust.
+
+- **iPhone and iPad:** allow the download, then install it in **Settings > General > VPN & Device Management**, and turn it
+  on in **Settings > General > About > Certificate Trust Settings**.
+- **Android:** in **Settings**, look for **CA certificate** and choose the file.
+
+Each computer has a certificate of its own. It is only good for addresses of local networks, never for a site of the
+internet. Its private key stays in `web-keys.json`, in the app data folder, and never leaves this computer. Deleting that
+file with Xhape closed makes a new one, and the devices have to trust it again.
+
 ## When the connection is lost
 
 The page says **Disconnected** over everything and tries again by itself. The clips it was holding are let go. What is
@@ -89,9 +130,9 @@ again when it moves from Wi-Fi to cable.
 
 ## Security
 
-The connection is not encrypted, because browsers do not trust a certificate of a computer on a local network. Somebody
-on the same network could read it. Use a network with a password, better one only for the show, and turn the web remote
-off when you do not need it.
+The connection of the pages of the show is not encrypted, because browsers warn about the certificate of a computer on a
+local network. Somebody on the same network could read it. The page of the camera and its picture are encrypted. Use
+a network with a password, better one only for the show, and turn the web remote off when you do not need it.
 
 The names, addresses and roles of the devices are kept in `web.json`, in the app data folder of this computer. They are
 never in a project, in the logs or in the diagnostics. Logging a device out deletes them.
@@ -100,4 +141,6 @@ never in a project, in the logs or in the diagnostics. Logging a device out dele
 
 - Check that both are on the same network. The Wi-Fi for guests of many routers keeps its devices apart.
 - On Windows, check that the firewall lets Xhape through on the network you use.
+- If the camera page says **Connection lost** while the other pages work, the firewall may be stopping the picture: it
+  comes through a UDP port of its own, which changes each time. Let the application through, not only the port.
 - If Xhape says that the port could not be opened, another application has it: choose another one.

@@ -144,7 +144,8 @@ in the Clip inspector (**↻** looks for devices again). It shows the device's p
 in the inspector, while the device is missing, so a show never stops for a cable. See
 [Live input](vj-generators.md#live-input-liveinput).
 
-[NDI sources](vj-generators.md#ndi-sources) of the network and, on Windows, [Spout sources](vj-generators.md#spout-sources) of
+[NDI sources](vj-generators.md#ndi-sources) of the network,
+[phones](vj-generators.md#phones-and-other-devices-as-cameras) that send their camera and, on Windows, [Spout sources](vj-generators.md#spout-sources) of
 other programs are in the same device list. Any screen of the Advanced Output can be sent through
 [NDI](video-output.md#sending-a-screen-through-ndi) or [Spout](video-output.md#sharing-a-screen-through-spout).
 

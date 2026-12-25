@@ -231,16 +231,18 @@ flashes, with no echoes, nothing is drawn.
 ## Live input · `liveInput`
 
 The picture of a camera or a capture card, like a source in Resolume. The clip stores the device by **name**, so the
-project finds it again on the same machine, and the picture is stretched to the composition like any generator.
+project finds it again on the same machine. The picture keeps its shape: the clip's **Fit** sizes it into the
+composition as it does a video (Layer, Fit, Fill, Stretch or Original), so a phone held upright shows whole with **Fit** and
+covers the composition with **Fill**.
 Pick the device in the clip inspector, from the cameras the computer lists; if it lists none, type the name.
-[NDI sources](#ndi-sources) of the network and, on Windows, [Spout sources](#spout-sources) of other programs are in the
-same list.
+[NDI sources](#ndi-sources) of the network, [phones and other devices](#phones-and-other-devices-as-cameras) that send
+their camera and, on Windows, [Spout sources](#spout-sources) of other programs are in the same list.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
-| Device | a camera or capture card the system lists, or an NDI or Spout source | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
-| Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Not for NDI and Spout. |
-| Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Not for NDI and Spout. |
+| Device | a camera or capture card the system lists, an NDI or Spout source, or a camera of the web remote | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
+| Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Only for those of this computer. |
+| Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Only for those of this computer. |
 | Sound | on, off | on | Plays the sound of an NDI source. Only for NDI. |
 | Low bandwidth | on, off | off | Receives the small preview of an NDI source. Only for NDI. |
 
@@ -294,6 +296,20 @@ cameras, other computers, phones, or another Xhape that [sends a screen](video-o
 - Closing the show lets go of every source and camera.
 
 NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.video/).
+
+### Phones and other devices as cameras
+
+A phone, a tablet or another computer can send its camera from its browser, with nothing to install and no NDI: see
+[A device as a camera](web-remote.md#a-device-as-a-camera). While it sends, it is in the **Device** list as `Web · name`,
+with the name the device gave when it joined.
+
+- Press **↻** if the list was open before the device started sending.
+- The clip knows it by its name, so it finds it again when the device reconnects. Meanwhile it keeps the last picture.
+  Before the first picture it draws black.
+- Two devices with the same name are told apart with a number: `Web · Phone (2)`.
+- Only the picture is sent, up to 1080p at 30 pictures a second; the browser lowers it when the Wi-Fi is not enough.
+  Turning the phone turns the picture.
+- Up to 8 devices send at once. Xhape decodes only those that a clip shows.
 
 ### Spout sources
 

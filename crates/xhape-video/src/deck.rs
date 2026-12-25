@@ -291,11 +291,12 @@ struct Live {
     frame: Option<Arc<Frame>>,
 }
 
-/// What a live input reads: a device of this computer, or what NDI or Spout shares.
+/// What a live input reads: a device of this computer, what NDI or Spout shares, or a camera of the web remote.
 enum LiveInput {
     Device(Capture),
     Ndi(xhape_ndi::Receiver),
     Spout(xhape_spout::Receiver),
+    Web(xhape_camera::Receiver),
 }
 
 impl LiveInput {
@@ -303,6 +304,7 @@ impl LiveInput {
         match LiveSource::of(device) {
             LiveSource::Ndi(name) => Self::Ndi(xhape_ndi::Receiver::start(name, asked.low)),
             LiveSource::Spout(name) => Self::Spout(xhape_spout::Receiver::start(name)),
+            LiveSource::Web(name) => Self::Web(xhape_camera::Receiver::start(name)),
             LiveSource::Device(name) => Self::Device(Capture::start(name, asked.format, fit)),
         }
     }
@@ -313,6 +315,11 @@ impl LiveInput {
         let (index, width, height, rgba, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
+                let rgba = Arc::from(new.rgba.as_slice());
+                (new.index, new.width, new.height, rgba, false)
+            }
+            Self::Web(receiver) => {
+                let new = receiver.latest().filter(|new| shown != Some(new.index))?;
                 let rgba = Arc::from(new.rgba.as_slice());
                 (new.index, new.width, new.height, rgba, false)
             }
@@ -497,11 +504,23 @@ impl VideoDeck {
         });
         shown
             .into_iter()
-            .map(|layer| {
+            .map(|mut layer| {
                 let frame = match &layer.generator {
                     Some(Generator::Graph { .. }) => None,
                     Some(input @ Generator::LiveInput { device, .. }) => {
-                        self.live(device, asked(input, device).unwrap_or_default(), size)
+                        let asked = asked(input, device).unwrap_or_default();
+                        self.live(device, asked, size).or_else(|| {
+                            let moment = Moment {
+                                elapsed: Duration::ZERO,
+                                beats: 0.0,
+                                size: (0, 0),
+                                outlines,
+                            };
+                            let black = generate::picture(input, 0, moment);
+                            // Black is all of the composition, whatever the device's shape.
+                            layer.fit = VideoFit::Stretch;
+                            Some(Arc::new(black))
+                        })
                     }
                     Some(generator) => {
                         let moment = Moment {
@@ -657,34 +676,14 @@ impl VideoDeck {
     /// The newest picture of the live input `device` for a media node of a graph, opening it if no
     /// clip showed it yet; `None` while it has none, which a graph shows as nothing.
     fn graph_live(&mut self, device: &str, fit: (u32, u32)) -> Option<Arc<Frame>> {
-        if device.is_empty() {
-            return None;
-        }
-        self.live(device, Asked::default(), fit);
-        self.lives.get(device)?.frame.clone()
+        self.live(device, Asked::default(), fit)
     }
 
-    /// The newest picture of the live input `device`, opening it if no clip showed it yet; black
+    /// The newest picture of the live input `device`, opening it if no clip showed it yet; `None`
     /// while it has none (no device chosen, not connected, or the first picture not here yet).
     fn live(&mut self, device: &str, asked: Asked, fit: (u32, u32)) -> Option<Arc<Frame>> {
-        let none = Generator::LiveInput {
-            device: device.to_owned(),
-            size: Default::default(),
-            rate: Default::default(),
-            low_bandwidth: false,
-            sound: false,
-        };
-        let black = || {
-            let moment = Moment {
-                elapsed: Duration::ZERO,
-                beats: 0.0,
-                size: (0, 0),
-                outlines: &[],
-            };
-            Some(Arc::new(generate::picture(&none, 0, moment)))
-        };
         if device.is_empty() {
-            return black();
+            return None;
         }
         // Without a composition (a timeline's cue) a picture is kept to full HD.
         let fit = if fit == (0, 0) { (1920, 1080) } else { fit };
@@ -700,7 +699,7 @@ impl VideoDeck {
         if let Some(new) = live.source.newer(live.frame.as_ref().map(|f| f.index)) {
             live.frame = Some(Arc::new(new));
         }
-        live.frame.clone().or_else(black)
+        live.frame.clone()
     }
 
     /// The picture of `generator`, the clip `clip`, at `moment`.
@@ -1029,25 +1028,57 @@ mod tests {
         assert_eq!((own.width, own.height), (100, 50));
     }
 
+    fn layer(generator: Generator) -> Layer {
+        Layer {
+            track: "t".into(),
+            clip: "clip".into(),
+            asset: String::new(),
+            frame: 0,
+            generator: Some(generator),
+            fit: Default::default(),
+            opacity: 1.0,
+            mixer: None,
+            blend: Default::default(),
+            clip_transform: Default::default(),
+            layer_transform: Default::default(),
+            crop: [0.0; 4],
+            effects: Vec::new(),
+            effect_mix: None,
+            elapsed: Duration::ZERO,
+            beats: 0.0,
+            group: None,
+        }
+    }
+
+    /// Shows a clip of the live input `device`, which has no picture: black over all of the composition.
+    fn show_black(deck: &mut VideoDeck, device: &str) {
+        let input = Generator::LiveInput {
+            device: device.into(),
+            size: Default::default(),
+            rate: Default::default(),
+            low_bandwidth: false,
+            sound: false,
+        };
+        let shown = deck.pictures(vec![layer(input)], (0, 0), &Default::default(), &[]);
+        assert_eq!(shown[0].frame.as_ref().unwrap().rgba[..], [0, 0, 0, 255]);
+        assert_eq!(shown[0].layer.fit, VideoFit::Stretch);
+    }
+
     #[test]
     fn a_live_input_without_a_device_shows_black_and_opens_nothing() {
         let mut deck = VideoDeck::new(|_| None);
-        let none = deck.live("", Asked::default(), (0, 0)).unwrap();
-        assert_eq!(&none.rgba[..], [0, 0, 0, 255]);
+        show_black(&mut deck, "");
         assert!(deck.lives.is_empty());
     }
 
     #[test]
     fn a_live_input_not_connected_shows_black_and_closes_with_its_clip() {
         let mut deck = VideoDeck::new(|_| None);
-        let shown = deck
-            .live("/dev/xhape-no-such-camera", Asked::default(), (0, 0))
-            .unwrap();
-        assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
+        show_black(&mut deck, "/dev/xhape-no-such-camera");
         assert_eq!(deck.lives.len(), 1);
         deck.release_live();
         assert!(deck.lives.is_empty());
-        let _ = deck.live("/dev/xhape-no-such-camera", Asked::default(), (0, 0));
+        show_black(&mut deck, "/dev/xhape-no-such-camera");
         assert_eq!(deck.lives.len(), 1);
         // No layer shows it any more.
         deck.pictures(Vec::new(), (0, 0), &Default::default(), &[]);
@@ -1057,10 +1088,7 @@ mod tests {
     #[test]
     fn an_ndi_source_not_there_shows_black_and_opens_no_camera() {
         let mut deck = VideoDeck::new(|_| None);
-        let shown = deck
-            .live("ndi:NOWHERE (nothing)", Asked::default(), (0, 0))
-            .unwrap();
-        assert_eq!(&shown.rgba[..], [0, 0, 0, 255]);
+        show_black(&mut deck, "ndi:NOWHERE (nothing)");
         assert!(matches!(
             deck.lives["ndi:NOWHERE (nothing)"].source,
             LiveInput::Ndi(_)
@@ -1167,28 +1195,10 @@ mod tests {
             patches: vec![patch],
             ..Default::default()
         };
-        let layer = Layer {
-            track: "t".into(),
-            clip: "clip".into(),
-            asset: String::new(),
-            frame: 0,
-            generator: Some(Generator::Graph {
-                patch: "graph".into(),
-                values: Default::default(),
-            }),
-            fit: Default::default(),
-            opacity: 1.0,
-            mixer: None,
-            blend: Default::default(),
-            clip_transform: Default::default(),
-            layer_transform: Default::default(),
-            crop: [0.0; 4],
-            effects: Vec::new(),
-            effect_mix: None,
-            elapsed: Duration::ZERO,
-            beats: 0.0,
-            group: None,
-        };
+        let layer = layer(Generator::Graph {
+            patch: "graph".into(),
+            values: Default::default(),
+        });
         let mut deck = VideoDeck::new(|_| None);
         let shown = deck.pictures(vec![layer], (1920, 1080), &graphs, &[]);
         let media = &shown[0].media;
