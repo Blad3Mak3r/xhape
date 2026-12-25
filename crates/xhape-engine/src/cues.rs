@@ -218,7 +218,7 @@ impl CueList {
                 track_id: track.id.clone(),
                 track_name: track.name.clone(),
                 color: track.color.clone(),
-                muted: track.muted,
+                muted: !timeline.plays(track),
                 frame: start + at,
                 timecode: text(start + at),
                 length,
@@ -554,6 +554,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: format!("Track {id}"),
             muted,

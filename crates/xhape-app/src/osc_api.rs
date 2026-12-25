@@ -474,16 +474,16 @@ impl Server {
                 .mix
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let timeline = &plan.entries[tick.entry].timeline;
             json!(
-                plan.entries[tick.entry]
-                    .timeline
+                timeline
                     .tracks
                     .iter()
                     .map(|t| {
                         let (gain, muted) = mix
                             .get(&t.id)
                             .copied()
-                            .unwrap_or((t.gain_db.unwrap_or(0.0), t.muted));
+                            .unwrap_or((t.gain_db.unwrap_or(0.0), !timeline.plays(t)));
                         json!({"id":t.id,"name":t.name,"gainDb":gain,"muted":muted})
                     })
                     .collect::<Vec<_>>()
@@ -491,7 +491,7 @@ impl Server {
         } else {
             self.project().ok().and_then(|p| {
                 let active = self.app.session().lock().unwrap_or_else(std::sync::PoisonError::into_inner).active();
-                p.timeline(&active).map(|t|json!(t.tracks.iter().map(|t|json!({"id":t.id,"name":t.name,"gainDb":t.gain_db,"muted":t.muted})).collect::<Vec<_>>()))
+                p.timeline(&active).map(|line|json!(line.tracks.iter().map(|t|json!({"id":t.id,"name":t.name,"gainDb":t.gain_db,"muted":!line.plays(t)})).collect::<Vec<_>>()))
             }).unwrap_or(Value::Null)
         }
     }

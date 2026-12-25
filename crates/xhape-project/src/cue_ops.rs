@@ -128,6 +128,8 @@ fn empty_track(project: &Project, kind: CueTrackKind, name: &str) -> Track {
     Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: new_id(),
         name: name.to_owned(),
         muted: false,

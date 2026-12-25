@@ -15,6 +15,8 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "video".into(),
         name: "Video".into(),
         muted: false,
@@ -120,6 +122,8 @@ fn operator_end_alignment_is_exact_and_invalid_positions_are_silent() {
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "operator".into(),
         name: "Operator".into(),
         muted: false,
@@ -584,6 +588,8 @@ fn audio_track(id: &str, muted: bool, clips: Vec<AudioClip>) -> Track {
     Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: id.into(),
         name: id.into(),
         muted,

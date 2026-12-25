@@ -101,6 +101,8 @@ impl Session {
         let track = Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: Uuid::new_v4().to_string(),
             name: asset.name.clone(),
             muted: false,

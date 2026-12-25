@@ -1455,6 +1455,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted: false,

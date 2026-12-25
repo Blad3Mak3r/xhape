@@ -60,6 +60,8 @@ fn new_track(name: String, kind: TrackKind) -> Track {
     Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: Uuid::new_v4().to_string(),
         name,
         muted: false,

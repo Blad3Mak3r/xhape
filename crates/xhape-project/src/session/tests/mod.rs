@@ -27,6 +27,8 @@ pub(super) fn imported_project(dir: &TempDir) -> (Session, Project) {
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
         collapsed: false,
+        solo: false,
+        locked: false,
         id: "t1".into(),
         name: "Backing".into(),
         muted: false,

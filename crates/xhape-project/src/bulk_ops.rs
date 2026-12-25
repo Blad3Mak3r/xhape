@@ -37,7 +37,7 @@ pub struct Onto {
 }
 
 /// Where the items of each track of `picked` go when those of `from` go to `to`: they keep the distances between their
-/// tracks, counted among `alike`, the tracks of that kind, and the group stops at the first and the last of these.
+/// tracks, counted among `alike`, the tracks of that kind that are not locked, and the group stops at the first and the last of these.
 /// All are places in the order of the tracks, and `alike` and `picked` are in that order.
 pub fn landing(alike: &[usize], picked: &[usize], from: usize, to: usize) -> Vec<(usize, usize)> {
     let place = |track: usize| alike.iter().position(|at| *at == track);
@@ -317,7 +317,7 @@ fn change_track(timeline: &mut Timeline, ids: &HashSet<&str>, onto: &Onto) -> Re
             let mut alike = Vec::new();
             let mut held = Vec::new();
             for (at, track) in timeline.tracks.iter_mut().enumerate() {
-                if discriminant(&track.kind) == kind {
+                if discriminant(&track.kind) == kind && !track.locked {
                     alike.push(at);
                     if slots(&mut track.kind, &Lengths::default())
                         .iter()
@@ -498,6 +498,8 @@ mod tests {
         Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted: false,

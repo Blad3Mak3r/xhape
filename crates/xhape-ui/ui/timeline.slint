@@ -116,7 +116,9 @@ export struct LaneRow {
     y: length,
     h: length,
     kind: int,
-    muted: bool,
+    // It does not play: muted, or another track is in solo.
+    silent: bool,
+    locked: bool,
     collapsed: bool,
     trace: color,
     trace-dim: color,
@@ -130,6 +132,9 @@ export struct HeaderRow {
     kind: int,
     name: string,
     muted: bool,
+    solo: bool,
+    silent: bool,
+    locked: bool,
     collapsed: bool,
     trace: color,
     colored: bool,
@@ -258,6 +263,8 @@ export global TimelineData {
     callback unit-picked(int);
     callback tempo-change-added();
     callback mute-toggled(int);
+    // The solo of a track, or its lock.
+    callback switch-toggled(int, bool);
     callback collapse-toggled(int);
     callback gain-previewed(int, float);
     callback gain-committed(int, float);
@@ -333,7 +340,8 @@ component ClipBlock inherits Rectangle {
     y: 6px;
     width: root.slot.w;
     height: root.lane.h - 12px;
-    background: root.lane.muted ? transparent : root.lane.trace.with-alpha(0.10);
+    opacity: root.lane.silent ? 0.45 : 1;
+    background: root.lane.silent ? transparent : root.lane.trace.with-alpha(0.10);
     border-width: 1px;
     border-color: root.slot.offline ? Theme.signal : root.lane.trace-dim;
     clip: true;
@@ -449,14 +457,14 @@ component ClipBlock inherits Rectangle {
     }
     // The grips of a clip under the pointer or selected: a notch on each edge, and a ring at each end
     // of a curve that does not fade there, which makes the fade.
-    if !root.slot.lod && !root.lane.collapsed && (root.slot.selected || root.slot.hot): Rectangle {
+    if !root.slot.lod && !root.lane.collapsed && !root.lane.locked && (root.slot.selected || root.slot.hot): Rectangle {
         x: 3px;
         y: parent.height / 2 - 8px;
         width: 2px;
         height: 16px;
         background: Theme.ink;
     }
-    if !root.slot.lod && !root.lane.collapsed && (root.slot.selected || root.slot.hot): Rectangle {
+    if !root.slot.lod && !root.lane.collapsed && !root.lane.locked && (root.slot.selected || root.slot.hot): Rectangle {
         x: parent.width - 5px;
         y: parent.height / 2 - 8px;
         width: 2px;
@@ -500,7 +508,7 @@ component EventBlock inherits Rectangle {
     y: 0;
     width: max(1px, root.slot.w);
     height: root.lane.h;
-    opacity: root.lane.muted ? 0.7 : 1;
+    opacity: root.lane.silent ? 0.7 : 1;
 
     Rectangle { x: 0; width: root.slot.selected ? 2px : 1px; background: root.lane.trace; }
     // A DMX scene: a bar as long as the fade the lights take to get there.
@@ -571,7 +579,7 @@ component VoiceBlock inherits Rectangle {
     y: root.folded ? 6px : 10px;
     width: root.slot.timed ? max(24px, root.slot.w) : 0px;
     height: root.lane.h - 2 * self.y;
-    opacity: root.lane.muted ? 0.55 : 1;
+    opacity: root.lane.silent ? 0.55 : 1;
 
     Rectangle { x: 0; width: root.slot.selected ? 2px : 1px; height: root.height; background: Theme.ink; }
     if !root.slot.lod: Rectangle {
@@ -644,6 +652,8 @@ component TrackHeader inherits Rectangle {
     private property <string> kind-icon:
         root.header.kind == 0 ? "wave" : root.header.kind == 1 ? "video" : root.header.kind == 2 ? "note"
         : root.header.kind == 3 ? "midi" : root.header.kind == 4 ? "osc" : root.header.kind == 5 ? "dmx" : "voice";
+    // What the switches at the right take: mute, solo (notes have none), and the lock while it is on.
+    private property <length> switches: 28px * (1 + (root.header.kind == 2 ? 0 : 1) + (root.header.locked ? 1 : 0));
     private property <length> top: root.audio && !root.header.collapsed ? 8px : 4px;
     background: root.header.selected ? Theme.panel-hi : Theme.panel;
     height: root.header.h;
@@ -681,10 +691,10 @@ component TrackHeader inherits Rectangle {
     Text {
         x: 24px + 16px + 6px;
         y: root.top;
-        width: parent.width - self.x - 12px - 28px - 8px;
+        width: parent.width - self.x - 12px - root.switches - 8px;
         height: 28px;
         text: root.header.name;
-        color: root.header.muted ? Theme.ink-dim : Theme.ink;
+        color: root.header.silent ? Theme.ink-dim : Theme.ink;
         font-weight: Theme.weight-semibold;
         vertical-alignment: center;
         overflow: elide;
@@ -697,11 +707,27 @@ component TrackHeader inherits Rectangle {
         tooltip: @tr("track.mute" => "Mute {0}", root.header.name);
         clicked => { TimelineData.mute-toggled(root.index); }
     }
+    if root.header.kind != 2: IconButton {
+        x: parent.width - 12px - 28px - self.width;
+        y: root.top;
+        icon: "solo";
+        pressed: root.header.solo;
+        tooltip: @tr("track.solo" => "Solo {0}", root.header.name);
+        clicked => { TimelineData.switch-toggled(root.index, false); }
+    }
+    if root.header.locked: IconButton {
+        x: parent.width - 12px - root.switches;
+        y: root.top;
+        icon: "lock";
+        pressed: true;
+        tooltip: @tr("track.unlock" => "Unlock {0}", root.header.name);
+        clicked => { TimelineData.switch-toggled(root.index, true); }
+    }
     // The keyboard selects the track by its head row.
     Rectangle {
         x: 24px;
         y: root.top;
-        width: parent.width - self.x - 12px - 28px - 8px;
+        width: parent.width - self.x - 12px - root.switches - 8px;
         height: 28px;
         accessible-role: button;
         accessible-label: root.header.name + ", " + root.kind-text;

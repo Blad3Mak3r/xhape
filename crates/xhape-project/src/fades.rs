@@ -631,6 +631,8 @@ mod tests {
         (cut.id, cut.length) = ("cut".into(), Some(100));
         project.timelines[0].tracks.push(crate::model::Track {
             collapsed: false,
+            solo: false,
+            locked: false,
             audio_output: Default::default(),
             id: "t".into(),
             name: "Audio".into(),

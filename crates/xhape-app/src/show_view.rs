@@ -531,6 +531,7 @@ fn code_key(code: IssueCode) -> &'static str {
         IssueCode::LtcCollision => "ltcCollision",
         IssueCode::MtcCollision => "mtcCollision",
         IssueCode::EmptyTrack => "emptyTrack",
+        IssueCode::SoloTrack => "soloTrack",
         IssueCode::VideoDisplayMissing => "videoDisplayMissing",
         IssueCode::VideoOutputOff => "videoOutputOff",
     }

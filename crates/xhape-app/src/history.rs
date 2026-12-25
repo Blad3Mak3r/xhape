@@ -854,6 +854,8 @@ mod tests {
         let track = |id: &str, name: &str, kind| Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: name.into(),
             muted: false,
@@ -1212,6 +1214,8 @@ mod tests {
         with_clip.timelines[0].tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "v".into(),
             name: "Video".into(),
             muted: false,

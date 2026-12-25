@@ -126,6 +126,14 @@ pub enum ItemOp {
     ToggleMute {
         id: String,
     },
+    /// Puts a track in solo, or takes it out. A notes track has no solo.
+    ToggleSolo {
+        id: String,
+    },
+    /// Locks what the track holds, or unlocks it.
+    ToggleLock {
+        id: String,
+    },
     /// Folds the track to a thin row, or unfolds it; every track of the timeline when there is no id.
     CollapseTrack {
         id: Option<String>,
@@ -431,6 +439,17 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
             .flat_map(|timeline| &mut timeline.tracks)
             .for_each(|track| track.collapsed = on),
         ItemOp::ToggleMute { id } => track_ops::toggle_mute(project, active, &id)?,
+        ItemOp::ToggleSolo { id } => {
+            let track = track_ops::track_mut(project, active, &id)?;
+            if matches!(track.kind, TrackKind::Notes { .. }) {
+                return Err(ProjectError::Invalid("a notes track has no solo".into()));
+            }
+            track.solo = !track.solo;
+        }
+        ItemOp::ToggleLock { id } => {
+            let track = track_ops::track_mut(project, active, &id)?;
+            track.locked = !track.locked;
+        }
         ItemOp::SetTrackGain { id, gain_db } => {
             track_ops::set_track_gain(project, active, &id, gain_db)?;
         }
@@ -793,6 +812,47 @@ mod tests {
             on: true,
         };
         assert!(edit(&mut session, nowhere).is_err());
+    }
+
+    #[test]
+    fn a_locked_track_should_refuse_every_edit_of_what_it_holds() {
+        let mut session = session();
+        let lock = || ItemOp::ToggleLock { id: "t1".into() };
+        let locked = edit(&mut session, lock()).unwrap();
+        let ids = vec!["c1".to_owned()];
+        let ripple = crate::Ripple::Off;
+        let mv = |delta| crate::ItemsOp::Move {
+            ids: ids.clone(),
+            delta,
+            ripple,
+            onto: None,
+        };
+        let none = crate::Lengths::default();
+        assert!(session.items_edit(mv(5), &none).is_err());
+        assert!(edit(&mut session, ItemOp::RemoveTrack { id: "t1".into() }).is_err());
+        assert_eq!(session.document().unwrap().project, locked);
+        // How it is shown and heard is not what it holds.
+        edit(&mut session, ItemOp::ToggleMute { id: "t1".into() }).unwrap();
+        edit(&mut session, lock()).unwrap();
+        session.items_edit(mv(5), &none).unwrap();
+    }
+
+    #[test]
+    fn with_a_track_in_solo_only_it_and_the_notes_should_play() {
+        let mut session = session();
+        let solo = |id: &str| ItemOp::ToggleSolo { id: id.into() };
+        let project = edit(&mut session, solo("t1")).unwrap();
+        let timeline = &project.timelines[0];
+        assert!(timeline.tracks.len() > 2);
+        assert!(
+            timeline
+                .playing()
+                .all(|track| { track.id == "t1" || matches!(track.kind, TrackKind::Notes { .. }) })
+        );
+        assert_eq!(timeline.playing().next().unwrap().id, "t1");
+        let muted = edit(&mut session, ItemOp::ToggleMute { id: "t1".into() }).unwrap();
+        assert!(muted.timelines[0].playing().all(|track| track.id != "t1"));
+        assert!(edit(&mut session, solo("t2")).is_err());
     }
 
     #[test]

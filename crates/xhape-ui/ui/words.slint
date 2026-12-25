@@ -280,6 +280,8 @@ export global Words {
         if key == "menu.collapseAllTracks" { return @tr("menu.collapseAllTracks" => "Collapse all tracks"); }
         if key == "menu.expandAllTracks" { return @tr("menu.expandAllTracks" => "Expand all tracks"); }
         if key == "menu.muteTrack" { return @tr("menu.muteTrack" => "Mute track"); }
+        if key == "menu.soloTrack" { return @tr("menu.soloTrack" => "Solo track"); }
+        if key == "menu.lockTrack" { return @tr("menu.lockTrack" => "Lock track"); }
         if key == "menu.moveTrackUp" { return @tr("menu.moveTrackUp" => "Move track up"); }
         if key == "menu.moveTrackDown" { return @tr("menu.moveTrackDown" => "Move track down"); }
         if key == "menu.deleteTrack" { return @tr("menu.deleteTrack" => "Delete track"); }
@@ -729,6 +731,7 @@ export global Words {
         if key == "check.issue.dmxDestinationMissing" { return @tr("check.issue.dmxDestinationMissing" => "This track has no DMX destination, or the one it uses is not defined, so its scenes will not be sent."); }
         if key == "check.issue.dmxDestinationInvalid" { return @tr("check.issue.dmxDestinationInvalid" => "The DMX destination of this track has an invalid host."); }
         if key == "check.issue.silentOutput" { return @tr("check.issue.silentOutput" => "This track is assigned to Silent."); }
+        if key == "check.issue.soloTrack" { return @tr("check.issue.soloTrack" => "This track is in solo, so the others of its timeline do not play."); }
         if key == "check.issue.midiPortMissing" { return @tr("check.issue.midiPortMissing" => "The MIDI port of this track is not available on this computer, so its cues will not fire."); }
         if key == "check.issue.oscDestinationMissing" { return @tr("check.issue.oscDestinationMissing" => "This track has no OSC destination, or the one it uses is not defined, so its cues will not fire."); }
         if key == "check.issue.oscDestinationInvalid" { return @tr("check.issue.oscDestinationInvalid" => "The OSC destination of this track has an invalid host or port."); }
@@ -752,6 +755,7 @@ export global Words {
         if key == "show.error.alreadyPrepared" { return @tr("show.error.alreadyPrepared" => "A show is already prepared. Stop and leave it first."); }
         if key == "show.error.showLocked" { return @tr("show.error.showLocked" => "The show is locked. Unlock it in Live to edit, open or close the project."); }
         if key == "show.error.locked" { return @tr("show.error.locked" => "Stop the setlist before editing the project."); }
+        if key == "show.error.trackLocked" { return @tr("show.error.trackLocked" => "The track is locked. Unlock it to edit it."); }
         if key == "show.transition.wait" { return @tr("show.transition.wait" => "Prepare next · wait for GO"); }
         if key == "show.transition.continue" { return @tr("show.transition.continue" => "Continue automatically"); }
         if key == "show.transition.after" { return @tr("show.transition.after" => "Continue after a wait"); }

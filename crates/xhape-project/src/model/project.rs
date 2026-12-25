@@ -309,6 +309,8 @@ mod tests {
         project.timelines[1].tracks.push(Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: "t4".into(),
             name: "Backing".into(),
             muted: false,

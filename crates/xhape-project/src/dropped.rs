@@ -56,7 +56,8 @@ pub(crate) fn place(
 ) -> Result<()> {
     let named = |audio: bool| {
         timeline.tracks.iter().position(|t| {
-            track == Some(t.id.as_str())
+            !t.locked
+                && track == Some(t.id.as_str())
                 && matches!(
                     (&t.kind, audio),
                     (TrackKind::Audio { .. }, true) | (TrackKind::Video { .. }, false)
@@ -82,6 +83,8 @@ pub(crate) fn place(
             timeline.tracks.push(Track {
                 audio_output: Default::default(),
                 collapsed: false,
+                solo: false,
+                locked: false,
                 id: new_id(),
                 name: name.clone(),
                 muted: false,

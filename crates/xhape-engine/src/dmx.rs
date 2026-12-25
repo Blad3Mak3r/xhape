@@ -146,7 +146,7 @@ impl DmxPlan {
 /// destination is not in `destinations` (or has none) sends nothing.
 pub fn plan(timeline: &Timeline, destinations: &[DmxDestination], clock: &Clock) -> Vec<DmxPlan> {
     let mut plans: Vec<DmxPlan> = Vec::new();
-    for track in timeline.tracks.iter().filter(|track| !track.muted) {
+    for track in timeline.playing() {
         let TrackKind::Dmx {
             destination: Some(id),
             scenes,
@@ -592,6 +592,8 @@ mod tests {
         let track = |id: &str, muted: bool, to: Option<&str>| Track {
             audio_output: Default::default(),
             collapsed: false,
+            solo: false,
+            locked: false,
             id: id.into(),
             name: id.into(),
             muted,

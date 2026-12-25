@@ -42,7 +42,7 @@ pub(crate) fn prepare_plan(
             continue;
         }
         let cues = app.cue_list(project, timeline);
-        for track in timeline.tracks.iter().filter(|t| !t.muted) {
+        for track in timeline.playing() {
             if let xhape_project::TrackKind::Operator { orders, .. } = &track.kind {
                 for order in orders {
                     if order.generated.is_none()
@@ -59,7 +59,9 @@ pub(crate) fn prepare_plan(
             }
         }
         let mut audible = timeline.clone();
-        for track in &mut audible.tracks {
+        for (track, own) in audible.tracks.iter_mut().zip(&timeline.tracks) {
+            track.solo = false;
+            track.muted = !timeline.plays(own);
             if matches!(
                 track.kind,
                 xhape_project::TrackKind::Audio { .. }
@@ -70,7 +72,7 @@ pub(crate) fn prepare_plan(
             }
         }
         let programme = app.programme(project, &audible, &cues);
-        for track in timeline.tracks.iter().filter(|t| t.muted) {
+        for track in timeline.tracks.iter().filter(|t| !timeline.plays(t)) {
             programme.set.levels().set_gain_db(&track.id, -60.0);
         }
         if !programme.warnings.is_empty() {
@@ -363,8 +365,8 @@ fn track_level(output: &SharedOutput, id: &str, value: f32, mute: bool) -> Resul
     }
     let reader = transport::show_reader(output).ok_or("outputNotRunning")?;
     if let Some((plan, tick)) = reader.show() {
-        let track = plan.entries[tick.entry]
-            .timeline
+        let timeline = &plan.entries[tick.entry].timeline;
+        let track = timeline
             .tracks
             .iter()
             .find(|t| t.id == id)
@@ -380,7 +382,7 @@ fn track_level(output: &SharedOutput, id: &str, value: f32, mute: bool) -> Resul
         let mut levels = plan.mix.lock().unwrap_or_else(PoisonError::into_inner);
         let level = levels
             .entry(id.into())
-            .or_insert((track.gain_db.unwrap_or(0.0), track.muted));
+            .or_insert((track.gain_db.unwrap_or(0.0), !timeline.plays(track)));
         if mute {
             level.1 = value != 0.0;
         } else {
