@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use xhape_project::generator::{Generator, WaveformStyle};
 use xhape_project::graph::{Library, NodeKind, Patch};
@@ -31,6 +32,8 @@ const KEPT: usize = 256;
 const GRAPH_SECONDS: f64 = 2.4;
 const GRAPH_FRAMES: u32 = 45;
 const BPM: f64 = 120.0;
+/// How long [`stop`] waits.
+const STOP: Duration = Duration::from_secs(2);
 
 /// A generator's picture in a cell.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +69,10 @@ struct Shelf {
     /// The last sketch of each graph, shown while one with other values is drawn.
     latest: HashMap<String, Swatch>,
     jobs: VecDeque<Job>,
-    /// A thread is drawing them.
+    /// Graphs are drawn: between [`start`] and [`stop`].
+    open: bool,
+    /// The last thread that drew them, and whether it still takes jobs.
+    worker: Option<JoinHandle<()>>,
     working: bool,
 }
 
@@ -85,6 +91,33 @@ static ARRIVALS: AtomicU64 = AtomicU64::new(0);
 
 fn shelf() -> MutexGuard<'static, Shelf> {
     SHELF.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Lets the graphs be drawn. Until then they show [`waiting`], so nothing but the app uses the GPU.
+pub fn start() {
+    shelf().open = true;
+}
+
+/// Ends the drawing of graphs and waits for it. Call it before the process ends: the driver of the
+/// GPU can crash it when a thread is still drawing while its libraries close.
+pub fn stop() {
+    let worker = {
+        let mut shelf = shelf();
+        shelf.open = false;
+        shelf.jobs.clear();
+        shelf.worker.take()
+    };
+    let Some(worker) = worker else { return };
+    // A driver that hangs must not keep the app from closing.
+    let asked = Instant::now();
+    while !worker.is_finished() {
+        if asked.elapsed() > STOP {
+            log::warn!("the pictures of the graphs did not stop in time");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = worker.join();
 }
 
 /// How many sketches the thread has finished: when it changes, a cell that was waiting has its picture.
@@ -108,6 +141,9 @@ pub fn swatch(generator: &Generator, graphs: &Library) -> Swatch {
     };
     let mut shelf = shelf();
     let shown = shelf.latest.get(&patch.id).cloned();
+    if !shelf.open {
+        return shown.unwrap_or_else(waiting);
+    }
     if !shelf.jobs.iter().any(|job| job.key == key) {
         shelf.jobs.push_back(Job {
             key,
@@ -115,13 +151,18 @@ pub fn swatch(generator: &Generator, graphs: &Library) -> Swatch {
             values: values.clone(),
         });
     }
-    if !std::mem::replace(&mut shelf.working, true)
-        && let Err(err) = std::thread::Builder::new()
+    if !shelf.working {
+        // The one before may still be letting go of the GPU.
+        let before = shelf.worker.take();
+        shelf.worker = std::thread::Builder::new()
             .name("xhape-sketches".into())
-            .spawn(work)
-    {
-        log::warn!("the pictures of the graphs cannot be drawn: {err}");
-        shelf.working = false;
+            .spawn(move || {
+                before.map(JoinHandle::join);
+                work();
+            })
+            .inspect_err(|err| log::warn!("the pictures of the graphs cannot be drawn: {err}"))
+            .ok();
+        shelf.working = shelf.worker.is_some();
     }
     shown.unwrap_or_else(waiting)
 }
@@ -533,6 +574,30 @@ mod tests {
             values: Values::default(),
         };
         assert_eq!(swatch(&missing, &Library::default()), waiting());
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn graphs_should_only_be_drawn_between_the_start_and_the_stop() {
+        let graph = |patch: &str| Generator::Graph {
+            patch: patch.into(),
+            values: Values::default(),
+        };
+        let library = Library::default();
+        assert_eq!(swatch(&graph("builtin/voronoi-cells"), &library), waiting());
+        assert!(shelf().worker.is_none(), "not started");
+        start();
+        let before = arrivals();
+        swatch(&graph("builtin/voronoi-cells"), &library);
+        let asked = Instant::now();
+        while arrivals() == before && asked.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_ne!(swatch(&graph("builtin/voronoi-cells"), &library), waiting());
+        swatch(&graph("builtin/feedback-tunnel"), &library);
+        stop();
+        let shelf = shelf();
+        assert!(shelf.worker.is_none() && shelf.jobs.is_empty() && !shelf.working);
     }
 
     /// Draws every built-in graph, and writes all the sketches as one picture when `SKETCHES` names
