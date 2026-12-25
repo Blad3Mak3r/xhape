@@ -1,13 +1,24 @@
 import { TitleBar } from "title-bar.slint";
-import { ProjectRoute, ProjectPanel, ProjectOutputs } from "project-outputs.slint";
+import { ProjectRoute, ProjectOutputs } from "project-outputs.slint";
 import { BaseWindow } from "base-window.slint";
 import { Theme } from "theme.slint";
-import { Button, Select, TextField, MenuEntry, Checkbox, ModalDialog } from "widgets.slint";
-import { ScrollView } from "std-widgets.slint";
+import { Button, Select, Field, TextField, MenuEntry, Checkbox, ModalDialog } from "widgets.slint";
+import { PageList, PreferencePage } from "widgets/page-list.slint";
+import { VerticalPane } from "scroll.slint";
 
 export struct PreferenceRow {
     id: string, label: string, value: string, detail: string, fault: bool, options: [MenuEntry], current: int,
     command:string, shortcut: bool, folder: bool, modified: bool, group: string, signal: ProjectRoute,
+    /// The value is the project's: a change goes through its undo history.
+    project: bool,
+    /// Ticked when `current` is 1.
+    toggle: bool,
+    /// A short value, such as a number.
+    short: bool,
+    /// Only a button that adds `signal` to the project.
+    add: bool,
+    /// What the Remove of the header of the group takes away: the output of `signal`, or this row when there is none.
+    remove: string,
     /// A second command beside the first, asked about before it is done.
     ban: string,
 }
@@ -23,8 +34,14 @@ export component PreferencesWindow inherits BaseWindow {
     preferred-height: 720px;
     min-width: 760px;
     min-height: 520px;
-    in property <[string]> pages;
+    in property <[PreferencePage]> pages;
+    in property <int> chosen-row;
     in property <int> page;
+    /// The folded groups, a bit each.
+    in property <int> folded;
+    in property <string> heading;
+    /// Every setting of the page belongs to the project.
+    in property <bool> in-project;
     in property <string> hint;
     in property <[PreferenceRow]> rows;
     in property <string> notice;
@@ -34,17 +51,21 @@ export component PreferencesWindow inherits BaseWindow {
     in property <int> learn-action;
     in property <bool> shortcuts;
     in property <bool> voices;
+    in property <bool> web-page;
     /// Where the web remote is opened, while it listens, and the same as a QR code.
     in property <string> web-url;
     in property <image> web-qr;
     private property <string> banned;
     private property <ProjectRoute> removal;
-    private property <ProjectRoute> level;
+    private property <ProjectRoute> draft;
+    // As wide as a field needs to be read, not as the window.
+    private property <length> field-width: min(460px, list.width - 2 * Theme.space-xl);
     private property <string> confirm;
     private property <int> driver-index;
     private property <string> recording;
     callback advanced();
     callback navigate(int);
+    callback fold(int);
     callback edit(string, string, int);
     callback bind-key(string, string, bool, bool, bool, bool);
     callback search(string);
@@ -52,6 +73,23 @@ export component PreferencesWindow inherits BaseWindow {
     /// The web remote was switched, or its devices changed.
     callback web-changed();
     callback done();
+
+    function change(row: PreferenceRow, text: string) {
+        if !row.project { root.edit(row.id, text, -1); return; }
+        if row.id == "project-name" { ProjectOutputs.rename(text); return; }
+        root.draft = row.signal;
+        if row.id == "name" { root.draft.name = text; }
+        else if row.id == "host" { root.draft.host = text; }
+        else { root.draft.number = text; }
+        ProjectOutputs.change(root.draft, false);
+    }
+
+    function pick(row: PreferenceRow, n: int) {
+        if n == row.current { return; }
+        if row.id == "driver" { root.driver-index = n; root.confirm = "driver"; }
+        else if row.project { root.draft = row.signal; root.draft.sacn = n == 1; ProjectOutputs.change(root.draft, false); }
+        else { root.edit(row.id, "", n); }
+    }
 
     VerticalLayout {
         width: root.width;
@@ -66,54 +104,47 @@ export component PreferencesWindow inherits BaseWindow {
         }
         HorizontalLayout {
             vertical-stretch: 1;
-            Rectangle {
-                width: 232px;
-                background: Theme.panel-lo;
-                VerticalLayout {
-                    padding: Theme.space-lg;
-                    spacing: Theme.space-s;
-
-                    for title[i] in root.pages: Button {
-                        height: 36px;
-                        flat: true;
-                        text: title;
-                        align-start: true;
-                        variant: root.page == i ? primary : neutral;
-                        clicked => { list.content-y = 0px; root.navigate(i); }
-                    }
-                    Rectangle {}
-                    if ProjectOutputs.available: Button {
-                        text: @tr("prefs.project" => "Project outputs");
-                        variant: ProjectOutputs.active ? primary : neutral;
-                        enabled: !root.busy;
-                        clicked => { root.navigate(root.pages.length); }
-                    }
-                    if !ProjectOutputs.active: Button { text: @tr("prefs.refresh" => "Refresh devices"); enabled: !root.busy; clicked => { root.refresh(); } }
-                }
+            PageList {
+                width: 236px;
+                rows: root.pages;
+                chosen-row: root.chosen-row;
+                opened(page) => { root.navigate(page); }
+                folded(group) => { root.fold(group); }
             }
+            Rectangle { width: 1px; background: Theme.rule; }
             VerticalLayout {
-                padding: 24px;
-                spacing: Theme.space-md;
-                Text { text: ProjectOutputs.active ? @tr("prefs.project" => "Project outputs") : root.pages[root.page]; color: Theme.ink; font-size: 23px; font-weight: 600; }
-                Text { text: root.hint; color: Theme.ink-dim; wrap: word-wrap; }
-                if root.shortcuts: HorizontalLayout {
-                    spacing: Theme.space-sm;
-                    TextField { horizontal-stretch: 1; placeholder: @tr("prefs.filter" => "Find an action…"); typed(t) => { list.content-y = 0px; root.search(t); } }
-                    Button { horizontal-stretch: 0; text: @tr("shortcuts.resetAll" => "Reset all"); enabled: !root.busy; clicked => { root.confirm = "keys"; } }
+                VerticalLayout {
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    padding-top: 18px;
+                    padding-bottom: Theme.space-lg;
+                    spacing: Theme.space-s;
+                    Text { text: root.heading; color: Theme.ink; font-size: 17px; font-weight: Theme.weight-bold; accessible-role: text; }
+                    if root.hint != "": Text { text: root.hint; color: Theme.ink-dim; wrap: word-wrap; }
+                    if root.shortcuts: HorizontalLayout {
+                        padding-top: Theme.space-s;
+                        spacing: Theme.space-sm;
+                        TextField { horizontal-stretch: 1; placeholder: @tr("prefs.filter" => "Find an action…"); typed(t) => { list.content-y = 0px; root.search(t); } }
+                        Button { horizontal-stretch: 0; text: @tr("shortcuts.resetAll" => "Reset all"); enabled: !root.busy; clicked => { root.confirm = "keys"; } }
+                    }
                 }
-                list := ScrollView {
-                    content-width: self.visible-width;
-                    VerticalLayout {
+                list := VerticalPane {
+                    vertical-stretch: 1;
+                    content-height: content.preferred-height;
+                    content := VerticalLayout {
+                        y: 0px;
+                        width: list.width;
+                        height: self.preferred-height;
                         alignment: start;
-                        padding-right: Theme.space-sm;
-                        if ProjectOutputs.active: ProjectPanel {
-                            remove(r) => { root.removal = r; root.confirm = "remove"; }
-                        }
+                        padding-left: Theme.space-xl;
+                        padding-right: Theme.space-xl;
+                        padding-bottom: Theme.space-lg;
                         if root.voices: VerticalLayout {
-                            padding-bottom: Theme.space-sm;
+                            padding-bottom: Theme.space-xl;
                             spacing: Theme.space-md;
-                            Text { text: @tr("voice.apiKey" => "ElevenLabs API key"); color: Theme.ink; }
-                            HorizontalLayout {
+                            Field {
+                                label: @tr("voice.apiKey" => "ElevenLabs API key");
+                                HorizontalLayout {
                                 spacing: Theme.space-sm;
                                 Rectangle {
                                     background: Theme.screen; horizontal-stretch: 1;
@@ -141,6 +172,7 @@ export component PreferencesWindow inherits BaseWindow {
                                     enabled: !root.busy;
                                     clicked => { root.confirm = "delete-key"; }
                                 }
+                            }
                             }
                             session := Checkbox { text: @tr("voice.sessionOnly" => "Use key for this session only"); checked: true; }
                             HorizontalLayout {
@@ -172,67 +204,51 @@ export component PreferencesWindow inherits BaseWindow {
                                 Text { text: @tr("prefs.web.same" => "It has to be on the same network as this computer."); color: Theme.ink-dim; font-size: Theme.text-status; }
                             }
                         }
-                        for row in root.rows: VerticalLayout {
+                        for row[i] in root.rows: VerticalLayout {
+                            private property <bool> line: row.shortcut || row.command != "" || row.ban != "";
+                            // The rows of a long list take the whole width; a single command, that of the fields.
+                            private property <bool> wide: row.shortcut || root.web-page;
+                            if row.group != "" && i > 0 && !row.shortcut: Rectangle { height: 1px; background: Theme.rule; }
                             if row.group != "": HorizontalLayout {
-                                padding-top: 16px;
-                                padding-bottom: 6px;
+                                height: i > 0 ? 52px : 40px;
+                                padding-top: i > 0 ? 12px : 0px;
+                                padding-bottom: Theme.space-sm;
+                                spacing: Theme.space-md;
                                 Text {
-                                    text: row.group; color: Theme.phosphor; horizontal-stretch: 1;
-                                    font-size: 15px; font-weight: 650; vertical-alignment: center;
+                                    text: row.group; color: Theme.ink; horizontal-stretch: 1; overflow: elide;
+                                    font-weight: Theme.weight-bold; font-size: 14px; vertical-alignment: center;
                                 }
-                                if row.signal.kind == "signal" && row.signal.id != "": Button {
+                                if row.remove != "": Button {
                                     horizontal-stretch: 0;
                                     text: @tr("prefs.remove" => "Remove");
-                                    enabled: !root.busy; flat: true;
-                                    clicked => { root.removal = row.signal; root.confirm = "remove"; }
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        if row.signal.id != "" { root.removal = row.signal; root.confirm = "remove"; }
+                                        else { root.edit(row.remove, "", -1); }
+                                    }
                                 }
                             }
-                            HorizontalLayout {
-                                padding-top: row.shortcut ? 8px : 14px;
-                                padding-bottom: row.shortcut ? 8px : 14px;
-                                spacing: Theme.space-lg;
+                            // A list: what it is on the left, what can be done with it on the right.
+                            if line: HorizontalLayout {
+                                padding-top: row.shortcut ? Theme.space-s : Theme.space-md;
+                                padding-bottom: self.padding-top;
+                                padding-right: wide ? 0px : list.width - 2 * Theme.space-xl - root.field-width;
+                                spacing: Theme.space-sm;
                                 VerticalLayout {
                                     alignment: center;
                                     horizontal-stretch: 1;
-                                    spacing: 5px;
-                                    if row.signal.kind != "signal" || row.signal.id != "": Text {
-                                        text: row.label; color: Theme.ink; font-size: 14px; font-weight: 550; wrap: word-wrap;
-                                    }
-                                    if row.signal.kind == "clock": Checkbox {
-                                        text: @tr("prefs.sendClock" => "Send MIDI clock in this project");
-                                        checked: row.signal.id != "";
-                                        enabled: !root.busy;
-                                        toggled(on) => { ProjectOutputs.change(row.signal, !on); }
-                                    }
-                                    if row.signal.kind == "level": Text {
-                                        text: @tr("prefs.projectLevel" => "Saved in the project"); color: Theme.ink-dim; font-size: Theme.text-status;
-                                    }
+                                    spacing: Theme.space-xs;
+                                    Text { text: row.label; color: Theme.ink; font-weight: Theme.weight-semibold; wrap: word-wrap; }
                                     if row.detail != "": Text {
                                         text: row.detail; color: row.fault ? Theme.signal : Theme.ink-dim;
                                         font-size: Theme.text-status; wrap: word-wrap;
                                     }
-                                    if row.folder: TextField {
-                                        accessible-label: row.label; monospace: true;
-                                        value: row.value; enabled: !root.busy;
-                                        committed(path) => { root.edit(row.id, path, -1); }
-                                    }
-                                }
-                                if row.signal.kind == "signal" && row.signal.id == "": Button {
-                                    horizontal-stretch: 0;
-                                    min-width: 190px;
-                                    text: "+  " + row.label;
-                                    enabled: !root.busy;
-                                    clicked => { ProjectOutputs.change(row.signal, false); }
                                 }
                                 if row.options.length > 0: Select {
-                                    accessible-label: row.label; width: row.ban != "" ? 168px : clamp(root.width * 0.31, 220px, 360px); options: row.options; current: row.current; placeholder: row.value;
+                                    accessible-label: row.label; width: 168px;
+                                    options: row.options; current: row.current; placeholder: row.value;
                                     enabled: !root.busy;
-                                    picked(n) => {
-                                        if n != row.current {
-                                            if row.id == "driver" { root.driver-index = n; root.confirm = "driver"; }
-                                            else { root.edit(row.id, "", n); }
-                                        }
-                                    }
+                                    picked(n) => { root.pick(row, n); }
                                 }
                                 if row.shortcut: Button {
                                     horizontal-stretch: 0; width: 146px; tooltip: row.value; text: row.value; enabled: !root.busy;
@@ -242,51 +258,111 @@ export component PreferencesWindow inherits BaseWindow {
                                     width: 76px; text: @tr("shortcuts.clear" => "Clear"); enabled: !root.busy;
                                     clicked => { root.edit(row.id, "", -1); }
                                 }
-                                if row.folder: Button {
-                                    horizontal-stretch: 0; text: @tr("prefs.browse" => "Choose…"); enabled: !root.busy;
-                                    clicked => { root.edit(row.id, row.value, -3); }
-                                }
-                                if row.shortcut || row.folder: Button {
+                                if row.shortcut: Button {
                                     width: 112px; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
                                     clicked => { root.edit(row.id, "", -2); }
                                 }
                                 if row.command != "": Button {
                                     horizontal-stretch: 0; text: row.command; enabled: !root.busy;
                                     clicked => {
-                                        if row.id == "advanced" {root.advanced();}
-                                        else {root.edit(row.id,"",-1);}
+                                        if row.id == "advanced" { root.advanced(); }
+                                        else { root.edit(row.id, "", -1); }
                                     }
                                 }
                                 if row.ban != "": Button {
                                     horizontal-stretch: 0; text: row.ban; variant: danger; enabled: !root.busy;
                                     clicked => { root.banned = row.id; root.confirm = "ban"; }
                                 }
-                                if row.command == "" && !row.shortcut && !row.folder && row.options.length == 0 && (row.signal.kind == "" || row.signal.kind == "level"): TextField {
-                                    accessible-label: row.label; width: 160px; value: row.value; enabled: !root.busy;
-                                    committed(t) => {
-                                        if row.signal.kind == "level" {
-                                            root.level = row.signal;
-                                            root.level.number = t;
-                                            ProjectOutputs.change(root.level, false);
-                                        } else { root.edit(row.id, t, -1); }
+                            }
+                            if line && wide: Rectangle { height: 1px; background: Theme.rule; }
+                            if row.add: HorizontalLayout {
+                                alignment: start;
+                                padding-top: i > 0 ? Theme.space-xs : 0px;
+                                padding-bottom: Theme.space-lg;
+                                Button {
+                                    icon: "plus"; text: row.label; enabled: !root.busy;
+                                    clicked => { ProjectOutputs.change(row.signal, false); }
+                                }
+                            }
+                            if row.toggle: VerticalLayout {
+                                padding-top: Theme.space-xs;
+                                padding-bottom: Theme.space-lg;
+                                spacing: Theme.space-s;
+                                Checkbox {
+                                    text: row.label; checked: row.current == 1; enabled: !root.busy;
+                                    toggled(on) => {
+                                        if row.project { ProjectOutputs.change(row.signal, !on); }
+                                        else { root.edit(row.id, "", on ? 1 : 0); }
+                                    }
+                                }
+                                if row.detail != "": HorizontalLayout {
+                                    padding-left: 26px;
+                                    Text {
+                                        text: row.detail; color: row.fault ? Theme.signal : Theme.ink-dim;
+                                        font-size: Theme.text-status; wrap: word-wrap;
                                     }
                                 }
                             }
-                            Rectangle { height: 1px; background: Theme.rule; }
+                            if !line && !row.add && !row.toggle: HorizontalLayout {
+                                alignment: start;
+                                padding-bottom: Theme.space-lg;
+                                Field {
+                                    width: root.field-width;
+                                    label: row.label;
+                                    note: row.detail;
+                                    invalid: row.fault;
+                                    HorizontalLayout {
+                                        spacing: Theme.space-sm;
+                                        if row.options.length > 0: Select {
+                                            accessible-label: row.label; horizontal-stretch: 1;
+                                            options: row.options; current: row.current; placeholder: row.value;
+                                            enabled: !root.busy;
+                                            picked(n) => { root.pick(row, n); }
+                                        }
+                                        if row.options.length == 0 && !row.short: TextField {
+                                            accessible-label: row.label; horizontal-stretch: 1; monospace: row.folder;
+                                            value: row.value; enabled: !root.busy;
+                                            committed(t) => { root.change(row, t); }
+                                        }
+                                        if row.options.length == 0 && row.short: TextField {
+                                            accessible-label: row.label; width: 160px; monospace: true;
+                                            value: row.value; enabled: !root.busy;
+                                            committed(t) => { root.change(row, t); }
+                                        }
+                                        if row.short: Rectangle { horizontal-stretch: 1; }
+                                        if row.folder: Button {
+                                            horizontal-stretch: 0; text: @tr("prefs.browse" => "Choose…"); enabled: !root.busy;
+                                            clicked => { root.edit(row.id, row.value, -3); }
+                                        }
+                                        if row.folder: Button {
+                                            horizontal-stretch: 0; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
+                                            clicked => { root.edit(row.id, "", -2); }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        Rectangle { height: 1px; background: Theme.rule; }
-        HorizontalLayout {
-            padding: Theme.space-lg; spacing: Theme.space-md;
-            Text {
-                horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center;
-                color: root.failed ? Theme.signal : Theme.ink-dim;
-                text: root.busy ? @tr("prefs.busy" => "Updating…") : root.notice != "" ? root.notice : root.page == 1 ? @tr("prefs.saveProject" => "Save the project to keep these changes. Undo is available in the editor.") : @tr("prefs.local" => "Changes are saved automatically on this computer.");
+        Rectangle {
+            background: Theme.panel-lo;
+            VerticalLayout {
+                Rectangle { height: 1px; background: Theme.rule; }
+                HorizontalLayout {
+                    padding-left: Theme.space-lg; padding-right: Theme.space-lg;
+                    padding-top: Theme.space-m; padding-bottom: Theme.space-m;
+                    spacing: Theme.space-sm;
+                    Text {
+                        horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center;
+                        color: root.failed ? Theme.signal : Theme.ink-dim;
+                        text: root.busy ? @tr("prefs.busy" => "Updating…") : root.notice != "" ? root.notice : root.in-project ? @tr("prefs.saveProject" => "Save the project to keep these changes. Undo is available in the editor.") : @tr("prefs.local" => "Changes are saved automatically on this computer.");
+                    }
+                    Button { horizontal-stretch: 0; icon: "refresh"; text: @tr("prefs.refresh" => "Refresh devices"); enabled: !root.busy; clicked => { root.refresh(); } }
+                    Button { horizontal-stretch: 0; min-width: 96px; text: @tr("prefs.done" => "Done"); clicked => { root.done(); } }
+                }
             }
-            Button { width: 108px; text: @tr("prefs.done" => "Done"); clicked => { root.done(); } }
         }
     }
     Rectangle {

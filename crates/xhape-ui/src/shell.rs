@@ -5,6 +5,7 @@
 //! windows and never quits in between. Every `xhape_app` call blocks, so it runs on a thread of its
 //! own and its answer comes back to the event loop.
 
+use crate::preferences::Page;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -828,7 +829,7 @@ impl Shell {
             let shell = Rc::downgrade(self);
             lamp.on_open(move || {
                 if let Some(shell) = shell.upgrade() {
-                    shell.preferences(crate::preferences::WEB_PAGE);
+                    shell.preferences(Page::Web);
                 }
             });
         };
@@ -841,7 +842,7 @@ impl Shell {
         }
     }
 
-    pub(crate) fn preferences(&self, page: i32) {
+    pub(crate) fn preferences(&self, page: Page) {
         let mut slot = self.preferences.borrow_mut();
         if slot.is_none() {
             match crate::preferences::create(
@@ -863,7 +864,7 @@ impl Shell {
             }
         }
         if let Some(window) = slot.as_ref() {
-            window.invoke_navigate(page);
+            window.invoke_navigate(page.index());
             let opening = !window.window().is_visible();
             if let Err(err) = window.show() {
                 log::error!("{err}");

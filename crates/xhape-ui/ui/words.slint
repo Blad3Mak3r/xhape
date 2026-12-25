@@ -45,21 +45,11 @@ export global Words {
         if key == "voice.keySaved" { return @tr("voice.keySaved" => "Key saved in the system credential store"); }
         if key == "voice.keySession" { return @tr("voice.keySession" => "Key available for this session"); }
         if key == "voice.keyMissing" { return @tr("voice.keyMissing" => "Add your API key to generate speech"); }
-        if key == "prefs.voices" { return @tr("prefs.voices" => "Voices"); }
-        if key == "prefs.voicesHint" { return @tr("prefs.voicesHint" => "Generating speech uses credits from your ElevenLabs account. Saved audio plays offline."); }
         if key == "out.driver" { return @tr("out.driver" => "Audio driver"); }
         if key == "prefs.listening" { return @tr("prefs.listening" => "Listening"); }
         if key == "prefs.readWarning" { return @tr("prefs.readWarning" => "Could not read local preferences. Saving a change will replace them with the current settings."); }
-        if key == "prefs.project" { return @tr("prefs.project" => "Project outputs"); }
-        if key == "prefs.projectHint" { return @tr("prefs.projectHint" => "These outputs travel with the project. Assign devices in Audio routing or Timecode & clock."); }
         if key == "prefs.saveProject" { return @tr("prefs.saveProject" => "Save the project to keep these changes. Undo is available in the editor."); }
-        if key == "prefs.signals" { return @tr("prefs.signals" => "Timecode signals"); }
         if key == "prefs.stop" { return @tr("prefs.stop" => "Stop playback and leave the prepared or locked show before changing outputs."); }
-        if key == "prefs.audio" { return @tr("prefs.audio" => "Audio routing"); }
-        if key == "prefs.sync" { return @tr("prefs.sync" => "Timecode & clock"); }
-        if key == "prefs.inputs" { return @tr("prefs.inputs" => "Audio inputs"); }
-        if key == "prefs.control" { return @tr("prefs.control" => "Remote control"); }
-        if key == "prefs.web" { return @tr("prefs.web" => "Web remote"); }
         if key == "prefs.webHint" { return @tr("prefs.webHint" => "Phones, tablets and other computers of this network follow the show in their browser, and you decide what each one may do."); }
         if key == "prefs.web.on" { return @tr("prefs.web.on" => "Let other devices connect"); }
         if key == "prefs.web.onHelp" { return @tr("prefs.web.onHelp" => "Only the camera of a device is encrypted: use a network you trust, better one of the show's own."); }
@@ -91,7 +81,6 @@ export global Words {
         if key == "prefs.web.role.operator" { return @tr("prefs.web.role.operator" => "Operator"); }
         if key == "prefs.web.rolesCue" { return @tr("prefs.web.rolesCue" => "Roles for CUE shows. VJ shows have their own."); }
         if key == "prefs.web.rolesVj" { return @tr("prefs.web.rolesVj" => "Roles for VJ shows. CUE shows have their own."); }
-        if key == "prefs.network" { return @tr("prefs.network" => "Network"); }
         if key == "prefs.networkHint" { return @tr("prefs.networkHint" => "How lighting leaves this computer and where NDI sources are looked for. It is saved on this computer."); }
         if key == "prefs.lightnet" { return @tr("prefs.lightnet" => "Art-Net and sACN"); }
         if key == "prefs.automatic" { return @tr("prefs.automatic" => "Automatic"); }
@@ -103,20 +92,11 @@ export global Words {
         if key == "prefs.ndiRuntime" { return @tr("prefs.ndiRuntime" => "NDI runtime"); }
         if key == "prefs.ndiMissing" { return @tr("prefs.ndiMissing" => "Not installed. Xhape needs it to receive and send NDI®. Install it, then start Xhape again."); }
         if key == "prefs.ndiGet" { return @tr("prefs.ndiGet" => "Download…"); }
-        if key == "prefs.video" { return @tr("prefs.video" => "Video & capture"); }
-        if key == "prefs.keys" { return @tr("prefs.keys" => "Shortcuts"); }
-        if key == "prefs.general" { return @tr("prefs.general" => "General"); }
-        if key == "prefs.audioHint" { return @tr("prefs.audioHint" => "Choose the playback devices, then assign their channels."); }
         if key == "prefs.importChanged" { return @tr("prefs.importChanged" => "The project changed during import. Drop the files again."); }
-        if key == "prefs.syncHint" { return @tr("prefs.syncHint" => "Add timecode outputs to the project. Devices and latency are saved on this computer."); }
         if key == "prefs.operatorHelp" { return @tr("prefs.operatorHelp" => "Plays spoken cues for the operator."); }
-        if key == "prefs.clickHelp" { return @tr("prefs.clickHelp" => "Send the click to a dedicated pair of channels."); }
         if key == "prefs.mtcHelp" { return @tr("prefs.mtcHelp" => "Receive timecode from an external MIDI device."); }
-        if key == "prefs.clockHelp" { return @tr("prefs.clockHelp" => "Choose a port to send tempo to a MIDI device."); }
         if key == "prefs.ltcHelp" { return @tr("prefs.ltcHelp" => "Choose the audio input carrying the timecode signal."); }
-        if key == "prefs.analysisHelp" { return @tr("prefs.analysisHelp" => "Audio source for sound-reactive effects."); }
         if key == "prefs.micHelp" { return @tr("prefs.micHelp" => "Input for recording voice cues."); }
-        if key == "prefs.audioGroup" { return @tr("prefs.audioGroup" => "Playback devices"); }
         if key == "setup.audio.driverNote" { return @tr("setup.audio.driverNote" => "Every audio device below belongs to this driver. Leave the system's one unless your interface needs another."); }
         if key == "setup.audio.note" { return @tr("setup.audio.note" => "This device plays the project and provides the clock that LTC and MTC follow."); }
         if key == "setup.audio.previewNote" { return @tr("setup.audio.previewNote" => "Edit plays here and sends no timecode. Live always uses the programme device."); }
@@ -127,33 +107,27 @@ export global Words {
         if key == "out.ltcDevice" { return @tr("out.ltcDevice" => "LTC device"); }
         if key == "out.mtcPort" { return @tr("out.mtcPort" => "MIDI port"); }
         if key == "out.ltcLevel" { return @tr("out.ltcLevel" => "LTC level (0–1)"); }
-        if key == "prefs.inputsHint" { return @tr("prefs.inputsHint" => "Choose a device and channel for each source."); }
-        if key == "prefs.controlHint" { return @tr("prefs.controlHint" => "Enable only the inputs you trust. Network inputs can control playback."); }
         if key == "setup.recordings.intro" { return @tr("setup.recordings.intro" => "Composition > Start recording saves the composition as a HAP video (.mov) with the sound of the grid when an audio output runs. It is kept on this computer, and each recording is added to the project's media when it stops."); }
         if key == "setup.snapshots.intro" { return @tr("setup.snapshots.intro" => "Output > Snapshot (Ctrl+Shift+P) saves a PNG of the composition at its own resolution. It is kept on this computer, not in the project."); }
-        if key == "prefs.videoHint" { return @tr("prefs.videoHint" => "Set the composition size and route displays in Advanced Output. Choose folders for captures and recordings."); }
         if key == "prefs.keysHint" { return @tr("prefs.keysHint" => "Select a shortcut and press the new keys. Escape cancels."); }
         if key == "prefs.generalHint" { return @tr("prefs.generalHint" => "These settings apply to all projects on this computer."); }
         if key == "prefs.language" { return @tr("prefs.language" => "Language"); }
         if key == "prefs.main" { return @tr("prefs.main" => "Main mix"); }
         if key == "prefs.preview" { return @tr("prefs.preview" => "Preview"); }
         if key == "prefs.operator" { return @tr("prefs.operator" => "Operator"); }
-        if key == "prefs.click" { return @tr("prefs.click" => "Metronome"); }
         if key == "prefs.channels" { return @tr("prefs.channels" => "Channels"); }
         if key == "prefs.latency" { return @tr("prefs.latency" => "Latency (ms)"); }
         if key == "prefs.mic" { return @tr("prefs.mic" => "Voice microphone"); }
-        if key == "prefs.analysis" { return @tr("prefs.analysis" => "Audio analysis"); }
+        if key == "prefs.analysis" { return @tr("prefs.analysis" => "Audio source"); }
         if key == "prefs.grid" { return @tr("prefs.grid" => "Grid audio"); }
         if key == "prefs.mtcin" { return @tr("prefs.mtcin" => "MTC input"); }
         if key == "prefs.ltcin" { return @tr("prefs.ltcin" => "LTC input"); }
-        if key == "prefs.clock" { return @tr("prefs.clock" => "MIDI clock output"); }
         if key == "prefs.snap" { return @tr("prefs.snap" => "Snapshots"); }
         if key == "prefs.add" { return @tr("prefs.add" => "Add snapshots to project"); }
         if key == "prefs.reopen" { return @tr("prefs.reopen" => "Open the last project on launch"); }
         if key == "prefs.rec" { return @tr("prefs.rec" => "Recordings"); }
         if key == "prefs.d3d12" { return @tr("prefs.d3d12" => "Keep decoded video on the GPU (restart to apply)"); }
         if key == "prefs.frames" { return @tr("prefs.frames" => "Latency next time the output opens (frames)"); }
-        if key == "prefs.on" { return @tr("prefs.on" => "On"); }
         if key == "prefs.off" { return @tr("prefs.off" => "Off"); }
         if key == "prefs.default" { return @tr("prefs.default" => "System default"); }
         if key == "prefs.browse" { return @tr("prefs.browse" => "Choose…"); }
@@ -697,7 +671,81 @@ export global Words {
         if key == "voice.trimStart" { return @tr("voice.trimStart" => "Remove from beginning (ms)"); }
         if key == "voice.typeGenerated" { return @tr("voice.typeGenerated" => "AI Generated"); }
         if key == "voice.typeManual" { return @tr("voice.typeManual" => "Imported / Recorded"); }
-        return Words.label-more(key);
+        return key.starts-with("prefs.") ? Words.label-prefs(key) : Words.label-more(key);
+    }
+
+    // The page list of Preferences and its pages.
+    public pure function label-prefs(key: string) -> string {
+        if key == "prefs.group.show" { return @tr("prefs.group.show" => "Show"); }
+        if key == "prefs.group.audio" { return @tr("prefs.group.audio" => "Audio"); }
+        if key == "prefs.group.outputs" { return @tr("prefs.group.outputs" => "Outputs"); }
+        if key == "prefs.group.remote" { return @tr("prefs.group.remote" => "Remote control"); }
+        if key == "prefs.group.app" { return @tr("prefs.group.app" => "Application"); }
+        if key == "prefs.page.project" { return @tr("prefs.page.project" => "Project"); }
+        if key == "prefs.page.device" { return @tr("prefs.page.device" => "Device"); }
+        if key == "prefs.page.buses" { return @tr("prefs.page.buses" => "Audio outputs"); }
+        if key == "prefs.page.metronome" { return @tr("prefs.page.metronome" => "Metronome"); }
+        if key == "prefs.page.voice" { return @tr("prefs.page.voice" => "Voice operator"); }
+        if key == "prefs.page.analysis" { return @tr("prefs.page.analysis" => "Audio analysis"); }
+        if key == "prefs.page.video" { return @tr("prefs.page.video" => "Video"); }
+        if key == "prefs.page.ltc" { return @tr("prefs.page.ltc" => "LTC"); }
+        if key == "prefs.page.mtc" { return @tr("prefs.page.mtc" => "MTC"); }
+        if key == "prefs.page.clock" { return @tr("prefs.page.clock" => "MIDI clock"); }
+        if key == "prefs.page.osc" { return @tr("prefs.page.osc" => "OSC"); }
+        if key == "prefs.page.dmx" { return @tr("prefs.page.dmx" => "DMX"); }
+        if key == "prefs.page.midi" { return @tr("prefs.page.midi" => "MIDI"); }
+        if key == "prefs.page.oscin" { return @tr("prefs.page.oscin" => "OSC"); }
+        if key == "prefs.page.artnet" { return @tr("prefs.page.artnet" => "Art-Net"); }
+        if key == "prefs.page.web" { return @tr("prefs.page.web" => "Web remote"); }
+        if key == "prefs.page.timecode" { return @tr("prefs.page.timecode" => "Timecode input"); }
+        if key == "prefs.page.general" { return @tr("prefs.page.general" => "General"); }
+        if key == "prefs.page.keys" { return @tr("prefs.page.keys" => "Shortcuts"); }
+        if key == "prefs.page.capture" { return @tr("prefs.page.capture" => "Capture"); }
+        if key == "prefs.page.graphics" { return @tr("prefs.page.graphics" => "Graphics"); }
+        if key == "prefs.page.network" { return @tr("prefs.page.network" => "Network"); }
+        if key == "prefs.title.device" { return @tr("prefs.title.device" => "Audio device"); }
+        if key == "prefs.title.ltc" { return @tr("prefs.title.ltc" => "LTC outputs"); }
+        if key == "prefs.title.mtc" { return @tr("prefs.title.mtc" => "MTC outputs"); }
+        if key == "prefs.title.osc" { return @tr("prefs.title.osc" => "OSC destinations"); }
+        if key == "prefs.title.dmx" { return @tr("prefs.title.dmx" => "DMX destinations"); }
+        if key == "prefs.title.midi" { return @tr("prefs.title.midi" => "MIDI control"); }
+        if key == "prefs.title.oscin" { return @tr("prefs.title.oscin" => "OSC control"); }
+        if key == "prefs.title.artnet" { return @tr("prefs.title.artnet" => "Art-Net control"); }
+        if key == "prefs.projectHint" { return @tr("prefs.projectHint" => "These settings travel with the project."); }
+        if key == "prefs.deviceHint" { return @tr("prefs.deviceHint" => "Choose where the show sounds and which channels it uses."); }
+        if key == "prefs.busesHint" { return @tr("prefs.busesHint" => "Extra outputs that a track can play through. Their names travel with the project; devices and channels are saved on this computer."); }
+        if key == "prefs.metronomeHint" { return @tr("prefs.metronomeHint" => "Send the click to a dedicated pair of channels."); }
+        if key == "prefs.voiceHint" { return @tr("prefs.voiceHint" => "Generating speech uses credits from your ElevenLabs account. Saved audio plays offline."); }
+        if key == "prefs.analysisHint" { return @tr("prefs.analysisHint" => "The sound that audio-reactive effects follow."); }
+        if key == "prefs.videoHint" { return @tr("prefs.videoHint" => "Set the composition size and route displays in Advanced Output."); }
+        if key == "prefs.clockHint" { return @tr("prefs.clockHint" => "Sends the tempo to a MIDI device."); }
+        if key == "prefs.oscHint" { return @tr("prefs.oscHint" => "Where OSC tracks send their messages."); }
+        if key == "prefs.dmxHint" { return @tr("prefs.dmxHint" => "Where DMX tracks send their light. Choose the network it leaves by under Application, Network."); }
+        if key == "prefs.midiHint" { return @tr("prefs.midiHint" => "Assign the pads and buttons of a controller to actions."); }
+        if key == "prefs.oscinHint" { return @tr("prefs.oscinHint" => "Other applications can control playback with OSC messages. Enable it only on a network you trust."); }
+        if key == "prefs.artnetHint" { return @tr("prefs.artnetHint" => "A lighting console can control Xhape over Art-Net. Enable it only on a network you trust."); }
+        if key == "prefs.timecodeHint" { return @tr("prefs.timecodeHint" => "Where the timecode that an external device sends comes in."); }
+        if key == "prefs.captureHint" { return @tr("prefs.captureHint" => "Where snapshots and recordings are saved on this computer."); }
+        if key == "prefs.graphicsHint" { return @tr("prefs.graphicsHint" => "How video is decoded and shown on this computer."); }
+        if key == "prefs.device" { return @tr("prefs.device" => "Device"); }
+        if key == "prefs.name" { return @tr("prefs.name" => "Name"); }
+        if key == "prefs.host" { return @tr("prefs.host" => "Host or IP address"); }
+        if key == "prefs.projectName" { return @tr("prefs.projectName" => "Project name"); }
+        if key == "prefs.protocol" { return @tr("prefs.protocol" => "Protocol"); }
+        if key == "prefs.action" { return @tr("prefs.action" => "Action"); }
+        if key == "prefs.addBus" { return @tr("prefs.addBus" => "Add audio output"); }
+        if key == "prefs.newBus" { return @tr("prefs.newBus" => "Output"); }
+        if key == "prefs.addOsc" { return @tr("prefs.addOsc" => "Add OSC destination"); }
+        if key == "prefs.addDmx" { return @tr("prefs.addDmx" => "Add DMX destination"); }
+        if key == "prefs.inProject" { return @tr("prefs.inProject" => "This project"); }
+        if key == "prefs.inComputer" { return @tr("prefs.inComputer" => "This computer"); }
+        if key == "prefs.sendClick" { return @tr("prefs.sendClick" => "Use the metronome in this project"); }
+        if key == "prefs.sendClock" { return @tr("prefs.sendClock" => "Send MIDI clock in this project"); }
+        if key == "prefs.projectLevel" { return @tr("prefs.projectLevel" => "Saved in the project"); }
+        if key == "prefs.oscOn" { return @tr("prefs.oscOn" => "Listen for OSC"); }
+        if key == "prefs.oscTcp" { return @tr("prefs.oscTcp" => "Also listen over TCP"); }
+        if key == "prefs.artnetOn" { return @tr("prefs.artnetOn" => "Listen for Art-Net"); }
+        return key;
     }
 
     // The messages of the prepared show and its dialogs, in a function of their own: one long chain of rows is

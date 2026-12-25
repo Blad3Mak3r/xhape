@@ -94,13 +94,7 @@ pub(super) fn rows(data: &Data, w: &Window, rows: &mut Vec<PreferenceRow>) {
         .map(|web| web.prefs.clone())
         .unwrap_or_default();
     let state = data.web.as_ref().map(|web| &web.state);
-    let mut on = select(
-        "web",
-        t("web.on"),
-        vec![t("off"), t("on")],
-        Some(usize::from(prefs.enabled)),
-        Default::default(),
-    );
+    let mut on = toggle("web", t("web.on"), prefs.enabled);
     on.fault = matches!(state, Some(LinkState::Missing | LinkState::Error(_)));
     on.detail = t(match state {
         Some(LinkState::Missing) => "web.gone",
@@ -110,6 +104,7 @@ pub(super) fn rows(data: &Data, w: &Window, rows: &mut Vec<PreferenceRow>) {
     rows.push(on);
     rows.push(PreferenceRow {
         id: "web.port".into(),
+        short: true,
         label: t("web.port"),
         value: prefs.port.to_string().into(),
         ..Default::default()
@@ -127,7 +122,7 @@ pub(super) fn rows(data: &Data, w: &Window, rows: &mut Vec<PreferenceRow>) {
         chosen.map(place).unwrap_or_default().into(),
     ));
 
-    let mode = data.web_mode.unwrap_or(Mode::Cue);
+    let mode = data.mode.unwrap_or(Mode::Cue);
     let roles = mode.roles();
     let mut group = None;
     for device in data.web.iter().flat_map(|web| &web.devices) {
@@ -219,7 +214,7 @@ pub(super) fn apply(
                 -4 => app.web_ban(id),
                 -1 => app.web_forget(id),
                 _ => {
-                    let roles = data.web_mode.unwrap_or(Mode::Cue).roles();
+                    let roles = data.mode.unwrap_or(Mode::Cue).roles();
                     // "No access" is not offered to one that waits.
                     let at = index as usize + usize::from(waits);
                     let role = *roles.get(at).ok_or("prefs.invalid")?;

@@ -1,6 +1,7 @@
 //! The controls of the main window: which method of the editor each callback calls.
 
 use super::*;
+use crate::preferences::Page;
 
 impl CueEditor {
     pub(super) fn wire(self: &Rc<Self>) {
@@ -8,7 +9,9 @@ impl CueEditor {
         let weak = Rc::downgrade(self);
         self.window.on_lamp_clicked(move |i| {
             if let Some(e) = weak.upgrade() {
-                e.with_shell(|s| s.preferences(if i == 0 { 0 } else { 1 }));
+                e.with_shell(|s| {
+                    s.preferences([Page::Device, Page::Ltc, Page::Mtc][i.clamp(0, 2) as usize])
+                });
             }
         });
         crate::media::wire!(self);

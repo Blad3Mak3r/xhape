@@ -1,6 +1,8 @@
 //! One machine settings window shared by both editors. Hardware queries run on a worker.
 use crate::advanced::Host;
-use crate::{MenuEntry, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor};
+use crate::{
+    MenuEntry, PreferencePage, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor,
+};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
 use std::sync::{Arc, Mutex};
@@ -17,11 +19,112 @@ use xhape_engine::network::{self, NetworkInterface};
 
 mod web;
 
-/// The place of the web remote in [`PAGES`].
-pub(crate) const WEB_PAGE: i32 = 4;
-const PAGES: [&str; 10] = [
-    "audio", "sync", "inputs", "control", "web", "network", "video", "keys", "voices", "general",
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Page {
+    Project,
+    Device,
+    Buses,
+    Metronome,
+    Voice,
+    Analysis,
+    Video,
+    Ltc,
+    Mtc,
+    Clock,
+    Osc,
+    Dmx,
+    Midi,
+    OscIn,
+    Artnet,
+    Web,
+    TimecodeIn,
+    General,
+    Keys,
+    Capture,
+    Graphics,
+    Network,
+}
+
+/// The groups of the page list, in order.
+const GROUPS: [&str; 5] = ["show", "audio", "outputs", "remote", "app"];
+
+/// Every page: the key of its words, its group and the only kind of show that has a use for it.
+const PAGES: [(Page, &str, &str, Option<Mode>); 22] = [
+    (Page::Project, "project", "show", None),
+    (Page::Device, "device", "audio", None),
+    (Page::Buses, "buses", "audio", Some(Mode::Cue)),
+    (Page::Metronome, "metronome", "audio", Some(Mode::Cue)),
+    (Page::Voice, "voice", "audio", Some(Mode::Cue)),
+    (Page::Analysis, "analysis", "audio", Some(Mode::Vj)),
+    (Page::Video, "video", "outputs", None),
+    (Page::Ltc, "ltc", "outputs", None),
+    (Page::Mtc, "mtc", "outputs", None),
+    (Page::Clock, "clock", "outputs", None),
+    (Page::Osc, "osc", "outputs", Some(Mode::Cue)),
+    (Page::Dmx, "dmx", "outputs", Some(Mode::Cue)),
+    (Page::Midi, "midi", "remote", None),
+    (Page::OscIn, "oscin", "remote", None),
+    (Page::Artnet, "artnet", "remote", None),
+    (Page::Web, "web", "remote", None),
+    (Page::TimecodeIn, "timecode", "remote", Some(Mode::Vj)),
+    (Page::General, "general", "app", None),
+    (Page::Keys, "keys", "app", None),
+    (Page::Capture, "capture", "app", Some(Mode::Vj)),
+    (Page::Graphics, "graphics", "app", None),
+    (Page::Network, "network", "app", None),
 ];
+
+impl Page {
+    /// Its place in [`PAGES`], which is how the window names it.
+    pub(crate) fn index(self) -> i32 {
+        PAGES.iter().position(|(page, ..)| *page == self).unwrap() as i32
+    }
+
+    fn at(index: i32) -> (Self, &'static str, &'static str) {
+        let (page, key, group, _) = PAGES[(index.max(0) as usize).min(PAGES.len() - 1)];
+        (page, key, group)
+    }
+}
+
+/// The bit of `group` in the window's `folded`.
+fn fold_bit(group: &str) -> i32 {
+    1 << GROUPS.iter().position(|name| *name == group).unwrap()
+}
+
+/// Draws the page list: the groups and, under the open ones, the pages a show of `mode` has.
+fn draw_pages(w: &Window, mode: Mode) {
+    let (_, chosen, chosen_group) = Page::at(w.get_page());
+    let mut list: Vec<PreferencePage> = Vec::new();
+    for name in GROUPS {
+        let open = w.get_folded() & fold_bit(name) == 0;
+        let head = list.len() as i32;
+        list.push(PreferencePage {
+            label: label(w, &format!("group.{name}")),
+            group: true,
+            open,
+            head,
+            chosen: !open && name == chosen_group,
+            page: fold_bit(name),
+        });
+        let pages = PAGES.iter().enumerate();
+        list.extend(
+            pages
+                .filter(|(_, (_, _, group, only))| {
+                    open && *group == name && only.is_none_or(|only| only == mode)
+                })
+                .map(|(i, (_, key, ..))| PreferencePage {
+                    label: label(w, &format!("page.{key}")),
+                    head,
+                    chosen: *key == chosen,
+                    page: i as i32,
+                    ..Default::default()
+                }),
+        );
+    }
+    let at = list.iter().position(|row| row.chosen).unwrap_or_default();
+    w.set_chosen_row(at as i32);
+    w.set_pages(ModelRc::from(list.as_slice()));
+}
 
 #[derive(Default, Clone)]
 struct Data {
@@ -35,9 +138,11 @@ struct Data {
     /// What the NDI runtime of this computer says of itself, when there is one.
     ndi: Option<String>,
     web: Option<WebView>,
-    /// The mode whose roles the devices are given.
-    web_mode: Option<Mode>,
+    /// The kind of show that is open, which says what pages there are and whose roles the devices are given.
+    mode: Option<Mode>,
     buses: Vec<(String, String)>,
+    osc: Vec<xhape_project::OscDestination>,
+    dmx: Vec<xhape_project::DmxDestination>,
     ltc: Vec<xhape_project::LtcSignal>,
     mtc: Vec<xhape_project::MtcSignal>,
     midi_clock: bool,
@@ -86,6 +191,16 @@ fn select(
     }
 }
 
+fn toggle(id: &str, title: SharedString, on: bool) -> PreferenceRow {
+    PreferenceRow {
+        id: id.into(),
+        label: title,
+        toggle: true,
+        current: i32::from(on),
+        ..Default::default()
+    }
+}
+
 fn midi_ports(names: &[String]) -> Vec<(usize, &str)> {
     names
         .iter()
@@ -116,7 +231,7 @@ impl Data {
 
     fn scan_web(&mut self, app: &Arc<App>) {
         self.web = Some(app.web_view());
-        self.web_mode = Some(app.web_mode());
+        self.mode = Some(app.web_mode());
     }
 
     fn channel_count(&self, name: &str) -> u16 {
@@ -128,38 +243,103 @@ impl Data {
             .find(|(n, _)| n == name)
             .map_or(0, |(_, n)| *n)
     }
+
+    /// The channels of the audio inputs to choose from, after `first`.
+    fn inputs(
+        &self,
+        w: &Window,
+        id: &str,
+        first: &[&str],
+        current: Option<usize>,
+    ) -> PreferenceRow {
+        let mut items: Vec<_> = first.iter().map(|key| label(w, key)).collect();
+        items.extend(
+            self.inputs
+                .iter()
+                .map(|i| format!("{} · {}", i.device, i.channel).into()),
+        );
+        select(id, label(w, id), items, current, label(w, "missing"))
+    }
+
+    fn input(&self, w: &Window, id: &str, chosen: Option<&Microphone>) -> PreferenceRow {
+        let current = match chosen {
+            None => Some(0),
+            Some(m) => self.inputs.iter().position(|x| x == m).map(|i| i + 1),
+        };
+        self.inputs(w, id, &["off"], current)
+    }
+
+    fn analysis(&self, w: &Window) -> PreferenceRow {
+        let current = match self.prefs.analysis.clone().unwrap_or_default() {
+            AnalysisSource::Off => Some(0),
+            AnalysisSource::Grid => Some(1),
+            AnalysisSource::Input {
+                driver,
+                device,
+                channel,
+            } => {
+                let mic = Microphone {
+                    driver,
+                    device,
+                    channel,
+                };
+                self.inputs.iter().position(|x| *x == mic).map(|i| i + 2)
+            }
+        };
+        self.inputs(w, "analysis", &["off", "grid"], current)
+    }
+
     fn draw(&self, w: &Window) {
-        let page = PAGES
-            .get(w.get_page() as usize)
-            .copied()
-            .unwrap_or("project");
-        w.global::<crate::ProjectOutputs>()
-            .set_active(page == "project");
-        w.global::<crate::ProjectOutputs>()
-            .set_project_name(self.project_name.as_str().into());
+        let (page, key, _) = Page::at(w.get_page());
         let p = &self.prefs;
         let t = |key: &str| label(w, key);
-        let pages = PAGES.map(t);
-        w.set_pages(ModelRc::from(pages.as_slice()));
-        w.set_hint(t(&format!("{page}Hint")));
-        w.set_shortcuts(page == "keys");
-        w.set_voices(page == "voices");
-        let web = self.web.as_ref().filter(|_| page == "web");
+        draw_pages(w, self.mode.unwrap_or(Mode::Cue));
+        w.set_heading(t(&match page {
+            // Their names in the list lean on that of the group.
+            Page::Device
+            | Page::Ltc
+            | Page::Mtc
+            | Page::Osc
+            | Page::Dmx
+            | Page::Midi
+            | Page::OscIn
+            | Page::Artnet => format!("title.{key}"),
+            _ => format!("page.{key}"),
+        }));
+        w.set_hint(match page {
+            Page::Ltc | Page::Mtc => word(w, &format!("setup.{key}.intro")),
+            _ => t(&format!("{key}Hint")),
+        });
+        w.set_in_project(matches!(
+            page,
+            Page::Project | Page::Osc | Page::Dmx | Page::Video
+        ));
+        w.set_shortcuts(page == Page::Keys);
+        w.set_voices(page == Page::Voice);
+        w.set_web_page(page == Page::Web);
+        let web = self.web.as_ref().filter(|_| page == Page::Web);
         web::draw_address(w, web.and_then(|web| web.url.as_deref()));
         let mut rows = vec![];
-        let toggle = |id: &str, title: SharedString, on: bool| {
-            select(
-                id,
-                title,
-                vec![t("off"), t("on")],
-                Some(usize::from(on)),
-                Default::default(),
-            )
-        };
         let field = |id: &str, title: SharedString, value: String| PreferenceRow {
             id: id.into(),
             label: title,
             value: value.into(),
+            ..Default::default()
+        };
+        let number = |id: &str, title: SharedString, value: String| PreferenceRow {
+            short: true,
+            ..field(id, title, value)
+        };
+        // A value of the project, edited through its undo history instead of saved on this computer.
+        let owned = |row: PreferenceRow, signal: &crate::ProjectRoute| PreferenceRow {
+            project: true,
+            signal: signal.clone(),
+            ..row
+        };
+        let add = |title: SharedString, signal: crate::ProjectRoute| PreferenceRow {
+            add: true,
+            label: title,
+            signal,
             ..Default::default()
         };
         let devices = |id: &str, title: SharedString, name: Option<&str>| {
@@ -213,9 +393,25 @@ impl Data {
                     format!("{} · {}", selected.map_or("", |s| s.0), t("missing")).into(),
                 )
             };
+        let audio_route = |rows: &mut Vec<PreferenceRow>,
+                           id: &str,
+                           title: SharedString,
+                           route: Option<&xhape_project::AudioOutput>| {
+            rows.push(devices(id, title, route.map(|a| a.device_name.as_str())));
+            if let Some(a) = route
+                && self.channel_count(&a.device_name) > 0
+            {
+                let chosen: Vec<_> = a.channels.iter().map(u16::to_string).collect();
+                let id = format!("{id}.channels");
+                rows.push(channel(&id, &a.device_name, chosen.join("-"), false));
+            }
+        };
         match page {
-            "project" => {}
-            "audio" => {
+            Page::Project => rows.push(owned(
+                field("project-name", t("projectName"), self.project_name.clone()),
+                &Default::default(),
+            )),
+            Page::Device => {
                 let mut drivers = vec![t("default")];
                 drivers.extend(
                     self.drivers
@@ -233,73 +429,76 @@ impl Data {
                     current,
                     t("missing"),
                 ));
-                rows[0].group = t("audioGroup");
-                if let Some(gain) = self.gain {
-                    let mut row = field("gain", t("gain"), gain.to_string());
-                    row.signal.kind = "level".into();
-                    row.signal.id = "gain".into();
-                    rows.push(row);
-                }
-                let fixed = [
-                    ("audio", "main", &p.audio),
-                    ("preview", "preview", &p.preview),
-                    ("operator", "operator", &p.operator),
-                    ("metronome", "click", &p.metronome),
-                ];
-                let buses = self.buses.iter().map(|(id, name)| {
-                    (
-                        format!("bus:{id}"),
-                        SharedString::from(name.as_str()),
-                        p.audio_routes.get(id),
-                    )
-                });
-                for (id, title, route) in fixed
-                    .into_iter()
-                    .map(|(id, key, r)| (id.to_string(), t(key), r.as_ref()))
-                    .chain(buses)
-                {
-                    rows.push(devices(&id, title, route.map(|a| a.device_name.as_str())));
-                    if let Some(a) = route
-                        && self.channel_count(&a.device_name) > 0
-                    {
-                        rows.push(channel(
-                            &format!("{id}.channels"),
-                            &a.device_name,
-                            a.channels
-                                .iter()
-                                .map(u16::to_string)
-                                .collect::<Vec<_>>()
-                                .join("-"),
-                            false,
-                        ));
-                    }
+                audio_route(&mut rows, "audio", t("main"), p.audio.as_ref());
+                if self.mode != Some(Mode::Vj) {
+                    audio_route(&mut rows, "preview", t("preview"), p.preview.as_ref());
                 }
             }
-            "sync" => {
+            Page::Buses => {
+                for (id, name) in &self.buses {
+                    let signal = route("bus", id, name);
+                    let mut title = owned(field("name", t("name"), name.clone()), &signal);
+                    title.group = name.as_str().into();
+                    title.remove = id.as_str().into();
+                    rows.push(title);
+                    let place = p.audio_routes.get(id);
+                    audio_route(&mut rows, &format!("bus:{id}"), t("device"), place);
+                }
+                let taken: Vec<_> = self.buses.iter().map(|(_, name)| name.as_str()).collect();
+                rows.push(add(
+                    t("addBus"),
+                    route("bus", "", &free_name(&t("newBus"), &taken)),
+                ));
+            }
+            Page::Metronome => {
+                let signal = crate::ProjectRoute {
+                    host: "click".into(),
+                    ..route("signal", "", "")
+                };
+                rows.push(owned(
+                    toggle("click", t("sendClick"), self.gain.is_some()),
+                    &signal,
+                ));
+                rows[0].group = t("inProject");
+                if let Some(gain) = self.gain {
+                    rows.push(owned(
+                        number("gain", t("gain"), gain.to_string()),
+                        &route("level", "gain", ""),
+                    ));
+                }
+                let first = rows.len();
+                audio_route(&mut rows, "metronome", t("device"), p.metronome.as_ref());
+                rows[first].group = t("inComputer");
+            }
+            Page::TimecodeIn => {
+                rows.push(self.input(w, "ltcin", p.ltc_in.as_ref()));
                 rows.push(ports(
                     "mtcin",
                     t("mtcin"),
                     &self.ports,
                     p.mtc_in.as_deref().map(|n| (n, 0)),
                 ));
+            }
+            Page::Clock => {
+                rows.push(owned(
+                    toggle("clock", t("sendClock"), self.midi_clock),
+                    &crate::ProjectRoute {
+                        host: "clock".into(),
+                        ..route("clock", "", "")
+                    },
+                ));
+                rows[0].group = t("inProject");
                 rows.push(ports(
                     "clock",
-                    t("clock"),
+                    word(w, "out.mtcPort"),
                     &self.midi,
                     p.midi_clock
                         .as_ref()
                         .map(|r| (r.port_name.as_str(), r.port_index)),
                 ));
-                rows[1].signal = crate::ProjectRoute {
-                    kind: "clock".into(),
-                    host: "clock".into(),
-                    id: if self.midi_clock {
-                        "clock".into()
-                    } else {
-                        Default::default()
-                    },
-                    ..Default::default()
-                };
+                rows[1].group = t("inComputer");
+            }
+            Page::Ltc => {
                 for signal in &self.ltc {
                     let slot = signal.slot;
                     let route = p.ltc.get(&slot);
@@ -310,6 +509,7 @@ impl Data {
                     );
                     device.group = format!("LTC {slot}").into();
                     device.signal = signal_row("LTC", Some(slot));
+                    device.remove = device.signal.id.clone();
                     rows.push(device);
                     if let Some(r) = route {
                         if self.channel_count(&r.device_name) > 0 {
@@ -320,13 +520,13 @@ impl Data {
                                 true,
                             ));
                         }
-                        rows.push(field(
+                        rows.push(number(
                             &format!("ltc.{slot}.offset"),
                             t("latency"),
                             r.offset_ms.unwrap_or_default().to_string(),
                         ));
                     }
-                    let mut level = field(
+                    let level = number(
                         &format!("level.{slot}"),
                         word(w, "out.ltcLevel"),
                         signal
@@ -334,11 +534,15 @@ impl Data {
                             .unwrap_or(xhape_project::DEFAULT_LTC_LEVEL)
                             .to_string(),
                     );
-                    level.signal = signal_row("LTC", Some(slot));
-                    level.signal.kind = "level".into();
+                    let mut signal = signal_row("LTC", Some(slot));
+                    signal.kind = "level".into();
+                    let mut level = owned(level, &signal);
+                    level.detail = t("projectLevel");
                     rows.push(level);
                 }
-                rows.push(add_signal(w, "LTC"));
+                rows.push(add(word(w, "setup.ltc.add"), signal_row("LTC", None)));
+            }
+            Page::Mtc => {
                 for signal in &self.mtc {
                     let slot = signal.slot;
                     let route = p.mtc.get(&slot);
@@ -350,59 +554,77 @@ impl Data {
                     );
                     port.group = format!("MTC {slot}").into();
                     port.signal = signal_row("MTC", Some(slot));
+                    port.remove = port.signal.id.clone();
                     rows.push(port);
                     if let Some(r) = route {
-                        rows.push(field(
+                        rows.push(number(
                             &format!("mtc.{slot}.offset"),
                             t("latency"),
                             r.offset_ms.unwrap_or_default().to_string(),
                         ));
                     }
                 }
-                rows.push(add_signal(w, "MTC"));
+                rows.push(add(word(w, "setup.mtc.add"), signal_row("MTC", None)));
             }
-            "inputs" => {
-                let source = p.analysis.clone().unwrap_or_default();
-                let analysis = match &source {
-                    AnalysisSource::Input {
-                        driver,
-                        device,
-                        channel,
-                    } => Some(Microphone {
-                        driver: driver.clone(),
-                        device: device.clone(),
-                        channel: *channel,
-                    }),
-                    _ => None,
-                };
-                for (id, mic) in [
-                    ("mic", p.microphone.as_ref()),
-                    ("ltcin", p.ltc_in.as_ref()),
-                    ("analysis", analysis.as_ref()),
-                ] {
-                    let mut items = vec![t("off")];
-                    if id == "analysis" {
-                        items.push(t("grid"));
-                    }
-                    let current = match mic {
-                        Some(m) => self
-                            .inputs
-                            .iter()
-                            .position(|x| x == m)
-                            .map(|i| i + items.len()),
-                        None => Some(usize::from(
-                            id == "analysis" && source == AnalysisSource::Grid,
-                        )),
+            Page::Osc => {
+                for target in &self.osc {
+                    let signal = crate::ProjectRoute {
+                        host: target.host.as_str().into(),
+                        number: target.port.to_string().into(),
+                        ..route("osc", &target.id, &target.name)
                     };
-                    items.extend(
-                        self.inputs
-                            .iter()
-                            .map(|i| format!("{} · {}", i.device, i.channel).into()),
-                    );
-                    rows.push(select(id, t(id), items, current, t("missing")));
+                    let mut name = field("name", t("name"), target.name.clone());
+                    name.group = target.name.as_str().into();
+                    name.remove = signal.id.clone();
+                    let port = number("number", t("port"), target.port.to_string());
+                    for row in [name, field("host", t("host"), target.host.clone()), port] {
+                        rows.push(owned(row, &signal));
+                    }
                 }
+                let taken: Vec<_> = self.osc.iter().map(|d| d.name.as_str()).collect();
+                rows.push(add(
+                    t("addOsc"),
+                    crate::ProjectRoute {
+                        host: "127.0.0.1".into(),
+                        number: "8000".into(),
+                        ..route("osc", "", &free_name("OSC", &taken))
+                    },
+                ));
             }
-            "control" => {
+            Page::Dmx => {
+                for target in &self.dmx {
+                    let sacn = target.protocol == xhape_project::DmxProtocol::Sacn;
+                    let signal = crate::ProjectRoute {
+                        host: target.host.as_str().into(),
+                        sacn,
+                        ..route("dmx", &target.id, &target.name)
+                    };
+                    let mut name = field("name", t("name"), target.name.clone());
+                    name.group = target.name.as_str().into();
+                    name.remove = signal.id.clone();
+                    let protocol = select(
+                        "sacn",
+                        t("protocol"),
+                        vec!["Art-Net".into(), "sACN".into()],
+                        Some(usize::from(sacn)),
+                        Default::default(),
+                    );
+                    let host = field("host", t("host"), target.host.clone());
+                    for row in [name, protocol, host] {
+                        rows.push(owned(row, &signal));
+                    }
+                }
+                let taken: Vec<_> = self.dmx.iter().map(|d| d.name.as_str()).collect();
+                rows.push(add(
+                    t("addDmx"),
+                    crate::ProjectRoute {
+                        host: "127.0.0.1".into(),
+                        ..route("dmx", "", &free_name("DMX", &taken))
+                    },
+                ));
+            }
+            Page::Analysis => rows.push(self.analysis(w)),
+            Page::Midi => {
                 let c = &self.control;
                 rows.push(ports(
                     "midi",
@@ -456,16 +678,18 @@ impl Data {
                 for (i, b) in c.midi.bindings.iter().enumerate() {
                     let prefix = format!("binding.{i}");
                     let current = bindings::action_index(b.action);
-                    let trigger = bindings::trigger_label(b.trigger);
-                    rows.push(select(
+                    let mut action = select(
                         &format!("{prefix}.action"),
-                        trigger.as_str().into(),
+                        t("action"),
                         actions(),
                         Some(current),
                         Default::default(),
-                    ));
+                    );
+                    action.group = bindings::trigger_label(b.trigger).into();
+                    action.remove = format!("{prefix}.remove").into();
+                    rows.push(action);
                     if let Some(value) = bindings::value(b.action) {
-                        rows.push(field(
+                        rows.push(number(
                             &format!("{prefix}.value"),
                             word(
                                 w,
@@ -479,7 +703,7 @@ impl Data {
                             Feedback::preset(c.midi.port_name.as_deref().unwrap_or_default())
                         });
                         for (key, n) in [("on", feedback.on), ("off", feedback.off)] {
-                            rows.push(field(
+                            rows.push(number(
                                 &format!("{prefix}.{key}"),
                                 word(w, &format!("setup.control.feedback.{key}")),
                                 n.to_string(),
@@ -494,26 +718,26 @@ impl Data {
                             });
                         }
                     }
-                    rows.push(PreferenceRow {
-                        id: format!("{prefix}.remove").into(),
-                        label: trigger.into(),
-                        command: t("remove"),
-                        ..Default::default()
-                    });
                 }
-                rows.push(toggle("osc", "OSC".into(), c.osc.enabled));
-                rows.push(field("port", t("port"), c.osc.port.to_string()));
+            }
+            Page::OscIn => {
+                let c = &self.control;
+                rows.push(toggle("osc", t("oscOn"), c.osc.enabled));
+                rows.push(number("port", t("port"), c.osc.port.to_string()));
                 rows.push(toggle("oscnet", t("oscNetwork"), c.osc.from_network()));
-                rows.push(toggle("tcp", "OSC · TCP".into(), c.osc.tcp_enabled));
-                rows.push(toggle("artnet", "DMX · Art-Net".into(), c.artnet.enabled));
-                rows.push(field(
+                rows.push(toggle("tcp", t("oscTcp"), c.osc.tcp_enabled));
+            }
+            Page::Artnet => {
+                let c = &self.control;
+                rows.push(toggle("artnet", t("artnetOn"), c.artnet.enabled));
+                rows.push(number(
                     "universe",
                     t("universe"),
                     c.artnet.universe.map(|v| v.to_string()).unwrap_or_default(),
                 ));
             }
-            "web" => web::rows(self, w, &mut rows),
-            "network" => {
+            Page::Web => web::rows(self, w, &mut rows),
+            Page::Network => {
                 let chosen = p.lighting_network.as_ref();
                 let place = |i: &NetworkInterface| format!("{} · {}", i.name, i.address);
                 let mut items = vec![t("automatic")];
@@ -555,8 +779,8 @@ impl Data {
                     ..Default::default()
                 });
             }
-            "video" => {
-                let mut size = field(
+            Page::Video => {
+                let mut size = number(
                     "composition",
                     t("size"),
                     self.composition
@@ -564,15 +788,15 @@ impl Data {
                         .unwrap_or_default(),
                 );
                 size.detail = t("sizeHelp");
-                size.signal.kind = "level".into();
-                size.signal.id = "composition".into();
-                rows.push(size);
+                rows.push(owned(size, &route("level", "composition", "")));
                 rows.push(PreferenceRow {
                     id: "advanced".into(),
                     label: word(w, "vj.menu.output"),
                     command: word(w, "vj.menu.advancedOutput"),
                     ..Default::default()
                 });
+            }
+            Page::Capture => {
                 for (id, dir, default, intro) in [
                     (
                         "snap",
@@ -598,6 +822,8 @@ impl Data {
                     });
                 }
                 rows.push(toggle("add", t("add"), p.snapshot_media));
+            }
+            Page::Graphics => {
                 if graphics::state().d3d12_decode_configurable {
                     rows.push(toggle("d3d12", t("d3d12"), self.d3d12));
                 }
@@ -609,7 +835,7 @@ impl Data {
                     Default::default(),
                 ));
             }
-            "voices" => {
+            Page::Voice => {
                 let mut options = vec![word(w, "voice.none")];
                 options.extend(
                     self.voices
@@ -631,8 +857,10 @@ impl Data {
                     chosen,
                     p.voice.clone().unwrap_or_default().into(),
                 ));
+                audio_route(&mut rows, "operator", t("operator"), p.operator.as_ref());
+                rows.push(self.input(w, "mic", p.microphone.as_ref()));
             }
-            "keys" => {
+            Page::Keys => {
                 let mut group = "";
                 for a in &p.keymap {
                     let title = word(w, &format!("shortcuts.action.{}", a.id));
@@ -669,7 +897,7 @@ impl Data {
                     });
                 }
             }
-            _ => {
+            Page::General => {
                 rows.push(toggle("reopen", t("reopen"), p.reopen_last.unwrap_or(true)));
                 let mut row = select(
                     "language",
@@ -695,17 +923,14 @@ impl Data {
                 "audio" => "setup.audio.note",
                 "preview" => "setup.audio.previewNote",
                 "operator" => "prefs.operatorHelp",
-                "metronome" => "prefs.clickHelp",
                 "mtcin" => "prefs.mtcHelp",
-                "clock" => "prefs.clockHelp",
                 "ltcin" => "prefs.ltcHelp",
-                "analysis" => "prefs.analysisHelp",
                 "mic" => "prefs.micHelp",
                 _ => continue,
             };
             row.detail = word(w, help);
         }
-        if page == "control" {
+        if matches!(page, Page::Midi | Page::OscIn | Page::Artnet) {
             for (id, link) in ["midi", "osc", "artnet"].into_iter().zip(&self.links) {
                 if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
                     row.detail = match link {
@@ -733,15 +958,21 @@ fn signal_row(kind: &str, slot: Option<u32>) -> crate::ProjectRoute {
     }
 }
 
-fn add_signal(w: &Window, kind: &str) -> PreferenceRow {
-    let key = kind.to_lowercase();
-    PreferenceRow {
-        id: format!("add.{key}").into(),
-        label: word(w, &format!("setup.{key}.add")),
-        detail: word(w, &format!("setup.{key}.intro")),
-        signal: signal_row(kind, None),
+fn route(kind: &str, id: &str, name: &str) -> crate::ProjectRoute {
+    crate::ProjectRoute {
+        kind: kind.into(),
+        id: id.into(),
+        name: name.into(),
         ..Default::default()
     }
+}
+
+/// `base` with the first number that no other name has.
+fn free_name(base: &str, taken: &[&str]) -> String {
+    (1..)
+        .map(|n| format!("{base} {n}"))
+        .find(|name| !taken.iter().any(|t| t.eq_ignore_ascii_case(name)))
+        .unwrap()
 }
 
 pub(crate) fn timecode_op(
@@ -779,6 +1010,8 @@ pub(crate) fn timecode_op(
 
 impl Data {
     fn read_outputs(&mut self, out: xhape_project::ShowOutputs) {
+        self.osc = out.osc;
+        self.dmx = out.dmx;
         self.buses = out.audio.into_iter().map(|b| (b.id, b.name)).collect();
         self.ltc = out.ltc;
         self.mtc = out.mtc;
@@ -1213,9 +1446,11 @@ pub fn create(
     w.global::<Theme>().set_font_ui(ui.as_str().into());
     w.global::<Theme>()
         .set_font_measure(measure.as_str().into());
-    let data = Arc::new(Mutex::new(Data::default()));
+    let data = Arc::new(Mutex::new(Data {
+        mode: Some(if vj.is_some() { Mode::Vj } else { Mode::Cue }),
+        ..Default::default()
+    }));
     let output = w.global::<crate::ProjectOutputs>();
-    output.set_available(editor.is_some() || vj.is_some());
     let owner = editor.clone();
     let backend = app.clone();
     let weak = w.as_weak();
@@ -1260,9 +1495,6 @@ pub fn create(
         };
         match result {
             Ok(()) => {
-                if let Some(editor) = editor {
-                    editor.draw_outputs(&w);
-                }
                 let mut state = shared.lock().unwrap();
                 if let Ok(Some(doc)) = backend.project_document() {
                     state.read_outputs(doc.project.output);
@@ -1310,19 +1542,22 @@ pub fn create(
             learning.control_learn(false);
             w.set_learning(false);
             w.set_page(page);
-            if page == PAGES.len() as i32
-                && let Some(editor) = editor.as_ref().and_then(|e| e.upgrade())
-            {
-                editor.draw_outputs(&w);
-                w.set_notice(label(&w, "saveProject"));
-            } else {
-                w.set_notice(Default::default());
-            }
+            // A page opened from elsewhere shows where it is.
+            w.set_folded(w.get_folded() & !fold_bit(Page::at(page).2));
+            w.set_notice(Default::default());
             w.invoke_captured();
             w.set_failed(false);
             let mut state = shared.lock().unwrap();
             state.filter.clear();
             state.draw(&w);
+        }
+    });
+    let weak = w.as_weak();
+    let shared = data.clone();
+    w.on_fold(move |bit| {
+        if let Some(w) = weak.upgrade() {
+            w.set_folded(w.get_folded() ^ bit);
+            draw_pages(&w, shared.lock().unwrap().mode.unwrap_or(Mode::Cue));
         }
     });
     let weak = w.as_weak();
@@ -1354,8 +1589,8 @@ pub fn create(
             let _ = weak.upgrade_in_event_loop(move |w| {
                 let mut state = shared.lock().unwrap();
                 state.web = Some(view);
-                state.web_mode = Some(mode);
-                if PAGES.get(w.get_page() as usize) == Some(&"web") {
+                state.mode = Some(mode);
+                if w.get_page() == Page::Web.index() {
                     state.draw(&w);
                 }
             });
@@ -1497,6 +1732,34 @@ mod tests {
     }
 
     #[test]
+    fn the_page_list_folds_and_keeps_the_pages_of_the_other_show_out() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Window::new().unwrap();
+        w.set_page(Page::Ltc.index());
+        let listed = |mode| {
+            draw_pages(&w, mode);
+            let rows: Vec<_> = w.get_pages().iter().collect();
+            assert!(rows.iter().all(|r| !r.label.starts_with("prefs.")));
+            assert_eq!(rows.iter().filter(|r| r.group).count(), GROUPS.len());
+            assert_eq!(rows.iter().filter(|r| r.chosen).count(), 1);
+            assert!(rows[w.get_chosen_row() as usize].chosen);
+            rows
+        };
+        let has = |rows: &[PreferencePage], page: Page| {
+            rows.iter().any(|r| !r.group && r.page == page.index())
+        };
+        let (cue, vj) = (listed(Mode::Cue), listed(Mode::Vj));
+        assert!(has(&cue, Page::Metronome) && !has(&vj, Page::Metronome));
+        assert!(has(&vj, Page::Analysis) && !has(&cue, Page::Analysis));
+
+        w.set_folded(fold_bit("outputs"));
+        let folded = listed(Mode::Cue);
+        assert!(!has(&folded, Page::Ltc) && has(&folded, Page::Midi));
+        // The header keeps the lamp of the page it hides.
+        assert!(folded[w.get_chosen_row() as usize].group);
+    }
+
+    #[test]
     fn every_page_has_words_and_keys_can_be_filtered_without_hardware() {
         i_slint_backend_testing::init_no_event_loop();
         let w = Window::new().unwrap();
@@ -1524,7 +1787,12 @@ mod tests {
             slot: 7,
             level: None,
         }];
-        assert_eq!(PAGES[WEB_PAGE as usize], "web");
+        state.dmx = vec![xhape_project::DmxDestination {
+            id: "d".into(),
+            name: "Stage".into(),
+            protocol: xhape_project::DmxProtocol::Sacn,
+            host: "10.0.0.9".into(),
+        }];
         state.web = Some(WebView {
             prefs: Default::default(),
             state: LinkState::Listening("8090".into()),
@@ -1537,32 +1805,32 @@ mod tests {
             ]))
             .unwrap(),
         });
-        for (page, id) in PAGES.iter().enumerate() {
-            w.set_page(page as i32);
+        for (page, _, _, _) in PAGES {
+            w.set_page(page.index());
             state.draw(&w);
-            assert!(!w.get_hint().starts_with("prefs."), "{id}");
+            assert!(!w.get_hint().starts_with("prefs."), "{page:?}");
             assert!(w.get_rows().row_count() > 0);
             for row in w.get_rows().iter() {
                 assert!(!row.label.is_empty());
                 assert!(!row.label.starts_with("shortcuts."), "{}", row.label);
                 assert!(!row.label.starts_with("prefs."), "{}", row.label);
             }
-            assert_eq!(w.get_web_url().is_empty(), *id != "web");
-            if *id == "web" {
+            assert_eq!(w.get_web_url().is_empty(), page != Page::Web);
+            if page == Page::Web {
                 let phone = w.get_rows().row_data(3).unwrap();
                 assert_eq!(phone.current, 2, "operator, of the roles of a CUE show");
                 assert!(phone.detail.contains("iOS") && phone.detail.contains("192.168.1.20"));
                 assert!(!phone.ban.is_empty());
                 assert_eq!(w.get_rows().row_data(4).unwrap().options.row_count(), 0);
             }
-            if *id == "audio" {
+            if page == Page::Metronome {
                 assert!(
                     w.get_rows()
                         .iter()
                         .any(|r| r.id == "gain" && r.value == "-6")
                 );
             }
-            if *id == "control" {
+            if page == Page::Midi {
                 assert!(
                     w.get_rows()
                         .iter()
@@ -1574,7 +1842,7 @@ mod tests {
                         .any(|r| r.id == "binding.0.on" && r.value == "127")
                 );
             }
-            if *id == "video" {
+            if page == Page::Capture {
                 for (id, path, modified) in [
                     ("snap", "custom shots", true),
                     ("rec", "Videos/Xhape", false),
@@ -1585,6 +1853,15 @@ mod tests {
                     assert_eq!(row.modified, modified);
                     assert!(!row.detail.is_empty() && !row.detail.starts_with("setup."));
                 }
+            }
+            if page == Page::Dmx {
+                let rows: Vec<_> = w.get_rows().iter().collect();
+                assert_eq!(rows[0].group, "Stage");
+                assert_eq!((rows[1].id.as_str(), rows[1].current), ("sacn", 1));
+                assert!(rows[2].project && rows[2].value == "10.0.0.9");
+                assert!(rows[3].add && rows[3].signal.name == "DMX 1");
+            }
+            if page == Page::Video {
                 assert!(
                     w.get_rows()
                         .iter()
@@ -1596,7 +1873,7 @@ mod tests {
                         .any(|r| r.id == "advanced" && !r.command.is_empty())
                 );
             }
-            if *id == "network" {
+            if page == Page::Network {
                 let connected = |last| NetworkInterface {
                     name: format!("Ethernet {last}"),
                     address: [10, 0, 0, last].into(),
@@ -1616,16 +1893,16 @@ mod tests {
                     assert_eq!(row.value == "Ethernet 3 · 10.0.0.3", fault);
                 }
             }
-            if *id == "sync" {
+            if page == Page::Ltc {
                 assert!(w.get_rows().iter().any(|r| r.id == "ltc.7"));
                 assert!(
                     !w.get_rows()
                         .iter()
                         .any(|r| r.id == "mtc.7" || r.id == "ltc.1")
                 );
-                assert!(w.get_rows().iter().any(|r| r.id == "add.mtc"));
+                assert!(w.get_rows().iter().any(|r| r.add));
             }
-            if *id == "keys" {
+            if page == Page::Keys {
                 state.filter = "open preferences".into();
                 state.draw(&w);
                 assert!(w.get_rows().iter().any(|r| r.id == "key.setup"));

@@ -1,6 +1,7 @@
 //! The shortcuts and the menu entries, and what each one runs.
 
 use super::*;
+use crate::preferences::Page;
 
 impl VjEditor {
     pub(super) fn key(self: &Rc<Self>, text: &str, mods: [bool; 4], repeat: bool) -> bool {
@@ -231,7 +232,7 @@ impl VjEditor {
                 .global::<crate::MediaData>()
                 .invoke_request("list".into(), Default::default()),
             Run::About => self.with_shell(|shell| shell.show_about()),
-            Run::Preferences => self.with_shell(|shell| shell.preferences(0)),
+            Run::Preferences => self.with_shell(|shell| shell.preferences(Page::Project)),
             Run::OpenDocs => links::open("docs", ""),
             Run::ReportIssue => links::open("issues", ""),
             Run::OpenLogs => self.background(
