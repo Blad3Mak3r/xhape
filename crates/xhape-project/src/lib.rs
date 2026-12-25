@@ -73,13 +73,13 @@ pub use fades::{fade_at, faded, settle_fades, sound_follows, straight};
 pub use item_ops::{ItemOp, MAX_TRACK_NAME, moved_points};
 pub use marks::{MarksOp, marker_step};
 pub use model::{
-    AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, Bezier, ClipCurve, CurvePoint,
-    DEFAULT_LTC_LEVEL, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve,
-    EnvPoint, FORMAT_VERSION, FadeCurve, LtcOutput, MAX_BEATS_PER_BAR, MAX_BPM, MAX_CLIP_NAME,
-    MAX_ENVELOPE_POINTS, MAX_OFFSET_MS, MIN_BPM, Marker, MediaLink, Meta, MetronomeOutput,
-    MidiClockOutput, Motion, MtcOutput, Note, OutputConfig, Project, Region, Tempo, TempoChange,
-    TimecodeSettings, Timeline, Track, TrackKind, VIDEO_DIR, VideoAsset, VideoClip, VideoFit,
-    db_at, gain_at_height, gain_height, straightened,
+    AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, Bezier, CLIP_MAX_DB, CLIP_MIN_DB,
+    ClipCurve, CurvePoint, DEFAULT_LTC_LEVEL, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB,
+    ENVELOPE_TICKS_PER_FRAME, EnvCurve, EnvPoint, FORMAT_VERSION, FadeCurve, LtcOutput,
+    MAX_BEATS_PER_BAR, MAX_BPM, MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, MAX_OFFSET_MS, MIN_BPM, Marker,
+    MediaLink, Meta, MetronomeOutput, MidiClockOutput, Motion, MtcOutput, Note, OutputConfig,
+    Project, Region, Tempo, TempoChange, TimecodeSettings, Timeline, Track, TrackKind, VIDEO_DIR,
+    VideoAsset, VideoClip, VideoFit, db_at, gain_at_height, gain_height, straightened,
 };
 pub use preview::{AudioStamp, Preview};
 pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};

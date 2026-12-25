@@ -539,7 +539,7 @@ impl Panel {
         rows.extend([
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
-            Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
+            gain_row(clip.gain_db, say),
             speed_row(clip.speed, say),
         ]);
         let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
@@ -615,7 +615,7 @@ impl Panel {
             name_row(track, say),
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
-            Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
+            gain_row(clip.gain_db, say),
             speed_row(clip.speed, say),
             Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
@@ -1346,6 +1346,12 @@ fn curve_of(key: &str) -> Option<ClipCurve> {
         .into_iter()
         .chain([ClipCurve::Volume])
         .find(|of| curve_keys(*of).1 == key)
+}
+
+fn gain_row(db: f32, say: Say) -> Row {
+    Row::new(Shape::Mono, "gain", say("clip.gain", &[]))
+        .value(db.to_string())
+        .note(say("clip.gain.hint", &[]))
 }
 
 fn speed_row(speed: Speed, say: Say) -> Row {

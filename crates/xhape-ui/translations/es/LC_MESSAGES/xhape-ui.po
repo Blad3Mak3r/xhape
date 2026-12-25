@@ -12663,6 +12663,10 @@ msgctxt "clip.speed"
 msgid "Speed (%)"
 msgstr "Velocidad (%)"
 
+msgctxt "clip.gain.hint"
+msgid "From -60 to 24 dB."
+msgstr "De -60 a 24 dB."
+
 msgctxt "clip.speed.hint"
 msgid "From 25 to 400 %; the pitch does not change. Hold Ctrl and drag an end of the clip to fit it to a length."
 msgstr "De 25 a 400 %; el tono no cambia. Mantén Ctrl y arrastra un extremo del clip para ajustarlo a una duración."

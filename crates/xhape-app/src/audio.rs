@@ -11,8 +11,8 @@ use xhape_audio::{
 };
 use xhape_core::Clock;
 use xhape_project::{
-    AudioAsset, AudioStamp, ItemOp, Preview, Project, ProjectError, ProjectState, Speed, TrackKind,
-    VideoAsset,
+    AudioAsset, AudioStamp, CLIP_MAX_DB, ItemOp, Preview, Project, ProjectError, ProjectState,
+    Speed, TrackKind, VideoAsset,
 };
 
 /// The decoded audio of `asset`, decoding it the first time and remembering it afterwards.
@@ -85,7 +85,7 @@ const PEAK_CEILING_DB: f64 = -1.0;
 
 /// The gain in dB, to a tenth, that takes each sound to one level (see [`App::normalise`]).
 fn level(sounds: &[Loudness]) -> Vec<f32> {
-    let most = |sound: &Loudness| PEAK_CEILING_DB - sound.peak_db;
+    let most = |sound: &Loudness| (PEAK_CEILING_DB - sound.peak_db).min(f64::from(CLIP_MAX_DB));
     let level = sounds
         .iter()
         .map(|sound| sound.lufs + most(sound))
@@ -219,6 +219,11 @@ mod tests {
         assert_eq!(level(&[sound(-9.0, 0.0), sound(-20.0, -2.0)]), [-10.0, 1.0]);
         // One that cannot reach the lowest level goes as far as it can and the rest do not follow it.
         assert_eq!(level(&[sound(-9.0, 0.0), sound(-40.0, 0.0)]), [-14.0, -1.0]);
+        // Nor does one so quiet that it would need more than a clip can be given.
+        assert_eq!(
+            level(&[sound(-9.0, 0.0), sound(-60.0, -50.0)]),
+            [-14.0, 24.0]
+        );
     }
 
     use std::fs;
