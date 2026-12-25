@@ -4,11 +4,13 @@
 
 import { el } from "/dom.js";
 import { lensOf } from "/lens.js";
+import { isKept } from "/offline.js";
 import { pingGraph } from "/ping.js";
 import { t } from "/words.js";
 
 const view = document.getElementById("view");
-const home = `http://${location.host}/`;
+// The other pages stay on HTTP, unless the device trusts the certificate.
+const home = isKept() ? "/" : `http://${location.host}/`;
 document.getElementById("home").href = home;
 
 /** What is asked of the camera; it gives the nearest it has. */
@@ -48,8 +50,7 @@ function explain() {
     t("camera.warn.title"),
     t("camera.warn.note"),
     el("a", { className: "primary", href: `https://${location.host}/camera` }, t("camera.warn.go")),
-    el("p", {}, t("camera.warn.install")),
-    el("a", { href: "/certificate.crt" }, t("camera.warn.certificate")),
+    el("a", { href: "/install" }, t("install.offer")),
   );
 }
 

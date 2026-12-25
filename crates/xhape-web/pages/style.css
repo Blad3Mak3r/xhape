@@ -160,6 +160,8 @@ progress {
 }
 
 .brand {
+  color: inherit;
+  text-decoration: none;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -778,6 +780,62 @@ body:has(.camera) {
     color: var(--panel-lo);
     background: var(--phosphor);
     border-color: var(--phosphor);
+  }
+}
+
+/* ---- How to install it ---- */
+
+.guide {
+  align-content: safe center;
+
+  & .systems {
+    display: flex;
+    inline-size: min(100%, 420px);
+
+    & button {
+      flex: 1;
+
+      &[aria-pressed="true"] {
+        color: var(--panel-lo);
+        background: var(--phosphor);
+        border-color: var(--phosphor);
+      }
+    }
+  }
+
+  & ol {
+    display: grid;
+    gap: 14px;
+    inline-size: min(100%, 420px);
+    padding-inline-start: 1.6em;
+    text-align: start;
+    list-style: decimal;
+  }
+
+  & li::marker {
+    font-family: var(--measure);
+    color: var(--phosphor);
+  }
+
+  & .download {
+    display: grid;
+    place-content: center;
+    min-block-size: 44px;
+    margin-block-start: 8px;
+    text-decoration: none;
+    background: var(--panel-hi);
+    border: 1px solid var(--rule-strong);
+    border-radius: 2px;
+  }
+
+  & output {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink-dim);
+  }
+
+  & > a:last-child {
+    padding-block: 12px;
   }
 }
 

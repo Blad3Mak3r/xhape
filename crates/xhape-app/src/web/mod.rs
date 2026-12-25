@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use xhape_engine::network::{self, NetworkInterface};
-use xhape_web::{Certificates, Devices, Kept, Server};
+use xhape_web::{Announced, Certificates, Devices, Kept, Server};
 
 pub use xhape_web::{Access, Device, Kind, Mode, Role, System, qr};
 
@@ -83,6 +83,8 @@ pub struct WebSummary {
 struct Engine {
     prefs: WebPrefs,
     server: Option<Server>,
+    /// Makes the name of this computer known on the network while the server listens.
+    announced: Option<Announced>,
     state: LinkState,
     /// What the file holds, not to write the same again.
     saved: Option<Saved>,
@@ -111,8 +113,11 @@ impl App {
 
     /// Stops the server; the clips that devices hold are let go.
     pub fn web_stop(&self) {
-        let server = lock(&self.web.engine).server.take();
-        drop(server);
+        let (server, announced) = {
+            let mut engine = lock(&self.web.engine);
+            (engine.server.take(), engine.announced.take())
+        };
+        drop((server, announced));
     }
 
     /// What the preferences page shows. A server that could not start is tried again.
@@ -227,6 +232,7 @@ impl App {
         let mut engine = lock(&self.web.engine);
         // Closed first, so that the same port can be bound again.
         engine.server = None;
+        engine.announced = None;
         engine.state = LinkState::Off;
         if !engine.prefs.enabled {
             return;
@@ -251,10 +257,15 @@ impl App {
                 return;
             }
         };
+        let host = certificates.host();
         let show = Arc::new(scene::AppShow::new(self));
         match Server::start(address, devices, certificates, show) {
             Ok(server) => {
                 log::info!("web remote: listening on port {}", address.port());
+                // The pages still open by address without it.
+                engine.announced = Announced::new(&host, server.address())
+                    .inspect_err(|err| log::warn!("web remote: no name on the network: {err}"))
+                    .ok();
                 engine.server = Some(server);
                 engine.state = LinkState::Listening(address.port().to_string());
             }

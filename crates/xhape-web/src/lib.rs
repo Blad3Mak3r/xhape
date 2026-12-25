@@ -9,6 +9,7 @@
 pub mod certificates;
 pub mod client;
 pub mod devices;
+pub mod name;
 pub mod neighbours;
 pub mod server;
 
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 pub use certificates::{Certificates, Kept};
 pub use client::{Kind, System};
 pub use devices::{Access, Device, Devices};
+pub use name::Announced;
 pub use neighbours::Mac;
 pub use server::Server;
 

@@ -2,8 +2,8 @@
 //!
 //! No public authority gives a certificate to a local address, so Xhape is its own. A browser warns the first time, and
 //! goes on if its owner says so; a device where the authority is installed does not warn. The authority is made once
-//! for each computer. It can only vouch for private addresses, never for a name, so whoever stole its key could not
-//! pass for a site of the internet on the devices that trust it.
+//! for each computer. It can only vouch for private addresses and for the name of this computer on the local network,
+//! so whoever stole its key could not pass for a site of the internet on the devices that trust it.
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -48,6 +48,9 @@ const NETWORKS: [([u8; 4], u8); 6] = [
 pub struct Kept {
     /// What the authority is called, different on each computer.
     name: String,
+    /// The name of this computer on the local network, the only one the authority vouches for. An authority from before
+    /// there was one cannot be read, so it is replaced.
+    host: String,
     key: String,
     certificate: String,
     #[serde(default)]
@@ -108,6 +111,12 @@ impl Certificates {
         Some(certificate.to_vec())
     }
 
+    /// The name this computer has on the local network, such as `xhape-1a2b.local`: it stays when its address changes.
+    pub fn host(&self) -> String {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.host.clone()
+    }
+
     /// What to answer a browser that reached this computer at `ip` with.
     pub(crate) fn config(&self, ip: Ipv4Addr) -> Result<Arc<ServerConfig>, Failure> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
@@ -158,13 +167,13 @@ fn named(name: &str) -> DistinguishedName {
     distinguished
 }
 
-fn authority_params(name: &str) -> CertificateParams {
+fn authority_params(name: &str, host: &str) -> CertificateParams {
     let mut params = CertificateParams::default();
     params.distinguished_name = named(name);
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    // With one name permitted, and that one belonging to nobody, every other name is refused.
-    let mut permitted = vec![GeneralSubtree::DnsName("xhape.invalid".into())];
+    // With one name permitted, every other is refused.
+    let mut permitted = vec![GeneralSubtree::DnsName(host.into())];
     permitted.extend(NETWORKS.map(|(address, prefix)| {
         GeneralSubtree::IpAddress(CidrSubnet::from_v4_prefix(address, prefix))
     }));
@@ -178,29 +187,38 @@ fn authority_params(name: &str) -> CertificateParams {
 fn authority() -> Result<Kept, Failure> {
     let mut mark = [0; 2];
     getrandom::fill(&mut mark)?;
-    let name = format!("Xhape web remote {:04X}", u16::from_le_bytes(mark));
+    let mark = u16::from_le_bytes(mark);
+    let name = format!("Xhape web remote {mark:04X}");
+    let host = format!("xhape-{mark:04x}.local");
     let key = KeyPair::generate()?;
-    let mut params = authority_params(&name);
+    let mut params = authority_params(&name, &host);
     let now = OffsetDateTime::now_utc();
     params.not_before = now - EARLIER;
     params.not_after = now + Duration::days(AUTHORITY_DAYS);
     let certificate = params.self_signed(&key)?.pem();
     Ok(Kept {
         name,
+        host,
         key: key.serialize_pem(),
         certificate,
         addresses: Vec::new(),
     })
 }
 
-/// A certificate for `ip`, signed by the authority of `kept`.
+/// A certificate for `ip` and the name of this computer, signed by the authority of `kept`.
 fn vouch(kept: &Kept, ip: Ipv4Addr) -> Result<Address, Failure> {
-    let issuer = Issuer::new(authority_params(&kept.name), KeyPair::from_pem(&kept.key)?);
+    let issuer = Issuer::new(
+        authority_params(&kept.name, &kept.host),
+        KeyPair::from_pem(&kept.key)?,
+    );
     let key = KeyPair::generate()?;
     let now = OffsetDateTime::now_utc();
     let mut params = CertificateParams::default();
     params.distinguished_name = named(&format!("Xhape {ip}"));
-    params.subject_alt_names = vec![SanType::IpAddress(ip.into())];
+    params.subject_alt_names = vec![
+        SanType::IpAddress(ip.into()),
+        SanType::DnsName(kept.host.as_str().try_into()?),
+    ];
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     params.use_authority_key_identifier_extension = true;
@@ -260,6 +278,14 @@ mod tests {
         let kept = certificates.kept.lock().unwrap();
         assert_eq!(kept.addresses.len(), 1);
         assert!(kept.addresses[0].until > OffsetDateTime::now_utc().unix_timestamp());
+    }
+
+    #[test]
+    fn an_authority_without_a_name_for_the_computer_should_not_be_read() {
+        let mut kept = serde_json::to_value(authority().unwrap()).unwrap();
+        assert!(serde_json::from_value::<Kept>(kept.clone()).is_ok());
+        kept.as_object_mut().unwrap().remove("host");
+        assert!(serde_json::from_value::<Kept>(kept).is_err());
     }
 
     #[test]
