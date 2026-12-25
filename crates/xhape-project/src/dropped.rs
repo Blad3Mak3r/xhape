@@ -81,6 +81,7 @@ pub(crate) fn place(
         let index = *index.get_or_insert_with(|| {
             timeline.tracks.push(Track {
                 audio_output: Default::default(),
+                collapsed: false,
                 id: new_id(),
                 name: name.clone(),
                 muted: false,

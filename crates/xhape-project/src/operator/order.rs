@@ -239,6 +239,7 @@ mod tests {
             gain_db: None,
             color: None,
             audio_output: Default::default(),
+            collapsed: false,
             kind: TrackKind::Operator {
                 voice: None,
                 orders: vec![order],

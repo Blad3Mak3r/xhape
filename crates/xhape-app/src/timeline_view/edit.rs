@@ -679,6 +679,11 @@ pub enum Request {
     ToggleMute {
         track: String,
     },
+    /// Folds a track to a thin row or unfolds it; every track when `track` is none.
+    Collapse {
+        track: Option<String>,
+        on: bool,
+    },
     /// An empty note at `at` on a notes track, or on the first one (made if there is none) when `track` is none.
     AddNote {
         track: Option<String>,
@@ -1024,6 +1029,9 @@ impl App {
             Request::DuplicateOrder { id } => {
                 self.operator(project, OperatorOp::DuplicateOrder { id })
             }
+            Request::Collapse { track, on } => self
+                .item_edit(project, ItemOp::CollapseTrack { id: track, on })
+                .map(|edited| edited.state),
             Request::ToggleMute { track } => self
                 .item_edit(project, ItemOp::ToggleMute { id: track })
                 .map(|edited| edited.state),
@@ -1154,6 +1162,7 @@ mod tests {
     fn track(id: &str, kind: TrackKind) -> Track {
         Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: id.into(),
             muted: false,

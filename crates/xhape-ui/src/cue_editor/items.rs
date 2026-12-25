@@ -364,6 +364,8 @@ impl CueEditor {
                 let _ = self.app.output_set_track_gain(track, *db);
                 false
             }
+            // How a track is drawn changes nothing of what plays.
+            Request::Collapse { .. } => false,
             _ => self.state.borrow().info.is_some(),
         };
         let slow = matches!(

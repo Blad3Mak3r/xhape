@@ -63,6 +63,7 @@ mod tests {
         notes.push(note("fin", 500, "Finale 1\nlights out"));
         project.timelines[0].tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "t".into(),
             name: "Stage".into(),
             muted: false,

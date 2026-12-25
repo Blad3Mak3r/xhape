@@ -22,6 +22,8 @@ pub const MARKER_RAIL_H: f64 = 22.0;
 pub const CONTROL_RAIL_H: f64 = 28.0;
 pub const AUDIO_LANE_H: f64 = 120.0;
 pub const NOTES_LANE_H: f64 = 64.0;
+/// A collapsed track of any kind: its name, and its clips without handles or curves.
+pub const COLLAPSED_LANE_H: f64 = 36.0;
 /// Room past the last item, so there is always somewhere to drop the next one.
 const TAIL: f64 = 1.15;
 const MIN_SECONDS: f64 = 120.0;
@@ -153,6 +155,7 @@ pub struct Lane {
     pub kind: Kind,
     pub color: Option<[u8; 3]>,
     pub muted: bool,
+    pub collapsed: bool,
     pub gain_db: f32,
     pub y: f64,
     pub h: f64,
@@ -181,9 +184,9 @@ impl Lane {
     }
 
     /// The curves drawn over a clip of this lane, each with its points and the part of the box it takes; none for the
-    /// other items.
+    /// other items or in a collapsed track.
     pub fn curves<'a>(&self, item: &'a Item, px: f64) -> Vec<(CurveStrip, &'a [CurvePoint])> {
-        let Some(g) = self.geometry(item, px) else {
+        let Some(g) = self.geometry(item, px).filter(|_| !self.collapsed) else {
             return Vec::new();
         };
         let strip = |of, top, height| CurveStrip {
@@ -215,7 +218,7 @@ impl Lane {
         at: (f64, f64),
         points: bool,
     ) -> Option<blocks::Handle> {
-        let g = self.geometry(item, px)?;
+        let g = self.geometry(item, px).filter(|_| !self.collapsed)?;
         let curves = if points {
             self.curves(item, px)
         } else {
@@ -516,7 +519,9 @@ impl Lanes {
             for item in &items {
                 end = end.max(item.start + if item.len > 0.0 { item.len } else { 25.0 });
             }
-            let h = if kind.is_audio() {
+            let h = if track.collapsed {
+                COLLAPSED_LANE_H
+            } else if kind.is_audio() {
                 AUDIO_LANE_H
             } else {
                 NOTES_LANE_H
@@ -527,6 +532,7 @@ impl Lanes {
                 kind,
                 color: track.color.as_deref().and_then(hex),
                 muted: track.muted,
+                collapsed: track.collapsed,
                 gain_db: track.gain_db.unwrap_or(0.0),
                 y,
                 h,
@@ -770,7 +776,7 @@ impl Lanes {
                     last.0 = last.0.min(g.width - 0.5);
                 }
             }
-            slot.handles = Some([
+            slot.handles = (!lane.collapsed).then_some([
                 blocks::handle_left(fade_in, g.width),
                 blocks::handle_left(g.width - fade_out, g.width),
             ]);
@@ -809,7 +815,9 @@ impl Lanes {
                 let sound = video.then(|| crate::video::files::audio_key(asset));
                 let key = sound.as_ref().unwrap_or(asset);
                 let mut picture_height = inner;
-                if media.audio.get(key).is_some_and(|m| m.peaks.is_some()) {
+                // A collapsed video track has only room for the picture.
+                let hidden = video && lane.collapsed;
+                if !hidden && media.audio.get(key).is_some_and(|m| m.peaks.is_some()) {
                     // CUE reserves the lower 40% for embedded sound, as in VideoBlock.tsx.
                     let height = if video { sound_height(lane.h) } else { inner };
                     picture_height -= height;
@@ -897,6 +905,7 @@ mod tests {
             .collect();
         timeline.tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "t".into(),
             name: "Track".into(),
             muted: false,
@@ -1003,6 +1012,7 @@ mod tests {
                 kind: Kind::Video,
                 color: None,
                 muted: false,
+                collapsed: false,
                 gain_db: 0.0,
                 y: 0.0,
                 h: AUDIO_LANE_H,
@@ -1022,6 +1032,30 @@ mod tests {
                 (ClipCurve::Volume, 66.0, 42.0)
             ]
         );
+    }
+
+    #[test]
+    fn a_collapsed_track_should_be_thin_and_leave_its_clips_without_handles() {
+        let mut timeline = project(1);
+        timeline.tracks.push(timeline.tracks[0].clone());
+        timeline.tracks[0].collapsed = true;
+        let say = |key: &str| key.to_owned();
+        let (names, media) = (HashMap::new(), Media::default());
+        let lanes = Lanes::build(
+            &timeline,
+            &names,
+            &HashMap::new(),
+            &media,
+            &Words { say: &say },
+        );
+        assert_eq!(lanes.lanes[0].h, COLLAPSED_LANE_H);
+        assert_eq!(lanes.lanes[1].y, COLLAPSED_LANE_H);
+        let mut out = Vec::new();
+        lanes.fill(&lanes.lanes[0], &view(2.0, 0.0), &media, &mut out);
+        let slot = out.iter().find(|s| s.shown).unwrap();
+        assert!(slot.handles.is_none() && slot.idle.is_empty());
+        let lane = &lanes.lanes[0];
+        assert!(lane.grip(&lane.items[0], 2.0, (2.0, 2.0), true).is_none());
     }
 
     #[test]
@@ -1068,6 +1102,7 @@ mod tests {
         };
         timeline.tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "v".into(),
             name: "Voice".into(),
             muted: false,
@@ -1229,6 +1264,7 @@ mod tests {
         timeline.tracks.clear();
         timeline.tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "d".into(),
             name: "DMX".into(),
             muted: false,

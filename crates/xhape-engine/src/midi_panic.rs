@@ -180,6 +180,7 @@ mod tests {
     fn midi_track(id: &str, port: Option<MidiPortRef>, muted: bool) -> Track {
         Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: id.into(),
             muted,

@@ -77,6 +77,14 @@ so that it stands out over the picture or the waveform:
 The curves multiply the clip's fades and the track's fader. Points belong to the media, so they stay in place on it when
 you move, trim or split the clip. The Inspector has a button to remove each curve.
 
+## Collapsing tracks
+
+The arrow at the start of a track's header collapses it to a thin row with its name and its mute button, so more tracks
+fit on the screen. Right-click a header, or the empty space under the tracks, to collapse or expand all of them at once.
+
+A collapsed track plays exactly as before. Its clips can still be selected, moved, split and deleted; to trim them or
+change their fades and curves, expand the track. What is collapsed is saved with the project.
+
 ## Zoom to fit
 
 The button beside the zoom controls, View > Zoom to fit, or Ctrl/Cmd+0 zooms and scrolls so that the selected items

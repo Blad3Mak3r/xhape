@@ -167,6 +167,7 @@ export struct LaneRow {
     h: length,
     kind: int,
     muted: bool,
+    collapsed: bool,
     trace: color,
     trace-dim: color,
     slots: [ClipSlot],
@@ -179,6 +180,7 @@ export struct HeaderRow {
     kind: int,
     name: string,
     muted: bool,
+    collapsed: bool,
     trace: color,
     colored: bool,
     fader: float,
@@ -302,6 +304,7 @@ export global TimelineData {
     callback unit-picked(int);
     callback tempo-change-added();
     callback mute-toggled(int);
+    callback collapse-toggled(int);
     callback gain-previewed(int, float);
     callback gain-committed(int, float);
     callback gain-cancelled(int);
@@ -442,7 +445,7 @@ component ClipBlock inherits Rectangle {
     }
     if !root.slot.lod: Rectangle {
         x: 4px;
-        y: 13px;
+        y: min(13px, (parent.height - self.height) / 2);
         width: min(parent.width - 8px, chip.preferred-width);
         height: chip.preferred-height;
         background: #0a1b1ed1;
@@ -475,14 +478,14 @@ component ClipBlock inherits Rectangle {
         }
     }
     // The grips of a clip under the pointer or selected: a notch on each edge, a square on each top corner for the fades.
-    if !root.slot.lod && (root.slot.selected || root.slot.hot): Rectangle {
+    if !root.slot.lod && !root.lane.collapsed && (root.slot.selected || root.slot.hot): Rectangle {
         x: 3px;
         y: parent.height / 2 - 8px;
         width: 2px;
         height: 16px;
         background: Theme.ink;
     }
-    if !root.slot.lod && (root.slot.selected || root.slot.hot): Rectangle {
+    if !root.slot.lod && !root.lane.collapsed && (root.slot.selected || root.slot.hot): Rectangle {
         x: parent.width - 5px;
         y: parent.height / 2 - 8px;
         width: 2px;
@@ -545,7 +548,7 @@ component EventBlock inherits Rectangle {
     // A DMX scene: a bar as long as the fade the lights take to get there.
     if root.slot.kind == 5 && root.slot.bar > 0px: Rectangle {
         x: 0;
-        y: root.lane.h - 14px;
+        y: root.lane.h - (root.lane.collapsed ? 7px : 14px);
         width: root.slot.bar;
         height: 6px;
         background: @linear-gradient(90deg, transparent 0%, root.lane.trace-dim 100%);
@@ -603,18 +606,20 @@ component EventBlock inherits Rectangle {
 component VoiceBlock inherits Rectangle {
     in property <ClipSlot> slot;
     in property <LaneRow> lane;
+    // In a collapsed track there is room for the first line only.
+    private property <bool> folded: root.lane.collapsed;
 
     x: root.slot.x;
-    y: 10px;
+    y: root.folded ? 6px : 10px;
     width: root.slot.timed ? max(24px, root.slot.w) : 0px;
-    height: root.lane.h - 20px;
+    height: root.lane.h - 2 * self.y;
     opacity: root.lane.muted ? 0.55 : 1;
 
-    Rectangle { x: 0; width: root.slot.selected ? 2px : 1px; height: root.lane.h - 20px; background: Theme.ink; }
+    Rectangle { x: 0; width: root.slot.selected ? 2px : 1px; height: root.height; background: Theme.ink; }
     if !root.slot.lod: Rectangle {
         x: root.slot.timed ? 0px : 8px;
         width: root.slot.timed ? parent.width : min(180px, max(words.preferred-width + 12px, 24px));
-        height: root.slot.timed ? parent.height : words.preferred-height + 8px;
+        height: root.slot.timed ? parent.height : min(root.height, words.preferred-height + 8px);
         background: Theme.panel;
         border-width: root.slot.selected ? 2px : root.slot.state == 1 ? 0px : 1px;
         border-color: root.slot.selected ? Theme.phosphor : root.slot.state == 3 ? Theme.amber : Theme.rule-strong;
@@ -629,7 +634,7 @@ component VoiceBlock inherits Rectangle {
             image-fit: fill;
         }
         words := VerticalLayout {
-            padding: 6px;
+            padding: root.folded ? 4px : 6px;
             spacing: 4px;
             alignment: start;
             Text {
@@ -638,7 +643,7 @@ component VoiceBlock inherits Rectangle {
                 font-size: Theme.text-legend;
                 overflow: elide;
             }
-            Text {
+            if !root.folded: Text {
                 text: root.slot.detail;
                 color: Theme.ink-dim;
                 font-size: Theme.text-legend;
@@ -681,20 +686,42 @@ component TrackHeader inherits Rectangle {
     private property <string> kind-icon:
         root.header.kind == 0 ? "wave" : root.header.kind == 1 ? "video" : root.header.kind == 2 ? "note"
         : root.header.kind == 3 ? "midi" : root.header.kind == 4 ? "osc" : root.header.kind == 5 ? "dmx" : "voice";
-    private property <length> top: root.audio ? 8px : 4px;
+    private property <length> top: root.audio && !root.header.collapsed ? 8px : 4px;
     background: root.header.selected ? Theme.panel-hi : Theme.panel;
     height: root.header.h;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule; }
     if root.header.selected: Rectangle { x: 0; y: 0; width: 2px; height: parent.height; background: root.header.colored ? root.header.trace : Theme.phosphor; }
-    // The head row: 28px.
+    // The head row: 28px. The chevron folds the track to this row.
+    Rectangle {
+        x: 2px;
+        y: root.top;
+        width: 20px;
+        height: 28px;
+        accessible-role: button;
+        accessible-label: root.header.collapsed ? @tr("track.expand" => "Expand {0}", root.header.name) : @tr("track.collapse" => "Collapse {0}", root.header.name);
+        accessible-expandable: true;
+        accessible-expanded: !root.header.collapsed;
+        accessible-action-default => { TimelineData.collapse-toggled(root.index); }
+        Icon {
+            width: 12px;
+            height: 12px;
+            name: root.header.collapsed ? "chevron-right" : "chevron-down";
+            tint: fold.has-hover ? Theme.ink : Theme.ink-dim;
+        }
+        fold := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { TimelineData.collapse-toggled(root.index); }
+        }
+        KeyPress { pressed => { TimelineData.collapse-toggled(root.index); } }
+    }
     Icon {
-        x: 12px;
+        x: 24px;
         y: root.top + 6px;
         name: root.kind-icon;
         tint: root.header.colored ? root.header.trace : Theme.ink-dim;
     }
     Text {
-        x: 12px + 16px + 8px;
+        x: 24px + 16px + 6px;
         y: root.top;
         width: parent.width - self.x - 12px - 28px - 8px;
         height: 28px;
@@ -714,9 +741,9 @@ component TrackHeader inherits Rectangle {
     }
     // The keyboard selects the track by its head row.
     Rectangle {
-        x: 6px;
+        x: 24px;
         y: root.top;
-        width: parent.width - 12px - 28px - 14px;
+        width: parent.width - self.x - 12px - 28px - 8px;
         height: 28px;
         accessible-role: button;
         accessible-label: root.header.name + ", " + root.kind-text;
@@ -726,7 +753,7 @@ component TrackHeader inherits Rectangle {
         KeyPress { pressed => { TimelineData.header-clicked(root.y + 1px); } }
     }
     // The detail row: 24px.
-    if root.audio: Rectangle {
+    if root.audio && !root.header.collapsed: Rectangle {
         x: 12px;
         y: root.top + 28px + 4px;
         width: parent.width - 24px;
@@ -759,7 +786,7 @@ component TrackHeader inherits Rectangle {
         }
         KeyPress { pressed => { TimelineData.route-clicked(root.index); } }
     }
-    if !root.audio: Text {
+    if !root.audio && !root.header.collapsed: Text {
         x: 12px;
         y: root.top + 28px + 2px;
         height: 24px;
@@ -768,7 +795,7 @@ component TrackHeader inherits Rectangle {
         font-size: Theme.text-legend;
         vertical-alignment: center;
     }
-    if root.audio: Fader {
+    if root.audio && !root.header.collapsed: Fader {
         x: 12px;
         y: root.top + 28px + 4px + 24px + 4px;
         width: parent.width - 24px;
@@ -781,7 +808,7 @@ component TrackHeader inherits Rectangle {
         cancelled => { TimelineData.gain-cancelled(root.index); }
         reset => { TimelineData.gain-committed(root.index, root.header.unity); }
     }
-    if root.audio: LevelMeter {
+    if root.audio && !root.header.collapsed: LevelMeter {
         x: 12px;
         y: root.top + 28px + 4px + 24px + 4px + 16px + 4px;
         width: parent.width - 24px;
@@ -1274,7 +1301,7 @@ export component TimelineScreen inherits Rectangle {
                         }
                     }
                     if TimelineData.rename-on && TimelineData.rename-in == 1: TextField {
-                        x: 12px + 16px + 8px - 4px;
+                        x: 24px + 16px + 6px - 4px;
                         y: TimelineData.rename-y - TimelineData.scroll-y;
                         width: parent.width - self.x - 12px - 28px;
                         height: 28px;

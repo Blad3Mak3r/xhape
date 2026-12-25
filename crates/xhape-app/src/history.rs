@@ -853,6 +853,7 @@ mod tests {
         let mut project = Project::new("Show", FrameRate::Fps25);
         let track = |id: &str, name: &str, kind| Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: id.into(),
             name: name.into(),
             muted: false,
@@ -1210,6 +1211,7 @@ mod tests {
         let mut with_clip = doc.project().clone();
         with_clip.timelines[0].tracks.push(Track {
             audio_output: Default::default(),
+            collapsed: false,
             id: "v".into(),
             name: "Video".into(),
             muted: false,

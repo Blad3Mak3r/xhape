@@ -23,7 +23,11 @@ fn timeline_mut<'a>(project: &'a mut Project, active: &str) -> Result<&'a mut Ti
         .ok_or_else(|| invalid(format!("there is no timeline {active}")))
 }
 
-fn track_mut<'a>(project: &'a mut Project, active: &str, id: &str) -> Result<&'a mut Track> {
+pub(crate) fn track_mut<'a>(
+    project: &'a mut Project,
+    active: &str,
+    id: &str,
+) -> Result<&'a mut Track> {
     timeline_mut(project, active)?
         .tracks
         .iter_mut()
@@ -55,6 +59,7 @@ fn position(at: f64) -> Result<u64> {
 fn new_track(name: String, kind: TrackKind) -> Track {
     Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: Uuid::new_v4().to_string(),
         name,
         muted: false,

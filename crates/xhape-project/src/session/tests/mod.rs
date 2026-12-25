@@ -26,6 +26,7 @@ pub(super) fn imported_project(dir: &TempDir) -> (Session, Project) {
     let asset = session.import_embedded(&wav).unwrap();
     project.timelines[0].tracks.push(Track {
         audio_output: Default::default(),
+        collapsed: false,
         id: "t1".into(),
         name: "Backing".into(),
         muted: false,
