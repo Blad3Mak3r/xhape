@@ -8,16 +8,23 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+use tokio_rustls::rustls::crypto::aws_lc_rs;
+use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use xhape_web::{Action, Devices, Fader, Mode, Role, Scene, Server, Show};
+use xhape_web::{
+    Action, CameraOffer, CameraRefused, Certificates, Devices, Fader, Mode, Role, Scene, Server,
+    Show,
+};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 struct Fake {
     scene: Mutex<Scene>,
     done: Mutex<Vec<Action>>,
+    cameras: Mutex<Vec<CameraOffer>>,
 }
 
 impl Show for Fake {
@@ -31,6 +38,12 @@ impl Show for Fake {
 
     fn act(&self, action: Action) {
         self.done.lock().unwrap().push(action);
+    }
+
+    fn camera(&self, camera: CameraOffer) -> Result<String, CameraRefused> {
+        let answer = format!("answer to {}", camera.offer);
+        self.cameras.lock().unwrap().push(camera);
+        Ok(answer)
     }
 
     fn devices_changed(&self) {}
@@ -50,11 +63,13 @@ impl Bench {
                 parts: vec![("a", "1".into()), ("b", "2".into())],
             }),
             done: Mutex::default(),
+            cameras: Mutex::default(),
         });
         let devices = Arc::new(Devices::new(Vec::new()));
         let server = Server::start(
             SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
             Arc::clone(&devices),
+            Arc::new(Certificates::new(None, |_| {}).unwrap()),
             Arc::clone(&show) as Arc<dyn Show>,
         )
         .unwrap();
@@ -68,6 +83,32 @@ impl Bench {
     /// Sends `request` with its lines as they are and answers all that comes back.
     async fn raw(&self, request: &str) -> String {
         let mut stream = TcpStream::connect(self.server.address()).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        answer
+    }
+
+    /// As [`Self::raw`], over HTTPS, trusting only the authority of the server.
+    async fn encrypted(&self, request: &str) -> String {
+        let page = "GET /certificate.crt HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        let mut stream = TcpStream::connect(self.server.address()).await.unwrap();
+        stream.write_all(page.as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await.unwrap();
+        let head = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(answer.split_off(head + 4).into()).unwrap();
+        let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let stream = TcpStream::connect(self.server.address()).await.unwrap();
+        let mut stream = TlsConnector::from(Arc::new(config))
+            .connect("127.0.0.1".try_into().unwrap(), stream)
+            .await
+            .unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).await.unwrap();
@@ -304,4 +345,73 @@ async fn the_server_should_give_its_port_back() {
     let _socket = bench.open(&cookie).await;
     drop(bench);
     std::net::TcpListener::bind(address).unwrap();
+}
+
+#[tokio::test]
+async fn the_same_port_should_speak_https() {
+    let bench = Bench::new(Mode::Vj);
+    let host = bench.server.address();
+    let page = format!("GET /camera HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    assert!(bench.encrypted(&page).await.contains("/camera.js"));
+    // The page over HTTP is another site for the one over HTTPS.
+    let offer = |origin: &str| {
+        format!(
+            "POST /camera HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nConnection: close\r\n\
+             Content-Length: 0\r\n\r\n"
+        )
+    };
+    let theirs = bench.encrypted(&offer(&format!("http://{host}"))).await;
+    assert!(theirs.starts_with("HTTP/1.1 403") && !theirs.contains("access"));
+    let ours = bench.encrypted(&offer(&format!("https://{host}"))).await;
+    assert!(ours.starts_with("HTTP/1.1 403") && ours.ends_with("\"access\""));
+}
+
+#[tokio::test]
+async fn a_camera_should_be_taken_only_while_its_role_allows_it() {
+    let bench = Bench::new(Mode::Vj);
+    let host = bench.server.address();
+    let cookie = bench.sign_in().await;
+    let id = bench.devices.list()[0].id.clone();
+    let request = format!(
+        "POST /camera HTTP/1.1\r\nHost: {host}\r\nOrigin: https://{host}\r\nCookie: {cookie}\r\n\
+         Connection: close\r\nContent-Type: application/sdp\r\nContent-Length: 5\r\n\r\noffer"
+    );
+    assert!(bench.encrypted(&request).await.starts_with("HTTP/1.1 403"));
+    bench.devices.approve(&id, Mode::Cue, Role::Operator);
+    assert!(bench.encrypted(&request).await.starts_with("HTTP/1.1 403"));
+    assert_eq!(bench.devices.list()[0].online, 0);
+
+    bench.devices.set_role(&id, Mode::Vj, Role::Camera);
+    let answer = bench.encrypted(&request).await;
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("answer to offer"));
+    let mut camera = bench.show.cameras.lock().unwrap().pop().unwrap();
+    assert_eq!(
+        (camera.name.as_str(), camera.local),
+        ("Phone", Ipv4Addr::LOCALHOST)
+    );
+    assert!((camera.may_go_on)());
+    assert_eq!(bench.devices.list()[0].online, 1);
+    bench.devices.set_role(&id, Mode::Vj, Role::None);
+    assert!(!(camera.may_go_on)());
+    drop(camera);
+    assert_eq!(bench.devices.list()[0].online, 0);
+}
+
+#[tokio::test]
+async fn a_camera_should_not_see_the_grid() {
+    let bench = Bench::new(Mode::Vj);
+    let cookie = bench.sign_in().await;
+    let id = bench.devices.list()[0].id.clone();
+    bench.devices.approve(&id, Mode::Vj, Role::Camera);
+    let mut socket = bench.open(&cookie).await;
+    assert_eq!(hear(&mut socket, "you").await["role"], "camera");
+    bench.show.scene.lock().unwrap().parts[0].1 = "3".into();
+    bench.devices.set_role(&id, Mode::Vj, Role::Viewer);
+    // The first thing after its first words is the change of role: nothing of the show came in between.
+    let next = loop {
+        if let Message::Text(text) = socket.next().await.unwrap().unwrap() {
+            break text;
+        }
+    };
+    assert!(next.contains("viewer"), "{next}");
 }

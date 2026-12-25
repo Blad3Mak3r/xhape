@@ -3,15 +3,20 @@
 //!
 //! It knows nothing of the application: [`Show`] says what to draw and takes what a device asks for, so the whole of it
 //! is tested with a made-up show. What is here is who may do what ([`devices`]), the pages and the connections
-//! ([`server`]). Nothing is logged or written to disk: the caller keeps [`Devices::saved`].
+//! ([`server`]). Nothing is logged or written to disk: the caller
+//! keeps [`Devices::saved`] and the [`Certificates`].
 
+pub mod certificates;
 pub mod client;
 pub mod devices;
 pub mod neighbours;
 pub mod server;
 
+use std::net::Ipv4Addr;
+
 use serde::{Deserialize, Serialize};
 
+pub use certificates::{Certificates, Kept};
 pub use client::{Kind, System};
 pub use devices::{Access, Device, Devices};
 pub use neighbours::Mac;
@@ -31,6 +36,8 @@ pub enum Mode {
 pub enum Role {
     #[default]
     None,
+    /// VJ only: sends its camera, and sees nothing of the show.
+    Camera,
     /// Follows the show.
     Viewer,
     /// VJ only: launches clips and columns, stops layers and changes the deck.
@@ -44,7 +51,13 @@ impl Mode {
     pub fn roles(self) -> &'static [Role] {
         match self {
             Self::Cue => &[Role::None, Role::Viewer, Role::Operator],
-            Self::Vj => &[Role::None, Role::Viewer, Role::Launcher, Role::Operator],
+            Self::Vj => &[
+                Role::None,
+                Role::Camera,
+                Role::Viewer,
+                Role::Launcher,
+                Role::Operator,
+            ],
         }
     }
 }
@@ -163,6 +176,33 @@ pub struct Scene {
     pub parts: Vec<(&'static str, String)>,
 }
 
+/// The camera a device offers to send.
+pub struct CameraOffer {
+    /// The id and the name of the device.
+    pub device: String,
+    pub name: String,
+    /// The address of this computer the device reaches.
+    pub local: Ipv4Addr,
+    /// The session description (SDP) of its browser.
+    pub offer: String,
+    /// Whether the device still may. Asked while the camera sends, and dropped when it ends.
+    pub may_go_on: Box<dyn FnMut() -> bool + Send>,
+}
+
+/// Why a camera is not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CameraRefused {
+    /// The device is not in, or its role does not send a camera.
+    Access,
+    /// No VJ project is open.
+    Show,
+    /// There are too many cameras.
+    Full,
+    /// The browser and Xhape did not understand each other.
+    Failed,
+}
+
 /// The application behind the server.
 pub trait Show: Send + Sync + 'static {
     /// What there is to draw. Asked ten times a second while a device is connected, on a thread that may block.
@@ -173,6 +213,10 @@ pub trait Show: Send + Sync + 'static {
 
     /// Does what a device that may do it asked for. It must not block.
     fn act(&self, action: Action);
+
+    /// Takes the camera of a device that may send it, answering the session description for its browser. Called on a
+    /// thread that may block.
+    fn camera(&self, camera: CameraOffer) -> Result<String, CameraRefused>;
 
     /// A device asked to come in, arrived, left or is another one now. Called on a thread that may block.
     fn devices_changed(&self);

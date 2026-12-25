@@ -1,6 +1,7 @@
 // The page of a VJ show: the clips of the deck, and the master, video, audio and transition faders of each layer.
 
-import { el, send } from "/app.js";
+import { send } from "/app.js";
+import { el } from "/dom.js";
 import { t } from "/words.js";
 
 const FADERS = ["master", "video", "audio", "transition"];

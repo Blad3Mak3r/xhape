@@ -3,12 +3,15 @@
 //! It runs on a thread of its own (`xhape-web`) with a small asynchronous runtime, which ends when the [`Server`] is
 //! dropped. A page hears who it is (`you`) and, if it may follow the show, the parts of the [`Scene`] that changed. A
 //! slow page skips states instead of queueing them. Every message it sends is checked against its role as it is now.
+//!
+//! The same port speaks HTTP and HTTPS: what a browser says first tells which. The page of the camera needs the second,
+//! and is signed in by the cookie of the others, which a browser gives to every port and scheme of an address.
 
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -26,11 +29,16 @@ use axum::{Json, Router};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, oneshot, watch};
 use tokio::time::{MissedTickBehavior, interval, timeout};
+use tokio_rustls::TlsAcceptor;
 
 use crate::devices::{Access, Devices, Peer, Refused};
-use crate::{Action, Mode, Role, Scene, Show, client, neighbours};
+use crate::{
+    Action, CameraOffer, CameraRefused, Certificates, Mode, Role, Scene, Show, client, neighbours,
+};
 
 /// How often the show is looked at.
 const SCENE_EVERY: Duration = Duration::from_millis(100);
@@ -48,6 +56,10 @@ const MAX_PER_ADDRESS: usize = 16;
 /// The longest message a page sends, and how many in a second.
 const MAX_MESSAGE: usize = 1024;
 const MAX_RATE: u32 = 400;
+/// The longest offer of a camera: a browser lists every codec it knows.
+const MAX_OFFER: usize = 64 * 1024;
+/// The first byte of a browser that wants HTTPS.
+const TLS_HANDSHAKE: u8 = 0x16;
 /// Pictures of clips made at once: the show needs the processor more.
 const MAX_PICTURES: usize = 2;
 
@@ -56,7 +68,7 @@ const COOKIE_NAME: &str = "xhape";
 const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
 
 /// The files of the pages: path, type and contents.
-const FILES: [(&str, &str, &str); 7] = [
+const FILES: [(&str, &str, &str); 10] = [
     (
         "/",
         "text/html; charset=utf-8",
@@ -83,6 +95,21 @@ const FILES: [(&str, &str, &str); 7] = [
         include_str!("../pages/vj.js"),
     ),
     (
+        "/camera",
+        "text/html; charset=utf-8",
+        include_str!("../pages/camera.html"),
+    ),
+    (
+        "/camera.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../pages/camera.js"),
+    ),
+    (
+        "/dom.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../pages/dom.js"),
+    ),
+    (
         "/words.js",
         "text/javascript; charset=utf-8",
         include_str!("../pages/words.js"),
@@ -97,6 +124,7 @@ const FILES: [(&str, &str, &str); 7] = [
 struct Shared {
     show: Arc<dyn Show>,
     devices: Arc<Devices>,
+    certificates: Arc<Certificates>,
     /// None until the show was looked at for the first time.
     scene: watch::Sender<Option<Arc<Scene>>>,
     pages: AtomicUsize,
@@ -115,6 +143,7 @@ impl Server {
     pub fn start(
         address: SocketAddrV4,
         devices: Arc<Devices>,
+        certificates: Arc<Certificates>,
         show: Arc<dyn Show>,
     ) -> io::Result<Self> {
         let listener = TcpListener::bind(address)?;
@@ -128,6 +157,7 @@ impl Server {
         let shared = Arc::new(Shared {
             show,
             devices,
+            certificates,
             scene: watch::Sender::new(None),
             pages: AtomicUsize::new(0),
             pictures: Semaphore::new(MAX_PICTURES),
@@ -240,8 +270,16 @@ impl Drop for Connection {
     }
 }
 
+/// How a browser reached this computer.
+#[derive(Clone, Copy)]
+struct Reached {
+    /// The address of this computer it used.
+    local: Ipv4Addr,
+    scheme: &'static str,
+}
+
 async fn accept(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
-    let router = router(shared);
+    let router = router(Arc::clone(&shared));
     let open = PerAddress::default();
     loop {
         let Ok((stream, peer)) = listener.accept().await else {
@@ -253,24 +291,61 @@ async fn accept(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
             continue;
         };
         let _ = stream.set_nodelay(true);
-        let service = TowerToHyperService::new(router.clone().layer(Extension(peer)));
+        let router = router.clone().layer(Extension(peer));
+        let shared = Arc::clone(&shared);
         tokio::spawn(async move {
             let _connection = connection;
-            let _ = hyper::server::conn::http1::Builder::new()
-                .timer(TokioTimer::new())
-                .header_read_timeout(STALLED)
-                .serve_connection(TokioIo::new(stream), service)
-                .with_upgrades()
-                .await;
+            welcome(stream, router, shared).await;
         });
     }
+}
+
+/// Finds out whether a browser wants HTTP or HTTPS, and serves it.
+async fn welcome(stream: TcpStream, router: Router, shared: Arc<Shared>) {
+    let Ok(SocketAddr::V4(local)) = stream.local_addr() else {
+        return;
+    };
+    let mut reached = Reached {
+        local: *local.ip(),
+        scheme: "http",
+    };
+    let mut first = [0];
+    if !matches!(timeout(STALLED, stream.peek(&mut first)).await, Ok(Ok(1))) {
+        return;
+    }
+    if first[0] != TLS_HANDSHAKE {
+        return serve_http(stream, router.layer(Extension(reached))).await;
+    }
+    reached.scheme = "https";
+    // Making the certificate of a new address and keeping it takes a moment.
+    let made = move || shared.certificates.config(reached.local);
+    let Ok(Ok(config)) = tokio::task::spawn_blocking(made).await else {
+        return;
+    };
+    if let Ok(Ok(stream)) = timeout(STALLED, TlsAcceptor::from(config).accept(stream)).await {
+        serve_http(stream, router.layer(Extension(reached))).await;
+    }
+}
+
+async fn serve_http(stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, router: Router) {
+    let _ = hyper::server::conn::http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(STALLED)
+        .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+        .with_upgrades()
+        .await;
 }
 
 fn router(shared: Arc<Shared>) -> Router {
     let mut router = Router::new()
         .route("/sign-in", post(sign_in))
         .route("/ws", get(open_page))
-        .route("/picture/{clip}", get(picture));
+        .route("/picture/{clip}", get(picture))
+        .route("/certificate.crt", get(certificate))
+        .route(
+            "/camera",
+            post(camera).layer(DefaultBodyLimit::max(MAX_OFFER)),
+        );
     for (path, kind, contents) in FILES {
         router = router.route(
             path,
@@ -293,7 +368,14 @@ async fn guard(request: Request, next: Next) -> Response {
         return StatusCode::FORBIDDEN.into_response();
     }
     let origin = text(headers, ORIGIN);
-    let ours = origin.strip_prefix("http://") == Some(host);
+    let scheme = request
+        .extensions()
+        .get::<Reached>()
+        .map_or("", |reached| reached.scheme);
+    let ours = origin
+        .strip_prefix(scheme)
+        .and_then(|rest| rest.strip_prefix("://"))
+        == Some(host);
     let must_say = request.method() != Method::GET || request.uri().path() == "/ws";
     if !ours && (must_say || !origin.is_empty()) {
         return StatusCode::FORBIDDEN.into_response();
@@ -317,7 +399,7 @@ fn file(headers: &HeaderMap, kind: &'static str, contents: &'static str) -> Resp
             (REFERRER_POLICY, "no-referrer"),
             (
                 CONTENT_SECURITY_POLICY,
-                "default-src 'self'; connect-src 'self' ws:; style-src 'self' 'unsafe-inline'; \
+                "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             ),
         ],
@@ -404,7 +486,7 @@ async fn picture(
     let role = token(&headers)
         .and_then(|token| shared.devices.approved(token))
         .map_or(Role::None, |device| device.role(Mode::Vj));
-    if role == Role::None {
+    if role < Role::Viewer {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Ok(_turn) = shared.pictures.acquire().await else {
@@ -423,6 +505,83 @@ async fn picture(
         )
             .into_response(),
         _ => (StatusCode::NOT_FOUND, [(CACHE_CONTROL, "no-store")]).into_response(),
+    }
+}
+
+/// The authority of this computer, for a device to trust it.
+async fn certificate(State(shared): State<Arc<Shared>>) -> Response {
+    match shared.certificates.authority() {
+        Some(certificate) => (
+            [
+                (CONTENT_TYPE, "application/x-x509-ca-cert"),
+                (CACHE_CONTROL, "no-store"),
+                (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            certificate,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// A device whose camera is in. It counts as a page that is open.
+struct Filming {
+    shared: Weak<Shared>,
+    devices: Arc<Devices>,
+    id: String,
+}
+
+impl Filming {
+    /// Whether the server still runs and the operator lets the device go on.
+    fn may(&self) -> bool {
+        self.shared.strong_count() > 0
+            && self.devices.get(&self.id).is_some_and(|device| {
+                device.access == Access::Approved && device.role(Mode::Vj) >= Role::Camera
+            })
+    }
+}
+
+impl Drop for Filming {
+    fn drop(&mut self) {
+        self.devices.leave(&self.id);
+    }
+}
+
+/// Takes the camera of a device: the offer of its browser comes in and the answer goes out. The video itself takes a
+/// way of its own.
+async fn camera(
+    State(shared): State<Arc<Shared>>,
+    Extension(address): Extension<SocketAddr>,
+    Extension(reached): Extension<Reached>,
+    headers: HeaderMap,
+    offer: String,
+) -> Response {
+    let refuse = |why| (StatusCode::FORBIDDEN, Json(why)).into_response();
+    let Some(id) = token(&headers).and_then(|token| shared.devices.arrive(token, peer(address)))
+    else {
+        return refuse(CameraRefused::Access);
+    };
+    let filming = Filming {
+        shared: Arc::downgrade(&shared),
+        devices: Arc::clone(&shared.devices),
+        id,
+    };
+    let device = shared.devices.get(&filming.id).filter(|_| filming.may());
+    let Some(device) = device else {
+        return refuse(CameraRefused::Access);
+    };
+    let camera = CameraOffer {
+        device: device.id,
+        name: device.name,
+        local: reached.local,
+        offer,
+        may_go_on: Box::new(move || filming.may()),
+    };
+    let show = Arc::clone(&shared.show);
+    match tokio::task::spawn_blocking(move || show.camera(camera)).await {
+        Ok(Ok(answer)) => ([(CONTENT_TYPE, "application/sdp")], answer).into_response(),
+        Ok(Err(why)) => refuse(why),
+        Err(_) => refuse(CameraRefused::Failed),
     }
 }
 
@@ -593,7 +752,7 @@ async fn serve(mut socket: WebSocket, mut visit: Visit) {
             shown = None;
             you = Some(now);
         }
-        if role > Role::None {
+        if role >= Role::Viewer {
             if let Some(text) = difference(shown.as_deref(), &scene)
                 && !send(&mut socket, text).await
             {
