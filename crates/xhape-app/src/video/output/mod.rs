@@ -31,6 +31,7 @@ use xhape_render::pattern::{CardSlice, Logo};
 use xhape_render::{GraphMedia, Mask, Picture, Pixels, Quad, Screen};
 use xhape_video::{Cue, VideoDeck};
 
+mod awake;
 pub(crate) mod card;
 mod frame_stats;
 pub(crate) mod graph_feed;

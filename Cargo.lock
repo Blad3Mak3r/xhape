@@ -8651,6 +8651,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "windows-sys 0.61.2",
  "xhape-audio",
  "xhape-camera",
  "xhape-capture",
@@ -8667,6 +8668,7 @@ dependencies = [
  "xhape-video",
  "xhape-voice",
  "xhape-web",
+ "zbus",
  "zip",
 ]
 
