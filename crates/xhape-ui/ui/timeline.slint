@@ -34,7 +34,7 @@ export component WorkBar inherits Rectangle {
 // The curves drawn over a clip, their points or their handles: a colour over a dark edge, to be read over any picture.
 component CurvePath inherits Rectangle {
     in property <string> commands;
-    in property <color> tone: Theme.phosphor;
+    in property <color> tone;
     in property <brush> fill;
     in property <length> weight: 2px;
     width: 100%;
@@ -396,9 +396,12 @@ component ClipBlock inherits Rectangle {
     }
     if !root.slot.lod && root.slot.selected && root.slot.idle-path != "": CurvePath {
         commands: root.slot.idle-path;
-        tone: Theme.phosphor.with-alpha(0.6);
+        tone: root.lane.trace.with-alpha(0.6);
     }
-    if !root.slot.lod && root.slot.envelope-path != "": CurvePath { commands: root.slot.envelope-path; }
+    if !root.slot.lod && root.slot.envelope-path != "": CurvePath {
+        commands: root.slot.envelope-path;
+        tone: root.lane.trace;
+    }
     if !root.slot.lod: Rectangle {
         x: 4px;
         y: min(13px, (parent.height - self.height) / 2);
@@ -446,13 +449,14 @@ component ClipBlock inherits Rectangle {
     }
     if !root.slot.lod && root.slot.selected && root.slot.points-path != "": CurvePath {
         commands: root.slot.points-path;
+        tone: root.lane.trace;
         fill: Theme.ink;
         weight: 2px;
     }
     if !root.slot.lod && root.slot.selected && root.slot.chosen-path != "": CurvePath {
         commands: root.slot.chosen-path;
         tone: Theme.ink;
-        fill: Theme.phosphor;
+        fill: root.lane.trace;
         weight: 2px;
     }
     // The grips of a clip under the pointer or selected: a notch on each edge, and a ring at each end
@@ -473,6 +477,7 @@ component ClipBlock inherits Rectangle {
     }
     if !root.slot.lod && root.slot.selected && root.slot.fades-path != "": CurvePath {
         commands: root.slot.fades-path;
+        tone: root.lane.trace;
         fill: Theme.ink;
         weight: 2px;
     }
