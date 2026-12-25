@@ -68,10 +68,12 @@ pub fn loudness(decoded: &Decoded, from: usize, to: usize) -> Option<Loudness> {
     let peak = samples.iter().map(|s| s.unsigned_abs()).max()?;
     let mut filters = [weighting(), weighting()];
     let steps: Vec<f64> = samples
-        .chunks_exact(STEP * 2)
+        .as_chunks::<{ STEP * 2 }>()
+        .0
+        .iter()
         .map(|step| {
             let mut sum = 0.0;
-            for frame in step.chunks_exact(2) {
+            for frame in step.as_chunks::<2>().0 {
                 for (sample, [head, pass]) in frame.iter().zip(&mut filters) {
                     let y = pass.next(head.next(f64::from(*sample) / 32_768.0));
                     sum += y * y;
