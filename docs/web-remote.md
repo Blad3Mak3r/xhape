@@ -10,9 +10,9 @@ It is **off** until you turn it on, and no device sees anything of the show unti
 
 1. Open **Preferences > Remote control > Web remote** and turn on **Let other devices connect**. If the system asks whether Xhape may
    use the network, allow it on private networks.
-2. On the other device, scan the QR code or type the address beside it, such as `http://192.168.1.10:8090`. The device
-   has to be on the same network as this computer. The second address, such as `http://xhape-1a2b.local:8090`, stays the same
-   if the first one changes, but not every device finds it.
+2. On the other device, scan the QR code or type the address beside it, such as `http://xhape-1a2b.local:8090`. The
+   device has to be on the same network as this computer. That name stays the same when the address of the computer changes.
+   If the device does not find it, type the second one, such as `http://192.168.1.10:8090`.
 
 The port is **8090** until you choose another. With more than one network in the computer, **Network** limits the web
 remote to one of them, for example the one of the show and not the one of the internet.

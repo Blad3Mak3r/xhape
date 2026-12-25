@@ -3,11 +3,13 @@ use super::*;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 use xhape_app::web::{Access, Device, Kind, System, qr};
 
-/// Draws the address and its QR code, or takes them off.
+/// Draws the address and its QR code, or takes them off. The one by name goes first, as it does not change; the other is
+/// for a device that does not find names.
 pub(super) fn draw_address(w: &Window, web: Option<&WebView>) {
-    let name = web.and_then(|web| web.name_url.as_deref());
-    w.set_web_name_url(name.unwrap_or_default().into());
-    let url = web.and_then(|web| web.url.as_deref()).unwrap_or_default();
+    let by_address = web.and_then(|web| web.url.as_deref()).unwrap_or_default();
+    let by_name = web.and_then(|web| web.name_url.as_deref());
+    let (url, other) = by_name.map_or((by_address, ""), |name| (name, by_address));
+    w.set_web_other_url(other.into());
     if w.get_web_url() == url {
         return;
     }

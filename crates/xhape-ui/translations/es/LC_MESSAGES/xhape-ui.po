@@ -12435,9 +12435,9 @@ msgctxt "prefs.web.open"
 msgid "Open this address on the other device"
 msgstr "Abre esta dirección en el otro dispositivo"
 
-msgctxt "prefs.web.name"
-msgid "Or this one, which stays the same if the address changes"
-msgstr "O esta, que no cambia aunque cambie la dirección"
+msgctxt "prefs.web.other"
+msgid "If the device does not find it, use this one"
+msgstr "Si el dispositivo no la encuentra, usa esta"
 
 msgctxt "prefs.web.same"
 msgid "It has to be on the same network as this computer."
