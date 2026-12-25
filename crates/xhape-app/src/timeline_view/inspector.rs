@@ -6,13 +6,14 @@ use xhape_core::{FrameRate, Timecode};
 use xhape_project::routing::{self, AudioAssignment};
 use xhape_project::{
     AudioClip, ClipCurve, CueOp, CurvePoint, DmxChannel, EnvCurve, ItemOp, MAX_BPM, MIN_BPM,
-    MidiEvent, MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project, Timeline,
-    Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
+    MidiEvent, MidiMessage, MidiPortRef, MscCommand, Note, OscArg, OscEvent, Project, Speed,
+    Timeline, Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
 };
 
 use super::blocks::{typed_value, value_text};
 use super::context::curve_keys;
 use super::edit::Request;
+use super::lanes::{heard_bpm, percent};
 
 mod more;
 mod takes;
@@ -539,6 +540,7 @@ impl Panel {
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
             Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
+            speed_row(clip.speed, say),
         ]);
         let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
         rows.extend(curve_rows(
@@ -568,7 +570,7 @@ impl Panel {
             id: clip.id.clone(),
             track: track.id.clone(),
             asset: clip.asset.clone(),
-            bpm,
+            bpm: bpm.map(|bpm| heard_bpm(bpm, clip.speed)),
             routes,
             point: live.point,
         };
@@ -614,6 +616,7 @@ impl Panel {
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
             Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
+            speed_row(clip.speed, say),
             Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
@@ -946,6 +949,17 @@ impl Panel {
                         id: id.clone(),
                         of,
                         value,
+                    }),
+                    None => bad("field.numberInvalid"),
+                }
+            }
+            (Target::Clip { id, .. } | Target::Video { id, .. }, "speed") => {
+                let percent = text.trim().trim_end_matches('%');
+                match decimal(percent).filter(|percent| *percent > 0.0) {
+                    Some(percent) => Outcome::Edit(Request::Speed {
+                        id: id.clone(),
+                        video: matches!(self.target, Target::Video { .. }),
+                        speed: Speed::near(percent / 100.0),
                     }),
                     None => bad("field.numberInvalid"),
                 }
@@ -1334,6 +1348,12 @@ fn curve_of(key: &str) -> Option<ClipCurve> {
         .find(|of| curve_keys(*of).1 == key)
 }
 
+fn speed_row(speed: Speed, say: Say) -> Row {
+    Row::new(Shape::Mono, "speed", say("clip.speed", &[]))
+        .value(percent(speed))
+        .note(say("clip.speed.hint", &[]))
+}
+
 fn repeat_row(on: bool, say: Say) -> Row {
     let mut row = Row::new(Shape::Check, "repeat", say("show.firstTurnOnly", &[]));
     row.current = i32::from(on);
@@ -1640,6 +1660,7 @@ mod tests {
                 "route",
                 "start",
                 "gain",
+                "speed",
                 "",
                 "bpm",
                 "bpm.detect",
@@ -1650,6 +1671,19 @@ mod tests {
         );
         // The start is shown with the offset of the timeline: 01:00:00:00 plus two seconds.
         assert_eq!(row(&panel, "start").value, "01:00:02:00");
+        assert_eq!(row(&panel, "speed").value, "100 %");
+        assert_eq!(
+            panel.commit("speed", "125,5 %", &say),
+            Outcome::Edit(Request::Speed {
+                id: "c".into(),
+                video: false,
+                speed: Speed::near(1.255),
+            })
+        );
+        assert!(matches!(
+            panel.commit("speed", "0", &say),
+            Outcome::Invalid(_)
+        ));
         assert_eq!(row(&panel, "route").choices.len(), 4);
     }
 

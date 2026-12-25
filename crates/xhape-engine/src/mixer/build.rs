@@ -1,4 +1,5 @@
 use super::*;
+use xhape_project::Speed;
 
 /// Builds the clip set of a timeline of `project`. `load` supplies the decoded audio of an asset; an asset it
 /// cannot supply is skipped with a warning, because a missing file must never stop the show.
@@ -7,17 +8,25 @@ pub fn build(
     timeline: &Timeline,
     load: impl FnMut(&AudioAsset) -> Result<Arc<Decoded>, AudioError>,
 ) -> Programme {
-    build_with_video(project, timeline, load, |_| Ok(None))
+    build_with_video(
+        project,
+        timeline,
+        load,
+        |_| Ok(None),
+        |_, audio, speed| Arc::new(xhape_audio::stretched(&audio, speed)),
+    )
 }
 
 /// Like [`build`], with the sound of the video tracks too: `load_video` supplies the decoded sound
 /// of a video, or `None` for one without sound. A video clip sounds like an audio clip,
-/// through its track's fader and output.
+/// through its track's fader and output. `at_speed` gives the sound of an asset (by its id) at the speed of a clip, for the clips that
+/// have another than their file.
 pub fn build_with_video(
     project: &Project,
     timeline: &Timeline,
     mut load: impl FnMut(&AudioAsset) -> Result<Arc<Decoded>, AudioError>,
     mut load_video: impl FnMut(&VideoAsset) -> Result<Option<Arc<Decoded>>, AudioError>,
+    mut at_speed: impl FnMut(&str, Arc<Decoded>, Speed) -> Arc<Decoded>,
 ) -> Programme {
     // Keep one buffer per asset in this programme even when the bounded global cache evicts it.
     let mut decoded = std::collections::HashMap::<String, Arc<Decoded>>::new();
@@ -28,6 +37,13 @@ pub fn build_with_video(
         let audio = load(asset)?;
         decoded.insert(asset.id.clone(), Arc::clone(&audio));
         Ok(audio)
+    };
+    let mut played = |id: &str, audio: Arc<Decoded>, speed: Speed| {
+        if speed == Speed::default() {
+            audio
+        } else {
+            at_speed(id, audio, speed)
+        }
     };
     let clock = Clock::new(ENGINE_RATE, timeline.timecode.frame_rate);
     let mut clips = Vec::new();
@@ -93,6 +109,7 @@ pub fn build_with_video(
                 }
                 match load_video(asset) {
                     Ok(Some(audio)) => {
+                        let audio = played(&asset.id, audio, clip.speed);
                         let mut as_audio = AudioClip::new(&clip.id, &clip.asset, clip.start);
                         as_audio.offset = clip.offset;
                         as_audio.length = clip.length;
@@ -137,6 +154,7 @@ pub fn build_with_video(
             }
             match load(asset) {
                 Ok(audio) => {
+                    let audio = played(&asset.id, audio, clip.speed);
                     let span = span(clip, &clock, audio.frames() as u64);
                     clips.push(ClipPlayer {
                         envelope: Envelope::new(clip, span.origin, &clock),

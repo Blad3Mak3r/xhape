@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::error::{ProjectError, Result};
 use super::fades;
 use super::model::{AudioClip, ClipCurve, ENVELOPE_TICKS_PER_FRAME};
+use super::speed::{self, Change, Speed, Timing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +23,12 @@ pub enum ClipOp {
     FadeOut,
     /// Cuts the clip in two at the frame.
     Split,
+    /// Plays the same stretch of the file at this speed, from where the clip starts; the frame is not used.
+    Speed(Speed),
+    /// Plays the same stretch of the file slower or faster, so that the clip starts at the frame and ends where it did.
+    StretchStart,
+    /// The same, so that it ends at the frame.
+    StretchEnd,
 }
 
 fn refused(clip: &AudioClip, why: &str) -> ProjectError {
@@ -38,7 +45,7 @@ pub fn apply(
     asset_frames: u64,
     new_id: impl FnOnce() -> String,
 ) -> Result<Vec<AudioClip>> {
-    let rest = asset_frames.saturating_sub(clip.offset);
+    let rest = clip.speed.lasts(asset_frames).saturating_sub(clip.offset);
     let length = clip.played_frames(asset_frames);
     let end = clip.start + length;
     let mut edited = clip.clone();
@@ -51,6 +58,28 @@ pub fn apply(
             *points = fades::faded(points, ClipCurve::Volume, out, edge, to.min(was.1));
         });
     };
+    let change = match op {
+        ClipOp::Speed(speed) => Some(Change::To(speed)),
+        ClipOp::StretchStart => Some(Change::Start(frame)),
+        ClipOp::StretchEnd => Some(Change::End(frame)),
+        _ => None,
+    };
+    if let Some(change) = change {
+        speed::change(
+            Timing {
+                speed: &mut edited.speed,
+                start: &mut edited.start,
+                offset: &mut edited.offset,
+                length: &mut edited.length,
+                envelope: &mut edited.envelope,
+                picture: Vec::new(),
+            },
+            change,
+            length,
+            asset_frames,
+        );
+        return Ok(vec![edited]);
+    }
     match op {
         ClipOp::TrimStart => {
             if length == 0 {
@@ -83,6 +112,7 @@ pub fn apply(
             let mut second = AudioClip::new(new_id(), clip.asset.clone(), frame);
             second.gain_db = clip.gain_db;
             second.name = clip.name.clone();
+            second.speed = clip.speed;
             second.offset = clip.offset + frame - clip.start;
             second.length = Some(end - frame);
             // The points are counted from the file, so both halves read them where they were.
@@ -100,6 +130,8 @@ pub fn apply(
             second.envelope = within(cut, clip.offset + length);
             return Ok(vec![edited, second]);
         }
+        // Done above.
+        ClipOp::Speed(_) | ClipOp::StretchStart | ClipOp::StretchEnd => {}
     }
     let now = fades::edges(edited.offset, edited.played_frames(asset_frames));
     fades::with_volume(&mut edited.envelope, |points| {

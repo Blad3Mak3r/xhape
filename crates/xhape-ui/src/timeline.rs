@@ -272,6 +272,8 @@ enum Gesture {
         id: String,
         video: bool,
         end: bool,
+        /// With Ctrl held the clip plays slower or faster, and does not show more or less of its file.
+        stretch: bool,
         edge: f64,
         to: f64,
         other: f64,

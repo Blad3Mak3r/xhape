@@ -64,6 +64,15 @@ It is drawn and edited like the opacity (double-click to add a point, drag it, b
 its value). With more than one point the field of the Inspector says that it follows its curve; removing the curve gives
 the field back. **Copy curves** takes these along too, so a movement can go from one clip to others.
 
+## Speed
+
+**Speed** in the Inspector plays an audio or video clip slower or faster, from 25 to 400 %. The clip goes on playing the
+same stretch of its file, so it gets longer or shorter, and its curves stay over the same places. The pitch of the
+sound does not change. To fit a clip to a length, hold **Ctrl** and drag one of its ends: the other stays where it is.
+The clip shows its speed beside its name, and the tempo of a song is the one you hear.
+
+The sound at a new speed is worked out the first time it is played, which takes a moment for a long song.
+
 ## Even volume
 
 **Even out volume**, in the right-click menu of an audio or video clip, sets the volume of the clips that are selected

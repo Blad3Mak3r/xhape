@@ -34,6 +34,7 @@ pub mod playhead;
 mod serde_util;
 mod session;
 pub mod show;
+mod speed;
 pub mod tempo_map;
 #[cfg(test)]
 mod test_util;
@@ -82,6 +83,7 @@ pub use model::{
 };
 pub use preview::{AudioStamp, Preview};
 pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};
+pub use speed::Speed;
 pub use tempo_map::{BarBeat, BeatSegment, TempoMap};
 pub use video_clips::VideoClipOp;
 pub use vj::{DropAt, DropSource, ProjectMode, VjOp};

@@ -11,7 +11,7 @@ use xhape_audio::{
 };
 use xhape_core::Clock;
 use xhape_project::{
-    AudioAsset, AudioStamp, ItemOp, Preview, Project, ProjectError, ProjectState, TrackKind,
+    AudioAsset, AudioStamp, ItemOp, Preview, Project, ProjectError, ProjectState, Speed, TrackKind,
     VideoAsset,
 };
 
@@ -131,11 +131,10 @@ impl App {
     ) -> xhape_project::Result<ProjectState> {
         let timeline = self.active_timeline(&project)?;
         let clock = Clock::new(ENGINE_RATE, timeline.timecode.frame_rate);
-        let stretch = |offset: u64, length: Option<u64>| {
-            let from = clock.frames_to_samples(offset) as usize;
-            let to = length.map_or(usize::MAX, |length| {
-                clock.frames_to_samples(offset + length) as usize
-            });
+        let stretch = |offset: u64, length: Option<u64>, speed: Speed| {
+            let in_file = |frame| (clock.frames_to_samples(frame) as f64 * speed.ratio()) as usize;
+            let from = in_file(offset);
+            let to = length.map_or(usize::MAX, |length| in_file(offset + length));
             (from, to)
         };
         let mut measured: Vec<(String, Loudness)> = Vec::new();
@@ -156,7 +155,11 @@ impl App {
                         let asset = project.assets.iter().find(|asset| asset.id == clip.asset);
                         let sound =
                             asset.and_then(|asset| load(&self.session, &self.audio, asset).ok());
-                        add(&clip.id, sound, stretch(clip.offset, clip.length));
+                        add(
+                            &clip.id,
+                            sound,
+                            stretch(clip.offset, clip.length, clip.speed),
+                        );
                     }
                 }
                 TrackKind::Video { clips } => {
@@ -166,7 +169,11 @@ impl App {
                             let files = self.video_probes();
                             files.load_audio(&self.session, &self.audio, asset).ok()?
                         });
-                        add(&clip.id, sound, stretch(clip.offset, clip.length));
+                        add(
+                            &clip.id,
+                            sound,
+                            stretch(clip.offset, clip.length, clip.speed),
+                        );
                     }
                 }
                 _ => {}

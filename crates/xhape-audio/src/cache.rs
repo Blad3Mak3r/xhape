@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::decode::Decoded;
+use super::stretch::stretched;
+use xhape_project::Speed;
 
 /// Decoded audio retained up to 256 MiB. Playback keeps independent Arc owners.
 #[derive(Debug)]
@@ -37,6 +39,19 @@ impl AudioCache {
             *seen = tick;
             Arc::clone(audio)
         })
+    }
+    /// The audio of the asset at `speed` (see [`stretched`]), working it out from `decoded` the first time.
+    pub fn at_speed(&self, asset_id: &str, decoded: Arc<Decoded>, speed: Speed) -> Arc<Decoded> {
+        if speed == Speed::default() {
+            return decoded;
+        }
+        let key = format!("{asset_id}@{}", speed.ratio());
+        if let Some(audio) = self.get(&key) {
+            return audio;
+        }
+        let audio = Arc::new(stretched(&decoded, speed));
+        self.insert(&key, Arc::clone(&audio));
+        audio
     }
     pub fn insert(&self, asset_id: &str, decoded: Arc<Decoded>) {
         let mut entries = self.lock();
@@ -94,6 +109,21 @@ mod tests {
         cache.insert("a1", Arc::clone(&audio));
         assert!(Arc::ptr_eq(&cache.get("a1").unwrap(), &audio));
         assert!(cache.get("a2").is_none());
+    }
+
+    #[test]
+    fn audio_at_another_speed_should_be_worked_out_once() {
+        let cache = AudioCache::default();
+        let audio = decoded();
+        let half = Speed::near(0.5);
+        let slow = cache.at_speed("a1", Arc::clone(&audio), half);
+        assert_eq!(slow.frames(), 4);
+        assert!(Arc::ptr_eq(
+            &slow,
+            &cache.at_speed("a1", Arc::clone(&audio), half)
+        ));
+        let same = cache.at_speed("a1", Arc::clone(&audio), Speed::default());
+        assert!(Arc::ptr_eq(&same, &audio));
     }
 
     #[test]

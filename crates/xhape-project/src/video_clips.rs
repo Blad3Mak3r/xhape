@@ -8,6 +8,7 @@ use super::clips::points_within;
 use super::error::{ProjectError, Result};
 use super::fades;
 use super::model::{ClipCurve, ENVELOPE_TICKS_PER_FRAME, VideoClip, VideoFit};
+use super::speed::{self, Change, Speed, Timing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +22,12 @@ pub enum VideoClipOp {
     TrimEnd,
     /// Cuts the clip in two at the frame.
     Split,
+    /// Plays the same stretch of the file at this speed, from where the clip starts; the frame is not used.
+    Speed(Speed),
+    /// Plays the same stretch of the file slower or faster, so that the clip starts at the frame and ends where it did.
+    StretchStart,
+    /// The same, so that it ends at the frame.
+    StretchEnd,
     /// Takes the clip off its track.
     Remove,
     /// Sizes the video into the composition this way; the frame is not used.
@@ -46,7 +53,7 @@ pub fn apply(
     video_frames: u64,
     new_id: impl FnOnce() -> String,
 ) -> Result<Vec<VideoClip>> {
-    let rest = video_frames.saturating_sub(clip.offset);
+    let rest = clip.speed.lasts(video_frames).saturating_sub(clip.offset);
     let length = clip.played_frames(video_frames);
     let end = clip.start + length;
     let mut edited = clip.clone();
@@ -68,6 +75,34 @@ pub fn apply(
             *points = fades::faded(points, ClipCurve::Volume, out, edge, to);
         });
     };
+    let change = match op {
+        VideoClipOp::Speed(speed) => Some(Change::To(speed)),
+        VideoClipOp::StretchStart => Some(Change::Start(frame)),
+        VideoClipOp::StretchEnd => Some(Change::End(frame)),
+        _ => None,
+    };
+    if let Some(change) = change {
+        speed::change(
+            Timing {
+                speed: &mut edited.speed,
+                start: &mut edited.start,
+                offset: &mut edited.offset,
+                length: &mut edited.length,
+                envelope: &mut edited.envelope,
+                picture: vec![
+                    (ClipCurve::Opacity, &mut edited.opacity),
+                    (ClipCurve::X, &mut edited.motion.x),
+                    (ClipCurve::Y, &mut edited.motion.y),
+                    (ClipCurve::Scale, &mut edited.motion.scale),
+                    (ClipCurve::Rotation, &mut edited.motion.rotation),
+                ],
+            },
+            change,
+            length,
+            video_frames,
+        );
+        return Ok(vec![edited]);
+    }
     match op {
         VideoClipOp::Move => edited.start = frame,
         VideoClipOp::Remove => return Ok(Vec::new()),
@@ -127,6 +162,8 @@ pub fn apply(
             }
             return Ok(vec![edited, second]);
         }
+        // Done above.
+        VideoClipOp::Speed(_) | VideoClipOp::StretchStart | VideoClipOp::StretchEnd => {}
     }
     let now = fades::edges(edited.offset, edited.played_frames(video_frames));
     fades::follow_edges(&mut edited.opacity, ClipCurve::Opacity, was, now);

@@ -64,7 +64,7 @@ transport's `seek` takes a timecode, `timecode.start` included.
 
 Track kinds:
 
-- `{ "type": "audio", "clips": [{ id, asset, start, gainDb, name?, offset?, length?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope? }] }` —
+- `{ "type": "audio", "clips": [{ id, asset, start, gainDb, name?, offset?, length?, speed?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope? }] }` —
   `asset` is the id of an entry in `assets`. `name` is the name the clip goes by in the timeline and in Live (1 to 64
   characters, not blank, anything else is rejected on open and save); absent means the asset's name. Added without a
   version bump. The optional fields below trim and fade the clip, are counted in **frames at the
@@ -84,6 +84,10 @@ Track kinds:
     first is and `y2` how far above full level the second is (so 0 or negative), each −1 to 1. Any other value is
     rejected on open. When a clip is split, each half keeps the curve of the fade
     it keeps.
+  - `speed`: how many times faster than recorded the clip plays its file, 0.25 to 4 (absent is 1; added without a version
+    bump: an older build ignores it). `offset`, `length` and the `at` of the points are then in frames **as the clip plays
+    them**: at speed 2, an `offset` of 50 skips the first 100 frames of the file. The pitch of the sound does not change.
+    Video clips have it too.
   - `envelope`: the volume drawn over the clip, `[{ at, gainDb, curve? }]`. It multiplies `gainDb`. A fade is a
     point at `-60` on the clip's edge and one where the volume is whole.
     `at` is in **thousandths of a frame counted from the start of the audio file** (like `start - offset`, not from
@@ -122,7 +126,7 @@ Track kinds:
   `{ "type": "int" | "float" | "string" | "bool", "value": … }` and sent as `i`, `f`, `s`, `T`/`F`. A destination that
   is not in `output.osc` is rejected on open and save; one that is absent sends nothing.
 
-- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity?, motion? }] }` — video shown in time with the
+- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, speed?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity?, motion? }] }` — video shown in time with the
   timeline. `asset` is the id of an entry in `videos`; `name`, `offset` and `length` work as for audio clips (frames at
   the timeline's rate; `length` at least 1, absent means up to the end of the video). Clip ids share the namespace of
   clip and note ids. `fit` is how the picture is sized into the composition (`output.composition`): `fit` (the
