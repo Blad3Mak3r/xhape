@@ -292,7 +292,7 @@ The magnet pulls dragged clips, notes, handles, envelope points and the playhead
 
 ### Camera page of the web remote
 
-The page that makes a phone a camera follows the camera app of a phone, not the bench: black, round keys, a white disc that turns into a red square while it sends (vermilion stays live only), and amber for the zoom and the focus that are held. Its keys and words never cover the picture: they sit below it, or beside it in landscape. The rest of the web remote stays flat and square.
+The page that makes a phone a camera is laid out as the camera app of a phone and coloured as Xhape: the picture whole and as large as the screen, translucent `panel` bands at its ends, and round keys. Phosphor marks the zoom, the focus and the light in use (with a ring or a disc as well as the colour), amber waits, and vermilion is only for what is live or faulted: the clock, the square that the white disc turns into while it sends, and the state. In landscape the keys go to the right. The rest of the web remote stays flat and square.
 
 ### Graphics preferences
 

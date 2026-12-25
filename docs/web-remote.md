@@ -85,17 +85,20 @@ The button with two arrows changes between the front and the back one. The page 
 phones stop the camera of a page that is not seen. Where the browser lets it, the page keeps the screen on by itself. When
 the connection is lost it tries again until you press the round button once more. There is no sound.
 
-The keys never cover the picture: they go below it, or beside it with the phone on its side.
+The page shows all of the picture that Xhape gets, with the keys on bands one sees through. At the top are its lines, how
+long it has been sending and its pictures a second. The key with the symbol of Xhape goes back to the other pages.
 
-- **Zoom:** press 0.5, 1, 2, 5 or 10, slide a finger along them, or use two fingers on the picture. Each camera has its own
-  range. Without zoom, use the **Scale** of the clip in Xhape, which enlarges the picture it receives.
+- **Zoom:** spread or close two fingers anywhere on the screen. The keys 0.5, 1, 2, 4 and 8 jump to a zoom, and a finger that
+  slides along them moves through what is between. Each camera has its own range. Without zoom, use the **Scale** of the clip
+  in Xhape, which enlarges the picture it receives.
 - **Focus on a point:** touch the picture. The camera keeps focusing there until you press **AF** or change the zoom.
 - **Focus by hand:** press **AF**, which turns to **MF**, and move the slider between **Near** and **Far**, to blur the
   picture and bring it back. Press **MF** for the automatic focus.
+- **Light:** the key with the bolt turns the light of the phone on, where the camera has one.
 
 What can be moved depends on the browser and on the phone:
 
-| | Zoom | Focus |
+| | Zoom and light | Focus |
 | --- | --- | --- |
 | Safari on iPhone and iPad (17 or later) | yes | no: it always focuses by itself |
 | Chrome on Android | yes | on a point, and by hand where the phone allows it |
