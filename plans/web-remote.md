@@ -171,8 +171,8 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W10 | 4. Finish | `docs/web-remote.md` with its sidebar entry, `docs/privacy.md`, `PRODUCT.md` | done (#460) |
 | W11 | 4. Finish | Rehearsal with real phones and tablets on Windows and Linux: firewall prompt, Wi-Fi loss, many devices during playback | open |
 | W12 | 3. VJ | Still thumbnails on the clips of the VJ page | done (#460) |
-| W13 | 5. Camera | HTTPS on the same port, with certificates that Xhape makes and a device can install | done |
-| W14 | 5. Camera | A device as a camera of the VJ show: WebRTC to a Live input (`xhape-camera`), the page, the Camera role | done |
+| W13 | 5. Camera | HTTPS on the same port, with certificates that Xhape makes and a device can install | done (#481) |
+| W14 | 5. Camera | A device as a camera of the VJ show: WebRTC to a Live input (`xhape-camera`), the page, the Camera role | done (#481) |
 | W15 | Later | The rest of the pages over HTTPS, with the screen kept on | open |
 
 Phases 1 to 3 land together.
