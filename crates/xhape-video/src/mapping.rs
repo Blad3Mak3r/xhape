@@ -78,6 +78,7 @@ mod tests {
             fade_out_curve: Default::default(),
             envelope: Vec::new(),
             opacity: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -105,6 +106,7 @@ mod tests {
             fade_out_curve: Default::default(),
             envelope: Vec::new(),
             opacity: Vec::new(),
+            ..Default::default()
         };
         let last = timeline_frames(10, Rate::new(30, 1), FrameRate::Fps25) - 1;
         assert!(source_frame(&clip, last, FrameRate::Fps25, Rate::new(30, 1), 10).is_some());

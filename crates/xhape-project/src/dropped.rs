@@ -112,6 +112,7 @@ pub(crate) fn place(
                 fade_out_curve: Default::default(),
                 envelope: Vec::new(),
                 opacity: Vec::new(),
+                ..Default::default()
             }),
             _ => {
                 return Err(ProjectError::Invalid(

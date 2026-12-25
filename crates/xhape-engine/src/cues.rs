@@ -1038,6 +1038,7 @@ mod tests {
                     fade_out_curve: Default::default(),
                     envelope: Vec::new(),
                     opacity: Vec::new(),
+                    ..Default::default()
                 }],
             },
         ));

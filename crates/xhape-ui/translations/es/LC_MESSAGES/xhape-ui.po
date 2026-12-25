@@ -12594,3 +12594,15 @@ msgstr "Siguiente"
 msgctxt "live.goTo"
 msgid "Go to {0}"
 msgstr "Ir a {0}"
+
+msgctxt "menu.normaliseAll"
+msgid "Even out all volumes"
+msgstr "Igualar todos los volúmenes"
+
+msgctxt "context.normalise"
+msgid "Even out volume"
+msgstr "Igualar volumen"
+
+msgctxt "show.error.nothingToNormalise"
+msgid "There is no sound to even out."
+msgstr "No hay sonido que igualar."

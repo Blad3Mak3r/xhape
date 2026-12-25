@@ -11,8 +11,8 @@ pub fn build(
 }
 
 /// Like [`build`], with the sound of the video tracks too: `load_video` supplies the decoded sound
-/// of a video, or `None` for one without sound. A video clip sounds like an audio clip at 0 dB
-/// with no fades, through its track's fader and output.
+/// of a video, or `None` for one without sound. A video clip sounds like an audio clip,
+/// through its track's fader and output.
 pub fn build_with_video(
     project: &Project,
     timeline: &Timeline,
@@ -107,7 +107,7 @@ pub fn build_with_video(
                             envelope: Envelope::new(&as_audio, span.origin, &clock),
                             span,
                             audio,
-                            gain: 1.0,
+                            gain: gain_from_db(clip.gain_db),
                             track: index,
                         });
                     }

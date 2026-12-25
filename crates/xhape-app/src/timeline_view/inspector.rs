@@ -603,6 +603,7 @@ impl Panel {
             name_row(track, say),
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
+            Row::new(Shape::Mono, "gain", say("clip.gain", &[])).value(clip.gain_db.to_string()),
             Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
@@ -907,7 +908,7 @@ impl Panel {
                 }),
                 None => bad("field.timecodeInvalid"),
             },
-            (Target::Clip { id, .. }, "gain") => match decimal(text) {
+            (Target::Clip { id, .. } | Target::Video { id, .. }, "gain") => match decimal(text) {
                 Some(db) => item(ItemOp::SetClipGain {
                     id: id.clone(),
                     gain_db: db as f32,

@@ -314,6 +314,7 @@ impl VjEditor {
             | Run::ZoomFit
             | Run::Follow
             | Run::Rail(_)
+            | Run::Normalise
             | Run::GoToTimeline(_) => {}
         }
     }

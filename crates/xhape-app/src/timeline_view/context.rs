@@ -373,6 +373,7 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<It
     let copy = Action::CopyCurves(id());
     rows.push(on_or_off("curves.copy", !clip.curves.is_empty(), copy));
     rows.push(on_or_off("curves.paste", paste.curves, Action::PasteCurves));
+    rows.push(row("context.normalise", Action::Normalise));
     rows.push(Item::Rule);
     rows
 }
@@ -864,6 +865,7 @@ mod tests {
                 "envelope.remove",
                 "curves.copy",
                 "curves.paste",
+                "context.normalise",
                 "-",
                 "context.goToStart",
                 "context.renameClip",

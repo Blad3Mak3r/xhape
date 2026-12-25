@@ -99,18 +99,16 @@ pub fn apply(
             edited.length = Some(frame - clip.start);
             let mut second = VideoClip {
                 id: new_id(),
-                asset: clip.asset.clone(),
                 start: frame,
-                name: clip.name.clone(),
                 offset: clip.offset + frame - clip.start,
                 length: Some(end - frame),
-                fit: clip.fit,
                 fade_in: 0,
                 fade_out: 0,
                 fade_in_curve: Default::default(),
                 fade_out_curve: Default::default(),
                 envelope: Vec::new(),
                 opacity: Vec::new(),
+                ..clip.clone()
             };
             let envelope = std::mem::take(&mut edited.envelope);
             let opacity = std::mem::take(&mut edited.opacity);
@@ -160,6 +158,7 @@ mod tests {
             fade_out_curve: Default::default(),
             envelope: Vec::new(),
             opacity: Vec::new(),
+            ..Default::default()
         }
     }
 

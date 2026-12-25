@@ -122,7 +122,7 @@ Track kinds:
   `{ "type": "int" | "float" | "string" | "bool", "value": … }` and sent as `i`, `f`, `s`, `T`/`F`. A destination that
   is not in `output.osc` is rejected on open and save; one that is absent sends nothing.
 
-- `{ "type": "video", "clips": [{ id, asset, start, name?, offset?, length?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity? }] }` — video shown in time with the
+- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity? }] }` — video shown in time with the
   timeline. `asset` is the id of an entry in `videos`; `name`, `offset` and `length` work as for audio clips (frames at
   the timeline's rate; `length` at least 1, absent means up to the end of the video). Clip ids share the namespace of
   clip and note ids. `fit` is how the picture is sized into the composition (`output.composition`): `fit` (the
