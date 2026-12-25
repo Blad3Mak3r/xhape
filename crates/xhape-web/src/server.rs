@@ -700,8 +700,19 @@ async fn say_you(socket: &mut WebSocket, you: &You) -> bool {
 
 async fn stranger(mut socket: WebSocket) {
     if say_you(&mut socket, &You::default()).await {
-        let _ = timeout(STALLED, socket.send(Message::Close(None))).await;
+        part(socket).await;
     }
+}
+
+/// Closes a page that was told why. What it still sends is read until it closes too: a connection dropped with
+/// something unread is reset, and on Windows the page may then never see what it was told.
+async fn part(mut socket: WebSocket) {
+    let _ = timeout(STALLED, async {
+        if socket.send(Message::Close(None)).await.is_ok() {
+            while let Some(Ok(_)) = socket.recv().await {}
+        }
+    })
+    .await;
 }
 
 /// Follows a page until it closes or its device is put out.
@@ -745,8 +756,12 @@ async fn serve(mut socket: WebSocket, mut visit: Visit) {
                 visit.let_go();
             }
             let out = !matches!(now.access, Some(Access::Pending | Access::Approved));
-            if !say_you(&mut socket, &now).await || out {
+            if !say_you(&mut socket, &now).await {
                 return;
+            }
+            if out {
+                drop(visit);
+                return part(socket).await;
             }
             // The page starts over.
             shown = None;
