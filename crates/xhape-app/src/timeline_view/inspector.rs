@@ -10,6 +10,8 @@ use xhape_project::{
     Track, TrackKind, VideoClip, VideoClipOp, VideoFit,
 };
 
+use super::blocks::{typed_value, value_text};
+use super::context::curve_keys;
 use super::edit::Request;
 
 mod more;
@@ -116,6 +118,8 @@ pub enum Outcome {
     Invalid(String),
     /// Work for the window to run, off the UI thread when it is long.
     Run(Job),
+    /// Draw that curve over the pictures of the clips.
+    Show(ClipCurve),
     /// Nothing to do (the value is the one it was).
     Nothing,
 }
@@ -209,10 +213,7 @@ fn curve_rows(
 ) -> Vec<Row> {
     let mut rows = vec![Row::new(Shape::Note, "", say(hint, &[]))];
     for (of, points) in curves {
-        let (title, clear, remove) = match of {
-            ClipCurve::Volume => ("envelope.title", "envelope.clear", "envelope.remove"),
-            ClipCurve::Opacity => ("opacity.title", "opacity.clear", "opacity.remove"),
-        };
+        let (title, remove) = curve_keys(*of);
         if let Some((_, at)) = selected.filter(|(which, _)| which == of)
             && let Some(point) = points.get(at)
         {
@@ -221,8 +222,9 @@ fn curve_rows(
                 Row::new(Shape::Choice, "env.curve", say(title, &[])).choose(labels, current),
             );
         }
-        if !points.is_empty() {
-            rows.push(Row::new(Shape::Button, clear, say(remove, &[])));
+        // The one point of a picture that does not move is the value of its field.
+        if points.len() > usize::from(!of.fades()) {
+            rows.push(Row::new(Shape::Button, remove, say(remove, &[])));
         }
     }
     rows
@@ -238,6 +240,14 @@ pub const TRACK_COLORS: [(&str, &str); 8] = [
     ("rose", "#f89fbb"),
     ("lime", "#c8c26b"),
     ("steel", "#b4bfca"),
+];
+
+/// The curves of where a picture is, which have a field while they are one value.
+const MOTION: [ClipCurve; 4] = [
+    ClipCurve::X,
+    ClipCurve::Y,
+    ClipCurve::Scale,
+    ClipCurve::Rotation,
 ];
 
 const ENV_CURVES: [(EnvCurve, &str); 5] = [
@@ -608,16 +618,30 @@ impl Panel {
                 .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
                 .note(say("videoClip.fitHint", &[])),
         ]);
+        rows.extend(MOTION.map(|of| {
+            let points = clip.picture(of);
+            let row = Row::new(Shape::Mono, curve_keys(of).0, say(curve_keys(of).0, &[]));
+            match points {
+                [] => row.value(value_text(of, of.untouched())),
+                [only] => row.value(value_text(of, only.value)),
+                _ => row.value(say("motion.moves", &[])).disabled(true),
+            }
+        }));
+        let shown = ClipCurve::PICTURE.iter().position(|of| *of == live.picture);
+        rows.push(
+            Row::new(Shape::Choice, "curves.shown", say("curves.shown", &[]))
+                .choose(
+                    ClipCurve::PICTURE
+                        .map(|of| say(curve_keys(of).0, &[]))
+                        .to_vec(),
+                    shown.unwrap_or(0),
+                )
+                .note(say("curves.shownHint", &[])),
+        );
         let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
-        rows.extend(curve_rows(
-            say,
-            "videoClip.curvesHint",
-            live.point,
-            &[
-                (ClipCurve::Opacity, &clip.opacity),
-                (ClipCurve::Volume, &envelope),
-            ],
-        ));
+        let mut curves: Vec<_> = ClipCurve::PICTURE.map(|of| (of, clip.picture(of))).into();
+        curves.push((ClipCurve::Volume, &envelope));
+        rows.extend(curve_rows(say, "videoClip.curvesHint", live.point, &curves));
         rows.extend(convert);
         rows.push(delete_row(say));
         Self {
@@ -915,6 +939,17 @@ impl Panel {
                 }),
                 None => bad("field.numberInvalid"),
             },
+            (Target::Video { id, .. }, key) if MOTION.iter().any(|of| curve_keys(*of).0 == key) => {
+                let of = MOTION.into_iter().find(|of| curve_keys(*of).0 == key);
+                match of.and_then(|of| Some((of, typed_value(of, text)?))) {
+                    Some((of, value)) => item(ItemOp::SetCurveValue {
+                        id: id.clone(),
+                        of,
+                        value,
+                    }),
+                    None => bad("field.numberInvalid"),
+                }
+            }
             (Target::Clip { asset, .. }, "bpm") => {
                 if text.trim().is_empty() {
                     return item(ItemOp::SetAssetBpm {
@@ -1130,6 +1165,9 @@ impl Panel {
                 }),
                 None => Outcome::Nothing,
             },
+            (Target::Video { .. }, "curves.shown") => ClipCurve::PICTURE
+                .get(index)
+                .map_or(Outcome::Nothing, |of| Outcome::Show(*of)),
             (Target::Midi { id, message, .. }, "midi.type") => match MIDI_TYPES.get(index) {
                 Some(kind) => cue(CueOp::SetMidi {
                     id: id.clone(),
@@ -1240,17 +1278,13 @@ impl Panel {
                 Outcome::Edit(Request::RemoveTrack { id: id.clone() })
             }
             (_, "delete") => Outcome::Delete,
-            (
-                Target::Clip { id, .. } | Target::Video { id, .. },
-                "envelope.clear" | "opacity.clear",
-            ) => item(ItemOp::ClearCurve {
-                id: id.clone(),
-                of: if key == "opacity.clear" {
-                    ClipCurve::Opacity
-                } else {
-                    ClipCurve::Volume
-                },
-            }),
+            (Target::Clip { id, .. } | Target::Video { id, .. }, key)
+                if curve_of(key).is_some() =>
+            {
+                curve_of(key).map_or(Outcome::Nothing, |of| {
+                    item(ItemOp::ClearCurve { id: id.clone(), of })
+                })
+            }
             (Target::Clip { bpm: Some(bpm), .. }, "bpm.use") => Outcome::Edit(Request::Tempo {
                 bpm: Some(*bpm),
                 beats_per_bar: None,
@@ -1290,6 +1324,14 @@ impl Panel {
             _ => Outcome::Nothing,
         }
     }
+}
+
+/// The curve the button `key` removes.
+fn curve_of(key: &str) -> Option<ClipCurve> {
+    ClipCurve::PICTURE
+        .into_iter()
+        .chain([ClipCurve::Volume])
+        .find(|of| curve_keys(*of).1 == key)
 }
 
 fn repeat_row(on: bool, say: Say) -> Row {
@@ -2289,7 +2331,66 @@ mod tests {
         ];
         let rows = curve_rows(&say, "videoClip.curvesHint", live.point, &curves);
         let keys: Vec<_> = rows.iter().map(|row| row.key.as_str()).collect();
-        assert_eq!(keys, ["", "env.curve", "opacity.clear"]);
+        assert_eq!(keys, ["", "env.curve", "opacity.remove"]);
+    }
+
+    #[test]
+    fn the_place_of_a_picture_should_be_typed_until_it_is_a_curve() {
+        let clip = |xs: &[f32]| {
+            let points = xs.iter().zip(0..).map(|(&value, at)| CurvePoint {
+                at,
+                value,
+                curve: Default::default(),
+            });
+            let mut clip = VideoClip {
+                id: "v".into(),
+                ..Default::default()
+            };
+            clip.motion.x = points.collect();
+            clip
+        };
+        let track = Track {
+            kind: TrackKind::Video { clips: Vec::new() },
+            ..project().timelines[0].tracks[0].clone()
+        };
+        let live = Live::default();
+        let panel = |clip: &VideoClip| {
+            Panel::of_video(&project(), &track, clip, &live, &say, FrameRate::Fps25, 0)
+        };
+        let still = panel(&clip(&[0.125]));
+        let field = row(&still, "motion.x");
+        assert_eq!((field.value.as_str(), field.disabled), ("12.5 %", false));
+        assert_eq!(row(&still, "motion.scale").value, "100 %");
+        assert!(!still.rows.iter().any(|row| row.key == "motion.x.remove"));
+        let set = |of, value| {
+            let id = "v".into();
+            Outcome::Edit(Request::Item(ItemOp::SetCurveValue { id, of, value }))
+        };
+        assert_eq!(
+            still.commit("motion.x", "-50", &say),
+            set(ClipCurve::X, -0.5)
+        );
+        assert_eq!(
+            still.commit("motion.rotation", "45,5°", &say),
+            set(ClipCurve::Rotation, 45.5)
+        );
+        assert!(matches!(
+            still.commit("motion.scale", "big", &say),
+            Outcome::Invalid(_)
+        ));
+        assert_eq!(
+            still.pick("curves.shown", 3, &say),
+            Outcome::Show(ClipCurve::Scale)
+        );
+        let moves = panel(&clip(&[0.0, 1.0]));
+        assert!(row(&moves, "motion.x").disabled);
+        assert_eq!(
+            moves.press("motion.x.remove", false),
+            Outcome::Edit(Request::Item(ItemOp::ClearCurve {
+                id: "v".into(),
+                of: ClipCurve::X
+            }))
+        );
     }
 
     #[test]

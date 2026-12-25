@@ -74,7 +74,7 @@ impl TimelineView {
         })
     }
 
-    /// An arrow key with a point chosen: it moves by `frames`, or its value by `steps` of 1 dB or 5 %. None when no
+    /// An arrow key with a point chosen: it moves by `frames`, or its value by `steps` of 1 dB, 5 % or 5 degrees. None when no
     /// point is chosen; the request is none when there is no room to go.
     pub fn nudge_point(&self, frames: i64, steps: i64) -> Option<Option<Request>> {
         let ((l, i), of, index) = self.point()?;
@@ -85,7 +85,8 @@ impl TimelineView {
         let was = &points[index];
         let step = match of {
             ClipCurve::Volume => 1.0,
-            ClipCurve::Opacity => 0.05,
+            ClipCurve::Rotation => 5.0,
+            _ => 0.05,
         };
         if let Some(indexes) = self.several() {
             let by = frames * ENVELOPE_TICKS_PER_FRAME as i64;
@@ -238,6 +239,7 @@ impl TimelineView {
         say: Say,
     ) {
         live.point = self.selected.first().and_then(|id| self.chosen(id));
+        live.picture = self.picture;
         let ids = if self.selected.is_empty() {
             &[][..]
         } else {
@@ -261,6 +263,14 @@ impl TimelineView {
             .collect();
         self.inspector.set_vec(rows);
         let _ = window;
+    }
+
+    /// Draws the curve `of`, called `name`, over the pictures of the video clips.
+    pub fn show_curve(&mut self, window: &EditorWindow, of: ClipCurve, name: &str) {
+        self.picture = of;
+        self.selected_point = None;
+        self.lanes.show(of, name);
+        self.update(window);
     }
 
     /// What a field of the panel asked for.

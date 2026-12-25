@@ -8,7 +8,7 @@ use super::bulk_ops::{Lengths, slots};
 use super::model::{
     AudioAsset, AudioClip, Bezier, ClipCurve, CurvePoint, ENVELOPE_MIN_DB,
     ENVELOPE_TICKS_PER_FRAME, EnvCurve, EnvPoint, FadeCurve, MAX_ENVELOPE_POINTS, Project,
-    Timeline, TrackKind, VideoAsset, VideoClip, db_at, gain_height, opacity_at,
+    Timeline, TrackKind, VideoAsset, VideoClip,
 };
 
 /// How far from the edge the first point of a fade can be: the window and the backend can round the end of a clip to
@@ -18,40 +18,14 @@ const EDGE_TICKS: u64 = ENVELOPE_TICKS_PER_FRAME;
 /// Points a fade of an older project is measured at when the curve is not flat under it.
 const SAMPLES: u64 = 16;
 
-fn floor(of: ClipCurve) -> f32 {
-    match of {
-        ClipCurve::Volume => ENVELOPE_MIN_DB,
-        ClipCurve::Opacity => 0.0,
-    }
-}
-
-/// The value a curve with no points has.
-fn full(of: ClipCurve) -> f32 {
-    match of {
-        ClipCurve::Volume => 0.0,
-        ClipCurve::Opacity => 1.0,
-    }
-}
-
-fn value_at(points: &[CurvePoint], of: ClipCurve, tick: u64) -> f32 {
-    match of {
-        ClipCurve::Volume => db_at(points, tick as f64),
-        ClipCurve::Opacity => opacity_at(points, tick as f64),
-    }
-}
-
-fn height(of: ClipCurve, value: f32) -> f64 {
-    f64::from(match of {
-        ClipCurve::Volume => gain_height(value),
-        ClipCurve::Opacity => value,
-    })
-}
-
 /// The curve that draws a straight line between two values. To or from silence `Linear` is a line in amplitude, which
 /// bends on the fader's scale, so there it takes a pair of handles.
 pub fn straight(of: ClipCurve, from: f32, to: f32) -> EnvCurve {
     if of == ClipCurve::Volume && from.min(to) <= ENVELOPE_MIN_DB {
-        EnvCurve::Bezier(Bezier::straight(height(of, from), height(of, to)))
+        EnvCurve::Bezier(Bezier::straight(
+            of.height(from).into(),
+            of.height(to).into(),
+        ))
     } else {
         EnvCurve::Linear
     }
@@ -60,10 +34,13 @@ pub fn straight(of: ClipCurve, from: f32, to: f32) -> EnvCurve {
 /// The points of the fade at the edge `edge` (in ticks of the file) of a clip, as the one on the edge and the one where
 /// the curve is whole; none when the curve does not fade there.
 pub fn fade_at(points: &[CurvePoint], of: ClipCurve, out: bool, edge: u64) -> Option<[usize; 2]> {
-    let silent = |index: usize| points[index].value <= floor(of);
+    if !of.fades() {
+        return None;
+    }
+    let silent = |index: usize| points[index].value <= of.range().0;
     let first = points
         .iter()
-        .position(|point| point.at.abs_diff(edge) <= EDGE_TICKS && point.value <= floor(of))?;
+        .position(|point| point.at.abs_diff(edge) <= EDGE_TICKS && point.value <= of.range().0)?;
     let whole = if out {
         first.checked_sub(1)?
     } else {
@@ -90,14 +67,14 @@ pub fn faded(
     {
         points[whole].at = to;
     }
-    let value = value_at(&points, of, to);
-    if (out && to >= edge) || (!out && to <= edge) || value <= floor(of) {
+    let value = of.at(&points, to as f64);
+    if (out && to >= edge) || (!out && to <= edge) || value <= of.range().0 {
         return points;
     }
     let ends = if out {
-        (value, floor(of))
+        (value, of.range().0)
     } else {
-        (floor(of), value)
+        (of.range().0, value)
     };
     let stretch = [(edge.min(to), ends.0), (edge.max(to), ends.1)].map(|(at, value)| CurvePoint {
         at,
@@ -158,7 +135,7 @@ pub(crate) fn unfaded(
     };
     let level = beside
         .and_then(|index| points.get(index))
-        .map_or(full(of), |point| point.value);
+        .map_or(of.untouched(), |point| point.value);
     let flat = points[whole].value == level;
     let mut rest = points.to_vec();
     let mut index = 0;
@@ -244,7 +221,7 @@ pub(crate) fn fitted(
             0,
             CurvePoint {
                 at: hidden,
-                value: value_at(points, of, hidden),
+                value: of.at(points, hidden as f64),
                 curve: points[last - 1].curve,
             },
         );
@@ -287,7 +264,11 @@ pub(crate) fn clip_curves(
                 let clip = clips.iter_mut().find(|clip| clip.id == id);
                 if let Some(clip) = clip.filter(|clip| clip.fade_in + clip.fade_out == 0) {
                     let edges = edges(clip.offset, length);
-                    edit(ClipCurve::Opacity, &mut clip.opacity, edges);
+                    for of in ClipCurve::PICTURE {
+                        if let Some(points) = clip.picture_mut(of) {
+                            edit(of, points, edges);
+                        }
+                    }
                     with_volume(&mut clip.envelope, |points| {
                         edit(ClipCurve::Volume, points, edges);
                     });
@@ -332,19 +313,19 @@ fn settle(points: &mut Vec<CurvePoint>, of: ClipCurve, out: bool, fade: Old, edg
     }
     let to = if out { edge - length } else { edge + length };
     let (low, high) = (edge.min(to), edge.max(to));
-    let flat = value_at(points, of, low) == value_at(points, of, high)
+    let flat = of.at(points, low as f64) == of.at(points, high as f64)
         && !points.iter().any(|point| low < point.at && point.at < high);
-    let level = value_at(points, of, to);
-    if flat && level <= floor(of) {
+    let level = of.at(points, to as f64);
+    if flat && level <= of.range().0 {
         return;
     }
     if flat {
         let ends = if out {
-            [level, floor(of)]
+            [level, of.range().0]
         } else {
-            [floor(of), level]
+            [of.range().0, level]
         };
-        let curve = shape(fade.1, out, height(of, level));
+        let curve = shape(fade.1, out, f64::from(of.height(level)));
         let stretch = vec![
             CurvePoint {
                 at: low,
@@ -365,10 +346,10 @@ fn settle(points: &mut Vec<CurvePoint>, of: ClipCurve, out: bool, fade: Old, edg
         .map(|sample| {
             let at = low + length * sample / SAMPLES;
             let gain = fade.1.shape(at.abs_diff(edge) as f32 / length as f32);
-            let value = value_at(points, of, at);
+            let value = of.at(points, at as f64);
             let value = match of {
                 ClipCurve::Volume => (value + 20.0 * gain.log10()).max(ENVELOPE_MIN_DB),
-                ClipCurve::Opacity => value * gain,
+                _ => value * gain,
             };
             CurvePoint {
                 at,
@@ -497,6 +478,7 @@ pub fn settle_fades(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{db_at, gain_height};
 
     fn point(frames: u64, value: f32) -> CurvePoint {
         CurvePoint {

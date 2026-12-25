@@ -122,7 +122,7 @@ Track kinds:
   `{ "type": "int" | "float" | "string" | "bool", "value": … }` and sent as `i`, `f`, `s`, `T`/`F`. A destination that
   is not in `output.osc` is rejected on open and save; one that is absent sends nothing.
 
-- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity? }] }` — video shown in time with the
+- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity?, motion? }] }` — video shown in time with the
   timeline. `asset` is the id of an entry in `videos`; `name`, `offset` and `length` work as for audio clips (frames at
   the timeline's rate; `length` at least 1, absent means up to the end of the video). Clip ids share the namespace of
   clip and note ids. `fit` is how the picture is sized into the composition (`output.composition`): `fit` (the
@@ -134,7 +134,11 @@ Track kinds:
   `envelope` is the volume drawn over the clip's sound, as for audio clips. `opacity` is the opacity drawn over its
   picture, `[{ at, value, curve? }]`: `at` as in `envelope` (from the start of the video), `value` 0 (clear) to 1 (full)
   and `curve` one of the same names (`"hold"` steps on the next point). It multiplies the fades; before the first point and
-  after the last it is that of the nearest. Up to 256 points in strictly increasing order of `at`. Both are absent when
+  after the last it is that of the nearest. Up to 256 points in strictly increasing order of `at`. `motion` is where the picture
+  is over the place `fit` gives it, `{ x?, y?, scale?, rotation? }`, each a list of points like `opacity`: `x` and `y` are
+  -1.5 to 1.5 widths and heights of the composition (right and up), `scale` 0 to 3 times its size and `rotation` -360 to
+  360 degrees clockwise about its centre. One point is a picture that does not move. `gainDb` is the volume of its sound (absent is 0).
+  All are absent when
   empty and were added without a version bump: an older build ignores them. Video tracks were
   added in version 13. The clips play on the screens of `output.screens` in time with the clock,
   their sound plays through the track's routing, and Live lists each clip as a cue (see [Video](video-output.md)).

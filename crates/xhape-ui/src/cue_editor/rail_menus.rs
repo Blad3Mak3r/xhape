@@ -415,6 +415,10 @@ impl CueEditor {
                 self.edit(Request::PasteCurves { ids });
                 return;
             }
+            Action::ShowCurve(of) => {
+                self.show_curve(*of);
+                return;
+            }
             Action::TypePoint { id, of, index } => {
                 self.timeline
                     .borrow_mut()

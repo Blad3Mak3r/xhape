@@ -9,8 +9,8 @@ use serde::Deserialize;
 
 use super::error::{ProjectError, Result};
 use super::model::{
-    AudioAsset, AudioClip, ClipCurve, CurvePoint, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, EnvCurve,
-    EnvPoint, MAX_CLIP_NAME, MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
+    AudioAsset, AudioClip, ClipCurve, CurvePoint, EnvCurve, EnvPoint, MAX_CLIP_NAME,
+    MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
 };
 use super::track_ops;
 
@@ -77,6 +77,12 @@ pub enum ItemOp {
     ClearCurve {
         id: String,
         of: ClipCurve,
+    },
+    /// One value for the whole clip, in place of the points of the curve.
+    SetCurveValue {
+        id: String,
+        of: ClipCurve,
+        value: f32,
     },
     /// Moves a clip or a note to `at`, to a whole frame and never before the origin.
     MoveItem {
@@ -168,17 +174,19 @@ fn tidy(name: &str, max: usize) -> String {
     name.trim().chars().take(max).collect()
 }
 
-/// A value within the range of the curve `of`: a gain to a tenth of a dB, an opacity to a hundredth.
+/// A value within the range of the curve `of`: a gain to a tenth of a dB, a turn to a tenth of a degree, an opacity to
+/// a hundredth, a place or a size to a thousandth.
 fn tidy_value(of: ClipCurve, value: f32) -> Result<f32> {
     if !value.is_finite() {
         return Err(ProjectError::Invalid("a point must be a number".into()));
     }
+    let (low, high) = of.range();
     Ok(match of {
-        ClipCurve::Volume => {
-            ((value * 10.0).round() / 10.0).clamp(ENVELOPE_MIN_DB, ENVELOPE_MAX_DB)
-        }
-        ClipCurve::Opacity => ((value * 100.0).round() / 100.0).clamp(0.0, 1.0),
-    })
+        ClipCurve::Volume | ClipCurve::Rotation => (value * 10.0).round() / 10.0,
+        ClipCurve::Opacity => (value * 100.0).round() / 100.0,
+        ClipCurve::X | ClipCurve::Y | ClipCurve::Scale => (value * 1000.0).round() / 1000.0,
+    }
+    .clamp(low, high))
 }
 
 /// `points` with those at `indexes` moved `by` ticks, keeping their distances and between the ones that stay, and their
@@ -252,7 +260,7 @@ pub(crate) fn video_clip_mut<'a>(
         .ok_or_else(|| ProjectError::Invalid(format!("there is no clip {id}")))
 }
 
-/// Changes the points of the curve `of` of the clip `id`, audio or video; an audio clip has no opacity.
+/// Changes the points of the curve `of` of the clip `id`, audio or video; an audio clip has only a volume.
 fn edit_curve(
     project: &mut Project,
     active: &str,
@@ -260,14 +268,15 @@ fn edit_curve(
     of: ClipCurve,
     edit: impl FnOnce(&mut Vec<CurvePoint>) -> Result<()>,
 ) -> Result<()> {
-    let envelope = match of {
-        ClipCurve::Opacity => {
-            return edit(&mut video_clip_mut(project, active, id)?.opacity);
+    let envelope = if clip_mut(project, active, id).is_ok() && of == ClipCurve::Volume {
+        &mut clip_mut(project, active, id)?.envelope
+    } else {
+        let clip = video_clip_mut(project, active, id)?;
+        // Not `picture_mut` alone: what it lends would be held to the end of the function.
+        if let Some(points) = clip.picture_mut(of) {
+            return edit(points);
         }
-        ClipCurve::Volume if clip_mut(project, active, id).is_ok() => {
-            &mut clip_mut(project, active, id)?.envelope
-        }
-        ClipCurve::Volume => &mut video_clip_mut(project, active, id)?.envelope,
+        &mut video_clip_mut(project, active, id)?.envelope
     };
     let mut points = envelope.iter().map(CurvePoint::from).collect();
     edit(&mut points)?;
@@ -289,7 +298,6 @@ fn remove_points(
     of: ClipCurve,
     indexes: &[usize],
 ) -> Result<()> {
-    let floor = tidy_value(of, f32::MIN)?;
     edit_curve(project, active, id, of, |points| {
         for &index in indexes {
             point_mut(points, index)?;
@@ -301,7 +309,8 @@ fn remove_points(
         });
         // The silent end of a fade alone would silence the whole clip.
         if let [last] = &points[..]
-            && last.value <= floor
+            && of.fades()
+            && last.value <= of.range().0
         {
             points.clear();
         }
@@ -404,6 +413,20 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
             points.clear();
             Ok(())
         })?,
+        ItemOp::SetCurveValue { id, of, value } => {
+            let value = tidy_value(of, value)?;
+            edit_curve(project, active, &id, of, |points| {
+                points.clear();
+                if value != of.untouched() {
+                    points.push(CurvePoint {
+                        at: 0,
+                        value,
+                        curve: EnvCurve::Linear,
+                    });
+                }
+                Ok(())
+            })?;
+        }
         ItemOp::MoveItem { id, at } => track_ops::move_item(project, active, &id, at)?,
         ItemOp::SetClipGain { id, gain_db } => {
             track_ops::set_clip_gain(project, active, &id, gain_db)?;
@@ -475,6 +498,7 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
 mod tests {
     use super::*;
     use crate::model::tests::sample_project;
+    use crate::model::{ENVELOPE_MAX_DB, ENVELOPE_MIN_DB};
     use crate::session::Session;
 
     fn session() -> Session {
@@ -790,6 +814,45 @@ mod tests {
         assert_eq!(clip.envelope[0].gain_db, -6.0);
         assert_eq!(clip.opacity[0].value, 1.0, "held inside its range");
         assert!(add(&mut session, "c1", ClipCurve::Opacity, 0.5).is_err());
+    }
+
+    #[test]
+    fn the_place_of_a_picture_should_be_one_value_or_a_curve_and_keep_to_its_range() {
+        let mut session = Session::default();
+        session
+            .update(crate::model::tests::video_project())
+            .unwrap();
+        let mut set = |of, value| {
+            let id = "cv".into();
+            let mut project = edit(&mut session, ItemOp::SetCurveValue { id, of, value }).unwrap();
+            crate::model::tests::video_clip(&mut project).clone()
+        };
+        assert_eq!(set(ClipCurve::X, 0.25).motion.x[0].value, 0.25);
+        assert_eq!(set(ClipCurve::Scale, 9.0).motion.scale[0].value, 3.0);
+        let clip = set(ClipCurve::Rotation, -45.04);
+        assert_eq!(ClipCurve::Rotation.at(&clip.motion.rotation, 5e6), -45.0);
+        assert_eq!(
+            ClipCurve::X.at(&clip.motion.x, 0.0),
+            0.25,
+            "the others stay"
+        );
+        let json = serde_json::to_value(&clip).unwrap();
+        assert!(json["motion"].get("y").is_none());
+        assert_eq!(serde_json::from_value::<VideoClip>(json).unwrap(), clip);
+        assert!(set(ClipCurve::X, 0.0).motion.x.is_empty());
+    }
+
+    #[test]
+    fn the_gain_of_several_clips_should_be_one_edit() {
+        let mut session = Session::default();
+        session
+            .update(crate::model::tests::video_project())
+            .unwrap();
+        let gains = vec![("cv".to_owned(), -3.0), ("c1".to_owned(), 2.5)];
+        let mut project = edit(&mut session, ItemOp::SetClipGains { gains }).unwrap();
+        assert_eq!(crate::model::tests::video_clip(&mut project).gain_db, -3.0);
+        let active = project.timelines[0].id.clone();
+        assert_eq!(clip_mut(&mut project, &active, "c1").unwrap().gain_db, 2.5);
     }
 
     #[test]

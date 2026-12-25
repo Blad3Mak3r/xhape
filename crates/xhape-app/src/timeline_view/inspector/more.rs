@@ -73,6 +73,8 @@ pub struct Live {
     pub audition: bool,
     /// The point of a curve that is selected on the clip of the panel.
     pub point: Option<(ClipCurve, usize)>,
+    /// The curve drawn over the pictures.
+    pub picture: ClipCurve,
 }
 
 fn fact(label: String, value: impl Into<String>) -> Row {

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use xhape_project::{
-    Bezier, ClipCurve, CurvePoint, EnvCurve, MidiMessage, Timeline, TrackKind, VoiceStatus,
+    Bezier, ClipCurve, CurvePoint, EnvCurve, MidiMessage, Motion, Timeline, TrackKind, VoiceStatus,
 };
 
 use super::blocks::{self, Bend, CurveStrip, Geometry, Handle};
@@ -117,9 +117,10 @@ pub struct Item {
     pub offline: bool,
     /// A note that lasts: drawn as a box as long as it lasts.
     pub timed: bool,
-    /// The volume and the opacity drawn over a clip, by position in its file; only a video clip has opacity.
+    /// The volume and the opacity drawn over a clip, by position in its file; only a video clip has opacity and motion.
     pub envelope: Vec<CurvePoint>,
     pub opacity: Vec<CurvePoint>,
+    pub motion: Motion,
     /// A video clip whose sound is known: it shows under the picture.
     pub sound: bool,
     /// The state of a voice order: 1 no audio yet, 2 synced, 3 outdated; 0 for the rest.
@@ -132,6 +133,10 @@ impl Item {
         match of {
             ClipCurve::Volume => &self.envelope,
             ClipCurve::Opacity => &self.opacity,
+            ClipCurve::X => &self.motion.x,
+            ClipCurve::Y => &self.motion.y,
+            ClipCurve::Scale => &self.motion.scale,
+            ClipCurve::Rotation => &self.motion.rotation,
         }
     }
 
@@ -139,6 +144,10 @@ impl Item {
         match of {
             ClipCurve::Volume => &mut self.envelope,
             ClipCurve::Opacity => &mut self.opacity,
+            ClipCurve::X => &mut self.motion.x,
+            ClipCurve::Y => &mut self.motion.y,
+            ClipCurve::Scale => &mut self.motion.scale,
+            ClipCurve::Rotation => &mut self.motion.rotation,
         }
     }
 
@@ -163,6 +172,8 @@ pub struct Lane {
     /// Its items cannot be edited.
     pub locked: bool,
     pub collapsed: bool,
+    /// The curve drawn over the pictures of its clips, and its name when it is not the opacity.
+    pub picture: (ClipCurve, String),
     pub gain_db: f32,
     pub y: f64,
     pub h: f64,
@@ -216,7 +227,10 @@ impl Lane {
             0.0
         };
         let picture = g.height - sound;
-        let mut curves = vec![(strip(ClipCurve::Opacity, 0.0, picture), &item.opacity[..])];
+        let mut curves = vec![(
+            strip(self.picture.0, 0.0, picture),
+            item.points(self.picture.0),
+        )];
         if item.sound {
             curves.push((strip(ClipCurve::Volume, picture, sound), &item.envelope[..]));
         }
@@ -322,6 +336,14 @@ fn gain_text(db: f32) -> String {
 }
 
 impl Lanes {
+    /// Draws the curve `of`, called `name`, over the pictures of the video clips.
+    pub fn show(&mut self, of: ClipCurve, name: &str) {
+        let name = if of == ClipCurve::Opacity { "" } else { name };
+        for lane in &mut self.lanes {
+            lane.picture = (of, name.to_owned());
+        }
+    }
+
     /// The lanes of `timeline`; `assets` name the media, `media` says what is known of it.
     pub fn build(
         timeline: &Timeline,
@@ -376,6 +398,7 @@ impl Lanes {
                             timed: false,
                             envelope: clip.envelope.iter().map(Into::into).collect(),
                             opacity: Vec::new(),
+                            motion: Motion::default(),
                             sound: false,
                             state: 0,
                         });
@@ -417,6 +440,7 @@ impl Lanes {
                             offline: info.is_some_and(|v| v.offline),
                             envelope: clip.envelope.iter().map(Into::into).collect(),
                             opacity: clip.opacity.clone(),
+                            motion: clip.motion.clone(),
                             sound: media
                                 .audio
                                 .get(&crate::video::files::audio_key(&clip.asset))
@@ -561,6 +585,7 @@ impl Lanes {
                 silent: !timeline.plays(track),
                 locked: track.locked,
                 collapsed: track.collapsed,
+                picture: (ClipCurve::Opacity, String::new()),
                 gain_db: track.gain_db.unwrap_or(0.0),
                 y,
                 h,
@@ -781,7 +806,11 @@ impl Lanes {
             return slot;
         }
         slot.label = item.label.clone();
-        slot.detail = item.detail.clone();
+        slot.detail = if lane.kind == Kind::Video && !lane.picture.1.is_empty() {
+            lane.picture.1.clone()
+        } else {
+            item.detail.clone()
+        };
         slot.state = item.state;
         if lane.kind == Kind::Dmx {
             slot.bar = item.len * view.px;
@@ -803,8 +832,8 @@ impl Lanes {
                 let line = blocks::env_line(points, &strip);
                 let shade = blocks::env_shade(&line, &strip);
                 match strip.of {
-                    ClipCurve::Opacity => slot.picture_shade = shade,
                     ClipCurve::Volume => slot.sound_shade = shade,
+                    _ => slot.picture_shade = shade,
                 }
                 slot.curves.push(line);
                 if !lane.locked {
@@ -1014,7 +1043,7 @@ mod tests {
 
     #[test]
     fn a_video_clip_should_have_its_volume_curve_only_once_its_sound_is_known() {
-        let lane = |sound| {
+        let lane = |sound, of| {
             let item = Item {
                 len: 100.0,
                 sound,
@@ -1026,6 +1055,7 @@ mod tests {
                 kind: Kind::Video,
                 color: None,
                 muted: false,
+                picture: (of, String::new()),
                 collapsed: false,
                 solo: false,
                 silent: false,
@@ -1041,14 +1071,18 @@ mod tests {
                 .map(|(strip, _)| (strip.of, strip.top, strip.g.height))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(lane(false), [(ClipCurve::Opacity, 0.0, 108.0)]);
         assert_eq!(
-            lane(true),
+            lane(false, ClipCurve::Opacity),
+            [(ClipCurve::Opacity, 0.0, 108.0)]
+        );
+        assert_eq!(
+            lane(true, ClipCurve::Opacity),
             [
                 (ClipCurve::Opacity, 0.0, 66.0),
                 (ClipCurve::Volume, 66.0, 42.0)
             ]
         );
+        assert_eq!(lane(false, ClipCurve::Scale)[0].0, ClipCurve::Scale);
     }
 
     #[test]

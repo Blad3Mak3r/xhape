@@ -4,10 +4,7 @@
 //!
 //! Positions here are in the pixels of the box: (0, 0) is its top left corner.
 
-use xhape_project::{
-    Bezier, ClipCurve, CurvePoint, ENVELOPE_TICKS_PER_FRAME, EnvCurve, db_at, fade_at,
-    gain_at_height, gain_height, opacity_at,
-};
+use xhape_project::{Bezier, ClipCurve, CurvePoint, ENVELOPE_TICKS_PER_FRAME, EnvCurve, fade_at};
 
 use super::lanes::Item;
 use super::meter::{fader_to_db, format_db};
@@ -108,8 +105,8 @@ pub struct Geometry {
     pub offset: f64,
 }
 
-/// The part of a clip's box a curve is drawn and edited in: all of an audio clip; the picture of a video clip for its
-/// opacity and its sound for its volume.
+/// The part of a clip's box a curve is drawn and edited in: all of an audio clip; the picture of a video clip for one of
+/// the curves of its picture and its sound for its volume.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CurveStrip {
     pub of: ClipCurve,
@@ -124,6 +121,10 @@ pub fn value_text(of: ClipCurve, value: f32) -> String {
     match of {
         ClipCurve::Volume => format!("{} dB", format_db(value)),
         ClipCurve::Opacity => format!("{:.0} %", value * 100.0),
+        ClipCurve::Rotation => format!("{}°", (value * 10.0).round() / 10.0),
+        ClipCurve::X | ClipCurve::Y | ClipCurve::Scale => {
+            format!("{} %", (value * 1000.0).round() / 10.0)
+        }
     }
 }
 
@@ -134,41 +135,26 @@ pub fn typed_value(of: ClipCurve, text: &str) -> Option<f32> {
         let value: f32 = text.trim_end_matches(unit).trim_end().parse().ok()?;
         (!value.is_nan()).then_some(value)
     };
-    Some(match of {
-        ClipCurve::Volume => number("db")?.clamp(ENVELOPE_MIN_DB, ENVELOPE_MAX_DB),
-        ClipCurve::Opacity => (number("%")? / 100.0).clamp(0.0, 1.0),
-    })
+    let value = match of {
+        ClipCurve::Volume => number("db")?,
+        ClipCurve::Rotation => number("°")?,
+        _ => number("%")? / 100.0,
+    };
+    let (low, high) = of.range();
+    Some(value.clamp(low, high))
 }
 
 impl CurveStrip {
     /// How far up the strip `value` is, 0 to 1: a gain as on the fader, an opacity as it is.
     fn position(&self, value: f32) -> f64 {
-        f64::from(match self.of {
-            ClipCurve::Volume => gain_height(value),
-            ClipCurve::Opacity => value,
-        })
+        self.of.height(value).into()
     }
 
     fn value(&self, position: f64) -> f32 {
         let position = position.clamp(0.0, 1.0) as f32;
         match self.of {
             ClipCurve::Volume => fader_to_db(position),
-            ClipCurve::Opacity => position,
-        }
-    }
-
-    fn range(&self) -> (f32, f32) {
-        match self.of {
-            ClipCurve::Volume => (ENVELOPE_MIN_DB, ENVELOPE_MAX_DB),
-            ClipCurve::Opacity => (0.0, 1.0),
-        }
-    }
-
-    /// The value of a clip with no points: as it is, neither turned down nor see-through.
-    fn untouched(&self) -> f32 {
-        match self.of {
-            ClipCurve::Volume => 0.0,
-            ClipCurve::Opacity => 1.0,
+            of => of.at_height(position),
         }
     }
 
@@ -225,12 +211,9 @@ impl CurveStrip {
         [false, true]
             .into_iter()
             .zip(edges(self.g.offset, frames))
-            .filter(|&(out, edge)| fade_at(points, self.of, out, edge).is_none())
+            .filter(|&(out, edge)| self.of.fades() && fade_at(points, self.of, out, edge).is_none())
             .map(|(out, edge)| {
-                let value = match self.of {
-                    ClipCurve::Volume => db_at(points, edge as f64),
-                    ClipCurve::Opacity => opacity_at(points, edge as f64),
-                };
+                let value = self.of.at(points, edge as f64);
                 // Whole inside the box, beside the notch that trims the edge.
                 let inset = POINT_PX.min(self.g.width / 2.0);
                 let x = if out { self.g.width - inset } else { inset };
@@ -276,17 +259,11 @@ fn vertices(points: &[CurvePoint], of: ClipCurve) -> Vec<(f64, f32)> {
             line.push((next.at as f64, point.value));
         } else if let EnvCurve::Bezier(bezier) = point.curve {
             // Evenly along the curve and not along the time: where it is steep it has more vertices.
-            let height = |value: f32| match of {
-                ClipCurve::Volume => f64::from(gain_height(value)),
-                ClipCurve::Opacity => f64::from(value),
-            };
+            let height = |value: f32| f64::from(of.height(value));
             line.extend((1..BEZIER_STEPS).map(|step| {
                 let s = step as f64 / BEZIER_STEPS as f64;
                 let (along, height) = bezier.point(s, height(point.value), height(next.value));
-                let value = match of {
-                    ClipCurve::Volume => gain_at_height(height as f32),
-                    ClipCurve::Opacity => height as f32,
-                };
+                let value = of.at_height(height as f32);
                 (point.at as f64 + (next.at - point.at) as f64 * along, value)
             }));
         } else if bent || silent {
@@ -300,13 +277,7 @@ fn vertices(points: &[CurvePoint], of: ClipCurve) -> Vec<(f64, f32)> {
                     (true, false) => 1.0 - (1.0 - along).powi(3),
                 };
                 let at = point.at as f64 + (next.at - point.at) as f64 * along;
-                line.push((
-                    at,
-                    match of {
-                        ClipCurve::Volume => db_at(points, at),
-                        ClipCurve::Opacity => opacity_at(points, at),
-                    },
-                ));
+                line.push((at, of.at(points, at)));
             }
         }
     }
@@ -342,7 +313,7 @@ pub fn env_shade(line: &[(f64, f64)], strip: &CurveStrip) -> Vec<(f64, f64)> {
 
 /// The flat line of a curve with no points yet, which shows where a double click adds the first.
 pub fn idle_line(strip: &CurveStrip) -> Vec<(f64, f64)> {
-    let y = strip.y(strip.untouched());
+    let y = strip.y(strip.of.untouched());
     vec![(0.0, y), (strip.g.width, y)]
 }
 
@@ -465,7 +436,7 @@ pub fn preview_move(
         .get(index + 1)
         .map_or(f64::INFINITY, |p| p.at.saturating_sub(1) as f64);
     point.at = tick.round().max(low).min(high).max(0.0) as u64;
-    let (min, max) = strip.range();
+    let (min, max) = strip.of.range();
     point.value = value.clamp(min, max);
     moved
 }
@@ -490,6 +461,7 @@ pub fn new_point(x: f64, y: f64, strip: &CurveStrip) -> (i64, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xhape_project::{db_at, gain_height};
 
     fn g() -> Geometry {
         Geometry {

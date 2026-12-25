@@ -109,14 +109,16 @@ pub(super) fn validate_track<'a>(
                 check_clip_name(&clip.id, clip.name.as_deref())?;
                 check_fades(&clip.id, [clip.fade_in_curve, clip.fade_out_curve])?;
                 check_envelope(&clip.id, &clip.envelope)?;
-                check_curve(
-                    &clip.id,
-                    "opacity curve",
-                    clip.opacity
-                        .iter()
-                        .map(|point| (point.at, point.value, point.curve)),
-                    0.0..=1.0,
-                )?;
+                for of in ClipCurve::PICTURE {
+                    let points = clip.picture(of).iter();
+                    let (low, high) = of.range();
+                    check_curve(
+                        &clip.id,
+                        &format!("{of:?} curve"),
+                        points.map(|point| (point.at, point.value, point.curve)),
+                        low..=high,
+                    )?;
+                }
                 if clip.length == Some(0) {
                     return Err(ProjectError::Invalid(format!(
                         "clip {} plays no time; leave the length out instead",

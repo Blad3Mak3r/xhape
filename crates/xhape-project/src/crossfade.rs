@@ -52,7 +52,7 @@ fn edit(
     mut change: impl FnMut(ClipCurve, &mut Vec<CurvePoint>, u64),
 ) {
     fades::clip_curves(timeline, id, lengths, |of, points, (start, end)| {
-        if !(out && of == ClipCurve::Opacity) {
+        if of.fades() && !(out && of == ClipCurve::Opacity) {
             change(of, points, if out { end } else { start });
         }
     });

@@ -106,12 +106,8 @@ pub fn apply(
                 fade_out: 0,
                 fade_in_curve: Default::default(),
                 fade_out_curve: Default::default(),
-                envelope: Vec::new(),
-                opacity: Vec::new(),
                 ..clip.clone()
             };
-            let envelope = std::mem::take(&mut edited.envelope);
-            let opacity = std::mem::take(&mut edited.opacity);
             // The points are counted from the file, so both halves read them where they were.
             let cut = second.offset;
             for (half, from, to) in [
@@ -122,8 +118,12 @@ pub fn apply(
                     from * ENVELOPE_TICKS_PER_FRAME,
                     to * ENVELOPE_TICKS_PER_FRAME,
                 );
-                half.envelope = points_within(&envelope, |point| point.at, from, to);
-                half.opacity = points_within(&opacity, |point| point.at, from, to);
+                half.envelope = points_within(&clip.envelope, |point| point.at, from, to);
+                for of in ClipCurve::PICTURE {
+                    if let Some(points) = half.picture_mut(of) {
+                        *points = points_within(clip.picture(of), |point| point.at, from, to);
+                    }
+                }
             }
             return Ok(vec![edited, second]);
         }
@@ -139,7 +139,7 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{CurvePoint, opacity_at};
+    use crate::model::CurvePoint;
 
     const VIDEO: u64 = 1000;
 
@@ -270,11 +270,11 @@ mod tests {
         assert_eq!(halves[0].opacity, curved.opacity[..3]);
         assert_eq!(halves[1].opacity, curved.opacity[1..]);
         for tick in [299_000.0, 300_000.0, 301_000.0] {
-            let whole = opacity_at(&curved.opacity, tick);
+            let whole = ClipCurve::Opacity.at(&curved.opacity, tick);
             assert!(
                 halves
                     .iter()
-                    .all(|half| opacity_at(&half.opacity, tick) == whole)
+                    .all(|half| ClipCurve::Opacity.at(&half.opacity, tick) == whole)
             );
         }
     }

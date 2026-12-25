@@ -1,5 +1,5 @@
 use xhape_core::FrameRate;
-use xhape_project::{Timeline, TrackKind};
+use xhape_project::{ClipCurve, Timeline, TrackKind, VideoClip};
 
 use crate::mapping::{Rate, source_frame, timeline_frames};
 
@@ -117,7 +117,7 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
                             opacity: opacity(clip, position, length),
                             blend: Default::default(),
                             mixer: None,
-                            clip_transform: Default::default(),
+                            clip_transform: transform(clip, position),
                             layer_transform: Default::default(),
                             crop: [0.0; 4],
                             effects: Vec::new(),
@@ -141,10 +141,28 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
         .collect()
 }
 
+/// Where `position` is in the curves of `clip`.
+fn tick(clip: &VideoClip, position: u64) -> f64 {
+    let into = position.saturating_sub(clip.start);
+    ((clip.offset + into) * xhape_project::ENVELOPE_TICKS_PER_FRAME) as f64
+}
+
+/// Where the picture of `clip` is at `position`, over the place its fit gives it.
+fn transform(clip: &VideoClip, position: u64) -> xhape_project::vj::Transform {
+    let at = |of: ClipCurve| of.at(clip.picture(of), tick(clip, position));
+    xhape_project::vj::Transform {
+        scale: at(ClipCurve::Scale),
+        // Up is up on the curve; the composition counts down from its top.
+        position: [at(ClipCurve::X), -at(ClipCurve::Y)],
+        rotation: at(ClipCurve::Rotation),
+        ..Default::default()
+    }
+}
+
 /// How much of `clip`, which lasts `length` frames of the timeline, shows at `position`: it rises
 /// from 0 on its first frame over its fade in and falls to 0 on its last frame over its fade out, each along its curve,
 /// times the opacity drawn over it.
-pub fn opacity(clip: &xhape_project::VideoClip, position: u64, length: u64) -> f32 {
+pub fn opacity(clip: &VideoClip, position: u64, length: u64) -> f32 {
     let into = position.saturating_sub(clip.start);
     let ramp = |frames: u64, fade: u64, curve: xhape_project::FadeCurve| {
         if fade == 0 {
@@ -159,10 +177,7 @@ pub fn opacity(clip: &xhape_project::VideoClip, position: u64, length: u64) -> f
             clip.fade_out,
             clip.fade_out_curve,
         )
-        * xhape_project::opacity_at(
-            &clip.opacity,
-            ((clip.offset + into) * xhape_project::ENVELOPE_TICKS_PER_FRAME) as f64,
-        )
+        * ClipCurve::Opacity.at(&clip.opacity, tick(clip, position))
 }
 
 /// The clips of `timeline` that start within `ahead` frames after `position`, with the first frame
@@ -254,6 +269,26 @@ mod tests {
 
     fn ids(layers: &[Layer]) -> Vec<(&str, u64)> {
         layers.iter().map(|l| (l.clip.as_str(), l.frame)).collect()
+    }
+
+    #[test]
+    fn a_picture_should_follow_the_curves_of_its_place_size_and_turn() {
+        let point = |frame: u64, value| xhape_project::CurvePoint {
+            at: frame * 1000,
+            value,
+            curve: Default::default(),
+        };
+        let mut moving = clip("c", 10, None);
+        moving.offset = 20;
+        // Counted from the start of the file: these are 0 and 10 frames into the clip.
+        moving.motion.x = vec![point(20, 0.0), point(30, 0.5)];
+        moving.motion.y = vec![point(0, 0.25)];
+        moving.motion.rotation = vec![point(0, 90.0)];
+        let timeline = timeline(vec![track("t", false, vec![moving])]);
+        let shown = layers(&timeline, Cue::At(15), &probe);
+        let place = shown[0].clip_transform;
+        assert_eq!(place.position, [0.25, -0.25], "up is up");
+        assert_eq!((place.scale, place.rotation), (1.0, 90.0));
     }
 
     #[test]
