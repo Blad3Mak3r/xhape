@@ -5,12 +5,14 @@
 use std::rc::Rc;
 
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
-use xhape_app::live_view::{self, HOLD_MS, Hit, Note, Panels, Playing, Row, Search, SearchKey};
+use xhape_app::live_view::{
+    self, HOLD_MS, Hit, Note, Panels, Playing, Row, Search, SearchKey, Whereabouts,
+};
 use xhape_app::show_view::{Voices, voice_note};
-use xhape_app::timeline_view::lanes::dim;
-use xhape_engine::cues::{Cue, CueKind, CueStatus, LiveState};
+use xhape_app::timeline_view::lanes::{dim, hex};
+use xhape_engine::cues::{Cue, CueKind, CueStatus, LiveMark, LiveState};
 
-use crate::{EditorWindow, LiveData, LiveHit, LiveNote, LiveRow, LiveRun};
+use crate::{EditorWindow, LiveData, LiveHit, LiveNote, LiveRow, LiveRun, MapMark};
 
 const PHOSPHOR: Color = Color::from_rgb_u8(0xb4, 0xe9, 0x66);
 const PHOSPHOR_DIM: Color = Color::from_rgb_u8(0x6b, 0x8d, 0x38);
@@ -95,6 +97,8 @@ fn sync<T: PartialEq, S: Clone + 'static>(
 #[derive(Default)]
 pub struct LiveView {
     cues: Vec<Cue>,
+    marks: Vec<LiveMark>,
+    whereabouts: Whereabouts,
     state: Option<LiveState>,
     ready: bool,
     rows: Vec<Row>,
@@ -161,6 +165,34 @@ impl LiveView {
         let query = self.search_query(window);
         self.search.set(&self.cues, &query);
         self.draw(window, say);
+    }
+
+    /// The markers and regions of the show, set with its cues.
+    pub fn set_marks(&mut self, window: &EditorWindow, marks: Vec<LiveMark>, say: &Say) {
+        if self.marks != marks {
+            let rows = marks.iter().map(|mark| {
+                let color = mark.color.as_deref().and_then(hex);
+                MapMark {
+                    name: mark.name.as_str().into(),
+                    region: mark.end.is_some(),
+                    from: mark.from,
+                    to: mark.to,
+                    inner: mark.inner,
+                    trace: trace(color, mark.end.is_none()).0,
+                }
+            });
+            window
+                .global::<LiveData>()
+                .set_marks(ModelRc::new(VecModel::from_iter(rows)));
+            self.marks = marks;
+            self.draw(window, say);
+        }
+    }
+
+    /// Where the mark `index` of the map is.
+    pub fn frame_of_mark(&self, index: i32) -> Option<u64> {
+        let mark = self.marks.get(usize::try_from(index).ok()?)?;
+        Some(mark.frame)
     }
 
     /// Where the show stands; a state that does not match the cues is the answer to an older list and is dropped.
@@ -232,6 +264,21 @@ impl LiveView {
         if follow != self.follow {
             self.follow = follow;
             data.set_follow(follow.map_or(-1, |index| index as i32));
+        }
+
+        let place = live_view::whereabouts(&self.marks, self.state.as_ref());
+        if place != self.whereabouts {
+            data.set_map_now(place.now.as_str().into());
+            data.set_map_left(if place.left.is_empty() {
+                Default::default()
+            } else {
+                (say.with)("live.notes.left", &place.left).into()
+            });
+            data.set_map_next(place.next.as_str().into());
+            data.set_map_countdown(place.countdown.as_str().into());
+            data.set_map_at(place.at);
+            data.set_map_current(place.current.map_or(-1, |index| index as i32));
+            self.whereabouts = place;
         }
 
         let panels = live_view::panels(&self.cues, self.state.as_ref(), say.plain);

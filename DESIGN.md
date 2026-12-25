@@ -257,6 +257,14 @@ The ruler is SVG ticks and labels over the graticule with a phosphor cursor and 
 ### Track Colour
 A track may carry its own colour so many tracks can be told apart. It is picked in the Selection inspector, for the track of the selected clip or note: eight square 24px swatches (teal, cyan, blue, violet, magenta, rose, lime, steel) and a Default button that returns the track to phosphor (audio) or amber (notes). The chosen swatch takes a 2px ink outline and a dark tick, and every swatch has a spoken name, so the choice never rides on colour alone. All eight sit at oklch lightness 0.8, which gives 9.6:1 or more against `screen`, and none is near vermilion. The colour is stored in `project.json` as `#rrggbb`, changes through the undo history, and is applied through `--trace` and `--trace-dim` on the track's header and lane: clip border, tint and waveform, the note line, box border and hatch, and the kind icon in the header. Kind still reads from the fill (solid waveform, hatched box), and a muted track is drawn hollow and dashed in the dim version of its colour.
 
+### Show Map
+
+Live shows a 72px strip (62px on short screens) over its panels when the timeline has markers or regions: the region
+playing in 18px bold ink with its time left in dim measure type, the next mark at the right with its countdown in amber,
+and a 22px bar of the whole timeline. Regions are bordered blocks in their colour (22% fill, 55% and bold name for the
+current one), one inside another starts 6px lower, markers are 2px lines, and the playhead is a 2px line past both edges,
+ink or vermilion while playing.
+
 ### Track Headers
 
 Headers use a 28px identity row with a fixed mute button, a solo button (S) beside it except on notes tracks, a pressed padlock before both while the track is locked, and a second row for the audio destination or track kind. The muted tag sits on the second row so the name keeps its width. Voice order blocks draw their stored audio waveform below the dialogue and status, using the same renderer as audio clips and the backend’s exact source trim offset. Audio and operator tracks are 120px tall with 4px gaps and 8px vertical padding; notes, MIDI and OSC remain 64px with 2px gaps and 4px vertical padding. The audio destination is a recessed 24px button with an output icon, truncating name and inspector chevron. Its tooltip and accessible name include the full destination. A chevron before the kind icon folds the track: any kind becomes a 36px lane with only the identity row, and its clips a 24px box that keeps the fades but has no points or trim handles. Keyboard focus uses the neutral inset rule.

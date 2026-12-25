@@ -53,6 +53,17 @@ export struct LiveNote {
     trace-dim: color,
 }
 
+// A marker or a region on the map of the show: its ends, from 0 to 1.
+export struct MapMark {
+    name: string,
+    region: bool,
+    from: float,
+    to: float,
+    // It starts inside another region.
+    inner: bool,
+    trace: color,
+}
+
 export global LiveData {
     in property <[LiveRow]> rows;
     in property <[LiveHit]> hits;
@@ -79,10 +90,19 @@ export global LiveData {
     // What the standby panel says when there is none: a dash, or the end of the show.
     in property <string> standby-quiet;
     in property <string> last-text;
+    // The map: the markers and regions, where the playhead is among them (0 to 1) and what that means in words.
+    in property <[MapMark]> marks;
+    in property <float> map-at;
+    in property <int> map-current: -1;
+    in property <string> map-now;
+    in property <string> map-left;
+    in property <string> map-next;
+    in property <string> map-countdown;
     in-out property <string> query;
     // A row was double-clicked or Enter was pressed on it; the hit of the search that was chosen.
     callback go(int);
     callback go-hit(int);
+    callback go-mark(int);
     callback point-hit(int);
     callback search-edited(string);
     // 0 up, 1 down, 2 enter, 3 escape; true when taken.
@@ -807,6 +827,103 @@ component CuesColumn inherits Rectangle {
     }
 }
 
+// The map of the show: where it is among the markers and regions, and what comes next. A press on one goes to it.
+component ShowMap inherits Rectangle {
+    private property <length> side: Theme.compact ? 12px : 20px;
+    height: Theme.compact ? 62px : 72px;
+    background: Theme.panel-lo;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.rule-strong; }
+    HorizontalLayout {
+        x: root.side;
+        y: Theme.compact ? 4px : 8px;
+        width: parent.width - 2 * root.side;
+        height: 26px;
+        spacing: 12px;
+        Text {
+            text: LiveData.map-now == "" ? "—" : LiveData.map-now;
+            color: Theme.ink;
+            font-size: 18px;
+            font-weight: Theme.weight-bold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: LiveData.map-left;
+            color: Theme.ink-dim;
+            font-family: Theme.font-measure;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if LiveData.map-next != "": Legend { text: @tr("live.map.next" => "Next").to-uppercase(); vertical-alignment: center; }
+        if LiveData.map-next != "": Text {
+            max-width: root.width * 0.3;
+            text: LiveData.map-next;
+            color: Theme.ink;
+            font-size: 14px;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if LiveData.map-next != "": Text {
+            text: LiveData.map-countdown;
+            color: Theme.amber;
+            font-family: Theme.font-measure;
+            font-size: 16px;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+    bar := Rectangle {
+        x: root.side;
+        y: parent.height - self.height - (Theme.compact ? 6px : 10px);
+        width: parent.width - 2 * root.side;
+        height: 22px;
+        background: Theme.screen;
+        border-width: 1px;
+        border-color: Theme.rule-strong;
+        for mark[i] in LiveData.marks: Rectangle {
+            x: mark.region ? mark.from * bar.width : clamp(mark.from * bar.width - 1px, 0px, bar.width - 2px);
+            y: mark.inner ? 6px : 0px;
+            width: mark.region ? max(3px, (mark.to - mark.from) * bar.width) : 2px;
+            height: bar.height - self.y;
+            background: !mark.region ? mark.trace : mark.trace.with-alpha(LiveData.map-current == i ? 0.55 : 0.22);
+            border-width: mark.region ? 1px : 0px;
+            border-color: mark.trace;
+            clip: true;
+            accessible-role: button;
+            accessible-label: @tr("live.goTo" => "Go to {0}", mark.name);
+            accessible-action-default => { LiveData.go-mark(i); }
+            if mark.region && self.width > 24px: Text {
+                x: 6px;
+                width: parent.width - 8px;
+                height: parent.height;
+                text: mark.name;
+                color: Theme.ink;
+                font-size: 11px;
+                font-weight: LiveData.map-current == i ? Theme.weight-bold : Theme.weight-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TouchArea {
+                // A marker is thin: it is pressed around it too.
+                x: mark.region ? 0px : -4px;
+                width: mark.region ? parent.width : 10px;
+                mouse-cursor: MouseCursor.pointer;
+                double-clicked => { LiveData.go-mark(i); }
+            }
+        }
+        Rectangle {
+            x: clamp(LiveData.map-at * bar.width - 1px, 0px, bar.width - 2px);
+            y: -3px;
+            width: 2px;
+            height: bar.height + 6px;
+            background: LiveData.playing ? Theme.signal : Theme.ink;
+        }
+    }
+}
+
 // What the prepared show says besides its cues: the head with GO and, under it, a column that scrolls.
 component ShowOps inherits Rectangle {
     private property <bool> has-cues: LiveData.rows.length > 0;
@@ -993,6 +1110,7 @@ export component LiveScreen inherits Rectangle {
                 }
             }
         }
+        if LiveData.marks.length > 0 && (ShowData.prepared || !root.empty): ShowMap { }
         // `.live-head`: what the operator reads first.
         if !ShowData.prepared && !root.empty: Rectangle {
             height: root.head-h + (LiveData.has-notes ? (Theme.compact ? 96px : 124px) : 0px);

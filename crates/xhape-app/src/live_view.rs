@@ -4,7 +4,7 @@
 //! answers from `src/i18n`, so the screen only draws what it gets.
 
 use xhape_engine::cue_search;
-use xhape_engine::cues::{Cue, CueKind, CueStatus, LiveState};
+use xhape_engine::cues::{Cue, CueKind, CueStatus, LiveMark, LiveState};
 
 use crate::timeline_view::lanes::hex;
 
@@ -200,6 +200,47 @@ pub fn panels(cues: &[Cue], state: Option<&LiveState>, say: &dyn Fn(&str) -> Str
     }
 }
 
+/// What the map of the show says beside its bar.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Whereabouts {
+    /// The regions the show is in, the one around first, or the last marker it passed.
+    pub now: String,
+    /// The time left of the region.
+    pub left: String,
+    pub next: String,
+    pub countdown: String,
+    /// The playhead on the bar, from 0 to 1.
+    pub at: f32,
+    /// The mark the show is in, or the marker it passed last.
+    pub current: Option<usize>,
+}
+
+pub fn whereabouts(marks: &[LiveMark], state: Option<&LiveState>) -> Whereabouts {
+    let Some(place) = state.and_then(|state| state.place.as_ref()) else {
+        return Whereabouts::default();
+    };
+    let name = |index: &usize| marks.get(*index).map_or("", |mark| mark.name.as_str());
+    let regions: Vec<&str> = place.regions.iter().map(name).collect();
+    let (next, countdown) = place
+        .next
+        .as_ref()
+        .map_or_else(Default::default, |(index, time)| {
+            (name(index).to_owned(), time.clone())
+        });
+    Whereabouts {
+        now: if regions.is_empty() {
+            place.marker.as_ref().map_or("", name).to_owned()
+        } else {
+            regions.join(" · ")
+        },
+        left: place.remaining.clone().unwrap_or_default(),
+        next,
+        countdown,
+        at: place.at,
+        current: place.regions.last().copied().or(place.marker),
+    }
+}
+
 /// A key of the search box that does something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchKey {
@@ -319,6 +360,32 @@ mod tests {
         format!("<{key}>")
     }
 
+    #[test]
+    fn the_map_should_name_the_regions_or_else_the_marker_passed() {
+        let mark = |name: &str| LiveMark {
+            name: name.into(),
+            ..LiveMark::default()
+        };
+        let marks = [mark("Song"), mark("Chorus"), mark("Bows")];
+        let mut now = state(&[]);
+        let place = |regions, next| {
+            Some(xhape_engine::cues::Place {
+                regions,
+                marker: Some(2),
+                next,
+                ..Default::default()
+            })
+        };
+        assert_eq!(whereabouts(&marks, Some(&now)), Whereabouts::default());
+        now.place = place(vec![0, 1], Some((2, "00:05".into())));
+        let said = whereabouts(&marks, Some(&now));
+        assert_eq!((&*said.now, &*said.next), ("Song · Chorus", "Bows"));
+        assert_eq!((&*said.countdown, said.current), ("00:05", Some(1)));
+        now.place = place(vec![], None);
+        let said = whereabouts(&marks, Some(&now));
+        assert_eq!((&*said.now, said.current), ("Bows", Some(2)));
+    }
+
     fn state(statuses: &[CueStatus]) -> LiveState {
         LiveState {
             statuses: statuses.to_vec(),
@@ -326,6 +393,7 @@ mod tests {
             next: None,
             running: Vec::new(),
             notes: Vec::new(),
+            place: None,
         }
     }
 

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use xhape_audio::AudioError;
-use xhape_engine::cues::{Cue, LiveState};
+use xhape_engine::cues::{Cue, LiveMark, LiveState};
 use xhape_engine::midi_panic::{self, PanicReport};
 use xhape_project::Project;
 
@@ -22,6 +22,12 @@ impl App {
     pub fn live_cues(&self, project: &Project) -> Result<Vec<Cue>, AudioError> {
         let timeline = self.active_timeline(project)?;
         Ok(self.cue_list(project, timeline).cues().to_vec())
+    }
+
+    /// The markers and regions of the active timeline, for the map of the Live view.
+    pub fn live_marks(&self, project: &Project) -> Result<Vec<LiveMark>, AudioError> {
+        let timeline = self.active_timeline(project)?;
+        Ok(self.cue_list(project, timeline).marks().to_vec())
     }
 
     /// Where the show stands with the transport at `frame`, for when no output runs to say so.

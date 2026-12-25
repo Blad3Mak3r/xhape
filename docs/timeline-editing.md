@@ -100,7 +100,7 @@ on a bar.
   another bar. Set the ruler to **Bars** (the project keeps it) to count bars and beats across the changes; the grid, the snap (Beat and Bar steps
   too) and the metronome follow the same map, also after a seek, and the MIDI clock out follows its tempo.
 
-Markers and regions are shown in the editor only; the Live view does not show them yet.
+The Live view shows markers and regions as a map of the show (see [Live](./timecode-signals.md)).
 
 ## Volume and opacity curves
 

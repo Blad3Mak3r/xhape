@@ -716,10 +716,11 @@ impl CueEditor {
             move |app| {
                 (
                     app.live_cues(&project).map_err(|err| err.to_string()),
+                    app.live_marks(&project).unwrap_or_default(),
                     app.live_voices(&project),
                 )
             },
-            move |editor, (cues, voices)| {
+            move |editor, (cues, marks, voices)| {
                 if editor.live_ticket.get() != ticket {
                     return;
                 }
@@ -733,7 +734,11 @@ impl CueEditor {
                     log::warn!("the cues were not read: {err}");
                     Vec::new()
                 });
-                editor.with_say(|say| editor.live.borrow_mut().set_cues(&editor.window, cues, say));
+                editor.with_say(|say| {
+                    let mut live = editor.live.borrow_mut();
+                    live.set_marks(&editor.window, marks, say);
+                    live.set_cues(&editor.window, cues, say);
+                });
                 editor.live_asked.set(None);
             },
         );
