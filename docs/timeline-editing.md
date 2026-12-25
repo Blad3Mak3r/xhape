@@ -70,7 +70,7 @@ so that it stands out over the picture or the waveform:
 | Gesture | Does |
 | --- | --- |
 | Double-click a selected clip | Adds a point there, to the curve of that part of the clip. |
-| Drag a point | Moves it, between its neighbours. Alt turns snapping the other way. |
+| Drag a point | Moves it, between its neighbours. A tag beside it shows its value, in dB or %. Alt turns snapping the other way. |
 | Double-click a point | Removes it. |
 | Click a point | Shows the handles that bend the curve on both sides of it. |
 | Drag a handle | Bends that stretch of the curve. Each handle belongs to a point and goes with it when you move it. |
@@ -84,7 +84,7 @@ you move, trim or split the clip. The Inspector has a button to remove each curv
 
 A fade is part of the curve. Select a clip: each of its lines has a ring at both ends. Drag the left one in for a fade
 in, the right one for a fade out. That adds two ordinary points: one on the edge of the clip, silent or clear, and one
-where the curve is whole again. Drag that second point to make the fade longer or shorter, and its handles to bend it.
+where the curve is whole again; a tag shows how long the fade lasts while you drag. Drag that second point to make the fade longer or shorter, and its handles to bend it.
 Double-click it to take the fade away.
 
 On a video clip the fade of the picture takes the sound along, unless the sound already has a fade at that end. From

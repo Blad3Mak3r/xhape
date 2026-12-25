@@ -153,6 +153,9 @@ impl TimelineView {
                         .map(|whole| (item.id.clone(), *of, whole));
                     self.lanes.lanes[l].items[i] = item;
                     self.update(window);
+                    let edge = if *out { was.start + was.len } else { was.start };
+                    let seconds = (snapped - edge).abs().min(was.len) / self.lanes.fps;
+                    self.show_value(window, (l, i), Some(format!("{seconds:.2} s")));
                 }
             }
             Gesture::Point {
@@ -191,6 +194,7 @@ impl TimelineView {
                         *moved = Some((preview[*index].at as i64, preview[*index].value));
                         *self.lanes.lanes[l].items[i].points_mut(*of) = preview;
                         self.update(window);
+                        self.show_value(window, (l, i), None);
                     }
                 }
             }
@@ -269,6 +273,28 @@ impl TimelineView {
         self.gesture = gesture;
     }
 
+    /// Beside the point that is dragged, what it says: its value, or `text`.
+    fn show_value(&self, window: &EditorWindow, (l, i): (usize, usize), text: Option<String>) {
+        let data = window.global::<TimelineData>();
+        data.set_value_text("".into());
+        let lane = &self.lanes.lanes[l];
+        let item = &lane.items[i];
+        let Some((of, index)) = self.chosen(&item.id) else {
+            return;
+        };
+        let strip = lane
+            .curves(item, self.px)
+            .into_iter()
+            .find_map(|(strip, _)| (strip.of == of).then_some(strip));
+        let (Some(strip), Some(point)) = (strip, item.points(of).get(index)) else {
+            return;
+        };
+        let frame = item.start - strip.g.offset + point.at as f64 / 1000.0;
+        data.set_value_x(len(frame_x(frame, self.px)));
+        data.set_value_y(len(lane.y + CLIP_INSET / 2.0 + strip.y(point.value)));
+        data.set_value_text(text.unwrap_or_else(|| strip.text(point.value)).into());
+    }
+
     /// The boxes the items `ids` would fill moved by `delta` frames.
     pub(super) fn ghosts(&self, ids: &[String], delta: i64) -> Vec<Ghost> {
         ids.iter()
@@ -301,6 +327,7 @@ impl TimelineView {
         data.set_ghosts(ModelRc::new(VecModel::<Ghost>::default()));
         data.set_guide_x(-1.0);
         data.set_box_on(false);
+        data.set_value_text("".into());
         match std::mem::take(&mut self.gesture) {
             Gesture::Drag {
                 id,
@@ -413,6 +440,7 @@ impl TimelineView {
         if restored {
             let data = window.global::<TimelineData>();
             data.set_guide_x(-1.0);
+            data.set_value_text("".into());
             self.update(window);
         }
         restored

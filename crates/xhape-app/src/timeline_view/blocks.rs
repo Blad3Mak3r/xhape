@@ -10,7 +10,7 @@ use xhape_project::{
 };
 
 use super::lanes::Item;
-use super::meter::fader_to_db;
+use super::meter::{fader_to_db, format_db};
 
 /// The envelope's lowest and highest gain, in dB (the lowest is silence).
 pub const ENVELOPE_MIN_DB: f32 = -60.0;
@@ -218,6 +218,14 @@ impl CurveStrip {
             .collect()
     }
 
+    /// A value as it is read: "-6.0 dB" or "40 %".
+    pub fn text(&self, value: f32) -> String {
+        match self.of {
+            ClipCurve::Volume => format!("{} dB", format_db(value)),
+            ClipCurve::Opacity => format!("{:.0} %", value * 100.0),
+        }
+    }
+
     /// Where a value is, in pixels from the box's top: the highest is at the strip's top, silence or clear at its bottom.
     pub fn y(&self, value: f32) -> f64 {
         self.top + POINT_PX / 2.0 + (1.0 - self.position(value)) * self.travel()
@@ -332,8 +340,18 @@ pub fn env_squares(points: &[CurvePoint], strip: &CurveStrip) -> Vec<(usize, f64
         .enumerate()
         .filter_map(|(index, point)| {
             let x = env_x(point.at as f64, &strip.g);
-            (x >= -POINT_PX && x <= strip.g.width + POINT_PX)
-                .then(|| (index, x, strip.y(point.value)))
+            if x < -POINT_PX || x > strip.g.width + POINT_PX {
+                return None;
+            }
+            // A point on an edge of the clip is drawn whole inside its box, which would cut it in half.
+            let inset = (POINT_PX / 2.0).min(strip.g.width / 2.0);
+            let on_edge = (0.0..=strip.g.width).contains(&x);
+            let x = if on_edge {
+                x.clamp(inset, strip.g.width - inset)
+            } else {
+                x
+            };
+            Some((index, x, strip.y(point.value)))
         })
         .collect()
 }
@@ -628,6 +646,25 @@ mod tests {
                 assert!((drawn - line).abs() < 0.06, "{drawn} {line}");
             }
         }
+    }
+
+    #[test]
+    fn a_point_on_an_edge_should_be_drawn_whole_inside_the_clip() {
+        let points = [point(0, 0.0), point(100_000, 0.0), point(200_000, 0.0)];
+        let xs: Vec<f64> = env_squares(&points, &volume(g()))
+            .iter()
+            .map(|s| s.1)
+            .collect();
+        assert_eq!(xs, [5.0, 200.0, 395.0]);
+    }
+
+    #[test]
+    fn a_value_should_be_read_in_the_unit_of_its_curve() {
+        let mut strip = volume(g());
+        assert_eq!(strip.text(-6.0), "-6.0 dB");
+        assert_eq!(strip.text(ENVELOPE_MIN_DB), "-inf dB");
+        strip.of = ClipCurve::Opacity;
+        assert_eq!(strip.text(0.4), "40 %");
     }
 
     #[test]

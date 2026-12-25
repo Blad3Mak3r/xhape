@@ -414,15 +414,13 @@ impl Lanes {
                 }
                 TrackKind::Notes { notes } => {
                     for note in notes {
-                        let text = if note.length.is_some() {
-                            note.text.clone()
-                        } else {
-                            note.text
-                                .lines()
-                                .find(|line| !line.trim().is_empty())
-                                .unwrap_or("")
-                                .to_owned()
-                        };
+                        // The box has room for one line; the panel shows them all.
+                        let text = note
+                            .text
+                            .lines()
+                            .find(|line| !line.trim().is_empty())
+                            .unwrap_or("")
+                            .to_owned();
                         items.push(Item {
                             id: note.id.clone(),
                             start: note.at as f64,
