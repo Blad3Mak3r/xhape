@@ -318,6 +318,7 @@ progress {
       padding: 0 14px;
       margin: -8px -14px;
       color: inherit;
+      text-shadow: inherit;
       pointer-events: auto;
       background: none;
       border: 0;
@@ -338,6 +339,49 @@ progress {
       &.on {
         color: var(--panel-lo);
         background: var(--signal);
+      }
+    }
+  }
+
+  /* The time to Xhape and back, small in a corner: the picture is seen through it. */
+  & .ping {
+    position: absolute;
+    inset-block-start: 56px;
+    inset-inline-end: 12px;
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 3px;
+    justify-content: space-between;
+    inline-size: 104px;
+    padding: 5px 9px 7px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    text-shadow: 0 1px 3px oklch(0 0 0 / 0.8);
+    pointer-events: none;
+    background: oklch(0.2 0.013 250 / 0.64);
+    border-radius: 10px;
+
+    & b {
+      font-weight: 600;
+    }
+
+    & svg {
+      grid-column: 1 / -1;
+      inline-size: 100%;
+      block-size: 22px;
+      overflow: visible;
+      fill: none;
+      stroke: var(--phosphor);
+      stroke-width: 1.5px;
+      stroke-linejoin: round;
+    }
+
+    &.slow {
+      color: var(--amber);
+
+      & svg {
+        stroke: var(--amber);
       }
     }
   }
@@ -581,6 +625,11 @@ body:has(.camera) {
         font-size: 13px;
         text-shadow: none;
       }
+    }
+
+    & .ping {
+      inset-block: auto 12px;
+      inset-inline: 12px auto;
     }
 
     & .controls {

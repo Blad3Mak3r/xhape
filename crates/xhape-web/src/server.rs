@@ -68,7 +68,7 @@ const COOKIE_NAME: &str = "xhape";
 const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
 
 /// The files of the pages: path, type and contents.
-const FILES: [(&str, &str, &str); 11] = [
+const FILES: [(&str, &str, &str); 12] = [
     (
         "/",
         "text/html; charset=utf-8",
@@ -108,6 +108,11 @@ const FILES: [(&str, &str, &str); 11] = [
         "/lens.js",
         "text/javascript; charset=utf-8",
         include_str!("../pages/lens.js"),
+    ),
+    (
+        "/ping.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../pages/ping.js"),
     ),
     (
         "/dom.js",

@@ -4,6 +4,7 @@
 
 import { el } from "/dom.js";
 import { lensOf } from "/lens.js";
+import { pingGraph } from "/ping.js";
 import { t } from "/words.js";
 
 const view = document.getElementById("view");
@@ -96,6 +97,7 @@ function film() {
   const rate = el("b");
   const rateKey = el("button", { onclick: () => change({ fps: fps === FAST ? BRIGHT : FAST }) }, rate, "fps");
   const readings = el("div", { className: "band top" }, el("span", {}, lines, "p"), since, rateKey);
+  const ping = pingGraph();
   const video = el("video", { muted: true, autoplay: true, playsInline: true });
   const mark = el("span", { className: "mark", hidden: true });
   const shown = el("p", { hidden: true }, t("camera.screen.note"));
@@ -133,6 +135,7 @@ function film() {
   view.replaceChildren(
     picture,
     readings,
+    ping.node,
     el(
       "div",
       { className: "controls" },
@@ -442,6 +445,7 @@ function film() {
   function hangUp() {
     turn += 1;
     clearTimeout(again);
+    ping.stop();
     peer?.close();
     peer = null;
   }
@@ -468,6 +472,7 @@ function film() {
       if (made.connectionState === "connected") {
         clearTimeout(again);
         say("sending", "live");
+        ping.follow(made);
       } else if (["disconnected", "failed", "closed"].includes(made.connectionState)) retry("lost");
     });
     const sender = made.addTransceiver(stream.getVideoTracks()[0], {

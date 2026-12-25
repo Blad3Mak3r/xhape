@@ -88,6 +88,10 @@ the connection is lost it tries again until you press the round button once more
 The page shows all of the picture that Xhape gets, with the keys on bands one sees through. At the top are its lines, how
 long it has been sending and its pictures a second. The key with the symbol of Xhape goes back to the other pages.
 
+While it sends, a small graph in a corner shows the **ping**: the time a packet takes to go to Xhape and come back, now and
+in the last minute. It tells how good the Wi-Fi is. A steady line under 20 ms is a good network; peaks mean that the picture
+arrives in jerks, and from 100 ms on it turns amber. It is not the whole delay of the picture, which also has that of the camera.
+
 - **Zoom:** spread or close two fingers anywhere on the screen. The keys 0.5, 1, 2, 4 and 8 jump to a zoom, and a finger that
   slides along them moves through what is between. Each camera has its own range. Without zoom, use the **Scale** of the clip
   in Xhape, which enlarges the picture it receives.
