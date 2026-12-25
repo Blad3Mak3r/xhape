@@ -33,7 +33,10 @@ closes it when none does. See [Live input](vj-generators.md#live-input-liveinput
 
 The cameras of the web remote are the work of `xhape-camera` (`crates/xhape-camera/`): it answers the WebRTC offer of a
 browser with [`str0m`](https://crates.io/crates/str0m), receives H.264 or VP8 on a UDP port of its own for each camera, and
-decodes it with FFmpeg while a clip wants it. It keeps only the newest picture.
+decodes it with FFmpeg while a clip wants it. It keeps only the newest picture. For the least delay, decoding has a thread of
+its own, so that the socket is always attended (a browser takes late answers for a slow network and lowers the picture),
+of the packets that come together only the last picture is made, and it goes to the GPU as NV12 with no RGBA in between.
+The SDP answer asks the browser to begin at 6 Mb/s and not go under 2.5.
 
 Spout, on Windows, is the work of `xhape-spout` (`crates/xhape-spout/`): the list of senders and their descriptions in shared
 memory, and Direct3D 11 textures opened by their shared handle. Spout has one texture for each sender, written again for
