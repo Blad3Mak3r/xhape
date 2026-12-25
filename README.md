@@ -81,8 +81,8 @@ Launch clips by hand, mix layers into one composition and send it to your screen
 - **39 built-in effects** in seven categories (colour, distort, blur and edges, glitch, stylise, time and feedback),
   on a clip, a layer, a group or the whole composition, with solo, dry/wet and saved presets.
   See [VJ effects](docs/vj-effects.md).
-- **10 generators**: solid colour, strobe, gradient, colour bars, noise, text block, outline, chaser, live input
-  (camera or capture card) and graph. See [VJ generators](docs/vj-generators.md).
+- **13 generators**: solid colour, strobe, gradient, colour bars, noise, text block, outline, chaser, live input
+  (camera or capture card), graph, and three that follow the music: spectrum, waveform and particles. See [VJ generators](docs/vj-generators.md).
 - **29 blend modes**, plus transitions between clips. See [VJ blend modes](docs/vj-blend-modes.md).
 - **Graph editor.** A node editor to build your own generators, effects and mixers, with subgraphs and macros, shader
   nodes and ISF import. See [Graph editor](docs/vj-graph-editor.md).

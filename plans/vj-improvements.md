@@ -65,6 +65,7 @@ not reopen that approach.
 | F17 | Graph Editor macros and subgraphs. | Nodes can be grouped into subgraphs, and a subgraph saved as a macro that is inserted as linked copies and updated everywhere. | Subgraphs group nodes of a flat patch; macros are linked copies kept in the project library. | done ([#249](https://github.com/Blad3Mak3r/xhape/pull/249)) |
 | F18 | Shared media library across VJ projects. | Link or drop folders into the library and browse by folder, name, type, or favorites. | Keep favorites across projects and add assets to a project when dropped onto the grid. Show scan and import status, and mark offline folders and files. | done ([#252](https://github.com/Blad3Mak3r/xhape/pull/252)) |
 | F19 | Project video output and portable presets. | Display assignments were shared by every show and could open a video window from the launcher. | Save routes and window modes in the project. Export and import the composition and screen setup independently. | done (this PR) |
+| F20 | Generators that draw the sound. | Sound only moved numbers of a picture, through the modulation. | Spectrum, Waveform and Particles draw the sound of Analysis source themselves, on the CPU like the other generators (`xhape-video/src/generate/sound.rs`). | done (this PR) |
 
 ## 3. Performance
 
