@@ -9,7 +9,10 @@ use uuid::Uuid;
 
 use super::error::{ProjectError, Result};
 use super::item_ops::{MAX_TRACK_NAME, clip_mut, video_clip_mut};
-use super::model::{AudioAsset, AudioClip, Note, Project, Tempo, Timeline, Track, TrackKind};
+use super::model::{
+    AudioAsset, AudioClip, CLIP_MAX_DB, CLIP_MIN_DB, Note, Project, Tempo, Timeline, Track,
+    TrackKind,
+};
 
 fn invalid(message: String) -> ProjectError {
     ProjectError::Invalid(message)
@@ -122,10 +125,12 @@ pub(crate) fn duplicate_clip(
     Err(invalid(format!("there is no clip {id}")))
 }
 
+/// Sets the volume of a clip, at the nearest it can have.
 pub(crate) fn set_clip_gain(project: &mut Project, active: &str, id: &str, db: f32) -> Result<()> {
     if !db.is_finite() {
         return Err(invalid("a gain must be a number".into()));
     }
+    let db = db.clamp(CLIP_MIN_DB, CLIP_MAX_DB);
     match video_clip_mut(project, active, id) {
         Ok(clip) => clip.gain_db = db,
         Err(_) => clip_mut(project, active, id)?.gain_db = db,
@@ -475,17 +480,19 @@ mod tests {
     }
 
     #[test]
-    fn clip_gain_should_be_set_and_refuse_what_is_not_a_number() {
+    fn clip_gain_should_stay_within_its_range_and_refuse_what_is_not_a_number() {
         let mut session = session();
         let gain = |gain_db| ItemOp::SetClipGain {
             id: "c1".into(),
             gain_db,
         };
-        let project = edit(&mut session, gain(-12.0)).unwrap();
-        let TrackKind::Audio { clips } = &track(&project, "t1").kind else {
-            panic!("audio");
-        };
-        assert_eq!(clips[0].gain_db, -12.0);
+        for (typed, kept) in [(-12.0, -12.0), (125.0, CLIP_MAX_DB), (-500.0, CLIP_MIN_DB)] {
+            let project = edit(&mut session, gain(typed)).unwrap();
+            let TrackKind::Audio { clips } = &track(&project, "t1").kind else {
+                panic!("audio");
+            };
+            assert_eq!(clips[0].gain_db, kept, "typed {typed}");
+        }
         assert!(edit(&mut session, gain(f32::NAN)).is_err());
     }
 

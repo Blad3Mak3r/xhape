@@ -70,6 +70,8 @@ Track kinds:
   version bump. The optional fields below trim and fade the clip, are counted in **frames at the
   timeline's rate** like `start`, and are added without a version bump (a clip without them plays the whole asset with a
   hard start and cut):
+  - `gainDb`: the volume of the clip in dB. The app sets it between -60 and +24; another value in the file is kept and
+    played as it is.
   - `offset`: frames of the asset skipped at the start of the clip (trim in). Absent is 0.
   - `length`: frames of the asset the clip plays (trim out), at least 1. Absent means up to the end of the asset; one
     that reaches past it is cut at the end of the asset. The app always writes it when `offset` is not 0.

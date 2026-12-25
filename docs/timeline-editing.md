@@ -75,6 +75,8 @@ The sound at a new speed is worked out the first time it is played, which takes 
 
 ## Even volume
 
+The **Gain** of a clip, in the Inspector, goes from -60 to +24 dB; a number beyond that becomes the nearest limit.
+
 **Even out volume**, in the right-click menu of an audio or video clip, sets the volume of the clips that are selected
 so that they sound equally loud. **Edit > Even out all volumes** does it for every clip of the timeline that is not
 on a locked track. Each clip is measured as it is heard (its loudness in LUFS, over the part of the file it plays, without

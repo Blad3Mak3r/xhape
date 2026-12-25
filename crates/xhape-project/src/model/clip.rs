@@ -412,6 +412,11 @@ pub const MAX_ENVELOPE_POINTS: usize = 256;
 pub const ENVELOPE_MIN_DB: f32 = -60.0;
 pub const ENVELOPE_MAX_DB: f32 = 6.0;
 
+/// The gains a clip can be given, in dB. The top is over the curve's so that a quiet recording can still be brought up.
+/// Only edits keep to them: a project saved with another gain opens and sounds as it did.
+pub const CLIP_MIN_DB: f32 = -60.0;
+pub const CLIP_MAX_DB: f32 = 24.0;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioClip {
