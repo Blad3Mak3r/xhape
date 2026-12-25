@@ -8638,7 +8638,7 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xhape-app"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -8672,7 +8672,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-audio"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "rubato",
  "serde",
@@ -8699,7 +8699,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "bcdec_rs",
  "serde",
@@ -8708,7 +8708,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-engine"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "arc-swap",
  "cpal",
@@ -8748,7 +8748,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-project"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "crc32fast",
  "serde",
@@ -8763,7 +8763,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-render"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "naga",
  "pollster",
@@ -8795,7 +8795,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-text"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
@@ -8806,7 +8806,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-ui"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "cargo-packager-updater",
  "embed-resource",
@@ -8834,7 +8834,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-video"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ffmpeg-next",
  "jpeg-encoder",
@@ -8856,7 +8856,7 @@ dependencies = [
 
 [[package]]
 name = "xhape-voice"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "reqwest",
  "serde",
