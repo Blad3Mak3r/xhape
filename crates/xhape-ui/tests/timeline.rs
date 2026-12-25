@@ -592,7 +592,7 @@ fn the_menus_and_the_tabs_should_draw() {
         1,
         "the right click selected the clip"
     );
-    let rows = context::menu(&clip);
+    let rows = context::menu(&clip, Default::default());
     assert!(rows.len() > 6);
     show(&rows);
     right_click(600.0, 330.0);
@@ -602,7 +602,7 @@ fn the_menus_and_the_tabs_should_draw() {
     assert!(matches!(header, Spot::Header { .. }), "{header:?}");
     let below = view.context_spot(&window, 3, (60.0, 100_000.0), 0);
     assert_eq!(below, Spot::Tracks { playhead: 0 });
-    show(&context::menu(&below));
+    show(&context::menu(&below, Default::default()));
     // The first click closes the menu of the clip.
     right_click(100.0, 720.0);
     right_click(100.0, 720.0);

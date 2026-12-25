@@ -9,7 +9,7 @@ use xhape_project::{
     ItemOp,
 };
 
-use super::blocks;
+use super::clipboard::Pasteable;
 use super::edit::{NewTrack, Request};
 use super::lanes::{Item as Clip, Kind};
 use super::rails::{Action, Item};
@@ -48,6 +48,8 @@ pub enum Spot {
         /// The playhead, in ticks of the file, when the point can go there: in the clip and between its neighbours.
         playhead: Option<u64>,
     },
+    /// One of several points that are selected.
+    Points,
     /// A track header; the rows that add something do it at the playhead.
     Header {
         kind: Kind,
@@ -78,9 +80,8 @@ pub struct ClipSpot {
     pub here: Option<u64>,
     /// Where the clip ends.
     pub end: u64,
-    /// The curve of the part of the clip under the pointer, and whether it fades in and out already.
+    /// The curve of the part of the clip under the pointer.
     pub of: ClipCurve,
-    pub faded: [bool; 2],
     /// The point it would get there: the tick of the file and the value. None where no curve is drawn.
     pub add: Option<(i64, f32)>,
     /// The curves that have points.
@@ -105,7 +106,6 @@ pub fn clip_spot(
         here: (frame > item.start && frame < end).then_some(frame as u64),
         end: end as u64,
         of,
-        faded: [false, true].map(|out| blocks::fade_of(item, of, out).is_some()),
         add: add.map(|(_, at, value)| (at, value)),
         curves: [ClipCurve::Opacity, ClipCurve::Volume]
             .into_iter()
@@ -120,6 +120,19 @@ fn row(key: &'static str, action: Action) -> Item {
         action,
         checked: false,
     }
+}
+
+fn on_or_off(key: &'static str, on: bool, action: Action) -> Item {
+    if on {
+        row(key, action)
+    } else {
+        Item::Off { key }
+    }
+}
+
+/// Pasting what was copied, at the playhead.
+fn paste_row(paste: Pasteable) -> Item {
+    on_or_off("menu.paste", paste.items, Action::Key("paste"))
 }
 
 fn snap(on: bool) -> Item {
@@ -225,12 +238,12 @@ fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
 }
 
 /// The rows of what a clip can do where the pointer is, and with its curves.
-fn clip_rows(id: &str, video: bool, clip: &ClipSpot) -> Vec<Item> {
+fn clip_rows(id: &str, video: bool, clip: &ClipSpot, paste: Pasteable) -> Vec<Item> {
     let id = || id.to_owned();
     let of = clip.of;
-    let here = |key: &'static str, on: bool, request: &dyn Fn(u64) -> Request| match clip.here {
-        Some(frame) if on => row(key, Action::Edit(request(frame))),
-        _ => Item::Off { key },
+    let here = |key: &'static str, request: &dyn Fn(u64) -> Request| match clip.here {
+        Some(frame) => row(key, Action::Edit(request(frame))),
+        None => Item::Off { key },
     };
     let trim = |end| {
         move |frame| Request::Trim {
@@ -250,14 +263,14 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot) -> Vec<Item> {
         }
     };
     let mut rows = vec![
-        here("context.splitHere", true, &|frame| Request::Split {
+        here("context.splitHere", &|frame| Request::Split {
             id: id(),
             video,
             frame,
         }),
         row("menu.split", Action::Key("split")),
-        here("context.startHere", true, &trim(false)),
-        here("context.endHere", true, &trim(true)),
+        here("context.startHere", &trim(false)),
+        here("context.endHere", &trim(true)),
         Item::Rule,
     ];
     if let Some((at, value)) = clip.add {
@@ -271,8 +284,8 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot) -> Vec<Item> {
             Action::Edit(Request::EnvelopeAdd { id, of, at, value }),
         ));
     }
-    rows.push(here("context.fadeInHere", !clip.faded[0], &fade(false)));
-    rows.push(here("context.fadeOutHere", !clip.faded[1], &fade(true)));
+    rows.push(here("context.fadeInHere", &fade(false)));
+    rows.push(here("context.fadeOutHere", &fade(true)));
     for &of in &clip.curves {
         let key = match of {
             ClipCurve::Volume => "envelope.remove",
@@ -284,6 +297,9 @@ fn clip_rows(id: &str, video: bool, clip: &ClipSpot) -> Vec<Item> {
             Action::Edit(Request::Item(ItemOp::ClearCurve { id, of })),
         ));
     }
+    let copy = Action::CopyCurves(id());
+    rows.push(on_or_off("curves.copy", !clip.curves.is_empty(), copy));
+    rows.push(on_or_off("curves.paste", paste.curves, Action::PasteCurves));
     rows.push(Item::Rule);
     rows
 }
@@ -339,8 +355,8 @@ pub fn point_spot(item: &Clip, of: ClipCurve, index: usize, playhead: u64) -> Op
     })
 }
 
-/// The rows of the menu for a right click on `spot`.
-pub fn menu(spot: &Spot) -> Vec<Item> {
+/// The rows of the menu for a right click on `spot`, with what there is to paste.
+pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
     match spot {
         Spot::Item {
             kind,
@@ -356,12 +372,13 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                 let audio = *kind == Kind::Audio;
                 let mut rows = clip
                     .iter()
-                    .flat_map(|clip| clip_rows(id, !audio, clip))
+                    .flat_map(|clip| clip_rows(id, !audio, clip, paste))
                     .collect::<Vec<_>>();
                 rows.push(row("context.goToStart", Action::GoTo(*at)));
-                if audio {
-                    rows.push(row("context.renameClip", Action::RenameClip(id.clone())));
-                }
+                rows.push(row("context.renameClip", Action::RenameClip(id.clone())));
+                rows.push(row("menu.cut", Action::Key("cut")));
+                rows.push(row("menu.copy", Action::Key("copy")));
+                rows.push(paste_row(paste));
                 if let Some(clip) = clip {
                     let copy = ItemOp::DuplicateClip {
                         id: id.clone(),
@@ -394,6 +411,8 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                 row("context.goToNote", Action::GoTo(*at)),
                 mute(track, *muted),
                 Item::Rule,
+                row("menu.cut", Action::Key("cut")),
+                row("menu.copy", Action::Key("copy")),
                 row("context.deleteNote", Action::Key("delete")),
                 Item::Rule,
                 snap(*on),
@@ -402,6 +421,8 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                 row("context.goToEvent", Action::GoTo(*at)),
                 mute(track, *muted),
                 Item::Rule,
+                row("menu.cut", Action::Key("cut")),
+                row("menu.copy", Action::Key("copy")),
                 row("context.deleteEvent", Action::Key("delete")),
                 Item::Rule,
                 snap(*on),
@@ -423,12 +444,18 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                     },
                 )
             }),
+            on_or_off(
+                "context.pasteHere",
+                paste.items,
+                Action::Edit(Request::Paste { at: *at }),
+            ),
             Item::Off {
                 key: "menu.importAudio",
             },
             Item::Rule,
             snap(*on),
         ],
+        Spot::Points => vec![row("envelope.removePoints", Action::Key("delete"))],
         Spot::Point {
             id,
             of,
@@ -518,6 +545,7 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                     at: *playhead,
                 },
             ),
+            paste_row(paste),
             Item::Off {
                 key: "menu.importAudio",
             },
@@ -667,6 +695,10 @@ pub fn drop_index(widths: &[f64], from: usize, dx: f64) -> usize {
 mod tests {
     use super::*;
 
+    fn menu(spot: &Spot) -> Vec<Item> {
+        super::menu(spot, Pasteable::default())
+    }
+
     fn keys(items: &[Item]) -> Vec<&'static str> {
         items
             .iter()
@@ -731,9 +763,14 @@ mod tests {
                 "context.fadeInHere",
                 "context.fadeOutHere",
                 "envelope.remove",
+                "curves.copy",
+                "curves.paste",
                 "-",
                 "context.goToStart",
                 "context.renameClip",
+                "menu.cut",
+                "menu.copy",
+                "menu.paste",
                 "context.duplicateClip",
                 "context.deleteClip",
                 "-",
@@ -780,6 +817,8 @@ mod tests {
                 "context.goToNote",
                 "menu.muteTrack",
                 "-",
+                "menu.cut",
+                "menu.copy",
                 "context.deleteNote",
                 "-",
                 "context.snap"
@@ -798,10 +837,7 @@ mod tests {
         assert!(rows(Some((ClipCurve::Volume, 5_000, 0.5))).contains(&"envelope.addHere"));
         let collapsed = rows(None);
         assert!(!collapsed.iter().any(|key| key.ends_with("addHere")));
-        assert!(
-            !collapsed.contains(&"context.renameClip"),
-            "it has no name of its own"
-        );
+        assert!(collapsed.contains(&"context.renameClip"));
     }
 
     #[test]
@@ -907,6 +943,31 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn what_was_copied_should_be_offered_where_it_can_go() {
+        let paste = Pasteable {
+            items: true,
+            curves: true,
+        };
+        let edits = |spot: &Spot| {
+            let rows = super::menu(spot, paste);
+            assert!(!rows.contains(&Item::Off { key: "menu.paste" }));
+            rows
+        };
+        let lane = Spot::Lane {
+            kind: Kind::Audio,
+            track: "t".into(),
+            at: 70,
+            playhead: 5,
+            snap: true,
+        };
+        let here = Action::Edit(Request::Paste { at: 70 });
+        assert!(edits(&lane).contains(&row("context.pasteHere", here)));
+        let clip = edits(&clip_item(Kind::Audio, 150.0, None));
+        assert!(clip.contains(&row("curves.paste", Action::PasteCurves)));
+        assert!(clip.contains(&row("curves.copy", Action::CopyCurves("c".into()))));
     }
 
     #[test]

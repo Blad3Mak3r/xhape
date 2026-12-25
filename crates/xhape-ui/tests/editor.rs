@@ -126,7 +126,6 @@ fn every_word_the_context_menus_use_should_have_its_text() {
                     } else {
                         ClipCurve::Opacity
                     },
-                    faded: [false; 2],
                     add: Some((0, 0.0)),
                     curves: vec![ClipCurve::Volume, ClipCurve::Opacity],
                 }),
@@ -149,6 +148,7 @@ fn every_word_the_context_menus_use_should_have_its_text() {
             snap: true,
         });
     }
+    spots.push(Spot::Points);
     for (index, locked) in [(0, false), (1, false), (2, true)] {
         spots.push(Spot::Tab {
             id: "x".into(),
@@ -158,7 +158,7 @@ fn every_word_the_context_menus_use_should_have_its_text() {
         });
     }
     for spot in &spots {
-        for item in menu(spot) {
+        for item in menu(spot, Default::default()) {
             match item {
                 Item::Row { key, .. } | Item::Off { key } => keys.push(key),
                 Item::Sub { key, rows } => {

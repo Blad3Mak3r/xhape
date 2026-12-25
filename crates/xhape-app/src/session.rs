@@ -16,6 +16,7 @@ use xhape_project::{
 
 use xhape_project::vj_mapfile::{Controller, MapFile};
 
+use crate::cues::known_samples;
 use crate::{App, Event, transport, vj_media_tempos};
 
 pub type SharedSession = Arc<Mutex<Session>>;
@@ -412,7 +413,11 @@ impl App {
 
     /// How long the media of the clips of the active timeline lasts, in frames of it, for those
     /// that play all of their media. What cannot be read counts as lasting nothing.
-    fn clip_lengths(&self) -> Result<Lengths> {
+    pub(crate) fn clip_lengths(&self) -> Result<Lengths> {
+        self.lengths_by(|asset| self.samples_of(asset))
+    }
+
+    fn lengths_by(&self, samples_of: impl Fn(&AudioAsset) -> Option<u64>) -> Result<Lengths> {
         let (audio_assets, videos, rate) = self
             .session
             .lock()
@@ -421,7 +426,7 @@ impl App {
         let clock = Clock::new(ENGINE_RATE, rate);
         let mut lengths = Lengths::default();
         for asset in audio_assets {
-            if let Some(samples) = self.samples_of(&asset) {
+            if let Some(samples) = samples_of(&asset) {
                 lengths
                     .audio
                     .insert(asset.id, clock.samples_to_frames(samples));
@@ -436,6 +441,29 @@ impl App {
             }
         }
         Ok(lengths)
+    }
+
+    /// Makes `edit`, which can move clips of the active timeline of `project` over each other, and gives those the crossfade
+    /// they need. A song whose length is not known yet lasts nothing here: an edit never waits for one to be decoded.
+    pub(crate) fn crossfaded(
+        &self,
+        project: Project,
+        edit: impl FnOnce(Project) -> Result<ProjectState>,
+    ) -> Result<ProjectState> {
+        let known = |asset: &AudioAsset| known_samples(&self.session, &self.audio, asset);
+        let before = self.run(|s| {
+            s.update(project.clone())?;
+            Ok(s.active_timeline_copy())
+        })?;
+        let mut lengths = self.lengths_by(known)?;
+        let state = edit(project)?;
+        let Some(before) = before else {
+            return Ok(state);
+        };
+        let after = self.lengths_by(known)?;
+        lengths.audio.extend(after.audio);
+        lengths.video.extend(after.video);
+        self.run(|s| s.crossfade(&before, &lengths))
     }
 
     /// Moves or removes many items of the active timeline at once, with ripple if asked (see

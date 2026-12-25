@@ -15,6 +15,18 @@ use crate::{App, SharedSession};
 /// decoded, else the length stored with its waveform, and only then by decoding it, which for a song
 /// takes seconds.
 pub fn samples_of(session: &SharedSession, audio: &SharedAudio, asset: &AudioAsset) -> Option<u64> {
+    known_samples(session, audio, asset).or_else(|| {
+        let decoded = load(session, audio, asset).ok()?;
+        u64::try_from(decoded.frames()).ok()
+    })
+}
+
+/// The samples of an asset's audio when they are known without decoding it.
+pub(crate) fn known_samples(
+    session: &SharedSession,
+    audio: &SharedAudio,
+    asset: &AudioAsset,
+) -> Option<u64> {
     if let Some(decoded) = audio.get(&asset.id) {
         return u64::try_from(decoded.frames()).ok();
     }
@@ -22,11 +34,10 @@ pub fn samples_of(session: &SharedSession, audio: &SharedAudio, asset: &AudioAss
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .preview(asset);
-    if let Ok(Some(preview)) = stored {
-        return Some(samples_of_seconds(preview.duration_seconds));
-    }
-    let decoded = load(session, audio, asset).ok()?;
-    u64::try_from(decoded.frames()).ok()
+    stored
+        .ok()
+        .flatten()
+        .map(|preview| samples_of_seconds(preview.duration_seconds))
 }
 
 fn samples_of_seconds(seconds: f64) -> u64 {

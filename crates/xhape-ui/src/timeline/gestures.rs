@@ -8,7 +8,7 @@ impl TimelineView {
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
         self.gesture = Gesture::None;
         if let Some((l, i, handle, _)) = self.grip_at(cx, cy) {
-            self.press_grip(window, (l, i), handle, (cx, cy));
+            self.press_grip(window, (l, i), handle, (cx, cy), mods);
             return;
         }
         // The keys go back to the clip.
@@ -152,7 +152,7 @@ impl TimelineView {
                     let item = blocks::with_fade(was, *of, *out, snapped);
                     // Its handles show from the start.
                     self.selected_point = blocks::fade_of(&item, *of, *out)
-                        .map(|whole| (item.id.clone(), *of, whole));
+                        .map(|whole| (item.id.clone(), *of, vec![whole]));
                     self.lanes.lanes[l].items[i] = item;
                     self.update(window);
                     let edge = if *out { was.start + was.len } else { was.start };
@@ -169,6 +169,10 @@ impl TimelineView {
                 targets,
                 was,
             } => {
+                let picked = self
+                    .points(id)
+                    .map_or(&[][..], |(_, picked)| picked)
+                    .to_vec();
                 if let Some(&(l, i)) = self.lanes.index.get(id.as_str()) {
                     let lane = &self.lanes.lanes[l];
                     let item = &lane.items[i];
@@ -191,8 +195,12 @@ impl TimelineView {
                             tick = (snapped - origin) * 1000.0;
                         }
                         data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
-                        let preview =
-                            blocks::preview_move(was, *index, tick.max(0.0), value, &strip);
+                        let by = tick.round() as i64 - point.at as i64;
+                        let preview = match picked.len() {
+                            2.. => moved_points(was, *of, &picked, by, value - point.value)
+                                .unwrap_or_else(|_| was.clone()),
+                            _ => blocks::preview_move(was, *index, tick.max(0.0), value, &strip),
+                        };
                         *moved = Some((preview[*index].at as i64, preview[*index].value));
                         *self.lanes.lanes[l].items[i].points_mut(*of) = preview;
                         self.update(window);
@@ -400,18 +408,37 @@ impl TimelineView {
                 moved,
                 was,
                 ..
-            } => moved
-                .filter(|&(at, value)| {
-                    was.get(index)
-                        .is_some_and(|p| p.at as i64 != at || p.value != value)
+            } => {
+                let point = was.get(index)?;
+                let picked = self.points(&id).map_or(&[][..], |(_, picked)| picked);
+                let gone =
+                    moved.filter(|&(at, value)| (at, value) != (point.at as i64, point.value));
+                let Some((at, value)) = gone else {
+                    // A click on one of several leaves that one alone.
+                    if picked.len() > 1 {
+                        self.selected_point = Some((id, of, vec![index]));
+                        self.update(window);
+                    }
+                    return None;
+                };
+                Some(if picked.len() > 1 {
+                    Request::Item(ItemOp::MoveCurvePoints {
+                        id,
+                        of,
+                        indexes: picked.to_vec(),
+                        by: at - point.at as i64,
+                        value: value - point.value,
+                    })
+                } else {
+                    Request::EnvelopeMove {
+                        id,
+                        of,
+                        index,
+                        at,
+                        value,
+                    }
                 })
-                .map(|(at, value)| Request::EnvelopeMove {
-                    id,
-                    of,
-                    index,
-                    at,
-                    value,
-                }),
+            }
             Gesture::Bend {
                 of,
                 from,
@@ -518,7 +545,15 @@ impl TimelineView {
         (l, i): (usize, usize),
         handle: Handle,
         press: (f64, f64),
+        mods: Mods,
     ) {
+        if let Handle::Point(of, index) = handle
+            && (mods.ctrl || mods.shift)
+        {
+            let id = self.lanes.lanes[l].items[i].id.clone();
+            self.pick_point(window, id, of, index, mods.shift);
+            return;
+        }
         let lane = &self.lanes.lanes[l];
         let (video, item) = (lane.kind == Kind::Video, lane.items[i].clone());
         let exclude: HashSet<&str> = [item.id.as_str()].into();
@@ -575,18 +610,66 @@ impl TimelineView {
         }
         // The panel offers the curve of the point that was pressed.
         self.selected_point = match handle {
-            Handle::Point(of, index) => Some((item.id, of, index)),
+            // One of several that are selected takes the others with it.
+            Handle::Point(of, index) => {
+                let mut picked = match self.points(&item.id) {
+                    Some((curve, picked)) if curve == of && picked.contains(&index) => {
+                        picked.to_vec()
+                    }
+                    _ => Vec::new(),
+                };
+                picked.retain(|other| *other != index);
+                picked.push(index);
+                Some((item.id, of, picked))
+            }
             Handle::Fade { .. } | Handle::Bend { .. } => None,
         };
         self.update(window);
     }
 
-    /// The point of a curve of the clip `id` that was pressed last, while it is the only one selected.
-    pub(super) fn chosen(&self, id: &str) -> Option<(ClipCurve, usize)> {
+    /// The points selected of a curve of the clip `id`, the one pressed last at the end, while it is the only clip selected.
+    pub(super) fn points(&self, id: &str) -> Option<(ClipCurve, &[usize])> {
         self.selected_point
             .as_ref()
             .filter(|(of, ..)| self.selected.len() == 1 && of == id)
-            .map(|&(_, of, index)| (of, index))
+            .map(|(_, of, picked)| (*of, &picked[..]))
+    }
+
+    /// The one of those that was pressed last.
+    pub(super) fn chosen(&self, id: &str) -> Option<(ClipCurve, usize)> {
+        let (of, picked) = self.points(id)?;
+        picked.last().map(|&index| (of, index))
+    }
+
+    /// Ctrl adds the point to the ones selected of its curve, or takes it away; Shift (`range`) selects all from the one
+    /// pressed last to it.
+    fn pick_point(
+        &mut self,
+        window: &EditorWindow,
+        id: String,
+        of: ClipCurve,
+        index: usize,
+        range: bool,
+    ) {
+        if self.selected.len() > 1 {
+            self.set_selection(window, vec![id.clone()]);
+        }
+        let mut picked = match self.points(&id) {
+            Some((curve, picked)) if curve == of => picked.to_vec(),
+            _ => Vec::new(),
+        };
+        match picked.last() {
+            Some(&from) if range => {
+                picked = (from.min(index)..=from.max(index))
+                    .filter(|at| *at != from)
+                    .collect();
+                picked.push(from);
+            }
+            _ if picked.contains(&index) => picked.retain(|other| *other != index),
+            _ => picked.push(index),
+        }
+        self.selected_point = (!picked.is_empty()).then_some((id, of, picked));
+        self.update(window);
     }
 
     /// A double click at (`x`, `y`) of the clip area on the selected clip: on a point of a curve it removes it, elsewhere
@@ -632,7 +715,7 @@ impl TimelineView {
         if let Some(&(l, i)) = self.lanes.index.get(id) {
             let points = self.lanes.lanes[l].items[i].points(of);
             let index = points.partition_point(|point| (point.at as i64) < at);
-            self.selected_point = Some((id.to_owned(), of, index));
+            self.selected_point = Some((id.to_owned(), of, vec![index]));
         }
     }
 

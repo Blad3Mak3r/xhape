@@ -25,7 +25,7 @@ pub enum VideoClipOp {
     Remove,
     /// Sizes the video into the composition this way; the frame is not used.
     Fit(VideoFit),
-    /// Fades the curve in from the clip's start to the frame, unless it fades in already. The sound goes with the
+    /// Fades the curve in from the clip's start to the frame; a fade that is there takes that length. The sound goes with the
     /// picture while it has no fade of its own.
     FadeIn(ClipCurve),
     /// The same, out from the frame to the clip's end.
@@ -57,7 +57,12 @@ pub fn apply(
         let to = (clip.offset + frame.max(clip.start) - clip.start) * ENVELOPE_TICKS_PER_FRAME;
         let to = to.min(was.1);
         if of == ClipCurve::Opacity {
+            let volume: Vec<_> = edited.envelope.iter().map(Into::into).collect();
+            let along = fades::sound_follows(&edited.opacity, &volume, out, edge);
             edited.opacity = fades::faded(&edited.opacity, of, out, edge, to);
+            if !along {
+                return;
+            }
         }
         fades::with_volume(&mut edited.envelope, |points| {
             *points = fades::faded(points, ClipCurve::Volume, out, edge, to);

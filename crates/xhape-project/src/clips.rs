@@ -16,9 +16,9 @@ pub enum ClipOp {
     TrimStart,
     /// Moves the end edge to the frame.
     TrimEnd,
-    /// Fades the volume in from the clip's start to the frame, unless it fades in already.
+    /// Fades the volume in from the clip's start to the frame; a fade that is there takes that length.
     FadeIn,
-    /// Fades the volume out from the frame to the clip's end, unless it fades out already.
+    /// Fades the volume out from the frame to the clip's end, as [`ClipOp::FadeIn`].
     FadeOut,
     /// Cuts the clip in two at the frame.
     Split,

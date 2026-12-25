@@ -197,6 +197,9 @@ export global Words {
         if key == "shortcuts.action.undo" { return @tr("shortcuts.action.undo" => "Undo"); }
         if key == "shortcuts.action.redo" { return @tr("shortcuts.action.redo" => "Redo"); }
         if key == "shortcuts.action.selectAll" { return @tr("shortcuts.action.selectAll" => "Select all"); }
+        if key == "shortcuts.action.cut" { return @tr("shortcuts.action.cut" => "Cut"); }
+        if key == "shortcuts.action.copy" { return @tr("shortcuts.action.copy" => "Copy"); }
+        if key == "shortcuts.action.paste" { return @tr("shortcuts.action.paste" => "Paste at playhead"); }
         if key == "shortcuts.action.delete" { return @tr("shortcuts.action.delete" => "Delete selection"); }
         if key == "shortcuts.action.deselect" { return @tr("shortcuts.action.deselect" => "Deselect"); }
         if key == "shortcuts.action.previousItem" { return @tr("shortcuts.action.previousItem" => "Select the previous item"); }
@@ -258,6 +261,9 @@ export global Words {
         if key == "menu.undo" { return @tr("menu.undo" => "Undo"); }
         if key == "menu.redo" { return @tr("menu.redo" => "Redo"); }
         if key == "menu.split" { return @tr("menu.split" => "Split at playhead"); }
+        if key == "menu.cut" { return @tr("menu.cut" => "Cut"); }
+        if key == "menu.copy" { return @tr("menu.copy" => "Copy"); }
+        if key == "menu.paste" { return @tr("menu.paste" => "Paste at playhead"); }
         if key == "menu.delete" { return @tr("menu.delete" => "Delete"); }
         if key == "menu.selectAll" { return @tr("menu.selectAll" => "Select all"); }
         if key == "menu.deselect" { return @tr("menu.deselect" => "Deselect"); }
@@ -403,6 +409,10 @@ export global Words {
         if key == "envelope.addHere" { return @tr("envelope.addHere" => "Add volume point here"); }
         if key == "opacity.addHere" { return @tr("opacity.addHere" => "Add opacity point here"); }
         if key == "envelope.removePoint" { return @tr("envelope.removePoint" => "Remove point"); }
+        if key == "envelope.removePoints" { return @tr("envelope.removePoints" => "Remove selected points"); }
+        if key == "curves.copy" { return @tr("curves.copy" => "Copy curves"); }
+        if key == "curves.paste" { return @tr("curves.paste" => "Paste curves"); }
+        if key == "context.pasteHere" { return @tr("context.pasteHere" => "Paste here"); }
         if key == "voice.empty" { return @tr("voice.empty" => "New voice order"); }
         if key == "voice.status.ungenerated" { return @tr("voice.status.ungenerated" => "No audio"); }
         if key == "voice.status.synced" { return @tr("voice.status.synced" => "Synced"); }
@@ -411,6 +421,9 @@ export global Words {
         if key == "autosave.failed" { return @tr("autosave.failed" => "Could not update the recovery copy. Save your project to protect your edits."); }
         if key == "status.ready" { return @tr("status.ready" => "Ready"); }
         if key == "status.splitNeedsClip" { return @tr("status.splitNeedsClip" => "Select a clip to split it"); }
+        if key == "status.copied" { return @tr("status.copied" => "Copied"); }
+        if key == "status.curvesCopied" { return @tr("status.curvesCopied" => "Curves copied. Paste them from the menu of another clip"); }
+        if key == "status.nothingToPaste" { return @tr("status.nothingToPaste" => "There is nothing copied that fits this timeline"); }
         if key == "tempo.click.setup" { return @tr("tempo.click.setup" => "Choose where the metronome plays in Preferences first."); }
         if key == "tempo.bpm.invalid" { return @tr("tempo.bpm.invalid" => "The tempo must be between {0} and {1} BPM.", "20", "400"); }
         if key == "track.kind.notes" { return @tr("track.kind.notes" => "Notes"); }
@@ -2118,7 +2131,7 @@ export global Words {
         if key == "output.channel" { return @tr("output.channel" => "Ch {0}", value); }
         if key == "inspector.manySelected" { return @tr("inspector.manySelected" => "{0} items selected", value); }
         if key == "output.count" { return @tr("output.count" => "{0} outputs", value); }
-        if key == "clip.label.hint" { return @tr("clip.label.hint" => "Leave it empty to use the audio file name, {0}.", value); }
+        if key == "clip.label.hint" { return @tr("clip.label.hint" => "Leave it empty to use the file name, {0}.", value); }
         if key == "osc.arg.remove" { return @tr("osc.arg.remove" => "Remove argument {0}", value); }
         if key == "osc.arg.type" { return @tr("osc.arg.type" => "Type of argument {0}", value); }
         if key == "osc.arg.value" { return @tr("osc.arg.value" => "Value of argument {0}", value); }

@@ -597,6 +597,9 @@ impl Panel {
         rows.extend(hap);
         rows.extend(more::media_rows(live, &clip.asset, say));
         rows.extend([
+            Row::new(Shape::Text, "name", say("clip.label", &[]))
+                .value(clip.name.clone().unwrap_or_default())
+                .note(say("clip.label.hint", &[file])),
             name_row(track, say),
             Row::new(Shape::Mono, "start", say("clip.start", &[]))
                 .value(timecode(start + clip.start, rate)),
@@ -881,10 +884,12 @@ impl Panel {
                 id: id.clone(),
                 name: text.to_owned(),
             }),
-            (Target::Clip { id, .. }, "name") => edit(Request::RenameClip {
-                id: id.clone(),
-                name: text.to_owned(),
-            }),
+            (Target::Clip { id, .. } | Target::Video { id, .. }, "name") => {
+                edit(Request::RenameClip {
+                    id: id.clone(),
+                    name: text.to_owned(),
+                })
+            }
             (Target::Clip { id, .. } | Target::Note { id, .. }, "start" | "at") => {
                 match frames(text) {
                     Some(frame) => item(ItemOp::MoveItem {

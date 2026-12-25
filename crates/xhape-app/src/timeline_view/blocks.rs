@@ -405,18 +405,17 @@ fn edges(offset: f64, frames: f64) -> [u64; 2] {
 }
 
 /// The clip with a curve that fades between its edge and the frame `to` of the timeline, as the backend will answer:
-/// the sound goes with the picture while it has no fade of its own.
+/// the sound goes with the picture while it has no fade of its own, and a fade that is there takes that length.
 pub fn with_fade(item: &Item, of: ClipCurve, out: bool, to: f64) -> Item {
     let offset = item.offset_frames as f64;
     let [start, end] = edges(offset, item.len);
     let to = edges(to - item.start + offset, 0.0)[0].clamp(start, end);
+    let edge = if out { end } else { start };
     let mut faded = item.clone();
-    let both = [ClipCurve::Opacity, ClipCurve::Volume];
-    for curve in both
-        .into_iter()
-        .filter(|curve| of == ClipCurve::Opacity || *curve == of)
-    {
-        let edge = if out { end } else { start };
+    let along = of == ClipCurve::Opacity
+        && xhape_project::sound_follows(&item.opacity, &item.envelope, out, edge);
+    let sound = along.then_some(ClipCurve::Volume);
+    for curve in [of].into_iter().chain(sound) {
         *faded.points_mut(curve) = xhape_project::faded(item.points(curve), curve, out, edge, to);
     }
     faded

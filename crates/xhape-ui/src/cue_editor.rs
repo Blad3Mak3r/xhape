@@ -1168,6 +1168,7 @@ impl CueEditor {
             let view = self.timeline.borrow();
             let edit = editor::EditMenu {
                 has_selection: !view.selection().is_empty(),
+                can_paste: self.app.timeline_pasteable().items,
                 snap: view.snap_on(),
                 sources: {
                     let s = view.sources();

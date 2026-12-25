@@ -371,6 +371,7 @@ impl CueEditor {
         let slow = matches!(
             request,
             Request::Trim { .. }
+                | Request::PasteCurves { .. }
                 | Request::Split { .. }
                 | Request::Remove {
                     ripple: xhape_project::Ripple::Track | xhape_project::Ripple::All,
@@ -378,8 +379,16 @@ impl CueEditor {
                 }
         );
         if !slow {
+            let copies = request
+                .adds_copies()
+                .then(|| self.timeline.borrow().all_ids());
             let answer = self.app.timeline_edit(project, request);
+            let done = answer.is_ok();
             self.edited(answer.map_err(|err| err.to_string()));
+            if let Some(before) = copies.filter(|_| done) {
+                self.timeline.borrow_mut().select_new(&self.window, &before);
+                self.after_edit_state();
+            }
             if sound {
                 self.send_clips();
             }

@@ -4,11 +4,13 @@ use uuid::Uuid;
 
 use super::{ProjectState, Session, audio_clips, no_project, timeline_mut, unknown_clip};
 use crate::bulk_ops::{self, Extent, ItemsOp, Lengths};
+use crate::clipboard::{self, Copied, CopiedCurves};
 use crate::clips::{self, ClipOp};
+use crate::crossfade;
 use crate::cue_ops::{self, CueEdited, CueOp};
 use crate::error::{ProjectError, Result};
 use crate::item_ops::{self, ItemOp};
-use crate::model::{AudioAsset, TrackKind, VideoAsset};
+use crate::model::{AudioAsset, Timeline, TrackKind, VideoAsset};
 use crate::video_clips::{self, VideoClipOp};
 use xhape_core::FrameRate;
 
@@ -149,6 +151,44 @@ impl Session {
     /// [`ItemsOp`]); `lengths` is what [`Session::length_assets`] asked for.
     pub fn items_edit(&mut self, op: ItemsOp, lengths: &Lengths) -> Result<ProjectState> {
         self.change(|project, active| bulk_ops::apply(project, active, op, lengths))
+    }
+
+    /// What copying the items `ids` of the active timeline keeps, to paste it later; none when there is nothing to copy.
+    pub fn copy_items(&self, ids: &[String]) -> Result<Option<Copied>> {
+        let document = self.document.as_ref().ok_or_else(no_project)?;
+        Ok(clipboard::copy(&document.project, &document.active, ids))
+    }
+
+    /// Puts what was copied on the active timeline, with its first item at the frame `at` (see [`Copied`]).
+    pub fn paste_items(&mut self, copied: &Copied, at: u64) -> Result<ProjectState> {
+        self.change(|project, active| clipboard::paste(project, active, copied, at))
+    }
+
+    /// What copying the curves of the clip `id` keeps; none when it has no points.
+    pub fn copy_curves(&self, id: &str, lengths: &Lengths) -> Result<Option<CopiedCurves>> {
+        let document = self.document.as_ref().ok_or_else(no_project)?;
+        let copied = clipboard::copy_curves(&document.project, &document.active, id, lengths);
+        Ok(copied)
+    }
+
+    /// Gives the clips `ids` of the active timeline the curves that were copied, fitted to each.
+    pub fn paste_curves(
+        &mut self,
+        ids: &[String],
+        copied: &CopiedCurves,
+        lengths: &Lengths,
+    ) -> Result<ProjectState> {
+        self.change(|project, active| {
+            clipboard::paste_curves(project, active, ids, copied, lengths)
+        })
+    }
+
+    /// Makes the clips an edit of `before`, the active timeline, made overlap cross into each other.
+    pub fn crossfade(&mut self, before: &Timeline, lengths: &Lengths) -> Result<ProjectState> {
+        self.change(|project, active| {
+            crossfade::update(before, timeline_mut(project, active)?, lengths);
+            Ok(())
+        })
     }
 
     /// The stretch of the active timeline the items `ids` cover, or all its content when empty.
