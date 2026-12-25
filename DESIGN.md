@@ -292,6 +292,10 @@ Remote control is a group of its own in the Preferences list: MIDI, OSC, Art-Net
 
 The magnet pulls dragged clips, notes, handles, envelope points and the playhead onto the grid, the edges of other clips and notes, the playhead and frame 0 when one is within 8px; either edge of a dragged block can land. The Snap control in the timeline bar is a lamp and a name (on is phosphor, off is `lamp-off`, and the word is always printed) with a chevron that opens a flat menu of what it pulls onto and the grid step (automatic, frame, second, beat, bar). G toggles it; holding Alt during a drag turns it the other way for that drag. While it holds a drag a 1px ink guide line runs the height of the lanes: solid for a grid line, dashed for a clip, note, playhead or origin, so the kind never rides on colour. The guide is never vermilion, because vermilion means live or fault.
 
+### Camera page of the web remote
+
+The page that makes a phone a camera is laid out as the camera app of a phone and coloured as Xhape: the picture whole and as large as the screen, translucent `panel` bands at its ends, and round keys. Phosphor marks the zoom, the focus and the light in use (with a ring or a disc as well as the colour), amber waits, and vermilion is only for what is live or faulted: the clock, the square that the white disc turns into while it sends, and the state. In landscape the keys go to the right. The rest of the web remote stays flat and square.
+
 ### Graphics preferences
 
 The Graphics page of Preferences holds a hardware-acceleration switch and, on Windows, a graphics API list (Automatic, Direct3D 11, Direct3D 12, OpenGL, Vulkan marked experimental). The webview reads them once when it starts, so a choice is saved at once and applied after a restart, which the page offers (asking first about unsaved work, and not while the output plays). `--safe-graphics` or `XHAPE_SAFE_GRAPHICS=1` ignores the saved choice for one run.

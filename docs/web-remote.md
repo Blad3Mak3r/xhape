@@ -76,17 +76,35 @@ A device with a VJ role can be a camera of the show, like an NDI camera but with
 1. On the device, press **Camera** at the top of the page. With the role **Camera** the page is only that.
 2. The page says that a warning comes next. Press **Continue**, and in the warning of the browser choose to visit the page:
    **Advanced > Proceed** in Chrome, **Show Details > visit this website** in Safari.
-3. Press **Start camera** and allow the browser to use it. The page says **Sending to Xhape**.
+3. Allow the browser to use the camera, and the page shows what it sees. Press the round button to send it: the button
+   turns red and the page says **Sending to Xhape**.
 4. In Xhape, drag **Live input** from **Generators** onto a cell and choose `Web · name` in **Device**. Press **↻** if it is
    not in the list yet. See [Live input](vj-generators.md#phones-and-other-devices-as-cameras).
 
-**Switch camera** changes between the front and the back one. The page has to stay open, in front and with the screen on:
+The button with two arrows changes between the front and the back one. The page has to stay open, in front and with the screen on:
 phones stop the camera of a page that is not seen. Where the browser lets it, the page keeps the screen on by itself. When
-the connection is lost it tries again until you press **Stop camera**. There is no sound.
+the connection is lost it tries again until you press the round button once more. There is no sound.
 
-Where the browser lets a page zoom the camera, a **Zoom** slider appears above the buttons, and two fingers on the picture
-move it too. Each camera has its own range. Without it, use the **Scale** of the clip in Xhape, which enlarges the picture
-it receives.
+The page shows all of the picture that Xhape gets, with the keys on bands one sees through. At the top are its lines, how
+long it has been sending and its pictures a second. The key with the symbol of Xhape goes back to the other pages.
+
+- **Zoom:** spread or close two fingers anywhere on the screen. The keys 0.5, 1, 2, 4 and 8 jump to a zoom, and a finger that
+  slides along them moves through what is between. Each camera has its own range. Without zoom, use the **Scale** of the clip
+  in Xhape, which enlarges the picture it receives.
+- **Focus on a point:** touch the picture. The camera keeps focusing there until you press **AF** or change the zoom.
+- **Focus by hand:** press **AF**, which turns to **MF**, and move the slider between **Near** and **Far**, to blur the
+  picture and bring it back. Press **MF** for the automatic focus.
+- **Light:** the key with the bolt turns the light of the phone on, where the camera has one.
+
+What can be moved depends on the browser and on the phone:
+
+| | Zoom and light | Focus |
+| --- | --- | --- |
+| Safari on iPhone and iPad (17 or later) | yes | no: it always focuses by itself |
+| Chrome on Android | yes | on a point, and by hand where the phone allows it |
+
+Every browser of an iPhone is Safari underneath, so none of them can move the focus. To take a picture out of focus from there, put
+the [Blur](vj-effects.md#blur-blur) effect on the clip.
 
 Plug the phone in for a long show, and use a 5 GHz Wi-Fi near the stage: the picture takes up to 10 Mb/s for each device.
 
