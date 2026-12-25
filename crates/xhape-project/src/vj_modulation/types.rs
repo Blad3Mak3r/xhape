@@ -62,6 +62,22 @@ pub enum Band {
     Air,
 }
 
+impl Band {
+    /// Every band, in the order of the enum.
+    pub const ALL: [Self; 10] = [
+        Self::Low,
+        Self::Mid,
+        Self::High,
+        Self::Level,
+        Self::Sub,
+        Self::Bass,
+        Self::LowMid,
+        Self::HighMid,
+        Self::Presence,
+        Self::Air,
+    ];
+}
+
 /// Where the narrow bands, from [`Band::Sub`] to [`Band::Air`], meet, in Hz.
 pub const NARROW_EDGES: [f32; 5] = [60.0, 250.0, 1000.0, 4000.0, 8000.0];
 

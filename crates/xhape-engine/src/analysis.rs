@@ -17,7 +17,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
-use xhape_project::vj_modulation::{Bands, NARROW_EDGES};
+use xhape_project::vj_modulation::{Band, Bands, NARROW_EDGES, SPECTRUM, Sound, WAVE};
 
 use crate::recording::{self, Error as DeviceError};
 
@@ -34,6 +34,14 @@ const NARROW: usize = NARROW_EDGES.len() + 1;
 const AGC_SECONDS: f32 = 10.0;
 /// The quietest peak the automatic gain scales up from; below it the sound is taken as silence.
 const FLOOR: f32 = 0.01;
+/// The lowest and highest pitch of the spectrum drawn, in Hz.
+const PITCHES: (f32, f32) = (30.0, 16_000.0);
+/// How far under its loudest point the spectrum drawn still shows something, in decibels.
+const SPECTRUM_DB: f32 = 50.0;
+/// How long a point of the spectrum and a band take to fall from full to nothing, in seconds.
+const FALL_SECONDS: f32 = 0.4;
+/// How many samples apart the points of the wave are.
+const WAVE_STEP: usize = 2;
 
 /// A queue of samples from one thread to another, without locks or allocation after it is made.
 /// One thread may push and one may pop; a push that finds it full drops its samples.
@@ -291,6 +299,12 @@ pub struct Analyzer {
     peaks: [f32; 4 + NARROW],
     decay: f32,
     bands: Bands,
+    /// Where each point of the spectrum starts, in bins, and the end of the last.
+    pitches: [f32; SPECTRUM + 1],
+    /// The peaks the spectrum and the wave are scaled by, as `peaks`.
+    spectrum_peak: f32,
+    wave_peak: f32,
+    sound: Sound,
 }
 
 impl Analyzer {
@@ -319,6 +333,14 @@ impl Analyzer {
             peaks: [FLOOR; 4 + NARROW],
             decay: (-(HOP as f32) / rate / AGC_SECONDS).exp(),
             bands: Bands::default(),
+            pitches: std::array::from_fn(|at| {
+                let along = at as f32 / SPECTRUM as f32;
+                let hz = PITCHES.0 * (PITCHES.1 / PITCHES.0).powf(along);
+                (hz * FRAME as f32 / rate).min((FRAME / 2) as f32)
+            }),
+            spectrum_peak: FLOOR,
+            wave_peak: FLOOR,
+            sound: Sound::default(),
         }
     }
 
@@ -329,6 +351,11 @@ impl Analyzer {
     /// The bands as of the last hop.
     pub fn bands(&self) -> Bands {
         self.bands
+    }
+
+    /// The sound to draw as of the last hop.
+    pub fn sound(&self) -> &Sound {
+        &self.sound
     }
 
     /// Takes the next samples; whether the bands were read again.
@@ -390,6 +417,59 @@ impl Analyzer {
             level: out[3],
             narrow: std::array::from_fn(|at| out[4 + at]),
         };
+        self.draw(spectrum_ok);
+    }
+
+    /// Reads the sound to draw, after the bands and the transform of the same samples.
+    fn draw(&mut self, spectrum_ok: bool) {
+        let hop = HOP as f32 / self.rate;
+        let fall = hop / FALL_SECONDS;
+        for band in Band::ALL {
+            let level = &mut self.sound.levels[band as usize];
+            *level = self.bands.get(band).max(*level - fall);
+            self.sound.travel[band as usize] += f64::from(*level * hop);
+        }
+
+        let mut heard = [0.0f32; SPECTRUM];
+        if spectrum_ok {
+            let bin = |at: usize| self.spectrum[at.min(FRAME / 2)].norm();
+            for (value, edges) in heard.iter_mut().zip(self.pitches.windows(2)) {
+                let (from, to) = (edges[0], edges[1]);
+                let loudest = if to - from < 1.0 {
+                    // Low pitches share a bin: between two of them, what lies between.
+                    let middle = (from + to) / 2.0;
+                    let at = middle.floor();
+                    let (a, b) = (bin(at as usize), bin(at as usize + 1));
+                    a + (b - a) * (middle - at)
+                } else {
+                    (from.round() as usize..=to.round() as usize)
+                        .map(bin)
+                        .fold(0.0, f32::max)
+                };
+                // Music loses about 3 dB an octave going up; without giving it back the right half
+                // of the spectrum would hardly move.
+                let hz = (from + to) / 2.0 * self.rate / FRAME as f32;
+                *value = loudest / (FRAME as f32 / 4.0) * (hz / 1000.0).sqrt();
+            }
+        }
+        let peak = heard.iter().copied().fold(0.0, f32::max);
+        self.spectrum_peak = peak.max(self.spectrum_peak * self.decay).max(FLOOR);
+        for (shown, value) in self.sound.spectrum.iter_mut().zip(heard) {
+            let db = 20.0 * (value / self.spectrum_peak).log10();
+            let level = (1.0 + db / SPECTRUM_DB).clamp(0.0, 1.0);
+            *shown = level.max(*shown - fall);
+        }
+
+        // From where the wave rises through zero, so a steady note stands still.
+        let sample = |at: usize| self.samples[(self.write + at) % FRAME];
+        let room = FRAME - WAVE * WAVE_STEP;
+        let start = (1..=room)
+            .find(|&at| sample(at - 1) < 0.0 && sample(at) >= 0.0)
+            .unwrap_or(room);
+        let wave: [f32; WAVE] = std::array::from_fn(|at| sample(start + at * WAVE_STEP));
+        let peak = wave.iter().fold(0.0f32, |peak, v| peak.max(v.abs()));
+        self.wave_peak = peak.max(self.wave_peak * self.decay).max(FLOOR);
+        self.sound.wave = wave.map(|v| v / self.wave_peak);
     }
 }
 
@@ -570,6 +650,56 @@ mod tests {
                 assert_eq!(value > 0.6, band == at, "{hz} Hz: {narrow:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_spectrum_should_peak_where_the_sine_is() {
+        for (hz, at) in [(60.0f32, 14), (1000.0, 71), (8000.0, 113)] {
+            let mut analyzer = Analyzer::new(RATE);
+            analyzer.push(&sine(hz, 0.5, 1.0));
+            let spectrum = analyzer.sound().spectrum;
+            let loudest = (0..SPECTRUM)
+                .max_by(|a, b| spectrum[*a].total_cmp(&spectrum[*b]))
+                .unwrap();
+            assert!(loudest.abs_diff(at) <= 3, "{hz} Hz peaks at {loudest}");
+            assert!(spectrum[loudest] > 0.95 && spectrum[127 - at] < 0.5);
+        }
+    }
+
+    #[test]
+    fn the_wave_should_start_where_it_rises_and_stand_still() {
+        let mut analyzer = Analyzer::new(RATE);
+        analyzer.push(&sine(200.0, 0.3, 1.0));
+        let first = analyzer.sound().wave;
+        analyzer.push(&sine(200.0, 0.3, 0.13));
+        let second = analyzer.sound().wave;
+        assert!(
+            first[0].abs() < 0.05 && first[20] > 0.5,
+            "{:?}",
+            &first[..4]
+        );
+        let apart = first
+            .iter()
+            .zip(second)
+            .fold(0.0f32, |most, (a, b)| most.max((a - b).abs()));
+        assert!(apart < 0.1, "{apart}");
+    }
+
+    #[test]
+    fn the_sound_drawn_should_fall_to_nothing_and_its_travel_only_grow() {
+        let mut analyzer = Analyzer::new(RATE);
+        analyzer.push(&sine(100.0, 0.5, 1.0));
+        let low = Band::Low as usize;
+        let travel = analyzer.sound().travel[low];
+        assert!((0.8..=1.0).contains(&travel), "{travel}");
+        analyzer.push(&vec![0.0; RATE as usize]);
+        let quiet = analyzer.sound().clone();
+        assert!(quiet.travel[low] > travel);
+        assert_eq!(quiet.spectrum, [0.0; SPECTRUM]);
+        assert_eq!(quiet.wave, [0.0; WAVE]);
+        assert_eq!(quiet.levels, [0.0; Band::ALL.len()]);
+        analyzer.push(&vec![0.0; RATE as usize]);
+        assert_eq!(*analyzer.sound(), quiet, "nothing moves in silence");
     }
 
     #[test]
