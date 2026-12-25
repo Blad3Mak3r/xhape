@@ -144,11 +144,12 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
   check makes a stolen cookie harder to use, not impossible. The guide says to use a show network with a password.
   The camera page is the exception (W13): browsers give a camera only to a secure page.
 - HTTP also denies the page the browser's screen wake lock, which needs a secure page: phones must have auto-lock off,
-  or W15. The guide says so.
-- The authority Xhape makes can only sign for private addresses, by its name constraints, so a stolen key cannot pass
-  for a site of the internet. Its keys are in `web-keys.json`, readable only by the user.
+  or use the app (W15). The guide says so.
+- The authority Xhape makes can only sign for private addresses and the name of its computer, by its name constraints,
+  so a stolen key cannot pass for a site of the internet. Its keys are in `web-keys.json`, readable only by the user.
 - `Host` and `Origin` are checked on every request and WebSocket, so another website open on that device cannot use the
-  server. The page is opened by address only: a name in `Host` is refused, which stops one pointed here by a stranger.
+  server. The page is opened by address or by the name of this computer: any other name in `Host` is refused, which
+  stops one pointed here by a stranger.
 - Limits: 16 waiting requests in all, 4 from one address, 32 pages open, bounded messages and
   connections, a rate per page. A flood of requests cannot fill the window.
 - Names are text typed by strangers: cut to 40 characters, and always drawn as text.
@@ -176,7 +177,10 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W16 | 5. Camera | The camera page laid out as the camera of a phone, with zoom, light and, on Android, focus on a point and by hand | done |
 | W17 | 5. Camera | The screen of a device as well as its camera, where its browser can share it | done |
 | W18 | 5. Camera | The least delay: 60 pictures a second, a sharp picture from the start, decoding on a thread of its own, YUV handed to the GPU | done |
-| W15 | Later | The rest of the pages over HTTPS, with the screen kept on | open |
+| W15 | 6. App | The rest of the pages over HTTPS once the device trusts the certificate, with the screen kept on | done |
+| W19 | 6. App | The guide to install the certificate on iPhone and Android, which finds out by itself when the device trusts it | done |
+| W20 | 6. App | The pages as an app of the device: they open without Xhape and go on by themselves when they find it | done |
+| W21 | 6. App | A name for the computer on the local network (multicast DNS), in its certificate, so that the app outlives a change of address | done |
 
 Phases 1 to 3 land together.
 
@@ -184,3 +188,5 @@ Phases 1 to 3 land together.
 
 - A device signs in by being approved in Xhape, not with a password for each role (2026-12-24).
 - Xhape makes its own certificates, so that a phone can be a camera in VJ (2026-12-25).
+- The app of the devices trusts that certificate, installed on each one, instead of a public one under `xhape.app`: a show
+  cannot depend on the internet (2026-12-25).

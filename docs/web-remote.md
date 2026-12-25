@@ -1,8 +1,8 @@
 # Web remote
 
-Phones, tablets and other computers on the network of the show can follow it, or help to run it, in their browser.
-There is nothing to install on them. Xhape stays the **master clock**: this moves it, as a MIDI controller or OSC do
-(see [Remote control](remote-control.md)).
+Phones, tablets and other computers on the network of the show can follow it, or help to run it, in their browser. There
+is nothing to install on them, though a phone or a tablet can have it [as an app](#as-an-app). Xhape stays the **master
+clock**: this moves it, as a MIDI controller or OSC do (see [Remote control](remote-control.md)).
 
 It is **off** until you turn it on, and no device sees anything of the show until you let it in.
 
@@ -68,6 +68,33 @@ as the finger does, so touching it does not make the level jump. What is moved h
 there.
 
 On a phone the clips and the faders are two tabs.
+
+## As an app
+
+A phone or a tablet can keep the web remote as an app: with its own icon, without the bars of the browser, and with the
+screen on while it follows a show. It also opens when Xhape cannot be reached: it says **Looking for Xhape…** and goes on
+by itself when it finds it. Nothing of the show is kept in the device, so without Xhape there is nothing to see or to press.
+
+Press **Install Xhape on this device** where the page asks for the name, or the arrow at the top once the device is in.
+The page guides you through two steps:
+
+1. **Trust this Xhape.** The device needs the [certificate](#the-certificate) of this computer. Come back to the page when
+   it is installed: it finds out by itself, and **Go on** appears. If it does not, close the browser and open the page again.
+2. **Add it.** On an iPhone or iPad, **Share > Add to Home Screen** in Safari. On Android, **Install** on the page, or
+   **Add to Home screen** in the menu of Chrome.
+
+Open it from its icon and let it in once more: for the browser the app is another place, so it does not have the cookie
+of the page. The device appears twice in the list; **Log out** the old one.
+
+- The app looks for this computer by a name of its own, such as `xhape-1a2b.local`, so it still works when the address
+  of the computer changes. iPhone and iPad find such names, and Android does from version 12. Where the name is not
+  found, the guide uses the address and says so: if it changes, the app has to be installed again. The same happens if
+  you choose another port.
+- Each computer with Xhape is a different app, with its own certificate.
+- When Xhape is updated, the app takes the new pages the next time it connects.
+- Chrome may need the internet at the moment of installing on Android. It is not needed afterwards.
+
+Without the certificate, the page can still be added to the home screen, but it does not open without Xhape.
 
 ## A device as a camera
 
@@ -148,23 +175,28 @@ Browsers give the camera only to a page with an encrypted connection (HTTPS), an
 of a local network. So Xhape makes its own, and the browser warns because it does not know who made it. The same port
 answers both `http://` and `https://`.
 
-To have no warning, install the certificate of Xhape on the device: press **Download the certificate** on the page
-before the warning. Do it on a network you trust.
+To have no warning, install the certificate of Xhape on the device. The page of [the app](#as-an-app) guides you, or
+download it from `/certificate.crt` at the address of Xhape. Do it on a network you trust.
 
-- **iPhone and iPad:** allow the download, then install it in **Settings > General > VPN & Device Management**, and turn it
-  on in **Settings > General > About > Certificate Trust Settings**.
-- **Android:** in **Settings**, look for **CA certificate** and choose the file.
+- **iPhone and iPad:** in Safari, allow the download, then install it in **Settings > General > VPN & Device
+  Management**, and turn it on in **Settings > General > About > Certificate Trust Settings**.
+- **Android:** in **Settings**, look for **CA certificate**, press **Install anyway** and choose the file. It works for
+  Chrome; Firefox does not use it. Android may say from then on that the network can be monitored: it says so of any
+  certificate that its owner installs.
 
-Each computer has a certificate of its own. It is only good for addresses of local networks, never for a site of the
-internet. Its private key stays in `web-keys.json`, in the app data folder, and never leaves this computer. Deleting that
-file with Xhape closed makes a new one, and the devices have to trust it again.
+Each computer has a certificate of its own. It is only good for addresses of local networks and for the name of that
+computer, never for a site of the internet. Its private key stays in `web-keys.json`, in the app data folder, and never
+leaves this computer. Deleting that file with Xhape closed makes a new one, and the devices have to trust it again. The
+certificates of Xhape 0.12.1 and earlier did not have the name of the computer, so the first start of a later version
+replaces them once: install the new one on the devices that had it.
 
 ## When the connection is lost
 
 The page says **Disconnected** over everything and tries again by itself. The clips it was holding are let go. What is
 pressed meanwhile is not kept.
 
-Let the device keep its screen on: a phone that sleeps stops following the show until it wakes up.
+Let the device keep its screen on: a phone that sleeps stops following the show until it wakes up. [The app](#as-an-app)
+keeps it on by itself.
 
 ## The devices
 
@@ -182,9 +214,10 @@ again when it moves from Wi-Fi to cable.
 
 ## Security
 
-The connection of the pages of the show is not encrypted, because browsers warn about the certificate of a computer on a
-local network. Somebody on the same network could read it. The page of the camera and its picture are encrypted. Use
-a network with a password, better one only for the show, and turn the web remote off when you do not need it.
+The connection of the pages of the show is not encrypted in the browser, because browsers warn about the certificate of
+a computer on a local network. Somebody on the same network could read it. The app, the page of the camera and its
+picture are encrypted. Use a network with a password, better one only for the show, and turn the web remote off when you
+do not need it.
 
 The names, addresses and roles of the devices are kept in `web.json`, in the app data folder of this computer. They are
 never in a project, in the logs or in the diagnostics. Logging a device out deletes them.
