@@ -5,12 +5,17 @@
 //! not, an install downloads it, verifies its signature and restarts the app. Xhape drives
 //! timecode on stage, so an install is refused while the transport plays.
 
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, mpsc};
+use std::time::Duration;
 
 use serde::{Serialize, Serializer};
+use xhape_engine::network;
 
 use crate::App;
 use crate::transport::is_playing;
+
+/// How long the launcher waits for the release server: a slow network must not hold a show back.
+const LAUNCH_WAIT: Duration = Duration::from_secs(5);
 
 /// A release newer than the running app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,6 +126,35 @@ impl App {
         Ok(found)
     }
 
+    /// Whether the launcher looks for a release: the user asked for it and the computer has a network.
+    pub fn update_wanted_on_launch(&self) -> bool {
+        self.preferences_get()
+            .is_ok_and(|prefs| prefs.check_updates)
+            && network::interfaces().is_ok_and(|found| !found.is_empty())
+    }
+
+    /// [`Self::update_check`] for the launcher: a check that fails or takes too long finds nothing,
+    /// so the show opens all the same.
+    pub fn update_check_on_launch(self: &Arc<Self>) -> Option<UpdateInfo> {
+        self.update_check_within(LAUNCH_WAIT)
+    }
+
+    fn update_check_within(self: &Arc<Self>, wait: Duration) -> Option<UpdateInfo> {
+        let (answer, found) = mpsc::channel();
+        let app = Arc::clone(self);
+        std::thread::Builder::new()
+            .name("xhape-update-check".into())
+            .spawn(move || {
+                let _ = answer.send(app.update_check().ok().flatten());
+            })
+            .inspect_err(|err| log::warn!("no thread to check for updates: {err}"))
+            .ok()?;
+        found
+            .recv_timeout(wait)
+            .inspect_err(|_| log::warn!("the update check took too long: opening without it"))
+            .ok()?
+    }
+
     /// Downloads the release [`Self::update_check`] found, installs it and restarts the app.
     pub fn update_install(
         &self,
@@ -206,6 +240,62 @@ mod tests {
     #[test]
     fn check_should_find_nothing_when_up_to_date() {
         assert_eq!(app(None).update_check().unwrap(), None);
+    }
+
+    #[test]
+    fn launch_check_should_be_off_until_asked_for() {
+        use crate::preferences::Change;
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(crate::Paths {
+            data: dir.path().to_path_buf(),
+            logs: dir.path().to_path_buf(),
+            cache: dir.path().to_path_buf(),
+        });
+        assert!(!app.preferences_get().unwrap().check_updates);
+        assert!(!app.update_wanted_on_launch());
+
+        app.preferences_change(Change::CheckUpdates { on: true })
+            .unwrap();
+
+        assert!(app.preferences_get().unwrap().check_updates);
+        // A runner may have no network, and then there is nothing to ask.
+        let connected = network::interfaces().is_ok_and(|found| !found.is_empty());
+        assert_eq!(app.update_wanted_on_launch(), connected);
+    }
+
+    #[test]
+    fn launch_check_should_give_up_on_a_failed_or_silent_server() {
+        struct Failing;
+        impl Updater for Failing {
+            fn check(&self) -> Result<Option<UpdateInfo>, String> {
+                Err("no net".into())
+            }
+            fn install(&self, _: &mut dyn FnMut(usize, Option<u64>)) -> Result<(), String> {
+                unreachable!()
+            }
+        }
+        /// Answers only once the test is over.
+        struct Silent(Mutex<mpsc::Receiver<()>>);
+        impl Updater for Silent {
+            fn check(&self) -> Result<Option<UpdateInfo>, String> {
+                let _ = self.0.lock().unwrap().recv();
+                Ok(Some(release()))
+            }
+            fn install(&self, _: &mut dyn FnMut(usize, Option<u64>)) -> Result<(), String> {
+                unreachable!()
+            }
+        }
+
+        let app = Arc::new(app(Some(release())));
+        assert_eq!(app.update_check_on_launch(), Some(release()));
+
+        app.set_updater(Arc::new(Failing));
+        assert_eq!(app.update_check_on_launch(), None);
+
+        let (_hold, silence) = mpsc::channel();
+        app.set_updater(Arc::new(Silent(Mutex::new(silence))));
+        assert_eq!(app.update_check_within(Duration::from_millis(20)), None);
     }
 
     #[test]

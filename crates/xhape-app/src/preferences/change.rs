@@ -47,6 +47,9 @@ pub enum Change {
     FoldedGroups {
         groups: Vec<String>,
     },
+    CheckUpdates {
+        on: bool,
+    },
     RecordingsDir {
         dir: Option<String>,
     },
@@ -127,6 +130,7 @@ impl Preferences {
             Change::SnapshotMedia { on } => self.snapshot_media = on,
             Change::ReopenLast { on } => self.reopen_last = Some(on),
             Change::FoldedGroups { groups } => self.folded_groups = groups,
+            Change::CheckUpdates { on } => self.check_updates = on,
             Change::RecordingsDir { dir } => {
                 self.recordings_dir = dir.filter(|dir| !dir.trim().is_empty());
             }

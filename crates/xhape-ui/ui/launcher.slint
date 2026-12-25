@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
+import { UpdateStep, UpdateView } from "about.slint";
+import { Button, ButtonVariant } from "widgets.slint";
 
 export enum StartupState { waiting, running, ready, missing, fault, skipped }
 
@@ -25,6 +27,12 @@ export component LauncherWindow inherits BaseWindow {
     in property <string> opening;
     // The app version, drawn small in the bottom right corner.
     in property <string> version;
+    // The check for updates, when the user asked for one: a release found waits here for an answer.
+    in property <UpdateView> update;
+    callback install-update();
+    callback continue();
+    private property <UpdateStep> step: root.update.step;
+    private property <bool> asking: root.step == UpdateStep.available || root.step == UpdateStep.failed;
     title: @tr("app.title" => "Xhape");
     background: Theme.screen;
     no-frame: true;
@@ -49,9 +57,13 @@ export component LauncherWindow inherits BaseWindow {
     pure function open(i: int) -> bool {
         root.rows[i].state == StartupState.waiting || root.rows[i].state == StartupState.running
     }
-    // The first check that has not answered yet; once all have, the hand-over.
+    // The update while there is one, then the first check that has not answered yet; once all have, the hand-over.
     pure function current() -> string {
-        root.opening != "" ? @tr("launcher.opening" => "Opening “{0}”", root.opening)
+        root.step == UpdateStep.checking ? @tr("about.update.checking" => "Checking for updates…")
+            : root.step == UpdateStep.available ? @tr("about.update.available" => "Version {0} is available.", root.update.version)
+            : root.step == UpdateStep.installing ? @tr("launcher.installing" => "Installing {0}. Xhape restarts when it is done.", root.update.version)
+            : root.step == UpdateStep.failed ? @tr("about.update.failed" => "The update could not be completed.")
+            : root.opening != "" ? @tr("launcher.opening" => "Opening “{0}”", root.opening)
             : root.finished ? @tr("launcher.starting" => "Starting")
             : root.open(0) ? root.step-label(0)
             : root.open(1) ? root.step-label(1)
@@ -83,14 +95,42 @@ export component LauncherWindow inherits BaseWindow {
         }
     }
     Text {
-        y: root.height - 56px;
+        y: root.height - (root.asking ? 92px : 56px);
         height: 20px;
         text: root.current();
-        color: Theme.ink-dim;
+        color: root.asking ? Theme.ink : Theme.ink-dim;
         letter-spacing: 0.06 * Theme.text-body;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: text;
+    }
+    if root.step == UpdateStep.installing: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - 28px;
+        width: 240px;
+        height: 4px;
+        background: Theme.panel;
+        Rectangle {
+            x: 0;
+            width: root.update.progress < 0 ? parent.width * 0.3 : parent.width * root.update.progress;
+            background: Theme.amber;
+        }
+    }
+    if root.asking: HorizontalLayout {
+        y: root.height - 62px;
+        height: Theme.control-h;
+        alignment: center;
+        spacing: Theme.space-sm;
+        // An install that failed needs a new check, which the About window makes.
+        if root.step == UpdateStep.available: Button {
+            variant: ButtonVariant.primary;
+            text: @tr("launcher.update" => "Update");
+            clicked => { root.install-update(); }
+        }
+        Button {
+            text: @tr("launcher.continue" => "Continue");
+            clicked => { root.continue(); }
+        }
     }
     Text {
         x: root.width - self.width - 14px;

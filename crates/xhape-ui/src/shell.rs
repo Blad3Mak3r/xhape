@@ -178,6 +178,8 @@ impl Shell {
             |app| app.preferences_get().ok().and_then(|prefs| prefs.locale),
             |_, locale| language::select(locale),
         );
+        launcher.on_install_update(|| on_ui(|shell| shell.install_update()));
+        launcher.on_continue(|| on_ui(Shell::leave_launcher));
         show(&launcher)?;
         windowing::place(&launcher, None, WindowPresentation::Above);
         self.windows.borrow_mut().launcher = Some(launcher);
@@ -207,12 +209,29 @@ impl Shell {
                     log::warn!("the startup checks did not finish");
                 }
                 on_ui(|shell| shell.set_startup_finished());
+                let update = app.update_wanted_on_launch().then(|| {
+                    on_ui(|shell| shell.set_update(UpdateStep::Checking, "", "", -1.0));
+                    app.update_check_on_launch()
+                });
                 std::thread::sleep(MIN_VISIBLE.saturating_sub(begun.elapsed()));
-                app.window_after_launcher()
+                update.flatten()
             },
-            Self::after_launcher,
+            |shell, update| match update {
+                // The launcher stays, asking whether to install it or go on.
+                Some(release) => {
+                    shell.set_update(UpdateStep::Available, &release.version, "", -1.0);
+                }
+                None => shell.leave_launcher(),
+            },
         );
         Ok(())
+    }
+
+    /// Goes on to the next window, with or without an update found.
+    fn leave_launcher(self: &Rc<Self>) {
+        // Takes the question away, so it is answered once.
+        self.set_update(UpdateStep::Idle, "", "", -1.0);
+        self.background(|app| app.window_after_launcher(), Self::after_launcher);
     }
 
     /// Shows what one startup check announced.
@@ -946,6 +965,9 @@ impl Shell {
         };
         *self.about_update.borrow_mut() = Some(update.clone());
         let windows = self.windows.borrow();
+        if let Some(launcher) = &windows.launcher {
+            launcher.set_update(update.clone());
+        }
         if let Some(editor) = &windows.editor {
             editor
                 .window()

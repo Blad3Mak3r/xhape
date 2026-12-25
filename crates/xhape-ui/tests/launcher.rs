@@ -115,3 +115,56 @@ fn welcome_should_not_offer_about() {
         0
     );
 }
+
+#[test]
+fn an_update_found_should_ask_in_the_launcher() {
+    use std::{cell::Cell, rc::Rc};
+    use xhape_ui::{UpdateStep, UpdateView};
+    i_slint_backend_testing::init_no_event_loop();
+    let launcher = LauncherWindow::new().unwrap();
+    launcher.show().unwrap();
+    let count = |text: &str| ElementHandle::find_by_accessible_label(&launcher, text).count();
+    // A button is found twice: itself and the text it holds.
+    let keys = || (count("Update") > 0, count("Continue") > 0);
+    let press = |text: &str| {
+        ElementHandle::find_by_accessible_label(&launcher, text)
+            .next()
+            .expect(text)
+            .invoke_accessible_default_action();
+    };
+    let step = |step| {
+        launcher.set_update(UpdateView {
+            step,
+            version: "9.9.9".into(),
+            code: Default::default(),
+            progress: -1.0,
+        });
+    };
+    let (updated, continued) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let called = updated.clone();
+    launcher.on_install_update(move || called.set(called.get() + 1));
+    let called = continued.clone();
+    launcher.on_continue(move || called.set(called.get() + 1));
+    launcher.set_opening("Tour".into());
+    assert_eq!(keys(), (false, false));
+
+    step(UpdateStep::Checking);
+    assert_eq!(count("Checking for updates…"), 1);
+    assert_eq!(keys(), (false, false));
+
+    step(UpdateStep::Available);
+    assert_eq!(count("Version 9.9.9 is available."), 1);
+    press("Update");
+    press("Continue");
+    assert_eq!((updated.get(), continued.get()), (1, 1));
+
+    step(UpdateStep::Installing);
+    assert_eq!(keys(), (false, false));
+
+    // A failed install still lets the show open.
+    step(UpdateStep::Failed);
+    assert_eq!(keys(), (false, true));
+
+    step(UpdateStep::Idle);
+    assert_eq!(count("Opening “Tour”"), 1);
+}

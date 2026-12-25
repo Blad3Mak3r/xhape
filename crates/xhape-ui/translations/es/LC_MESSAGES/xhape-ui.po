@@ -3359,6 +3359,14 @@ msgctxt "prefs.add"
 msgid "Add snapshots to project"
 msgstr "Añadir capturas al proyecto"
 
+msgctxt "prefs.updates"
+msgid "Check for updates automatically"
+msgstr "Buscar actualizaciones automáticamente"
+
+msgctxt "prefs.updatesHelp"
+msgid "When Xhape starts with a network, it looks for a new version before opening a show and asks you what to do."
+msgstr "Al iniciarse con red, Xhape busca una versión nueva antes de abrir un show y te pregunta qué hacer."
+
 msgctxt "prefs.reopen"
 msgid "Open the last project on launch"
 msgstr "Abrir el último proyecto al iniciar"
@@ -4442,6 +4450,18 @@ msgstr "Medios…"
 msgctxt "launcher.opening"
 msgid "Opening “{0}”"
 msgstr "Abriendo «{0}»"
+
+msgctxt "launcher.update"
+msgid "Update"
+msgstr "Actualizar"
+
+msgctxt "launcher.continue"
+msgid "Continue"
+msgstr "Continuar"
+
+msgctxt "launcher.installing"
+msgid "Installing {0}. Xhape restarts when it is done."
+msgstr "Instalando {0}. Xhape se reiniciará al terminar."
 
 msgctxt "launcher.starting"
 msgid "Starting"
