@@ -632,18 +632,13 @@ pub enum Request {
         end: bool,
         frame: u64,
     },
-    /// Sets the end of the fade in (or the start of the fade out) of a clip at `frame`.
+    /// Fades a curve of a clip in from its start to `frame`, or out from there to its end.
     Fade {
         id: String,
         video: bool,
+        of: ClipCurve,
         out: bool,
         frame: u64,
-    },
-    /// Sets the shape of the fade in (or the fade out) of an audio clip.
-    FadeCurve {
-        id: String,
-        out: bool,
-        curve: xhape_project::FadeCurve,
     },
     /// A point on a curve of a clip: `at` in thousandths of a frame of its file, `value` a gain in dB or an opacity.
     EnvelopeAdd {
@@ -882,6 +877,7 @@ impl App {
                 video: false,
                 out,
                 frame,
+                ..
             } => self.clip_edit(
                 project,
                 &id,
@@ -891,15 +887,16 @@ impl App {
             Request::Fade {
                 id,
                 video: true,
+                of,
                 out,
                 frame,
             } => self.video_clip_edit(
                 project,
                 &id,
                 if out {
-                    VideoClipOp::FadeOut
+                    VideoClipOp::FadeOut(of)
                 } else {
-                    VideoClipOp::FadeIn
+                    VideoClipOp::FadeIn(of)
                 },
                 frame,
             ),
@@ -921,20 +918,6 @@ impl App {
                         index,
                         at,
                         value,
-                    },
-                )
-                .map(|edited| edited.state),
-            Request::FadeCurve { id, out, curve } => self
-                .item_edit(
-                    project,
-                    ItemOp::SetFadeCurve {
-                        id,
-                        fade: if out {
-                            xhape_project::Fade::Out
-                        } else {
-                            xhape_project::Fade::In
-                        },
-                        curve,
                     },
                 )
                 .map(|edited| edited.state),

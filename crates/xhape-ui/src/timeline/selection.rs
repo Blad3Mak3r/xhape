@@ -162,11 +162,7 @@ impl TimelineView {
         mut live: Live,
         say: Say,
     ) {
-        live.point = self
-            .selected_point
-            .as_ref()
-            .filter(|(id, ..)| self.selected.len() == 1 && self.selected[0] == *id)
-            .map(|&(_, of, index)| (of, index));
+        live.point = self.selected.first().and_then(|id| self.chosen(id));
         let ids = if self.selected.is_empty() {
             &[][..]
         } else {

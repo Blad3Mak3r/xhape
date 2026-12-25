@@ -4,8 +4,80 @@ use serde::{Deserialize, Serialize};
 
 use crate::serde_util::is_zero;
 
-/// How the gain of a fade runs between silence and full level (the level of the picture for a video clip).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The two handles that bend a stretch of a curve, as a cubic Bézier. Each one belongs to the end it leaves from, so it
+/// goes with that end when it moves.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Bezier {
+    /// How far along the stretch the handle of its first end is, 0 to 1.
+    pub x1: f64,
+    /// How far above that end it is, as a part of the height the curve moves in (below it when negative).
+    pub y1: f64,
+    /// The same for the handle of the second end: along the stretch from its start, and above the second end.
+    pub x2: f64,
+    pub y2: f64,
+}
+
+impl Bezier {
+    /// The handles that leave a stretch between the heights `from` and `to` (0 to 1) straight.
+    pub(crate) fn straight(from: f64, to: f64) -> Self {
+        let third = (to - from) / 3.0;
+        Self {
+            x1: 1.0 / 3.0,
+            y1: third,
+            x2: 2.0 / 3.0,
+            y2: -third,
+        }
+    }
+
+    pub(super) fn is_valid(&self) -> bool {
+        [self.x1, self.x2].iter().all(|x| (0.0..=1.0).contains(x))
+            && [self.y1, self.y2].iter().all(|y| (-1.0..=1.0).contains(y))
+    }
+
+    /// The heights of the two handles over a stretch between `from` and `to`. They never leave the range of the curve,
+    /// and so neither does the curve.
+    pub fn heights(&self, from: f64, to: f64) -> [f64; 2] {
+        [
+            (from + self.y1).clamp(0.0, 1.0),
+            (to + self.y2).clamp(0.0, 1.0),
+        ]
+    }
+
+    /// The point `s` (0 to 1) of the way through the curve: how far along the stretch it is, and its height.
+    pub fn point(&self, s: f64, from: f64, to: f64) -> (f64, f64) {
+        let [y1, y2] = self.heights(from, to);
+        let r = 1.0 - s;
+        let mix = |a: f64, b: f64, c: f64, d: f64| {
+            r * r * r * a + 3.0 * r * r * s * b + 3.0 * r * s * s * c + s * s * s * d
+        };
+        (mix(0.0, self.x1, self.x2, 1.0), mix(from, y1, y2, to))
+    }
+
+    /// The height of the curve `t` (0 to 1) of the way along the stretch. The handles stay within it, so there is only
+    /// one, found by halving.
+    pub fn height(&self, t: f64, from: f64, to: f64) -> f64 {
+        if t <= 0.0 {
+            return from;
+        }
+        if t >= 1.0 {
+            return to;
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..24 {
+            let middle = (low + high) / 2.0;
+            if self.point(middle, from, to).0 < t {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        self.point((low + high) / 2.0, from, to).1
+    }
+}
+
+/// The shape of a fade of a project from before format 19, between silence and full level (the level of the picture for
+/// a video clip).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FadeCurve {
     /// Amplitude rises in a straight line.
@@ -17,6 +89,8 @@ pub enum FadeCurve {
     SCurve,
     /// The square of the line: quiet for longer, which sounds even for a fade out.
     Exponential,
+    /// Bent by hand, from silence (the first end) to full level.
+    Bezier(Bezier),
 }
 
 impl FadeCurve {
@@ -29,12 +103,13 @@ impl FadeCurve {
             Self::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
             Self::SCurve => 0.5 - 0.5 * (x * std::f32::consts::PI).cos(),
             Self::Exponential => x * x,
+            Self::Bezier(bezier) => bezier.height(f64::from(x), 0.0, 1.0) as f32,
         }
     }
 }
 
 /// How the gain moves from one envelope point to the next.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvCurve {
     /// A straight line between the two points, in dB.
@@ -48,19 +123,40 @@ pub enum EnvCurve {
     Slow,
     /// Keeps the first point's gain, then steps to the second just before it (a few ms of ramp, never a click).
     Hold,
+    /// Bent by hand.
+    Bezier(Bezier),
 }
 
 impl EnvCurve {
-    /// How far along the line to the next point the curve is when it is `t` (0 to 1) of the way there. The mixer gives
-    /// `Hold` a few ms of ramp of its own; anywhere else it is a step at the end.
-    pub fn shape(self, t: f64) -> f64 {
-        match self {
+    /// The curve between two points at `from` and `to`, `t` (0 to 1) of the way along. The mixer gives `Hold` a few ms of
+    /// ramp of its own; anywhere else it is a step at the end. The handles of a `Bezier` are heights (0 to 1) of the
+    /// curve, so for it `from` and `to` have to be too.
+    pub fn between(self, t: f64, from: f64, to: f64) -> f64 {
+        let shape = match self {
             Self::Linear => t,
             Self::Smooth => t * t * (3.0 - 2.0 * t),
             Self::Fast => 1.0 - (1.0 - t) * (1.0 - t),
             Self::Slow => t * t,
             Self::Hold => f64::from(u8::from(t >= 1.0)),
-        }
+            Self::Bezier(bezier) => return bezier.height(t, from, to),
+        };
+        from + (to - from) * shape
+    }
+
+    /// The handles that draw this curve between points at the heights `from` and `to` (0 to 1), to bend it from there;
+    /// none for a step.
+    pub fn handles(self, from: f64, to: f64) -> Option<Bezier> {
+        let straight = Bezier::straight(from, to);
+        let rise = to - from;
+        let (y1, y2) = match self {
+            Self::Linear => (straight.y1, straight.y2),
+            Self::Smooth => (0.0, 0.0),
+            Self::Fast => (rise * 2.0 / 3.0, 0.0),
+            Self::Slow => (0.0, -rise * 2.0 / 3.0),
+            Self::Hold => return None,
+            Self::Bezier(bezier) => return Some(bezier),
+        };
+        Some(Bezier { y1, y2, ..straight })
     }
 }
 
@@ -130,9 +226,115 @@ pub fn opacity_at(points: &[CurvePoint], tick: f64) -> f32 {
         (Some(only), None) | (None, Some(only)) => only.value,
         (Some(from), Some(to)) => {
             let t = (tick - from.at as f64) / (to.at - from.at) as f64;
-            from.value + (to.value - from.value) * from.curve.shape(t) as f32
+            from.curve
+                .between(t, f64::from(from.value), f64::from(to.value)) as f32
         }
     }
+}
+
+fn linear(db: f32) -> f64 {
+    if db <= ENVELOPE_MIN_DB {
+        0.0
+    } else {
+        10f64.powf(f64::from(db) / 20.0)
+    }
+}
+
+/// The gain of `points` at `tick` in dB, as the mixer's `gain_at` has it: in dB between two points unless one is
+/// silence. Never below silence.
+pub fn db_at(points: &[CurvePoint], tick: f64) -> f32 {
+    let Some(first) = points.first() else {
+        return 0.0;
+    };
+    let next = points.partition_point(|p| p.at as f64 <= tick);
+    if next == 0 {
+        return first.value;
+    }
+    let from = &points[next - 1];
+    let Some(to) = points.get(next) else {
+        return from.value;
+    };
+    let t = (tick - from.at as f64) / (to.at as f64 - from.at as f64);
+    if let EnvCurve::Bezier(_) = from.curve {
+        let height = |value| f64::from(gain_height(value));
+        let height = from.curve.between(t, height(from.value), height(to.value));
+        return gain_at_height(height as f32);
+    }
+    let u = from.curve.between(t, 0.0, 1.0);
+    let (a, b) = (linear(from.value), linear(to.value));
+    let gain = if a > 0.0 && b > 0.0 {
+        linear(from.value + ((to.value - from.value) as f64 * u) as f32)
+    } else {
+        a + (b - a) * u
+    };
+    if gain <= 0.0 {
+        ENVELOPE_MIN_DB
+    } else {
+        ((20.0 * gain.log10()) as f32).max(ENVELOPE_MIN_DB)
+    }
+}
+
+/// Height (0 to 1) against dB, as straight pieces: more travel around 0 dB than near silence. The faders and the volume
+/// curves share it.
+const TAPER: [(f32, f32); 5] = [
+    (0.0, ENVELOPE_MIN_DB),
+    (0.25, -30.0),
+    (0.5, -12.0),
+    (0.8, 0.0),
+    (1.0, ENVELOPE_MAX_DB),
+];
+
+/// How high a gain is on a fader or a volume curve, 0 (silence) to 1.
+pub fn gain_height(db: f32) -> f32 {
+    let db = db.clamp(ENVELOPE_MIN_DB, ENVELOPE_MAX_DB);
+    for pair in TAPER.windows(2) {
+        let ((h0, d0), (h1, d1)) = (pair[0], pair[1]);
+        if db <= d1 {
+            return h0 + (db - d0) / (d1 - d0) * (h1 - h0);
+        }
+    }
+    1.0
+}
+
+/// The gain in dB at a height, the inverse of [`gain_height`].
+pub fn gain_at_height(height: f32) -> f32 {
+    let height = height.clamp(0.0, 1.0);
+    for pair in TAPER.windows(2) {
+        let ((h0, d0), (h1, d1)) = (pair[0], pair[1]);
+        if height <= h1 {
+            return d0 + (height - h0) / (h1 - h0) * (d1 - d0);
+        }
+    }
+    ENVELOPE_MAX_DB
+}
+
+/// Straight pieces a stretch bent by hand is played as.
+const BEZIER_PIECES: u64 = 64;
+
+/// The points of an envelope with the stretches bent by hand cut into straight pieces, so that the audio callback has
+/// no curve to solve.
+pub fn straightened(points: &[EnvPoint]) -> Vec<EnvPoint> {
+    let mut straight = Vec::with_capacity(points.len());
+    for (index, point) in points.iter().enumerate() {
+        let (EnvCurve::Bezier(bezier), Some(next)) = (point.curve, points.get(index + 1)) else {
+            straight.push(point.clone());
+            continue;
+        };
+        let length = next.at - point.at;
+        let (from, to) = (gain_height(point.gain_db), gain_height(next.gain_db));
+        let pieces = BEZIER_PIECES.min(length);
+        straight.extend((0..pieces).map(|piece| {
+            let along = length * piece / pieces;
+            let t = along as f64 / length as f64;
+            let height = bezier.height(t, f64::from(from), f64::from(to));
+            EnvPoint {
+                at: point.at + along,
+                gain_db: gain_at_height(height as f32),
+                curve: EnvCurve::Linear,
+            }
+        }));
+    }
+    straight
 }
 
 /// Envelope points per frame: positions are finer than a frame.
@@ -162,10 +364,11 @@ pub struct AudioClip {
     /// Frames of the asset the clip plays (trim out); absent means up to the end of the asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<u64>,
-    /// Frames the clip takes to rise from silence; absent is 0 (a hard start).
+    /// The fades of a project from before format 19, which are now points of the envelope: they stay only while the file
+    /// cannot be read to know where the clip ends. Frames to rise from silence at the start; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_in: u64,
-    /// Frames the clip takes to fall to silence at its end; absent is 0 (a hard cut).
+    /// Frames to fall to silence at the end; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out: u64,
     /// Shape of the fade in; absent is a straight line.
@@ -229,10 +432,9 @@ pub struct VideoClip {
     /// How the video is sized into the composition; absent is [`VideoFit::Fit`].
     #[serde(default, skip_serializing_if = "VideoFit::is_fit")]
     pub fit: VideoFit,
-    /// Frames the picture takes to rise from black, or from what is below it; absent is 0 (a cut).
+    /// The fades of a project from before format 19, as [`AudioClip::fade_in`]; now they are points of the two curves.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_in: u64,
-    /// Frames the picture takes to fall to black, or to what is below it, at its end; absent is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out: u64,
     /// Shape of the fade in; absent is a straight line.
@@ -247,6 +449,14 @@ pub struct VideoClip {
     /// The opacity drawn over the picture, which multiplies the fades; absent is full.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opacity: Vec<CurvePoint>,
+}
+
+impl VideoClip {
+    /// How many frames of a video of `video_frames` the clip shows, as [`AudioClip::played_frames`].
+    pub fn played_frames(&self, video_frames: u64) -> u64 {
+        let rest = video_frames.saturating_sub(self.offset);
+        self.length.map_or(rest, |length| length.min(rest))
+    }
 }
 
 /// How a clip's video is sized into the composition, as a media server sizes a clip into its
@@ -413,6 +623,84 @@ mod tests {
             ],
             [1.0, 1.0, 0.5, 0.0, 0.5, 0.5]
         );
+    }
+
+    const BENT: Bezier = Bezier {
+        x1: 0.4,
+        y1: -0.4,
+        x2: 0.5,
+        y2: 0.0,
+    };
+
+    #[test]
+    fn a_curve_bent_by_hand_should_follow_its_handles_and_stay_in_range() {
+        let mut points = [
+            opacity_point(0, 0.5, EnvCurve::Bezier(BENT)),
+            opacity_point(1000, 1.0, EnvCurve::Linear),
+        ];
+        assert_eq!(opacity_at(&points, 0.0), 0.5);
+        assert_eq!(opacity_at(&points, 1000.0), 1.0);
+        // The handle pulls it below its start before it rises.
+        assert!(opacity_at(&points, 200.0) < 0.45);
+        let pulled = Bezier { y1: -1.0, ..BENT };
+        points[0].curve = EnvCurve::Bezier(pulled);
+        assert!((0..=100).all(|n| (0.0..=1.0).contains(&opacity_at(&points, f64::from(n) * 10.0))));
+        // Between two points as high it bends too.
+        points[1].value = 0.5;
+        assert!(opacity_at(&points, 300.0) < 0.5);
+    }
+
+    #[test]
+    fn the_handles_of_a_named_shape_should_draw_it() {
+        for curve in [
+            EnvCurve::Linear,
+            EnvCurve::Smooth,
+            EnvCurve::Fast,
+            EnvCurve::Slow,
+        ] {
+            let bezier = curve.handles(0.2, 0.9).unwrap();
+            for t in [0.1, 0.35, 0.5, 0.8] {
+                let (drawn, named) = (bezier.height(t, 0.2, 0.9), curve.between(t, 0.2, 0.9));
+                assert!((drawn - named).abs() < 1e-6, "{curve:?} at {t}");
+            }
+        }
+        assert!(EnvCurve::Hold.handles(0.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_straightened_envelope_should_keep_its_points_and_follow_the_bend() {
+        let mut points = envelope_clip(&[(0, -12.0), (64_000, 0.0), (90_000, -6.0)]).envelope;
+        assert_eq!(straightened(&points), points);
+        points[0].curve = EnvCurve::Bezier(BENT);
+        let straight = straightened(&points);
+        assert_eq!(straight.len(), 64 + 2);
+        assert_eq!((straight[0].at, straight[0].gain_db), (0, -12.0));
+        assert_eq!(straight[64..], points[1..]);
+        assert!(straight[16].gain_db < -13.0);
+        // Shorter than its pieces: no two at the same place.
+        points[1].at = 3;
+        assert_eq!(straightened(&points).len(), 3 + 2);
+    }
+
+    #[test]
+    fn a_bend_should_round_trip_and_be_refused_out_of_range() {
+        let mut clip = envelope_clip(&[(0, -6.0), (1000, 0.0)]);
+        clip.envelope[0].curve = EnvCurve::Bezier(BENT);
+        clip.fade_in_curve = FadeCurve::Bezier(BENT);
+        let json = serde_json::to_value(&clip).unwrap();
+        assert_eq!(json["envelope"][0]["curve"]["bezier"]["x1"], 0.4);
+        assert_eq!(json["fadeInCurve"]["bezier"]["y1"], -0.4);
+        assert_eq!(
+            serde_json::from_value::<AudioClip>(json).unwrap(),
+            clip.clone()
+        );
+        assert!(project_with(clip.clone()).validate().is_ok());
+        let wrong = Bezier { x2: 1.1, ..BENT };
+        let mut faded = clip.clone();
+        faded.fade_out_curve = FadeCurve::Bezier(wrong);
+        assert!(project_with(faded).validate().is_err());
+        clip.envelope[0].curve = EnvCurve::Bezier(wrong);
+        assert!(project_with(clip).validate().is_err());
     }
 
     #[test]

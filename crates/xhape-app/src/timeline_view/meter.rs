@@ -9,38 +9,14 @@ const SEGMENT_DB: f32 = -METER_FLOOR_DB / METER_SEGMENTS as f32;
 /// The bar falls this fast; it rises at once, so a short peak is never missed.
 const FALL_DB_PER_S: f32 = 24.0;
 
-/// Fader position (0 to 1) against dB, as straight pieces: more travel around 0 dB than near -inf.
-const TAPER: [(f32, f32); 5] = [
-    (0.0, FADER_MIN_DB),
-    (0.25, -30.0),
-    (0.5, -12.0),
-    (0.8, 0.0),
-    (1.0, FADER_MAX_DB),
-];
-
 /// The position of a fader at `db`.
 pub fn db_to_fader(db: f32) -> f32 {
-    let db = db.clamp(FADER_MIN_DB, FADER_MAX_DB);
-    for pair in TAPER.windows(2) {
-        let ((p0, d0), (p1, d1)) = (pair[0], pair[1]);
-        if db <= d1 {
-            return p0 + (db - d0) / (d1 - d0) * (p1 - p0);
-        }
-    }
-    1.0
+    xhape_project::gain_height(db)
 }
 
 /// The gain, to a tenth of a dB, of a fader at `position` (0 to 1).
 pub fn fader_to_db(position: f32) -> f32 {
-    let position = position.clamp(0.0, 1.0);
-    for pair in TAPER.windows(2) {
-        let ((p0, d0), (p1, d1)) = (pair[0], pair[1]);
-        if position <= p1 {
-            let db = d0 + (position - p0) / (p1 - p0) * (d1 - d0);
-            return (db * 10.0).round() / 10.0;
-        }
-    }
-    FADER_MAX_DB
+    (xhape_project::gain_at_height(position) * 10.0).round() / 10.0
 }
 
 /// "+3.0", "-6.0", "0.0", and "-inf" at the bottom of the fader.

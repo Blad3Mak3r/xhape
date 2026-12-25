@@ -1,7 +1,7 @@
 use super::*;
 
 /// Where a clip sounds, in samples of the timeline counted from its origin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Span {
     /// Where the first sample of the asset would sit. Negative when the clip is trimmed so far in
     /// that the asset would begin before the origin. Both halves of a split share it, which is
@@ -80,9 +80,8 @@ impl Envelope {
         if clip.envelope.is_empty() {
             return None;
         }
-        let nodes = clip
-            .envelope
-            .iter()
+        let nodes = xhape_project::straightened(&clip.envelope)
+            .into_iter()
             .map(|point| Node {
                 at: origin + clock.ticks_to_samples(point.at, ENVELOPE_TICKS_PER_FRAME) as i64,
                 db: point.gain_db,
@@ -112,7 +111,8 @@ impl Envelope {
         let length = to.at - from.at;
         let t = ((at - from.at) as f64 / length as f64) as f32;
         let u = match from.curve {
-            EnvCurve::Linear => t,
+            // The ones bent by hand were cut into straight pieces.
+            EnvCurve::Linear | EnvCurve::Bezier(_) => t,
             EnvCurve::Smooth => t * t * (3.0 - 2.0 * t),
             EnvCurve::Fast => 1.0 - (1.0 - t) * (1.0 - t),
             EnvCurve::Slow => t * t,

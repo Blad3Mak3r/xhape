@@ -126,8 +126,8 @@ impl TimelineView {
                     self.update(window);
                 }
                 let cursor = match (self.grip_at(cx, cy), over) {
-                    (Some((.., Handle::Fade(_), _)), _) => 2,
-                    (Some((.., Handle::Point(..), _)), _) => 3,
+                    (Some((.., Handle::Fade { .. }, _)), _) => 2,
+                    (Some((.., Handle::Point(..) | Handle::Bend { .. }, _)), _) => 3,
                     (None, Some((_, Part::Body))) => 1,
                     (None, Some(_)) => 2,
                     (None, None) => 0,
@@ -135,7 +135,7 @@ impl TimelineView {
                 data.set_lane_cursor(cursor);
             }
             Gesture::Fade {
-                id,
+                of,
                 out,
                 to,
                 targets,
@@ -144,19 +144,14 @@ impl TimelineView {
             } => {
                 let raw = (cx / self.px).round().max(0.0);
                 let (snapped, guide) = magnet.point(raw, targets, alt);
-                *to = snapped.max(0.0);
+                *to = Some(snapped.max(0.0));
                 data.set_guide_x(guide.map_or(-1.0, |f| len(frame_x(f, self.px))));
-                if let Some(&(l, i)) = self.lanes.index.get(id.as_str()) {
-                    let item = &mut self.lanes.lanes[l].items[i];
-                    let fade = if *out { Fade::Out } else { Fade::In };
-                    let (fade_in, fade_out) = blocks::fades_after(
-                        was.0,
-                        was.1,
-                        item.len as u64,
-                        fade,
-                        (*to - item.start) as i64,
-                    );
-                    (item.fade_in, item.fade_out) = (fade_in, fade_out);
+                if let Some(&(l, i)) = self.lanes.index.get(&was.id) {
+                    let item = blocks::with_fade(was, *of, *out, snapped);
+                    // Its handles show from the start.
+                    self.selected_point = blocks::fade_of(&item, *of, *out)
+                        .map(|whole| (item.id.clone(), *of, whole));
+                    self.lanes.lanes[l].items[i] = item;
                     self.update(window);
                 }
             }
@@ -197,6 +192,23 @@ impl TimelineView {
                         *self.lanes.lanes[l].items[i].points_mut(*of) = preview;
                         self.update(window);
                     }
+                }
+            }
+            Gesture::Bend {
+                of,
+                from,
+                second,
+                stretch,
+                grab,
+                was,
+                bezier,
+                moved,
+            } => {
+                if let Some(&(l, i)) = self.lanes.index.get(&was.id) {
+                    *bezier = stretch.pulled(*bezier, *second, (cx - grab.0, cy - grab.1));
+                    *moved = true;
+                    self.lanes.lanes[l].items[i].bend(*of, *from, *bezier);
+                    self.update(window);
                 }
             }
             Gesture::Drag {
@@ -324,18 +336,24 @@ impl TimelineView {
                 frame: to.max(0.0) as u64,
             }),
             Gesture::Fade {
-                id,
                 video,
+                of,
                 out,
-                at,
                 to,
+                was,
                 ..
-            } => (to != at).then_some(Request::Fade {
-                id,
-                video,
-                out,
-                frame: to.max(0.0) as u64,
-            }),
+            } => {
+                let start = was.start;
+                let end = start + was.len;
+                to.filter(|to| if out { *to < end } else { *to > start })
+                    .map(|to| Request::Fade {
+                        id: was.id,
+                        video,
+                        of,
+                        out,
+                        frame: to as u64,
+                    })
+            }
             Gesture::Point {
                 id,
                 of,
@@ -355,6 +373,19 @@ impl TimelineView {
                     at,
                     value,
                 }),
+            Gesture::Bend {
+                of,
+                from,
+                was,
+                bezier,
+                moved,
+                ..
+            } => moved.then_some(Request::EnvelopeCurve {
+                id: was.id,
+                of,
+                index: from,
+                curve: EnvCurve::Bezier(bezier),
+            }),
             Gesture::Box { .. } | Gesture::None => None,
         }
     }
@@ -362,16 +393,15 @@ impl TimelineView {
     /// Escape during a fade or a point drag: the clip is as it was. False when there was no such drag.
     pub fn lane_cancel(&mut self, window: &EditorWindow) -> bool {
         let restored = match std::mem::take(&mut self.gesture) {
-            Gesture::Fade { id, was, .. } => {
-                if let Some(&(l, i)) = self.lanes.index.get(&id) {
-                    let item = &mut self.lanes.lanes[l].items[i];
-                    (item.fade_in, item.fade_out) = (was.0, was.1);
-                }
-                true
-            }
             Gesture::Point { id, of, was, .. } => {
                 if let Some(&(l, i)) = self.lanes.index.get(&id) {
                     *self.lanes.lanes[l].items[i].points_mut(of) = was;
+                }
+                true
+            }
+            Gesture::Fade { was, .. } | Gesture::Bend { was, .. } => {
+                if let Some(&(l, i)) = self.lanes.index.get(&was.id) {
+                    self.lanes.lanes[l].items[i] = *was;
                 }
                 true
             }
@@ -417,8 +447,8 @@ impl TimelineView {
         Some((lane.id.clone(), frame as u64))
     }
 
-    /// The grip under the content point (`cx`, `cy`) of a clip that is selected or under the pointer: its lane and item,
-    /// the grip, and where the clip's box starts. The points of the envelope are only the selected clip's.
+    /// The grip under the content point (`cx`, `cy`) of a clip that is selected: its lane and item, the grip, and
+    /// where the clip's box starts.
     pub(super) fn grip_at(&self, cx: f64, cy: f64) -> Option<(usize, usize, Handle, (f64, f64))> {
         let l = self.lanes.lane_at(cy)?;
         let lane = &self.lanes.lanes[l];
@@ -429,20 +459,19 @@ impl TimelineView {
         let reach = 30.0 / self.px;
         for i in lane.span(frame - reach, frame + reach).rev() {
             let item = &lane.items[i];
-            let picked = self.picked.contains(&item.id);
-            if !picked && self.hot.as_deref() != Some(item.id.as_str()) {
+            if !self.picked.contains(&item.id) {
                 continue;
             }
             let origin = (frame_x(item.start, self.px), lane.y + CLIP_INSET / 2.0);
             let at = (cx - origin.0, cy - origin.1);
-            if let Some(handle) = lane.grip(item, self.px, at, picked) {
+            if let Some(handle) = lane.grip(item, self.px, at, self.chosen(&item.id)) {
                 return Some((l, i, handle, origin));
             }
         }
         None
     }
 
-    /// A press on a grip: a fade handle or an envelope point starts its drag.
+    /// A press on a grip starts its drag.
     pub(super) fn press_grip(
         &mut self,
         window: &EditorWindow,
@@ -461,23 +490,14 @@ impl TimelineView {
             self.sources,
         );
         self.gesture = match handle {
-            Handle::Fade(fade) => {
-                let out = fade == Fade::Out;
-                let at = if out {
-                    item.start + item.len - item.fade_out as f64
-                } else {
-                    item.start + item.fade_in as f64
-                };
-                Gesture::Fade {
-                    id: item.id.clone(),
-                    video,
-                    out,
-                    at,
-                    to: at,
-                    targets,
-                    was: Fades(item.fade_in, item.fade_out),
-                }
-            }
+            Handle::Fade { of, out } => Gesture::Fade {
+                video,
+                of,
+                out,
+                to: None,
+                targets,
+                was: Box::new(item.clone()),
+            },
             Handle::Point(of, index) => Gesture::Point {
                 id: item.id.clone(),
                 of,
@@ -487,42 +507,74 @@ impl TimelineView {
                 targets,
                 was: item.points(of).to_vec(),
             },
+            Handle::Bend { of, from, second } => {
+                let bends = lane.bends(&item, self.px, self.chosen(&item.id));
+                let bend = bends
+                    .into_iter()
+                    .find(|bend| (bend.0, bend.1) == (of, from));
+                let Some((_, _, stretch, bezier)) = bend else {
+                    return;
+                };
+                let (hx, hy) = stretch.handles(&bezier)[usize::from(second)];
+                self.gesture = Gesture::Bend {
+                    of,
+                    from,
+                    second,
+                    stretch,
+                    grab: (press.0 - hx, press.1 - hy),
+                    was: Box::new(item),
+                    bezier,
+                    moved: false,
+                };
+                return;
+            }
         };
-        if !self.picked.contains(&item.id) {
+        // The handles are those of the only clip selected.
+        if self.selected.len() > 1 {
             self.set_selection(window, vec![item.id.clone()]);
         }
         // The panel offers the curve of the point that was pressed.
         self.selected_point = match handle {
             Handle::Point(of, index) => Some((item.id, of, index)),
-            Handle::Fade(_) => None,
+            Handle::Fade { .. } | Handle::Bend { .. } => None,
         };
+        self.update(window);
+    }
+
+    /// The point of a curve of the clip `id` that was pressed last, while it is the only one selected.
+    pub(super) fn chosen(&self, id: &str) -> Option<(ClipCurve, usize)> {
+        self.selected_point
+            .as_ref()
+            .filter(|(of, ..)| self.selected.len() == 1 && of == id)
+            .map(|&(_, of, index)| (of, index))
     }
 
     /// A double click at (`x`, `y`) of the clip area on the selected clip: on a point of a curve it removes it, elsewhere
-    /// it adds one there to the curve of that part of the clip (at the frame the magnet picks).
-    pub fn envelope_request(&self, x: f64, y: f64) -> Option<Request> {
+    /// it adds one there to the curve of that part of the clip (at the frame the magnet picks), which is then the one
+    /// chosen. On a handle that bends a line it makes the line straight again.
+    pub fn envelope_request(&mut self, x: f64, y: f64) -> Option<Request> {
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
         if let Some((l, i, handle, _)) = self.grip_at(cx, cy) {
             return match handle {
-                Handle::Point(of, index) => Some(Request::EnvelopeRemove {
-                    id: self.lanes.lanes[l].items[i].id.clone(),
-                    of,
-                    index,
-                }),
-                Handle::Fade(fade) => {
-                    let item = &self.lanes.lanes[l].items[i];
-                    let out = fade == Fade::Out;
-                    let (length, now) = if out {
-                        (item.fade_out, item.fade_out_curve)
-                    } else {
-                        (item.fade_in, item.fade_in_curve)
-                    };
-                    (length > 0).then(|| Request::FadeCurve {
-                        id: item.id.clone(),
-                        out,
-                        curve: blocks::next_fade_curve(now),
+                Handle::Point(of, index) => {
+                    self.selected_point = None;
+                    Some(Request::EnvelopeRemove {
+                        id: self.lanes.lanes[l].items[i].id.clone(),
+                        of,
+                        index,
                     })
                 }
+                Handle::Bend { of, from, .. } => {
+                    let item = &self.lanes.lanes[l].items[i];
+                    let [a, b] = [from, from + 1].map(|index| item.points(of)[index].value);
+                    Some(Request::EnvelopeCurve {
+                        id: item.id.clone(),
+                        of,
+                        index: from,
+                        curve: xhape_project::straight(of, a, b),
+                    })
+                }
+                Handle::Fade { .. } => None,
             };
         }
         let (id, part) = self.lanes.hit(self.px, cx, cy)?.item?;
@@ -556,6 +608,10 @@ impl TimelineView {
         };
         let (at, value) = blocks::new_point(local, y, &strip);
         let of = strip.of;
+        let index = item
+            .points(of)
+            .partition_point(|point| (point.at as i64) < at);
+        self.selected_point = Some((id.clone(), of, index));
         Some(Request::EnvelopeAdd { id, of, at, value })
     }
 }

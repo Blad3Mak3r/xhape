@@ -72,10 +72,27 @@ so that it stands out over the picture or the waveform:
 | Double-click a selected clip | Adds a point there, to the curve of that part of the clip. |
 | Drag a point | Moves it, between its neighbours. Alt turns snapping the other way. |
 | Double-click a point | Removes it. |
+| Click a point | Shows the handles that bend the curve on both sides of it. |
+| Drag a handle | Bends that stretch of the curve. Each handle belongs to a point and goes with it when you move it. |
+| Double-click a handle | Makes that stretch straight again. |
 | Right-click a point | Chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
 
-The curves multiply the clip's fades and the track's fader. Points belong to the media, so they stay in place on it when
+The curves multiply the track's fader. Points belong to the media, so they stay in place on it when
 you move, trim or split the clip. The Inspector has a button to remove each curve.
+
+## Fades
+
+A fade is part of the curve. Select a clip: each of its lines has a ring at both ends. Drag the left one in for a fade
+in, the right one for a fade out. That adds two ordinary points: one on the edge of the clip, silent or clear, and one
+where the curve is whole again. Drag that second point to make the fade longer or shorter, and its handles to bend it.
+Double-click it to take the fade away.
+
+On a video clip the fade of the picture takes the sound along, unless the sound already has a fade at that end. From
+there each one is edited on its own; drag a ring of the sound's line to fade only the sound.
+
+When you trim a clip, its fades go with the edge and last as long as they did. The fades of projects made before are
+turned into points when the project is opened. A clip whose file is offline and that plays to the end of it keeps
+fading as it did, and shows its points once the file is found.
 
 ## Collapsing tracks
 

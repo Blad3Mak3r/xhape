@@ -1439,34 +1439,6 @@ msgctxt "clip.fadeOut"
 msgid "Fade out of {0}"
 msgstr "Fundido de salida de {0}"
 
-msgctxt "clip.fadeInCurve"
-msgid "Fade in curve"
-msgstr "Curva del fundido de entrada"
-
-msgctxt "clip.fadeOutCurve"
-msgid "Fade out curve"
-msgstr "Curva del fundido de salida"
-
-msgctxt "clip.fadeCurve.none"
-msgid "Drag the corner of the clip to make a fade first."
-msgstr "Arrastra la esquina del clip para crear un fundido primero."
-
-msgctxt "fade.curve.linear"
-msgid "Linear"
-msgstr "Lineal"
-
-msgctxt "fade.curve.equalPower"
-msgid "Equal power"
-msgstr "Potencia constante"
-
-msgctxt "fade.curve.sCurve"
-msgid "S-curve"
-msgstr "Curva en S"
-
-msgctxt "fade.curve.exponential"
-msgid "Exponential"
-msgstr "Exponencial"
-
 msgctxt "envelope.point"
 msgid "Volume point {0} of {1}, {2} dB"
 msgstr "Punto de volumen {0} de {1}, {2} dB"
@@ -1488,16 +1460,16 @@ msgid "Remove opacity curve"
 msgstr "Quitar la curva de opacidad"
 
 msgctxt "videoClip.curvesHint"
-msgid "Double-click the picture to add an opacity point, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it."
-msgstr "Haz doble clic en la imagen para añadir un punto de opacidad, o en el sonido de debajo para añadir uno de volumen; arrastra un punto para moverlo y haz doble clic en él para quitarlo."
+msgid "Double-click the picture to add an opacity point, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it. Drag an end of a line inwards to fade."
+msgstr "Haz doble clic en la imagen para añadir un punto de opacidad, o en el sonido de debajo para añadir uno de volumen; arrastra un punto para moverlo y haz doble clic en él para quitarlo. Arrastra un extremo de una línea hacia dentro para hacer un fundido."
 
 msgctxt "envelope.title"
 msgid "Volume envelope"
 msgstr "Envolvente de volumen"
 
 msgctxt "envelope.hint"
-msgid "Double-click the clip to add a point; drag it to move it, double-click it to remove it."
-msgstr "Haz doble clic en el clip para añadir un punto; arrástralo para moverlo y haz doble clic en él para quitarlo."
+msgid "Double-click the clip to add a point; drag it to move it, double-click it to remove it. Drag an end of the line inwards to fade."
+msgstr "Haz doble clic en el clip para añadir un punto; arrástralo para moverlo y haz doble clic en él para quitarlo. Arrastra un extremo de la línea hacia dentro para hacer un fundido."
 
 msgctxt "envelope.curve.linear"
 msgid "Straight to the next point"
@@ -1514,6 +1486,10 @@ msgstr "Rápida y luego lenta"
 msgctxt "envelope.curve.slow"
 msgid "Slow then fast"
 msgstr "Lenta y luego rápida"
+
+msgctxt "curve.byHand"
+msgid "Bent by hand"
+msgstr "Curvada a mano"
 
 msgctxt "envelope.curve.hold"
 msgid "Hold, then step"

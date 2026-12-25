@@ -6,7 +6,8 @@ use serde::Deserialize;
 
 use super::clips::points_within;
 use super::error::{ProjectError, Result};
-use super::model::{ENVELOPE_TICKS_PER_FRAME, VideoClip, VideoFit};
+use super::fades;
+use super::model::{ClipCurve, ENVELOPE_TICKS_PER_FRAME, VideoClip, VideoFit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,10 +25,11 @@ pub enum VideoClipOp {
     Remove,
     /// Sizes the video into the composition this way; the frame is not used.
     Fit(VideoFit),
-    /// The fade in ends at the frame; at the clip's start there is none.
-    FadeIn,
-    /// The fade out begins at the frame; at the clip's end there is none.
-    FadeOut,
+    /// Fades the curve in from the clip's start to the frame, unless it fades in already. The sound goes with the
+    /// picture while it has no fade of its own.
+    FadeIn(ClipCurve),
+    /// The same, out from the frame to the clip's end.
+    FadeOut(ClipCurve),
 }
 
 fn refused(clip: &VideoClip, why: &str) -> ProjectError {
@@ -45,15 +47,28 @@ pub fn apply(
     new_id: impl FnOnce() -> String,
 ) -> Result<Vec<VideoClip>> {
     let rest = video_frames.saturating_sub(clip.offset);
-    let length = clip.length.unwrap_or(rest).min(rest);
+    let length = clip.played_frames(video_frames);
     let end = clip.start + length;
     let mut edited = clip.clone();
+    fades::settle_video(&mut edited, length);
+    let was = fades::edges(clip.offset, length);
+    let fade = |edited: &mut VideoClip, of, out, edge| {
+        // A frame before the clip is no fade.
+        let to = (clip.offset + frame.max(clip.start) - clip.start) * ENVELOPE_TICKS_PER_FRAME;
+        let to = to.min(was.1);
+        if of == ClipCurve::Opacity {
+            edited.opacity = fades::faded(&edited.opacity, of, out, edge, to);
+        }
+        fades::with_volume(&mut edited.envelope, |points| {
+            *points = fades::faded(points, ClipCurve::Volume, out, edge, to);
+        });
+    };
     match op {
         VideoClipOp::Move => edited.start = frame,
         VideoClipOp::Remove => return Ok(Vec::new()),
         VideoClipOp::Fit(fit) => edited.fit = fit,
-        VideoClipOp::FadeIn => edited.fade_in = frame.saturating_sub(clip.start),
-        VideoClipOp::FadeOut => edited.fade_out = end.saturating_sub(frame),
+        VideoClipOp::FadeIn(of) => fade(&mut edited, of, false, was.0),
+        VideoClipOp::FadeOut(of) => fade(&mut edited, of, true, was.1),
         VideoClipOp::TrimStart => {
             if length == 0 {
                 return Err(refused(clip, "there is no video left to trim"));
@@ -77,7 +92,6 @@ pub fn apply(
                 return Err(refused(clip, "the cut must fall inside the clip"));
             }
             edited.length = Some(frame - clip.start);
-            edited.fade_out = 0;
             let mut second = VideoClip {
                 id: new_id(),
                 asset: clip.asset.clone(),
@@ -87,12 +101,14 @@ pub fn apply(
                 length: Some(end - frame),
                 fit: clip.fit,
                 fade_in: 0,
-                fade_out: clip.fade_out,
+                fade_out: 0,
                 fade_in_curve: Default::default(),
                 fade_out_curve: Default::default(),
                 envelope: Vec::new(),
                 opacity: Vec::new(),
             };
+            let envelope = std::mem::take(&mut edited.envelope);
+            let opacity = std::mem::take(&mut edited.opacity);
             // The points are counted from the file, so both halves read them where they were.
             let cut = second.offset;
             for (half, from, to) in [
@@ -103,24 +119,18 @@ pub fn apply(
                     from * ENVELOPE_TICKS_PER_FRAME,
                     to * ENVELOPE_TICKS_PER_FRAME,
                 );
-                half.envelope = points_within(&clip.envelope, |point| point.at, from, to);
-                half.opacity = points_within(&clip.opacity, |point| point.at, from, to);
+                half.envelope = points_within(&envelope, |point| point.at, from, to);
+                half.opacity = points_within(&opacity, |point| point.at, from, to);
             }
-            fit_fades(&mut edited, video_frames);
-            fit_fades(&mut second, video_frames);
             return Ok(vec![edited, second]);
         }
     }
-    fit_fades(&mut edited, video_frames);
+    let now = fades::edges(edited.offset, edited.played_frames(video_frames));
+    fades::follow_edges(&mut edited.opacity, ClipCurve::Opacity, was, now);
+    fades::with_volume(&mut edited.envelope, |points| {
+        fades::follow_edges(points, ClipCurve::Volume, was, now);
+    });
     Ok(vec![edited])
-}
-
-/// Keeps the fades inside the clip: the fade out gives way to the fade in.
-fn fit_fades(clip: &mut VideoClip, video_frames: u64) {
-    let rest = video_frames.saturating_sub(clip.offset);
-    let length = clip.length.unwrap_or(rest).min(rest);
-    clip.fade_in = clip.fade_in.min(length);
-    clip.fade_out = clip.fade_out.min(length - clip.fade_in);
 }
 
 #[cfg(test)]
@@ -149,26 +159,22 @@ mod tests {
     }
 
     #[test]
-    fn fades_should_stay_inside_the_clip_and_never_overlap() {
-        let short = edit(&clip(), VideoClipOp::TrimEnd, 200);
-        let faded = edit(&short, VideoClipOp::FadeIn, 160);
-        let faded = edit(&faded, VideoClipOp::FadeOut, 120);
-        assert_eq!((faded.fade_in, faded.fade_out), (60, 40));
-        // Trimmed shorter, the fades shrink with it.
-        let trimmed = edit(&faded, VideoClipOp::TrimEnd, 150);
-        assert_eq!((trimmed.fade_in, trimmed.fade_out), (50, 0));
-        // A handle dragged back to the edge takes the fade away.
-        assert_eq!(edit(&faded, VideoClipOp::FadeIn, 100).fade_in, 0);
-    }
-
-    #[test]
-    fn a_split_should_keep_the_fade_in_first_and_the_fade_out_second() {
-        let faded = edit(&clip(), VideoClipOp::TrimEnd, 500);
-        let faded = edit(&faded, VideoClipOp::FadeIn, 150);
-        let faded = edit(&faded, VideoClipOp::FadeOut, 450);
-        let halves = apply(&faded, VideoClipOp::Split, 300, VIDEO, || "c2".into()).unwrap();
-        assert_eq!((halves[0].fade_in, halves[0].fade_out), (50, 0));
-        assert_eq!((halves[1].fade_in, halves[1].fade_out), (0, 50));
+    fn a_fade_of_the_picture_should_take_the_sound_along_until_it_has_its_own() {
+        let quiet = edit(&clip(), VideoClipOp::FadeIn(ClipCurve::Volume), 150);
+        assert!(quiet.opacity.is_empty());
+        let faded = edit(&quiet, VideoClipOp::FadeIn(ClipCurve::Opacity), 200);
+        assert_eq!(
+            (faded.opacity[1].at, faded.envelope[1].at),
+            (100_000, 50_000)
+        );
+        let faded = edit(&faded, VideoClipOp::FadeOut(ClipCurve::Opacity), 1000);
+        let ends = |clip: &VideoClip| {
+            let at = clip.opacity.iter().map(|point| point.at / 1000);
+            (at.collect::<Vec<_>>(), clip.envelope.len())
+        };
+        assert_eq!(ends(&faded), (vec![0, 100, 900, 1000], 4));
+        let trimmed = edit(&faded, VideoClipOp::TrimEnd, 600);
+        assert_eq!(ends(&trimmed), (vec![0, 100, 400, 500], 4));
     }
 
     #[test]

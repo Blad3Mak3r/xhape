@@ -209,7 +209,7 @@ pub fn sample_project() -> Project {
 
 /// The shape of the current format: what `sample_project` must serialise to and parse from.
 pub const FIXTURE: &str = r##"{
-    "formatVersion": 18,
+    "formatVersion": 19,
     "autosave": { "enabled": true, "intervalSeconds": 30 },
     "name": "Opening night",
     "meta": {

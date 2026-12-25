@@ -8,6 +8,7 @@ mod dmx;
 mod dropped;
 mod error;
 mod events;
+mod fades;
 pub mod generator;
 pub mod graph;
 mod item_ops;
@@ -64,16 +65,17 @@ pub use error::{ProjectError, Result};
 pub use events::{
     MidiEvent, MidiMessage, MidiPortRef, MscCommand, OscArg, OscDestination, OscEvent,
 };
-pub use item_ops::{Fade, ItemOp, MAX_TRACK_NAME};
+pub use fades::{fade_at, faded, settle_fades, straight};
+pub use item_ops::{ItemOp, MAX_TRACK_NAME};
 pub use marks::{MarksOp, marker_step};
 pub use model::{
-    AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, ClipCurve, CurvePoint,
+    AUDIO_DIR, AudioAsset, AudioClip, AudioOutput, Autosave, Bezier, ClipCurve, CurvePoint,
     DEFAULT_LTC_LEVEL, ENVELOPE_MAX_DB, ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve,
     EnvPoint, FORMAT_VERSION, FadeCurve, LtcOutput, MAX_BEATS_PER_BAR, MAX_BPM, MAX_CLIP_NAME,
     MAX_ENVELOPE_POINTS, MAX_OFFSET_MS, MIN_BPM, Marker, MediaLink, Meta, MetronomeOutput,
     MidiClockOutput, MtcOutput, Note, OutputConfig, Project, Region, Tempo, TempoChange,
     TimecodeSettings, Timeline, Track, TrackKind, VIDEO_DIR, VideoAsset, VideoClip, VideoFit,
-    opacity_at,
+    db_at, gain_at_height, gain_height, opacity_at, straightened,
 };
 pub use preview::{AudioStamp, Preview};
 pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};

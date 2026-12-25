@@ -36,6 +36,7 @@ pub(super) fn validate_track<'a>(
             for clip in clips {
                 ensure_unique(item_ids, "clip/note id", &clip.id)?;
                 check_clip_name(&clip.id, clip.name.as_deref())?;
+                check_fades(&clip.id, [clip.fade_in_curve, clip.fade_out_curve])?;
                 check_envelope(&clip.id, &clip.envelope)?;
                 if clip.length == Some(0) {
                     return Err(ProjectError::Invalid(format!(
@@ -106,11 +107,14 @@ pub(super) fn validate_track<'a>(
             for clip in clips {
                 ensure_unique(item_ids, "clip/note id", &clip.id)?;
                 check_clip_name(&clip.id, clip.name.as_deref())?;
+                check_fades(&clip.id, [clip.fade_in_curve, clip.fade_out_curve])?;
                 check_envelope(&clip.id, &clip.envelope)?;
                 check_curve(
                     &clip.id,
                     "opacity curve",
-                    clip.opacity.iter().map(|point| (point.at, point.value)),
+                    clip.opacity
+                        .iter()
+                        .map(|point| (point.at, point.value, point.curve)),
                     0.0..=1.0,
                 )?;
                 if clip.length == Some(0) {
@@ -146,7 +150,7 @@ pub(super) fn check_clip_name(id: &str, name: Option<&str>) -> Result<()> {
 fn check_curve(
     id: &str,
     name: &str,
-    points: impl ExactSizeIterator<Item = (u64, f32)>,
+    points: impl ExactSizeIterator<Item = (u64, f32, EnvCurve)>,
     range: std::ops::RangeInclusive<f32>,
 ) -> Result<()> {
     let invalid = |why: String| ProjectError::Invalid(format!("the {name} of clip {id} {why}"));
@@ -156,7 +160,10 @@ fn check_curve(
         )));
     }
     let mut last = None;
-    for (at, value) in points {
+    for (at, value, curve) in points {
+        if matches!(curve, EnvCurve::Bezier(bezier) if !bezier.is_valid()) {
+            return Err(invalid("has a handle out of its place".into()));
+        }
         if last.is_some_and(|last| last >= at) {
             return Err(invalid(
                 "must have its points in order, none at the same place".into(),
@@ -174,11 +181,25 @@ fn check_curve(
     Ok(())
 }
 
+fn check_fades(id: &str, curves: [FadeCurve; 2]) -> Result<()> {
+    if curves
+        .iter()
+        .any(|curve| matches!(curve, FadeCurve::Bezier(bezier) if !bezier.is_valid()))
+    {
+        return Err(ProjectError::Invalid(format!(
+            "a fade of clip {id} has a handle out of its place"
+        )));
+    }
+    Ok(())
+}
+
 fn check_envelope(id: &str, points: &[EnvPoint]) -> Result<()> {
     check_curve(
         id,
         "volume envelope",
-        points.iter().map(|point| (point.at, point.gain_db)),
+        points
+            .iter()
+            .map(|point| (point.at, point.gain_db, point.curve)),
         ENVELOPE_MIN_DB..=ENVELOPE_MAX_DB,
     )
 }

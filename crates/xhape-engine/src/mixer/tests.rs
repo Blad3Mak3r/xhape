@@ -67,6 +67,23 @@ fn video_clips_should_sound_through_their_track_like_audio_clips() {
     );
     let (turned_down, _) = mix(&quiet.set, 2 * per_frame as u64, 1);
     assert!((turned_down[0] - left[0] * gain_from_db(-6.0)).abs() < 1e-6);
+    // Its sound fades along the shape its picture has.
+    let mut faded = timeline.clone();
+    let TrackKind::Video { clips } = &mut faded.tracks[0].kind else {
+        unreachable!()
+    };
+    clips[0].fade_in = 1;
+    clips[0].fade_in_curve = FadeCurve::Exponential;
+    let faded = build_with_video(
+        &project,
+        &faded,
+        |_| unreachable!(),
+        |_| Ok(Some(ramp(10_000))),
+    );
+    let half = 2 * per_frame as u64 + per_frame as u64 / 2;
+    let (full, _) = mix(&programme.set, half, 1);
+    let (halfway, _) = mix(&faded.set, half, 1);
+    assert!((halfway[0] - full[0] * 0.25).abs() < 1e-6);
     // A video without sound adds nothing.
     let silent = build_with_video(&project, &timeline, |_| unreachable!(), |_| Ok(None));
     assert!(silent.set.is_empty());
@@ -267,6 +284,28 @@ fn fade_shape_should_run_from_silence_to_full_level_on_every_curve() {
             last = gain;
         }
     }
+}
+
+#[test]
+fn an_envelope_bent_by_hand_should_follow_its_handles() {
+    let bent = EnvCurve::Bezier(xhape_project::Bezier {
+        x1: 0.3,
+        y1: -0.4,
+        x2: 0.4,
+        y2: 0.0,
+    });
+    let gain = |curve, at| {
+        envelope(vec![
+            point(0, -6.0, curve),
+            point(10, 0.0, EnvCurve::Linear),
+        ])
+        .gain_at(at)
+    };
+    let end = 19_200;
+    for at in [0, end] {
+        assert_eq!(gain(bent, at), gain(EnvCurve::Linear, at));
+    }
+    assert!(gain(bent, end / 6) < gain(EnvCurve::Linear, 0));
 }
 
 #[test]
@@ -825,6 +864,17 @@ fn mixed(clips: &[AudioClip], asset: &Arc<Decoded>, frames: u64) -> Vec<f32> {
     left
 }
 
+/// `clip`, which plays from frame 7 to 87, with a fade of 10 frames in and one of 12 out.
+fn faded(clip: &AudioClip, asset_frames: u64) -> AudioClip {
+    [(ClipOp::FadeIn, 17), (ClipOp::FadeOut, 75)]
+        .into_iter()
+        .fold(clip.clone(), |clip, (op, frame)| {
+            let mut edited =
+                apply_clip_op(&clip, op, frame, asset_frames, || unreachable!()).unwrap();
+            edited.remove(0)
+        })
+}
+
 #[test]
 fn split_should_play_back_exactly_with_an_envelope_and_fade_curves() {
     let asset = Arc::new(Decoded {
@@ -837,10 +887,6 @@ fn split_should_play_back_exactly_with_an_envelope_and_fade_curves() {
     let mut original = AudioClip::new("c1", "a1", 7);
     original.offset = 13;
     original.length = Some(80);
-    original.fade_in = 10;
-    original.fade_out = 12;
-    original.fade_in_curve = FadeCurve::SCurve;
-    original.fade_out_curve = FadeCurve::Exponential;
     // Points counted from the file, which starts 13 frames before the clip does; the cuts below
     // fall between them, on a segment of every kind.
     original.envelope = vec![
@@ -850,12 +896,13 @@ fn split_should_play_back_exactly_with_an_envelope_and_fade_curves() {
         point(70, ENVELOPE_MIN_DB, EnvCurve::Slow),
         point(100, -3.0, EnvCurve::Linear),
     ];
-    for cut in [20, 33, 61] {
+    let original = faded(&original, asset_frames);
+    for cut in [12, 20, 33, 61] {
         let halves =
             apply_clip_op(&original, ClipOp::Split, cut, asset_frames, || "c2".into()).unwrap();
-        assert_eq!(
-            mixed(&halves, &asset, 100),
-            mixed(std::slice::from_ref(&original), &asset, 100),
+        // Not `assert_eq`, which would print every sample.
+        assert!(
+            mixed(&halves, &asset, 100) == mixed(std::slice::from_ref(&original), &asset, 100),
             "cut at {cut}"
         );
     }
@@ -875,15 +922,14 @@ fn split_should_play_back_exactly_like_the_clip_it_came_from() {
     let mut original = AudioClip::new("c1", "a1", 7);
     original.offset = 13;
     original.length = Some(80);
-    original.fade_in = 10;
-    original.fade_out = 12;
-    // Cuts clear of the fades, which stay with the half that holds them.
-    for cut in [20, 33, 61] {
+    let original = faded(&original, asset_frames);
+    // The first cut falls inside the fade in, which goes on in the second half.
+    for cut in [12, 20, 33, 61] {
         let halves =
             apply_clip_op(&original, ClipOp::Split, cut, asset_frames, || "c2".into()).unwrap();
-        assert_eq!(
-            mixed(&halves, &asset, 100),
-            mixed(std::slice::from_ref(&original), &asset, 100),
+        // Not `assert_eq`, which would print every sample.
+        assert!(
+            mixed(&halves, &asset, 100) == mixed(std::slice::from_ref(&original), &asset, 100),
             "cut at {cut}"
         );
     }

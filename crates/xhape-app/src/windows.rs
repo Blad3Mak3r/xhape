@@ -237,6 +237,7 @@ impl App {
     /// editor cannot be opened, call [`Self::recovery_abandon`].
     pub fn window_restore_recovery(&self, id: String) -> Result<String, String> {
         self.recovery_restore(id).map_err(|err| err.to_string())?;
+        self.settle_fades();
         Ok(self.session_editor_url())
     }
 
@@ -256,6 +257,7 @@ impl App {
         let path = original.clone();
         self.recovery_transition(move |s| s.open(&path))
             .map_err(|err| err.to_string())?;
+        self.settle_fades();
         self.video_extract_embedded();
         Ok(OriginalOpening {
             url: self.session_editor_url(),

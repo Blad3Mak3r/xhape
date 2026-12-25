@@ -392,6 +392,7 @@ export global Words {
         if key == "envelope.curve.smooth" { return @tr("envelope.curve.smooth" => "Smooth to the next point"); }
         if key == "envelope.curve.fast" { return @tr("envelope.curve.fast" => "Fast then slow"); }
         if key == "envelope.curve.slow" { return @tr("envelope.curve.slow" => "Slow then fast"); }
+        if key == "curve.byHand" { return @tr("curve.byHand" => "Bent by hand"); }
         if key == "envelope.curve.hold" { return @tr("envelope.curve.hold" => "Hold, then step"); }
         if key == "envelope.removePoint" { return @tr("envelope.removePoint" => "Remove point"); }
         if key == "voice.empty" { return @tr("voice.empty" => "New voice order"); }
@@ -461,23 +462,16 @@ export global Words {
         if key == "clip.bpm" { return @tr("clip.bpm" => "Tempo (BPM)"); }
         if key == "clip.bpm.hint" { return @tr("clip.bpm.hint" => "Found in the audio. Type another value, or leave it empty to forget it."); }
         if key == "clip.bpm.use" { return @tr("clip.bpm.use" => "Use as timeline tempo"); }
-        if key == "clip.fadeCurve.none" { return @tr("clip.fadeCurve.none" => "Drag the corner of the clip to make a fade first."); }
-        if key == "clip.fadeInCurve" { return @tr("clip.fadeInCurve" => "Fade in curve"); }
-        if key == "clip.fadeOutCurve" { return @tr("clip.fadeOutCurve" => "Fade out curve"); }
         if key == "clip.gain" { return @tr("clip.gain" => "Gain (dB)"); }
         if key == "clip.label" { return @tr("clip.label" => "Name"); }
         if key == "clip.name" { return @tr("clip.name" => "Audio file"); }
         if key == "clip.start" { return @tr("clip.start" => "Start"); }
         if key == "clip.title" { return @tr("clip.title" => "Audio clip"); }
-        if key == "envelope.hint" { return @tr("envelope.hint" => "Double-click the clip to add a point; drag it to move it, double-click it to remove it."); }
+        if key == "envelope.hint" { return @tr("envelope.hint" => "Double-click the clip to add a point; drag it to move it, double-click it to remove it. Drag an end of the line inwards to fade."); }
         if key == "envelope.remove" { return @tr("envelope.remove" => "Remove volume envelope"); }
         if key == "event.at" { return @tr("event.at" => "Position"); }
         if key == "event.title.midi" { return @tr("event.title.midi" => "MIDI event"); }
         if key == "event.title.osc" { return @tr("event.title.osc" => "OSC event"); }
-        if key == "fade.curve.equalPower" { return @tr("fade.curve.equalPower" => "Equal power"); }
-        if key == "fade.curve.exponential" { return @tr("fade.curve.exponential" => "Exponential"); }
-        if key == "fade.curve.linear" { return @tr("fade.curve.linear" => "Linear"); }
-        if key == "fade.curve.sCurve" { return @tr("fade.curve.sCurve" => "S-curve"); }
         if key == "field.numberInvalid" { return @tr("field.numberInvalid" => "Enter a number."); }
         if key == "midi.channel" { return @tr("midi.channel" => "Channel (1 to 16)"); }
         if key == "midi.controller" { return @tr("midi.controller" => "Controller (0 to 127)"); }
@@ -563,7 +557,7 @@ export global Words {
         if key == "dmx.value" { return @tr("dmx.value" => "Value"); }
         if key == "opacity.title" { return @tr("opacity.title" => "Opacity curve"); }
         if key == "opacity.remove" { return @tr("opacity.remove" => "Remove opacity curve"); }
-        if key == "videoClip.curvesHint" { return @tr("videoClip.curvesHint" => "Double-click the picture to add an opacity point, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it."); }
+        if key == "videoClip.curvesHint" { return @tr("videoClip.curvesHint" => "Double-click the picture to add an opacity point, or the sound under it to add a volume point; drag a point to move it, double-click it to remove it. Drag an end of a line inwards to fade."); }
         if key == "envelope.title" { return @tr("envelope.title" => "Volume envelope"); }
         if key == "media.col.path" { return @tr("media.col.path" => "File"); }
         if key == "media.col.state" { return @tr("media.col.state" => "State"); }
