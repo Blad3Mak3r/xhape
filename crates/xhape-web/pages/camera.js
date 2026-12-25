@@ -3,6 +3,7 @@
 // trying until its owner stops it.
 
 import { el } from "/dom.js";
+import { lensOf } from "/lens.js";
 import { t } from "/words.js";
 
 const view = document.getElementById("view");
@@ -13,8 +14,14 @@ document.getElementById("home").href = home;
 const WANTED = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
 /** Bits a second at most: enough for 1080p in movement, and little for a Wi-Fi. */
 const MAX_BITRATE = 10_000_000;
-/** The steps of the zoom slider. */
-const ZOOM_STEPS = 1000;
+/** The steps of the focus slider. */
+const FOCUS_STEPS = 1000;
+/** How far a finger slides along the zoom to double it. */
+const DOUBLE_PX = 70;
+/** Two arrows that go round. */
+const TURN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"
+  stroke-linecap="square" aria-hidden="true"><path d="M4.5 10.5a8 8 0 0 1 14-3M19.5 13.5a8 8 0 0 1-14 3"/><path
+  d="M19 3v4.7h-4.7M5 21v-4.7h4.7"/></svg>`;
 const RETRY_MS = 2000;
 /** How long a connection may take to be made. */
 const CONNECT_MS = 10_000;
@@ -39,61 +46,99 @@ function explain() {
   );
 }
 
+/** Whether a finger went from `a` to `b` on purpose. */
+const moved = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > 8;
+
+/** A zoom with one decimal at most, as its language writes it. */
+const short = (times) => times.toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 });
+
 function film() {
   let facing = "environment";
   let stream = null;
+  /** What the browser lets this page move of the camera that is open. */
+  let lens = null;
+  /** How it focuses: "auto", "point" or "hand". */
+  let focusing = "auto";
+  /** Whether its owner wants the picture in Xhape. */
+  let sending = false;
   let peer = null;
   let again = 0;
   let awake = null;
   /** Counts the attempts, so that one that was overtaken does nothing more. */
   let turn = 0;
-  /** The zoom of the camera that is open, when the browser lets a page move it. */
-  let zoom = null;
+  let hinting = 0;
 
-  const video = el("video", { muted: true, autoplay: true, playsInline: true });
   const state = el("output", { role: "status" });
-  const start = el("button", { className: "primary", onclick: () => (stream ? stop() : begin()) }, t("camera.start"));
-  const flip = el("button", { onclick: turnRound, hidden: true }, t("camera.flip"));
-  const slider = el("input", {
+  document.getElementById("who").replaceChildren(state);
+  const video = el("video", { muted: true, autoplay: true, playsInline: true });
+  const mark = el("span", { className: "mark", hidden: true });
+  const picture = el("div", { className: "picture" }, video, mark);
+  const stops = el("div", { className: "stops", role: "group", "aria-label": t("camera.zoom"), hidden: true });
+  const reach = el("input", {
     type: "range",
-    max: ZOOM_STEPS,
-    "aria-label": t("camera.zoom"),
-    oninput: () => zoomTo(zoom.at(slider.value / ZOOM_STEPS)),
+    max: FOCUS_STEPS,
+    "aria-label": t("camera.focus.distance"),
+    oninput: () => lens.focus.to(reach.value / FOCUS_STEPS),
   });
-  const factor = el("span", { className: "number" });
-  const lens = el("div", { className: "lens", hidden: true }, el("span", {}, t("camera.zoom")), slider, factor);
+  const distance = el(
+    "div",
+    { className: "distance", hidden: true },
+    el("span", {}, t("camera.focus.near")),
+    reach,
+    el("span", {}, t("camera.focus.far")),
+  );
+  const focusKey = el("button", { className: "round focus", onclick: changeFocus, hidden: true });
+  const shutter = el("button", { className: "shutter", onclick: () => (sending ? stop() : send()) });
+  const flip = el("button", { className: "round flip", "aria-label": t("camera.flip"), onclick: turnRound, hidden: true });
+  flip.insertAdjacentHTML("beforeend", TURN);
   view.className = "camera";
-  view.replaceChildren(video, el("div", { className: "keys" }, lens, state, flip, start));
-  pinch();
-  say("ready");
+  view.replaceChildren(
+    picture,
+    el("div", { className: "controls" }, distance, stops, el("div", { className: "keys" }, focusKey, shutter, flip)),
+  );
+  touch();
+  drag();
+  setSending(false);
+  // As in any camera, what it sees comes before the button.
+  open().then((opened) => opened && say("ready"));
 
   function say(key, look = "") {
+    clearTimeout(hinting);
     state.textContent = t(`camera.${key}`);
     state.dataset.look = look;
   }
 
-  async function begin() {
-    start.disabled = true;
-    const opened = await open();
-    start.disabled = false;
+  /** Says something for a moment, and then what it said before. */
+  function hint(key) {
+    if (state.dataset.look === "fault") return;
+    const { textContent } = state;
+    if (textContent === t(`camera.${key}`)) return;
+    clearTimeout(hinting);
+    state.textContent = t(`camera.${key}`);
+    hinting = setTimeout(() => (state.textContent = textContent), 3000);
+  }
+
+  function setSending(on) {
+    sending = on;
+    shutter.classList.toggle("on", on);
+    shutter.setAttribute("aria-label", t(on ? "camera.stop" : "camera.start"));
+  }
+
+  async function send() {
+    shutter.disabled = true;
+    const opened = stream !== null || (await open());
+    shutter.disabled = false;
     if (!opened) return;
-    start.textContent = t("camera.stop");
-    start.className = "";
+    setSending(true);
     keepAwake();
     connect();
   }
 
   function stop() {
     hangUp();
-    for (const track of stream.getTracks()) track.stop();
-    stream = null;
-    video.srcObject = null;
+    setSending(false);
     awake?.release().catch(() => {});
     awake = null;
-    flip.hidden = true;
-    findZoom(null);
-    start.textContent = t("camera.start");
-    start.className = "primary";
     say("ready");
   }
 
@@ -102,97 +147,168 @@ function film() {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { ...WANTED, facingMode: facing, zoom: true } });
     } catch (error) {
-      stream = null;
-      say(error.name === "NotAllowedError" ? "denied" : "missing", "fault");
+      closed(error.name === "NotAllowedError" ? "denied" : "missing");
       return false;
     }
     const [track] = stream.getVideoTracks();
     track.contentHint = "motion";
     // The system took the camera away, for a call or another app.
     track.addEventListener("ended", () => {
-      if (stream?.getTracks().includes(track)) stop();
+      if (stream?.getTracks().includes(track)) closed("missing");
     });
     video.srcObject = stream;
-    findZoom(track);
     // A picture of oneself is expected as in a mirror; Xhape gets it as it is.
     video.classList.toggle("mirror", facing === "user");
+    lens = lensOf(track, facing);
+    showLens();
     const cameras = await navigator.mediaDevices.enumerateDevices();
     flip.hidden = cameras.filter(({ kind }) => kind === "videoinput").length < 2;
     return true;
   }
 
-  /** Shows the zoom of `track`, if it has one. */
-  function findZoom(track) {
-    const { min, max } = track?.getCapabilities?.().zoom ?? {};
-    zoom = null;
-    lens.hidden = !(max > min);
-    video.classList.toggle("pinch", !lens.hidden);
-    if (lens.hidden) return;
-    // Each part of the slider multiplies the zoom by the same, so that a long range is as fine near its start.
-    const shift = min > 0 ? 0 : 1 - min;
-    const ratio = (max + shift) / (min + shift);
-    zoom = {
-      track,
-      min,
-      max,
-      value: track.getSettings().zoom ?? min,
-      busy: false,
-      // A phone counts in times, a webcam often in hundredths.
-      unit: min >= 10 ? min : 1,
-      at: (part) => (min + shift) * ratio ** part - shift,
-      part: (value) => Math.log((value + shift) / (min + shift)) / Math.log(ratio),
-    };
-    showZoom();
+  /** There is no camera, for the reason `why`. */
+  function closed(why) {
+    stop();
+    stream = null;
+    lens = null;
+    video.srcObject = null;
+    flip.hidden = true;
+    showLens();
+    say(why, "fault");
   }
 
+  function showLens() {
+    stops.hidden = !lens?.zoom;
+    stops.replaceChildren(
+      ...(lens?.zoom?.stops ?? []).map((stop) => el("button", { onclick: () => zoomTo(stop) }, el("span"))),
+    );
+    if (lens?.zoom) showZoom();
+    focusKey.hidden = !lens?.focus;
+    setFocusing("auto");
+  }
+
+  /** The key of the nearest stop below says the zoom there is; the others, where they lead. */
   function showZoom() {
-    factor.textContent = `${(zoom.value / zoom.unit).toFixed(1)}×`;
-    slider.value = zoom.part(zoom.value) * ZOOM_STEPS;
-    slider.setAttribute("aria-valuetext", factor.textContent);
+    const { times, stops: all } = lens.zoom;
+    const on = Math.max(0, all.findLastIndex((stop) => stop <= times + 0.05));
+    [...stops.children].forEach((key, at) => {
+      key.classList.toggle("on", at === on);
+      key.setAttribute("aria-pressed", at === on);
+      key.firstChild.textContent = at === on ? `${short(times)}×` : short(all[at]);
+    });
   }
 
-  /** Moves the zoom to `value`. The camera takes a while, so it is only asked for the last one. */
-  async function zoomTo(value) {
-    const mine = zoom;
-    mine.value = Math.min(mine.max, Math.max(mine.min, value));
+  function zoomTo(times) {
+    lens.zoom.to(times);
     showZoom();
-    if (mine.busy) return;
-    mine.busy = true;
-    let asked;
-    while (asked !== mine.value && mine === zoom) {
-      asked = mine.value;
-      // One it does not take leaves the camera where it was.
-      await mine.track.applyConstraints({ advanced: [{ zoom: asked }] }).catch(() => {});
-    }
-    mine.busy = false;
+    // The point was one of the picture before.
+    if (focusing === "point") setFocusing("auto");
   }
 
-  /** Two fingers on the picture move the zoom too. */
-  function pinch() {
+  function setFocusing(how) {
+    focusing = how;
+    distance.hidden = how !== "hand";
+    if (how !== "point") mark.hidden = true;
+    focusKey.textContent = how === "hand" ? "MF" : "AF";
+    focusKey.classList.toggle("on", how !== "auto");
+    focusKey.setAttribute("aria-label", t(`camera.focus.${how}`));
+    focusKey.disabled = how === "auto" && !lens?.focus?.byHand;
+  }
+
+  /** From automatic to by hand, and from anything else back to automatic. */
+  function changeFocus() {
+    if (focusing === "auto") {
+      setFocusing("hand");
+      reach.value = lens.focus.part * FOCUS_STEPS;
+      lens.focus.to(lens.focus.part);
+    } else {
+      lens.focus.auto();
+      setFocusing("auto");
+    }
+  }
+
+  /** Focuses on what was touched. */
+  function focusAt({ clientX, clientY }) {
+    if (!lens) return;
+    if (!lens.focus?.byPoint) {
+      hint("focus.none");
+      return;
+    }
+    const box = video.getBoundingClientRect();
+    const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+    const across = (clientX - box.left - box.width / 2) / (video.videoWidth * scale) + 0.5;
+    const y = (clientY - box.top - box.height / 2) / (video.videoHeight * scale) + 0.5;
+    // Beside the picture, on the black.
+    if (!(across >= 0 && across <= 1 && y >= 0 && y <= 1)) return;
+    lens.focus.at(facing === "user" ? 1 - across : across, y);
+    setFocusing("point");
+    mark.style.left = `${clientX - box.left}px`;
+    mark.style.top = `${clientY - box.top}px`;
+    // It closes on the point again each time.
+    mark.hidden = true;
+    void mark.offsetWidth;
+    mark.hidden = false;
+  }
+
+  /** One finger on the picture focuses, and two move the zoom. */
+  function touch() {
     const fingers = new Map();
+    let tap = null;
     let from = null;
     const apart = () => {
       const [a, b] = [...fingers.values()];
       return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     };
     const follow = () => {
-      from = zoom && fingers.size === 2 ? { apart: Math.max(1, apart()), value: zoom.value } : null;
+      from = lens?.zoom && fingers.size === 2 ? { apart: Math.max(1, apart()), times: lens.zoom.times } : null;
     };
-    video.addEventListener("pointerdown", (event) => {
+    picture.addEventListener("pointerdown", (event) => {
       fingers.set(event.pointerId, event);
+      tap = fingers.size === 1 ? event : null;
       follow();
     });
-    video.addEventListener("pointermove", (event) => {
+    picture.addEventListener("pointermove", (event) => {
       if (!fingers.has(event.pointerId)) return;
       fingers.set(event.pointerId, event);
-      if (from && zoom) zoomTo((from.value * apart()) / from.apart);
+      if (tap && moved(tap, event)) tap = null;
+      if (from && lens?.zoom) zoomTo((from.times * apart()) / from.apart);
     });
     for (const kind of ["pointerup", "pointercancel", "pointerleave"]) {
-      video.addEventListener(kind, (event) => {
+      picture.addEventListener(kind, (event) => {
+        if (kind === "pointerup" && tap) focusAt(event);
+        tap = null;
         fingers.delete(event.pointerId);
         follow();
       });
     }
+  }
+
+  /** A finger that slides along the keys of the zoom moves it through what is between them. */
+  function drag() {
+    let from = null;
+    let slid = false;
+    stops.addEventListener("pointerdown", (event) => {
+      from = { clientX: event.clientX, clientY: event.clientY, times: lens.zoom.times };
+      slid = false;
+    });
+    stops.addEventListener("pointermove", (event) => {
+      if (!from || !lens?.zoom || (!slid && !moved(from, event))) return;
+      if (!slid) stops.setPointerCapture(event.pointerId);
+      slid = true;
+      // On its side the phone has the keys in a column, the largest on top.
+      const upright = stops.clientWidth > stops.clientHeight;
+      const slide = upright ? event.clientX - from.clientX : from.clientY - event.clientY;
+      zoomTo(from.times * 2 ** (slide / DOUBLE_PX));
+    });
+    for (const kind of ["pointerup", "pointercancel"]) stops.addEventListener(kind, () => (from = null));
+    stops.addEventListener(
+      "click",
+      (event) => {
+        if (slid) event.stopPropagation();
+        slid = false;
+      },
+      true,
+    );
   }
 
   async function turnRound() {
@@ -204,14 +320,7 @@ function film() {
     for (const track of old.getTracks()) track.stop();
     const opened = await open();
     flip.disabled = false;
-    if (!opened) {
-      stream = old;
-      const fault = state.textContent;
-      stop();
-      state.textContent = fault;
-      state.dataset.look = "fault";
-      return;
-    }
+    if (!opened) return;
     const sender = peer?.getSenders()[0];
     if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]).catch(connect);
   }
@@ -292,6 +401,6 @@ function film() {
 
   document.addEventListener("visibilitychange", () => {
     // The lock is lost whenever the page is left.
-    if (document.visibilityState === "visible" && stream) keepAwake();
+    if (document.visibilityState === "visible" && sending) keepAwake();
   });
 }
