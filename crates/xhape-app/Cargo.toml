@@ -1,6 +1,6 @@
 [package]
 name = "xhape-app"
-version = "0.12.0"
+version = "0.12.1"
 license = "GPL-3.0-or-later"
 description = "The application API the UI calls: runtime state, one method per operation, the event bus and platform paths"
 edition = "2024"
