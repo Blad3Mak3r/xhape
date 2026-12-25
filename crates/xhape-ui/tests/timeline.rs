@@ -881,6 +881,27 @@ fn the_blocks_of_the_clips_should_draw_and_their_handles_should_edit() {
         view.lanes().lanes[lane].items[index].envelope[1].at,
         200_000
     );
+    use xhape_app::timeline_view::context;
+    // The menu of the point types its value, with or without the unit.
+    let spot = view.context_spot(&window, 2, (at(200.0), top + y18), 0);
+    assert!(
+        matches!(spot, context::Spot::Point { index: 1, .. }),
+        "{spot:?}"
+    );
+    for (typed, value) in [("-6,5 dB", Some(-6.5)), ("loud", None)] {
+        view.type_point(&window, &clip_id, xhape_project::ClipCurve::Volume, 1);
+        let data = window.global::<TimelineData>();
+        assert_eq!(data.get_rename_text(), "-18.0 dB");
+        let to = match view.rename_request(&window, typed) {
+            Some(Request::EnvelopeMove { at, value, .. }) => {
+                assert_eq!(at, 200_000);
+                Some(value)
+            }
+            _ => None,
+        };
+        assert_eq!(to, value);
+        assert!(!data.get_rename_on());
+    }
     // Pressing the point shows the handles that bend the line on both sides of it; a straight one has them on its thirds.
     view.press(&window, at(200.0), top + y18, none);
     assert!(view.release(&window).is_none());

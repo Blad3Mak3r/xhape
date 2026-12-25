@@ -1443,6 +1443,30 @@ msgctxt "envelope.point"
 msgid "Volume point {0} of {1}, {2} dB"
 msgstr "Punto de volumen {0} de {1}, {2} dB"
 
+msgctxt "envelope.point.type"
+msgid "Set value…"
+msgstr "Escribir valor…"
+
+msgctxt "envelope.point.full"
+msgid "Full volume (0 dB)"
+msgstr "Volumen normal (0 dB)"
+
+msgctxt "envelope.point.none"
+msgid "Silence"
+msgstr "Silencio"
+
+msgctxt "opacity.point.full"
+msgid "Fully visible (100 %)"
+msgstr "Visible del todo (100 %)"
+
+msgctxt "opacity.point.none"
+msgid "Invisible (0 %)"
+msgstr "Invisible (0 %)"
+
+msgctxt "envelope.point.playhead"
+msgid "Move to the playhead"
+msgstr "Mover al cabezal"
+
 msgctxt "envelope.removePoint"
 msgid "Remove point"
 msgstr "Quitar punto"

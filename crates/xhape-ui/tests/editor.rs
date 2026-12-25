@@ -65,6 +65,7 @@ fn every_word_the_context_menus_use_should_have_its_text() {
     use xhape_app::timeline_view::context::{Spot, menu};
     use xhape_app::timeline_view::lanes::Kind;
     use xhape_app::timeline_view::rails::Item;
+    use xhape_project::{ClipCurve, CurvePoint, EnvCurve};
     i_slint_backend_testing::init_no_event_loop();
     let window = EditorWindow::new().unwrap();
     let words = window.global::<Words>();
@@ -93,6 +94,20 @@ fn every_word_the_context_menus_use_should_have_its_text() {
         },
         Spot::Tracks { playhead: 0 },
     ];
+    for of in [ClipCurve::Volume, ClipCurve::Opacity] {
+        spots.push(Spot::Point {
+            id: "c".into(),
+            of,
+            index: 0,
+            point: CurvePoint {
+                at: 0,
+                value: 1.0,
+                curve: EnvCurve::Linear,
+            },
+            next: true,
+            playhead: Some(1),
+        });
+    }
     for kind in kinds {
         for muted in [false, true] {
             spots.push(Spot::Item {

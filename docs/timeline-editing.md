@@ -75,7 +75,7 @@ so that it stands out over the picture or the waveform:
 | Click a point | Shows the handles that bend the curve on both sides of it. |
 | Drag a handle | Bends that stretch of the curve. Each handle belongs to a point and goes with it when you move it. |
 | Double-click a handle | Makes that stretch straight again. |
-| Right-click a point | Chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
+| Right-click a point | Types its exact value, sets it to full or to nothing, moves it to the playhead, chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
 
 The curves multiply the track's fader. Points belong to the media, so they stay in place on it when
 you move, trim or split the clip. The Inspector has a button to remove each curve.

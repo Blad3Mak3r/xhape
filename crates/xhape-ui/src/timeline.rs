@@ -79,6 +79,8 @@ enum Naming {
     Track(String),
     Clip(String),
     Timeline(String),
+    /// The value of a point of a curve of a clip.
+    Point(String, ClipCurve, usize),
 }
 
 /// What the timeline of the window is showing, and the models it writes into.

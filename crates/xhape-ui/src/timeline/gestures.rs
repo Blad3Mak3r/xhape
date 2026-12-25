@@ -273,26 +273,36 @@ impl TimelineView {
         self.gesture = gesture;
     }
 
-    /// Beside the point that is dragged, what it says: its value, or `text`.
-    fn show_value(&self, window: &EditorWindow, (l, i): (usize, usize), text: Option<String>) {
-        let data = window.global::<TimelineData>();
-        data.set_value_text("".into());
+    /// The value of a point of a curve of the clip `i` of the lane `l`, and where it is in content pixels.
+    pub(super) fn point_at(
+        &self,
+        (l, i): (usize, usize),
+        of: ClipCurve,
+        index: usize,
+    ) -> Option<(f32, (f64, f64))> {
         let lane = &self.lanes.lanes[l];
         let item = &lane.items[i];
-        let Some((of, index)) = self.chosen(&item.id) else {
-            return;
-        };
-        let strip = lane
+        let (strip, _) = lane
             .curves(item, self.px)
             .into_iter()
-            .find_map(|(strip, _)| (strip.of == of).then_some(strip));
-        let (Some(strip), Some(point)) = (strip, item.points(of).get(index)) else {
-            return;
-        };
+            .find(|(strip, _)| strip.of == of)?;
+        let point = item.points(of).get(index)?;
         let frame = item.start - strip.g.offset + point.at as f64 / 1000.0;
-        data.set_value_x(len(frame_x(frame, self.px)));
-        data.set_value_y(len(lane.y + CLIP_INSET / 2.0 + strip.y(point.value)));
-        data.set_value_text(text.unwrap_or_else(|| strip.text(point.value)).into());
+        let y = lane.y + CLIP_INSET / 2.0 + strip.y(point.value);
+        Some((point.value, (frame_x(frame, self.px), y)))
+    }
+
+    /// Beside the point that is dragged, what it says: its value, or `text`.
+    fn show_value(&self, window: &EditorWindow, at: (usize, usize), text: Option<String>) {
+        let data = window.global::<TimelineData>();
+        data.set_value_text("".into());
+        let chosen = self.chosen(&self.lanes.lanes[at.0].items[at.1].id);
+        let found = chosen.and_then(|(of, index)| Some((of, self.point_at(at, of, index)?)));
+        if let Some((of, (value, (x, y)))) = found {
+            data.set_value_x(len(x));
+            data.set_value_y(len(y));
+            data.set_value_text(text.unwrap_or_else(|| blocks::value_text(of, value)).into());
+        }
     }
 
     /// The boxes the items `ids` would fill moved by `delta` frames.

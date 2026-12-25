@@ -33,12 +33,13 @@ impl TimelineView {
         let (cx, cy) = (x + self.scroll_x, y + self.scroll_y);
         if let Some((l, i, Handle::Point(of, index), _)) = self.grip_at(cx, cy) {
             let item = &self.lanes.lanes[l].items[i];
-            return Where::Point {
-                id: item.id.clone(),
-                of,
-                index,
-                curve: item.points(of)[index].curve,
-            };
+            let spot = context::point_spot(item, of, index, playhead);
+            if let Some(spot) = spot {
+                // Its handles show, as after a click on it.
+                self.selected_point = Some((item.id.clone(), of, index));
+                self.update(window);
+                return spot;
+            }
         }
         let Some(hit) = self.lanes.hit(self.px, cx, cy) else {
             return Where::Empty { playhead, snap };
@@ -153,6 +154,28 @@ impl TimelineView {
         data.set_rename_x(len(x));
         data.set_rename_y(len(y));
         data.set_rename_w(len(w));
+    }
+
+    /// Shows the field that types the value of a point of the clip `id`, over the point.
+    pub fn type_point(&mut self, window: &EditorWindow, id: &str, of: ClipCurve, index: usize) {
+        let Some(&at) = self.lanes.index.get(id) else {
+            return;
+        };
+        let Some((value, (x, y))) = self.point_at(at, of, index) else {
+            return;
+        };
+        let naming = Naming::Point(id.to_owned(), of, index);
+        self.start_naming(window, naming, 2, &blocks::value_text(of, value));
+        let data = window.global::<TimelineData>();
+        data.set_rename_x(len(x + 10.0));
+        // Over the point, or under it at the top of the view.
+        let above = y - 34.0;
+        data.set_rename_y(len(if above < self.scroll_y {
+            y + 10.0
+        } else {
+            above
+        }));
+        data.set_rename_w(len(0.0));
     }
 
     /// Shows the field that types over the name of the tab `index`, which is `id` and is called `name`.

@@ -4,10 +4,12 @@
 //! the window only forwards the click and draws what this answers. The rows are the generic ones of
 //! [`super::rails`], so the window shows them the way it shows the menus of the rails.
 
-use xhape_project::{ClipCurve, CueTrackKind, EnvCurve};
+use xhape_project::{
+    ClipCurve, CueTrackKind, CurvePoint, ENVELOPE_MIN_DB, ENVELOPE_TICKS_PER_FRAME, EnvCurve,
+};
 
 use super::edit::{NewTrack, Request};
-use super::lanes::Kind;
+use super::lanes::{Item as Clip, Kind};
 use super::rails::{Action, Item};
 
 /// What a right click landed on. Frames count from the origin of the timeline.
@@ -31,12 +33,16 @@ pub enum Spot {
         playhead: u64,
         snap: bool,
     },
-    /// A point of a curve of a clip: the curve to the next point, and removing it.
+    /// A point of a curve of a clip: its value, its place, the curve to the next point, and removing it.
     Point {
         id: String,
         of: ClipCurve,
         index: usize,
-        curve: EnvCurve,
+        point: CurvePoint,
+        /// Whether a point follows, for the curve to go to.
+        next: bool,
+        /// The playhead, in ticks of the file, when the point can go there: in the clip and between its neighbours.
+        playhead: Option<u64>,
     },
     /// A track header; the rows that add something do it at the playhead.
     Header {
@@ -171,6 +177,26 @@ fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
     Some(row(key, action))
 }
 
+/// A right click on the point `index` of a curve of `item`, with the playhead at the frame `playhead`.
+pub fn point_spot(item: &Clip, of: ClipCurve, index: usize, playhead: u64) -> Option<Spot> {
+    let points = item.points(of);
+    let point = points.get(index)?.clone();
+    let next = points.get(index + 1);
+    let into = playhead as f64 - item.start;
+    let tick = (into + item.offset_frames as f64) * ENVELOPE_TICKS_PER_FRAME as f64;
+    let tick = tick.max(0.0) as u64;
+    let after = index.checked_sub(1).is_none_or(|i| points[i].at < tick);
+    let free = after && next.is_none_or(|next| tick < next.at) && tick != point.at;
+    Some(Spot::Point {
+        id: item.id.clone(),
+        of,
+        index,
+        point,
+        next: next.is_some(),
+        playhead: (free && (0.0..=item.len).contains(&into)).then_some(tick),
+    })
+}
+
 /// The rows of the menu for a right click on `spot`.
 pub fn menu(spot: &Spot) -> Vec<Item> {
     match spot {
@@ -250,8 +276,34 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
             id,
             of,
             index,
-            curve,
+            point,
+            next,
+            playhead,
         } => {
+            let to = |at: u64, value: f32| {
+                Action::Edit(Request::EnvelopeMove {
+                    id: id.clone(),
+                    of: *of,
+                    index: *index,
+                    at: at as i64,
+                    value,
+                })
+            };
+            let value_row = |key: &'static str, value: f32| Item::Row {
+                key,
+                action: to(point.at, value),
+                checked: point.value == value,
+            };
+            let [full, none] = match of {
+                ClipCurve::Volume => [
+                    value_row("envelope.point.full", 0.0),
+                    value_row("envelope.point.none", ENVELOPE_MIN_DB),
+                ],
+                ClipCurve::Opacity => [
+                    value_row("opacity.point.full", 1.0),
+                    value_row("opacity.point.none", 0.0),
+                ],
+            };
             let curve_row = |key: &'static str, this: EnvCurve| Item::Row {
                 key,
                 action: Action::Edit(Request::EnvelopeCurve {
@@ -260,24 +312,46 @@ pub fn menu(spot: &Spot) -> Vec<Item> {
                     index: *index,
                     curve: this,
                 }),
-                checked: *curve == this,
+                checked: point.curve == this,
             };
-            vec![
-                curve_row("envelope.curve.linear", EnvCurve::Linear),
-                curve_row("envelope.curve.smooth", EnvCurve::Smooth),
-                curve_row("envelope.curve.fast", EnvCurve::Fast),
-                curve_row("envelope.curve.slow", EnvCurve::Slow),
-                curve_row("envelope.curve.hold", EnvCurve::Hold),
-                Item::Rule,
+            let mut rows = vec![
                 row(
-                    "envelope.removePoint",
-                    Action::Edit(Request::EnvelopeRemove {
+                    "envelope.point.type",
+                    Action::TypePoint {
                         id: id.clone(),
                         of: *of,
                         index: *index,
-                    }),
+                    },
                 ),
-            ]
+                full,
+                none,
+                match playhead {
+                    Some(at) => row("envelope.point.playhead", to(*at, point.value)),
+                    None => Item::Off {
+                        key: "envelope.point.playhead",
+                    },
+                },
+                Item::Rule,
+            ];
+            if *next {
+                rows.extend([
+                    curve_row("envelope.curve.linear", EnvCurve::Linear),
+                    curve_row("envelope.curve.smooth", EnvCurve::Smooth),
+                    curve_row("envelope.curve.fast", EnvCurve::Fast),
+                    curve_row("envelope.curve.slow", EnvCurve::Slow),
+                    curve_row("envelope.curve.hold", EnvCurve::Hold),
+                    Item::Rule,
+                ]);
+            }
+            rows.push(row(
+                "envelope.removePoint",
+                Action::Edit(Request::EnvelopeRemove {
+                    id: id.clone(),
+                    of: *of,
+                    index: *index,
+                }),
+            ));
+            rows
         }
         Spot::Empty { playhead, snap: on } => vec![
             row(
@@ -458,6 +532,22 @@ mod tests {
         }
     }
 
+    fn clip_with_curve() -> Clip {
+        let point = |at, value, curve| CurvePoint { at, value, curve };
+        Clip {
+            id: "c".into(),
+            start: 100.0,
+            len: 200.0,
+            offset_frames: 10,
+            envelope: vec![
+                point(20_000, 0.0, EnvCurve::Linear),
+                point(50_000, -6.0, EnvCurve::Smooth),
+                point(80_000, 0.0, EnvCurve::Linear),
+            ],
+            ..Clip::default()
+        }
+    }
+
     #[test]
     fn a_clip_should_list_what_react_lists() {
         assert_eq!(
@@ -494,13 +584,9 @@ mod tests {
 
     #[test]
     fn a_point_of_the_envelope_should_offer_its_curves_and_to_go() {
-        let rows = menu(&Spot::Point {
-            id: "c".into(),
-            of: ClipCurve::Volume,
-            index: 2,
-            curve: EnvCurve::Smooth,
-        });
-        assert_eq!(rows.len(), 7);
+        let clip = clip_with_curve();
+        let rows = menu(&point_spot(&clip, ClipCurve::Volume, 1, 0).unwrap());
+        assert_eq!(rows.len(), 12);
         let checked: Vec<_> = rows
             .iter()
             .filter_map(|row| match row {
@@ -514,10 +600,29 @@ mod tests {
         assert!(matches!(
             rows.last(),
             Some(Item::Row {
-                action: Action::Edit(Request::EnvelopeRemove { index: 2, .. }),
+                action: Action::Edit(Request::EnvelopeRemove { index: 1, .. }),
                 ..
             })
         ));
+        // Nothing follows the last one.
+        let last = menu(&point_spot(&clip, ClipCurve::Volume, 2, 0).unwrap());
+        assert!(!keys(&last).iter().any(|key| key.contains(".curve.")));
+    }
+
+    #[test]
+    fn a_point_should_go_to_the_playhead_only_between_its_neighbours() {
+        let clip = clip_with_curve();
+        let to = |index, playhead| match point_spot(&clip, ClipCurve::Volume, index, playhead) {
+            Some(Spot::Point { playhead, .. }) => playhead,
+            other => panic!("a point, not {other:?}"),
+        };
+        // The clip starts at the frame 100 and skips 10 frames of its file.
+        assert_eq!(to(1, 130), Some(40_000));
+        assert_eq!(to(1, 110), None, "on the point before");
+        assert_eq!(to(1, 180), None, "past the one after");
+        assert_eq!(to(2, 180), Some(90_000));
+        assert_eq!(to(2, 400), None, "out of the clip");
+        assert_eq!(to(0, 50), None, "before the clip");
     }
 
     #[test]
