@@ -1,9 +1,9 @@
-// The zoom and the focus of a camera, as far as the browser lets a page move them. Safari moves only the zoom; Chrome on
-// Android moves both.
+// The zoom, the focus and the light of a camera, as far as the browser lets a page move them. Safari moves no focus; Chrome
+// on Android moves all three.
 
 const between = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
-/** The lens of `track`, a camera that looks where `facing` says. `zoom` and `focus` are null when a page cannot move them. */
+/** The lens of `track`, a camera that looks where `facing` says. What a page cannot move is null. */
 export function lensOf(track, facing) {
   const can = track.getCapabilities?.() ?? {};
   const now = track.getSettings();
@@ -24,7 +24,8 @@ export function lensOf(track, facing) {
     busy = false;
   }
 
-  return { zoom: zoomOf(can, now, ask), focus: focusOf(can, now, ask, facing) };
+  const light = can.torch ? (on) => ask({ torch: on }) : null;
+  return { zoom: zoomOf(can, now, ask), focus: focusOf(can, now, ask, facing), light };
 }
 
 function zoomOf({ zoom: range }, now, ask) {
@@ -35,7 +36,7 @@ function zoomOf({ zoom: range }, now, ask) {
     /** How many times larger than the normal picture. */
     times: (now.zoom ?? range.min) / unit,
     /** The ones that have a key, as many as fit under a thumb. */
-    stops: [range.min / unit, 1, 2, 5, 10]
+    stops: [range.min / unit, 1, 2, 4, 8]
       .filter((stop, at, all) => stop > 0 && all.indexOf(stop) === at && stop * unit === between(stop * unit, range))
       .sort((a, b) => a - b),
     to(times) {

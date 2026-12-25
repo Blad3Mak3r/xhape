@@ -18,10 +18,11 @@ const MAX_BITRATE = 10_000_000;
 const FOCUS_STEPS = 1000;
 /** How far a finger slides along the zoom to double it. */
 const DOUBLE_PX = 70;
+const drawn = (paths) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 /** Two arrows that go round. */
-const TURN = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"
-  stroke-linecap="square" aria-hidden="true"><path d="M4.5 10.5a8 8 0 0 1 14-3M19.5 13.5a8 8 0 0 1-14 3"/><path
-  d="M19 3v4.7h-4.7M5 21v-4.7h4.7"/></svg>`;
+const TURN = drawn('<path d="M4.4 10.4a8 8 0 0 1 14.4-2.7M19.6 13.6a8 8 0 0 1-14.4 2.7M19.2 4v4h-4M4.8 20v-4h4"/>');
+const LIGHT = drawn('<path d="M13.2 3 6 13.4h5.2L10.4 21 18 10.2h-5.6z"/>');
 const RETRY_MS = 2000;
 /** How long a connection may take to be made. */
 const CONNECT_MS = 10_000;
@@ -50,7 +51,14 @@ function explain() {
 const moved = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > 8;
 
 /** A zoom with one decimal at most, as its language writes it. */
-const short = (times) => times.toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 });
+const short = (times) =>
+  times.toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 }).replace(/^0(?=\D)/, "");
+
+/** `ms` as hours, minutes and seconds. */
+function clock(ms) {
+  const part = (unit, at) => String(Math.floor(ms / 1000 / unit) % (at ? 60 : 100)).padStart(2, "0");
+  return [3600, 60, 1].map(part).join(":");
+}
 
 function film() {
   let facing = "environment";
@@ -67,9 +75,16 @@ function film() {
   /** Counts the attempts, so that one that was overtaken does nothing more. */
   let turn = 0;
   let hinting = 0;
+  /** When it began to send, and what moves its clock. */
+  let began = 0;
+  let ticking = 0;
 
   const state = el("output", { role: "status" });
-  document.getElementById("who").replaceChildren(state);
+  /** How the picture leaves: its lines, how long it has been live and its pictures a second. */
+  const lines = el("b");
+  const since = el("time", { role: "timer", "aria-live": "off" }, clock(0));
+  const rate = el("b");
+  const readings = el("div", { className: "band top" }, el("span", {}, lines, "p"), since, el("span", {}, rate, "fps"));
   const video = el("video", { muted: true, autoplay: true, playsInline: true });
   const mark = el("span", { className: "mark", hidden: true });
   const picture = el("div", { className: "picture" }, video, mark);
@@ -87,14 +102,26 @@ function film() {
     reach,
     el("span", {}, t("camera.focus.far")),
   );
-  const focusKey = el("button", { className: "round focus", onclick: changeFocus, hidden: true });
+  const focusKey = el("button", { className: "round focus", onclick: changeFocus });
+  const lightKey = el("button", { className: "round light", "aria-label": t("camera.light"), onclick: changeLight });
+  lightKey.insertAdjacentHTML("beforeend", LIGHT);
+  const back = el("a", { className: "round back", href: home, "aria-label": "Xhape" });
+  back.append(el("img", { src: "/icon.svg", alt: "", width: 28, height: 28 }));
   const shutter = el("button", { className: "shutter", onclick: () => (sending ? stop() : send()) });
   const flip = el("button", { className: "round flip", "aria-label": t("camera.flip"), onclick: turnRound, hidden: true });
   flip.insertAdjacentHTML("beforeend", TURN);
+  document.getElementById("bar").hidden = true;
   view.className = "camera";
   view.replaceChildren(
     picture,
-    el("div", { className: "controls" }, distance, stops, el("div", { className: "keys" }, focusKey, shutter, flip)),
+    readings,
+    el(
+      "div",
+      { className: "controls" },
+      distance,
+      stops,
+      el("div", { className: "band keys" }, focusKey, shutter, lightKey, back, state, flip),
+    ),
   );
   touch();
   drag();
@@ -121,6 +148,13 @@ function film() {
   function setSending(on) {
     sending = on;
     shutter.classList.toggle("on", on);
+    clearInterval(ticking);
+    since.textContent = clock(0);
+    since.classList.toggle("on", on);
+    if (on) {
+      began = Date.now();
+      ticking = setInterval(() => (since.textContent = clock(Date.now() - began)), 500);
+    }
     shutter.setAttribute("aria-label", t(on ? "camera.stop" : "camera.start"));
   }
 
@@ -161,6 +195,9 @@ function film() {
     video.classList.toggle("mirror", facing === "user");
     lens = lensOf(track, facing);
     showLens();
+    const { width, height, frameRate } = track.getSettings();
+    lines.textContent = width && height ? Math.min(width, height) : "–";
+    rate.textContent = frameRate ? Math.round(frameRate) : "–";
     const cameras = await navigator.mediaDevices.enumerateDevices();
     flip.hidden = cameras.filter(({ kind }) => kind === "videoinput").length < 2;
     return true;
@@ -183,7 +220,10 @@ function film() {
       ...(lens?.zoom?.stops ?? []).map((stop) => el("button", { onclick: () => zoomTo(stop) }, el("span"))),
     );
     if (lens?.zoom) showZoom();
-    focusKey.hidden = !lens?.focus;
+    focusKey.hidden = !lens;
+    lightKey.hidden = !lens?.light;
+    lightKey.classList.remove("on");
+    lightKey.setAttribute("aria-pressed", false);
     setFocusing("auto");
   }
 
@@ -191,6 +231,8 @@ function film() {
   function showZoom() {
     const { times, stops: all } = lens.zoom;
     const on = Math.max(0, all.findLastIndex((stop) => stop <= times + 0.05));
+    // The one in use stays in the middle, over the button.
+    stops.style.setProperty("--off", (all.length - 1) / 2 - on);
     [...stops.children].forEach((key, at) => {
       key.classList.toggle("on", at === on);
       key.setAttribute("aria-pressed", at === on);
@@ -211,13 +253,16 @@ function film() {
     if (how !== "point") mark.hidden = true;
     focusKey.textContent = how === "hand" ? "MF" : "AF";
     focusKey.classList.toggle("on", how !== "auto");
-    focusKey.setAttribute("aria-label", t(`camera.focus.${how}`));
-    focusKey.disabled = how === "auto" && !lens?.focus?.byHand;
+    focusKey.setAttribute("aria-label", t(`camera.focus.${lens?.focus ? how : "none"}`));
   }
 
   /** From automatic to by hand, and from anything else back to automatic. */
   function changeFocus() {
     if (focusing === "auto") {
+      if (!lens.focus?.byHand) {
+        hint(lens.focus ? "focus.touch" : "focus.none");
+        return;
+      }
       setFocusing("hand");
       reach.value = lens.focus.part * FOCUS_STEPS;
       lens.focus.to(lens.focus.part);
@@ -225,6 +270,12 @@ function film() {
       lens.focus.auto();
       setFocusing("auto");
     }
+  }
+
+  function changeLight() {
+    const on = lightKey.classList.toggle("on");
+    lightKey.setAttribute("aria-pressed", on);
+    lens.light(on);
   }
 
   /** Focuses on what was touched. */
@@ -236,7 +287,9 @@ function film() {
     }
     const box = video.getBoundingClientRect();
     const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
-    const across = (clientX - box.left - box.width / 2) / (video.videoWidth * scale) + 0.5;
+    // In landscape the picture starts at the left (see style.css).
+    const left = matchMedia("(orientation: landscape)").matches ? 0 : (box.width - video.videoWidth * scale) / 2;
+    const across = (clientX - box.left - left) / (video.videoWidth * scale);
     const y = (clientY - box.top - box.height / 2) / (video.videoHeight * scale) + 0.5;
     // Beside the picture, on the black.
     if (!(across >= 0 && across <= 1 && y >= 0 && y <= 1)) return;
@@ -250,7 +303,7 @@ function film() {
     mark.hidden = false;
   }
 
-  /** One finger on the picture focuses, and two move the zoom. */
+  /** One finger on the picture focuses, and two move the zoom, wherever they are on the screen. */
   function touch() {
     const fingers = new Map();
     let tap = null;
@@ -262,19 +315,21 @@ function film() {
     const follow = () => {
       from = lens?.zoom && fingers.size === 2 ? { apart: Math.max(1, apart()), times: lens.zoom.times } : null;
     };
-    picture.addEventListener("pointerdown", (event) => {
+    view.addEventListener("pointerdown", (event) => {
       fingers.set(event.pointerId, event);
-      tap = fingers.size === 1 ? event : null;
+      tap = fingers.size === 1 && picture.contains(event.target) ? event : null;
       follow();
     });
-    picture.addEventListener("pointermove", (event) => {
+    view.addEventListener("pointermove", (event) => {
       if (!fingers.has(event.pointerId)) return;
       fingers.set(event.pointerId, event);
       if (tap && moved(tap, event)) tap = null;
       if (from && lens?.zoom) zoomTo((from.times * apart()) / from.apart);
     });
+    // Safari would also enlarge the page.
+    document.addEventListener("gesturestart", (event) => event.preventDefault());
     for (const kind of ["pointerup", "pointercancel", "pointerleave"]) {
-      picture.addEventListener(kind, (event) => {
+      view.addEventListener(kind, (event) => {
         if (kind === "pointerup" && tap) focusAt(event);
         tap = null;
         fingers.delete(event.pointerId);
@@ -292,7 +347,7 @@ function film() {
       slid = false;
     });
     stops.addEventListener("pointermove", (event) => {
-      if (!from || !lens?.zoom || (!slid && !moved(from, event))) return;
+      if (!event.isPrimary || !from || !lens?.zoom || (!slid && !moved(from, event))) return;
       if (!slid) stops.setPointerCapture(event.pointerId);
       slid = true;
       // On its side the phone has the keys in a column, the largest on top.
