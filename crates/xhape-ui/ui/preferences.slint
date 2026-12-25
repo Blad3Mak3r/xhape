@@ -54,6 +54,7 @@ export component PreferencesWindow inherits BaseWindow {
     in property <bool> web-page;
     /// Where the web remote is opened, while it listens, and the same as a QR code.
     in property <string> web-url;
+    in property <string> web-other-url;
     in property <image> web-qr;
     private property <string> banned;
     private property <ProjectRoute> removal;
@@ -194,13 +195,24 @@ export component PreferencesWindow inherits BaseWindow {
                             spacing: Theme.space-lg;
                             // Light around the code, or no camera reads it.
                             Rectangle {
-                                width: 148px; height: 148px; background: white;
-                                Image { source: root.web-qr; width: 132px; height: 132px; image-rendering: pixelated; accessible-role: none; }
+                                width: 164px; height: 164px; background: white;
+                                // Whole pixels for each square, or some are wider than others.
+                                Image { source: root.web-qr; width: self.source.width * 4px; height: self.width; image-rendering: pixelated; accessible-role: none; }
+                                // It hides nine squares each way: the code has enough correction for it.
+                                Rectangle {
+                                    width: 36px; height: 36px; background: white;
+                                    Image { source: @image-url("xhape-symbol.svg"); colorize: black; width: 32px; height: 32px; accessible-role: none; }
+                                }
                             }
                             VerticalLayout {
                                 alignment: center; spacing: Theme.space-sm;
                                 Text { text: @tr("prefs.web.open" => "Open this address on the other device"); color: Theme.ink-dim; }
                                 url := TextInput { text: root.web-url; read-only: true; color: Theme.phosphor; font-size: 20px; font-family: Theme.font-measure; accessible-label: @tr("prefs.web.open" => "Open this address on the other device"); }
+                                if root.web-other-url != "": VerticalLayout {
+                                    spacing: Theme.space-xs;
+                                    Text { text: @tr("prefs.web.other" => "If the device does not find it, use this one"); color: Theme.ink-dim; }
+                                    TextInput { text: root.web-other-url; read-only: true; color: Theme.ink; font-family: Theme.font-measure; accessible-label: @tr("prefs.web.other" => "If the device does not find it, use this one"); }
+                                }
                                 Text { text: @tr("prefs.web.same" => "It has to be on the same network as this computer."); color: Theme.ink-dim; font-size: Theme.text-status; }
                             }
                         }

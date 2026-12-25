@@ -321,7 +321,7 @@ impl Data {
         w.set_voices(page == Page::Voice);
         w.set_web_page(page == Page::Web);
         let web = self.web.as_ref().filter(|_| page == Page::Web);
-        web::draw_address(w, web.and_then(|web| web.url.as_deref()));
+        web::draw_address(w, web);
         let mut rows = vec![];
         let field = |id: &str, title: SharedString, value: String| PreferenceRow {
             id: id.into(),
@@ -1835,6 +1835,7 @@ mod tests {
             host: "10.0.0.9".into(),
         }];
         state.web = Some(WebView {
+            name_url: None,
             prefs: Default::default(),
             state: LinkState::Listening("8090".into()),
             url: Some("http://192.168.1.10:8090".into()),

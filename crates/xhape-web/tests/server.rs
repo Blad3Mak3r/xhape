@@ -52,6 +52,7 @@ impl Show for Fake {
 struct Bench {
     show: Arc<Fake>,
     devices: Arc<Devices>,
+    certificates: Arc<Certificates>,
     server: Server,
 }
 
@@ -66,16 +67,18 @@ impl Bench {
             cameras: Mutex::default(),
         });
         let devices = Arc::new(Devices::new(Vec::new()));
+        let certificates = Arc::new(Certificates::new(None, |_| {}).unwrap());
         let server = Server::start(
             SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
             Arc::clone(&devices),
-            Arc::new(Certificates::new(None, |_| {}).unwrap()),
+            Arc::clone(&certificates),
             Arc::clone(&show) as Arc<dyn Show>,
         )
         .unwrap();
         Self {
             show,
             devices,
+            certificates,
             server,
         }
     }
@@ -91,6 +94,11 @@ impl Bench {
 
     /// As [`Self::raw`], over HTTPS, trusting only the authority of the server.
     async fn encrypted(&self, request: &str) -> String {
+        self.encrypted_to("127.0.0.1", request).await
+    }
+
+    /// As [`Self::encrypted`], calling the server `name`, which has to be in its certificate.
+    async fn encrypted_to(&self, name: &str, request: &str) -> String {
         let page = "GET /certificate.crt HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
         let mut stream = TcpStream::connect(self.server.address()).await.unwrap();
         stream.write_all(page.as_bytes()).await.unwrap();
@@ -106,7 +114,7 @@ impl Bench {
             .with_no_client_auth();
         let stream = TcpStream::connect(self.server.address()).await.unwrap();
         let mut stream = TlsConnector::from(Arc::new(config))
-            .connect("127.0.0.1".try_into().unwrap(), stream)
+            .connect(name.to_owned().try_into().unwrap(), stream)
             .await
             .unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -364,6 +372,39 @@ async fn the_same_port_should_speak_https() {
     assert!(theirs.starts_with("HTTP/1.1 403") && !theirs.contains("access"));
     let ours = bench.encrypted(&offer(&format!("https://{host}"))).await;
     assert!(ours.starts_with("HTTP/1.1 403") && ours.ends_with("\"access\""));
+}
+
+#[tokio::test]
+async fn the_name_of_the_computer_should_be_as_good_as_its_address() {
+    let bench = Bench::new(Mode::Cue);
+    let host = bench.certificates.host();
+    let ask =
+        |host: &str| format!("GET /name HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let answer = bench
+        .encrypted_to(&host, &ask(&format!("{host}:8090")))
+        .await;
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with(&host));
+    let another = bench.raw(&ask("another.local:8090")).await;
+    assert!(another.starts_with("HTTP/1.1 403"));
+}
+
+#[tokio::test]
+async fn the_pages_kept_in_a_device_should_all_be_there() {
+    let bench = Bench::new(Mode::Cue);
+    let host = bench.server.address();
+    let ask =
+        |path: &str| format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let worker = bench.raw(&ask("/worker.js")).await;
+    let files = worker
+        .lines()
+        .find_map(|line| line.strip_prefix("const FILES = "))
+        .unwrap();
+    let files: Vec<String> = serde_json::from_str(files.trim_end_matches(';')).unwrap();
+    assert!(files.iter().any(|path| path == "/"));
+    let start = bench.raw(&ask("/")).await;
+    for script in ["/app.js", "/manifest.webmanifest", "/icon-apple.png"] {
+        assert!(start.contains(script) && files.iter().any(|path| path == script));
+    }
 }
 
 #[tokio::test]

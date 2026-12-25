@@ -9,6 +9,7 @@
 pub mod certificates;
 pub mod client;
 pub mod devices;
+pub mod name;
 pub mod neighbours;
 pub mod server;
 
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 pub use certificates::{Certificates, Kept};
 pub use client::{Kind, System};
 pub use devices::{Access, Device, Devices};
+pub use name::Announced;
 pub use neighbours::Mac;
 pub use server::Server;
 
@@ -222,13 +224,27 @@ pub trait Show: Send + Sync + 'static {
     fn devices_changed(&self);
 }
 
-/// The QR code of `text`: how many squares a side has, and whether each is dark, by rows.
+/// The QR code of `text`: how many squares a side has, and whether each is dark, by rows. It has the most correction
+/// there is, so that it is still read with a symbol over its centre,
+/// and the same size for every address of a network.
 pub fn qr(text: &str) -> Option<(usize, Vec<bool>)> {
-    let code = qrcode::QrCode::new(text).ok()?;
+    let code = qrcode::QrCode::with_version(text, qrcode::Version::Normal(4), qrcode::EcLevel::H)
+        .or_else(|_| qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::H))
+        .ok()?;
     let dark = code
         .to_colors()
         .into_iter()
         .map(|color| color == qrcode::Color::Dark)
         .collect();
     Some((code.width(), dark))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_address_should_have_a_code_of_the_same_size() {
+        for url in ["http://10.0.0.2:8090", "http://255.255.255.255:65535"] {
+            assert_eq!(super::qr(url).unwrap().0, 33);
+        }
+    }
 }

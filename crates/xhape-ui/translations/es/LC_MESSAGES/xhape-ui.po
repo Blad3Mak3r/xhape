@@ -12312,8 +12312,8 @@ msgid "Let other devices connect"
 msgstr "Permitir que otros dispositivos se conecten"
 
 msgctxt "prefs.web.onHelp"
-msgid "Only the camera of a device is encrypted: use a network you trust, better one of the show's own."
-msgstr "Solo va cifrada la cámara de un dispositivo: usa una red de confianza, mejor una propia del show."
+msgid "Only the camera and the installed app are encrypted: use a network you trust, better one of the show's own."
+msgstr "Solo van cifradas la cámara y la app instalada: usa una red de confianza, mejor una propia del show."
 
 msgctxt "prefs.web.gone"
 msgid "That network is not connected."
@@ -12434,6 +12434,10 @@ msgstr "Roles para los shows de VJ. Los de CUE tienen los suyos."
 msgctxt "prefs.web.open"
 msgid "Open this address on the other device"
 msgstr "Abre esta dirección en el otro dispositivo"
+
+msgctxt "prefs.web.other"
+msgid "If the device does not find it, use this one"
+msgstr "Si el dispositivo no la encuentra, usa esta"
 
 msgctxt "prefs.web.same"
 msgid "It has to be on the same network as this computer."

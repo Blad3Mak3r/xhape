@@ -14,7 +14,7 @@ test("both languages have the same words", () => {
 });
 
 test("every word a page asks for exists", () => {
-  for (const page of ["app", "camera", "cue", "vj"]) {
+  for (const page of ["app", "camera", "cue", "install", "vj"]) {
     const source = read(`crates/xhape-web/pages/${page}.js`);
     for (const [, key] of source.matchAll(/\b(?:t|legend)\("([^"]+)"/g)) assert.ok(key in words.en, `${page}.js: ${key}`);
   }

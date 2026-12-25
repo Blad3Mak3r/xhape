@@ -29,13 +29,14 @@ use axum::{Json, Router};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, oneshot, watch};
 use tokio::time::{MissedTickBehavior, interval, timeout};
 use tokio_rustls::TlsAcceptor;
 
-use crate::devices::{Access, Devices, Peer, Refused};
+use crate::devices::{self, Access, Devices, Peer, Refused};
 use crate::{
     Action, CameraOffer, CameraRefused, Certificates, Mode, Role, Scene, Show, client, neighbours,
 };
@@ -68,68 +69,113 @@ const COOKIE_NAME: &str = "xhape";
 const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
 
 /// The files of the pages: path, type and contents.
-const FILES: [(&str, &str, &str); 12] = [
+const FILES: [(&str, &str, &[u8]); 20] = [
     (
         "/",
         "text/html; charset=utf-8",
-        include_str!("../pages/index.html"),
+        include_bytes!("../pages/index.html"),
     ),
     (
-        "/style.css",
-        "text/css; charset=utf-8",
-        include_str!("../pages/style.css"),
-    ),
-    (
-        "/app.js",
-        "text/javascript; charset=utf-8",
-        include_str!("../pages/app.js"),
-    ),
-    (
-        "/cue.js",
-        "text/javascript; charset=utf-8",
-        include_str!("../pages/cue.js"),
-    ),
-    (
-        "/vj.js",
-        "text/javascript; charset=utf-8",
-        include_str!("../pages/vj.js"),
+        "/install",
+        "text/html; charset=utf-8",
+        include_bytes!("../pages/install.html"),
     ),
     (
         "/camera",
         "text/html; charset=utf-8",
-        include_str!("../pages/camera.html"),
+        include_bytes!("../pages/camera.html"),
+    ),
+    (
+        "/style.css",
+        "text/css; charset=utf-8",
+        include_bytes!("../pages/style.css"),
+    ),
+    (
+        "/app.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../pages/app.js"),
+    ),
+    (
+        "/cue.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../pages/cue.js"),
+    ),
+    (
+        "/vj.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../pages/vj.js"),
     ),
     (
         "/camera.js",
         "text/javascript; charset=utf-8",
-        include_str!("../pages/camera.js"),
+        include_bytes!("../pages/camera.js"),
     ),
     (
         "/lens.js",
         "text/javascript; charset=utf-8",
-        include_str!("../pages/lens.js"),
+        include_bytes!("../pages/lens.js"),
     ),
     (
         "/ping.js",
         "text/javascript; charset=utf-8",
-        include_str!("../pages/ping.js"),
+        include_bytes!("../pages/ping.js"),
+    ),
+    (
+        "/install.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../pages/install.js"),
+    ),
+    (
+        "/offline.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../pages/offline.js"),
     ),
     (
         "/dom.js",
         "text/javascript; charset=utf-8",
-        include_str!("../pages/dom.js"),
+        include_bytes!("../pages/dom.js"),
     ),
     (
         "/words.js",
         "text/javascript; charset=utf-8",
-        include_str!("../pages/words.js"),
+        include_bytes!("../pages/words.js"),
+    ),
+    (
+        "/manifest.webmanifest",
+        "application/manifest+json",
+        include_bytes!("../pages/manifest.webmanifest"),
     ),
     (
         "/icon.svg",
         "image/svg+xml",
-        include_str!("../pages/icon.svg"),
+        include_bytes!("../pages/icon.svg"),
+    ),
+    (
+        "/icon-192.png",
+        "image/png",
+        include_bytes!("../pages/icon-192.png"),
+    ),
+    (
+        "/icon-512.png",
+        "image/png",
+        include_bytes!("../pages/icon-512.png"),
+    ),
+    (
+        "/icon-maskable.png",
+        "image/png",
+        include_bytes!("../pages/icon-maskable.png"),
+    ),
+    (
+        "/icon-apple.png",
+        "image/png",
+        include_bytes!("../pages/icon-apple.png"),
     ),
 ];
+
+/// Keeps the pages in the device, so that they open without Xhape. The browser only runs it over HTTPS, with a
+/// certificate the device trusts. The list of files and their mark go before it, so a new version of a page is a new
+/// version of this too.
+const WORKER: &str = include_str!("../pages/worker.js");
 
 struct Shared {
     show: Arc<dyn Show>,
@@ -352,10 +398,18 @@ fn router(shared: Arc<Shared>) -> Router {
         .route("/ws", get(open_page))
         .route("/picture/{clip}", get(picture))
         .route("/certificate.crt", get(certificate))
+        .route("/name", get(name))
         .route(
             "/camera",
             post(camera).layer(DefaultBodyLimit::max(MAX_OFFER)),
         );
+    let worker = worker();
+    router = router.route(
+        "/worker.js",
+        get(move |headers: HeaderMap| async move {
+            file(&headers, "text/javascript; charset=utf-8", worker)
+        }),
+    );
     for (path, kind, contents) in FILES {
         router = router.route(
             path,
@@ -364,17 +418,33 @@ fn router(shared: Arc<Shared>) -> Router {
     }
     router
         .layer(DefaultBodyLimit::max(MAX_MESSAGE))
-        .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn_with_state(Arc::clone(&shared), guard))
         .with_state(shared)
 }
 
-/// Turns away what another site asks for through the browser of a device that is in. The pages are opened by address, so
-/// a name in `Host` is one that somebody pointed here; and what changes something says from which page it comes.
-async fn guard(request: Request, next: Next) -> Response {
+/// [`WORKER`] with the files it keeps and a mark that changes with any of them.
+fn worker() -> String {
+    let mut mark = Sha256::new();
+    mark.update(WORKER);
+    for (_, _, contents) in FILES {
+        mark.update(contents);
+    }
+    let mark = devices::hex(&mark.finalize()[..8]);
+    let files = FILES.map(|(path, ..)| path);
+    format!("const VERSION = {mark:?};\nconst FILES = {files:?};\n{WORKER}")
+}
+
+/// Turns away what another site asks for through the browser of a device that is in. The pages are opened by address or
+/// by the name of this computer, so any other name in `Host` is one that somebody pointed here; and what changes
+/// something says from which page it comes.
+async fn guard(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
     let headers = request.headers();
     let host = text(headers, HOST);
     let named = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    if named != "localhost" && named.parse::<Ipv4Addr>().is_err() {
+    if named != "localhost"
+        && named.parse::<Ipv4Addr>().is_err()
+        && named != shared.certificates.host()
+    {
         return StatusCode::FORBIDDEN.into_response();
     }
     let origin = text(headers, ORIGIN);
@@ -400,7 +470,7 @@ fn text(headers: &HeaderMap, name: axum::http::HeaderName) -> &str {
         .unwrap_or_default()
 }
 
-fn file(headers: &HeaderMap, kind: &'static str, contents: &'static str) -> Response {
+fn file(headers: &HeaderMap, kind: &'static str, contents: impl IntoResponse) -> Response {
     let mut response = (
         [
             (CONTENT_TYPE, kind),
@@ -409,7 +479,7 @@ fn file(headers: &HeaderMap, kind: &'static str, contents: &'static str) -> Resp
             (REFERRER_POLICY, "no-referrer"),
             (
                 CONTENT_SECURITY_POLICY,
-                "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; \
+                "default-src 'self'; connect-src 'self' ws: wss: https:; style-src 'self' 'unsafe-inline'; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             ),
         ],
@@ -532,6 +602,11 @@ async fn certificate(State(shared): State<Arc<Shared>>) -> Response {
             .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// The name of this computer. A page that reaches it over HTTPS knows that the device trusts the authority.
+async fn name(State(shared): State<Arc<Shared>>) -> impl IntoResponse {
+    ([(CACHE_CONTROL, "no-store")], shared.certificates.host())
 }
 
 /// A device whose camera is in. It counts as a page that is open.
