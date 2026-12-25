@@ -31,6 +31,10 @@ headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdev
 `avdevice` and `avfilter` DLLs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
 closes it when none does. See [Live input](vj-generators.md#live-input-liveinput).
 
+The cameras of the web remote are the work of `xhape-camera` (`crates/xhape-camera/`): it answers the WebRTC offer of a
+browser with [`str0m`](https://crates.io/crates/str0m), receives H.264 or VP8 on a UDP port of its own for each camera, and
+decodes it with FFmpeg while a clip wants it. It keeps only the newest picture.
+
 Spout, on Windows, is the work of `xhape-spout` (`crates/xhape-spout/`): the list of senders and their descriptions in shared
 memory, and Direct3D 11 textures opened by their shared handle. Spout has one texture for each sender, written again for
 every picture, so a picture is copied out of it inside the GPU, into one of a few textures the Direct3D 12 screens open as

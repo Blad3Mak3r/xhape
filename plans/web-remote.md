@@ -92,6 +92,7 @@ the one of the mode that is open. The list is fixed in code; custom roles only i
 | --- | --- | --- |
 | CUE · Viewer | The show | Nothing |
 | CUE · Operator | The show | GO, devamp, play, pause, stop, go to a cue |
+| VJ · Camera | Nothing | Send its camera, as every role below |
 | VJ · Viewer | The grid | Nothing |
 | VJ · Launcher | The grid | Launch clips and columns, stop layers, change deck |
 | VJ · Operator | The grid | The above, plus M, V, A, T, composition master and blackout |
@@ -141,9 +142,11 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 - **HTTP first.** No device trusts a certificate for a local address by itself, so HTTPS would open with an alarming
   browser warning. With plain HTTP, someone already on the same Wi-Fi could read the traffic, cookie included. The MAC
   check makes a stolen cookie harder to use, not impossible. The guide says to use a show network with a password.
-  HTTPS is W13.
+  The camera page is the exception (W13): browsers give a camera only to a secure page.
 - HTTP also denies the page the browser's screen wake lock, which needs a secure page: phones must have auto-lock off,
-  or W13. The guide says so.
+  or W15. The guide says so.
+- The authority Xhape makes can only sign for private addresses, by its name constraints, so a stolen key cannot pass
+  for a site of the internet. Its keys are in `web-keys.json`, readable only by the user.
 - `Host` and `Origin` are checked on every request and WebSocket, so another website open on that device cannot use the
   server. The page is opened by address only: a name in `Host` is refused, which stops one pointed here by a stranger.
 - Limits: 16 waiting requests in all, 4 from one address, 32 pages open, bounded messages and
@@ -168,10 +171,13 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W10 | 4. Finish | `docs/web-remote.md` with its sidebar entry, `docs/privacy.md`, `PRODUCT.md` | done (#460) |
 | W11 | 4. Finish | Rehearsal with real phones and tablets on Windows and Linux: firewall prompt, Wi-Fi loss, many devices during playback | open |
 | W12 | 3. VJ | Still thumbnails on the clips of the VJ page | done (#460) |
-| W13 | Later | HTTPS with a certificate the user installs on each device; screen wake lock | open (needs decision) |
+| W13 | 5. Camera | HTTPS on the same port, with certificates that Xhape makes and a device can install | done |
+| W14 | 5. Camera | A device as a camera of the VJ show: WebRTC to a Live input (`xhape-camera`), the page, the Camera role | done |
+| W15 | Later | The rest of the pages over HTTPS, with the screen kept on | open |
 
 Phases 1 to 3 land together.
 
 ## Decisions of the owner
 
 - A device signs in by being approved in Xhape, not with a password for each role (2026-12-24).
+- Xhape makes its own certificates, so that a phone can be a camera in VJ (2026-12-25).
