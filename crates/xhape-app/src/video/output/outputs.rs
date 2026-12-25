@@ -250,6 +250,7 @@ pub fn restore(app: &Weak<App>) {
     let mut routes = Vec::new();
     let mut screens = Vec::new();
     let mut revision = None;
+    let mut awake = super::awake::Awake::default();
     while !outputs.closing.load(Ordering::Relaxed) {
         let Some(app) = app.upgrade() else {
             return;
@@ -314,6 +315,7 @@ pub fn restore(app: &Weak<App>) {
         if let Some(next_routes) = next_routes {
             routes = next_routes;
         }
+        awake.keep(!outputs.hardware_outputs().is_empty());
         drop(app);
         thread::sleep(Duration::from_millis(400));
     }

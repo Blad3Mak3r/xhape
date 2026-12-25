@@ -35,3 +35,9 @@ zip = { version = "9.3.0", default-features = false, features = ["deflate"] }
 thiserror = "2.0.21"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
+# Asks the desktop to keep the display on while there is video output. `keyring` already brings it in.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5.19"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }

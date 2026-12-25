@@ -87,6 +87,7 @@ Other lines of the VJ output and monitor:
 | `VJ output NAME: no frame presented in N s (N drawn); draws with no frame: ...` | Written once instead of the output line when a window presented nothing for a whole interval (white or black window). It says why. |
 | `video: D3D12VA: N clips, N fell back, N frames copied to memory by the decoder, N copied to memory for CPU drawing` | Every 30 s while D3D12 decoding is on: clips decoded on D3D12VA, clips that D3D11VA or the CPU decoded instead, pictures the decoder copied to memory, and shared pictures a screen copied to memory to draw them on the CPU. |
 | `video: D3D12VA decoding was asked for, but N clip(s) could not use it ...` | When the count of clips that fell back changes. |
+| `video output: the display is kept on` or `the display may turn off again` | When the first screen opens or is sent, and when the last one closes. The warning `could not keep the display on: REASON` means the system refused, so its power settings still apply. |
 | `video output: shared through Spout inside the GPU` or `... by way of memory: REASON` | Once for each screen sent through Spout, with its first picture. |
 | warn `... D3D12 pictures could not be opened by this screen and were copied to memory: REASON` | Once per screen (`VJ monitor: a D3D12 picture could not be opened ...` for the monitors): its GPU could not open the decoder's texture, so pictures are copied. |
 

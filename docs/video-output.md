@@ -335,3 +335,9 @@ files smoothly. When the card cannot take a file, it is decoded on the processor
 Choose each screen's display before the show and run Show check. The windows open with the project and show the
 timeline playing in the transport or setlist. If you close an output window by hand, set **Display** to **Off** and
 select the display again to reopen it.
+
+While a screen is open or sent through NDI or Spout, in CUE and in VJ, Xhape keeps the computer's displays on and the
+computer awake, so neither the screen saver nor the power settings interrupt the show. They work as usual again when
+the last output closes. Putting the computer to sleep by hand, or closing the lid of a laptop, still does what the
+system is set to do. On Linux the desktop has to offer it, as GNOME, Cinnamon, MATE, KDE and Xfce do; the log says so
+when it cannot.
