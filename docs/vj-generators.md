@@ -299,15 +299,15 @@ NDI® is a registered trademark of Vizrt NDI AB. See [ndi.video](https://ndi.vid
 
 ### Phones and other devices as cameras
 
-A phone, a tablet or another computer can send its camera from its browser, with nothing to install and no NDI: see
-[A device as a camera](web-remote.md#a-device-as-a-camera). While it sends, it is in the **Device** list as `Web · name`,
+A phone, a tablet or another computer can send its camera, and some of them their screen, from its browser, with nothing
+to install and no NDI: see [A device as a camera](web-remote.md#a-device-as-a-camera). While it sends, it is in the **Device** list as `Web · name`,
 with the name the device gave when it joined.
 
 - Press **↻** if the list was open before the device started sending.
 - The clip knows it by its name, so it finds it again when the device reconnects. Meanwhile it keeps the last picture.
   Before the first picture it draws black.
 - Two devices with the same name are told apart with a number: `Web · Phone (2)`.
-- Only the picture is sent, up to 1080p at 30 pictures a second; the browser lowers it when the Wi-Fi is not enough.
+- Only the picture is sent, up to 1080p at 60 pictures a second; the browser lowers it when the Wi-Fi is not enough.
   Turning the phone turns the picture.
 - Up to 8 devices send at once. Xhape decodes only those that a clip shows.
 

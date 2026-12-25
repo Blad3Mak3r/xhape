@@ -95,6 +95,8 @@ long it has been sending and its pictures a second. The key with the symbol of X
 - **Focus by hand:** press **AF**, which turns to **MF**, and move the slider between **Near** and **Far**, to blur the
   picture and bring it back. Press **MF** for the automatic focus.
 - **Light:** the key with the bolt turns the light of the phone on, where the camera has one.
+- **Pictures a second:** touch the number at the top to change between 60 and 30. At 60 each picture arrives sooner; at 30
+  the camera takes in up to twice the light, for a dark place. Without a line under it, the camera has one rate only.
 
 What can be moved depends on the browser and on the phone:
 
@@ -106,7 +108,35 @@ What can be moved depends on the browser and on the phone:
 Every browser of an iPhone is Safari underneath, so none of them can move the focus. To take a picture out of focus from there, put
 the [Blur](vj-effects.md#blur-blur) effect on the clip.
 
-Plug the phone in for a long show, and use a 5 GHz Wi-Fi near the stage: the picture takes up to 10 Mb/s for each device.
+Plug the phone in for a long show, and use a 5 GHz Wi-Fi near the stage: the picture takes up to 14 Mb/s for each device.
+
+### Sending the screen
+
+Where the browser can share the screen, the page has two keys at the bottom, **Camera** and **Screen**. Press **Screen**,
+choose what to share in the window of the system, press the round button and open what you want to show. While it is
+sending, one press goes from the camera to the screen and back, in the same clip. Sharing ends with **Camera**, or with the key of
+the system or the browser that stops it, which also stops sending. It has no sound.
+
+| | Can send its screen |
+| --- | --- |
+| Chrome, Edge, Firefox and Safari on a computer | yes: a tab, a window or the whole screen |
+| Safari on iPhone and iPad | with iOS 27 or later |
+| Browsers on Android | no: none of them can |
+
+From Android, use an app that sends the screen as an NDI source, and choose it in the same **Live input**: see
+[NDI sources](vj-generators.md#ndi-sources). Any phone also works through an HDMI adapter and a capture card.
+
+On an iPhone, make a test with the app you want to show before the event: the system decides whether a page goes on while
+another app is in front.
+
+### The delay
+
+Xhape shows the newest picture as soon as it is decoded, and keeps none waiting. What is left depends on the camera of the
+phone and on the Wi-Fi. To keep it low:
+
+- Connect the computer to the router with a cable, and only the phone through Wi-Fi, at 5 or 6 GHz.
+- Leave the camera at 60 pictures a second.
+- Avoid the hotspot of a phone, and networks that the audience uses.
 
 ### The certificate
 

@@ -247,6 +247,17 @@ progress {
     }
   }
 
+  & .picture p {
+    position: absolute;
+    inset-block-start: 30%;
+    inset-inline: 32px;
+    max-inline-size: 40ch;
+    margin-inline: auto;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+  }
+
   & .mark {
     position: absolute;
     inline-size: 76px;
@@ -281,8 +292,10 @@ progress {
       font-weight: 500;
     }
 
-    & span {
+    & span,
+    & button {
       font-size: 11px;
+      line-height: 1.1;
       text-align: center;
       text-transform: uppercase;
 
@@ -296,6 +309,24 @@ progress {
 
       & b {
         font-size: 17px;
+      }
+    }
+
+    /* The rate changes with a touch, on a target larger than its words. */
+    & button {
+      min-block-size: 44px;
+      padding: 0 14px;
+      margin: -8px -14px;
+      color: inherit;
+      pointer-events: auto;
+      background: none;
+      border: 0;
+      opacity: 1;
+
+      &:not(:disabled) b {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
       }
     }
 
@@ -422,6 +453,27 @@ progress {
     grid-area: 2 / 3;
   }
 
+  /* Where the picture comes from: the camera or the screen. */
+  & .source {
+    display: flex;
+    grid-area: 3 / 1 / 4 / 4;
+
+    & button {
+      min-inline-size: 96px;
+      min-block-size: 44px;
+      font-size: 13px;
+      font-weight: 500;
+      background: none;
+      border: 0;
+      border-radius: 22px;
+
+      &[aria-pressed="true"] {
+        color: var(--phosphor);
+        background: var(--disc);
+      }
+    }
+  }
+
   /* What the camera is doing, where a phone says its mode. */
   & output {
     display: grid;
@@ -521,7 +573,7 @@ body:has(.camera) {
         place-self: end center;
       }
 
-      & span:last-child {
+      & button:last-child {
         place-self: start center;
       }
 
@@ -582,6 +634,20 @@ body:has(.camera) {
 
     & .back {
       grid-area: 3 / 2;
+    }
+
+    & .source {
+      grid-area: 5 / 1 / 6 / 3;
+
+      & button {
+        min-inline-size: 64px;
+        padding-inline: 4px;
+      }
+    }
+
+    & .picture p {
+      margin-inline: 0;
+      inset-inline: 72px 176px;
     }
 
     & output {
