@@ -132,6 +132,7 @@ fn every_word_the_context_menus_use_should_have_its_text() {
                     },
                     add: Some((0, 0.0)),
                     curves: vec![ClipCurve::Volume, ClipCurve::Opacity],
+                    picture: ClipCurve::Opacity,
                 }),
             });
             spots.push(Spot::Header {
