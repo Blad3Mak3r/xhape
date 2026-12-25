@@ -197,6 +197,9 @@ export const words = {
     "generator.liveInput": "Live input",
     "generator.outline": "Outline",
     "generator.chaser": "Chaser",
+    "generator.spectrum": "Spectrum",
+    "generator.waveform": "Waveform",
+    "generator.particles": "Particles",
   },
   es: {
     "connecting": "Conectando…",
@@ -393,6 +396,9 @@ export const words = {
     "generator.liveInput": "Entrada en vivo",
     "generator.outline": "Contorno",
     "generator.chaser": "Chaser",
+    "generator.spectrum": "Espectro",
+    "generator.waveform": "Forma de onda",
+    "generator.particles": "Partículas",
   },
 };
 

@@ -130,12 +130,13 @@ fn evaluate(
     let drawn = sources.modulation.draw(vj, drawn, clock, || {
         play.launches(vj, now, &sources.probes.lengths())
     });
+    let sound = sources.modulation.sound();
     let shown = sources
         .deck
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_mut()
-        .map(|deck| deck.show_grid(drawn, &play, now, size, outlines))
+        .map(|deck| deck.show_grid(drawn, &play, now, size, outlines, &sound))
         .unwrap_or_default();
     let post = if play.blackout() {
         xhape_render::Post::default()

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::serde_util::full;
+use crate::vj_modulation::Band;
 use crate::{ProjectError, Result};
 
 /// Fastest a strobe flashes or a noise changes, a second.
@@ -29,6 +30,21 @@ const OUTLINE_RADIUS: f32 = 500.0;
 const CHASER_BEATS: (f32, f32) = (0.0625, 16.0);
 /// The most echoes a chaser leaves behind.
 const CHASER_ECHOES: f32 = 8.0;
+
+/// How many bars a spectrum has: as many points as the analysis reads at most.
+pub const SPECTRUM_BARS: (f32, f32) = (4.0, crate::vj_modulation::SPECTRUM as f32);
+/// The widest gap between two bars, as a share of the room of each.
+const SPECTRUM_GAP: f32 = 0.9;
+/// How much the spectrum and the waveform are stretched.
+const SOUND_GAIN: (f32, f32) = (0.1, 4.0);
+/// How many particles there are.
+const PARTICLES: (f32, f32) = (1.0, 1000.0);
+/// How big a particle is, as fractions of the composition's height.
+const PARTICLE_SIZE: (f32, f32) = (0.002, 0.1);
+/// The fastest particles move by themselves, and the most the sound adds, in compositions a second.
+const PARTICLE_SPEED: f32 = 2.0;
+/// The most a full sound makes a particle grow, in times its size.
+pub const PARTICLE_PULSE: f32 = 2.0;
 
 /// The size asked of a live input's device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +109,10 @@ impl LiveRate {
 /// The numbers of a generator that a modulation can move: its name, its range and the step a
 /// modulated value is rounded to. Rounding keeps a text block's picture the same while the value
 /// moves less than a step, which saves drawing it again; a step is about a pixel of the picture.
-pub const NUMBERS: [(&str, f32, f32, f32); 20] = [
+/// The `speed` and `push` of particles have their range here but are not in [`Generator::numbers`]:
+/// where a particle is comes from its speed times the time since the launch, so moving either one
+/// would throw them all about.
+pub const NUMBERS: [(&str, f32, f32, f32); 29] = [
     ("rate", 0.01, MAX_RATE, 0.01),
     ("width", 0.01, 1.0, 0.01),
     ("angle", -360.0, 360.0, 0.1),
@@ -114,6 +133,15 @@ pub const NUMBERS: [(&str, f32, f32, f32); 20] = [
     ("flash", 0.01, 1.0, 0.01),
     ("fade", 0.0, 1.0, 0.01),
     ("echoes", 0.0, CHASER_ECHOES, 1.0),
+    ("bars", SPECTRUM_BARS.0, SPECTRUM_BARS.1, 1.0),
+    ("gap", 0.0, SPECTRUM_GAP, 0.01),
+    ("gain", SOUND_GAIN.0, SOUND_GAIN.1, 0.01),
+    ("count", PARTICLES.0, PARTICLES.1, 1.0),
+    ("particleSize", PARTICLE_SIZE.0, PARTICLE_SIZE.1, 0.0005),
+    ("softness", 0.0, 1.0, 0.01),
+    ("pulse", 0.0, PARTICLE_PULSE, 0.01),
+    ("speed", 0.0, PARTICLE_SPEED, 0.01),
+    ("push", 0.0, PARTICLE_SPEED, 0.01),
 ];
 
 /// The range of the generator number `name`, whichever generator has it.
@@ -256,6 +284,44 @@ pub enum ChaserOrder {
     List,
     LeftToRight,
     TopToBottom,
+}
+
+/// How a spectrum is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpectrumStyle {
+    #[default]
+    Bars,
+    /// A line through the tops of the bars.
+    Line,
+    /// The bars round a circle.
+    Radial,
+}
+
+/// How a waveform is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WaveformStyle {
+    #[default]
+    Line,
+    Circle,
+}
+
+/// Where particles go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParticleFlow {
+    #[default]
+    Up,
+    Down,
+    Left,
+    Right,
+    /// From the middle to the edges.
+    Out,
+    /// From the edges to the middle.
+    In,
+    /// Each wanders about by itself.
+    Drift,
 }
 
 /// What a generator draws, with its parameters. Colours are `#rrggbb`.
@@ -428,6 +494,99 @@ pub enum Generator {
         #[serde(default)]
         slices: Vec<String>,
     },
+    /// How loud each part of the sound is, from the low on the left to the high on the right, over a
+    /// transparent background, coloured `from` where it is quiet `to` where it is loud. `gap` is the
+    /// share of its room each bar leaves free, `line_width` that of the line in composition pixels.
+    #[serde(rename_all = "camelCase")]
+    Spectrum {
+        #[serde(default = "spectrum_from")]
+        from: String,
+        #[serde(default = "spectrum_to")]
+        to: String,
+        #[serde(default)]
+        style: SpectrumStyle,
+        #[serde(default = "spectrum_bars")]
+        bars: f32,
+        #[serde(default = "spectrum_gap")]
+        gap: f32,
+        #[serde(default = "outline_width")]
+        line_width: f32,
+        #[serde(default = "full")]
+        gain: f32,
+        /// Grows from the middle both ways, or round both halves of the circle.
+        #[serde(default)]
+        mirror: bool,
+    },
+    /// The wave of the sound, as an oscilloscope draws it, over a transparent background.
+    #[serde(rename_all = "camelCase")]
+    Waveform {
+        #[serde(default = "white")]
+        colour: String,
+        #[serde(default)]
+        style: WaveformStyle,
+        #[serde(default = "outline_width")]
+        line_width: f32,
+        #[serde(default = "full")]
+        gain: f32,
+    },
+    /// Particles over a transparent background, each of a colour between `from` and `to`. They move
+    /// `speed` compositions a second by themselves and up to `push` more with the `band` of the sound,
+    /// which also makes them grow by up to `pulse` times their size.
+    #[serde(rename_all = "camelCase")]
+    Particles {
+        #[serde(default = "white")]
+        from: String,
+        #[serde(default = "spectrum_from")]
+        to: String,
+        #[serde(default = "particles")]
+        count: f32,
+        #[serde(default = "particle_size")]
+        particle_size: f32,
+        #[serde(default = "half")]
+        softness: f32,
+        #[serde(default)]
+        flow: ParticleFlow,
+        #[serde(default = "particle_speed")]
+        speed: f32,
+        #[serde(default = "particle_band")]
+        band: Band,
+        #[serde(default = "half")]
+        push: f32,
+        #[serde(default = "full")]
+        pulse: f32,
+    },
+}
+
+fn spectrum_from() -> String {
+    "#00b4ff".into()
+}
+
+fn spectrum_to() -> String {
+    "#ff3cac".into()
+}
+
+fn spectrum_bars() -> f32 {
+    48.0
+}
+
+fn spectrum_gap() -> f32 {
+    0.25
+}
+
+fn particles() -> f32 {
+    200.0
+}
+
+fn particle_size() -> f32 {
+    0.012
+}
+
+fn particle_speed() -> f32 {
+    0.1
+}
+
+fn particle_band() -> Band {
+    Band::Low
 }
 
 fn cycle() -> f32 {
@@ -485,6 +644,14 @@ impl Generator {
         matches!(self, Self::LiveInput { .. })
     }
 
+    /// Whether its picture follows the sound, so the sound has to be analysed.
+    pub fn hears(&self) -> bool {
+        matches!(
+            self,
+            Self::Spectrum { .. } | Self::Waveform { .. } | Self::Particles { .. }
+        )
+    }
+
     /// The names of its numbers a modulation can move.
     pub fn numbers(&self) -> &'static [&'static str] {
         match self {
@@ -502,6 +669,9 @@ impl Generator {
             ],
             Self::Outline { .. } => &["lineWidth", "radius", "fill", "length", "offset", "cycle"],
             Self::Chaser { .. } => &["beats", "flash", "fade", "echoes"],
+            Self::Spectrum { .. } => &["bars", "gap", "lineWidth", "gain"],
+            Self::Waveform { .. } => &["lineWidth", "gain"],
+            Self::Particles { .. } => &["count", "particleSize", "softness", "pulse"],
             Self::Solid { .. } | Self::Bars | Self::LiveInput { .. } | Self::Graph { .. } => &[],
         }
     }
@@ -518,7 +688,12 @@ impl Generator {
             (Self::Text { rotation, .. }, "rotation") => Some(rotation),
             (Self::Text { tracking, .. }, "tracking") => Some(tracking),
             (Self::Text { leading, .. }, "leading") => Some(leading),
-            (Self::Outline { line_width, .. }, "lineWidth") => Some(line_width),
+            (
+                Self::Outline { line_width, .. }
+                | Self::Spectrum { line_width, .. }
+                | Self::Waveform { line_width, .. },
+                "lineWidth",
+            ) => Some(line_width),
             (Self::Outline { radius, .. }, "radius") => Some(radius),
             (Self::Outline { fill, .. }, "fill") => Some(fill),
             (Self::Outline { length, .. }, "length") => Some(length),
@@ -528,6 +703,15 @@ impl Generator {
             (Self::Chaser { flash, .. }, "flash") => Some(flash),
             (Self::Chaser { fade, .. }, "fade") => Some(fade),
             (Self::Chaser { echoes, .. }, "echoes") => Some(echoes),
+            (Self::Spectrum { bars, .. }, "bars") => Some(bars),
+            (Self::Spectrum { gap, .. }, "gap") => Some(gap),
+            (Self::Spectrum { gain, .. } | Self::Waveform { gain, .. }, "gain") => Some(gain),
+            (Self::Particles { count, .. }, "count") => Some(count),
+            (Self::Particles { particle_size, .. }, "particleSize") => Some(particle_size),
+            (Self::Particles { softness, .. }, "softness") => Some(softness),
+            (Self::Particles { pulse, .. }, "pulse") => Some(pulse),
+            (Self::Particles { speed, .. }, "speed") => Some(speed),
+            (Self::Particles { push, .. }, "push") => Some(push),
             _ => None,
         }
     }
@@ -568,8 +752,11 @@ impl Generator {
             | Self::Noise { colour, .. }
             | Self::Text { colour, .. }
             | Self::Outline { colour, .. }
-            | Self::Chaser { colour, .. } => vec![colour],
-            Self::Gradient { from, to, .. } => vec![from, to],
+            | Self::Chaser { colour, .. }
+            | Self::Waveform { colour, .. } => vec![colour],
+            Self::Gradient { from, to, .. }
+            | Self::Spectrum { from, to, .. }
+            | Self::Particles { from, to, .. } => vec![from, to],
             Self::Bars | Self::LiveInput { .. } | Self::Graph { .. } => Vec::new(),
         }
     }
@@ -650,9 +837,36 @@ impl Generator {
                 into(fade, 0.0, 1.0);
                 *echoes = echoes.round().clamp(0.0, CHASER_ECHOES);
             }
+            Self::Spectrum { .. } | Self::Waveform { .. } | Self::Particles { .. } => {
+                for &name in self.sound_numbers() {
+                    if let Some((lo, hi)) = number_range(name)
+                        && let Some(number) = self.number_mut(name)
+                    {
+                        *number = number.clamp(lo, hi);
+                        if matches!(name, "bars" | "count") {
+                            *number = number.round();
+                        }
+                    }
+                }
+            }
             Self::Solid { .. } | Self::Bars | Self::LiveInput { .. } | Self::Graph { .. } => {}
         }
         self
+    }
+
+    /// Every number of a generator that hears the sound, those no modulation can move too.
+    fn sound_numbers(&self) -> &'static [&'static str] {
+        match self {
+            Self::Particles { .. } => &[
+                "count",
+                "particleSize",
+                "softness",
+                "pulse",
+                "speed",
+                "push",
+            ],
+            _ => self.numbers(),
+        }
     }
 
     /// Checks its parameters: known colours, a rate above 0 up to [`MAX_RATE`], a flash width
@@ -758,13 +972,24 @@ impl Generator {
                     && echoes.fract() == 0.0
                     && (0.0..=CHASER_ECHOES).contains(&echoes)
             }
+            Self::Spectrum { .. } | Self::Waveform { .. } | Self::Particles { .. } => {
+                let mut copy = self.clone();
+                self.sound_numbers().iter().all(|name| {
+                    number_range(name).zip(copy.number_mut(name)).is_some_and(
+                        |((lo, hi), number)| {
+                            (lo..=hi).contains(number)
+                                && (!matches!(*name, "bars" | "count") || number.fract() == 0.0)
+                        },
+                    )
+                })
+            }
             Self::Solid { .. } | Self::Bars | Self::LiveInput { .. } | Self::Graph { .. } => true,
         };
         if fine {
             Ok(())
         } else {
             Err(ProjectError::Invalid(format!(
-                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes",
+                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes, and a spectrum 4 to 128 whole bars, a gap of 0 to 0.9 and a gain of 0.1 to 4, as a waveform, and 1 to 1000 particles, a size of 0.002 to 0.1, a softness of 0 to 1 and a speed, push and pulse of 0 to 2",
                 TEXT_SIZE.0,
                 TEXT_SIZE.1,
                 TEXT_POSITION.0,
@@ -1247,5 +1472,45 @@ mod tests {
         assert_eq!(rgb("#ff80"), None);
         assert_eq!(rgb("ff8000"), None);
         assert_eq!(rgb("#ééé"), None);
+    }
+
+    #[test]
+    fn the_generators_that_hear_should_read_with_defaults_and_be_checked() {
+        for (kind, bad) in [
+            ("spectrum", serde_json::json!({ "bars": 3 })),
+            ("spectrum", serde_json::json!({ "bars": 20.5 })),
+            ("spectrum", serde_json::json!({ "to": "red" })),
+            ("waveform", serde_json::json!({ "gain": 5 })),
+            ("particles", serde_json::json!({ "count": 1001 })),
+            ("particles", serde_json::json!({ "speed": -1 })),
+        ] {
+            let mut json = serde_json::json!({ "kind": kind });
+            let generator: Generator = serde_json::from_value(json.clone()).unwrap();
+            assert!(generator.validate().is_ok() && generator.hears(), "{kind}");
+            assert_eq!(generator.clone().tidy(), generator);
+            let back = serde_json::to_value(&generator).unwrap();
+            assert_eq!(
+                serde_json::from_value::<Generator>(back).unwrap(),
+                generator
+            );
+            json.as_object_mut()
+                .unwrap()
+                .extend(bad.as_object().unwrap().clone());
+            let generator: Generator = serde_json::from_value(json).unwrap();
+            assert!(generator.validate().is_err(), "{kind} {bad}");
+            if bad.get("to").is_none() {
+                assert!(generator.tidy().validate().is_ok(), "{kind} {bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_speed_of_particles_should_not_be_modulatable() {
+        let particles: Generator = serde_json::from_str(r#"{"kind":"particles"}"#).unwrap();
+        assert!(!particles.numbers().contains(&"speed"));
+        assert!(!particles.numbers().contains(&"push"));
+        for name in particles.numbers() {
+            assert!(particles.clone().number_mut(name).is_some(), "{name}");
+        }
     }
 }

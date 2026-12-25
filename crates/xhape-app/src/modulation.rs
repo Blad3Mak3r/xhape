@@ -15,7 +15,7 @@ use std::thread;
 use std::time::Duration;
 
 use xhape_project::vj::Vj;
-use xhape_project::vj_modulation::{self, Bands, Clock, Launches, Modulator, Values};
+use xhape_project::vj_modulation::{self, Bands, Clock, Launches, Modulator, Sound, Values};
 
 use crate::analysis::SharedAnalysis;
 use crate::video::VideoProbes;
@@ -103,6 +103,11 @@ impl Modulation {
 
     pub fn bands(&self) -> Bands {
         self.analysis.bands.load()
+    }
+
+    /// The sound for the generators that draw it.
+    pub fn sound(&self) -> Arc<Sound> {
+        self.analysis.sound()
     }
 
     /// The modulated values of `vj` at `clock`.

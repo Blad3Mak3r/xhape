@@ -12,8 +12,11 @@ use xhape_project::generator::{
     rgb,
 };
 use xhape_project::mapping::{OutlineInput, Rect};
+use xhape_project::vj_modulation::Sound;
 
 use crate::decode::Frame;
+
+mod sound;
 
 /// The size of a gradient's picture: the shape of a 16:9 composition, so its angle is the one drawn.
 const GRADIENT: (u32, u32) = (256, 144);
@@ -48,6 +51,8 @@ pub struct Moment<'a> {
     /// The slices an outline can draw: each one's id, the part of the composition it takes and its
     /// turn.
     pub outlines: &'a [OutlineInput],
+    /// The sound, for the generators that draw it.
+    pub sound: &'a Sound,
 }
 
 /// Which picture `generator` shows at `moment`: the same index for the same picture, and a new
@@ -102,11 +107,14 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         generator.shown_text(moment.beats)?.hash(&mut hash);
         moment.size.hash(&mut hash);
     }
+    if generator.hears() {
+        sound::hash(generator, moment, &mut hash);
+    }
     Some(hash.finish())
 }
 
 /// The picture `generator` shows for `index` (from [`index`] at the same `moment`): opaque, but
-/// for a text block, whose background is clear.
+/// for those with a clear background, such as a text block.
 pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     if let Generator::Text { .. } = generator {
         return text(generator, index, moment);
@@ -116,6 +124,9 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     }
     if let Generator::Chaser { colour, .. } = generator {
         return chaser(colour, &chase(generator, moment), index, moment);
+    }
+    if generator.hears() {
+        return sound::picture(generator, index, moment);
     }
     let colour = |hex: &str| rgb(hex).unwrap_or([0, 0, 0]);
     let (width, height, rgb) = match generator {
@@ -141,7 +152,12 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         // The picture of no signal; the deck swaps in the device's own when it has one.
         Generator::LiveInput { .. } => (1, 1, vec![0, 0, 0]),
         Generator::Graph { .. } => unreachable!("drawn on the GPU"),
-        Generator::Text { .. } | Generator::Outline { .. } | Generator::Chaser { .. } => {
+        Generator::Text { .. }
+        | Generator::Outline { .. }
+        | Generator::Chaser { .. }
+        | Generator::Spectrum { .. }
+        | Generator::Waveform { .. }
+        | Generator::Particles { .. } => {
             unreachable!("drawn above")
         }
     };
@@ -770,6 +786,7 @@ mod tests {
             beats: 0.0,
             size: (160, 90),
             outlines: &[],
+            sound: Box::leak(Box::default()),
         }
     }
 

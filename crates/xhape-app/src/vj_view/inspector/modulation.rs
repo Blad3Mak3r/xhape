@@ -155,7 +155,7 @@ const SHAPES: [(Shape, &str); 7] = [
     (Shape::SmoothRandom, "smoothRandom"),
 ];
 
-const BANDS: [(Band, &str); 10] = [
+pub(super) const BANDS: [(Band, &str); 10] = [
     (Band::Low, "low"),
     (Band::Mid, "mid"),
     (Band::High, "high"),

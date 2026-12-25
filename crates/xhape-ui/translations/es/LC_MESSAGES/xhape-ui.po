@@ -9583,6 +9583,102 @@ msgctxt "vj.generator.chaser"
 msgid "Chaser"
 msgstr "Chaser"
 
+msgctxt "vj.generator.spectrum"
+msgid "Spectrum"
+msgstr "Espectro"
+
+msgctxt "vj.generator.waveform"
+msgid "Waveform"
+msgstr "Forma de onda"
+
+msgctxt "vj.generator.particles"
+msgid "Particles"
+msgstr "Partículas"
+
+msgctxt "vj.gen.style.bars"
+msgid "Bars"
+msgstr "Barras"
+
+msgctxt "vj.gen.style.line"
+msgid "Line"
+msgstr "Línea"
+
+msgctxt "vj.gen.style.radial"
+msgid "Radial"
+msgstr "Radial"
+
+msgctxt "vj.gen.style.circle"
+msgid "Circle"
+msgstr "Círculo"
+
+msgctxt "vj.gen.bars"
+msgid "Bars"
+msgstr "Barras"
+
+msgctxt "vj.gen.gap"
+msgid "Gap"
+msgstr "Separación"
+
+msgctxt "vj.gen.gain"
+msgid "Gain"
+msgstr "Ganancia"
+
+msgctxt "vj.gen.count"
+msgid "Count"
+msgstr "Cantidad"
+
+msgctxt "vj.gen.particleSize"
+msgid "Size"
+msgstr "Tamaño"
+
+msgctxt "vj.gen.softness"
+msgid "Softness"
+msgstr "Suavidad"
+
+msgctxt "vj.gen.flow"
+msgid "Flow"
+msgstr "Dirección"
+
+msgctxt "vj.gen.flow.up"
+msgid "Up"
+msgstr "Arriba"
+
+msgctxt "vj.gen.flow.down"
+msgid "Down"
+msgstr "Abajo"
+
+msgctxt "vj.gen.flow.left"
+msgid "Left"
+msgstr "Izquierda"
+
+msgctxt "vj.gen.flow.right"
+msgid "Right"
+msgstr "Derecha"
+
+msgctxt "vj.gen.flow.out"
+msgid "Outwards"
+msgstr "Hacia fuera"
+
+msgctxt "vj.gen.flow.in"
+msgid "Inwards"
+msgstr "Hacia dentro"
+
+msgctxt "vj.gen.flow.drift"
+msgid "Drift"
+msgstr "A la deriva"
+
+msgctxt "vj.gen.speed"
+msgid "Speed"
+msgstr "Velocidad"
+
+msgctxt "vj.gen.push"
+msgid "Sound push"
+msgstr "Empuje del sonido"
+
+msgctxt "vj.gen.pulse"
+msgid "Sound growth"
+msgstr "Crecimiento con el sonido"
+
 msgctxt "vj.gen.motion"
 msgid "Motion"
 msgstr "Movimiento"

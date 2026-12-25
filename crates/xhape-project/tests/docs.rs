@@ -75,6 +75,9 @@ fn generators() -> Vec<Generator> {
         "liveInput",
         "outline",
         "chaser",
+        "spectrum",
+        "waveform",
+        "particles",
     ]
     .iter()
     .map(|kind| serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap())
@@ -94,6 +97,9 @@ fn generators() -> Vec<Generator> {
             | Generator::Text { .. }
             | Generator::Outline { .. }
             | Generator::Chaser { .. }
+            | Generator::Spectrum { .. }
+            | Generator::Waveform { .. }
+            | Generator::Particles { .. }
             | Generator::LiveInput { .. } => {}
         }
     }

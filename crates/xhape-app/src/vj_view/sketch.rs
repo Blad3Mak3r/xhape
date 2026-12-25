@@ -590,6 +590,50 @@ pub fn swatch(generator: &Generator) -> Swatch {
                 Layer::blocks(vec![at(1.0)], hex(colour)),
             ]
         }
+        Generator::Spectrum { from, to, .. } => {
+            let heights = [22.0f32, 40.0, 58.0, 46.0, 30.0, 36.0, 20.0, 12.0];
+            let bar = |i: usize, foot: f32, top: f32| {
+                [18.0 + i as f32 * 16.0, 76.0 - top, 11.0, top - foot]
+            };
+            let (low, high): (Vec<_>, Vec<_>) = heights
+                .iter()
+                .enumerate()
+                .map(|(i, &h)| (bar(i, 0.0, h.min(28.0)), bar(i, 28.0, h.max(28.0))))
+                .unzip();
+            vec![Layer::blocks(low, hex(from)), Layer::blocks(high, hex(to))]
+        }
+        Generator::Waveform { colour, .. } => lit(
+            colour,
+            (0..64)
+                .map(|i| {
+                    let along = i as f32 / 63.0;
+                    let swell = (along * std::f32::consts::PI).sin();
+                    let y = 45.0 - (along * 22.0).sin() * swell * 26.0;
+                    [16.0 + i as f32 * 2.0, y - 3.0, 2.0, 6.0]
+                })
+                .collect(),
+        ),
+        // A handful of them, here and there.
+        Generator::Particles { from, to, .. } => {
+            let dots = |odd: usize| {
+                (0..24)
+                    .filter(|i| i % 2 == odd)
+                    .map(|i| {
+                        let side = [3.0, 5.0, 8.0][i % 3];
+                        [
+                            (i * 61 % 140) as f32 + 8.0,
+                            (i * 31 % 74) as f32 + 5.0,
+                            side,
+                            side,
+                        ]
+                    })
+                    .collect::<Vec<_>>()
+            };
+            vec![
+                Layer::blocks(dots(0), hex(from)),
+                Layer::blocks(dots(1), hex(to)),
+            ]
+        }
         // A camera: its body and lens.
         Generator::LiveInput { .. } => {
             let grey = "#8a929a";

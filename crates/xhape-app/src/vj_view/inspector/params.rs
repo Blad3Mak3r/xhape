@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
-use xhape_project::generator::{self, LiveSource};
+use xhape_project::generator::{self, LiveSource, SpectrumStyle};
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
@@ -120,20 +120,21 @@ fn generator_number(name: &str) -> Option<Spec> {
         "rate" => ("Hz", 1.0, 1),
         "angle" | "rotation" => ("°", 1.0, 1),
         "width" | "opacity" | "fill" | "length" | "offset" | "flash" | "fade" | "positionX"
-        | "positionY" => ("%", 100.0, 0),
-        "size" => ("%", 100.0, 1),
+        | "positionY" | "gap" | "gain" | "softness" | "pulse" => ("%", 100.0, 0),
+        "size" | "particleSize" => ("%", 100.0, 1),
         "lineWidth" => ("px", 1.0, 1),
         "radius" => ("px", 1.0, 0),
-        "echoes" => ("", 1.0, 0),
+        "echoes" | "bars" | "count" => ("", 1.0, 0),
         _ => ("", 1.0, 2),
     };
+    let whole = matches!(key, "echoes" | "bars" | "count");
     Some(Spec::Number(NumSpec {
         key: key.into(),
         min,
         max,
-        step: if key == "echoes" { 1.0 } else { step.max(0.01) },
+        step: if whole { 1.0 } else { step.max(0.01) },
         default: min,
-        whole: key == "echoes",
+        whole,
         unit,
         shown,
         decimals,
@@ -230,6 +231,46 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 ],
             )),
             Some(choice("order", &["list", "leftToRight", "topToBottom"])),
+        ],
+        "spectrum" => {
+            let line = matches!(
+                generator,
+                Generator::Spectrum {
+                    style: SpectrumStyle::Line,
+                    ..
+                }
+            );
+            vec![
+                Some(colour("from")),
+                Some(colour("to")),
+                Some(choice("style", &["bars", "line", "radial"])),
+                number("bars"),
+                // A line has a width, and bars a gap between them.
+                number(if line { "lineWidth" } else { "gap" }),
+                number("gain"),
+                Some(Spec::Flag("mirror".into())),
+            ]
+        }
+        "waveform" => vec![
+            Some(colour("colour")),
+            Some(choice("style", &["line", "circle"])),
+            number("lineWidth"),
+            number("gain"),
+        ],
+        "particles" => vec![
+            Some(colour("from")),
+            Some(colour("to")),
+            number("count"),
+            number("particleSize"),
+            number("softness"),
+            Some(choice(
+                "flow",
+                &["up", "down", "left", "right", "out", "in", "drift"],
+            )),
+            number("speed"),
+            Some(choice("band", &modulation::BANDS.map(|(_, name)| name))),
+            number("push"),
+            number("pulse"),
         ],
         // An NDI or Spout source sends the format it wants, and NDI its sound and a small preview.
         "liveInput" => {
@@ -337,7 +378,9 @@ impl Owner<'_> {
                     key,
                 )
             }
-            Self::Generator(..) => Word::first(&[format!("vj.gen.{key}")], key),
+            Self::Generator(..) => {
+                Word::first(&[format!("vj.gen.{key}"), format!("vj.mod.{key}")], key)
+            }
         }
     }
 
@@ -361,7 +404,13 @@ impl Owner<'_> {
                     Word::raw(option)
                 }
             }
-            Self::Generator(..) => Word::first(&[format!("vj.gen.{key}.{option}")], option),
+            Self::Generator(..) => Word::first(
+                &[
+                    format!("vj.gen.{key}.{option}"),
+                    format!("vj.mod.{key}.{option}"),
+                ],
+                option,
+            ),
         }
     }
 

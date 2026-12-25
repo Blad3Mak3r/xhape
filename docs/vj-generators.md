@@ -1,7 +1,7 @@
 # VJ generators
 
 A generator is a clip whose picture Xhape makes itself, with no video file: a solid colour, a strobe, a gradient, colour
-bars, noise, a block of text, the outlines of the output's slices, a chaser across them, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
+bars, noise, a block of text, the outlines of the output's slices, a chaser across them, the spectrum or the wave of the sound, particles that move with it, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
 blend, [effects](vj-effects.md), transport) and are stored with the project. See the [VJ mode guide](vj-mode.md) for the
 grid and [VJ blend modes](vj-blend-modes.md) for how layers mix.
 
@@ -19,6 +19,9 @@ backticks, `like this`.
 | [Text Block](#text-block-text) | Lines of text over a clear background. |
 | [Outline](#outline-outline) | The outline of the output's slices. |
 | [Chaser](#chaser-chaser) | A beat-synced strobe that runs across the output's slices. |
+| [Spectrum](#spectrum-spectrum) | How loud each pitch of the sound is, as bars, a line or a circle. |
+| [Waveform](#waveform-waveform) | The wave of the sound, as a line or a circle. |
+| [Particles](#particles-particles) | Particles that the sound pushes and makes grow. |
 | [Live input](#live-input-liveinput) | A camera, a capture card, or an NDI or Spout source. |
 | [Graph](#graph-graph) | The picture made by a generator graph. |
 
@@ -228,6 +231,67 @@ to bottom** sort by the centre of each slice's input, the other axis breaking ti
 `1 - k / (echoes + 1)` of its step `k` back, whatever the flash. Where slices overlap, the brighter shows. Between
 flashes, with no echoes, nothing is drawn.
 
+## Spectrum · `spectrum`
+
+How loud each pitch of the sound is, from 30 Hz on the left to 16 kHz on the right, over a transparent background. It
+draws [the sound the show listens to](#the-sound-they-draw).
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| From | `#rrggbb` | `#00b4ff` | The colour where a bar starts. |
+| To | `#rrggbb` | `#ff3cac` | The colour a bar reaches at full height. |
+| Style | Bars, Line, Radial | Bars | Bars side by side, a line through their tops, or bars round a circle, clockwise from the top. |
+| Bars | 4 to 128, whole | 48 | How many bars, or points of the line. |
+| Gap | 0 to 90% | 25% | The part of its room each bar leaves free. Not used by the line. |
+| Width | 1 to 200 | 4 | The width of the line, in pixels of the composition. Only for the line. |
+| Gain | 10 to 400% | 100% | How much the bars are stretched. They stop at full height. |
+| Mirror | on / off | off | Grows from the middle up and down. With Radial, both halves of the circle are the same. |
+
+The loudest pitch of the last seconds reaches full height, whatever the volume, and what is 50 dB under it shows
+nothing. A bar jumps up at once and takes 0.4 s to fall from full height.
+
+## Waveform · `waveform`
+
+The wave of the sound, as an oscilloscope draws it, over a transparent background: about 21 milliseconds, starting where
+the wave rises, so a steady note stands still. It draws [the sound the show listens to](#the-sound-they-draw), and a
+flat line, or a plain circle, in silence.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Colour | `#rrggbb` | white | The colour of the line. |
+| Style | Line, Circle | Line | Across the composition, or closed round a circle. |
+| Width | 1 to 200 | 4 | The width of the line, in pixels of the composition. |
+| Gain | 10 to 400% | 100% | How much the wave is stretched. It stops at the edges. |
+
+## Particles · `particles`
+
+Particles over a transparent background, each of a colour between two, at different distances: the near ones are bigger
+and faster. They move by themselves, and [the sound](#the-sound-they-draw) pushes them and makes them grow.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| From, To | `#rrggbb` | white, `#00b4ff` | The two colours. |
+| Count | 1 to 1000, whole | 200 | How many there are. |
+| Size | 0.2 to 10% | 1.2% | The size of the nearest ones, as a part of the composition's height. |
+| Softness | 0 to 100% | 50% | How much of each one fades towards its edge. 0 is a hard disc. |
+| Flow | Up, Down, Left, Right, Outwards, Inwards, Drift | Up | Where they go: across the composition, out of its middle or into it, or each wandering about. |
+| Speed | 0 to 2 | 0.1 | How fast they go by themselves, in compositions a second. |
+| Band | the bands of [the audio modulation](vj-mode.md#modulation) | Low | The part of the sound that pushes them. |
+| Sound push | 0 to 2 | 0.5 | How much faster they go with that band at full, in compositions a second. |
+| Sound growth | 0 to 200% | 100% | How much bigger they get with that band at full. |
+
+The sound only ever pushes them on, so they surge with each kick and never jump back. With Speed at 0 they wait for the
+sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
+moving, so changing either one moves them all to another place at once. Many big particles are drawn at a lower
+resolution, which their soft edges hide.
+
+### The sound they draw
+
+Spectrum, Waveform and Particles draw the sound chosen in Preferences on the **Audio analysis** page: the show's own
+sound, which is the sound of its clips (the default), or a channel of an audio input. To follow a DJ or a band, bring
+their sound in through an input and choose it there. With the source off, or in silence, the spectrum is empty, the wave
+is flat and the particles move by themselves. Xhape listens while the show has one of these clips, playing or not.
+
 ## Live input · `liveInput`
 
 The picture of a camera or a capture card, like a source in Resolume. The clip stores the device by **name**, so the
@@ -359,6 +423,9 @@ numbers that can be modulated:
 | Text Block | Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
 | Outline | Width, Radius, Fill, Length, Offset, Beats per pass |
 | Chaser | Beats, Flash, Fade, Echoes |
+| Spectrum | Bars, Gap, Width, Gain |
+| Waveform | Width, Gain |
+| Particles | Count, Size, Softness, Sound growth |
 
 Colours, the text itself, the font, style, alignment, Lines, Line and Advance cannot be modulated. A modulated value
 stays within the range of its setting. Moving values are rounded to about a pixel, so a slow value costs nothing; very

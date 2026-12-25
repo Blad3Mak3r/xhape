@@ -395,7 +395,16 @@ impl VideoOutputs {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_mut()
-            .map(|deck| deck.show_grid(drawn, &play, now, size, &outlines(&session)))
+            .map(|deck| {
+                deck.show_grid(
+                    drawn,
+                    &play,
+                    now,
+                    size,
+                    &outlines(&session),
+                    &modulation.sound(),
+                )
+            })
             .unwrap_or_default();
         frames.playing = !shown.is_empty();
         let mut looks = looks_of(&play, drawn, now);
@@ -572,7 +581,16 @@ impl VideoOutputs {
         let shown = preview
             .deck
             .as_mut()
-            .map(|deck| deck.show_grid(drawn, &preview.grid.play, tick, size, &outlines(&session)))
+            .map(|deck| {
+                deck.show_grid(
+                    drawn,
+                    &preview.grid.play,
+                    tick,
+                    size,
+                    &outlines(&session),
+                    &modulation.sound(),
+                )
+            })
             .unwrap_or_default();
         Ok(monitor_picture(
             &shown,

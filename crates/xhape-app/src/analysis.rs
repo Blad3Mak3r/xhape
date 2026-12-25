@@ -5,14 +5,14 @@
 //! sources, and retries an input that failed.
 
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, PoisonError, Weak};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use xhape_engine::analysis::{self, Analyzer, InputTap, Ring, SharedBands};
 use xhape_project::vj::Vj;
-use xhape_project::vj_modulation::Bands;
+use xhape_project::vj_modulation::{Bands, Sound};
 
 use crate::App;
 use crate::preferences::AnalysisSource;
@@ -64,6 +64,8 @@ const STATES: [SourceState; 4] = [
 #[derive(Default)]
 pub struct Analysis {
     pub bands: Arc<SharedBands>,
+    /// The sound the generators draw, a new one every time it is read.
+    sound: Mutex<Arc<Sound>>,
     kind: AtomicU8,
     state: AtomicU8,
     /// When a meter last asked for the levels, in milliseconds on [`START`] plus one; 0 is never.
@@ -73,6 +75,23 @@ pub struct Analysis {
 pub type SharedAnalysis = Arc<Analysis>;
 
 impl Analysis {
+    pub fn sound(&self) -> Arc<Sound> {
+        Arc::clone(&self.sound.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn set_sound(&self, sound: Sound) {
+        *self.sound.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(sound);
+    }
+
+    /// Nothing is heard any more; what moved with the sound stays where it was.
+    fn silence(&self) {
+        self.bands.store(Bands::default());
+        self.set_sound(Sound {
+            travel: self.sound().travel,
+            ..Sound::default()
+        });
+    }
+
     fn publish(&self, kind: SourceKind, state: SourceState) {
         fn at<T: PartialEq>(list: &[T], wanted: T) -> u8 {
             list.iter().position(|v| *v == wanted).unwrap_or(0) as u8
@@ -87,7 +106,7 @@ impl Analysis {
     }
 
     /// Whether the analysis has to run at `now`: a meter asked within the grace, or a modulation
-    /// of the grid follows the sound. Otherwise it is parked.
+    /// or a generator of the grid follows the sound. Otherwise it is parked.
     fn needed(&self, now: u64, modulated: bool) -> bool {
         let at = self.polled.load(Ordering::Relaxed);
         modulated || (at != 0 && (now + 1).saturating_sub(at) <= METER_GRACE_MS)
@@ -177,7 +196,7 @@ fn run(app: &Weak<App>, shared: &Analysis) {
         thread::sleep(Duration::from_millis(5));
         if looked.elapsed() >= LOOK {
             looked = Instant::now();
-            // Only listen while a meter is open or a modulation of the grid follows the sound.
+            // Only listen while a meter is open or something of the grid follows the sound.
             let Some(app) = app.upgrade() else {
                 return;
             };
@@ -186,12 +205,12 @@ fn run(app: &Weak<App>, shared: &Analysis) {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .grid_ref()
-                .is_some_and(Vj::has_audio_modulation);
+                .is_some_and(Vj::needs_sound);
             if !shared.needed(START.elapsed().as_millis() as u64, modulated) {
                 if listening.take().is_some() {
                     analysis::set_grid_tap(false);
                 }
-                shared.bands.store(Bands::default());
+                shared.silence();
                 thread::sleep(LOOK);
                 continue;
             }
@@ -216,7 +235,7 @@ fn run(app: &Weak<App>, shared: &Analysis) {
             }
         }
         let Some(ring) = listening.as_ref().and_then(|l| l.ring.as_ref()) else {
-            shared.bands.store(Bands::default());
+            shared.silence();
             // Nothing to read: look again for a new source, no faster.
             thread::sleep(LOOK);
             continue;
@@ -225,16 +244,20 @@ fn run(app: &Weak<App>, shared: &Analysis) {
             analyzer = Analyzer::new(ring.rate());
         }
         let count = ring.pop(&mut block);
+        let mut read = false;
         if count > 0 {
-            analyzer.push(&block[..count]);
+            read = analyzer.push(&block[..count]);
             fed = Instant::now();
         } else if fed.elapsed() >= IDLE {
             // Nothing is playing: the time that passed was silent.
             let samples = (fed.elapsed().as_secs_f32() * analyzer.rate() as f32) as usize;
-            analyzer.push(&silence[..samples.min(silence.len())]);
+            read = analyzer.push(&silence[..samples.min(silence.len())]);
             fed = Instant::now();
         }
         shared.bands.store(analyzer.bands());
+        if read {
+            shared.set_sound(analyzer.sound().clone());
+        }
     }
 }
 
