@@ -37,8 +37,8 @@ use xhape_app::timeline_view::scale::{
 };
 use xhape_app::timeline_view::tiles::{TileReq, draw_thumbs, draw_wave};
 use xhape_project::{
-    BeatSegment, Bezier, ClipCurve, EnvCurve, Project, TempoChange, TempoMap, Timeline,
-    TimelineControl,
+    BeatSegment, Bezier, ClipCurve, ENVELOPE_TICKS_PER_FRAME, EnvCurve, Project, TempoChange,
+    TempoMap, Timeline, TimelineControl,
 };
 
 use crate::editor;
@@ -581,6 +581,17 @@ impl TimelineView {
                 {
                     let chosen = chosen.filter(|_| self.selected[0] == slot.id);
                     let lane = &self.lanes.lanes[l];
+                    slot.chosen = lane
+                        .curves(&lane.items[i], self.px)
+                        .iter()
+                        .flat_map(|(strip, points)| {
+                            let of = strip.of;
+                            blocks::env_squares(points, strip)
+                                .into_iter()
+                                .filter(move |&(index, ..)| chosen == Some((of, index)))
+                                .map(|(_, x, y)| (x, y))
+                        })
+                        .collect();
                     slot.bends = lane
                         .bends(&lane.items[i], self.px, chosen)
                         .iter()
@@ -646,6 +657,7 @@ impl TimelineView {
             envelope_path: path(&slot.curves),
             idle_path: path(&slot.idle),
             points_path: circles(&slot.points),
+            chosen_path: circles(&slot.chosen),
             bends_path: path(
                 &slot
                     .bends

@@ -58,6 +58,9 @@ impl CueEditor {
     /// The arrow keys: with items selected in the editor they nudge them (a frame, or 25 with Shift), else they move
     /// the playhead.
     pub(super) fn step_key(self: &Rc<Self>, sign: i64, second: bool) {
+        if self.nudge_point(sign * if second { 25 } else { 1 }, 0) {
+            return;
+        }
         let nudge = !self.state.borrow().live && self.timeline.borrow().can_nudge();
         if !nudge {
             self.seek_by(sign, second);
@@ -70,6 +73,20 @@ impl CueEditor {
         if let Some(request) = request {
             self.edit(request);
         }
+    }
+
+    /// An arrow key with a point of a curve chosen moves it. False when none is.
+    fn nudge_point(self: &Rc<Self>, frames: i64, steps: i64) -> bool {
+        if self.state.borrow().live {
+            return false;
+        }
+        let Some(request) = self.timeline.borrow().nudge_point(frames, steps) else {
+            return false;
+        };
+        if let Some(request) = request {
+            self.edit(request);
+        }
+        true
     }
 
     pub(super) fn run(self: &Rc<Self>, run: Run) {
@@ -108,12 +125,20 @@ impl CueEditor {
                 self.after_edit_state();
             }
             Run::StepTrack(down) => {
+                if self.nudge_point(0, if down { -1 } else { 1 }) {
+                    return;
+                }
                 self.timeline.borrow_mut().step_track(&self.window, down);
                 self.after_edit_state();
             }
             Run::Deselect => {
                 let dragging = self.timeline.borrow_mut().lane_cancel(&self.window)
                     || self.timeline.borrow_mut().rail_cancel(&self.window);
+                // The point first, then the clip.
+                if !dragging && self.timeline.borrow_mut().drop_point(&self.window) {
+                    self.after_edit_state();
+                    return;
+                }
                 if !dragging {
                     self.timeline.borrow_mut().drop_mark(&self.window);
                 }
@@ -124,8 +149,10 @@ impl CueEditor {
             Run::GoToTimeline(index) => self.select_timeline(i32::from(index)),
             Run::Delete => {
                 let request = {
-                    let view = self.timeline.borrow();
-                    view.delete_mark_request().or_else(|| view.delete_request())
+                    let mut view = self.timeline.borrow_mut();
+                    view.delete_mark_request()
+                        .or_else(|| view.delete_point_request())
+                        .or_else(|| view.delete_request())
                 };
                 if let Some(request) = request {
                     self.edit(request);

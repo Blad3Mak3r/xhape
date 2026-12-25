@@ -72,10 +72,13 @@ so that it stands out over the picture or the waveform:
 | Double-click a selected clip | Adds a point there, to the curve of that part of the clip. |
 | Drag a point | Moves it, between its neighbours. A tag beside it shows its value, in dB or %. Alt turns snapping the other way. |
 | Double-click a point | Removes it. |
-| Click a point | Shows the handles that bend the curve on both sides of it. |
+| Click a point | Chooses it: it turns solid and shows the handles that bend the curve on both sides of it. |
+| Arrow keys, with a point chosen | Left and Right move it a frame (25 with Shift). Up and Down change its value by 1 dB or 5%. |
+| Delete, with a point chosen | Removes the point, not the clip. Esc lets go of the point first, then of the clip. |
 | Drag a handle | Bends that stretch of the curve. Each handle belongs to a point and goes with it when you move it. |
 | Double-click a handle | Makes that stretch straight again. |
 | Right-click a point | Types its exact value, sets it to full or to nothing, moves it to the playhead, chooses how the curve goes to the next point (straight, smooth, fast, slow or hold), or removes it. |
+| Right-click a clip | Adds a point where the pointer is, or removes a whole curve. |
 
 The curves multiply the track's fader. Points belong to the media, so they stay in place on it when
 you move, trim or split the clip. The Inspector has a button to remove each curve.

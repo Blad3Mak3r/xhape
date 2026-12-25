@@ -11,6 +11,8 @@ impl TimelineView {
             self.press_grip(window, (l, i), handle, (cx, cy));
             return;
         }
+        // The keys go back to the clip.
+        self.drop_point(window);
         let hit = self.lanes.hit(self.px, cx, cy).and_then(|hit| hit.item);
         let Some((id, part)) = hit else {
             let base = if (mods.shift || mods.ctrl) && self.selected_kind() != Some(Kind::Voice) {
@@ -617,18 +619,39 @@ impl TimelineView {
         }
         let (id, part) = self.lanes.hit(self.px, cx, cy)?.item?;
         let &(l, i) = self.lanes.index.get(&id)?;
-        let lane = &self.lanes.lanes[l];
-        let item = &lane.items[i];
         if part != Part::Body || !self.picked.contains(&id) {
             return None;
         }
+        let (of, at, value) = self.new_point((l, i), (cx, cy))?;
+        self.choose_new(&id, of, at);
+        Some(Request::EnvelopeAdd { id, of, at, value })
+    }
+
+    /// The point that is about to be added at the tick `at` is the one chosen.
+    pub fn choose_new(&mut self, id: &str, of: ClipCurve, at: i64) {
+        if let Some(&(l, i)) = self.lanes.index.get(id) {
+            let points = self.lanes.lanes[l].items[i].points(of);
+            let index = points.partition_point(|point| (point.at as i64) < at);
+            self.selected_point = Some((id.to_owned(), of, index));
+        }
+    }
+
+    /// The point that (`cx`, `cy`) of the content adds to a clip: the curve of that part of it, the tick of its file (at
+    /// the frame the magnet picks) and the value. None where no curve is drawn.
+    pub(super) fn new_point(
+        &self,
+        (l, i): (usize, usize),
+        (cx, cy): (f64, f64),
+    ) -> Option<(ClipCurve, i64, f32)> {
+        let lane = &self.lanes.lanes[l];
+        let item = &lane.items[i];
         let y = cy - (lane.y + CLIP_INSET / 2.0);
         // The last strip that starts above the press: the sound of a video clip is under its picture.
         let (strip, _) = lane
             .curves(item, self.px)
             .into_iter()
             .rfind(|(strip, _)| strip.top <= y.max(0.0))?;
-        let exclude: HashSet<&str> = [id.as_str()].into();
+        let exclude: HashSet<&str> = [item.id.as_str()].into();
         let targets = edit::targets(
             &self.lanes,
             &exclude,
@@ -645,11 +668,6 @@ impl TimelineView {
             cx - left
         };
         let (at, value) = blocks::new_point(local, y, &strip);
-        let of = strip.of;
-        let index = item
-            .points(of)
-            .partition_point(|point| (point.at as i64) < at);
-        self.selected_point = Some((id.clone(), of, index));
-        Some(Request::EnvelopeAdd { id, of, at, value })
+        Some((strip.of, at, value))
     }
 }
