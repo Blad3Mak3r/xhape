@@ -20,7 +20,9 @@ pub fn stretched(decoded: &Decoded, speed: Speed) -> Decoded {
     }
     let input = &decoded.samples;
     let mono: Vec<f32> = input
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|frame| f32::from(frame[0]) + f32::from(frame[1]))
         .collect();
     let length = speed.lasts(frames as u64) as usize;
@@ -123,7 +125,13 @@ mod tests {
             let frames = out.frames();
             assert_eq!(frames as u64, speed.lasts(u64::from(ENGINE_RATE) * 2));
             // Away from the ends, where a piece can reach past the file.
-            let left: Vec<i16> = out.samples.chunks_exact(2).map(|frame| frame[0]).collect();
+            let left: Vec<i16> = out
+                .samples
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|frame| frame[0])
+                .collect();
             let middle = &left[4_800..frames - 9_600];
             let rises = middle.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
             let heard = rises as f64 * f64::from(ENGINE_RATE) / middle.len() as f64;
