@@ -274,6 +274,7 @@ fn a_prepared_show_should_draw() {
     let sheet = xhape_project::show::overview(&project).remove(0);
     let mid = cues[cues.len() / 2].frame + 10;
     let make = |status: ShowStatus, go: GoAction, transport: TransportState| ShowState {
+        marks: Vec::new(),
         sends_failed: false,
         setlist_name: sheet.name.clone(),
         running_order: sheet.progress(&project.setlists[0].entries[1].id, false),
