@@ -158,3 +158,13 @@ fn what_is_not_an_offer_should_be_refused() {
     );
     assert!(!is_in("Nothing"));
 }
+
+#[test]
+fn the_browser_should_be_told_to_begin_with_a_sharp_picture() {
+    let answer = "m=video 9 UDP/TLS/RTP/SAVPF 100 101 96\r\na=rtpmap:100 H264/90000\r\na=rtpmap:101 rtx/90000\r\n\
+                  a=rtpmap:96 VP8/90000\r\n";
+    let said = ramped(answer);
+    assert!(said.contains(&format!("H264/90000\r\na=fmtp:100 {RAMP}\r\n")));
+    assert!(said.contains(&format!("VP8/90000\r\na=fmtp:96 {RAMP}\r\n")));
+    assert_eq!(said.matches(RAMP).count(), 2);
+}

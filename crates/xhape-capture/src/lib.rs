@@ -25,7 +25,7 @@ use ffmpeg_next::software::scaling::{Context as Scaler, Flags};
 use ffmpeg_next::{Dictionary, Format};
 use ffmpeg_next::{device, ffi, frame};
 
-pub use packets::{Codec, Decoder};
+pub use packets::{Codec, Decoder, Planes};
 
 /// The device is held by another program (`EBUSY`, the same number on every system we run on).
 const EBUSY: i32 = 16;

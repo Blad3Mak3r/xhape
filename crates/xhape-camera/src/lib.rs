@@ -3,16 +3,19 @@
 //! source.
 //!
 //! [`join`] answers the offer of a browser; who may do so is decided by the caller. A camera is known by its name, so a
-//! clip finds it again after the phone reconnects. Its pictures are decoded only while a [`Receiver`] wants them. The
-//! threads never log.
+//! clip finds it again after the phone reconnects. Its pictures are decoded only while a [`Receiver`] wants them, on a
+//! thread of their own: the browser takes an answer that comes late for a slow network, and sends less. The threads
+//! never log.
 
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use socket2::SockRef;
 use str0m::change::SdpOffer;
 use str0m::format::Codec;
 use str0m::media::{KeyframeRequestKind, MediaData, Mid};
@@ -21,7 +24,7 @@ use str0m::rtp::{Extension, ExtensionMap};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig, RtcError};
 use xhape_capture::Decoder;
 
-pub use xhape_capture::Frame;
+pub use xhape_capture::Planes;
 
 /// Cameras at once: each takes a thread and, while it is shown, the work of decoding it.
 const MAX_CAMERAS: usize = 8;
@@ -31,6 +34,14 @@ const SILENT_FOR: Duration = Duration::from_secs(8);
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 /// The least time between two requests of a whole picture, which are large.
 const KEY_EVERY: Duration = Duration::from_millis(500);
+/// Pictures that wait to be decoded at most: beyond them this computer cannot keep up, and it is better to miss some
+/// than to show them late.
+const WAITING: usize = 6;
+/// What the socket keeps while the thread is not looking: a whole picture that comes at once. Windows has 64 KB.
+const SOCKET_BUFFER: usize = 1 << 20;
+/// What the browser begins with, and what it never goes under, in kilobits a second. By itself it begins at 300, as if
+/// over the Internet, takes many seconds to reach a sharp picture, and goes down when a Wi-Fi loses a packet.
+const RAMP: &str = "x-google-start-bitrate=6000;x-google-min-bitrate=2500";
 /// The largest datagram there is.
 const DATAGRAM: usize = 65_535;
 
@@ -44,7 +55,7 @@ struct Camera {
     /// The device it belongs to.
     device: String,
     name: String,
-    latest: Mutex<Option<Arc<Frame>>>,
+    latest: Mutex<Option<Arc<Planes>>>,
     /// The same device joined again, which ends this one.
     replaced: AtomicBool,
 }
@@ -64,7 +75,7 @@ pub fn sources() -> Vec<String> {
 pub struct Receiver {
     name: String,
     /// The last picture, kept when the camera leaves.
-    last: Mutex<Option<Arc<Frame>>>,
+    last: Mutex<Option<Arc<Planes>>>,
 }
 
 impl Receiver {
@@ -77,7 +88,7 @@ impl Receiver {
     }
 
     /// The newest picture, `None` until the first one arrives.
-    pub fn latest(&self) -> Option<Arc<Frame>> {
+    pub fn latest(&self) -> Option<Arc<Planes>> {
         let new = lock(&CAMERAS)
             .iter()
             .find(|camera| camera.name == self.name)
@@ -120,6 +131,8 @@ pub fn join(
 ) -> Result<String, Refused> {
     let offer = SdpOffer::from_sdp_string(offer).map_err(|_| Refused::Offer)?;
     let socket = UdpSocket::bind((local, 0)).map_err(|_| Refused::Offer)?;
+    // A smaller one also works.
+    let _ = SockRef::from(&socket).set_recv_buffer_size(SOCKET_BUFFER);
     let address = socket.local_addr().map_err(|_| Refused::Offer)?;
     let mut rtc = config().build(Instant::now());
     let candidate = Candidate::host(address, Protocol::Udp).map_err(|_| Refused::Offer)?;
@@ -143,7 +156,24 @@ pub fn join(
         .name("xhape-camera".into())
         .spawn(move || session.run(may_go_on))
         .map_err(|_| Refused::Offer)?;
-    Ok(answer.to_sdp_string())
+    Ok(ramped(&answer.to_sdp_string()))
+}
+
+/// The SDP `answer` with [`RAMP`] in the parameters of H.264 and VP8, where Chrome and Safari look for it.
+fn ramped(answer: &str) -> String {
+    let mut said = String::with_capacity(answer.len() + 1024);
+    for line in answer.split_inclusive('\n') {
+        said.push_str(line);
+        let codec = line
+            .strip_prefix("a=rtpmap:")
+            .and_then(|codec| codec.split_once(' '));
+        if let Some((number, name)) = codec
+            && (name.starts_with("H264/") || name.starts_with("VP8/"))
+        {
+            said.push_str(&format!("a=fmtp:{number} {RAMP}\r\n"));
+        }
+    }
+    said
 }
 
 /// What is asked of a browser: H.264, which phones encode in hardware, or else VP8.
@@ -214,7 +244,7 @@ struct Session {
     video: Option<Mid>,
     camera: Entered,
     /// `None` while nobody wants the pictures, and until a whole one arrives.
-    decoder: Option<(Codec, Decoder)>,
+    decoder: Option<(Codec, Decoding)>,
     key_asked: Option<Instant>,
 }
 
@@ -317,23 +347,14 @@ impl Session {
                 self.ask_for_key();
                 return;
             }
-            let made = match codec {
-                Codec::H264 => Decoder::new(xhape_capture::Codec::H264),
-                Codec::Vp8 => Decoder::new(xhape_capture::Codec::Vp8),
-                _ => None,
-            };
-            self.decoder = made.map(|decoder| (codec, decoder));
+            self.decoder = Decoding::start(codec, &self.camera.0).map(|decoding| (codec, decoding));
         }
-        let Some((_, decoder)) = &mut self.decoder else {
-            return;
-        };
-        match decoder.decode(&data.data, PICTURES.fetch_add(1, Ordering::Relaxed)) {
-            Ok(Some(frame)) => *lock(&self.camera.0.latest) = Some(Arc::new(frame)),
-            Ok(None) => {}
-            Err(_) => {
-                self.decoder = None;
-                self.ask_for_key();
-            }
+        // It failed, or it has too much to do: it goes on from the next whole picture.
+        if let Some((_, decoding)) = &self.decoder
+            && decoding.packets.try_send(Arc::clone(&data.data)).is_err()
+        {
+            self.decoder = None;
+            self.ask_for_key();
         }
     }
 
@@ -345,6 +366,42 @@ impl Session {
         if let Some(mut writer) = self.video.and_then(|mid| self.rtc.writer(mid)) {
             let _ = writer.request_keyframe(None, KeyframeRequestKind::Pli);
         }
+    }
+}
+
+/// The thread that decodes what a camera sends. It ends with this, or when a packet cannot be decoded.
+struct Decoding {
+    packets: SyncSender<Arc<[u8]>>,
+}
+
+impl Decoding {
+    fn start(codec: Codec, camera: &Arc<Camera>) -> Option<Self> {
+        let mut decoder = Decoder::new(match codec {
+            Codec::H264 => xhape_capture::Codec::H264,
+            Codec::Vp8 => xhape_capture::Codec::Vp8,
+            _ => return None,
+        })?;
+        let camera = Arc::clone(camera);
+        let (packets, coming) = mpsc::sync_channel::<Arc<[u8]>>(WAITING);
+        let decode = move || {
+            while let Ok(packet) = coming.recv() {
+                // Of those that came together only the last is shown.
+                for packet in std::iter::once(packet).chain(coming.try_iter().take(WAITING)) {
+                    if decoder.decode(&packet).is_err() {
+                        return;
+                    }
+                }
+                let index = PICTURES.fetch_add(1, Ordering::Relaxed);
+                if let Some(picture) = decoder.picture(index) {
+                    *lock(&camera.latest) = Some(Arc::new(picture));
+                }
+            }
+        };
+        thread::Builder::new()
+            .name("xhape-camera-decode".into())
+            .spawn(decode)
+            .ok()?;
+        Some(Self { packets })
     }
 }
 

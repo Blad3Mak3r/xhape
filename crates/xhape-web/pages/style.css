@@ -247,6 +247,17 @@ progress {
     }
   }
 
+  & .picture p {
+    position: absolute;
+    inset-block-start: 30%;
+    inset-inline: 32px;
+    max-inline-size: 40ch;
+    margin-inline: auto;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+  }
+
   & .mark {
     position: absolute;
     inline-size: 76px;
@@ -281,8 +292,10 @@ progress {
       font-weight: 500;
     }
 
-    & span {
+    & span,
+    & button {
       font-size: 11px;
+      line-height: 1.1;
       text-align: center;
       text-transform: uppercase;
 
@@ -299,6 +312,25 @@ progress {
       }
     }
 
+    /* The rate changes with a touch, on a target larger than its words. */
+    & button {
+      min-block-size: 44px;
+      padding: 0 14px;
+      margin: -8px -14px;
+      color: inherit;
+      text-shadow: inherit;
+      pointer-events: auto;
+      background: none;
+      border: 0;
+      opacity: 1;
+
+      &:not(:disabled) b {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+    }
+
     & time {
       padding: 4px 10px;
       font-weight: 500;
@@ -307,6 +339,49 @@ progress {
       &.on {
         color: var(--panel-lo);
         background: var(--signal);
+      }
+    }
+  }
+
+  /* The time to Xhape and back, small in a corner: the picture is seen through it. */
+  & .ping {
+    position: absolute;
+    inset-block-start: 56px;
+    inset-inline-end: 12px;
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 3px;
+    justify-content: space-between;
+    inline-size: 104px;
+    padding: 5px 9px 7px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    text-shadow: 0 1px 3px oklch(0 0 0 / 0.8);
+    pointer-events: none;
+    background: oklch(0.2 0.013 250 / 0.64);
+    border-radius: 10px;
+
+    & b {
+      font-weight: 600;
+    }
+
+    & svg {
+      grid-column: 1 / -1;
+      inline-size: 100%;
+      block-size: 22px;
+      overflow: visible;
+      fill: none;
+      stroke: var(--phosphor);
+      stroke-width: 1.5px;
+      stroke-linejoin: round;
+    }
+
+    &.slow {
+      color: var(--amber);
+
+      & svg {
+        stroke: var(--amber);
       }
     }
   }
@@ -422,6 +497,27 @@ progress {
     grid-area: 2 / 3;
   }
 
+  /* Where the picture comes from: the camera or the screen. */
+  & .source {
+    display: flex;
+    grid-area: 3 / 1 / 4 / 4;
+
+    & button {
+      min-inline-size: 96px;
+      min-block-size: 44px;
+      font-size: 13px;
+      font-weight: 500;
+      background: none;
+      border: 0;
+      border-radius: 22px;
+
+      &[aria-pressed="true"] {
+        color: var(--phosphor);
+        background: var(--disc);
+      }
+    }
+  }
+
   /* What the camera is doing, where a phone says its mode. */
   & output {
     display: grid;
@@ -521,7 +617,7 @@ body:has(.camera) {
         place-self: end center;
       }
 
-      & span:last-child {
+      & button:last-child {
         place-self: start center;
       }
 
@@ -529,6 +625,11 @@ body:has(.camera) {
         font-size: 13px;
         text-shadow: none;
       }
+    }
+
+    & .ping {
+      inset-block: auto 12px;
+      inset-inline: 12px auto;
     }
 
     & .controls {
@@ -582,6 +683,20 @@ body:has(.camera) {
 
     & .back {
       grid-area: 3 / 2;
+    }
+
+    & .source {
+      grid-area: 5 / 1 / 6 / 3;
+
+      & button {
+        min-inline-size: 64px;
+        padding-inline: 4px;
+      }
+    }
+
+    & .picture p {
+      margin-inline: 0;
+      inset-inline: 72px 176px;
     }
 
     & output {

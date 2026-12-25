@@ -15,7 +15,7 @@ use xhape_project::vj::Vj;
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
-use crate::decode::Frame;
+use crate::decode::{Frame, Texture};
 use crate::generate::{self, Moment};
 use crate::grid::GridPlay;
 use crate::layers::{Cue, Layer, layers, upcoming};
@@ -312,6 +312,7 @@ impl LiveInput {
     /// The newest picture when it is not the one `shown`, by index, already.
     fn newer(&self, shown: Option<u64>) -> Option<Frame> {
         let mut shared = None;
+        let mut texture = None;
         let (index, width, height, rgba, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
@@ -320,8 +321,8 @@ impl LiveInput {
             }
             Self::Web(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
-                let rgba = Arc::from(new.rgba.as_slice());
-                (new.index, new.width, new.height, rgba, false)
+                texture = Some((Texture::Yuv(new.format), Arc::clone(&new.data)));
+                (new.index, new.width, new.height, Arc::default(), false)
             }
             Self::Ndi(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
@@ -334,7 +335,7 @@ impl LiveInput {
             }
         };
         Some(Frame {
-            texture: None,
+            texture,
             shared,
             index,
             width,

@@ -4,6 +4,7 @@
 
 import { el } from "/dom.js";
 import { lensOf } from "/lens.js";
+import { pingGraph } from "/ping.js";
 import { t } from "/words.js";
 
 const view = document.getElementById("view");
@@ -11,9 +12,14 @@ const home = `http://${location.host}/`;
 document.getElementById("home").href = home;
 
 /** What is asked of the camera; it gives the nearest it has. */
-const WANTED = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
-/** Bits a second at most: enough for 1080p in movement, and little for a Wi-Fi. */
-const MAX_BITRATE = 10_000_000;
+const SIZE = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+/** Pictures a second. At 60 each one arrives sooner; at 30 the camera takes in twice the light. */
+const FAST = 60;
+const BRIGHT = 30;
+/** What is asked of the screen, which is made smaller to fit: a larger one takes longer to encode and to decode. */
+const SCREEN = { width: { max: 1920 }, height: { max: 1920 }, frameRate: { ideal: FAST } };
+/** Bits a second at most: enough for 1080p in movement at 60 pictures a second, and little for a Wi-Fi. */
+const MAX_BITRATE = 14_000_000;
 /** The steps of the focus slider. */
 const FOCUS_STEPS = 1000;
 /** How far a finger slides along the zoom to double it. */
@@ -62,6 +68,11 @@ function clock(ms) {
 
 function film() {
   let facing = "environment";
+  let fps = FAST;
+  /** Whether the picture is that of the screen, and not of a camera. */
+  let ofScreen = false;
+  /** While it goes from one source to another. */
+  let changing = false;
   let stream = null;
   /** What the browser lets this page move of the camera that is open. */
   let lens = null;
@@ -84,10 +95,13 @@ function film() {
   const lines = el("b");
   const since = el("time", { role: "timer", "aria-live": "off" }, clock(0));
   const rate = el("b");
-  const readings = el("div", { className: "band top" }, el("span", {}, lines, "p"), since, el("span", {}, rate, "fps"));
+  const rateKey = el("button", { onclick: () => change({ fps: fps === FAST ? BRIGHT : FAST }) }, rate, "fps");
+  const readings = el("div", { className: "band top" }, el("span", {}, lines, "p"), since, rateKey);
+  const ping = pingGraph();
   const video = el("video", { muted: true, autoplay: true, playsInline: true });
   const mark = el("span", { className: "mark", hidden: true });
-  const picture = el("div", { className: "picture" }, video, mark);
+  const shown = el("p", { hidden: true }, t("camera.screen.note"));
+  const picture = el("div", { className: "picture" }, video, mark, shown);
   const stops = el("div", { className: "stops", role: "group", "aria-label": t("camera.zoom"), hidden: true });
   const reach = el("input", {
     type: "range",
@@ -108,19 +122,26 @@ function film() {
   const back = el("a", { className: "round back", href: home, "aria-label": "Xhape" });
   back.append(el("img", { src: "/icon.svg", alt: "", width: 28, height: 28 }));
   const shutter = el("button", { className: "shutter", onclick: () => (sending ? stop() : send()) });
-  const flip = el("button", { className: "round flip", "aria-label": t("camera.flip"), onclick: turnRound, hidden: true });
+  const flip = el("button", { className: "round flip", "aria-label": t("camera.flip"), hidden: true });
+  flip.addEventListener("click", () => change({ facing: facing === "user" ? "environment" : "user" }));
   flip.insertAdjacentHTML("beforeend", TURN);
+  const sources = [false, true].map((screen) =>
+    el("button", { onclick: () => screen !== ofScreen && change({ ofScreen: screen }) }, t(screen ? "camera.screen" : "camera")),
+  );
+  // The browsers of Android have no way to give the screen.
+  const source = el("div", { className: "source", role: "group", hidden: !navigator.mediaDevices.getDisplayMedia }, ...sources);
   document.getElementById("bar").hidden = true;
   view.className = "camera";
   view.replaceChildren(
     picture,
     readings,
+    ping.node,
     el(
       "div",
       { className: "controls" },
       distance,
       stops,
-      el("div", { className: "band keys" }, focusKey, shutter, lightKey, back, state, flip),
+      el("div", { className: "band keys" }, focusKey, shutter, lightKey, back, state, flip, source),
     ),
   );
   touch();
@@ -179,28 +200,55 @@ function film() {
   /** Opens the camera that looks where `facing` says. */
   async function open() {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { ...WANTED, facingMode: facing, zoom: true } });
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { ...SIZE, frameRate: { ideal: fps }, facingMode: facing, zoom: true },
+      });
     } catch (error) {
       closed(error.name === "NotAllowedError" ? "denied" : "missing");
       return false;
     }
+    await show();
+    return true;
+  }
+
+  /** Shows the picture of `stream`, and what can be moved of it. */
+  async function show() {
     const [track] = stream.getVideoTracks();
     track.contentHint = "motion";
-    // The system took the camera away, for a call or another app.
+    // The system took the camera away, for a call or another app, or its owner stopped sharing the screen.
     track.addEventListener("ended", () => {
-      if (stream?.getTracks().includes(track)) closed("missing");
+      if (!stream?.getTracks().includes(track)) return;
+      if (!ofScreen) closed("missing");
+      else {
+        closed("screen.ended");
+        backToCamera();
+      }
     });
-    video.srcObject = stream;
+    // The screen would show itself inside itself, without end.
+    video.srcObject = ofScreen ? null : stream;
+    shown.hidden = !ofScreen;
     // A picture of oneself is expected as in a mirror; Xhape gets it as it is.
     video.classList.toggle("mirror", facing === "user");
-    lens = lensOf(track, facing);
+    lens = ofScreen ? null : lensOf(track, facing);
     showLens();
+    showSource();
     const { width, height, frameRate } = track.getSettings();
     lines.textContent = width && height ? Math.min(width, height) : "–";
     rate.textContent = frameRate ? Math.round(frameRate) : "–";
+    rateKey.disabled = ofScreen || !(track.getCapabilities?.().frameRate?.max > BRIGHT);
+    rateKey.setAttribute("aria-label", t(fps === FAST ? "camera.rate.fast" : "camera.rate.bright"));
     const cameras = await navigator.mediaDevices.enumerateDevices();
-    flip.hidden = cameras.filter(({ kind }) => kind === "videoinput").length < 2;
-    return true;
+    flip.hidden = ofScreen || cameras.filter(({ kind }) => kind === "videoinput").length < 2;
+  }
+
+  function showSource() {
+    sources.forEach((key, at) => key.setAttribute("aria-pressed", ofScreen === (at === 1)));
+  }
+
+  /** Opens the camera again, once the page is seen: it cannot from behind another app. */
+  function backToCamera() {
+    if (document.hidden) document.addEventListener("visibilitychange", backToCamera, { once: true });
+    else if (!stream) open();
   }
 
   /** There is no camera, for the reason `why`. */
@@ -210,7 +258,11 @@ function film() {
     lens = null;
     video.srcObject = null;
     flip.hidden = true;
+    rateKey.disabled = true;
+    ofScreen = false;
+    shown.hidden = true;
     showLens();
+    showSource();
     say(why, "fault");
   }
 
@@ -366,23 +418,34 @@ function film() {
     );
   }
 
-  async function turnRound() {
-    flip.disabled = true;
-    facing = facing === "user" ? "environment" : "user";
-    // Phones open one camera at a time.
-    const old = stream;
-    stream = null;
-    for (const track of old.getTracks()) track.stop();
-    const opened = await open();
-    flip.disabled = false;
-    if (!opened) return;
-    const sender = peer?.getSenders()[0];
-    if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]).catch(connect);
+  /** Goes on from another camera, at another rate, or from the screen, without stopping what is sent. */
+  async function change(to) {
+    if (changing) return;
+    changing = true;
+    // Asked for while there is still a camera to stay with.
+    const screen = to.ofScreen ? await navigator.mediaDevices.getDisplayMedia({ video: SCREEN }).catch(() => null) : null;
+    if (to.ofScreen && !screen) hint("screen.none");
+    else {
+      // Phones open one camera at a time.
+      const old = stream;
+      stream = screen;
+      for (const track of old?.getTracks() ?? []) track.stop();
+      ({ facing, fps } = { facing, fps, ...to });
+      ofScreen = screen !== null;
+      if (screen) await show();
+      if (screen || (await open())) {
+        const sender = peer?.getSenders()[0];
+        if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]).catch(connect);
+        if (!sending) say("ready");
+      }
+    }
+    changing = false;
   }
 
   function hangUp() {
     turn += 1;
     clearTimeout(again);
+    ping.stop();
     peer?.close();
     peer = null;
   }
@@ -409,11 +472,13 @@ function film() {
       if (made.connectionState === "connected") {
         clearTimeout(again);
         say("sending", "live");
+        ping.follow(made);
       } else if (["disconnected", "failed", "closed"].includes(made.connectionState)) retry("lost");
     });
     const sender = made.addTransceiver(stream.getVideoTracks()[0], {
       direction: "sendonly",
-      sendEncodings: [{ maxBitrate: MAX_BITRATE }],
+      // The Wi-Fi lets it through before what can wait.
+      sendEncodings: [{ maxBitrate: MAX_BITRATE, priority: "high", networkPriority: "high" }],
     });
     preferH264(sender);
     try {

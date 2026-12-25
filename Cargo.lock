@@ -8686,6 +8686,7 @@ dependencies = [
 name = "xhape-camera"
 version = "0.1.0"
 dependencies = [
+ "socket2",
  "str0m",
  "xhape-capture",
 ]
@@ -8695,6 +8696,7 @@ name = "xhape-capture"
 version = "0.2.2"
 dependencies = [
  "ffmpeg-next",
+ "xhape-core",
 ]
 
 [[package]]
