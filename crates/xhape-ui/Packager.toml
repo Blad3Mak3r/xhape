@@ -11,7 +11,7 @@
 name = "xhape"
 productName = "Xhape"
 identifier = "app.xhape.desktop"
-version = "0.12.1"
+version = "0.12.2"
 description = "Timecode tracks, cues and live visuals for shows"
 longDescription = "Xhape builds LTC and MTC timecode tracks from songs, events and cues, runs the show from a Live view, and plays video and generative visuals in its VJ mode."
 authors = ["Juan Luis Caro"]
