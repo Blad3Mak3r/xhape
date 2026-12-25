@@ -137,11 +137,11 @@ impl TimelineView {
     }
 
     /// A click on a header selects its track and lets go of the items and marks.
-    pub fn select_track(&mut self, window: &EditorWindow, id: &str) {
+    pub fn select_track(&mut self, window: &EditorWindow, id: Option<&str>) {
         self.pick_mark(window, None);
         self.selected.clear();
         self.picked.clear();
-        self.pick_track(Some(id.to_owned()));
+        self.pick_track(id.map(str::to_owned));
         self.update(window);
     }
 
@@ -182,7 +182,7 @@ impl TimelineView {
             None => 0,
         };
         if let Some(id) = self.track_at(lane) {
-            self.select_track(window, &id);
+            self.select_track(window, Some(&id));
             self.reveal(window, lane, None);
         }
     }

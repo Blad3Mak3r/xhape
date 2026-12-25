@@ -12,6 +12,7 @@ Everything below is one step of undo, however many items it touches.
 | Shift+click | Selects every item of that track from the last one you selected to this one. |
 | Drag on an empty part of the lanes | Selects what the box touches, on any track. Hold Ctrl/Cmd or Shift to add to the selection. |
 | Ctrl/Cmd+A | Selects every item of the active timeline. |
+| Click outside the selection | Clears it: on another item, which is then the only one selected, on an empty part of the lanes or under the track names. |
 | Esc | Clears the selection. |
 
 The Inspector shows "N items selected" while two or more are.

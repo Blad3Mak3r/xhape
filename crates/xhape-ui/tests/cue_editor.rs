@@ -8,16 +8,23 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use slint::platform::{Key, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize};
 use xhape_app::{App, Paths};
 use xhape_core::FrameRate;
+use xhape_project::ItemOp;
 use xhape_ui::TimelineData;
 use xhape_ui::cue_editor::CueEditor;
 use xhape_ui::shell::{Shell, on_editor};
 
 /// How long a step may take before the test gives up on it: a loaded runner is slow, and a step that works ends at once.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Where the notes of the show are, in frames.
+const NOTES: [f64; 3] = [0.0, 100.0, 250.0];
+/// The top left corner of the lanes in the window, and their scale as a show opens.
+const LANES: (f32, f32) = (248.0, 296.0);
+const PIXELS_PER_FRAME: f32 = 1.6;
 
 /// Runs `job` with the open editor on the UI thread and answers what it says; `None` while no editor is open.
 fn try_ui<T: Send + 'static>(job: impl FnOnce(&Rc<CueEditor>) -> T + Send + 'static) -> Option<T> {
@@ -44,6 +51,19 @@ fn until(what: &str, ready: impl Fn(&Rc<CueEditor>) -> bool + Clone + Send + 'st
 
 fn data(editor: &CueEditor) -> TimelineData<'_> {
     editor.window().global::<TimelineData>()
+}
+
+/// Clicks a point of the window and answers the title of the Selection panel.
+fn click(x: f32, y: f32) -> String {
+    ui(move |editor| {
+        let window = editor.window().window();
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        data(editor).get_selection_title().to_string()
+    })
 }
 
 /// Turns the wheel `y` pixels at a point of the window, with `held` down, and answers the zoom shown.
@@ -78,8 +98,16 @@ fn the_timeline_zooms_with_the_wheel_and_keeps_its_ruler() {
     let state = app
         .project_new("Friday".into(), FrameRate::Fps25, None)
         .unwrap();
-    let state = app.timeline_set_ruler(state.project, true).unwrap();
-    app.project_save(state.project, path.clone()).unwrap();
+    let mut project = app.timeline_set_ruler(state.project, true).unwrap().project;
+    for at in NOTES {
+        let note = ItemOp::AddNote {
+            track_id: None,
+            at,
+            track_name: "Notes".into(),
+        };
+        project = app.item_edit(project, note).unwrap().state.project;
+    }
+    app.project_save(project, path.clone()).unwrap();
     app.project_close().unwrap();
     app.pending_open().set(path.clone());
     let shell = Shell::install(Arc::clone(&app));
@@ -88,6 +116,7 @@ fn the_timeline_zooms_with_the_wheel_and_keeps_its_ruler() {
     let steps = std::thread::spawn(move || {
         let ran = std::panic::catch_unwind(|| {
             opens_with_its_ruler();
+            a_click_outside_clears_the_selection();
             zooms();
             saves_the_ruler(&path);
         });
@@ -111,6 +140,49 @@ fn opens_with_its_ruler() {
         assert_eq!(data(editor).get_ruler_mode(), 1, "it was saved in bars");
         assert!(!editor.window().get_dirty(), "a show just opened is saved");
     });
+}
+
+fn a_click_outside_clears_the_selection() {
+    const NOTHING: &str = "";
+    let all = || {
+        ui(|editor| {
+            let window = editor.window().window();
+            let control = slint::SharedString::from(Key::Control);
+            for text in [control.clone(), "a".into()] {
+                window.dispatch_event(WindowEvent::KeyPressed { text });
+            }
+            for text in ["a".into(), control] {
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+            data(editor).get_selection_title().to_string()
+        })
+    };
+    let (lanes, headers) = (LANES, 100.0);
+    let note = |at: f64| lanes.0 + at as f32 * PIXELS_PER_FRAME + 4.0;
+    // On the lane after them, under the lanes and under the track names.
+    for (x, y) in [
+        (note(NOTES[2]) + 300.0, lanes.1 + 20.0),
+        (note(NOTES[1]), 800.0),
+        (headers, 800.0),
+    ] {
+        assert_eq!(all(), "3 items selected");
+        assert_eq!(click(x, y), NOTHING, "at {x}, {y}");
+    }
+    // On one of them: a note with no text yet takes the keys, to be typed.
+    assert_eq!(all(), "3 items selected");
+    assert_eq!(click(note(NOTES[1]), lanes.1 + 20.0), "Empty note");
+    ui(|editor| {
+        let window = editor.window().window();
+        for text in ["h", "i"] {
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        }
+    });
+    // What was typed stays, and the keys are those of the timeline again.
+    assert_eq!(click(headers, 800.0), NOTHING);
+    assert_eq!(all(), "3 items selected");
+    assert_ne!(click(note(NOTES[1]), lanes.1 + 20.0), "Empty note");
+    assert_eq!(click(headers, 800.0), NOTHING);
 }
 
 fn zooms() {

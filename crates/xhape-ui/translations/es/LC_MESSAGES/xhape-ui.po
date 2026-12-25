@@ -4020,8 +4020,8 @@ msgid "{0} items selected"
 msgstr "{0} elementos seleccionados"
 
 msgctxt "inspector.manyHint"
-msgid "Drag any of them to move them all. Arrow keys nudge the group, Delete removes it, Esc clears the selection."
-msgstr "Arrastra cualquiera para moverlos todos. Las flechas desplazan el grupo, Supr lo elimina y Esc borra la selección."
+msgid "Drag any of them to move them all. Arrow keys nudge the group, Delete removes it. A click outside it, or Esc, clears the selection."
+msgstr "Arrastra cualquiera para moverlos todos. Las flechas desplazan el grupo, Supr lo elimina. Un clic fuera del grupo, o Esc, quita la selección."
 
 msgctxt "menu.addNote"
 msgid "Add note"

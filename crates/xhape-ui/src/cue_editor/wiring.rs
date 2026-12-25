@@ -189,6 +189,7 @@ impl CueEditor {
                 if e.state.borrow().show_locked {
                     return;
                 }
+                e.leave_field();
                 let mods = Mods { shift, ctrl, alt };
                 e.timeline
                     .borrow_mut()

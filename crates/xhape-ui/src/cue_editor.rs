@@ -605,6 +605,14 @@ impl CueEditor {
     }
 
     /// The selection or the editing switches changed: the panel and the menus follow.
+    /// Takes the keys back from the field that has them, which applies what was typed in it. To be called before the
+    /// selection changes: the field is about the item selected, and goes away with it.
+    fn leave_field(&self) {
+        self.window.invoke_focus_keys();
+        // The field applies its text when it sees that the focus left, which it would otherwise do after the change.
+        slint::platform::update_timers_and_animations();
+    }
+
     fn after_edit_state(&self) {
         self.sync_panel();
         self.refresh();
