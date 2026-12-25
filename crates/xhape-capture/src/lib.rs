@@ -7,6 +7,8 @@
 //! open it, so one plugged in later starts showing. The thread never logs: it counts in
 //! [`CaptureStats`] for the `xhape-log` lane to write.
 
+mod packets;
+
 use std::ffi::{CStr, c_char};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -22,6 +24,8 @@ use ffmpeg_next::media::Type;
 use ffmpeg_next::software::scaling::{Context as Scaler, Flags};
 use ffmpeg_next::{Dictionary, Format};
 use ffmpeg_next::{device, ffi, frame};
+
+pub use packets::{Codec, Decoder};
 
 /// The device is held by another program (`EBUSY`, the same number on every system we run on).
 const EBUSY: i32 = 16;
