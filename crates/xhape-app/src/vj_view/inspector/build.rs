@@ -802,6 +802,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         media_kind(Path::new(&video.file)).or_else(|| media_kind(Path::new(&video.name)))
             == Some(MediaKind::Image)
     });
+    // Heard and not seen: it has nothing to size, place or put effects on.
+    let sound = video.is_some_and(VideoAsset::is_sound);
     let endless = clip.generator.as_ref().is_some_and(Generator::is_endless);
     let mut out = Vec::new();
     if !endless {
@@ -934,7 +936,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         ));
     }
     // A live input's picture has a shape of its own, as a video's; any other generator fills the composition.
-    if matches!(clip.generator, None | Some(Generator::LiveInput { .. })) {
+    if !sound && matches!(clip.generator, None | Some(Generator::LiveInput { .. })) {
         let clip_id = id.clone();
         out.push(segments(
             format!("{id}/fit"),
@@ -964,14 +966,16 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             out.extend(settings);
         }
     }
-    out.extend(transform(&Holder::Clip(clip), state));
-    out.extend(stack(
-        vj,
-        &EffectTarget::Clip(id.clone()),
-        &clip.effects,
-        clip.effects_wet,
-        state,
-    ));
+    if !sound {
+        out.extend(transform(&Holder::Clip(clip), state));
+        out.extend(stack(
+            vj,
+            &EffectTarget::Clip(id.clone()),
+            &clip.effects,
+            clip.effects_wet,
+            state,
+        ));
+    }
     out.extend(dashboard::rows(
         vj,
         videos,

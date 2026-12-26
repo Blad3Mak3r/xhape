@@ -120,6 +120,8 @@ export global InspectorData {
     in-out property <image> transport-wave;
     in-out property <bool> transport-has-audio;
     in-out property <bool> transport-audio-removed;
+    // The clip can lose its sound and still show something, or has lost it.
+    in-out property <bool> transport-audio-key;
     callback transport-audio(string, bool);
     in-out property <float> transport-aspect: 1.7778;
     callback transport-seek(string, float);
@@ -681,7 +683,7 @@ component ParamRow inherits Rectangle {
 
     height: root.p.kind == 0 ? (root.p.fold >= 0 ? 30px : 28px)
         : root.p.kind == 1 ? note.preferred-height + 8px
-        : root.p.kind == 15 ? (InspectorData.transport-has-audio ? 76px : 44px)
+        : root.p.kind == 15 ? (InspectorData.transport-audio-key ? 76px : 44px)
         : root.p.kind == 12 ? 116px
         : root.p.kind == 17 ? 128px
         : root.p.kind == 16 ? palette-measure.preferred-height + 12px
@@ -812,7 +814,7 @@ component ParamRow inherits Rectangle {
         width: root.width - 2 * Theme.space-md;
         label: root.p.label;
     }
-    if root.p.kind == 15 && InspectorData.transport-has-audio: Button {
+    if root.p.kind == 15 && InspectorData.transport-audio-key: Button {
         x: Theme.space-md;
         y: 50px;
         width: root.width - 2 * Theme.space-md;

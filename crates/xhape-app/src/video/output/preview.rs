@@ -8,11 +8,12 @@ fn new_deck(app: &App) -> Result<VideoDeck, String> {
     let probes = Arc::clone(app.video_probes());
     let session = Arc::clone(app.session());
     Ok(VideoDeck::new(move |asset| {
-        session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .video_file(asset, probes.cache())
-            .ok()
+        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
+        // A sound has no picture: its clip is only heard, and its layer shows nothing.
+        if session.video_copy(asset)?.is_sound() {
+            return None;
+        }
+        session.video_file(asset, probes.cache()).ok()
     }))
 }
 

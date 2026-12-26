@@ -232,6 +232,7 @@ fn every_word_the_vj_clip_menus_use_should_have_its_text() {
         true,
         Some(true),
         true,
+        false,
     ));
     rows.extend(editor::vj_slot_rows(true));
     rows.extend(editor::vj_column_rows());
@@ -417,4 +418,21 @@ fn the_shortcuts_work_after_a_name_is_left() {
         press("z".into());
         assert_eq!(keys.take(), "z");
     }
+}
+
+#[test]
+fn a_clip_of_only_sound_should_have_no_picture_to_resize_or_take() {
+    let rows = |sound| {
+        editor::vj_clip_rows(
+            xhape_project::vj::Trigger::Normal,
+            0,
+            false,
+            Some(true),
+            false,
+            sound,
+        )
+        .len()
+    };
+    // The rule, the head and the five fits, then the two of the thumbnail and their rule.
+    assert_eq!(rows(false) - rows(true), 10);
 }

@@ -138,6 +138,7 @@ impl App {
                     s.project
                         .videos
                         .into_iter()
+                        .filter(|asset| !asset.is_sound())
                         .map(|asset| MediaAsset {
                             id: asset.id,
                             name: asset.name,

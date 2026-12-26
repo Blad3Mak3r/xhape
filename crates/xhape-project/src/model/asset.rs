@@ -1,6 +1,10 @@
 //! The media files a project uses, in the archive or linked by path.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
+
+use crate::media::{MediaKind, kind_of};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,7 +22,7 @@ pub struct AudioAsset {
     pub bpm: Option<f64>,
 }
 
-/// A video (or image) file, in the archive or linked.
+/// A video (or image, or in a VJ show a sound) file, in the archive or linked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoAsset {
@@ -35,6 +39,13 @@ pub struct VideoAsset {
     /// Marked for quick access in the VJ media browser.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub favorite: bool,
+}
+
+impl VideoAsset {
+    /// Whether the file is only sound (a song, a loop, a voice), which a clip of the grid plays with no picture.
+    pub fn is_sound(&self) -> bool {
+        kind_of(Path::new(&self.file)) == Some(MediaKind::Audio)
+    }
 }
 
 /// A media file kept outside the archive, found by path (a project with videos of several GB must

@@ -473,6 +473,14 @@ impl InspectorView {
         if data.get_transport_has_audio() != available {
             data.set_transport_has_audio(available);
         }
+        let sound = asset.is_some_and(|asset| {
+            let videos = &project.videos;
+            videos.iter().any(|v| v.id == *asset && v.is_sound())
+        });
+        let key = available && (removed || !sound);
+        if data.get_transport_audio_key() != key {
+            data.set_transport_audio_key(key);
+        }
         if data.get_transport_audio_removed() != removed {
             data.set_transport_audio_removed(removed);
         }
@@ -484,7 +492,10 @@ impl InspectorView {
         if data.get_transport_wave() != wave {
             data.set_transport_wave(wave);
         }
-        let strip = asset.and_then(|asset| library.strips.get(asset));
+        // The picture of a sound is its waveform, which the strip draws once and at its full length.
+        let strip = asset
+            .filter(|_| !sound)
+            .and_then(|asset| library.strips.get(asset));
         let same = match (&self.transport_strip, strip) {
             (Some(old), Some(new)) => Arc::ptr_eq(old, new),
             (None, None) => true,

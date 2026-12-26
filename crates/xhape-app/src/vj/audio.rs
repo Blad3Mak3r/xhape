@@ -381,6 +381,27 @@ mod tests {
     }
 
     #[test]
+    fn a_song_with_a_cover_should_be_heard_with_no_picture_and_show_its_waveform() {
+        let (_dir, app) = vj_app();
+        let clip = drop_video(&app, "song.mp3");
+        app.vj_launch(&clip).unwrap();
+        assert_eq!(gains(&app), [1.0]);
+        let song = project(&app).videos[0].clone();
+        let probe = app.video_probe(&song).unwrap();
+        assert!(probe.sound && !probe.still && probe.width == 0);
+        assert!((0.95..1.1).contains(&probe.seconds()));
+        let (picture, _) = app.video_thumbnails_jpeg(&song).unwrap();
+        assert_eq!((picture.width, picture.count), (320, 1));
+        // The size of the composition is the first video's, whatever sounds come before it.
+        let (probes, session) = (app.video_probes(), app.session());
+        assert_eq!(probes.picture_size(session), None);
+        drop_video(&app, "tone.mp4");
+        let video = app.video_probe(&project(&app).videos[1]).unwrap();
+        let size = (video.width, video.height);
+        assert_eq!(probes.picture_size(session), Some(size));
+    }
+
+    #[test]
     fn a_silent_video_should_have_no_voice() {
         let (_dir, app) = vj_app();
         let clip = drop_video(&app, "gray25.mp4");

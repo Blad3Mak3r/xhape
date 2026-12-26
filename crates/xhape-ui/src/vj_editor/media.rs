@@ -5,7 +5,7 @@ use super::*;
 impl VjEditor {
     /// As in the web inspector, read a video's waveform only when its transport is first shown.
     pub(super) fn load_transport_wave(&self) {
-        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_transport_wave};
+        use xhape_app::timeline_view::tiles::{Peaks, TileReq, draw_transport_wave, draw_wave};
 
         if !self.inspector.borrow().transport_visible() {
             return;
@@ -42,6 +42,12 @@ impl VjEditor {
         self.background(
             move |app| match app.vj_transport_peaks(&asset) {
                 Ok(Some(values)) => {
+                    // Over a filmstrip the wave lets the pictures through; a sound has none.
+                    let draw = if asset.is_sound() {
+                        draw_wave
+                    } else {
+                        draw_transport_wave
+                    };
                     let req = TileReq::Wave {
                         asset: asset.id,
                         x0: 0,
@@ -52,7 +58,7 @@ impl VjEditor {
                         start_seconds: 0.0f64.to_bits(),
                         color: [198, 243, 165],
                     };
-                    let tile = draw_transport_wave(
+                    let tile = draw(
                         &Peaks {
                             per_second: 512,
                             values,
