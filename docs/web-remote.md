@@ -27,6 +27,8 @@ The choices and the devices belong to the computer, not to the project.
 
 The browser of the device remembers it with a cookie, so the next time it comes in by itself with the role it had.
 
+Once a device is in, the top of its page shows the version of the Xhape it is connected to.
+
 ## Roles
 
 A device has one role for CUE shows and another for VJ shows, and the list shows those of the kind of show that is
@@ -40,7 +42,7 @@ open. A change applies at once.
 | VJ · Camera | Send its camera, and nothing else: it sees nothing of the show. |
 | VJ · Viewer | Follow the grid: what plays, what waits and the faders. |
 | VJ · Launcher | The same, and launch clips and columns, stop layers and groups and change the deck. |
-| VJ · Operator | The same, and the master, video, audio and transition faders of each layer, the master and video of each group, the composition master and blackout. |
+| VJ · Operator | The same, and the master, video, audio and transition faders of each layer, the master and video of each group, the composition master and blackout, the knobs of the dashboards and the tempo. |
 
 Every VJ role but No access can also [send its camera](#a-device-as-a-camera).
 
@@ -68,7 +70,18 @@ Each layer has its master, video, audio and transition faders, and each group it
 as the finger does, so touching it does not make the level jump. What is moved here is moved in Xhape, and can be undone
 there.
 
-On a phone the clips and the faders are two tabs.
+**Dashboard** has the knobs of the [dashboards](vj-mode.md#dashboard) that move something: those of the composition, of each
+layer and of the clips that are playing. A knob moves like a fader. One with a modulation says **Modulated** and turns by
+itself, so it cannot be moved from here. The knobs are named and linked in Xhape.
+
+**Tempo** has the keys of [the BPM bar](vj-mode.md#the-bpm-bar): the tempo, which can be typed, **−** and **+**, **Tap**, **÷2** and
+**×2**, the two arrows that run the beats slower or faster while they are held, **Resync** and **Pause**. The taps are timed on
+the device, so a slow Wi-Fi does not change the tempo they give. The beat lights arrive through the network a little after the
+beat: they show that the beats run, and are not for playing along to. An arrow held on a device that loses its connection is let
+go. In an [Ableton Link](vj-mode.md#ableton-link) session **Resync** is off, because the bar is the session's.
+
+On a phone the clips, the faders, the dashboard and the tempo are four tabs. On a tablet or a computer the tempo is a bar under
+the grid, and the faders and the dashboard take turns beside it.
 
 ## As an app
 

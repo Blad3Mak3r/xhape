@@ -1,7 +1,9 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 use xhape_engine::cues::CueKind;
 use xhape_project::VjOp;
-use xhape_web::{CameraOffer, CameraRefused, Show};
+use xhape_project::vj::Scope;
+use xhape_project::vj_mapping::Target;
+use xhape_web::{Action, Board, CameraOffer, CameraRefused, Show, TempoKey};
 
 use super::*;
 use crate::testing::{drop_video, edit, project, vj_app};
@@ -115,6 +117,104 @@ fn a_group_should_be_a_row_over_its_layers() {
     ];
     assert_eq!(end, expected);
     assert_eq!(part(&scene, "levels")[&outer]["master"], 0.5);
+}
+
+#[test]
+fn the_dashboards_should_have_only_the_knobs_that_move_something() {
+    let (_dir, app) = vj_app();
+    let clip = drop_video(&app, "tone.mp4");
+    let layer = project(&app).vj.layers[0].id.clone();
+    let show = scene::AppShow::new(&app);
+    assert_eq!(part(&show.scene(), "dashboards"), json!([]));
+    let master = Target::LayerMaster {
+        layer: layer.clone(),
+    };
+    let speed = Target::ClipSpeed { clip: clip.clone() };
+    let of_layer = Scope::Layer {
+        layer: layer.clone(),
+    };
+    for (scope, target) in [
+        (Scope::Clip { clip: clip.clone() }, speed),
+        (of_layer.clone(), master.clone()),
+        (Scope::Composition, master),
+    ] {
+        edit(
+            &app,
+            VjOp::DashboardLink {
+                scope,
+                knob: 2,
+                target,
+                min: None,
+                max: None,
+            },
+        );
+    }
+    edit(
+        &app,
+        VjOp::DashboardValue {
+            scope: of_layer,
+            knob: 2,
+            value: 0.25,
+        },
+    );
+
+    let scene = show.scene();
+
+    let boards = part(&scene, "dashboards");
+    let ids: Vec<&str> = boards
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|board| board["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["composition", &layer, &clip]);
+    let knob = json!([{ "knob": 2, "name": null, "auto": false }]);
+    assert_eq!(boards[1]["knobs"], knob);
+    assert_eq!(part(&scene, "knobs")[&layer][2], 0.25);
+    assert_eq!(part(&scene, "levels")[&layer]["master"], 0.25);
+}
+
+#[test]
+fn a_device_should_run_the_tempo_and_turn_a_knob() {
+    let (_dir, app) = vj_app();
+    app.control_start();
+    let show = scene::AppShow::new(&app);
+    let bpm = || part(&show.scene(), "tempo")["bpm"].as_f64().unwrap();
+    let becomes = |expected: f64| {
+        let start = std::time::Instant::now();
+        while bpm() != expected {
+            assert!(start.elapsed().as_secs() < 5, "{} is not {expected}", bpm());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    show.act(Action::Bpm {
+        text: " 100,5 ".into(),
+    });
+    becomes(100.5);
+    show.act(Action::Bpm {
+        text: "fast".into(),
+    });
+    show.act(Action::Tempo {
+        key: TempoKey::Double,
+    });
+    becomes(201.0);
+    show.act(Action::Tap {
+        taps: vec![10.0, 510.0, 1010.0],
+    });
+    becomes(120.0);
+    show.act(Action::Knob {
+        board: Board::Composition,
+        knob: 1,
+        value: 0.5,
+    });
+    show.act(Action::HoldBeats { on: true });
+    show.act(Action::Tempo {
+        key: TempoKey::Plus,
+    });
+    becomes(121.0);
+    let scene = show.scene();
+    assert_eq!(part(&scene, "tempo")["held"], true);
+    assert_eq!(part(&scene, "knobs")["composition"], json!([0.0, 0.5]));
 }
 
 #[test]

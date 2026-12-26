@@ -74,6 +74,31 @@ pub enum Fader {
     Transition,
 }
 
+/// A key of the tempo that acts once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TempoKey {
+    /// One beat a minute more, or less.
+    Plus,
+    Minus,
+    Double,
+    Half,
+    /// This moment is the first beat of a bar.
+    Resync,
+}
+
+/// Whose dashboard a knob is on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Board {
+    Composition,
+    Layer(String),
+    Clip(String),
+}
+
+/// The most taps the tempo is read from.
+const MAX_TAPS: usize = 8;
+
 /// What a device asks for.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
@@ -130,6 +155,30 @@ pub enum Action {
     Blackout {
         on: bool,
     },
+    Tempo {
+        key: TempoKey,
+    },
+    /// The tempo as it was typed.
+    Bpm {
+        text: String,
+    },
+    /// When each of the last taps was made, in milliseconds of the clock of the device: the network may delay them.
+    Tap {
+        taps: Vec<f64>,
+    },
+    /// Runs the beats faster (1) or slower (-1) while a finger is on the key, and at the tempo (0) when it goes up.
+    Nudge {
+        direction: i8,
+    },
+    HoldBeats {
+        on: bool,
+    },
+    /// A knob of a dashboard, by its place from 0. The value goes from 0 to 1.
+    Knob {
+        board: Board,
+        knob: usize,
+        value: f32,
+    },
 }
 
 impl Action {
@@ -154,14 +203,24 @@ impl Action {
             Self::Fader { .. }
             | Self::GroupFader { .. }
             | Self::Master { .. }
-            | Self::Blackout { .. } => (Mode::Vj, Role::Operator),
+            | Self::Blackout { .. }
+            | Self::Tempo { .. }
+            | Self::Bpm { .. }
+            | Self::Tap { .. }
+            | Self::Nudge { .. }
+            | Self::HoldBeats { .. }
+            | Self::Knob { .. } => (Mode::Vj, Role::Operator),
         }
     }
 
-    /// Whether its value is one a fader can have.
+    /// Whether its value is one its control can have.
     fn is_valid(&self) -> bool {
         match self {
-            Self::Fader { value, .. } | Self::Master { value } => (0.0..=1.0).contains(value),
+            Self::Fader { value, .. } | Self::Master { value } | Self::Knob { value, .. } => {
+                (0.0..=1.0).contains(value)
+            }
+            Self::Tap { taps } => (2..=MAX_TAPS).contains(&taps.len()),
+            Self::Nudge { direction } => (-1..=1).contains(direction),
             Self::GroupFader { fader, value, .. } => {
                 matches!(fader, Fader::Master | Fader::Video) && (0.0..=1.0).contains(value)
             }
@@ -207,6 +266,9 @@ pub enum CameraRefused {
 
 /// The application behind the server.
 pub trait Show: Send + Sync + 'static {
+    /// The version of the application, for the devices that are in.
+    fn version(&self) -> &'static str;
+
     /// What there is to draw. Asked ten times a second while a device is connected, on a thread that may block.
     fn scene(&self) -> Scene;
 

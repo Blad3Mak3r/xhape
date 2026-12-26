@@ -10,25 +10,32 @@ use xhape_core::Timecode;
 use xhape_engine::control::ControlAction;
 use xhape_engine::control_in::Input;
 use xhape_engine::cues::Cue;
-use xhape_project::vj::{Clip, Vj, resolved};
+use xhape_project::vj::{Clip, Knob, LayerColor, Vj, resolved};
 use xhape_project::vj_mapping::{Command, Target};
 use xhape_project::{Project, VideoAsset};
-use xhape_web::{Action, CameraOffer, CameraRefused, Fader, Mode, Scene, Show};
+use xhape_web::{Action, Board, CameraOffer, CameraRefused, Fader, Mode, Scene, Show, TempoKey};
 
 use crate::App;
 use crate::live_view::follow;
 use crate::show::ShowState;
 use crate::vj::{GridState, play_state};
+use crate::vj_view::bar::{beat_in_bar, parse_bpm};
 use crate::vj_view::grid::{ClipLabel, MAX_TRANSITION, clip_label, clock};
 use crate::vj_view::sketch;
 
 pub struct AppShow {
     app: Weak<App>,
     /// The parts that only an edit changes, with the project and the revision they were made of.
-    grid: Mutex<Option<(GridKey, [String; 2])>>,
+    edited: Mutex<Option<(GridKey, Edited)>>,
 }
 
 type GridKey = (String, u64);
+
+#[derive(Clone)]
+struct Edited {
+    parts: [(&'static str, String); 4],
+    bpm: f64,
+}
 
 /// The last bytes of a JPEG that is whole.
 const JPEG_END: [u8; 2] = [0xff, 0xd9];
@@ -37,42 +44,53 @@ impl AppShow {
     pub fn new(app: &Arc<App>) -> Self {
         Self {
             app: Arc::downgrade(app),
-            grid: Mutex::default(),
+            edited: Mutex::default(),
         }
     }
 
-    /// The grid and its levels, made again only when the project changed.
-    fn grid(&self, app: &App) -> Option<[String; 2]> {
+    /// The grid, the dashboards and their levels, made again only when the project changed.
+    fn edited(&self, app: &App) -> Option<Edited> {
         let session = app.session().lock().unwrap_or_else(PoisonError::into_inner);
         let project = session.vj_project()?;
         let (id, revision) = session.recovery_revision();
-        let mut held = self.grid.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(((held_id, held_revision), parts)) = &*held
+        let mut held = self.edited.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(((held_id, held_revision), edited)) = &*held
             && held_id == id
             && *held_revision == revision
         {
-            return Some(parts.clone());
+            return Some(edited.clone());
         }
-        let parts = [grid(project).to_string(), levels(&project.vj).to_string()];
-        *held = Some(((id.to_owned(), revision), parts.clone()));
-        Some(parts)
+        let edited = Edited {
+            parts: [
+                ("grid", grid(project).to_string()),
+                ("levels", levels(&project.vj).to_string()),
+                ("dashboards", dashboards(project).to_string()),
+                ("knobs", knobs(&project.vj).to_string()),
+            ],
+            bpm: session.tempo_bpm(),
+        };
+        *held = Some(((id.to_owned(), revision), edited.clone()));
+        Some(edited)
     }
 }
 
 impl Show for AppShow {
+    fn version(&self) -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn scene(&self) -> Scene {
         let Some(app) = self.app.upgrade() else {
             return Scene::default();
         };
-        if let Some([grid, levels]) = self.grid(&app) {
-            let air = play_state(&app).map(|state| air(&state));
+        if let Some(Edited { parts, bpm }) = self.edited(&app) {
+            let state = play_state(&app).unwrap_or_default();
+            let mut parts = Vec::from(parts);
+            parts.push(("air", air(&state).to_string()));
+            parts.push(("tempo", tempo(bpm, &state).to_string()));
             return Scene {
                 mode: Some(Mode::Vj),
-                parts: vec![
-                    ("grid", grid),
-                    ("levels", levels),
-                    ("air", air.unwrap_or_default().to_string()),
-                ],
+                parts,
             };
         }
         let open = app
@@ -127,8 +145,10 @@ impl Show for AppShow {
     }
 
     fn act(&self, action: Action) {
-        if let Some(app) = self.app.upgrade() {
-            app.control_input(input(action));
+        if let Some(app) = self.app.upgrade()
+            && let Some(input) = input(action)
+        {
+            app.control_input(input);
         }
     }
 
@@ -169,10 +189,10 @@ impl Show for AppShow {
     }
 }
 
-/// What a device asks for, as a controller would say it.
-fn input(action: Action) -> Input {
+/// What a device asks for, as a controller would say it. A tempo that is not a number asks for nothing.
+fn input(action: Action) -> Option<Input> {
     let vj = |target, command| Input::Vj(target, command);
-    match action {
+    Some(match action {
         Action::Go => Input::Action(ControlAction::Go),
         Action::Devamp => Input::Action(ControlAction::Devamp),
         Action::CancelDevamp => Input::Action(ControlAction::CancelDevamp),
@@ -212,7 +232,33 @@ fn input(action: Action) -> Input {
         },
         Action::Master { value } => vj(Target::CompositionMaster, Command::Value(value)),
         Action::Blackout { on } => vj(Target::Blackout, Command::Switch(on)),
-    }
+        Action::Tempo { key } => {
+            let target = match key {
+                TempoKey::Plus => Target::BpmPlus,
+                TempoKey::Minus => Target::BpmMinus,
+                TempoKey::Double => Target::BpmDouble,
+                TempoKey::Half => Target::BpmHalf,
+                TempoKey::Resync => Target::BpmResync,
+            };
+            vj(target, Command::Press)
+        }
+        Action::Bpm { text } => vj(Target::Bpm, Command::Value(parse_bpm(&text)? as f32)),
+        Action::Tap { taps } => Input::Taps(taps),
+        Action::Nudge { direction } => match direction {
+            1 => vj(Target::BpmNudgeUp, Command::Press),
+            -1 => vj(Target::BpmNudgeDown, Command::Press),
+            _ => vj(Target::BpmNudgeUp, Command::Release),
+        },
+        Action::HoldBeats { on } => vj(Target::BpmPause, Command::Switch(on)),
+        Action::Knob { board, knob, value } => {
+            let target = match board {
+                Board::Composition => Target::Dashboard { knob },
+                Board::Layer(layer) => Target::LayerDashboard { layer, knob },
+                Board::Clip(clip) => Target::ClipDashboard { clip, knob },
+            };
+            vj(target, Command::Value(value))
+        }
+    })
 }
 
 // ---- CUE ----
@@ -346,13 +392,7 @@ fn grid(project: &Project) -> Value {
                         }
                     })
                     .map_or(Value::Null, |clip| {
-                        let (name, word) = match clip_label(clip, &project.videos, &vj.graphs) {
-                            ClipLabel::Named(name)
-                            | ClipLabel::Video(name)
-                            | ClipLabel::Graph(Some(name)) => (Some(name), None),
-                            ClipLabel::Generator(kind) => (None, Some(format!("generator.{kind}"))),
-                            ClipLabel::Graph(None) => (None, Some("generator.graphMissing".into())),
-                        };
+                        let (name, word) = label(clip, project, vj);
                         let held = clip.trigger == xhape_project::vj::Trigger::Piano;
                         json!({
                             "id": clip.id,
@@ -369,7 +409,7 @@ fn grid(project: &Project) -> Value {
             "number": at + 1,
             "name": layer.name,
             "within": within,
-            "color": layer.color.map(xhape_project::vj::LayerColor::rgb),
+            "color": layer.color.map(LayerColor::rgb),
             "clips": clips,
         }));
         open = within;
@@ -382,6 +422,87 @@ fn grid(project: &Project) -> Value {
         "rows": rows,
         "maxTransition": MAX_TRANSITION,
     })
+}
+
+/// The name of a clip, or the key of the word for it.
+fn label(clip: &Clip, project: &Project, vj: &Vj) -> (Option<String>, Option<String>) {
+    match clip_label(clip, &project.videos, &vj.graphs) {
+        ClipLabel::Named(name) | ClipLabel::Video(name) | ClipLabel::Graph(Some(name)) => {
+            (Some(name), None)
+        }
+        ClipLabel::Generator(kind) => (None, Some(format!("generator.{kind}"))),
+        ClipLabel::Graph(None) => (None, Some("generator.graphMissing".into())),
+    }
+}
+
+/// The dashboards with a knob that moves something, and those knobs: the composition's, and then those of each layer
+/// and of its clips, the top layer first. A knob with a modulation turns by itself.
+fn dashboards(project: &Project) -> Value {
+    let vj = &project.vj;
+    let linked = |knobs: &[Knob]| -> Vec<Value> {
+        knobs
+            .iter()
+            .enumerate()
+            .filter(|(_, knob)| !knob.links.is_empty())
+            .map(|(at, knob)| {
+                let name = knob.name.as_ref().filter(|name| !name.is_empty());
+                json!({ "knob": at, "name": name, "auto": knob.modulation.is_some() })
+            })
+            .collect()
+    };
+    let mut boards = vec![json!({
+        "id": "composition",
+        "board": "composition",
+        "knobs": linked(&vj.dashboard),
+    })];
+    for (at, layer) in vj.layers.iter().enumerate().rev() {
+        let color = layer.color.map(LayerColor::rgb);
+        boards.push(json!({
+            "id": layer.id,
+            "board": { "layer": layer.id },
+            "layer": layer.name,
+            "number": at + 1,
+            "color": color,
+            "knobs": linked(&layer.dashboard),
+        }));
+        boards.extend(layer.clips.iter().map(|clip| {
+            let (name, word) = label(clip, project, vj);
+            json!({
+                "id": clip.id,
+                "board": { "clip": clip.id },
+                "layer": layer.name,
+                "number": at + 1,
+                "color": color,
+                "clip": { "name": name, "word": word },
+                "knobs": linked(&clip.dashboard),
+            })
+        }));
+    }
+    boards.retain(|board| {
+        board["knobs"]
+            .as_array()
+            .is_some_and(|knobs| !knobs.is_empty())
+    });
+    json!(boards)
+}
+
+/// The value of each knob of every dashboard that has any, from 0 to 1.
+fn knobs(vj: &Vj) -> Value {
+    let layers = vj.layers.iter().flat_map(|layer| {
+        let clips = layer
+            .clips
+            .iter()
+            .map(|clip| (clip.id.as_str(), &clip.dashboard));
+        std::iter::once((layer.id.as_str(), &layer.dashboard)).chain(clips)
+    });
+    std::iter::once(("composition", &vj.dashboard))
+        .chain(layers)
+        .filter(|(_, knobs)| !knobs.is_empty())
+        .map(|(id, knobs)| {
+            let values: Vec<f32> = knobs.iter().map(|knob| knob.value).collect();
+            (id.to_owned(), json!(values))
+        })
+        .collect()
 }
 
 /// A mark that changes when the picture of `clip` does, so that a page asks for it again only then. A clip with
@@ -443,6 +564,16 @@ fn air(state: &GridState) -> Value {
         "column": state.column,
         "master": state.master,
         "blackout": state.blackout,
+    })
+}
+
+/// The tempo and where its beats are. In a Link session the bar is not Xhape's to start again.
+fn tempo(bpm: f64, state: &GridState) -> Value {
+    json!({
+        "bpm": bpm,
+        "beat": beat_in_bar(state.beats),
+        "held": state.beats_paused,
+        "link": state.link_peers.is_some(),
     })
 }
 

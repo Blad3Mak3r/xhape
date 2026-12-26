@@ -684,6 +684,7 @@ async fn open_page(
         id,
         place,
         held: Vec::new(),
+        nudges: false,
     });
     upgrade
         .max_message_size(MAX_MESSAGE)
@@ -712,17 +713,24 @@ impl Drop for Place {
     }
 }
 
-/// A device with a page open. However the page closes, the clips it held are let go.
+/// A device with a page open. However the page closes, the clips and the nudge it held are let go.
 struct Visit {
     id: String,
     place: Place,
     held: Vec<String>,
+    nudges: bool,
 }
 
 impl Visit {
-    fn let_go(&mut self) {
-        for clip in self.held.drain(..) {
-            self.place.0.show.act(Action::Release { clip });
+    /// Lets go of what `role` may not hold.
+    fn let_go(&mut self, role: Role) {
+        if role < Role::Launcher {
+            for clip in self.held.drain(..) {
+                self.place.0.show.act(Action::Release { clip });
+            }
+        }
+        if role < Role::Operator && std::mem::take(&mut self.nudges) {
+            self.place.0.show.act(Action::Nudge { direction: 0 });
         }
     }
 
@@ -731,12 +739,16 @@ impl Visit {
         if !action.is_valid() {
             return;
         }
-        // A finger that goes up is heard whatever the role is by now, and only for a clip it went down on.
+        // A finger that goes up is heard whatever the role is by now, and only for what it went down on.
         if let Action::Release { clip } = &action {
             let Some(at) = self.held.iter().position(|held| held == clip) else {
                 return;
             };
             self.held.swap_remove(at);
+        } else if action == (Action::Nudge { direction: 0 }) {
+            if !std::mem::take(&mut self.nudges) {
+                return;
+            }
         } else if role < action.needs().1 {
             return;
         }
@@ -746,13 +758,16 @@ impl Visit {
             }
             self.held.push(clip.clone());
         }
+        if let Action::Nudge { direction: 1 | -1 } = action {
+            self.nudges = true;
+        }
         self.place.0.show.act(action);
     }
 }
 
 impl Drop for Visit {
     fn drop(&mut self) {
-        self.let_go();
+        self.let_go(Role::None);
         self.place.0.devices.leave(&self.id);
     }
 }
@@ -767,6 +782,8 @@ struct You {
     code: String,
     mode: Option<Mode>,
     role: Role,
+    /// The version of Xhape, once the device is in.
+    version: Option<&'static str>,
 }
 
 async fn send(socket: &mut WebSocket, text: String) -> bool {
@@ -833,13 +850,12 @@ async fn serve(mut socket: WebSocket, mut visit: Visit) {
                     mode,
                     name: device.name,
                     code: device.code,
+                    version: approved.then(|| shared.show.version()),
                 }
             });
         let role = now.role;
         if you.as_ref() != Some(&now) {
-            if role < Role::Launcher {
-                visit.let_go();
-            }
+            visit.let_go(role);
             let out = !matches!(now.access, Some(Access::Pending | Access::Approved));
             if !say_you(&mut socket, &now).await {
                 return;

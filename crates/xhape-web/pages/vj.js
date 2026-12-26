@@ -1,4 +1,5 @@
-// The page of a VJ show: the clips of the deck, and the master, video, audio and transition faders of each layer.
+// The page of a VJ show: the clips of the deck, the master, video, audio and transition faders of each layer, the knobs
+// of the dashboards and the tempo.
 
 import { send } from "/app.js";
 import { el } from "/dom.js";
@@ -13,6 +14,10 @@ const SETTLE_MS = 400;
 /** How long after a picture could not be had it is asked for again, at first, and how many times. */
 const RETRY_MS = 2000;
 const RETRIES = 5;
+/** How many of the last taps are told: as many as Xhape reads the tempo from. */
+const TAPS = 8;
+/** Where the clips and the tempo are always in sight, and only the faders and the dashboards take turns (style.css). */
+const wide = matchMedia("(width >= 900px)");
 
 export function vjScreen(view, role) {
   const launches = role !== "viewer";
@@ -20,27 +25,27 @@ export function vjScreen(view, role) {
   const decks = el("nav", { className: "decks" });
   const grid = el("div", { className: "grid" });
   const mixer = el("section", { className: "mixer" });
-  const tabs = ["clips", "faders"].map((key) =>
-    el(
-      "button",
-      {
-        onclick: () => {
-          view.dataset.tab = key;
-          for (const tab of tabs) tab.setAttribute("aria-pressed", tab.value === key);
-        },
-        value: key,
-        ariaPressed: key === "clips",
-      },
-      t(key),
-    ),
+  const boards = el("section", { className: "mixer boards" });
+  const tempo = tempoBar(fades);
+  const tabs = ["clips", "faders", "dashboard", "tempo"].map((key) =>
+    el("button", { onclick: () => show(key), value: key }, t(key)),
   );
+  const show = (key) => {
+    view.dataset.tab = key;
+    for (const tab of tabs) tab.ariaPressed = tab.value === key;
+  };
+  wide.onchange = () => {
+    if (wide.matches && view.dataset.tab !== "dashboard") show("faders");
+  };
   const stopAll = el("button", { disabled: !launches, onclick: () => send({ do: "stopAll" }) }, t("stopAll"));
   view.className = "vj";
-  view.dataset.tab = "clips";
+  show(wide.matches ? "faders" : "clips");
   view.replaceChildren(
     el("nav", { className: "tabs" }, ...tabs),
     el("section", { className: "clips" }, el("div", { className: "tools" }, decks, stopAll), grid),
     mixer,
+    boards,
+    tempo.node,
   );
 
   let cells = new Map();
@@ -49,6 +54,7 @@ export function vjScreen(view, role) {
   let columns = new Map();
   let strips = new Map();
   let composition = null;
+  let dashboards = [];
   let rows = "";
   /** The layers of each group, to say on its header that something of it plays. */
   let groups = new Map();
@@ -77,8 +83,48 @@ export function vjScreen(view, role) {
         for (const key of Object.keys(faders)) faders[key].set(parts.levels[id]?.[key] ?? 0);
       }
     }
+    if (changed.has("dashboards")) buildBoards(parts.dashboards);
+    if (changed.has("dashboards") || changed.has("knobs")) {
+      for (const { id, knobs } of dashboards) {
+        for (const [at, knob] of knobs) knob.set(parts.knobs[id]?.[at] ?? 0);
+      }
+    }
     if (changed.has("air") || changed.has("grid")) drawAir(parts.air);
+    if (changed.has("air") || changed.has("dashboards")) showBoards(parts.air);
+    if (changed.has("tempo")) tempo.draw(parts.tempo);
   };
+
+  function buildBoards(list) {
+    const none = el("p", { className: "dim" }, t("dashboard.none"));
+    dashboards = list.map((board) => {
+      const layer = board.number && (board.layer ?? t("layer", board.number));
+      const clip = board.clip && (board.clip.word ? t(board.clip.word) : board.clip.name);
+      const name = clip ?? layer ?? t("composition");
+      const knobs = new Map(
+        board.knobs.map(({ knob, name: own, auto }) => {
+          const text = auto ? () => t("knob.auto") : percent;
+          const action = (value) => ({ do: "knob", board: board.board, knob, value });
+          return [knob, fader(own ?? t("knob", knob + 1), fades && !auto, text, action, name)];
+        }),
+      );
+      const strip = el(
+        "div",
+        { className: "strip" },
+        el("h2", {}, name, clip ? el("span", { className: "dim" }, ` · ${layer}`) : null),
+        ...[...knobs.values()].map(({ node }) => node),
+      );
+      tint(strip, board);
+      return { id: board.id, ofClip: Boolean(clip), strip, knobs };
+    });
+    boards.replaceChildren(...dashboards.map(({ strip }) => strip), none);
+  }
+
+  /** The dashboard of a clip is there while the clip plays. */
+  function showBoards(air) {
+    const playing = new Set((air?.playing ?? []).map((clip) => clip.clip));
+    for (const { id, ofClip, strip } of dashboards) strip.hidden = ofClip && !playing.has(id);
+    boards.lastElementChild.hidden = dashboards.some(({ strip }) => !strip.hidden);
+  }
 
   function fold() {
     for (const { nodes, within } of [...inGrid, ...inMixer]) {
@@ -205,7 +251,7 @@ export function vjScreen(view, role) {
     if (clip.held) {
       left.textContent = t("clip.held");
       node.classList.add("held");
-      holds(node, clip.id);
+      holds(node, { do: "press", clip: clip.id }, { do: "release", clip: clip.id });
     } else {
       // A tap, so that the finger that scrolls the grid launches nothing.
       node.addEventListener("click", () => {
@@ -245,7 +291,7 @@ export function vjScreen(view, role) {
       { className: "blackout", disabled: !fades, onclick: () => send({ do: "blackout", on: !dark }) },
       t("blackout"),
     );
-    const master = fader("master", fades, percent, (value) => ({ do: "master", value }));
+    const master = fader(t("fader.master"), fades, percent, (value) => ({ do: "master", value }));
     composition = {
       master,
       blackout(on) {
@@ -262,7 +308,7 @@ export function vjScreen(view, role) {
       for (const key of row.group ? GROUP_FADERS : FADERS) {
         const text = key === "transition" ? (value) => `${(value * show.maxTransition).toFixed(1)} s` : percent;
         const action = row.group ? { do: "groupFader", group: row.id } : { do: "fader", layer: row.id };
-        faders[key] = fader(key, fades, text, (value) => ({ ...action, fader: key, value }), name);
+        faders[key] = fader(t(`fader.${key}`), fades, text, (value) => ({ ...action, fader: key, value }), name);
       }
       strips.set(row.id, faders);
       const className = row.group ? "strip group" : "strip";
@@ -300,20 +346,83 @@ function picture(source) {
   return node;
 }
 
-/** Plays a clip while the finger is on it. */
-function holds(node, clip) {
-  let down = false;
+/** The tempo of the show and its beats. */
+function tempoBar(enabled) {
+  let taps = [];
+  let now = { bpm: 0, held: false };
+  const key = (text, label, action) =>
+    el("button", { disabled: !enabled, ariaLabel: label, onclick: () => send(action()) }, text);
+  const once = (text, label, name) => key(text, label, () => ({ do: "tempo", key: name }));
+  const beats = [0, 1, 2, 3].map(() => el("span"));
+  const bpm = el("input", {
+    inputMode: "decimal",
+    enterKeyHint: "done",
+    autocomplete: "off",
+    maxLength: 8,
+    disabled: !enabled,
+    onfocus: () => bpm.select(),
+    onkeydown: (event) => event.key === "Enter" && bpm.blur(),
+    onchange: () => send({ do: "bpm", text: bpm.value }),
+    onblur: () => write(),
+  });
+  const tap = el("button", { className: "tap", disabled: !enabled }, t("tempo.tap"));
+  // The moment is that of the finger and not that of its arrival, which the Wi-Fi delays more or less each time.
+  const tapped = (event) => {
+    taps = [...taps, event.timeStamp].slice(-TAPS);
+    if (taps.length > 1) send({ do: "tap", taps });
+  };
+  tap.addEventListener("pointerdown", tapped);
+  tap.addEventListener("keydown", (event) => isKey(event) && !event.repeat && tapped(event));
+  const nudge = (text, label, direction) => {
+    const node = el("button", { disabled: !enabled, ariaLabel: label }, text);
+    holds(node, { do: "nudge", direction }, { do: "nudge", direction: 0 });
+    return node;
+  };
+  const resync = once(t("tempo.resync"), t("tempo.resync.note"), "resync");
+  const pause = key(t("pause"), t("tempo.pause.note"), () => ({ do: "holdBeats", on: !now.held }));
+  const write = () => (bpm.value = now.bpm.toFixed(2));
+
+  return {
+    node: el(
+      "section",
+      { className: "tempo" },
+      el("div", { className: "beats", ariaHidden: true }, ...beats),
+      el("label", { className: "bpm" }, bpm, " BPM"),
+      el("div", { className: "pair" }, once("−", t("tempo.minus"), "minus"), once("+", t("tempo.plus"), "plus")),
+      tap,
+      el("div", { className: "pair" }, once("÷2", t("tempo.half"), "half"), once("×2", t("tempo.double"), "double")),
+      el("div", { className: "pair" }, nudge("◀◀", t("tempo.slower"), -1), nudge("▶▶", t("tempo.faster"), 1)),
+      el("div", { className: "pair" }, resync, pause),
+    ),
+    draw(next) {
+      now = next;
+      if (document.activeElement !== bpm) write();
+      beats.forEach((node, at) => {
+        node.classList.toggle("on", at === now.beat);
+        node.classList.toggle("held", now.held);
+      });
+      pause.ariaPressed = now.held;
+      // In an Ableton Link session the bar is everybody's.
+      resync.disabled = !enabled || now.link;
+    },
+  };
+}
+
+const isKey = (event) => event.key === "Enter" || event.key === " ";
+
+/** Asks for `down` when a finger lands on the node and for `up` when it leaves. */
+function holds(node, down, up) {
+  let held = false;
   const press = () => {
-    if (down) return;
-    down = true;
-    send({ do: "press", clip });
+    if (held) return;
+    held = true;
+    send(down);
   };
   const release = () => {
-    if (!down) return;
-    down = false;
-    send({ do: "release", clip });
+    if (!held) return;
+    held = false;
+    send(up);
   };
-  const isKey = (event) => event.key === "Enter" || event.key === " ";
   node.addEventListener("pointerdown", (event) => {
     node.setPointerCapture(event.pointerId);
     press();
@@ -327,7 +436,7 @@ function holds(node, clip) {
 }
 
 /** A fader that moves as much as the finger does, so that touching it never makes the level jump. */
-function fader(key, enabled, text, action, owner = t("composition")) {
+function fader(name, enabled, text, action, owner = t("composition")) {
   const fill = el("span", { className: "fill" });
   const reading = el("output");
   const node = el(
@@ -336,13 +445,13 @@ function fader(key, enabled, text, action, owner = t("composition")) {
       className: "fader",
       role: "slider",
       tabIndex: enabled ? 0 : -1,
-      ariaLabel: `${owner} · ${t(`fader.${key}`)}`,
+      ariaLabel: `${owner} · ${name}`,
       ariaValueMin: 0,
       ariaValueMax: 100,
       ariaDisabled: !enabled,
     },
     fill,
-    el("span", { className: "name" }, t(`fader.${key}`)),
+    el("span", { className: "name" }, name),
     reading,
   );
   let value = 0;

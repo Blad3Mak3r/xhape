@@ -15,8 +15,8 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use xhape_web::{
-    Action, CameraOffer, CameraRefused, Certificates, Devices, Fader, Mode, Role, Scene, Server,
-    Show,
+    Action, Board, CameraOffer, CameraRefused, Certificates, Devices, Fader, Mode, Role, Scene,
+    Server, Show,
 };
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -28,6 +28,10 @@ struct Fake {
 }
 
 impl Show for Fake {
+    fn version(&self) -> &'static str {
+        "1.2.3"
+    }
+
     fn scene(&self) -> Scene {
         self.scene.lock().unwrap().clone()
     }
@@ -166,7 +170,9 @@ impl Bench {
         assert_eq!(hear(&mut socket, "you").await["access"], "pending");
         let id = self.devices.list()[0].id.clone();
         self.devices.approve(&id, mode, role);
-        assert_eq!(hear(&mut socket, "you").await["access"], "approved");
+        let you = hear(&mut socket, "you").await;
+        assert_eq!(you["access"], "approved");
+        assert_eq!(you["version"], "1.2.3");
         (socket, id)
     }
 
@@ -215,6 +221,7 @@ async fn a_device_that_waits_should_see_nothing_of_the_show() {
     let you = hear(&mut socket, "you").await;
     assert_eq!(you["code"], bench.devices.list()[0].code);
     assert_eq!(you["mode"], Value::Null);
+    assert_eq!(you["version"], Value::Null);
     ask(&mut socket, r#"{"do":"go"}"#).await;
     let quiet = tokio::time::timeout(Duration::from_millis(400), hear(&mut socket, "set")).await;
     assert!(quiet.is_err());
@@ -246,6 +253,7 @@ async fn a_launcher_should_not_move_faders_and_should_let_go_when_it_is_lost() {
     let (mut socket, _) = bench.enter(Mode::Vj, Role::Launcher).await;
     for json in [
         r#"{"do":"fader","layer":"l","fader":"master","value":0.5}"#,
+        r#"{"do":"tempo","key":"plus"}"#,
         r#"{"do":"go"}"#,
         r#"{"do":"release","clip":"other"}"#,
         r#"nonsense"#,
@@ -281,6 +289,53 @@ async fn an_operator_should_move_faders_within_their_range() {
         value: 0.5,
     };
     assert_eq!(bench.did(1).await, [moved]);
+}
+
+#[tokio::test]
+async fn a_nudge_should_end_when_the_device_may_not_hold_it() {
+    let bench = Bench::new(Mode::Vj);
+    let (mut socket, id) = bench.enter(Mode::Vj, Role::Operator).await;
+    for json in [
+        r#"{"do":"nudge","direction":0}"#,
+        r#"{"do":"nudge","direction":2}"#,
+        r#"{"do":"nudge","direction":1}"#,
+    ] {
+        ask(&mut socket, json).await;
+    }
+    let nudge = |direction| Action::Nudge { direction };
+    assert_eq!(bench.did(1).await, [nudge(1)]);
+    bench.devices.set_role(&id, Mode::Vj, Role::Launcher);
+    assert_eq!(bench.did(2).await, [nudge(1), nudge(0)]);
+    bench.devices.set_role(&id, Mode::Vj, Role::Operator);
+    while hear(&mut socket, "you").await["role"] != "operator" {}
+    ask(&mut socket, r#"{"do":"nudge","direction":-1}"#).await;
+    assert_eq!(bench.did(3).await[2..], [nudge(-1)]);
+    drop(socket);
+    assert_eq!(bench.did(4).await[3..], [nudge(0)]);
+}
+
+#[tokio::test]
+async fn an_operator_should_tap_the_tempo_and_turn_knobs() {
+    let bench = Bench::new(Mode::Vj);
+    let (mut socket, _) = bench.enter(Mode::Vj, Role::Operator).await;
+    for json in [
+        r#"{"do":"tap","taps":[1]}"#,
+        r#"{"do":"tap","taps":[1,2,3,4,5,6,7,8,9]}"#,
+        r#"{"do":"tap","taps":[0,500.5]}"#,
+        r#"{"do":"knob","board":"composition","knob":0,"value":2}"#,
+        r#"{"do":"knob","board":{"layer":"l"},"knob":1,"value":0.5}"#,
+    ] {
+        ask(&mut socket, json).await;
+    }
+    let tap = Action::Tap {
+        taps: vec![0.0, 500.5],
+    };
+    let knob = Action::Knob {
+        board: Board::Layer("l".into()),
+        knob: 1,
+        value: 0.5,
+    };
+    assert_eq!(bench.did(2).await, [tap, knob]);
 }
 
 #[tokio::test]
