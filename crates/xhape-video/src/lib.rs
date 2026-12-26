@@ -36,7 +36,7 @@ pub use hap::{
     convert_sequence_to_hap, convert_to_hap, convert_to_hap_scaled, hap_available, hap_bytes,
     hap_size,
 };
-pub use layers::{Cue, GroupLook, Layer, Probe, TransitionMix, layers, upcoming};
+pub use layers::{Cue, GroupLook, Layer, Probe, TransitionMix, beats_at, layers, upcoming};
 pub use mapping::{Rate, source_frame, timeline_frames};
 pub use player::{DecodeTiming, PlayerState, PlayerStats, VideoPlayer};
 pub use record::{Config as RecordConfig, Counters as RecordCounters, Recorder, encoded_size};
