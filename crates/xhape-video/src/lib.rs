@@ -22,7 +22,7 @@ mod sequence;
 mod still;
 mod thumbs;
 
-pub use audio::{AudioReader, audio_wav};
+pub use audio::{AudioReader, audio_wav, sound_info};
 pub use deck::{
     PRELOAD_FRAMES, PlayerDecoding, PlayerTiming, Shown, ShownMedia, StillWanted, Stills,
     VideoDeck, decode_still,

@@ -10,7 +10,8 @@ use ffmpeg_next::media::Type;
 use ffmpeg_next::util::error::EAGAIN;
 use ffmpeg_next::{decoder, frame};
 
-use crate::decode::VideoError;
+use crate::decode::{VideoError, VideoInfo};
+use crate::mapping::Rate;
 
 /// Decodes the main audio stream of the video at `path` into a WAV of one or two channels (a
 /// third channel and beyond is left out). `None` when the video has no sound. It reads the whole
@@ -35,6 +36,25 @@ pub fn audio_wav(path: &Path) -> Result<Option<Vec<u8>>, VideoError> {
     decoder.send_eof()?;
     pcm.drain(&mut decoder)?;
     Ok((pcm.rate > 0).then(|| pcm.wav()))
+}
+
+/// What a file that is only sound is, for a clip with no picture: as long as its sound, in frames of the engine's
+/// rate, with no size. The cover a song carries is not looked at.
+pub fn sound_info(path: &Path) -> Result<VideoInfo, VideoError> {
+    let reader = AudioReader::open(path)?.ok_or(VideoError::NoSound)?;
+    if reader.frames() == 0 {
+        return Err(VideoError::NoSound);
+    }
+    Ok(VideoInfo {
+        width: 0,
+        height: 0,
+        rate: Rate::new(OUT_RATE, 1),
+        frames: reader.frames(),
+        codec: reader.decoder.id().name().to_owned(),
+        profile: None,
+        has_audio: true,
+        alpha: false,
+    })
 }
 
 /// Decoded sound as interleaved 16-bit samples of one or two channels.
