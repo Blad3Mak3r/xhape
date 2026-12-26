@@ -128,8 +128,8 @@ Track kinds:
   `{ "type": "int" | "float" | "string" | "bool", "value": … }` and sent as `i`, `f`, `s`, `T`/`F`. A destination that
   is not in `output.osc` is rejected on open and save; one that is absent sends nothing.
 
-- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, speed?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity?, motion? }] }` — video shown in time with the
-  timeline. `asset` is the id of an entry in `videos`; `name`, `offset` and `length` work as for audio clips (frames at
+- `{ "type": "video", "clips": [{ id, asset, start, gainDb?, name?, offset?, length?, speed?, fit?, fadeIn?, fadeOut?, fadeInCurve?, fadeOutCurve?, envelope?, opacity?, motion?, text?, effects? }] }` — video shown in time with the
+  timeline. `asset` is the id of an entry in `videos`, absent for a clip that shows a `text`; `name`, `offset` and `length` work as for audio clips (frames at
   the timeline's rate; `length` at least 1, absent means up to the end of the video). Clip ids share the namespace of
   clip and note ids. `fit` is how the picture is sized into the composition (`output.composition`): `fit` (the
   default, written as absent) fits it whole keeping its shape, `fill` covers the composition keeping its shape and crops
@@ -145,7 +145,15 @@ Track kinds:
   -1.5 to 1.5 widths and heights of the composition (right and up), `scale` 0 to 3 times its size and `rotation` -360 to
   360 degrees clockwise about its centre. One point is a picture that does not move. `gainDb` is the volume of its sound (absent is 0).
   All are absent when
-  empty and were added without a version bump: an older build ignores them. Video tracks were
+  empty and were added without a version bump: an older build ignores them. `text` (version 20) makes the clip show a text in
+  place of a video, `{ text, font?, style?, size?, colour?, align?, enter?, motion?, exit?, by?, transition? }`: `text` is 1 to
+  500 characters and not blank, `font` and `style` name a face of the computer (absent: `Inter`, `Bold`), `size` is 0.01 to 2
+  heights of the composition (0.12), `colour` `#rrggbb` (white), `align` `left`, `center` (absent) or `right`, and `enter`,
+  `motion`, `exit`, `by` and `transition` (seconds, 0.05 to 10, absent is 1) are those of
+  [Animated Text](./vj-generators.md#animated-text-animatedtext). Such a clip always has a `length`, and its `offset`, `speed` and
+  `gainDb` say nothing. `effects` (version 20) are the effects over the picture, the first one first, at most 16 of
+  `{ id, bypass?, effect, … }`, where `effect` is the name of one of the [effects](./vj-effects.md) and the rest its settings; Graph, LUT and
+  the ones for the composition only are refused. Video tracks were
   added in version 13. The clips play on the screens of `output.screens` in time with the clock,
   their sound plays through the track's routing, and Live lists each clip as a cue (see [Video](video-output.md)).
 
@@ -282,6 +290,8 @@ does not rewrite a file, including files without `meta`; their generated identit
   turned into them when the project is opened, because the end of a clip without `length` is known only from its file.
   When that file is offline the fields stay, and are played, until it is found. The bump makes an older build say the
   file is newer.
+- **20**: added `text` and `effects` to video clips. Nothing was reshaped, so there is no migration. The bump makes an
+  older build say the file is newer instead of failing on a clip without a video.
 
 ## Saving
 
