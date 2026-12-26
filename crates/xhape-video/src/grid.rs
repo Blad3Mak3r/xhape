@@ -1716,6 +1716,7 @@ mod tests {
             low_bandwidth: false,
             people_only: false,
             sound: true,
+            background: Default::default(),
         });
         live.asset = String::new();
         live.duration = 3.0;
