@@ -229,7 +229,8 @@ impl TimelineView {
         Some(lane.id.clone())
     }
 
-    /// Writes the rows of the SELECTION panel: of the item or track selected, if it has any.
+    /// Writes the rows of the SELECTION panel: of the item or track selected, if it has any. `kept` changes only the
+    /// ones that say something else, so the slider or the palette in use stays under the pointer.
     pub fn show_inspector(
         &mut self,
         window: &EditorWindow,
@@ -237,6 +238,7 @@ impl TimelineView {
         active: &str,
         mut live: Live,
         say: Say,
+        kept: bool,
     ) {
         live.point = self.selected.first().and_then(|id| self.chosen(id));
         live.picture = self.picture;
@@ -245,6 +247,7 @@ impl TimelineView {
         } else {
             &self.selected[..]
         };
+        let before = self.panel.take();
         self.panel = project.timeline(active).and_then(|timeline| {
             Panel::of(
                 project,
@@ -255,6 +258,17 @@ impl TimelineView {
                 say,
             )
         });
+        if let (true, Some(before), Some(panel)) = (kept, &before, &self.panel)
+            && before.rows.len() == panel.rows.len()
+            && std::iter::zip(&before.rows, &panel.rows).all(|(a, b)| a.key == b.key)
+        {
+            for (at, (old, new)) in std::iter::zip(&before.rows, &panel.rows).enumerate() {
+                if old != new {
+                    self.inspector.set_row_data(at, inspector_row(new));
+                }
+            }
+            return;
+        }
         let rows: Vec<InspectorRow> = self
             .panel
             .iter()
@@ -279,6 +293,7 @@ impl TimelineView {
             (Some(panel), Used::Text(text)) => panel.commit(key, text, say),
             (Some(panel), Used::Pick(index)) => panel.pick(key, index, say),
             (Some(panel), Used::Press(on)) => panel.press(key, on),
+            (Some(panel), Used::Slide(slide)) => panel.slide(key, slide),
             (None, _) => Outcome::Nothing,
         }
     }

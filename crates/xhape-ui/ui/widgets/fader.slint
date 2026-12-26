@@ -13,6 +13,8 @@ export component Fader inherits Rectangle {
     in property <string> value-text;
     in property <string> label;
     in property <bool> enabled: true;
+    // Without the number beside it, for a row that has it in a field of its own.
+    in property <bool> bare;
     callback previewed(float);
     callback committed(float);
     callback cancelled();
@@ -92,7 +94,7 @@ export component Fader inherits Rectangle {
                 double-clicked => { root.reset(); }
             }
         }
-        Text {
+        if !root.bare: Text {
             width: 38px;
             text: root.value-text;
             color: Theme.ink-dim;

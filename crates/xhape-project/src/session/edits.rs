@@ -10,7 +10,7 @@ use crate::crossfade;
 use crate::cue_ops::{self, CueEdited, CueOp};
 use crate::error::{ProjectError, Result};
 use crate::item_ops::{self, ItemOp};
-use crate::model::{AudioAsset, Timeline, TrackKind, VideoAsset};
+use crate::model::{AudioAsset, Timeline, TrackKind, VideoAsset, VideoClip};
 use crate::video_clips::{self, VideoClipOp};
 use xhape_core::FrameRate;
 
@@ -58,11 +58,10 @@ impl Session {
         })
     }
 
-    /// The video a clip of the active timeline shows, and the frame rate of that timeline.
-    pub fn video_clip_asset(&self, clip_id: &str) -> Result<(VideoAsset, FrameRate)> {
+    fn video_clip(&self, clip_id: &str) -> Result<&VideoClip> {
         let document = self.document.as_ref().ok_or_else(no_project)?;
         let timeline = self.active_timeline(&document.project)?;
-        let clip = timeline
+        timeline
             .tracks
             .iter()
             .filter_map(|track| match &track.kind {
@@ -71,7 +70,20 @@ impl Session {
             })
             .flatten()
             .find(|clip| clip.id == clip_id)
-            .ok_or_else(|| unknown_clip(clip_id))?;
+            .ok_or_else(|| unknown_clip(clip_id))
+    }
+
+    /// Whether a clip of the active timeline shows a text, which has no video.
+    pub fn is_text_clip(&self, clip_id: &str) -> bool {
+        self.video_clip(clip_id)
+            .is_ok_and(|clip| clip.text.is_some())
+    }
+
+    /// The video a clip of the active timeline shows, and the frame rate of that timeline.
+    pub fn video_clip_asset(&self, clip_id: &str) -> Result<(VideoAsset, FrameRate)> {
+        let document = self.document.as_ref().ok_or_else(no_project)?;
+        let timeline = self.active_timeline(&document.project)?;
+        let clip = self.video_clip(clip_id)?;
         let asset = document
             .project
             .videos

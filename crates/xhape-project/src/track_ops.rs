@@ -18,7 +18,7 @@ fn invalid(message: String) -> ProjectError {
     ProjectError::Invalid(message)
 }
 
-fn timeline_mut<'a>(project: &'a mut Project, active: &str) -> Result<&'a mut Timeline> {
+pub(crate) fn timeline_mut<'a>(project: &'a mut Project, active: &str) -> Result<&'a mut Timeline> {
     project
         .timelines
         .iter_mut()
@@ -52,14 +52,14 @@ fn note_mut<'a>(project: &'a mut Project, active: &str, id: &str) -> Result<&'a 
 }
 
 /// A position in frames from the timeline origin, to a whole frame and never before it.
-fn position(at: f64) -> Result<u64> {
+pub(crate) fn position(at: f64) -> Result<u64> {
     if !at.is_finite() {
         return Err(invalid("a position must be a number".into()));
     }
     Ok(at.round().max(0.0) as u64)
 }
 
-fn new_track(name: String, kind: TrackKind) -> Track {
+pub(crate) fn new_track(name: String, kind: TrackKind) -> Track {
     Track {
         audio_output: Default::default(),
         collapsed: false,

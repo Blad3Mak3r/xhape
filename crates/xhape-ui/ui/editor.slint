@@ -1,3 +1,4 @@
+import { EyedropperLayer } from "eyedropper.slint";
 import { LtcExport, LtcDialog } from "ltc-export.slint";
 import { MediaDialog, MediaData } from "media.slint";
 import { Theme } from "theme.slint";
@@ -233,6 +234,7 @@ export component EditorWindow inherits BaseWindow {
     }
     if LtcExport.visible: LtcDialog { width: root.width; height: root.height; z: 90; }
     if MediaData.visible: MediaDialog { width: root.width; height: root.height; z: 90; }
+    EyedropperLayer { width: root.width; height: root.height; z: 95; }
     AboutOverlay {
         x: 0px;
         y: 0px;

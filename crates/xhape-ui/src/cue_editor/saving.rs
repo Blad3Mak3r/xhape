@@ -23,7 +23,7 @@ impl CueEditor {
             state.document.project().clone()
         };
         self.reload_timeline();
-        self.refresh();
+        self.after_edit_state();
         // The backend keeps the project the window shows, and says which timeline is active now.
         self.background(
             move |app| app.project_sync(project).map_err(|err| err.to_string()),
@@ -31,7 +31,7 @@ impl CueEditor {
                 Ok(active) => {
                     editor.state.borrow_mut().document.set_active(active);
                     editor.reload_timeline();
-                    editor.refresh();
+                    editor.after_edit_state();
                 }
                 Err(err) => log::warn!("the project was not synced: {err}"),
             },

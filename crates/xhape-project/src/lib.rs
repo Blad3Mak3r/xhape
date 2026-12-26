@@ -2,6 +2,8 @@
 
 mod archive;
 mod bulk_ops;
+mod clip_effects;
+mod clip_text;
 mod clipboard;
 mod clips;
 mod crossfade;
@@ -58,6 +60,8 @@ pub use show::{ControlKind, Setlist, SetlistEntry, ShowEdit, TimelineControl, Tr
 
 pub use archive::{AssetSource, ProjectArchive, ProjectMeta, open, read_meta, save};
 pub use bulk_ops::{Extent, ItemsOp, Lengths, Onto, Ripple, landing};
+pub use clip_effects::clip_effects;
+pub use clip_text::{CLIP_TEXT_SIZE, CLIP_TEXT_TRANSITION, ClipText, MAX_CLIP_TEXT};
 pub use clipboard::{Copied, CopiedCurves};
 pub use clips::{ClipOp, apply as apply_clip_op};
 pub use cue_ops::{CueEdited, CueOp, CueTrackKind};

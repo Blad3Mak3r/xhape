@@ -289,12 +289,13 @@ fn here_key(kind: CueTrackKind) -> &'static str {
 }
 
 /// What adding to a lane of `kind` does on `track` at `at`: a note, a MIDI, OSC or DMX event, or a voice order.
-/// None for an audio or video lane, which holds clips.
+/// On a video lane, a text. None for an audio lane, which holds clips.
 pub fn add_action(kind: Kind, track: &str, at: u64) -> Option<Action> {
     let track = Some(track.to_owned());
     Some(match kind {
         Kind::Voice => Action::Edit(Request::AddOrder { track: track?, at }),
         Kind::Notes => Action::AddNote { track, at },
+        Kind::Video => Action::AddText { track, at },
         kind => Action::AddEvent {
             kind: cue_kind(kind)?,
             track,
@@ -309,6 +310,7 @@ fn add_here(kind: Kind, track: &str, at: u64) -> Option<Item> {
     let key = match &action {
         Action::Edit(_) => "voice.addOrder",
         Action::AddNote { .. } => "context.addNoteHere",
+        Action::AddText { .. } => "context.addTextHere",
         Action::AddEvent { kind, .. } => here_key(*kind),
         _ => return None,
     };
@@ -655,6 +657,13 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                     at: *playhead,
                 },
             ),
+            row(
+                "menu.addText",
+                Action::AddText {
+                    track: None,
+                    at: *playhead,
+                },
+            ),
             paste_row(paste),
             Item::Off {
                 key: "menu.importAudio",
@@ -707,6 +716,14 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                                 at: *playhead,
                             },
                         ));
+                    } else if *kind == Kind::Video {
+                        rows.push(row(
+                            "menu.addText",
+                            Action::AddText {
+                                track: Some(track.clone()),
+                                at: *playhead,
+                            },
+                        ));
                     } else {
                         rows.extend(add_here(*kind, track, *playhead));
                     }
@@ -728,6 +745,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                     let edits = matches!(
                         action,
                         Action::AddNote { .. }
+                            | Action::AddText { .. }
                             | Action::AddEvent { .. }
                             | Action::Edit(Request::AddOrder { .. } | Request::RemoveTrack { .. })
                     );
@@ -752,6 +770,13 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
             row(
                 "menu.addNote",
                 Action::AddNote {
+                    track: None,
+                    at: *playhead,
+                },
+            ),
+            row(
+                "menu.addText",
+                Action::AddText {
                     track: None,
                     at: *playhead,
                 },
@@ -1119,6 +1144,7 @@ mod tests {
         assert_eq!(keys(&menu(&lane(Kind::Midi)))[0], "context.addMidiHere");
         assert_eq!(keys(&menu(&lane(Kind::Osc)))[0], "context.addOscHere");
         assert_eq!(keys(&menu(&lane(Kind::Notes)))[0], "context.addNoteHere");
+        assert_eq!(keys(&menu(&lane(Kind::Video)))[0], "context.addTextHere");
         assert_eq!(keys(&menu(&lane(Kind::Voice)))[0], "voice.addOrder");
         // An audio lane has nothing of its own to add: a note at the playhead.
         let rows = menu(&lane(Kind::Audio));
@@ -1172,6 +1198,7 @@ mod tests {
             [
                 "menu.addSong",
                 "menu.addNote",
+                "menu.addText",
                 "voice.addTrack",
                 "menu.addMidiTrack",
                 "menu.addOscTrack",
@@ -1182,7 +1209,7 @@ mod tests {
             ]
         );
         assert!(matches!(
-            &rows[4],
+            &rows[5],
             Item::Row {
                 action: Action::AddTrack(NewTrack::Osc),
                 ..
@@ -1222,6 +1249,7 @@ mod tests {
         assert_eq!(
             keys(&menu(&header(Kind::Video))),
             [
+                "menu.addText",
                 "menu.renameTrack",
                 "menu.muteTrack",
                 "menu.soloTrack",

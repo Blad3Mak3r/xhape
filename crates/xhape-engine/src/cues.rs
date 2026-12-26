@@ -339,10 +339,14 @@ impl CueList {
                 }
                 TrackKind::Video { clips } => {
                     for clip in clips {
-                        let Some(asset) = project.videos.iter().find(|v| v.id == clip.asset) else {
-                            continue;
+                        let asset = project.videos.iter().find(|v| v.id == clip.asset);
+                        let name = match (&clip.text, asset) {
+                            (Some(text), _) => text.title(),
+                            (None, Some(asset)) => &asset.name,
+                            (None, None) => continue,
                         };
-                        let rest = video_frames_of(asset)
+                        let rest = asset
+                            .and_then(&mut video_frames_of)
                             .map(|f| clip.speed.lasts(f).saturating_sub(clip.offset));
                         let length = match (clip.length, rest) {
                             (Some(length), Some(rest)) => Some(length.min(rest)),
@@ -352,7 +356,7 @@ impl CueList {
                         cues.push(cue(
                             &clip.id,
                             CueKind::Video,
-                            clip.name.as_deref().unwrap_or(&asset.name),
+                            clip.name.as_deref().unwrap_or(name),
                             clip.start,
                             length,
                         ));
@@ -1009,6 +1013,28 @@ mod tests {
             notes: vec![note("m1", 250, Some(25), "late")],
         };
         assert_eq!(list(&project).end_samples(), 11 * SECOND);
+    }
+
+    #[test]
+    fn build_should_name_the_cue_of_a_text_after_it() {
+        let mut project = Project::new("Show", FrameRate::Fps25);
+        let text = xhape_project::VideoClip {
+            id: "c1".into(),
+            start: 50,
+            length: Some(125),
+            text: Some(xhape_project::ClipText {
+                text: "\nWelcome\nto the show".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let kind = TrackKind::Video { clips: vec![text] };
+        project.timelines[0].tracks.push(track("text", false, kind));
+        let timeline = &project.timelines[0];
+        let list = CueList::build_with_video(&project, timeline, |_| None, |_| None);
+        let cue = &list.cues()[0];
+        assert_eq!((cue.kind, cue.name.as_str()), (CueKind::Video, "Welcome"));
+        assert_eq!((cue.frame, cue.length), (50, Some(125)));
     }
 
     #[test]
