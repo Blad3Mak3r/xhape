@@ -480,7 +480,7 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning
 
-  ; Versions up to 0.12.3 had a second shader compiler in cutout and the licences in three folders
+  ; Up to 0.12.3 the licences were in dxc and ffmpeg; builds after it also had a second shader compiler in cutout
   Delete "$INSTDIR\cutout\dxcompiler.dll"
   Delete "$INSTDIR\cutout\dxil.dll"
   Delete "$INSTDIR\cutout\*.txt"
