@@ -13,8 +13,8 @@ use slint::winit_030::winit::keyboard::{Key, NamedKey};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use xhape_app::vj_view::cells::{self, Edge};
+use xhape_project::media_kind;
 use xhape_project::vj::DropAt;
-use xhape_project::{MediaKind, media_kind};
 
 use super::VjEditor;
 use crate::windowing::{cursor, digit};
@@ -137,7 +137,7 @@ pub(super) struct FileDrag {
 }
 
 fn supported(path: &Path) -> bool {
-    matches!(media_kind(path), Some(MediaKind::Video | MediaKind::Image))
+    media_kind(path).is_some()
 }
 
 impl VjEditor {

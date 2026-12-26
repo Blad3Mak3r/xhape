@@ -1290,13 +1290,15 @@ pub fn vj_slot_rows(can_paste: bool) -> Vec<Row> {
 ///
 /// A clip of a video also offers to show it in the media list (`Context(12)`) and, when its file is on the disk, to
 /// show that in its folder (`Context(13)`), to take its picture on the grid from the frame it is at (`Context(16)`) and
-/// to go back to the automatic one (`Context(17)`) when `thumbnail` says it has one of its own.
+/// to go back to the automatic one (`Context(17)`) when `thumbnail` says it has one of its own. A clip that is only
+/// `sound` has no picture to resize or to take.
 pub fn vj_clip_rows(
     trigger: Trigger,
     fit: u8,
     can_paste: bool,
     video: Option<bool>,
     thumbnail: bool,
+    sound: bool,
 ) -> Vec<Row> {
     let mut rows = vec![
         Row::item("vj.clip.cut", Some("cutClip"), Some(Run::Context(0))),
@@ -1313,33 +1315,37 @@ pub fn vj_clip_rows(
             .ticked(trigger == Trigger::Piano),
         Row::item("vj.trigger.toggle", None, Some(Run::Context(15)))
             .ticked(trigger == Trigger::Toggle),
-        Row::rule(),
-        Row::heading(Label::Key("vj.clip.resize")),
-        Row::item("vj.fit.inherit", None, Some(Run::Context(14))).ticked(fit == 0),
     ];
-    for (at, key) in [
-        "videoClip.fit.fit",
-        "videoClip.fit.fill",
-        "videoClip.fit.stretch",
-        "videoClip.fit.none",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        rows.push(
-            Row::item(key, None, Some(Run::Context(8 + at as u8)))
-                .ticked(usize::from(fit) == at + 1),
-        );
+    if !sound {
+        rows.push(Row::rule());
+        rows.push(Row::heading(Label::Key("vj.clip.resize")));
+        rows.push(Row::item("vj.fit.inherit", None, Some(Run::Context(14))).ticked(fit == 0));
+        for (at, key) in [
+            "videoClip.fit.fit",
+            "videoClip.fit.fill",
+            "videoClip.fit.stretch",
+            "videoClip.fit.none",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            rows.push(
+                Row::item(key, None, Some(Run::Context(8 + at as u8)))
+                    .ticked(usize::from(fit) == at + 1),
+            );
+        }
     }
     if let Some(on_disk) = video {
         rows.push(Row::rule());
-        rows.push(
-            Row::item("vj.clip.thumbnail.update", None, Some(Run::Context(16))).off(!on_disk),
-        );
-        rows.push(
-            Row::item("vj.clip.thumbnail.reset", None, Some(Run::Context(17))).off(!thumbnail),
-        );
-        rows.push(Row::rule());
+        if !sound {
+            rows.push(
+                Row::item("vj.clip.thumbnail.update", None, Some(Run::Context(16))).off(!on_disk),
+            );
+            rows.push(
+                Row::item("vj.clip.thumbnail.reset", None, Some(Run::Context(17))).off(!thumbnail),
+            );
+            rows.push(Row::rule());
+        }
         rows.push(Row::item(
             "vj.clip.showInMedia",
             None,

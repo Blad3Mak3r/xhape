@@ -11,9 +11,10 @@ impl Session {
         self.document.as_ref()?.project.output.composition
     }
 
-    /// The project's first video, which the mapping measures its picture in.
+    /// The project's first video with a picture, which the mapping measures its picture in.
     pub fn first_video(&self) -> Option<crate::VideoAsset> {
-        self.document.as_ref()?.project.videos.first().cloned()
+        let videos = &self.document.as_ref()?.project.videos;
+        videos.iter().find(|video| !video.is_sound()).cloned()
     }
 
     /// The screens of an open project, including its implicit main screen.

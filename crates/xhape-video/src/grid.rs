@@ -6,9 +6,11 @@
 //! pure function of what was launched and when.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use xhape_project::VideoFit;
+use xhape_project::generator::Generator;
 use xhape_project::playhead::{Motion, Playhead, Tick};
 use xhape_project::vj::{Autopilot, Blend, Playback, Side, Trigger, Vj};
 use xhape_project::vj_effects::active_effects;
@@ -147,7 +149,7 @@ pub struct GridPlay {
     blackout: bool,
     /// The column launched last, until a clip is launched or a layer stopped by hand.
     column: Option<String>,
-    /// Where the layers' random autopilot draws from (xorshift); it moves only when one draws.
+    /// Where the random transitions draw from (xorshift); it moves only when one draws.
     rng: u64,
 }
 
@@ -199,6 +201,14 @@ fn transition(vj: &Vj, layer: &str, arriving: Option<&str>, leaving: Option<&str
         .and_then(|id| layer.clips.iter().find(|clip| clip.id == id))
         .and_then(|clip| clip.transition);
     Duration::from_secs_f32(own.unwrap_or(layer.transition))
+}
+
+/// The random number of the autopilot of `layer` while the clip launched `at` plays: the same all
+/// along, as the clip it picks decides when it is launched.
+fn autopilot_roll(layer: &str, at: Duration) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (layer, at).hash(&mut hasher);
+    hasher.finish()
 }
 
 impl GridPlay {
@@ -722,44 +732,58 @@ impl GridPlay {
         }
     }
 
-    /// Launches, on each layer whose autopilot is on, the clip that follows the one playing when
-    /// that one has played a whole pass (see [`Playhead::pass_ended`]), through [`Self::launch`] so
-    /// the layer's transition applies. A clip whose length is not known yet waits. `true` when a
-    /// clip was launched.
+    /// Launches, on each layer whose autopilot is on, the clip that follows the one playing, through
+    /// [`Self::launch`] so the layer's transition applies: as long before the end of the pass (see
+    /// [`Playhead::pass_left`]) as the transition takes, so the clip leaving still moves while it
+    /// fades. A clip whose length is not known yet waits. `bpm` is how fast the beats of `tick`
+    /// count, 0 while they are held. `true` when a clip was launched.
     pub fn autopilot(
         &mut self,
         vj: &Vj,
         tick: impl Into<Tick>,
+        bpm: f64,
         length: &dyn Fn(&str) -> Option<(f64, bool)>,
     ) -> bool {
         let tick = tick.into();
         let mut due = Vec::new();
         for layer in vj.layers.iter().filter(|l| l.autopilot != Autopilot::Off) {
-            let Some((Some(id), Some(head))) = self
-                .playing
-                .get(&layer.id)
-                .map(|launched| (&launched.clip, &launched.head))
-            else {
+            let Some(launched) = self.playing.get(&layer.id) else {
+                continue;
+            };
+            let (Some(id), Some(head)) = (&launched.clip, &launched.head) else {
                 continue;
             };
             let Some(clip) = layer.clips.iter().find(|c| &c.id == id) else {
                 continue;
             };
-            if clip_seconds(clip, length).is_some_and(|seconds| head.pass_ended(tick, seconds)) {
-                due.push((layer, id.clone()));
+            let Some(left) =
+                clip_seconds(clip, length).and_then(|seconds| head.pass_left(tick, seconds, bpm))
+            else {
+                continue;
+            };
+            let Some(next) = vj.autopilot_next(layer, id, autopilot_roll(&layer.id, launched.at))
+            else {
+                continue;
+            };
+            // Only the end of the pass cuts these short: a count goes to zero, a clip on the tempo
+            // starts on its beat, a clip that follows itself starts again with no transition, and
+            // a clip still coming in would leave with a jump.
+            let whole = matches!(clip.generator, Some(Generator::Countdown { .. }))
+                || next.tempo.follows_tempo()
+                || next.id == *id
+                || launched.fading(tick.time).is_some();
+            let early = if whole {
+                0.0
+            } else {
+                transition(vj, &layer.id, Some(&next.id), Some(id)).as_secs_f64()
+            };
+            if left <= early {
+                due.push(next.id.as_str());
             }
         }
         let mut launched = false;
-        for (layer, id) in due {
-            // Only the random pick moves the generator.
-            let roll = if layer.autopilot == Autopilot::Random {
-                self.roll(tick)
-            } else {
-                0
-            };
-            if let Some(next) = vj.autopilot_next(layer, &id, roll) {
-                launched |= self.launch(vj, &next.id, tick);
-            }
+        for next in due {
+            launched |= self.launch(vj, next, tick);
         }
         launched
     }
@@ -1645,12 +1669,16 @@ mod tests {
         clip.duration = 3.0;
         clip.playback = Playback::Hold;
         vj.layers[0].autopilot = Autopilot::Next;
+        vj.layers[0].transition = 1.0;
         let mut play = GridPlay::default();
         play.launch(&vj, "b", secs(0.0));
         assert_eq!(play.layers(&vj, secs(2.0), &probe)[0].frame, 2000);
         assert_eq!(play.layers(&vj, secs(60.0), &probe)[0].frame, 3000);
-        assert!(!play.autopilot(&vj, secs(2.9), &|_| None));
-        assert!(play.autopilot(&vj, secs(3.0), &|_| None), "goes on at zero");
+        assert!(!play.autopilot(&vj, secs(2.9), 0.0, &|_| None));
+        assert!(
+            play.autopilot(&vj, secs(3.0), 0.0, &|_| None),
+            "goes on at zero"
+        );
     }
 
     #[test]
@@ -2377,17 +2405,80 @@ mod tests {
         let playing = |play: &GridPlay| play.playing()["l1"].clip.clone();
         let mut play = GridPlay::default();
         play.launch(&vj, "a", Duration::ZERO);
-        assert!(!play.autopilot(&vj, secs(9.9), &length));
+        assert!(!play.autopilot(&vj, secs(9.9), 0.0, &length));
         assert_eq!(playing(&play).as_deref(), Some("a"));
-        assert!(play.autopilot(&vj, secs(10.0), &length));
+        assert!(play.autopilot(&vj, secs(10.0), 0.0, &length));
         assert_eq!(playing(&play).as_deref(), Some("b"));
-        assert!(!play.autopilot(&vj, secs(19.9), &length), "b started at 10");
-        assert!(play.autopilot(&vj, secs(20.0), &length));
+        assert!(
+            !play.autopilot(&vj, secs(19.9), 0.0, &length),
+            "b started at 10"
+        );
+        assert!(play.autopilot(&vj, secs(20.0), 0.0, &length));
         assert_eq!(playing(&play).as_deref(), Some("a"));
         assert!(
             !play.playing().contains_key("l2"),
             "a layer without autopilot is left alone"
         );
+    }
+
+    #[test]
+    fn autopilot_should_start_the_transition_before_the_end_of_the_pass() {
+        let mut vj = grid();
+        vj.layers[0].autopilot = Autopilot::Next;
+        vj.layers[0].transition = 2.0;
+        vj.layers[0].clips[0].playback = Playback::Once;
+        let length = |_: &str| Some((10.0, false));
+        let mut play = GridPlay::default();
+        play.launch(&vj, "a", Duration::ZERO);
+        assert!(!play.autopilot(&vj, secs(7.9), 0.0, &length));
+        assert!(play.autopilot(&vj, secs(8.0), 0.0, &length));
+        let fade = play.playing()["l1"].fading(secs(9.9)).expect("a fade");
+        let left = fade.from.as_ref().expect("a clip leaving");
+        assert!(left.head.at(secs(9.9).into(), 10.0).is_some(), "moving");
+
+        // The time of its own the clip arriving has decides.
+        vj.layers[0].clips[0].transition = Some(5.0);
+        assert!(!play.autopilot(&vj, secs(12.9), 0.0, &length));
+        assert!(play.autopilot(&vj, secs(13.0), 0.0, &length), "b from 8 s");
+    }
+
+    #[test]
+    fn autopilot_should_let_a_clip_come_in_before_it_leaves() {
+        let mut vj = grid();
+        vj.layers[0].autopilot = Autopilot::Next;
+        vj.layers[0].transition = 6.0;
+        let length = |_: &str| Some((10.0, false));
+        let mut play = GridPlay::default();
+        play.launch(&vj, "a", Duration::ZERO);
+        assert!(!play.autopilot(&vj, secs(5.9), 0.0, &length));
+        assert!(play.autopilot(&vj, secs(6.0), 0.0, &length));
+        // Longer than the clip: the pass ends first.
+        vj.layers[0].transition = 10.0;
+        play.launch(&vj, "a", secs(20.0));
+        assert!(!play.autopilot(&vj, secs(29.9), 0.0, &length));
+        assert!(play.autopilot(&vj, secs(30.0), 0.0, &length));
+    }
+
+    #[test]
+    fn autopilot_should_wait_for_the_end_before_a_clip_on_the_tempo_or_the_same_one() {
+        let length = |_: &str| Some((10.0, false));
+        let mut vj = grid();
+        vj.layers[0].autopilot = Autopilot::Next;
+        vj.layers[0].transition = 2.0;
+        vj.layers[0].clips[1].tempo = xhape_project::vj::Tempo::Beats { beats: 8 };
+        let mut play = GridPlay::default();
+        play.launch(&vj, "a", beat(0.0, 0.0));
+        assert!(!play.autopilot(&vj, beat(9.9, 19.8), 120.0, &length));
+        assert!(play.autopilot(&vj, beat(10.0, 20.0), 120.0, &length));
+        // Its 8 beats end at 14 s, and the clip after it is not on the tempo.
+        assert!(!play.autopilot(&vj, beat(11.9, 23.8), 120.0, &length));
+        assert!(!play.autopilot(&vj, beat(12.0, 23.0), 0.0, &length), "held");
+        assert!(play.autopilot(&vj, beat(12.0, 24.0), 120.0, &length));
+
+        vj.layers[0].clips.truncate(1);
+        play.launch(&vj, "a", secs(20.0));
+        assert!(!play.autopilot(&vj, secs(29.9), 0.0, &length));
+        assert!(play.autopilot(&vj, secs(30.0), 0.0, &length));
     }
 
     #[test]
@@ -2398,11 +2489,11 @@ mod tests {
         let mut play = GridPlay::default();
         play.launch(&vj, "a", Duration::ZERO);
         play.stop(&vj, Some("l1"), secs(1.0));
-        assert!(!play.autopilot(&vj, secs(30.0), &length));
+        assert!(!play.autopilot(&vj, secs(30.0), 0.0, &length));
         play.launch(&vj, "a", secs(30.0));
         for pass in 1..=6 {
             let before = play.playing()["l1"].clip.clone();
-            assert!(play.autopilot(&vj, secs(30.0 + 10.0 * f64::from(pass)), &length));
+            assert!(play.autopilot(&vj, secs(30.0 + 10.0 * f64::from(pass)), 0.0, &length));
             assert_ne!(play.playing()["l1"].clip, before, "no repeat");
         }
     }
