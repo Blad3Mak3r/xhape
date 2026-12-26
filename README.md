@@ -75,11 +75,11 @@ Launch clips by hand, mix layers into one composition and send it to your screen
 - **Groups, crossfader and master controls.** Layer groups, an A/B crossfader, eject, blackout and a composition master.
 - **Autopilot.** A layer plays its clips one after the other by itself: next, previous or random, each
   fading into the next before it ends.
-- **Layer routing and masks.** Use a layer as the picture source or luminance mask of another.
+- **Layer routing and masks.** Use a layer as the picture source or the mask of another, by its brightness or its shape.
 
 ### Visuals
 
-- **42 built-in effects** in eight categories (colour, key, distort, blur and edges, glitch, stylise, time and feedback),
+- **44 built-in effects** in nine categories (colour, key, silhouette, distort, blur and edges, glitch, stylise, time and feedback),
   on a clip, a layer, a group or the whole composition, with solo, dry/wet and saved presets.
   See [VJ effects](docs/vj-effects.md).
 - **17 generators**: solid colour, strobe, gradient, colour bars, noise, text block, animated text, countdown, clock,
@@ -366,7 +366,7 @@ The following table describes the published product’s feature set, not a guara
 | Available today | Not built yet |
 | --- | --- |
 | **VJ:** clip grid with layers, groups and decks, quantized launch | **CUE:** chasing an external timecode |
-| **VJ:** 42 effects, 10 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
+| **VJ:** 44 effects, 10 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
 | **VJ:** BPM bar, Ableton Link, MIDI clock, map mode with LED and OSC feedback | **VJ:** clip triggering from timecode |
 | **VJ:** Advanced Output with slices, soft edges and masks; recording | **VJ:** image sequences as clips |
 | **CUE:** several timelines, audio, notes, MIDI, OSC, DMX and video tracks | **VJ:** parameter envelopes with keyframes |

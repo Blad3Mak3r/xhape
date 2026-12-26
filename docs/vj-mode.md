@@ -4,7 +4,7 @@ VJ mode turns Xhape into a clip launcher for video, in the manner of a media ser
 layers mixed into one composition, and that composition sent to your screens. This page is the overview. The details
 are in three reference pages:
 
-- [VJ effects](vj-effects.md): all 42 effects, their settings and the effect stacks.
+- [VJ effects](vj-effects.md): all 44 effects, their settings and the effect stacks.
 - [VJ generators](vj-generators.md): the clips Xhape draws itself, with the Text Block in depth, and the Live input for a camera, a capture card, or an NDI or Spout source.
 - [VJ blend modes](vj-blend-modes.md): all 29 ways a layer mixes with what is below.
 
@@ -230,9 +230,18 @@ picture is dry, at 100% it is fully processed, and halfway gives an even blend.
 ### Layer routing and masks
 
 Select a layer and open its **Layer** inspector. **Picture source** defaults to **Own clips**.
-Choose another layer to use its picture in place of the selected layer's clips. **Luminance mask**
-uses another layer to control where the selected layer shows. Opaque white reveals it, black or
-transparent areas hide it, and intermediate values reveal it partially.
+Choose another layer to use its picture in place of the selected layer's clips. **Mask**
+uses another layer to control where the selected layer shows, and **Mask by** says what of it counts:
+
+- **Brightness** (the default): opaque white reveals the layer, black or transparent areas hide it, and
+  intermediate values reveal it partially.
+- **Shape**: whatever is not transparent reveals it, whatever its colours. Use it with a text, a PNG or
+  the people of a live input.
+
+To play a video inside a person, put a Live input with [People only](vj-generators.md#people-only) in one
+layer and the video in another. In the layer of the video pick the first as **Mask**, by **Shape**, and
+turn on **Route only** in the layer of the input. For a neon line round it, put both layers in a
+[group](#groups) and add a **Neon Outline** to the group.
 
 Both controls take a layer's image before it is blended with other layers or its group. A source
 with no visible picture supplies transparency. Enable **Route only** on the source or mask layer
