@@ -52,7 +52,7 @@ pub struct Layer {
     /// using [`Self::transition_effect`] (Resolume's Random transition); absent is off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub transition_random: bool,
-    /// What the layer launches when the clip playing on it ends a pass; absent is [`Autopilot::Off`].
+    /// What the layer launches as the clip playing on it ends a pass; absent is [`Autopilot::Off`].
     #[serde(default, skip_serializing_if = "Autopilot::is_off")]
     pub autopilot: Autopilot,
     /// The side of the crossfader the layer is on; absent is neither, so the crossfader leaves it alone.

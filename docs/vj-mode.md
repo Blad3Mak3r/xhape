@@ -280,10 +280,22 @@ Not in Xhape: a group cannot be dragged. Group column launch has no mapping targ
 ### Autopilot
 
 A layer's **Autopilot** (the Layer tab of the inspector, or the layer's right-click menu) makes it play its clips one
-after the other by itself, as in Resolume. It is **Off**, **Next**, **Prev** or **Random**. When the clip on the layer
+after the other by itself, as in Resolume. It is **Off**, **Next**, **Prev** or **Random**. As the clip on the layer
 ends a pass, the layer launches the next or previous clip of the same layer in the deck shown, or a random one, through
 a normal launch: the layer's transition and the T fader apply. Empty cells are skipped and the order wraps around;
 Random never repeats the clip that just played when the layer has another.
+
+The transition starts **before** the pass ends, by as long as it takes, so it is over right at the end and the clip that
+leaves is still moving while it fades. With a **T** of 2 s, a 10 s clip gives way at 8 s; with **T** at 0 it is a cut at
+the end. A transition time of its own on the clip that comes in counts instead of the layer's. The next clip waits for
+the end of the pass when:
+
+- it follows the tempo (Sync or a number of beats), so that it starts on its beat;
+- the clip playing is a [Countdown](vj-generators.md#countdown-countdown), so that it reaches zero;
+- it is the same clip, the only one of the layer, which starts again with no transition.
+
+A clip is always let in before it leaves: when **T** is more than half of the pass, the next transition starts once the
+one running ends, or at the end of the pass if that comes first.
 
 A pass is one trip through the clip's region: a video's end, or a still image's or a generator's **Duration**. With
 **Loop** the layer moves on at the end of each pass, with **Once** when the clip ends, with ping-pong after the full trip

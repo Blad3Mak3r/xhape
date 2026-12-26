@@ -218,21 +218,27 @@ impl Playhead {
         self.motion.place(self.phase(tick, length))
     }
 
-    /// Whether the clip has played a whole pass by `tick`: through its region once, or there and
-    /// back for a ping-pong, from the edge it was launched at. A paused clip never does.
-    pub fn pass_ended(&self, tick: Tick, length: f64) -> bool {
+    /// How many seconds are left at `tick`, at `bpm`, until the clip has played a whole pass:
+    /// through its region once, or there and back for a ping-pong, from the edge it was launched
+    /// at. 0 once it has; `None` while it does not move, as a paused clip or held beats.
+    pub fn pass_left(&self, tick: Tick, length: f64, bpm: f64) -> Option<f64> {
         let pass = if self.motion.playback == Playback::PingPong {
             2.0
         } else {
             1.0
         };
         let u = self.phase(tick, length);
-        match self.motion.direction {
-            Direction::Forward => u >= pass,
-            Direction::Random => u >= 1.0,
-            Direction::Reverse => u <= 1.0 - pass,
-            Direction::Pause => false,
+        let left = match self.motion.direction {
+            Direction::Forward => pass - u,
+            Direction::Random => 1.0 - u,
+            Direction::Reverse => u - (1.0 - pass),
+            Direction::Pause => return None,
+        };
+        if left <= 0.0 {
+            return Some(0.0);
         }
+        let rate = self.motion.rate(length, bpm).abs();
+        (rate > 0.0).then(|| left / rate)
     }
 
     /// Moves the playhead to `place`, a fraction of the clip's length, brought into its region.
@@ -404,7 +410,7 @@ mod tests {
         );
         assert!(once.at(at(9.9), LENGTH).is_some());
         assert_eq!(once.at(at(10.0), LENGTH), None);
-        assert!(once.pass_ended(at(10.0), LENGTH));
+        assert_eq!(once.pass_left(at(10.0), LENGTH, 0.0), Some(0.0));
     }
 
     #[test]
@@ -718,7 +724,9 @@ mod tests {
     #[test]
     fn a_pass_should_end_by_playback_direction_and_tempo() {
         let head = |motion| Playhead::launch(motion, at(0.0));
-        let ended = |motion: Motion, seconds| head(motion).pass_ended(at(seconds), LENGTH);
+        let ended = |motion: Motion, seconds| {
+            head(motion).pass_left(at(seconds), LENGTH, 120.0) == Some(0.0)
+        };
         assert!(!ended(motion(), 9.9));
         assert!(ended(motion(), 10.0), "a loop ends each pass");
         let once = Motion {
@@ -754,9 +762,31 @@ mod tests {
             ..motion()
         };
         let head = Playhead::launch(beats, beat(0.0, 0.0));
-        assert!(!head.pass_ended(beat(1.9, 3.8), LENGTH));
-        assert!(head.pass_ended(beat(2.0, 4.0), LENGTH));
-        assert!(!head.pass_ended(beat(100.0, 3.0), LENGTH), "beats held");
+        near(head.pass_left(beat(1.5, 3.0), LENGTH, 120.0), 0.5);
+        assert_eq!(head.pass_left(beat(2.0, 4.0), LENGTH, 120.0), Some(0.0));
+        let held = head.pass_left(beat(100.0, 3.0), LENGTH, 0.0);
+        assert_eq!(held, None, "beats held");
+    }
+
+    #[test]
+    fn what_is_left_of_a_pass_should_count_the_speed_the_region_and_the_way_back() {
+        let left =
+            |motion, seconds| Playhead::launch(motion, at(0.0)).pass_left(at(seconds), LENGTH, 0.0);
+        let half = Motion {
+            speed: 2.0,
+            region: Region {
+                start: 0.5,
+                end: 1.0,
+            },
+            ..motion()
+        };
+        near(left(half, 1.0), 1.5);
+        let reverse_bounce = Motion {
+            direction: Direction::Reverse,
+            playback: Playback::PingPong,
+            ..motion()
+        };
+        near(left(reverse_bounce, 12.0), 8.0);
     }
 
     #[test]

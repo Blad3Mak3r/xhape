@@ -165,8 +165,9 @@ impl Grid {
         };
         self.advanced |= self.play.advance_pending(vj, tick);
         self.play.follow(vj, tick, &length);
-        // A clip ending its pass makes the layer launch the next, whichever screen asked first.
-        self.advanced |= self.play.autopilot(vj, tick, &length);
+        // A clip near the end of its pass makes the layer launch the next, whichever screen asked first.
+        let pace = bpm * self.rate();
+        self.advanced |= self.play.autopilot(vj, tick, pace, &length);
         tick
     }
 

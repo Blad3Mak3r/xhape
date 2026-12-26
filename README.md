@@ -73,7 +73,8 @@ Launch clips by hand, mix layers into one composition and send it to your screen
 - **Clips.** Videos, still images (SVG is drawn as vectors), generators and live inputs, with a per-clip transport,
   transform (position, scale, rotation, anchor) and crop.
 - **Groups, crossfader and master controls.** Layer groups, an A/B crossfader, eject, blackout and a composition master.
-- **Autopilot.** A layer plays its clips one after the other by itself: next, previous or random.
+- **Autopilot.** A layer plays its clips one after the other by itself: next, previous or random, each
+  fading into the next before it ends.
 - **Layer routing and masks.** Use a layer as the picture source or luminance mask of another.
 
 ### Visuals
