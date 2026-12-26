@@ -49,10 +49,11 @@ pub enum Kind {
     All,
     Video,
     Image,
+    Sound,
 }
 
 impl Kind {
-    pub const ALL: [Self; 3] = [Self::All, Self::Video, Self::Image];
+    pub const ALL: [Self; 4] = [Self::All, Self::Video, Self::Image, Self::Sound];
 
     pub fn index(self) -> i32 {
         self as i32
@@ -68,6 +69,7 @@ impl Kind {
             Self::All => "vj.media.kind.all",
             Self::Video => "vj.media.kind.video",
             Self::Image => "vj.media.kind.image",
+            Self::Sound => "vj.media.kind.sound",
         }
     }
 }
@@ -92,6 +94,8 @@ impl Filter {
 pub struct Info {
     pub still: bool,
     pub vector: bool,
+    /// Only sound, with no picture.
+    pub sound: bool,
     pub seconds: f64,
     pub codec: String,
     pub width: u32,
@@ -105,6 +109,7 @@ impl Info {
         Self {
             still: probe.still,
             vector: probe.vector,
+            sound: probe.sound,
             seconds: probe.seconds(),
             codec: probe.codec.clone(),
             width: probe.width,
@@ -139,7 +144,9 @@ pub enum Badge {
     Vector,
     /// A still picture.
     Still,
-    /// How long a video lasts, `MM:SS`.
+    /// A file of a linked folder that is only sound.
+    Sound,
+    /// How long a video or a sound lasts, `MM:SS`.
     Length(String),
 }
 
@@ -258,9 +265,10 @@ pub fn media(
         .filter(|video| query.is_empty() || video.name.to_lowercase().contains(&query))
         .filter(|video| match filter.kind {
             Kind::All => true,
+            Kind::Sound => video.is_sound(),
             Kind::Video | Kind::Image => infos
                 .get(&video.id)
-                .is_some_and(|info| info.still == (filter.kind == Kind::Image)),
+                .is_some_and(|info| !info.sound && info.still == (filter.kind == Kind::Image)),
         })
         .map(|video| {
             let info = infos.get(&video.id);
@@ -908,6 +916,7 @@ mod tests {
         Info {
             still,
             vector: false,
+            sound: false,
             seconds: 61.2,
             codec: "h264".into(),
             width: 1920,
@@ -983,6 +992,7 @@ mod tests {
         };
         assert_eq!(only(Kind::Video), ["Tunnel.mp4", "tunnel-2.mov"]);
         assert_eq!(only(Kind::Image), ["Logo.png"]);
+        assert!(only(Kind::Sound).is_empty());
     }
 
     #[test]

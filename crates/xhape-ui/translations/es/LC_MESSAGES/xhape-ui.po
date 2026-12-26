@@ -8052,16 +8052,16 @@ msgid "Import"
 msgstr "Importar"
 
 msgctxt "vj.media.importNote"
-msgid "Adds videos or images to the project's media; they are not placed on any clip"
-msgstr "Añade vídeos o imágenes a los medios del proyecto; no los coloca en ningún clip"
+msgid "Adds videos, images or sounds to the project's media; they are not placed on any clip"
+msgstr "Añade vídeos, imágenes o sonidos a los medios del proyecto; no los coloca en ningún clip"
 
 msgctxt "vj.media.dragCount"
 msgid "{0} clips"
 msgstr "{0} clips"
 
 msgctxt "vj.media.empty"
-msgid "No media yet. Import videos or images and drag them onto the grid."
-msgstr "Aún no hay medios. Importa vídeos o imágenes y arrástralos al grid."
+msgid "No media yet. Import videos, images or sounds and drag them onto the grid."
+msgstr "Aún no hay medios. Importa vídeos, imágenes o sonidos y arrástralos al grid."
 
 msgctxt "vj.media.none"
 msgid "No media matches these filters."
@@ -8166,6 +8166,10 @@ msgstr "Vídeo"
 msgctxt "vj.media.kind.image"
 msgid "Image"
 msgstr "Imagen"
+
+msgctxt "vj.media.kind.sound"
+msgid "Sound"
+msgstr "Sonido"
 
 msgctxt "vj.layer.modulated"
 msgid "Modulated"

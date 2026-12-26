@@ -255,7 +255,11 @@ fn tile(item: &LibraryItem) -> Tile {
         favorite: Some(item.favorite),
         name: Word::raw(&item.name),
         picture: Picture::File(item.path.clone()),
-        badge: item.still.then_some(Badge::Still),
+        badge: if item.sound {
+            Some(Badge::Sound)
+        } else {
+            item.still.then_some(Badge::Still)
+        },
         codec: String::new(),
         detail: String::new(),
         state: if item.offline {
@@ -277,6 +281,7 @@ mod tests {
             path: PathBuf::from(path),
             name: path.rsplit('/').next().unwrap().to_owned(),
             still,
+            sound: false,
             favorite,
             offline,
         }

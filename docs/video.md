@@ -325,6 +325,9 @@ start), `video_probe` answers `still: true` for it, and `grid_frame` keeps showi
 playback; the play state gives it no `progress` or `remaining`. The media browser filters its items by kind: all, video
 or image (an SVG is an image, and its badge reads Vector, from `vector` in the probe and in the media list).
 
+A sound file is a [clip of a VJ show](vj-mode.md#sound-clips) too. It is told by its extension (`VideoAsset::is_sound`), read with
+`xhape_video::sound_info` (no size, its frames are samples at 48 kHz, `sound` in the probe) and never opened by the picture's decoders.
+
 ### SVG
 
 An `.svg` file is a still that stays sharp at any size: logos, lettering and line art. It is imported and linked by path
