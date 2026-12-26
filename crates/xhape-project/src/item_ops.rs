@@ -7,12 +7,13 @@
 
 use serde::Deserialize;
 
+use super::clip_text::{self, ClipText};
 use super::error::{ProjectError, Result};
 use super::model::{
     AudioAsset, AudioClip, ClipCurve, CurvePoint, EnvCurve, EnvPoint, MAX_CLIP_NAME,
     MAX_ENVELOPE_POINTS, Project, TrackKind, VideoClip,
 };
-use super::track_ops;
+use super::{clip_effects, track_ops};
 
 /// The most characters a track's name can have.
 pub const MAX_TRACK_NAME: usize = 64;
@@ -166,6 +167,45 @@ pub enum ItemOp {
     },
     RenameProject {
         name: String,
+    },
+    /// A clip that shows `text` at `at`, on `track_id` when it is a video track with room there, else on another of texts
+    /// or on a new one named `track_name` over the videos. Answers with the id of the clip.
+    AddText {
+        track_id: Option<String>,
+        at: f64,
+        text: String,
+        track_name: String,
+    },
+    SetClipText {
+        id: String,
+        text: ClipText,
+    },
+    /// The effect named `effect` after the others of a video or text clip. Answers with the id of the effect.
+    AddClipEffect {
+        id: String,
+        effect: String,
+    },
+    RemoveClipEffect {
+        id: String,
+        effect: String,
+    },
+    /// Moves the effect `by` places down the stack; up when negative.
+    MoveClipEffect {
+        id: String,
+        effect: String,
+        by: i32,
+    },
+    /// Skips the effect, or uses it again.
+    ToggleClipEffect {
+        id: String,
+        effect: String,
+    },
+    /// One setting of an effect, by its key.
+    SetClipEffect {
+        id: String,
+        effect: String,
+        param: String,
+        value: serde_json::Value,
     },
 }
 
@@ -490,6 +530,47 @@ pub fn apply(project: &mut Project, active: &str, op: ItemOp) -> Result<Option<S
         }
         ItemOp::SetAssetBpm { id, bpm } => track_ops::set_asset_bpm(project, &id, bpm)?,
         ItemOp::RenameProject { name } => project.name = name,
+        ItemOp::AddText {
+            track_id,
+            at,
+            text,
+            track_name,
+        } => {
+            let track = track_id.as_deref();
+            created = Some(clip_text::add(
+                project,
+                active,
+                track,
+                at,
+                text,
+                &track_name,
+            )?);
+        }
+        ItemOp::SetClipText { id, text } => {
+            clip_text::set(video_clip_mut(project, active, &id)?, text)?;
+        }
+        ItemOp::AddClipEffect { id, effect } => {
+            let clip = video_clip_mut(project, active, &id)?;
+            created = Some(clip_effects::add(clip, &effect)?);
+        }
+        ItemOp::RemoveClipEffect { id, effect } => {
+            clip_effects::remove(video_clip_mut(project, active, &id)?, &effect)?;
+        }
+        ItemOp::MoveClipEffect { id, effect, by } => {
+            clip_effects::shift(video_clip_mut(project, active, &id)?, &effect, by)?;
+        }
+        ItemOp::ToggleClipEffect { id, effect } => {
+            clip_effects::toggle(video_clip_mut(project, active, &id)?, &effect)?;
+        }
+        ItemOp::SetClipEffect {
+            id,
+            effect,
+            param,
+            value,
+        } => {
+            let clip = video_clip_mut(project, active, &id)?;
+            clip_effects::set(clip, &effect, &param, value)?;
+        }
     }
     Ok(created)
 }

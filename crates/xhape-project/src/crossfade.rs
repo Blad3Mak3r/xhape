@@ -26,9 +26,18 @@ fn overlaps(timeline: &mut Timeline, lengths: &Lengths) -> Overlaps {
         ) {
             continue;
         }
+        let texts: Vec<String> = match &track.kind {
+            TrackKind::Video { clips } => {
+                let texts = clips.iter().filter(|clip| clip.text.is_some());
+                texts.map(|clip| clip.id.clone()).collect()
+            }
+            _ => Vec::new(),
+        };
         let mut clips: Vec<(u64, u64, String)> = slots(&mut track.kind, lengths)
             .into_iter()
             .filter_map(|slot| Some((*slot.at, *slot.at + slot.len, slot.id?.clone())))
+            // A text is over what is under it, not in its place.
+            .filter(|(_, _, id)| !texts.contains(id))
             .collect();
         clips.sort();
         let mut free = 0;
