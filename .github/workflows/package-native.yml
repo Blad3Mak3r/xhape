@@ -68,6 +68,14 @@ jobs:
         working-directory: crates/xhape-ui
         run: cargo packager --release --formats ${{ matrix.formats }} --config Packager.toml
 
+      - name: TEMP old version first
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Blad3Mak3r/xhape/releases/download/v0.12.3/Xhape-Windows-x64-setup.exe -OutFile old.exe
+          Start-Process ./old.exe /S -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\Xhape" -Recurse -File | ForEach-Object FullName
+
       # Installs it here: each library once, and a licence for each.
       - name: Check what the installer puts on Windows
         if: runner.os == 'Windows'
@@ -83,6 +91,37 @@ jobs:
             'licenses\ONNXRuntime.txt', 'licenses\ONNXRuntime-ThirdParty.txt', 'licenses\ONNXRuntime-WebGPU-ThirdParty.txt'
           foreach ($name in $expected) { if (@($files -like $name).Count -ne 1) { throw "$name is not installed once" } }
           if ($files.Count -ne $expected.Count) { throw "$($files.Count) files are installed, not $($expected.Count)" }
+
+      - name: TEMP cut-out with the one compiler
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png -OutFile a.png
+          ffmpeg/bin/ffmpeg -loglevel error -i a.png -vf "scale=540:540,pad=960:540:210:0:gray" -f rawvideo -pix_fmt rgb24 person.rgb
+          $env:PERSON = "$PWD/person.rgb"
+          $env:ORT_DISABLE_TELEMETRY = '1'
+          $env:ORT_WEBGPU_EP_ALLOW_SOFTWARE_ADAPTER = '1'
+          $env:XHAPE_CUTOUT_DIR = "$env:LOCALAPPDATA/Xhape/cutout"
+          echo '--- without any compiler'
+          cargo test -p xhape-cutout --release -- --ignored --nocapture --test-threads=1
+          Copy-Item "$env:LOCALAPPDATA/Xhape/dx*.dll" target/release/deps
+          echo '--- with the installed compiler'
+          cargo test -p xhape-cutout --release -- --ignored --nocapture --test-threads=1
+          $new = $LASTEXITCODE
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.ep.webgpu/0.4.0/microsoft.ml.onnxruntime.ep.webgpu.0.4.0.nupkg -OutFile ep.zip
+          Expand-Archive ep.zip ep
+          Copy-Item ep/runtimes/win-x64/native/dx*.dll target/release/deps -Force
+          echo '--- with its own old compiler'
+          cargo test -p xhape-cutout --release -- --ignored --nocapture --test-threads=1
+          exit $new
+      - name: TEMP uninstall
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process "$env:LOCALAPPDATA\Xhape\uninstall.exe" /S -Wait
+          Start-Sleep 10
+          Get-ChildItem "$env:LOCALAPPDATA\Xhape" -Recurse -ErrorAction SilentlyContinue | ForEach-Object FullName
+          if (Test-Path "$env:LOCALAPPDATA\Xhape") { throw 'left behind' }
 
       # When makensis rejects the generated script, show the lines that copy files into the installer.
       - name: Show the generated NSIS script
