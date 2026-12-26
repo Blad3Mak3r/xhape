@@ -13,7 +13,7 @@ use crate::{GraphSource, Time};
 
 /// The graph helpers and the layer blend functions they share with the picture shader.
 pub(crate) const PRELUDE: &str = concat!(include_str!("graph.wgsl"), include_str!("blend.wgsl"));
-const SIGNAL_VALUES: usize = 16;
+pub(crate) const SIGNAL_VALUES: usize = 16;
 pub(crate) const UNIFORM_VALUES: usize = SIGNAL_VALUES + 3 * MAX_EXPOSED_INPUTS;
 pub(crate) const UNIFORM_BYTES: u64 = (UNIFORM_VALUES * size_of::<f32>()) as u64;
 
@@ -142,6 +142,8 @@ impl PictureProgram {
             let Some(program) = program else {
                 return false;
             };
+            let mut settings = [0.0; UNIFORM_VALUES];
+            fill_controls(&mut settings, source.patch, source.values, 0);
             if !state
                 .as_ref()
                 .is_some_and(|state| state.fits(program, size))
@@ -154,7 +156,9 @@ impl PictureProgram {
                     encoder,
                     (view, None),
                     Frame {
-                        source,
+                        time: source.time,
+                        media: source.media,
+                        settings,
                         size,
                         signals,
                         clip,

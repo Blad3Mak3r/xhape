@@ -490,3 +490,29 @@ fn a_lut_effect_should_keep_its_table_in_the_project_until_nothing_uses_it() {
     let kept = &project.vj.find_effect("g14").unwrap().kind;
     assert!(matches!(kept, EffectKind::Lut { lut, .. } if *lut == opened.vj.graphs.luts[0].id));
 }
+
+#[test]
+fn a_neon_outline_should_follow_the_bass_from_the_start_and_after_a_reset() {
+    let (mut project, mut new_id) = vj_project();
+    let layer = || EffectTarget::Layer("g1".into());
+    assert!(!project.vj.has_silhouettes());
+    add_effect(&mut project, layer(), "silhouetteTrail", &mut new_id);
+    assert!(project.vj.has_silhouettes() && !project.vj.needs_sound());
+    add_effect(&mut project, layer(), "neonOutline", &mut new_id);
+    assert!(project.vj.needs_sound());
+    let neon = |project: &Project| project.vj.layers[0].effects[1].clone();
+    let first = neon(&project);
+    let id = first.id.clone();
+    let off = VjOp::SetModulation {
+        target: ModTarget::Effect {
+            effect: id.clone(),
+            param: "glow".into(),
+        },
+        modulation: None,
+    };
+    run(&mut project, off, &mut new_id);
+    assert!(neon(&project).modulation.is_empty());
+    run(&mut project, VjOp::ResetEffect { effect: id }, &mut new_id);
+    assert_eq!(neon(&project), first);
+    assert!(project.validate().is_ok());
+}

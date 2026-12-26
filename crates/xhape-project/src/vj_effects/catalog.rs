@@ -109,6 +109,30 @@ pub fn catalog() -> &'static [EffectSpec] {
                 None,
             ),
             kind(
+                "neonOutline",
+                "silhouette",
+                vec![
+                    colour("colour", "#00d5ff"),
+                    num("width", 0.0, 1.0, 0.01, 0.15),
+                    num("glow", 0.0, 1.0, 0.01, 0.5),
+                    num("radius", 0.0, 1.0, 0.01, 0.4),
+                    num("picture", 0.0, 1.0, 0.01, 1.0),
+                ],
+                None,
+            ),
+            kind(
+                "silhouetteTrail",
+                "silhouette",
+                vec![
+                    num_in("length", "s", (0.1, 5.0, 0.1, 1.0)),
+                    num("opacity", 0.0, 1.0, 0.01, 0.8),
+                    colour("colour", "#ff2bd6"),
+                    num("tint", 0.0, 1.0, 0.01, 0.6),
+                    num_in("zoom", "×", (0.25, 4.0, 0.01, 1.2)),
+                ],
+                None,
+            ),
+            kind(
                 "mirror",
                 "distort",
                 vec![choice("axis", &axes, "horizontal")],

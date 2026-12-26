@@ -601,7 +601,7 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
                 EffectKind::Lut { amount, .. } => *amount = 1.0,
                 kind => *kind = EffectKind::default_of(&kind.name())?,
             }
-            stack[at].modulation.clear();
+            stack[at].modulation = stack[at].kind.first_modulation();
         }
         VjOp::SetModulation { target, modulation } => set_modulation(vj, target, modulation)?,
         VjOp::AddMapping { source, target } => {
@@ -1030,11 +1030,12 @@ fn add_effect(
             "a stack has at most {MAX_EFFECTS} effects"
         )));
     }
+    let modulation = kind.first_modulation();
     stack.push(Effect {
         id: new_id(),
         bypass: false,
         solo: false,
-        modulation: BTreeMap::new(),
+        modulation,
         kind,
     });
     Ok(())

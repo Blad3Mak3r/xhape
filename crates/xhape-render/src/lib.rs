@@ -36,6 +36,7 @@ mod geometry;
 mod pipelines;
 mod projection;
 mod shared;
+mod silhouette;
 mod timing;
 mod types;
 mod ycocg;
