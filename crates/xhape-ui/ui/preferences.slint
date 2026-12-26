@@ -2,7 +2,7 @@ import { TitleBar } from "title-bar.slint";
 import { ProjectRoute, ProjectOutputs } from "project-outputs.slint";
 import { BaseWindow } from "base-window.slint";
 import { Theme } from "theme.slint";
-import { Button, Select, Field, TextField, MenuEntry, Checkbox, ModalDialog } from "widgets.slint";
+import { Button, IconButton, Select, Field, TextField, MenuEntry, Checkbox, ModalDialog } from "widgets.slint";
 import { PageList, PreferencePage } from "widgets/page-list.slint";
 import { VerticalPane } from "scroll.slint";
 
@@ -266,12 +266,12 @@ export component PreferencesWindow inherits BaseWindow {
                                     horizontal-stretch: 0; width: 146px; tooltip: row.value; text: row.value; enabled: !root.busy;
                                     clicked => { root.recording = row.id; capture.focus(); }
                                 }
-                                if row.shortcut: Button {
-                                    width: 76px; text: @tr("shortcuts.clear" => "Clear"); enabled: !root.busy;
+                                if row.shortcut: IconButton {
+                                    y: (parent.height - self.height) / 2; icon: "close"; tooltip: @tr("shortcuts.clear" => "Clear"); enabled: !root.busy;
                                     clicked => { root.edit(row.id, "", -1); }
                                 }
-                                if row.shortcut: Button {
-                                    width: 112px; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
+                                if row.shortcut: IconButton {
+                                    y: (parent.height - self.height) / 2; icon: "refresh"; tooltip: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
                                     clicked => { root.edit(row.id, "", -2); }
                                 }
                                 if row.command != "": Button {
@@ -346,8 +346,8 @@ export component PreferencesWindow inherits BaseWindow {
                                             horizontal-stretch: 0; text: @tr("prefs.browse" => "Choose…"); enabled: !root.busy;
                                             clicked => { root.edit(row.id, row.value, -3); }
                                         }
-                                        if row.folder: Button {
-                                            horizontal-stretch: 0; text: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
+                                        if row.folder: IconButton {
+                                            y: (parent.height - self.height) / 2; icon: "refresh"; tooltip: @tr("shortcuts.reset" => "Reset"); enabled: !root.busy && row.modified;
                                             clicked => { root.edit(row.id, "", -2); }
                                         }
                                     }

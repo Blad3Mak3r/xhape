@@ -225,23 +225,26 @@ fn envelope_rows(
         edit.map(|edit| Button::text("", Word::key(label), Do::Edit(edit)))
     };
     let pick = change.clone();
-    let mut out = vec![row(
-        "run",
-        Word::key("vj.mod.run"),
-        Control::Segments {
-            options: words("vj.mod.run", &RUNS.map(|(_, name)| name)),
-            current: RUNS
-                .iter()
-                .position(|(run, _)| *run == envelope.run)
-                .unwrap_or(0),
-            pick: Rc::new(move |at| {
-                pick(Envelope {
-                    run: RUNS.get(at)?.0,
-                    ..envelope
-                })
-            }),
-        },
-    )];
+    let mut out = vec![
+        row(
+            "run",
+            Word::key("vj.mod.run"),
+            Control::Segments {
+                options: words("vj.mod.run", &RUNS.map(|(_, name)| name)),
+                current: RUNS
+                    .iter()
+                    .position(|(run, _)| *run == envelope.run)
+                    .unwrap_or(0),
+                pick: Rc::new(move |at| {
+                    pick(Envelope {
+                        run: RUNS.get(at)?.0,
+                        ..envelope
+                    })
+                }),
+            },
+        )
+        .icons(&["play-once", "loop", "video"]),
+    ];
     if envelope.run != Run::Clip {
         let pick = change.clone();
         out.push(row(

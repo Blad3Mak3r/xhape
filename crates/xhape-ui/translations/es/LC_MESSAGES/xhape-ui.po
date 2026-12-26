@@ -8923,17 +8923,9 @@ msgctxt "vj.beat.nudgeForward"
 msgid "Hold to run the beats faster"
 msgstr "Mantén para que los pulsos vayan más rápidos"
 
-msgctxt "vj.beat.resync"
-msgid "Resync"
-msgstr "Resync"
-
 msgctxt "vj.beat.resyncNote"
 msgid "Make this moment the first beat of a bar"
 msgstr "Hace de este momento el primer pulso de un compás"
-
-msgctxt "vj.beat.pause"
-msgid "Pause"
-msgstr "Pausa"
 
 msgctxt "vj.beat.pauseNote"
 msgid "Hold the beats; press again to go on from the same phase"

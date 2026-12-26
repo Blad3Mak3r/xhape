@@ -277,6 +277,9 @@ Both sit in an audio track's header under the name row, which is why an audio la
 ### VJ Fader
 Every fader of the VJ screen but the crossfader, which has the same handle, is one control: a `vj-well` ground filled up to the handle with its colour at 32%, and a solid 14px handle across its whole thickness. The colour says what it moves: amber for a master, green for audio, cyan for video opacity, violet for the transition. It stands in the layer headers, and lies down for the composition master and for the numbers of the inspector (20px tall there). In the inspector it is phosphor with no letter, unless it is one of the levels of a layer or a group, which keep their letter and colour. A drag moves it, and so do the arrow keys, Home and End once Tab has reached it; a right click brings back the default.
 
+### VJ Icon Keys
+A choice or an action a picture can say is an icon with its name in the tooltip and the accessible label, never both: how a clip ends, its trigger, the fit, the autopilot, how an envelope runs, Resync and Pause of the tempo bar. Words stay where a picture would be a guess (Tap, Sync and Free, beats and seconds, sample rates) and in menus.
+
 ### Status Bar and Dialog
 30px recessed bar: informational message left, tabular measurements right. Operation errors appear in one native alert dialog above the current task, with a translated heading, explanation and acknowledgement button. Escape dismisses the current error; distinct pending errors follow one at a time and duplicate pending messages are coalesced. The dialog preserves the underlying task and blocks transport shortcuts. The error and unsaved dialogs are square panels, max 420px, with a flat backdrop.
 

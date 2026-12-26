@@ -854,23 +854,26 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         ));
     }
     let clip_id = id.clone();
-    out.push(segments(
-        format!("{id}/trigger"),
-        "vj.clip.trigger",
-        &keyed(
-            "vj.trigger",
-            &[
-                (Trigger::Normal, "normal"),
-                (Trigger::Piano, "piano"),
-                (Trigger::Toggle, "toggle"),
-            ],
-        ),
-        clip.trigger,
-        move |trigger| VjOp::ClipTrigger {
-            clip: clip_id.clone(),
-            trigger,
-        },
-    ));
+    out.push(
+        segments(
+            format!("{id}/trigger"),
+            "vj.clip.trigger",
+            &keyed(
+                "vj.trigger",
+                &[
+                    (Trigger::Normal, "normal"),
+                    (Trigger::Piano, "piano"),
+                    (Trigger::Toggle, "toggle"),
+                ],
+            ),
+            clip.trigger,
+            move |trigger| VjOp::ClipTrigger {
+                clip: clip_id.clone(),
+                trigger,
+            },
+        )
+        .icons(&["play", "piano", "power"]),
+    );
     let clip_id = id.clone();
     out.push(
         flag(
@@ -916,39 +919,49 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     );
     if !endless {
         let clip_id = id.clone();
-        out.push(segments(
-            format!("{id}/playback"),
-            "vj.clip.playback",
-            &keyed(
-                "vj.playback",
-                if clip.is_countdown() {
-                    &COUNTDOWN_PLAYBACKS
-                } else if matches!(clip.generator, Some(Generator::AnimatedText { .. })) {
-                    &TEXT_PLAYBACKS
-                } else {
-                    &PLAYBACKS
+        let (playbacks, icons): (&[_], &'static [_]) = if clip.is_countdown() {
+            (&COUNTDOWN_PLAYBACKS, &["hold", "play-once", "loop"])
+        } else if matches!(clip.generator, Some(Generator::AnimatedText { .. })) {
+            (&TEXT_PLAYBACKS, &["loop", "hold", "play-once", "ping-pong"])
+        } else {
+            (&PLAYBACKS, &["loop", "play-once", "ping-pong"])
+        };
+        out.push(
+            segments(
+                format!("{id}/playback"),
+                "vj.clip.playback",
+                &keyed("vj.playback", playbacks),
+                clip.playback,
+                move |playback| VjOp::ClipPlayback {
+                    clip: clip_id.clone(),
+                    playback,
                 },
-            ),
-            clip.playback,
-            move |playback| VjOp::ClipPlayback {
-                clip: clip_id.clone(),
-                playback,
-            },
-        ));
+            )
+            .icons(icons),
+        );
     }
     // A live input's picture has a shape of its own, as a video's; any other generator fills the composition.
     if !sound && matches!(clip.generator, None | Some(Generator::LiveInput { .. })) {
         let clip_id = id.clone();
-        out.push(segments(
-            format!("{id}/fit"),
-            "vj.clip.fit",
-            &keyed("vj.fit", &CLIP_FITS),
-            clip.fit,
-            move |fit| VjOp::ClipFit {
-                clip: clip_id.clone(),
-                fit,
-            },
-        ));
+        out.push(
+            segments(
+                format!("{id}/fit"),
+                "vj.clip.fit",
+                &keyed("vj.fit", &CLIP_FITS),
+                clip.fit,
+                move |fit| VjOp::ClipFit {
+                    clip: clip_id.clone(),
+                    fit,
+                },
+            )
+            .icons(&[
+                "layers",
+                "fit-inside",
+                "fit-fill",
+                "fit-stretch",
+                "fit-original",
+            ]),
+        );
     }
     if let Some(generator) = &clip.generator {
         let mut settings = generator_rows(
@@ -1095,16 +1108,19 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
         },
     ));
     let layer_id = id.clone();
-    out.push(segments(
-        format!("{id}/fit"),
-        "vj.layer.fit",
-        &keyed("vj.fit", &FITS),
-        layer.fit,
-        move |fit| VjOp::LayerFit {
-            layer: layer_id.clone(),
-            fit,
-        },
-    ));
+    out.push(
+        segments(
+            format!("{id}/fit"),
+            "vj.layer.fit",
+            &keyed("vj.fit", &FITS),
+            layer.fit,
+            move |fit| VjOp::LayerFit {
+                layer: layer_id.clone(),
+                fit,
+            },
+        )
+        .icons(&["fit-inside", "fit-fill", "fit-stretch", "fit-original"]),
+    );
     let layer_id = id.clone();
     out.push(flag(
         format!("{id}/routeOnly"),
@@ -1153,6 +1169,7 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
                 mode,
             },
         )
+        .icons(&["off", "skip-forward", "skip-back", "shuffle"])
         .mapped(Target::LayerAutopilot { layer: id.clone() }),
     );
     let layer_id = id.clone();
