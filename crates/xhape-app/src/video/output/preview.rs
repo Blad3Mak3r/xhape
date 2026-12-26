@@ -351,10 +351,14 @@ impl VideoOutputs {
                 .as_ref()
                 .map(|running| running.reader());
             ensure_deck(&self.deck, app)?;
-            let shown =
-                render::timeline_pictures(&self.deck, reader.as_ref(), frames.timeline.clone());
-            frames.playing = !shown.is_empty();
             let size = composition_size(&session, app.video_probes());
+            let (shown, time) = render::timeline_pictures(
+                &self.deck,
+                reader.as_ref(),
+                frames.timeline.clone(),
+                size,
+            );
+            frames.playing = !shown.is_empty();
             return Ok(Some(monitor_picture(
                 &shown,
                 &[],
@@ -362,7 +366,10 @@ impl VideoOutputs {
                 &Default::default(),
                 size,
                 width.unwrap_or(size.0),
-                Default::default(),
+                xhape_project::vj_modulation::Clock {
+                    seconds: time.seconds,
+                    beats: time.beats,
+                },
                 &mut frames.last,
                 &mut frames.history,
                 false,

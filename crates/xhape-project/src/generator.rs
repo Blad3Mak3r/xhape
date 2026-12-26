@@ -16,7 +16,7 @@ use crate::{ProjectError, Result};
 /// Fastest a strobe flashes or a noise changes, a second.
 pub const MAX_RATE: f32 = 30.0;
 /// The size of a text block, as fractions of the composition's height.
-const TEXT_SIZE: (f32, f32) = (0.01, 2.0);
+pub(crate) const TEXT_SIZE: (f32, f32) = (0.01, 2.0);
 /// How far the centre of a text block can be, as fractions of the composition.
 const TEXT_POSITION: (f32, f32) = (-1.0, 2.0);
 /// The tracking and leading of a text block, in ems.
@@ -49,7 +49,7 @@ const PARTICLE_SPEED: f32 = 2.0;
 pub const PARTICLE_PULSE: f32 = 2.0;
 
 /// How long the entrance and the exit of an animated text take, in seconds.
-const TEXT_TRANSITION: (f32, f32) = (0.05, 10.0);
+pub(crate) const TEXT_TRANSITION: (f32, f32) = (0.05, 10.0);
 /// The strongest the motion of an animated text is.
 const TEXT_AMOUNT: f32 = 2.0;
 /// Most characters an animated text holds.
@@ -1486,7 +1486,7 @@ impl Generator {
 }
 
 /// `text` with its lines ended in `\n`, a space for each tab and no other control character.
-fn tidy_text(text: &str) -> String {
+pub(crate) fn tidy_text(text: &str) -> String {
     text.replace("\r\n", "\n")
         .chars()
         .filter_map(|c| match c {
@@ -1499,7 +1499,7 @@ fn tidy_text(text: &str) -> String {
 }
 
 /// Whether `name` cannot be that of a font or of its style.
-fn bad_name(name: &str) -> bool {
+pub(crate) fn bad_name(name: &str) -> bool {
     name.chars().count() > MAX_NAME || name.chars().any(char::is_control)
 }
 

@@ -1359,6 +1359,42 @@ msgctxt "timeline.playhead"
 msgid "Playhead"
 msgstr "Cursor de reproducción"
 
+msgctxt "textClip.title"
+msgid "Text clip"
+msgstr "Clip de texto"
+
+msgctxt "textClip.new"
+msgid "Your text"
+msgstr "Tu texto"
+
+msgctxt "textClip.track"
+msgid "Text"
+msgstr "Texto"
+
+msgctxt "textClip.label.hint"
+msgid "Leave it empty to use the text."
+msgstr "Déjalo vacío para usar el texto."
+
+msgctxt "textClip.curvesHint"
+msgid "Double-click the clip to add a point to the curve on it; drag a point to move it, double-click it to remove it. Drag an end of a line inwards to fade."
+msgstr "Haz doble clic en el clip para añadir un punto a su curva; arrastra un punto para moverlo y haz doble clic en él para quitarlo. Arrastra un extremo de la línea hacia dentro para hacer un fundido."
+
+msgctxt "textClip.blank"
+msgid "Write some text. To take it away, delete the clip."
+msgstr "Escribe algún texto. Para quitarlo, elimina el clip."
+
+msgctxt "menu.addText"
+msgid "Add text"
+msgstr "Añadir texto"
+
+msgctxt "context.addTextHere"
+msgid "Add text here"
+msgstr "Añadir texto aquí"
+
+msgctxt "field.colourInvalid"
+msgid "Enter a colour as #rrggbb."
+msgstr "Escribe un color como #rrggbb."
+
 msgctxt "videoClip.title"
 msgid "Video clip"
 msgstr "Clip de vídeo"

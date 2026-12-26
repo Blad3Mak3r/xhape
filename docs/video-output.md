@@ -33,6 +33,11 @@ The picture follows the transport frame by frame. It is black while stopped, bef
 tracks overlap, the upper track covers the lower one wherever its picture is; around a clip that does not fill the
 composition, the track below shows.
 
+### Texts and effects
+
+A video track also holds [texts](timeline-editing.md#text), over the videos and with their own entrance and exit, and any
+of its clips can have [effects](timeline-editing.md#effects-on-a-clip).
+
 ### Opacity and volume curves
 
 Select a video clip and double-click its picture to add a point of its opacity, or the sound under it to add a point of

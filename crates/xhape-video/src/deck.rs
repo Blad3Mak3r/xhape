@@ -506,8 +506,9 @@ impl VideoDeck {
         all
     }
 
-    /// The layers to draw for `cue`, topmost first. Call it for every picture the outputs draw.
-    pub fn show(&mut self, timeline: &Timeline, cue: Cue) -> Vec<Shown> {
+    /// The layers to draw for `cue` in a composition of `size`, topmost first. Call it for every picture the outputs
+    /// draw.
+    pub fn show(&mut self, timeline: &Timeline, cue: Cue, size: (u32, u32)) -> Vec<Shown> {
         if let Cue::At(position) = cue {
             self.keep_players_near(timeline, position);
         }
@@ -521,7 +522,7 @@ impl VideoDeck {
                 }
             }
         }
-        self.pictures(shown, (0, 0), &Default::default(), Scene::empty())
+        self.pictures(shown, size, &Default::default(), Scene::empty())
     }
 
     /// Asks each layer's player for its frame and pairs the layer with the newest one decoded.
@@ -934,7 +935,7 @@ impl VideoDeck {
                 let ended = clip
                     .length
                     .is_some_and(|length| clip.start + length <= position);
-                started && !ended
+                clip.text.is_none() && started && !ended
             })
             .map(|clip| (clip.id.as_str(), clip.asset.as_str()))
             .collect();

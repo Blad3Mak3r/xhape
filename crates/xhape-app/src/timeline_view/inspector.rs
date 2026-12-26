@@ -15,8 +15,10 @@ use super::context::curve_keys;
 use super::edit::Request;
 use super::lanes::{heard_bpm, percent};
 
+mod look;
 mod more;
 mod takes;
+pub use look::Slide;
 pub use more::{Converting, Job, Live};
 pub use takes::{Take, Takes};
 
@@ -56,6 +58,13 @@ pub enum Shape {
     Progress,
     /// A paragraph that warns.
     Warning,
+    /// A number, written as `value`: a slider at `fraction`, whose default is at `unity`, and a field to type it.
+    Slider,
+    /// A colour, `value` as `#rrggbb`.
+    Colour,
+    /// The head of an effect, used while `current` is 1; `cells` say what its keys do: skip it, move it up and down (off
+    /// when it is the `first` or the `last`) and remove it.
+    Effect,
 }
 
 /// A row of the panel. `key` says which field it is, for [`Panel::commit`], [`Panel::pick`] and [`Panel::press`].
@@ -73,6 +82,14 @@ pub struct Row {
     pub cells: Vec<String>,
     /// A fact that tells something is wrong.
     pub fault: bool,
+    pub fraction: f32,
+    pub unity: f32,
+    pub first: bool,
+    pub last: bool,
+    /// Which of the `choices` name the group under them and cannot be chosen; none when empty.
+    pub headings: Vec<bool>,
+    /// The choices are fonts, each drawn in itself.
+    pub fonts: bool,
 }
 
 impl Row {
@@ -147,7 +164,9 @@ enum Target {
         id: String,
         track: String,
         asset: String,
+        start: u64,
         point: Option<(ClipCurve, usize)>,
+        look: look::Look,
     },
     Note {
         id: String,
@@ -591,36 +610,58 @@ impl Panel {
         rate: FrameRate,
         start: u64,
     ) -> Self {
-        let file = project
-            .videos
-            .iter()
-            .find(|v| v.id == clip.asset)
-            .map_or(clip.asset.as_str(), |v| v.name.as_str());
-        let at = VIDEO_FITS
-            .iter()
-            .position(|(f, _)| *f == clip.fit)
-            .unwrap_or(0);
-        let mut rows = vec![
-            Row::new(Shape::Title, "", say("videoClip.title", &[])),
-            Row::new(Shape::Fact, "", say("videoClip.file", &[])).value(file),
-        ];
-        let mut hap = more::hap_rows(live, &clip.asset, say);
-        let convert = hap.split_off(hap.len().min(1));
-        rows.extend(hap);
-        rows.extend(more::media_rows(live, &clip.asset, say));
-        rows.extend([
+        let label = |hint: String| {
             Row::new(Shape::Text, "name", say("clip.label", &[]))
                 .value(clip.name.clone().unwrap_or_default())
-                .note(say("clip.label.hint", &[file])),
-            name_row(track, say),
-            Row::new(Shape::Mono, "start", say("clip.start", &[]))
-                .value(timecode(start + clip.start, rate)),
-            gain_row(clip.gain_db, say),
-            speed_row(clip.speed, say),
-            Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
-                .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
-                .note(say("videoClip.fitHint", &[])),
-        ]);
+                .note(hint)
+        };
+        let placed = Row::new(Shape::Mono, "start", say("clip.start", &[]))
+            .value(timecode(start + clip.start, rate));
+        let mut convert = Vec::new();
+        let mut rows = if let Some(text) = &clip.text {
+            let mut rows = vec![
+                Row::new(Shape::Title, "", say("textClip.title", &[])),
+                look::text_row(text, say),
+            ];
+            rows.extend(look::text_rows(text, say));
+            rows.extend([
+                label(say("textClip.label.hint", &[])),
+                name_row(track, say),
+                placed,
+                Row::new(Shape::Mono, "length", say("note.length", &[]))
+                    .value(timecode(clip.played_frames(0), rate)),
+            ]);
+            rows
+        } else {
+            let file = project
+                .videos
+                .iter()
+                .find(|v| v.id == clip.asset)
+                .map_or(clip.asset.as_str(), |v| v.name.as_str());
+            let at = VIDEO_FITS
+                .iter()
+                .position(|(f, _)| *f == clip.fit)
+                .unwrap_or(0);
+            let mut rows = vec![
+                Row::new(Shape::Title, "", say("videoClip.title", &[])),
+                Row::new(Shape::Fact, "", say("videoClip.file", &[])).value(file),
+            ];
+            let mut hap = more::hap_rows(live, &clip.asset, say);
+            convert = hap.split_off(hap.len().min(1));
+            rows.extend(hap);
+            rows.extend(more::media_rows(live, &clip.asset, say));
+            rows.extend([
+                label(say("clip.label.hint", &[file])),
+                name_row(track, say),
+                placed,
+                gain_row(clip.gain_db, say),
+                speed_row(clip.speed, say),
+                Row::new(Shape::Choice, "fit", say("videoClip.fit", &[]))
+                    .choose(VIDEO_FITS.iter().map(|(_, k)| say(k, &[])).collect(), at)
+                    .note(say("videoClip.fitHint", &[])),
+            ]);
+            rows
+        };
         rows.extend(MOTION.map(|of| {
             let points = clip.picture(of);
             let row = Row::new(Shape::Mono, curve_keys(of).0, say(curve_keys(of).0, &[]));
@@ -643,8 +684,14 @@ impl Panel {
         );
         let envelope: Vec<CurvePoint> = clip.envelope.iter().map(Into::into).collect();
         let mut curves: Vec<_> = ClipCurve::PICTURE.map(|of| (of, clip.picture(of))).into();
-        curves.push((ClipCurve::Volume, &envelope));
-        rows.extend(curve_rows(say, "videoClip.curvesHint", live.point, &curves));
+        let hint = if clip.text.is_some() {
+            "textClip.curvesHint"
+        } else {
+            curves.push((ClipCurve::Volume, &envelope));
+            "videoClip.curvesHint"
+        };
+        rows.extend(curve_rows(say, hint, live.point, &curves));
+        rows.extend(look::effect_rows(&clip.effects, say));
         rows.extend(convert);
         rows.push(delete_row(say));
         Self {
@@ -653,7 +700,9 @@ impl Panel {
                 id: clip.id.clone(),
                 track: track.id.clone(),
                 asset: clip.asset.clone(),
+                start: clip.start,
                 point: live.point,
+                look: clip.into(),
             },
             rate,
             start,
@@ -904,6 +953,9 @@ impl Panel {
         if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
             return self.commit_more(key, text, say);
         }
+        if let Some(outcome) = self.commit_look(key, text, say) {
+            return outcome;
+        }
         match (&self.target, key) {
             (Target::Track { id, .. }, "track.name")
             | (Target::Clip { track: id, .. }, "track.name")
@@ -934,6 +986,15 @@ impl Panel {
                     frame: frame.saturating_sub(self.start),
                 }),
                 None => bad("field.timecodeInvalid"),
+            },
+            (Target::Video { id, start, .. }, "length") => match frames(text) {
+                Some(length) if length > 0 => edit(Request::Trim {
+                    id: id.clone(),
+                    video: true,
+                    end: true,
+                    frame: start + length,
+                }),
+                _ => bad("field.timecodeInvalid"),
             },
             (Target::Clip { id, .. } | Target::Video { id, .. }, "gain") => match decimal(text) {
                 Some(db) => item(ItemOp::SetClipGain {
@@ -1119,6 +1180,9 @@ impl Panel {
         if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
             return self.pick_more(key, index);
         }
+        if let Some(outcome) = self.pick_look(key, index) {
+            return outcome;
+        }
         let assign = |track: &String, routes: &Vec<String>| {
             let output = match index {
                 0 => AudioAssignment::Inherit,
@@ -1278,6 +1342,9 @@ impl Panel {
         let item = |op| Outcome::Edit(Request::Item(op));
         if matches!(self.target, Target::Dmx { .. } | Target::Order { .. }) {
             return self.press_more(key, on);
+        }
+        if let Some(outcome) = self.press_look(key, on) {
+            return outcome;
         }
         match (&self.target, key) {
             (Target::Clip { asset, .. } | Target::Video { asset, .. }, "relink") => {

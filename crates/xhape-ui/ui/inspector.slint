@@ -1,12 +1,12 @@
 import { VerticalPane } from "scroll.slint";
 import { Theme } from "theme.slint";
 import { Words } from "words.slint";
-import { Button, ButtonVariant, Checkbox, Field, IconButton, Legend, MenuEntry, Select, TextField, TipBubble } from "widgets.slint";
+import { Button, ButtonVariant, Checkbox, ColourPalette, Fader, Field, FocusRing, IconButton, KeyFocus, Legend, MenuEntry, Select, TextField, TipBubble } from "widgets.slint";
 
 // A row of the SELECTION panel, as `xhape_app::timeline_view::inspector` lists it. `shape` is 0 a note, 1 the title,
 // 2 a fact, 3 a text field, 4 a field in the measure face, 5 a text area, 6 a list, 7 a switch, 8 a button, 9 the
 // delete button, 10 the colours of a track, 11 a line of numbers (a heading when disabled), 12 a progress bar, 13 a
-// warning. `key` is what Rust asked for: it says it back when the row is used. `cells` are the numbers of a line
+// warning, 14 a number with its slider, 15 a colour, 16 the head of an effect. `key` is what Rust asked for: it says it back when the row is used. `cells` are the numbers of a line
 // or the names of the colours; `invalid` on a fact marks it as a fault, and `current` 1 on a text area puts the
 // cursor in it.
 export struct InspectorRow {
@@ -21,6 +21,16 @@ export struct InspectorRow {
     options: [MenuEntry],
     colors: [color],
     cells: [string],
+    // Where a slider is and where its default is, 0 to 1.
+    fraction: float,
+    unity: float,
+    // The colour of a colour row.
+    swatch: color,
+    // The effect at the top and at the bottom of the stack.
+    first: bool,
+    last: bool,
+    // The list is of fonts, each drawn in itself.
+    fonts: bool,
 }
 
 // `.field textarea`: text of several lines, applied when the focus leaves it; Escape puts the text back.
@@ -129,6 +139,82 @@ component CellsRow inherits HorizontalLayout {
     if root.heading: Rectangle { width: Theme.icon-button-h; }
 }
 
+// A colour: the swatch opens its palette under the row, and the field takes it typed.
+component ColourRow inherits VerticalLayout {
+    in property <color> swatch;
+    in property <string> value;
+    in property <bool> invalid;
+    callback committed(string);
+    callback coloured(string);
+    callback ended();
+    callback dropper();
+    private property <bool> open;
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        Rectangle {
+            width: Theme.control-h;
+            height: Theme.control-h;
+            background: root.swatch;
+            border-radius: Theme.radius-control;
+            border-width: Theme.rule-width;
+            border-color: root.open ? Theme.phosphor : Theme.rule-strong;
+            accessible-role: button;
+            accessible-label: @tr("colour.palette" => "Colour palette");
+            accessible-expandable: true;
+            accessible-expanded: root.open;
+            accessible-action-default => { root.open = !root.open; }
+            keys := KeyFocus {
+                key-pressed(event) => {
+                    if event.text == " " || event.text == Key.Return { root.open = !root.open; return accept; }
+                    reject
+                }
+            }
+            FocusRing { shown: keys.ring; }
+            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.open = !root.open; } }
+        }
+        TextField {
+            horizontal-stretch: 1;
+            monospace: true;
+            value: root.value;
+            invalid: root.invalid;
+            committed(text) => { root.committed(text); }
+        }
+    }
+    if root.open: ColourPalette {
+        value: root.swatch;
+        picked(hex) => { root.coloured(hex); }
+        ended => { root.ended(); }
+        dropper => { root.dropper(); }
+    }
+}
+
+// The head of an effect: its name, and the keys that skip it, move it in the stack and remove it.
+component EffectHead inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> first;
+    in property <bool> last;
+    in property <[string]> words;
+    callback pressed(string);
+    spacing: Theme.space-s;
+    Rectangle { height: Theme.rule-width; background: Theme.rule; }
+    HorizontalLayout {
+        Text {
+            text: root.label;
+            color: root.on ? Theme.ink : Theme.ink-dim;
+            font-size: Theme.text-body;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        IconButton { icon: root.on ? "eye" : "eye-off"; pressed: !root.on; tooltip: root.words[0]; clicked => { root.pressed("~bypass"); } }
+        IconButton { icon: "arrow-up"; enabled: !root.first; tooltip: root.words[1]; clicked => { root.pressed("~up"); } }
+        IconButton { icon: "arrow-down"; enabled: !root.last; tooltip: root.words[2]; clicked => { root.pressed("~down"); } }
+        IconButton { icon: "trash"; tooltip: root.words[3]; clicked => { root.pressed("~remove"); } }
+    }
+}
+
 // The body of the SELECTION panel: the rows, one under the other, scrolled when they do not fit. It only draws them
 // and says which one the user used.
 export component InspectorBody inherits VerticalPane {
@@ -137,6 +223,15 @@ export component InspectorBody inherits VerticalPane {
     callback committed(string, string);
     callback picked(string, int);
     callback pressed(string, bool);
+    // A slider follows the pointer, and is let go when the bool is true; it was moved by a key (see `Fader`), or put
+    // back at its default.
+    callback slid(string, float, bool);
+    callback nudged(string, int, int);
+    callback reset(string);
+    // A colour follows the pointer in its palette; the pointer was let go; the dropper was asked for.
+    callback coloured(string, string);
+    callback let-go();
+    callback eyedrop(string);
     content-height: list.preferred-height + 48px;
     list := VerticalLayout {
         x: 20px;
@@ -177,6 +272,8 @@ export component InspectorBody inherits VerticalPane {
                     options: row.options;
                     current: row.current;
                     enabled: !row.disabled;
+                    placeholder: row.value;
+                    preview-fonts: row.fonts;
                     picked(index) => { root.picked(row.key, index); }
                 }
             }
@@ -223,6 +320,58 @@ export component InspectorBody inherits VerticalPane {
                 Rectangle { x: 0; width: parent.width * row.current / 100; background: Theme.phosphor; }
             }
             if row.shape == 13: Text { text: row.label; color: Theme.amber; font-size: Theme.text-status; wrap: word-wrap; }
+            if row.shape == 14: Field {
+                label: row.label;
+                note: row.note;
+                invalid: row.invalid;
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    Fader {
+                        y: (parent.height - self.height) / 2;
+                        horizontal-stretch: 1;
+                        bare: true;
+                        position: row.fraction;
+                        unity-position: row.unity;
+                        value-text: row.value;
+                        label: row.label;
+                        previewed(at) => { root.slid(row.key, at, false); }
+                        committed(at) => { root.slid(row.key, at, true); }
+                        cancelled => { root.let-go(); }
+                        nudged(way, size) => { root.nudged(row.key, way, size); }
+                        reset => { root.reset(row.key); }
+                    }
+                    TextField {
+                        width: 76px;
+                        monospace: true;
+                        align: right;
+                        value: row.value;
+                        invalid: row.invalid;
+                        committed(text) => { root.committed(row.key, text); }
+                    }
+                }
+            }
+            if row.shape == 15: Field {
+                label: row.label;
+                note: row.note;
+                invalid: row.invalid;
+                ColourRow {
+                    swatch: row.swatch;
+                    value: row.value;
+                    invalid: row.invalid;
+                    committed(text) => { root.committed(row.key, text); }
+                    coloured(hex) => { root.coloured(row.key, hex); }
+                    ended => { root.let-go(); }
+                    dropper => { root.eyedrop(row.key); }
+                }
+            }
+            if row.shape == 16: EffectHead {
+                label: row.label;
+                on: row.current == 1;
+                first: row.first;
+                last: row.last;
+                words: row.cells;
+                pressed(what) => { root.pressed(row.key + "/" + what, false); }
+            }
         }
     }
 }

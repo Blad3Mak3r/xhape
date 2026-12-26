@@ -65,6 +65,30 @@ It is drawn and edited like the opacity (double-click to add a point, drag it, b
 its value). With more than one point the field of the Inspector says that it follows its curve; removing the curve gives
 the field back. **Copy curves** takes these along too, so a movement can go from one clip to others.
 
+## Text
+
+**Add text here**, in the right-click menu of a video track, puts a text of five seconds there; **Add text** in the menu
+of an empty part of the timeline or of the headers puts one at the playhead. When the track has no room, the text goes on a track of texts
+above the videos, which is made the first time, so it is seen over them. Write the text in the Inspector, and choose its
+font, size, colour and alignment there.
+
+**Entrance** and **Exit** bring the text in at the start of the clip and take it away at its end, in the time of **In and
+out time**, and **Motion** moves it in between, on the beats of the tempo of the timeline. **Animate by** says whether letters, words, lines
+or the whole text move. A text is a clip like the others: drag it and its edges, copy it, split it, draw its opacity, and place it with
+[position, size and rotation](#place-size-and-rotation-of-a-video). It has no sound and no speed, and it does not cross
+with its neighbours: where it lies over a video of the same track, the video goes on under it. Live lists it as a cue.
+
+## Effects on a clip
+
+**Effects**, in the Inspector of a video or text clip, adds effects to its picture, up to 16. They apply from the top down;
+each can be skipped (the eye), moved up or down and removed, and its settings are under its name. Drag a slider to see
+the change at once in the output, type the number beside it, or double-click the slider to put it back. The timeline shows how many effects
+a clip has beside its name (`fx 2`). Effects that move by themselves follow a rate of their own or, with
+**Sync** in **Beats**, the tempo of the timeline. The effects keep still while the show is stopped, and copying or splitting a clip takes them along.
+
+[Effects](vj-effects.md) says what each one does. A clip of the timeline does not take Graph or LUT, nor the ones that work on the whole
+composition (Feedback, Trails and Bloom).
+
 ## Speed
 
 **Speed** in the Inspector plays an audio or video clip slower or faster, from 25 to 400 %. The clip goes on playing the

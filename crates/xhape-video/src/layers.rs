@@ -1,5 +1,8 @@
+use std::time::Duration;
+
 use xhape_core::FrameRate;
-use xhape_project::{ClipCurve, Timeline, TrackKind, VideoClip};
+use xhape_project::vj_effects::active_effects;
+use xhape_project::{ClipCurve, TempoMap, Timeline, TrackKind, VideoClip, VideoFit};
 
 use crate::mapping::{Rate, source_frame, timeline_frames};
 
@@ -35,16 +38,15 @@ pub struct Layer {
     pub layer_transform: xhape_project::vj::Transform,
     pub crop: [f32; 4],
     /// The effects drawn on the picture, the first applied first: the clip's, then its layer's,
-    /// without the bypassed ones; none on a timeline.
+    /// without the bypassed ones; on a timeline, the clip's.
     pub effects: Vec<xhape_project::vj::Effect>,
     /// Boundary between the clip and layer effects when either stack uses dry/wet.
     pub effect_mix: Option<(usize, [f32; 2])>,
-    /// How long ago the clip was launched, which animated effects run on; nothing on a timeline.
+    /// How long ago the clip was launched, which animated effects run on; on a timeline, how far into its file it is.
     pub elapsed: std::time::Duration,
-    /// How long the clip lasts, which an animated text leaves at the end of; nothing on a timeline.
+    /// How long the clip lasts, which an animated text leaves at the end of.
     pub length: std::time::Duration,
-    /// The beats the grid's clock has counted, which a generator's text steps its lines on; 0 on a
-    /// timeline.
+    /// The beats the grid's clock has counted, or the timeline up to here, which a generator's text moves on.
     pub beats: f64,
     /// The id of the group of the grid whose picture this is part of; none on a timeline.
     pub group: Option<String>,
@@ -83,15 +85,29 @@ pub struct TransitionMix {
 /// The rate and length of a video, which the mapping needs; `None` when it could not be read.
 pub type Probe<'a> = &'a dyn Fn(&str) -> Option<(Rate, u64)>;
 
+/// The time from the origin at the frame `position` of `timeline`.
+fn seconds_at(rate: FrameRate, position: u64) -> f64 {
+    let (num, den) = rate.fraction();
+    position as f64 * den as f64 / num as f64
+}
+
+/// The beats `timeline` has counted at the frame `position`, which effects and texts follow.
+pub fn beats_at(timeline: &Timeline, position: u64) -> f64 {
+    let seconds = seconds_at(timeline.timecode.frame_rate, position);
+    TempoMap::of(timeline).quarters_at(seconds)
+}
+
 /// What the video tracks of `timeline` show for `cue`, the topmost first: tracks higher in the
 /// timeline cover the ones below. A muted track shows nothing. Where clips of one track overlap,
-/// the one that starts later is on top, as when a clip is dropped over another; while it fades,
-/// the clip under it on the track shows through, which cross-fades the two.
+/// the one that starts later is on top, as when a clip is dropped over another; the clip under it on
+/// the track shows through while it fades, which cross-fades the two, and through a text or the effects.
 pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
     let Cue::At(position) = cue else {
         return Vec::new();
     };
     let rate: FrameRate = timeline.timecode.frame_rate;
+    let beats = beats_at(timeline, position);
+    let time = |frames: u64| Duration::from_secs_f64(seconds_at(rate, frames));
     timeline
         .playing()
         .flat_map(|track| {
@@ -103,9 +119,21 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
                 .iter()
                 .rev()
                 .filter_map(|clip| {
-                    let (video, frames) = probe(&clip.asset)?;
-                    let frame = source_frame(clip, position, rate, video, frames)?;
-                    let length = clip.played_frames(timeline_frames(frames, video, rate));
+                    let into = position.checked_sub(clip.start)?;
+                    let (frame, length) = if clip.text.is_some() {
+                        let length = clip.played_frames(0);
+                        // Its time is the one since it came in.
+                        (
+                            (into < length).then(|| time(into).as_millis() as u64)?,
+                            length,
+                        )
+                    } else {
+                        let (video, frames) = probe(&clip.asset)?;
+                        (
+                            source_frame(clip, position, rate, video, frames)?,
+                            clip.played_frames(timeline_frames(frames, video, rate)),
+                        )
+                    };
                     Some((
                         clip.start,
                         Layer {
@@ -113,28 +141,36 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
                             clip: clip.id.clone(),
                             asset: clip.asset.clone(),
                             frame,
-                            generator: None,
-                            fit: clip.fit,
+                            generator: clip.text.as_ref().map(|text| text.generator()),
+                            // The picture of a text is as large as the composition.
+                            fit: if clip.text.is_some() {
+                                VideoFit::Stretch
+                            } else {
+                                clip.fit
+                            },
                             opacity: opacity(clip, position, length),
                             blend: Default::default(),
                             mixer: None,
                             clip_transform: transform(clip, position),
                             layer_transform: Default::default(),
                             crop: [0.0; 4],
-                            effects: Vec::new(),
+                            effects: active_effects(&clip.effects).cloned().collect(),
                             effect_mix: None,
-                            elapsed: Default::default(),
-                            length: Default::default(),
-                            beats: 0.0,
+                            elapsed: time(clip.offset + into),
+                            length: time(length),
+                            beats,
                             group: None,
                         },
                     ))
                 })
                 .collect();
             showing.sort_by_key(|(start, _)| std::cmp::Reverse(*start));
-            // The latest clip, and the one under it while it fades.
-            let fading = showing.first().is_some_and(|(_, top)| top.opacity < 1.0);
-            showing.truncate(if fading { 2 } else { 1 });
+            // The latest clip, and the ones under it down to the first that hides the rest.
+            let hides = |layer: &Layer| {
+                layer.opacity >= 1.0 && layer.generator.is_none() && layer.effects.is_empty()
+            };
+            let last = showing.iter().position(|(_, layer)| hides(layer));
+            showing.truncate(last.map_or(showing.len(), |last| last + 1));
             showing
                 .into_iter()
                 .map(|(_, layer)| layer)
@@ -192,7 +228,9 @@ pub fn upcoming(timeline: &Timeline, position: u64, ahead: u64, probe: Probe<'_>
             TrackKind::Video { clips } => clips.iter().map(|clip| (track, clip)).collect(),
             _ => Vec::new(),
         })
-        .filter(|(_, clip)| clip.start > position && clip.start - position <= ahead)
+        .filter(|(_, clip)| {
+            clip.text.is_none() && clip.start > position && clip.start - position <= ahead
+        })
         .filter_map(|(track, clip)| {
             let (video, frames) = probe(&clip.asset)?;
             Some(Layer {
@@ -292,6 +330,51 @@ mod tests {
         let place = shown[0].clip_transform;
         assert_eq!(place.position, [0.25, -0.25], "up is up");
         assert_eq!((place.scale, place.rotation), (1.0, 90.0));
+    }
+
+    fn text(id: &str, start: u64, length: u64) -> VideoClip {
+        VideoClip {
+            asset: String::new(),
+            text: Some(xhape_project::ClipText {
+                text: "Hello".into(),
+                ..Default::default()
+            }),
+            ..clip(id, start, Some(length))
+        }
+    }
+
+    #[test]
+    fn a_text_should_be_made_over_what_is_under_it_with_its_own_time() {
+        let mut title = text("title", 10, 50);
+        title.offset = 100;
+        let mut timeline = timeline(vec![track("t", false, vec![clip("video", 0, None), title])]);
+        timeline.tempo.bpm = 60.0;
+        let shown = layers(&timeline, Cue::At(35), &probe);
+        assert_eq!(ids(&shown), [("title", 1000), ("video", 35)]);
+        assert!(shown[0].generator.is_some() && shown[1].generator.is_none());
+        assert_eq!(shown[0].length, Duration::from_secs(2));
+        assert_eq!(shown[0].beats, 1.4);
+        assert_eq!(
+            ids(&layers(&timeline, Cue::At(60), &probe)),
+            [("video", 60)]
+        );
+        assert!(upcoming(&timeline, 0, 30, &probe).is_empty());
+    }
+
+    #[test]
+    fn effects_should_go_on_through_a_cut_and_leave_out_the_skipped_ones() {
+        let effect = |id: &str, bypass| {
+            let json = serde_json::json!({ "id": id, "bypass": bypass, "effect": "invert", "amount": 1.0 });
+            serde_json::from_value::<xhape_project::vj::Effect>(json).unwrap()
+        };
+        let mut half = clip("half", 25, Some(50));
+        half.offset = 25;
+        half.effects = vec![effect("a", false), effect("b", true)];
+        let timeline = timeline(vec![track("t", false, vec![clip("under", 0, None), half])]);
+        let shown = layers(&timeline, Cue::At(50), &probe);
+        assert_eq!(ids(&shown), [("half", 50), ("under", 50)]);
+        assert_eq!(shown[0].effects, [effect("a", false)]);
+        assert_eq!(shown[0].elapsed, Duration::from_secs(2));
     }
 
     #[test]

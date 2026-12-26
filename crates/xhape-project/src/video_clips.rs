@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::clips::points_within;
 use super::error::{ProjectError, Result};
 use super::fades;
+use super::generator::TextEntrance;
 use super::model::{ClipCurve, ENVELOPE_TICKS_PER_FRAME, VideoClip, VideoFit};
 use super::speed::{self, Change, Speed, Timing};
 
@@ -43,10 +44,59 @@ fn refused(clip: &VideoClip, why: &str) -> ProjectError {
     ProjectError::Invalid(format!("clip {}: {why}", clip.id))
 }
 
+/// Frames a text could last: more than any timeline.
+const TEXT_FRAMES: u64 = u32::MAX as u64;
+
 /// Applies `op` at `frame` (counted like `start`) to `clip`, whose video lasts `video_frames`
-/// frames at the timeline's rate. Gives the clips that replace it: none for a removal, one, or two
-/// for a split, whose new half is called `new_id`.
+/// frames at the timeline's rate; a text has no end, so they mean nothing to it. Gives the clips that replace it: none
+/// for a removal, one, or two for a split, whose new half is called `new_id`.
 pub fn apply(
+    clip: &VideoClip,
+    op: VideoClipOp,
+    frame: u64,
+    video_frames: u64,
+    new_id: impl FnOnce() -> String,
+) -> Result<Vec<VideoClip>> {
+    if clip.text.is_none() {
+        return edited(clip, op, frame, video_frames, new_id);
+    }
+    // A text has no speed: stretching it is only making it longer or shorter.
+    let op = match op {
+        VideoClipOp::Speed(_) => return Err(refused(clip, "a text has no speed")),
+        VideoClipOp::StretchStart => VideoClipOp::TrimStart,
+        VideoClipOp::StretchEnd => VideoClipOp::TrimEnd,
+        op => op,
+    };
+    let mut clip = clip.clone();
+    if op == VideoClipOp::TrimStart {
+        make_room(&mut clip, frame);
+    }
+    let mut clips = edited(&clip, op, frame, TEXT_FRAMES, new_id)?;
+    // It comes in and leaves once, not at the cut too.
+    if let [first, second] = &mut clips[..] {
+        if let Some(text) = &mut first.text {
+            text.exit = TextEntrance::None;
+        }
+        if let Some(text) = &mut second.text {
+            text.enter = TextEntrance::None;
+        }
+    }
+    Ok(clips)
+}
+
+/// Counts `clip` from further back, so that its start edge can go to `frame`.
+fn make_room(clip: &mut VideoClip, frame: u64) {
+    let short = clip.start.saturating_sub(frame).saturating_sub(clip.offset);
+    clip.offset += short;
+    let ticks = short * ENVELOPE_TICKS_PER_FRAME;
+    for of in ClipCurve::PICTURE {
+        let points = clip.picture_mut(of).into_iter().flatten();
+        points.for_each(|point| point.at += ticks);
+    }
+    clip.envelope.iter_mut().for_each(|point| point.at += ticks);
+}
+
+fn edited(
     clip: &VideoClip,
     op: VideoClipOp,
     frame: u64,
@@ -314,6 +364,71 @@ mod tests {
                     .all(|half| ClipCurve::Opacity.at(&half.opacity, tick) == whole)
             );
         }
+    }
+
+    fn text() -> VideoClip {
+        VideoClip {
+            asset: String::new(),
+            length: Some(100),
+            text: Some(crate::ClipText {
+                text: "Hello".into(),
+                enter: TextEntrance::Up,
+                exit: TextEntrance::Fade,
+                ..Default::default()
+            }),
+            ..clip()
+        }
+    }
+
+    #[test]
+    fn a_text_should_be_as_long_as_it_is_made() {
+        let longer = edit(&text(), VideoClipOp::TrimEnd, 5000);
+        assert_eq!(longer.length, Some(4900));
+        let stretched = edit(&text(), VideoClipOp::StretchEnd, 300);
+        assert_eq!(
+            (stretched.length, stretched.speed),
+            (Some(200), Speed::default())
+        );
+        assert!(
+            apply(&text(), VideoClipOp::Speed(Speed::near(2.0)), 0, 0, || "c2"
+                .into())
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_text_should_start_earlier_with_its_curves_in_place() {
+        let mut faded = edit(&text(), VideoClipOp::FadeIn(ClipCurve::Opacity), 110);
+        faded.motion.x = vec![CurvePoint {
+            at: 50_000,
+            value: 0.5,
+            curve: Default::default(),
+        }];
+        let earlier = edit(&faded, VideoClipOp::TrimStart, 60);
+        assert_eq!(
+            (earlier.start, earlier.offset, earlier.length),
+            (60, 0, Some(140))
+        );
+        // Still at the frame 150 of the timeline; the fade goes with the edge.
+        assert_eq!(earlier.motion.x[0].at, 90_000);
+        assert_eq!(earlier.opacity[0].at, 0);
+    }
+
+    #[test]
+    fn a_split_text_should_come_in_and_leave_once() {
+        let halves = apply(&text(), VideoClipOp::Split, 150, 0, || "c2".into()).unwrap();
+        let ends: Vec<_> = halves
+            .iter()
+            .filter_map(|half| half.text.as_ref())
+            .map(|text| (text.enter, text.exit))
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                (TextEntrance::Up, TextEntrance::None),
+                (TextEntrance::None, TextEntrance::Fade)
+            ]
+        );
     }
 
     #[test]

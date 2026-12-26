@@ -268,6 +268,53 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_inspector_slid(move |key, at, done| {
+            if let Some(e) = weak.upgrade() {
+                e.hold(&key, Used::Slide(Slide::To(at)));
+                if done {
+                    e.let_go();
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_nudged(move |key, way, size| {
+            if let Some(e) = weak.upgrade() {
+                e.hold(&key, Used::Slide(Slide::Nudge(way, size)));
+                e.let_go();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_reset(move |key| {
+            if let Some(e) = weak.upgrade() {
+                e.hold(&key, Used::Slide(Slide::Reset));
+                e.let_go();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_coloured(move |key, hex| {
+            if let Some(e) = weak.upgrade() {
+                e.hold(&key, Used::Text(&hex));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_let_go(move || {
+            if let Some(e) = weak.upgrade() {
+                e.let_go();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        data.on_inspector_eyedrop(move |key| {
+            if let Some(e) = weak.upgrade() {
+                let weak = Rc::downgrade(&e);
+                crate::eyedropper::start(&e.window, move |hex| {
+                    if let Some(e) = weak.upgrade() {
+                        e.hold(&key, Used::Text(&hex));
+                        e.let_go();
+                    }
+                });
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_tab_double_clicked(move |index| {
             if let Some(e) = weak.upgrade() {
                 e.rename_tab(index);

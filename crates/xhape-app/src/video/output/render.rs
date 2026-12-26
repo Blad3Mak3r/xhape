@@ -1,11 +1,13 @@
 use super::*;
 
-/// Use the same transport frame and decoder for the CUE canvas and physical outputs.
+/// Use the same transport frame and decoder for the CUE canvas and physical outputs. With the pictures, for a
+/// composition of `size`, goes the time that what moves in them is at.
 pub(super) fn timeline_pictures(
     deck: &SharedDeck,
     reader: Option<&PositionReader>,
     active: Option<Timeline>,
-) -> Vec<xhape_video::Shown> {
+    size: (u32, u32),
+) -> (Vec<xhape_video::Shown>, xhape_render::Time) {
     let (timeline, cue) = match reader {
         Some(reader) => {
             let (state, frame) = reader.timeline_frame();
@@ -21,16 +23,24 @@ pub(super) fn timeline_pictures(
         }
         None => (None, Cue::Black),
     };
-    match &timeline {
-        // Held only while the deck asks for frames: the pictures are shared, not copied.
-        Some(timeline) => deck
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
-            .map(|deck| deck.show(timeline, cue))
-            .unwrap_or_default(),
-        None => Vec::new(),
-    }
+    let Some(timeline) = &timeline else {
+        return Default::default();
+    };
+    let time = match cue {
+        Cue::At(frame) => xhape_render::Time {
+            beats: xhape_video::beats_at(timeline, frame),
+            ..Default::default()
+        },
+        Cue::Black => Default::default(),
+    };
+    // Held only while the deck asks for frames: the pictures are shared, not copied.
+    let shown = deck
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+        .map(|deck| deck.show(timeline, cue, size))
+        .unwrap_or_default();
+    (shown, time)
 }
 
 pub(super) fn pack((width, height): (u32, u32)) -> u64 {
@@ -344,8 +354,10 @@ impl Render {
         young: bool,
     ) -> Arc<GridFrame> {
         let Some(vj) = vj else {
+            let (shown, time) = self.timeline_pictures();
             return Arc::new(GridFrame {
-                shown: self.timeline_pictures(),
+                shown,
+                time,
                 ..Default::default()
             });
         };
@@ -397,10 +409,15 @@ impl Render {
             .then(|| xhape_core::Timecode::from_frames(position.frame, rate).time_of_day(rate))
     }
 
-    /// The layers the timeline shows where the transport is, topmost first.
-    fn timeline_pictures(&mut self) -> Vec<xhape_video::Shown> {
+    /// The layers the timeline shows where the transport is, topmost first, and the time they are at.
+    fn timeline_pictures(&mut self) -> (Vec<xhape_video::Shown>, xhape_render::Time) {
         self.follow_transport();
-        timeline_pictures(&self.deck, self.reader.as_ref(), self.timeline.clone())
+        timeline_pictures(
+            &self.deck,
+            self.reader.as_ref(),
+            self.timeline.clone(),
+            self.card_size,
+        )
     }
 
     /// Writes to the log where the clips are decoded when it changes; the main screen's window

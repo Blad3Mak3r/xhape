@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::clip_effects;
 use crate::error::{ProjectError, Result};
 
 pub(super) fn validate_track<'a>(
@@ -125,7 +126,19 @@ pub(super) fn validate_track<'a>(
                         clip.id
                     )));
                 }
-                if !video_ids.contains(clip.asset.as_str()) {
+                clip_effects::validate(clip)?;
+                if let Some(text) = &clip.text {
+                    text.validate()?;
+                    if !clip.asset.is_empty()
+                        || clip.length.is_none()
+                        || clip.speed != Default::default()
+                    {
+                        return Err(ProjectError::Invalid(format!(
+                            "clip {} shows a text, so it needs a length and has no video and no speed",
+                            clip.id
+                        )));
+                    }
+                } else if !video_ids.contains(clip.asset.as_str()) {
                     return Err(ProjectError::Invalid(format!(
                         "clip {} references unknown video {}",
                         clip.id, clip.asset

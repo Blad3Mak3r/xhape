@@ -52,7 +52,7 @@ fn timeline(asset: &str) -> Timeline {
 fn settle(deck: &mut VideoDeck, timeline: &Timeline, cue: Cue) -> Vec<Shown> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let shown = deck.show(timeline, cue);
+        let shown = deck.show(timeline, cue, (0, 0));
         // A clip's file opens in the background: until it has, there is no layer.
         let ready = !shown.is_empty()
             && shown
@@ -80,7 +80,7 @@ fn the_picture_should_follow_the_position_through_play_seek_and_stop() {
     let mut deck = deck();
 
     // Before the clip: nothing, but its file is opened ahead.
-    assert!(deck.show(&timeline, Cue::At(60)).is_empty());
+    assert!(deck.show(&timeline, Cue::At(60), (0, 0)).is_empty());
 
     // Playing through the start of the clip, frame by frame.
     for position in 100..110 {
@@ -98,15 +98,15 @@ fn the_picture_should_follow_the_position_through_play_seek_and_stop() {
     }
 
     // Past the end of the video, and stopped: black.
-    assert!(deck.show(&timeline, Cue::At(146)).is_empty());
-    assert!(deck.show(&timeline, Cue::Black).is_empty());
+    assert!(deck.show(&timeline, Cue::At(146), (0, 0)).is_empty());
+    assert!(deck.show(&timeline, Cue::Black, (0, 0)).is_empty());
 }
 
 #[test]
 fn a_missing_file_should_be_reported_and_show_nothing() {
     let timeline = timeline("gone");
     let mut deck = deck();
-    assert!(deck.show(&timeline, Cue::At(100)).is_empty());
+    assert!(deck.show(&timeline, Cue::At(100), (0, 0)).is_empty());
     assert_eq!(
         deck.failed().map(|(clip, _)| clip).collect::<Vec<_>>(),
         ["c"]

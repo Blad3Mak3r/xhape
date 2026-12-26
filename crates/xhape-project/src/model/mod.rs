@@ -36,7 +36,9 @@ pub use crate::meta::Meta;
 /// Version 17 adds the `dmx` track kind and `output.dmx` (nothing was reshaped, but an older build cannot read them).
 /// Version 18 lets a slice's `input` and the points of a mask hang off the picture, which an older build refuses.
 /// Version 19 adds the `bezier` shape of fades and curves (nothing was reshaped, but an older build cannot read it).
-pub const FORMAT_VERSION: u32 = 19;
+/// Version 20 lets a video clip show a `text` in place of a video and have `effects` (nothing was reshaped, but an
+/// older build cannot read the one and would lose the others).
+pub const FORMAT_VERSION: u32 = 20;
 
 /// Folder inside the archive that holds the audio files (flat, no subfolders).
 pub const AUDIO_DIR: &str = "audio/";

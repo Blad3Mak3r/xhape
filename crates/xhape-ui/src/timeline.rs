@@ -24,7 +24,7 @@ use xhape_app::timeline_view::edit::{
     self, BEAT_UNITS, Drag, Grid, GridStep, Magnet, Part, Request, Sources, mark_frames,
 };
 use xhape_app::timeline_view::follow::Follower;
-use xhape_app::timeline_view::inspector::{self, Live, Outcome, Panel, Say, Shape};
+use xhape_app::timeline_view::inspector::{self, Live, Outcome, Panel, Say, Shape, Slide};
 use xhape_app::timeline_view::lanes::{
     CLIP_INSET, CONTROL_RAIL_H, Item, Kind, Lanes, MARKER_RAIL_H, Media, RULER_H, Slot, View,
     VoiceMedia, Words, dim,
@@ -156,12 +156,16 @@ pub enum Used<'a> {
     Text(&'a str),
     Pick(usize),
     Press(bool),
+    Slide(Slide),
 }
 
 /// A row of the panel as the window draws it.
 fn inspector_row(row: &inspector::Row) -> InspectorRow {
-    let entry = |label: &String| MenuEntry {
-        kind: MenuKind::Item,
+    let entry = |(index, label): (usize, &String)| MenuEntry {
+        kind: match row.headings.get(index) {
+            Some(true) => MenuKind::Heading,
+            _ => MenuKind::Item,
+        },
         label: label.as_str().into(),
         shortcut: SharedString::new(),
         checked: false,
@@ -185,6 +189,9 @@ fn inspector_row(row: &inspector::Row) -> InspectorRow {
             Shape::Cells => 11,
             Shape::Progress => 12,
             Shape::Warning => 13,
+            Shape::Slider => 14,
+            Shape::Colour => 15,
+            Shape::Effect => 16,
         },
         key: row.key.as_str().into(),
         label: row.label.as_str().into(),
@@ -201,7 +208,11 @@ fn inspector_row(row: &inspector::Row) -> InspectorRow {
         )),
         options: if row.shape == Shape::Choice {
             ModelRc::new(VecModel::from(
-                row.choices.iter().map(entry).collect::<Vec<_>>(),
+                row.choices
+                    .iter()
+                    .enumerate()
+                    .map(entry)
+                    .collect::<Vec<_>>(),
             ))
         } else {
             ModelRc::default()
@@ -217,6 +228,15 @@ fn inspector_row(row: &inspector::Row) -> InspectorRow {
         } else {
             ModelRc::default()
         },
+        fraction: row.fraction,
+        unity: row.unity,
+        swatch: xhape_app::timeline_view::lanes::hex(&row.value)
+            .filter(|_| row.shape == Shape::Colour)
+            .map(|[r, g, b]| Color::from_rgb_u8(r, g, b))
+            .unwrap_or_default(),
+        first: row.first,
+        last: row.last,
+        fonts: row.fonts,
     }
 }
 

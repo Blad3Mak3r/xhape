@@ -7,6 +7,8 @@ listed here as the **Effects** tab of the media browser groups them. For the res
 Each entry is headed by the effect's name and its file name in backticks, `like this`, which is what appears in the
 project file.
 
+The clips of a timeline show take most of them too: see [Effects on a clip](timeline-editing.md#effects-on-a-clip).
+
 ## Effect stacks
 
 - Every clip, every layer and the composition has its own **stack** of effects, shown under **Effects** in the

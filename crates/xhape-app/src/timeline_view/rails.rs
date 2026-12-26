@@ -471,6 +471,11 @@ pub enum Action {
         track: Option<String>,
         at: u64,
     },
+    /// A text at `at` on the video track `track`, or on one of texts over the videos.
+    AddText {
+        track: Option<String>,
+        at: u64,
+    },
     AddTrack(NewTrack),
     AddEvent {
         kind: CueTrackKind,
@@ -587,6 +592,12 @@ impl Action {
                 track: track.clone(),
                 at: *at,
                 track_name: words("track.kind.notes"),
+            },
+            Action::AddText { track, at } => Request::AddText {
+                track: track.clone(),
+                at: *at,
+                text: words("textClip.new"),
+                track_name: words("textClip.track"),
             },
             Action::AddTrack(kind) => Request::AddTrack {
                 kind: *kind,

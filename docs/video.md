@@ -185,6 +185,9 @@ the playhead and delete it. The window only says which edit and where; `video_cl
 in the backend (`xhape-project/src/video_clips.rs`), with the length of the video read by FFmpeg. A
 clip's `offset` and `length` count frames at the timeline's rate, as for audio.
 
+A clip with a `text` has no file: `layers.rs` hands the drawing the Animated Text generator, with the time of the clip and
+the beats of the tempo map, and the effects of a clip go to the same stack as those of the VJ grid.
+
 The clip shows thumbnails of the video, one per second or further apart for a long video (at most
 600). `video_thumbnails` decodes them once at 54 pixels high into one JPEG strip and keeps it in the
 app's cache folder (`video/thumbs/<asset id>.jpg`), so opening the project again reads them back.

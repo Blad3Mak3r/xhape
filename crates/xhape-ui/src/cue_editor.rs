@@ -45,6 +45,7 @@ use crate::timeline::{Mods, TimelineView, Used, media_of};
 use crate::{EditorWindow, Words, links};
 use xhape_app::timeline_view::context;
 use xhape_app::timeline_view::edit::{self, Request};
+use xhape_app::timeline_view::inspector::Slide;
 use xhape_app::timeline_view::inspector::{Converting, Job, Live, Outcome, Takes};
 use xhape_app::timeline_view::rails::{self, Action};
 
@@ -122,6 +123,8 @@ pub struct CueEditor {
     bar_playing: Cell<bool>,
     /// A slow edit (it reads audio) is in flight: another waits until it answers.
     editing: Cell<bool>,
+    /// A slider or a colour of the panel is held: its edits are one step of undo, made when it is let go.
+    holding: Cell<bool>,
     began: Instant,
     last_levels: Cell<Instant>,
     /// The long work the SELECTION panel started, which it shows while it runs.
@@ -449,6 +452,7 @@ impl CueEditor {
             sliding: Cell::new(false),
             bar_playing: Cell::new(false),
             editing: Cell::new(false),
+            holding: Cell::new(false),
             began: Instant::now(),
             last_levels: Cell::new(Instant::now()),
             jobs: RefCell::default(),

@@ -16,6 +16,8 @@ export struct MasterChoice {
 export component ColourPalette inherits VerticalLayout {
     in property <color> value;
     callback picked(string);
+    // The pick is over: a press in the grid, or the end of a drag.
+    callback ended();
     // The dropper was pressed: the screen is to be picked from.
     callback dropper();
     // Master colours: where a field can follow one (`can-link`), the ones there are and the one followed.
@@ -145,7 +147,7 @@ export component ColourPalette inherits VerticalLayout {
                 border-color: self.background == root.value ? Theme.ink : transparent;
                 TouchArea {
                     mouse-cursor: MouseCursor.pointer;
-                    clicked => { root.say(parent.background); }
+                    clicked => { root.say(parent.background); root.ended(); }
                 }
             }
         }
@@ -176,7 +178,7 @@ export component ColourPalette inherits VerticalLayout {
             }
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
-                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
+                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; root.ended(); }
             }
             moved => { if root.dragging { self.pick(); } }
         }
@@ -208,7 +210,7 @@ export component ColourPalette inherits VerticalLayout {
             }
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down { root.dragging = true; self.pick(); }
-                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; }
+                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel { root.dragging = false; root.ended(); }
             }
             moved => { if root.dragging { self.pick(); } }
         }

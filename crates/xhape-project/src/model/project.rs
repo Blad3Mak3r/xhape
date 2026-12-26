@@ -100,7 +100,12 @@ impl Project {
         for track in self.timelines.iter().flat_map(|t| &t.tracks) {
             match &track.kind {
                 TrackKind::Audio { clips } => used.extend(clips.iter().map(|c| c.asset.as_str())),
-                TrackKind::Video { clips } => used.extend(clips.iter().map(|c| c.asset.as_str())),
+                TrackKind::Video { clips } => used.extend(
+                    clips
+                        .iter()
+                        .map(|c| c.asset.as_str())
+                        .filter(|asset| !asset.is_empty()),
+                ),
                 TrackKind::Operator { orders, .. } => used.extend(
                     orders
                         .iter()

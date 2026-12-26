@@ -1098,7 +1098,14 @@ fn the_inspector_should_list_what_is_selected() {
             &|n| say_with("inspector.manySelected", &[&n.to_string()]),
             &say("inspector.manyHint"),
         );
-        view.show_inspector(&window, &project, &timeline, Live::default(), &say_with);
+        view.show_inspector(
+            &window,
+            &project,
+            &timeline,
+            Live::default(),
+            &say_with,
+            false,
+        );
     };
     let first = |view: &TimelineView, kind: xhape_app::timeline_view::lanes::Kind| {
         view.lanes()
@@ -1247,7 +1254,7 @@ fn the_inspector_should_list_what_is_selected() {
         ..Live::default()
     };
     let show_live = |view: &mut TimelineView, project: &xhape_project::Project, live: Live| {
-        view.show_inspector(&window, project, &timeline, live, &say_with);
+        view.show_inspector(&window, project, &timeline, live, &say_with, false);
     };
     let mut seen = 0;
     for (kind, name) in [
@@ -1317,7 +1324,7 @@ fn microphone_meter_updates_without_replacing_the_take_controls() {
         }),
         ..Live::default()
     };
-    view.show_inspector(&window, &project, active, live, &say);
+    view.show_inspector(&window, &project, active, live, &say, false);
     view.recording_level(Takes::meter("3.2", 0.65, &say));
     let rows = window.global::<TimelineData>().get_inspector();
     assert!(
@@ -1335,7 +1342,7 @@ fn microphone_meter_updates_without_replacing_the_take_controls() {
         takes: Some(Takes::Review("take".into())),
         ..Live::default()
     };
-    view.show_inspector(&window, &project, active, review, &say);
+    view.show_inspector(&window, &project, active, review, &say, false);
     assert_eq!(
         view.inspect("stop", Used::Press(false), &say),
         Outcome::Nothing

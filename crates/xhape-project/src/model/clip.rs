@@ -1,9 +1,11 @@
-//! Clips: audio with its envelope and fades, and video.
+//! Clips: audio with its envelope and fades, and video or text.
 
 use serde::{Deserialize, Serialize};
 
+use crate::clip_text::ClipText;
 use crate::serde_util::is_zero;
 use crate::speed::Speed;
+use crate::vj_effects::Effect;
 
 /// The two handles that bend a stretch of a curve, as a cubic Bézier. Each one belongs to the end it leaves from, so it
 /// goes with that end when it moves.
@@ -486,15 +488,20 @@ impl AudioClip {
     }
 }
 
-/// A stretch of a video file placed on the timeline. Positions are frames at the timeline's rate.
+/// A stretch of a video file, or a text, placed on the timeline. Positions are frames at the timeline's rate.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoClip {
     pub id: String,
-    /// Id of an entry in `Project::videos`.
+    /// Id of an entry in `Project::videos`; absent when the clip shows a text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub asset: String,
+    /// The text the clip shows in place of a video; it always has a `length`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<ClipText>,
     pub start: u64,
-    /// The name the clip goes by in the timeline and in Live; absent means the asset's name.
+    /// The name the clip goes by in the timeline and in Live; absent means the asset's name, or the first line of the
+    /// text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Frames skipped at the start of the video (trim in), at the timeline's rate like `start`;
@@ -533,6 +540,9 @@ pub struct VideoClip {
     pub opacity: Vec<CurvePoint>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub motion: Motion,
+    /// The effects on its picture, the first applied first (see [`clip_effects`](crate::clip_effects())).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
 }
 
 /// Where the picture of a video clip is, how large and how turned, over the place its fit gives it: each a curve as
@@ -575,8 +585,12 @@ impl VideoClip {
         })
     }
 
-    /// How many frames of a video of `video_frames` the clip shows, as [`AudioClip::played_frames`].
+    /// How many frames of a video of `video_frames` the clip shows, as [`AudioClip::played_frames`]. A text lasts its
+    /// length.
     pub fn played_frames(&self, video_frames: u64) -> u64 {
+        if self.text.is_some() {
+            return self.length.unwrap_or(0);
+        }
         let rest = self.speed.lasts(video_frames).saturating_sub(self.offset);
         self.length.map_or(rest, |length| length.min(rest))
     }
