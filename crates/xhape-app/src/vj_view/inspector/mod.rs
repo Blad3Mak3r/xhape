@@ -5,8 +5,10 @@
 //! what the user did (a position along a slider, a typed text, a pick); the answer is the edit to make.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::luts::LutFile;
 use xhape_project::vj::{MasterColour, Scope, VjOp, followed, reference};
 use xhape_project::vj_mapping::Target;
 use xhape_project::vj_modulation::Curve;
@@ -154,6 +156,8 @@ pub struct State {
     pub heavy: HashSet<String>,
     /// The cameras a Live input can show, as `(name, label)`, listed when one is selected.
     pub cameras: Vec<(String, String)>,
+    /// The files of the LUT library, listed while a LUT effect is shown.
+    pub luts: Vec<LutFile>,
 }
 
 impl State {
@@ -237,6 +241,13 @@ pub enum Do {
     DetectBpm(String),
     /// Picks a `.cube` file for a LUT effect (by its id).
     LoadLut(String),
+    /// Gives a LUT effect (by its id) the file of the LUT library at a path.
+    UseLut {
+        effect: String,
+        path: PathBuf,
+    },
+    /// Shows the folder of the LUT library.
+    OpenLutFolder,
     /// Lists only the mappings of this kind of source.
     Filter(Filter),
     /// Opens a page in the browser, by the name of its link.
@@ -563,6 +574,8 @@ pub struct Row {
     pub map: Option<Target>,
     /// The icons that stand for the options of a segmented control, whose words are then tooltips; empty for words.
     pub icons: &'static [&'static str],
+    /// The options of a select, by their place, that ask for something instead of being an edit.
+    pub asks: Vec<(usize, Do)>,
 }
 
 impl Row {
@@ -580,6 +593,7 @@ impl Row {
             control,
             map: None,
             icons: &[],
+            asks: Vec::new(),
         }
     }
 
@@ -623,6 +637,14 @@ impl Row {
             Control::Numbers(numbers) => numbers.get(field),
             _ => None,
         }
+    }
+
+    /// What picking the option `at` of a segmented control or a select asks for.
+    pub fn choose(&self, at: usize) -> Do {
+        if let Some((_, act)) = self.asks.iter().find(|(place, _)| *place == at) {
+            return act.clone();
+        }
+        self.pick(at).map_or(Do::Nothing, Do::Edit)
     }
 
     /// The edit of picking the option `at` of a segmented control or a select.

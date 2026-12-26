@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use xhape_app::luts::LutFile;
 use xhape_app::timeline_view::tiles::Strip;
 use xhape_app::vj::GridState;
 use xhape_app::vj_view::cells::{self, Library};
@@ -512,6 +513,20 @@ impl InspectorView {
             self.state.cameras = cameras;
             self.dirty = true;
         }
+    }
+
+    pub fn set_luts(&mut self, luts: Vec<LutFile>) {
+        if self.state.luts != luts {
+            self.state.luts = luts;
+            self.dirty = true;
+        }
+    }
+
+    /// Whether a LUT effect is among the rows shown, which then need the files of the library.
+    pub fn shows_a_lut(&self) -> bool {
+        self.rows
+            .iter()
+            .any(|row| matches!(&row.control, Control::Buttons(buttons) if buttons.iter().any(|b| b.act == Do::OpenLutFolder)))
     }
 
     /// Makes the rows of the tabs shown, if anything they are drawn from changed, and writes those that differ.

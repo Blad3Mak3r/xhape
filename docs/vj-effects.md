@@ -173,9 +173,14 @@ Gives the picture the look of a colour table (a LUT) made in a grading program.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
-| LUT | the LUTs of the show | none | The table to use. **Load .cube file…** adds one from the computer and chooses it. |
+| LUT | the LUTs the show uses, then the LUT library | none | The table to use. **Load .cube file…** takes one from anywhere on the computer. |
 | Amount | 0 to 100% | 100% | How far the picture goes towards the look. |
 
+- The **LUT library** is the `LUTs` folder in the data folder of Xhape, and every show can pick from it. Xhape makes it the
+  first time with a few looks of its own, in the folder `Xhape`. It is
+  `%APPDATA%\app.xhape.desktop\LUTs` on Windows and `~/.local/share/app.xhape.desktop/LUTs` on Linux. **Open LUT folder** shows it: put your `.cube` files there,
+  in folders if you like, and they appear in the list a few seconds later, each folder under its name. What you delete from
+  it does not come back, and deleting the whole `LUTs` folder brings the first looks back.
 - Xhape reads `.cube` files, with a cube of colours (`LUT_3D_SIZE`) or three curves (`LUT_1D_SIZE`), and their input range.
   A file that has both is refused. A cube of more than 65 points a side is brought down to 65.
 - The LUT is applied to the picture as it is seen on a normal screen (sRGB). One made to convert a camera's log picture

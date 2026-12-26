@@ -84,15 +84,22 @@ fn tidy_effects(graphs: &Library, stack: &mut [Effect]) {
     }
 }
 
+impl Vj {
+    /// The ids of the tables some effect draws with.
+    pub fn used_luts(&self) -> std::collections::HashSet<String> {
+        crate::vj_presets::stacks(self)
+            .flatten()
+            .filter_map(|effect| match &effect.kind {
+                EffectKind::Lut { lut, .. } => Some(lut.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 /// Lets go of the tables no effect draws with.
 pub(crate) fn forget_unused_luts(vj: &mut Vj) {
-    let used: std::collections::HashSet<String> = crate::vj_presets::stacks(vj)
-        .flatten()
-        .filter_map(|effect| match &effect.kind {
-            EffectKind::Lut { lut, .. } => Some(lut.clone()),
-            _ => None,
-        })
-        .collect();
+    let used = vj.used_luts();
     vj.graphs.luts.retain(|lut| used.contains(&lut.id));
 }
 

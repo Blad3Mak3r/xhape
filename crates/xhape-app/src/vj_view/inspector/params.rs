@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use crate::luts::LutFile;
 use serde_json::{Map, Value};
 use xhape_project::generator::{
     self, ClockTime, LiveSource, SpectrumStyle, TextEntrance, TextMotion,
@@ -122,7 +123,7 @@ impl From<&ParamSpec> for Spec {
 }
 
 /// The choice of one of the tables of the project.
-fn lut_spec(key: &str, luts: &[Lut]) -> Spec {
+fn lut_spec(key: &str, luts: &[&Lut]) -> Spec {
     Spec::Named {
         key: key.into(),
         options: luts
@@ -653,7 +654,7 @@ pub(super) fn units_of(vj: &Vj, target: &Target) -> Option<(f64, String, usize)>
 /// The settings of an effect, as rows.
 pub(super) fn effect_rows(
     effect: &Effect,
-    luts: &[Lut],
+    (luts, library): (&[&Lut], &[LutFile]),
     masters: &Rc<Vec<MasterColour>>,
     open: &HashSet<String>,
 ) -> Vec<Row> {
@@ -674,21 +675,51 @@ pub(super) fn effect_rows(
         .collect();
     let mut rows = rows(&Owner::Effect(effect), &specs, spec.animated, masters, open);
     if matches!(effect.kind, EffectKind::Lut { .. }) {
+        list_library(&mut rows[0], &effect.id, library);
         let load = Word::key("vj.lut.load");
         rows.insert(
             1,
             Row::new(
                 format!("{}/load", effect.id),
                 Word::raw(""),
-                Control::Buttons(vec![super::Button::text(
-                    "",
-                    load,
-                    super::Do::LoadLut(effect.id.clone()),
-                )]),
+                Control::Buttons(vec![
+                    super::Button::text("", load, super::Do::LoadLut(effect.id.clone())),
+                    super::Button::text("", Word::key("vj.lut.folder"), super::Do::OpenLutFolder),
+                ]),
             ),
         );
     }
     rows
+}
+
+/// Puts the files of the LUT library after the tables of the show, each folder under its name.
+fn list_library(row: &mut Row, effect: &str, library: &[LutFile]) {
+    let Control::Select { options, .. } = &mut row.control else {
+        return;
+    };
+    for (at, file) in library.iter().enumerate() {
+        if at == 0 || library[at - 1].folder != file.folder {
+            options.push(Choice {
+                word: if file.folder.is_empty() {
+                    Word::key("vj.lut.library")
+                } else {
+                    Word::raw(&file.folder)
+                },
+                heading: true,
+            });
+        }
+        row.asks.push((
+            options.len(),
+            super::Do::UseLut {
+                effect: effect.to_owned(),
+                path: file.path.clone(),
+            },
+        ));
+        options.push(Choice {
+            word: Word::raw(&file.name),
+            heading: false,
+        });
+    }
 }
 
 /// The settings of a generator clip, as rows.

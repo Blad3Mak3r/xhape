@@ -15,6 +15,7 @@ pub mod graphics;
 pub mod history;
 pub mod live;
 pub mod live_view;
+pub mod luts;
 pub mod media;
 pub mod messages;
 pub mod modulation;

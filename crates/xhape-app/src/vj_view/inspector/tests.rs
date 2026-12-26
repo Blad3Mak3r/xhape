@@ -499,6 +499,41 @@ fn a_lut_effect_should_choose_among_the_tables_of_the_show_and_load_one() {
     };
     put(&mut project, op);
     assert_eq!(chosen(&project), (1, Word::raw("Warm")));
+    // One tried after another takes its place in the list.
+    let text = "LUT_1D_SIZE 2\n1 1 1\n0 0 0\n";
+    let op = VjOp::EffectLut {
+        effect: id.clone(),
+        lut: xhape_project::lut::Lut::parse("Negative", text).unwrap(),
+    };
+    put(&mut project, op);
+    assert_eq!(chosen(&project), (1, Word::raw("Negative")));
+    // The library comes after the tables of the show, and picking there reads the file first.
+    let file = |folder: &str, name: &str| crate::luts::LutFile {
+        folder: folder.into(),
+        name: name.into(),
+        path: name.into(),
+    };
+    let with_library = State {
+        luts: vec![file("", "Mine"), file("Films", "Old")],
+        ..state.clone()
+    };
+    let rows = of(&project, &with_library, &focus);
+    let row = find(&rows, "/lut");
+    let Control::Select { options, .. } = &row.control else {
+        panic!("not a select");
+    };
+    let headings: Vec<_> = options.iter().map(|option| option.heading).collect();
+    assert_eq!(headings, [false, true, false, true, false]);
+    assert_eq!(options[1].word, Word::key("vj.lut.library"));
+    assert_eq!(row.choose(3), Do::Nothing);
+    let path = "Old".into();
+    assert_eq!(
+        row.choose(4),
+        Do::UseLut {
+            effect: id.clone(),
+            path
+        }
+    );
     // A preset from another show can name one this show does not have.
     project.vj.graphs.luts.clear();
     assert_eq!(chosen(&project), (1, Word::key("vj.lut.missing")));

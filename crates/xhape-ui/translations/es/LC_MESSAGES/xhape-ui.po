@@ -10983,6 +10983,14 @@ msgctxt "vj.lut.load"
 msgid "Load .cube file…"
 msgstr "Cargar archivo .cube…"
 
+msgctxt "vj.lut.folder"
+msgid "Open LUT folder"
+msgstr "Abrir carpeta de LUTs"
+
+msgctxt "vj.lut.library"
+msgid "LUT library"
+msgstr "Biblioteca de LUTs"
+
 msgctxt "vj.lut.missing"
 msgid "Missing LUT"
 msgstr "Falta el LUT"
