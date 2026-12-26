@@ -107,6 +107,10 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         generator.shown_text(moment.beats)?.hash(&mut hash);
         moment.size.hash(&mut hash);
     }
+    if let Some(left) = generator.time_left(elapsed) {
+        left.hash(&mut hash);
+        moment.size.hash(&mut hash);
+    }
     if generator.hears() {
         sound::hash(generator, moment, &mut hash);
     }
@@ -122,7 +126,7 @@ pub fn generated(generator: &Generator, moment: Moment<'_>) -> Option<Frame> {
 /// The picture `generator` shows for `index` (from [`index`] at the same `moment`): opaque, but
 /// for those with a clear background, such as a text block.
 pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
-    if let Generator::Text { .. } = generator {
+    if let Generator::Text { .. } | Generator::Countdown { .. } = generator {
         return text(generator, index, moment);
     }
     if let Generator::Outline { .. } = generator {
@@ -159,6 +163,7 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         Generator::LiveInput { .. } => (1, 1, vec![0, 0, 0]),
         Generator::Graph { .. } => unreachable!("drawn on the GPU"),
         Generator::Text { .. }
+        | Generator::Countdown { .. }
         | Generator::Outline { .. }
         | Generator::Chaser { .. }
         | Generator::Spectrum { .. }
@@ -184,46 +189,78 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     }
 }
 
-/// A text block's picture: the shape of the composition, with the glyphs over a clear background.
+/// The picture of a text block or a countdown: the shape of the composition, with the glyphs over a clear background.
 fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     let (full_w, full_h) = (moment.size.0.max(1), moment.size.1.max(1));
     let width = full_w.min(TEXT_WIDTH);
     let height = (u64::from(full_h) * u64::from(width) / u64::from(full_w)).max(1) as u32;
-    let Generator::Text {
-        font,
-        style,
-        size,
-        colour,
-        opacity,
-        align,
-        position_x,
-        position_y,
-        rotation,
-        tracking,
-        leading,
-        ..
-    } = generator
-    else {
-        unreachable!("only a text block is drawn here")
-    };
-    let shown = generator.shown_text(moment.beats).unwrap_or_default();
-    let block = xhape_text::Block {
-        text: &shown,
-        family: font,
-        style,
-        size: size * height as f32,
-        colour: rgb(colour).unwrap_or([255, 255, 255]),
-        opacity: *opacity,
-        align: match align {
-            TextAlign::Left => xhape_text::Align::Left,
-            TextAlign::Center => xhape_text::Align::Center,
-            TextAlign::Right => xhape_text::Align::Right,
+    let mut block = match generator {
+        Generator::Text {
+            font,
+            style,
+            size,
+            colour,
+            opacity,
+            align,
+            position_x,
+            position_y,
+            rotation,
+            tracking,
+            leading,
+            ..
+        } => xhape_text::Block {
+            text: "",
+            family: font,
+            style,
+            size: *size,
+            colour: rgb(colour).unwrap_or([255, 255, 255]),
+            opacity: *opacity,
+            align: match align {
+                TextAlign::Left => xhape_text::Align::Left,
+                TextAlign::Center => xhape_text::Align::Center,
+                TextAlign::Right => xhape_text::Align::Right,
+            },
+            centre: [*position_x, *position_y],
+            rotation: *rotation,
+            tracking: *tracking,
+            leading: *leading,
+            fixed_digits: false,
         },
-        centre: [position_x * width as f32, position_y * height as f32],
-        rotation: *rotation,
-        tracking: *tracking,
-        leading: *leading,
+        Generator::Countdown {
+            font,
+            style,
+            size,
+            colour,
+            opacity,
+            position_x,
+            position_y,
+            rotation,
+            tracking,
+            ..
+        } => xhape_text::Block {
+            text: "",
+            family: font,
+            style,
+            size: *size,
+            colour: rgb(colour).unwrap_or([255, 255, 255]),
+            opacity: *opacity,
+            align: xhape_text::Align::Center,
+            centre: [*position_x, *position_y],
+            rotation: *rotation,
+            tracking: *tracking,
+            leading: 0.0,
+            fixed_digits: true,
+        },
+        _ => unreachable!("only a text block and a countdown are drawn here"),
     };
+    let shown = generator
+        .time_left(moment.elapsed)
+        .or_else(|| generator.shown_text(moment.beats))
+        .unwrap_or_default();
+    block.text = &shown;
+    block.size *= height as f32;
+    block.centre[0] *= width as f32;
+    block.centre[1] *= height as f32;
     Frame {
         texture: None,
         shared: None,
@@ -904,6 +941,26 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_countdown_should_be_drawn_once_a_second() {
+        let countdown = text(serde_json::json!({ "kind": "countdown", "time": "00:00:10" }));
+        let first = index(&countdown, at(0)).unwrap();
+        assert_eq!(index(&countdown, at(999)), Some(first));
+        let next = index(&countdown, at(1000)).unwrap();
+        assert_ne!(next, first);
+        assert_eq!(
+            index(&countdown, at(10_000)),
+            index(&countdown, at(60_000)),
+            "zero stays"
+        );
+        let (ten, nine) = (
+            picture(&countdown, first, at(0)),
+            picture(&countdown, next, at(1000)),
+        );
+        assert!(ten.alpha && ten.rgba.chunks(4).any(|p| p[3] == 255));
+        assert_ne!(ten.rgba, nine.rgba);
     }
 
     #[test]

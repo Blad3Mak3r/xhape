@@ -349,7 +349,7 @@ fn drawn(generator: &Generator) -> Swatch {
             beats = f64::from(*step) * 1.01;
             under = &behind;
         }
-        Generator::Text { colour, .. } => {
+        Generator::Text { colour, .. } | Generator::Countdown { colour, .. } => {
             let [r, g, b] = hex(colour).map(u32::from);
             if r * 3 + g * 6 + b < 600 {
                 under = &paper;
@@ -367,7 +367,12 @@ fn drawn(generator: &Generator) -> Swatch {
     }
     let sound = music();
     let moment = Moment {
-        elapsed: Duration::from_secs(2),
+        // A countdown shows the whole of its time.
+        elapsed: Duration::from_secs(if generator.countdown().is_some() {
+            0
+        } else {
+            2
+        }),
         beats,
         size: COMPOSITION,
         outlines: &slices,
@@ -523,6 +528,7 @@ mod tests {
             "bars",
             "noise",
             "text",
+            "countdown",
             "outline",
             "chaser",
             "spectrum",
@@ -613,6 +619,7 @@ mod tests {
             "bars",
             "noise",
             "text",
+            "countdown",
             "outline",
             "chaser",
             "spectrum",

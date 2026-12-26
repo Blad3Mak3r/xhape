@@ -13,6 +13,7 @@ fn block(text: &str) -> Block<'_> {
         rotation: 0.0,
         tracking: 0.0,
         leading: 0.0,
+        fixed_digits: false,
     }
 }
 
@@ -142,7 +143,7 @@ fn a_missing_family_should_fall_back_to_the_bundled_font() {
 
 fn width_of(text: &str, tracking: f32) -> f32 {
     let face = bundled(400);
-    layout_line(&face, (400, Style::Normal), 100.0, text, tracking).width
+    layout_line(&face, (400, Style::Normal), 100.0, text, tracking, false).width
 }
 
 #[test]
@@ -158,6 +159,16 @@ fn tracking_should_still_widen_a_shaped_line() {
         (loose - (width_of("AVA", 0.0) + 20.0)).abs() < 0.5,
         "{loose}"
     );
+}
+
+#[test]
+fn fixed_digits_should_give_every_clock_the_same_width() {
+    let face = bundled(700);
+    let clock =
+        |text, fixed| layout_line(&face, (700, Style::Normal), 100.0, text, 0.0, fixed).width;
+    let (ones, eights) = ("00:11:11", "08:58:48");
+    assert!(clock(eights, false) - clock(ones, false) > 1.0);
+    assert!((clock(eights, true) - clock(ones, true)).abs() < 0.01);
 }
 
 #[test]
@@ -278,7 +289,7 @@ fn drawn_ink_should_match_the_measured_width() {
         ..block("BEBA")
     };
     let face = bundled(400);
-    let measured = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0).width;
+    let measured = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0, false).width;
     let (first, last, _) = ink_columns(&b);
     let ink = (last - first) as f32;
     assert!(
@@ -290,7 +301,7 @@ fn drawn_ink_should_match_the_measured_width() {
 #[test]
 fn letters_should_not_overlap_at_zero_tracking() {
     let face = bundled(400);
-    let line = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0);
+    let line = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0, false);
     let boxes: Vec<(f32, f32)> = line
         .glyphs
         .iter()

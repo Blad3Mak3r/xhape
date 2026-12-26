@@ -1110,6 +1110,38 @@ fn text_block_should_keep_lines_and_offer_fonts_and_styles() {
 }
 
 #[test]
+fn a_countdown_should_offer_its_time_and_not_what_would_change_it() {
+    let (mut project, _, clip) = strobe();
+    let generator = serde_json::from_str(r#"{"kind":"countdown"}"#).unwrap();
+    put(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip: clip.clone(),
+            generator,
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    for fixed in ["duration", "speed", "tempo", "region"] {
+        assert!(!rows.iter().any(|row| row.id == format!("{clip}/{fixed}")));
+    }
+    let options = |id: &str| match &find(&rows, id).control {
+        Control::Segments { options, .. } => options.len(),
+        _ => panic!("{id} should be segments"),
+    };
+    assert_eq!((options("/direction"), options("/playback")), (2, 3));
+    let Some(op) = find(&rows, "/generator/time").text("10:00".into()) else {
+        panic!("the time should edit the clip");
+    };
+    put(&mut project, op);
+    let (_, found) = project.vj.find_clip(&clip).unwrap();
+    assert_eq!(found.duration, 600.0);
+}
+
+#[test]
 fn inspector_sections_should_fold_independently_without_editing_the_show() {
     let (project, layer, clip) = strobe();
     let focus = Focus {

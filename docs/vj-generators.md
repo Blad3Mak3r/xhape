@@ -1,7 +1,7 @@
 # VJ generators
 
 A generator is a clip whose picture Xhape makes itself, with no video file: a solid colour, a strobe, a gradient, colour
-bars, noise, a block of text, the outlines of the output's slices, a chaser across them, the spectrum or the wave of the sound, particles that move with it, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
+bars, noise, a block of text, a countdown, the outlines of the output's slices, a chaser across them, the spectrum or the wave of the sound, particles that move with it, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
 blend, [effects](vj-effects.md), transport) and are stored with the project. See the [VJ mode guide](vj-mode.md) for the
 grid and [VJ blend modes](vj-blend-modes.md) for how layers mix.
 
@@ -21,6 +21,7 @@ at its flash. Live input shows a drawing of a stage, because a camera is not ope
 | [Color Bars](#color-bars-bars) | The bars of a video test card. |
 | [Noise](#noise-noise) | Random snow. |
 | [Text Block](#text-block-text) | Lines of text over a clear background. |
+| [Countdown](#countdown-countdown) | A clock that counts down to zero over a clear background. |
 | [Outline](#outline-outline) | The outline of the output's slices. |
 | [Chaser](#chaser-chaser) | A beat-synced strobe that runs across the output's slices. |
 | [Spectrum](#spectrum-spectrum) | How loud each pitch of the sound is, as bars, a line or a circle. |
@@ -168,6 +169,39 @@ With **Lines** on **One** a text block shows a single line of its text.
   clip is not playing it shows the line you have set.
 
 A text block with no text (or only blanks) draws nothing.
+
+## Countdown · `countdown`
+
+A clock that counts down to zero over a transparent background, such as the time left before a show starts. It is drawn
+like one line of a [Text Block](#text-block-text), with the same fonts.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Time (HH:MM:SS) | 00:00:01 to 99:59:59 | 00:05:00 | How long it counts, which is also how long the clip lasts. The first parts can be left out: `10:00` is ten minutes and `90` a minute and a half. |
+| Font | any installed family | Inter | The font family. |
+| Style | Regular, Bold, Italic, Bold Italic | Bold | The face of the family. |
+| Size | 0.01 to 2 | 0.25 | Height of the font as a share of the composition's height. |
+| Colour | any colour | #ffffff | The colour of the clock. |
+| Opacity | 0 to 1 | 1 | How solid the clock is. |
+| Position X, Position Y | -1 to 2 | 0.5 | Centre of the clock, as a share of the composition's width and height. |
+| Rotation | -360 to 360° | 0° | Turn of the clock, clockwise. |
+| Spacing X (tracking) | -0.5 to 2 em | 0 | Extra space between the characters. |
+
+The clock always shows hours, minutes and seconds. Every digit takes the same room, whatever the font, so the clock does
+not shake as it counts.
+
+### The transport of a countdown
+
+The count starts when the clip is launched, and launching it again starts it over. A countdown always lasts the time it
+counts, so its clip has no Duration, Speed, Tempo or Region, and its speed cannot be mapped or linked to a dashboard. It
+has these controls:
+
+- **Direction**: Forward or Pause. Pausing stops the clock where it is.
+- **At the end**: **Hold** (the default) stays at 00:00:00 until another clip replaces it, **Once** shows nothing from
+  then on, and **Loop** starts the count over. The layer's autopilot goes on to the next clip at zero in all three.
+- The **strip** and the **cues**, which move the clock to another moment of the count.
+
+Changing the time while the clip plays keeps what has already gone by.
 
 ## Outline · `outline`
 
@@ -410,7 +444,7 @@ section of the Clip inspector. It is the length the clip's transport (region, cu
 
 With the clip set to loop, the clip restarts after the Duration (a strobe and noise start their phase over); set to
 once, the layer shows nothing after it. The countdown on the cell counts down what is left of it. See
-[clip transport](vj-mode.md#clip-transport).
+[clip transport](vj-mode.md#clip-transport). A [Countdown](#countdown-countdown) lasts the time it counts instead.
 
 ## Modulating generator numbers
 

@@ -194,6 +194,18 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 off: true,
             }),
         ],
+        "countdown" => vec![
+            Some(Spec::Text("time".into())),
+            Some(Spec::Font("font".into())),
+            Some(Spec::Font("style".into())),
+            number("size"),
+            Some(colour("colour")),
+            number("opacity"),
+            number("positionX"),
+            number("positionY"),
+            number("rotation"),
+            number("tracking"),
+        ],
         "outline" => vec![
             Some(colour("colour")),
             number("lineWidth"),

@@ -80,6 +80,8 @@ pub struct Block<'a> {
     pub tracking: f32,
     /// Extra space between lines, in ems.
     pub leading: f32,
+    /// Every digit takes the room of the widest one, so a clock does not shake as it counts.
+    pub fixed_digits: bool,
 }
 
 // ---------------------------------------------------------------------------------------------

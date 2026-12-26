@@ -49,7 +49,8 @@ pub struct Clip {
     pub speed: f32,
     /// How long a still image or a generator lasts, in seconds, from [`MIN_DURATION`] to
     /// [`MAX_DURATION`]: the length its transport (region, cues, loop, once, tempo) runs over, as
-    /// a video's file does for a video, which ignores it. Absent is [`DEFAULT_DURATION`].
+    /// a video's file does for a video, which ignores it. A countdown lasts the time it counts, as long as that is.
+    /// Absent is [`DEFAULT_DURATION`].
     #[serde(
         default = "default_duration",
         skip_serializing_if = "is_default_duration"
@@ -281,11 +282,54 @@ pub enum Playback {
     Once,
     /// Plays backwards to the beginning, then forwards again.
     PingPong,
+    /// Stays at the end: what a new countdown does.
+    Hold,
 }
 
 impl Playback {
     fn is_loop(&self) -> bool {
         *self == Self::Loop
+    }
+}
+
+impl Clip {
+    /// Whether the clip is a countdown, whose transport is fixed: it lasts the time it counts, forwards at its own
+    /// speed and whole, and can only be paused.
+    pub fn is_countdown(&self) -> bool {
+        matches!(self.generator, Some(Generator::Countdown { .. }))
+    }
+
+    /// Fits the transport to the generator the clip has now, `before` telling whether it was a countdown until now:
+    /// a countdown lasts the time it counts, and a clip that becomes one, or stops being one, starts from the
+    /// transport of a new clip.
+    pub(super) fn follow_time(&mut self, before: bool) {
+        if before != self.is_countdown() {
+            self.speed = 1.0;
+            self.duration = DEFAULT_DURATION;
+            self.direction = Direction::Forward;
+            self.tempo = Tempo::Free;
+            self.region = Region::default();
+            self.playback = if before {
+                Playback::Loop
+            } else {
+                Playback::Hold
+            };
+        }
+        if let Some(seconds) = self.generator.as_ref().and_then(Generator::countdown) {
+            self.duration = seconds as f32;
+        }
+    }
+
+    /// Whether the transport is one a countdown can have; always, for any other clip.
+    pub(super) fn keeps_time(&self) -> bool {
+        !self.is_countdown()
+            || (self.speed == 1.0
+                && self.tempo.is_free()
+                && self.region.is_whole()
+                && matches!(self.direction, Direction::Forward | Direction::Pause)
+                && self.playback != Playback::PingPong
+                && self.generator.as_ref().and_then(Generator::countdown)
+                    == Some(self.duration as u32))
     }
 }
 

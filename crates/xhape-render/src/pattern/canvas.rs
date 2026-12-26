@@ -146,6 +146,7 @@ pub(super) fn block(
         rotation: 0.0,
         tracking: if size >= 24.0 { 0.12 } else { 0.07 },
         leading: 0.0,
+        fixed_digits: false,
     }
 }
 

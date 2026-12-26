@@ -39,7 +39,8 @@ impl ClipCell {
         };
         let mut parts = vec![say(&format!("vj.trigger.short.{trigger}"))];
         match self.playback {
-            Playback::Loop => {}
+            // A countdown stays at zero unless told otherwise.
+            Playback::Loop | Playback::Hold => {}
             Playback::Once => parts.push(say("vj.playback.short.once")),
             Playback::PingPong => parts.push(say("vj.playback.short.pingPong")),
         }

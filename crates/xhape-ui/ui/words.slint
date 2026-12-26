@@ -844,6 +844,7 @@ export global Words {
         if key == "vj.generator.bars" { return @tr("vj.generator.bars" => "Color Bars"); }
         if key == "vj.generator.noise" { return @tr("vj.generator.noise" => "Noise"); }
         if key == "vj.generator.text" { return @tr("vj.generator.text" => "Text Block"); }
+        if key == "vj.generator.countdown" { return @tr("vj.generator.countdown" => "Countdown"); }
         if key == "vj.generator.graph" { return @tr("vj.generator.graph" => "Graph"); }
         if key == "vj.generator.graphMissing" { return @tr("vj.generator.graphMissing" => "Missing graph"); }
         if key == "vj.generator.lineWeave" { return @tr("vj.generator.lineWeave" => "Line Weave"); }
@@ -1359,6 +1360,7 @@ export global Words {
         if key == "vj.playback.loop" { return @tr("vj.playback.loop" => "Loop"); }
         if key == "vj.playback.once" { return @tr("vj.playback.once" => "Once"); }
         if key == "vj.playback.pingPong" { return @tr("vj.playback.pingPong" => "Ping-pong"); }
+        if key == "vj.playback.hold" { return @tr("vj.playback.hold" => "Hold"); }
         if key == "vj.mixer.wipe" { return @tr("vj.mixer.wipe" => "Wipe"); }
         if key == "vj.mixer.noiseDissolve" { return @tr("vj.mixer.noiseDissolve" => "Noise Dissolve"); }
         if key == "vj.mixer.circleReveal" { return @tr("vj.mixer.circleReveal" => "Circle Reveal"); }
@@ -1387,6 +1389,7 @@ export global Words {
         if key == "vj.gen.angle" { return @tr("vj.gen.angle" => "Angle"); }
         if key == "vj.gen.kind" { return @tr("vj.gen.kind" => "Kind"); }
         if key == "vj.gen.text" { return @tr("vj.gen.text" => "Text"); }
+        if key == "vj.gen.time" { return @tr("vj.gen.time" => "Time (HH:MM:SS)"); }
         if key == "vj.gen.font" { return @tr("vj.gen.font" => "Font"); }
         if key == "vj.gen.style" { return @tr("vj.gen.style" => "Style"); }
         if key == "vj.gen.style.regular" { return @tr("vj.gen.style.regular" => "Regular"); }
@@ -1736,6 +1739,7 @@ export global Words {
         if key == "vj.convert.action" { return @tr("vj.convert.action" => "Convert"); }
         if key == "vj.transport.heavyCodec" { return @tr("vj.transport.heavyCodec" => "This video is compressed for forward play only, so playing it backwards or fast is heavy and can stutter. A HAP copy of the video plays backwards and fast smoothly."); }
         if key == "vj.transport.durationHint" { return @tr("vj.transport.durationHint" => "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over."); }
+        if key == "vj.transport.countdown" { return @tr("vj.transport.countdown" => "This clip lasts the time it counts down, set in Time below. Its speed and region are fixed."); }
         if key == "vj.transport.region" { return @tr("vj.transport.region" => "Region"); }
         return Words.label-vj-library(key);
     }

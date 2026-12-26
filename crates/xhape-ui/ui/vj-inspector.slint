@@ -112,6 +112,8 @@ export global InspectorData {
     in-out property <string> transport-clip;
     in-out property <float> transport-start;
     in-out property <float> transport-end: 1;
+    // A countdown plays whole: its region has no handles.
+    in-out property <bool> transport-whole;
     in-out property <float> transport-position: -1;
     in-out property <[float]> transport-cues;
     in-out property <[image]> transport-frames;
@@ -511,7 +513,7 @@ component TransportStrip inherits Rectangle {
             }
         }
     }
-    for end in [false, true]: Rectangle {
+    for end in InspectorData.transport-whole ? [] : [false, true]: Rectangle {
         x: clamp((end ? InspectorData.transport-end : InspectorData.transport-start) * root.width - (end ? root.handle-width : 0px), 0px, max(0px, root.width - root.handle-width));
         y: 0px;
         width: root.handle-width;

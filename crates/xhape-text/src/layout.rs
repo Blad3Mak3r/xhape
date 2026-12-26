@@ -64,28 +64,40 @@ pub(super) fn layout_line(
     em: f32,
     line: &str,
     tracking: f32,
+    fixed_digits: bool,
 ) -> Line {
     use rustybuzz::{Feature, UnicodeBuffer, ttf_parser::Tag};
     let mut glyphs = Vec::with_capacity(line.len());
     let mut pen = 0.0;
     // Space between glyphs would show a ligature as one stuck glyph: ligatures are off then.
     let off = |tag: &[u8; 4]| Feature::new(Tag::from_bytes(tag), 0, ..);
-    let features: &[Feature] = &[off(b"liga"), off(b"clig")];
-    let features = if tracking == 0.0 { &[] } else { features };
+    let mut features = Vec::new();
+    if tracking != 0.0 {
+        features.extend([off(b"liga"), off(b"clig")]);
+    }
+    if fixed_digits {
+        features.push(off(b"kern"));
+    }
     for (face, run) in split_runs(line, |ch| face_for(chosen, want, ch)) {
         let k = em / face.upem;
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(run);
         buffer.guess_segment_properties();
-        let shaped = rustybuzz::shape(&face.shaper, features, buffer);
+        let shaped = rustybuzz::shape(&face.shaper, &features, buffer);
+        let scaled = face.glyphs.as_scaled(face.scale(em));
+        let advance = |digit: char| scaled.h_advance(scaled.glyph_id(digit));
+        let widest = ('0'..='9').map(advance).fold(0.0, f32::max);
         for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+            let own = pos.x_advance as f32 * k;
+            let digit = run.as_bytes()[info.cluster as usize].is_ascii_digit();
+            let room = if fixed_digits && digit { widest } else { own };
             glyphs.push(Placed {
                 face: face.clone(),
                 id: GlyphId(info.glyph_id as u16),
-                x: pen + pos.x_offset as f32 * k,
+                x: pen + (room - own) / 2.0 + pos.x_offset as f32 * k,
                 up: pos.y_offset as f32 * k,
             });
-            pen += pos.x_advance as f32 * k + tracking;
+            pen += room + tracking;
         }
     }
     Line {

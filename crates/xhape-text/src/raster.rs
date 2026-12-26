@@ -16,7 +16,7 @@ pub(super) const KEPT_COVERS: usize = 8;
 
 pub(super) fn draw_block(face: &Arc<Face>, block: &Block<'_>) -> Arc<Cover> {
     let mut hasher = DefaultHasher::new();
-    (face.key, block.text, block.align as u8).hash(&mut hasher);
+    (face.key, block.text, block.align as u8, block.fixed_digits).hash(&mut hasher);
     [block.size, block.tracking, block.leading]
         .map(f32::to_bits)
         .hash(&mut hasher);
@@ -42,7 +42,7 @@ pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
     let lines: Vec<Line> = block
         .text
         .split('\n')
-        .map(|line| layout_line(face, want, em, line, tracking))
+        .map(|line| layout_line(face, want, em, line, tracking, block.fixed_digits))
         .collect();
     let widest = lines.iter().map(|l| l.width).fold(0.0, f32::max);
     let pitch = (scaled.height() + scaled.line_gap() + block.leading * em).max(1.0);

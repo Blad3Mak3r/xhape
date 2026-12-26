@@ -4,6 +4,7 @@
 //! kind alone.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -432,6 +433,32 @@ pub enum Generator {
         #[serde(default)]
         advance: u32,
     },
+    /// A clock that counts down `time` (`HH:MM:SS`) to zero over a transparent background, drawn as
+    /// one line of a [`Generator::Text`] with the same settings. The clip lasts `time` exactly: its
+    /// transport is fixed (see `Clip::follow_time`).
+    #[serde(rename_all = "camelCase")]
+    Countdown {
+        #[serde(default = "countdown_time")]
+        time: String,
+        #[serde(default = "font")]
+        font: String,
+        #[serde(default = "style")]
+        style: String,
+        #[serde(default = "countdown_size")]
+        size: f32,
+        #[serde(default = "white")]
+        colour: String,
+        #[serde(default = "full")]
+        opacity: f32,
+        #[serde(default = "half")]
+        position_x: f32,
+        #[serde(default = "half")]
+        position_y: f32,
+        #[serde(default)]
+        rotation: f32,
+        #[serde(default)]
+        tracking: f32,
+    },
     /// The outline of the slices of the Advanced Output, over a transparent background, as
     /// Resolume's Slice Outline and Slice Snake. It is drawn at each slice's input, the part of the
     /// composition the slice takes, so the line lands on the slice's edges at the output. `slices`
@@ -637,6 +664,38 @@ fn text_size() -> f32 {
     0.12
 }
 
+fn countdown_time() -> String {
+    "00:05:00".into()
+}
+
+fn countdown_size() -> f32 {
+    0.25
+}
+
+/// The longest countdown, in seconds: 99:59:59.
+const MAX_COUNTDOWN: u32 = 99 * 3600 + 59 * 60 + 59;
+
+/// The seconds of a typed time: `HH:MM:SS`, or only its last parts, so `5:00` is five minutes and `90` ninety
+/// seconds. `None` when it is not a time from one second to 99:59:59.
+fn countdown_seconds(time: &str) -> Option<u32> {
+    let parts: Vec<&str> = time.trim().split(':').collect();
+    if parts.len() > 3 {
+        return None;
+    }
+    let seconds = parts.iter().try_fold(0u32, |sum, part| {
+        let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let part: u32 = digits.then(|| part.parse().ok())??;
+        sum.checked_mul(60)?.checked_add(part)
+    })?;
+    (1..=MAX_COUNTDOWN).contains(&seconds).then_some(seconds)
+}
+
+/// `seconds` as `HH:MM:SS`.
+fn clock(seconds: u64) -> String {
+    let (minutes, s) = (seconds / 60, seconds % 60);
+    format!("{:02}:{:02}:{s:02}", minutes / 60, minutes % 60)
+}
+
 impl Generator {
     /// Whether it has no length: a live input shows its device for as long as the clip plays, so
     /// no duration, end action, countdown or transport applies to it.
@@ -667,6 +726,14 @@ impl Generator {
                 "tracking",
                 "leading",
             ],
+            Self::Countdown { .. } => &[
+                "size",
+                "opacity",
+                "positionX",
+                "positionY",
+                "rotation",
+                "tracking",
+            ],
             Self::Outline { .. } => &["lineWidth", "radius", "fill", "length", "offset", "cycle"],
             Self::Chaser { .. } => &["beats", "flash", "fade", "echoes"],
             Self::Spectrum { .. } => &["bars", "gap", "lineWidth", "gain"],
@@ -681,12 +748,22 @@ impl Generator {
             (Self::Strobe { rate, .. } | Self::Noise { rate, .. }, "rate") => Some(rate),
             (Self::Strobe { width, .. }, "width") => Some(width),
             (Self::Gradient { angle, .. }, "angle") => Some(angle),
-            (Self::Text { size, .. }, "size") => Some(size),
-            (Self::Text { opacity, .. }, "opacity") => Some(opacity),
-            (Self::Text { position_x, .. }, "positionX") => Some(position_x),
-            (Self::Text { position_y, .. }, "positionY") => Some(position_y),
-            (Self::Text { rotation, .. }, "rotation") => Some(rotation),
-            (Self::Text { tracking, .. }, "tracking") => Some(tracking),
+            (Self::Text { size, .. } | Self::Countdown { size, .. }, "size") => Some(size),
+            (Self::Text { opacity, .. } | Self::Countdown { opacity, .. }, "opacity") => {
+                Some(opacity)
+            }
+            (Self::Text { position_x, .. } | Self::Countdown { position_x, .. }, "positionX") => {
+                Some(position_x)
+            }
+            (Self::Text { position_y, .. } | Self::Countdown { position_y, .. }, "positionY") => {
+                Some(position_y)
+            }
+            (Self::Text { rotation, .. } | Self::Countdown { rotation, .. }, "rotation") => {
+                Some(rotation)
+            }
+            (Self::Text { tracking, .. } | Self::Countdown { tracking, .. }, "tracking") => {
+                Some(tracking)
+            }
             (Self::Text { leading, .. }, "leading") => Some(leading),
             (
                 Self::Outline { line_width, .. }
@@ -751,6 +828,7 @@ impl Generator {
             | Self::Strobe { colour, .. }
             | Self::Noise { colour, .. }
             | Self::Text { colour, .. }
+            | Self::Countdown { colour, .. }
             | Self::Outline { colour, .. }
             | Self::Chaser { colour, .. }
             | Self::Waveform { colour, .. } => vec![colour],
@@ -767,6 +845,11 @@ impl Generator {
         let into = |v: &mut f32, min: f32, max: f32| *v = v.clamp(min, max);
         // The smallest rate and width that still flash.
         const LEAST: f32 = 0.01;
+        if let Self::Countdown { time, .. } = &mut self
+            && let Some(seconds) = countdown_seconds(time)
+        {
+            *time = clock(seconds.into());
+        }
         match &mut self {
             Self::Strobe { rate, width, .. } => {
                 into(rate, LEAST, MAX_RATE);
@@ -837,8 +920,11 @@ impl Generator {
                 into(fade, 0.0, 1.0);
                 *echoes = echoes.round().clamp(0.0, CHASER_ECHOES);
             }
-            Self::Spectrum { .. } | Self::Waveform { .. } | Self::Particles { .. } => {
-                for &name in self.sound_numbers() {
+            Self::Countdown { .. }
+            | Self::Spectrum { .. }
+            | Self::Waveform { .. }
+            | Self::Particles { .. } => {
+                for &name in self.ranged_numbers() {
                     if let Some((lo, hi)) = number_range(name)
                         && let Some(number) = self.number_mut(name)
                     {
@@ -854,8 +940,8 @@ impl Generator {
         self
     }
 
-    /// Every number of a generator that hears the sound, those no modulation can move too.
-    fn sound_numbers(&self) -> &'static [&'static str] {
+    /// Every number of a generator whose ranges are those of [`NUMBERS`], those no modulation can move too.
+    fn ranged_numbers(&self) -> &'static [&'static str] {
         match self {
             Self::Particles { .. } => &[
                 "count",
@@ -906,13 +992,23 @@ impl Generator {
                     "a text block holds at most {MAX_TEXT} characters"
                 )));
             }
-            let bad =
-                |name: &str| name.chars().count() > MAX_NAME || name.chars().any(char::is_control);
-            if text.chars().any(|c| c.is_control() && c != '\n') || bad(font) || bad(style) {
+            if text.chars().any(|c| c.is_control() && c != '\n')
+                || bad_name(font)
+                || bad_name(style)
+            {
                 return Err(ProjectError::Invalid(
                     "a text block's text and font cannot hold control characters".into(),
                 ));
             }
+        }
+        if let Self::Countdown {
+            time, font, style, ..
+        } = self
+            && (countdown_seconds(time).is_none() || bad_name(font) || bad_name(style))
+        {
+            return Err(ProjectError::Invalid(
+                "a countdown needs a time HH:MM:SS from 00:00:01 to 99:59:59 and a font without control characters".into(),
+            ));
         }
         let fine = match *self {
             Self::Strobe { rate, width, .. } => {
@@ -972,9 +1068,12 @@ impl Generator {
                     && echoes.fract() == 0.0
                     && (0.0..=CHASER_ECHOES).contains(&echoes)
             }
-            Self::Spectrum { .. } | Self::Waveform { .. } | Self::Particles { .. } => {
+            Self::Countdown { .. }
+            | Self::Spectrum { .. }
+            | Self::Waveform { .. }
+            | Self::Particles { .. } => {
                 let mut copy = self.clone();
-                self.sound_numbers().iter().all(|name| {
+                self.ranged_numbers().iter().all(|name| {
                     number_range(name).zip(copy.number_mut(name)).is_some_and(
                         |((lo, hi), number)| {
                             (lo..=hi).contains(number)
@@ -998,6 +1097,29 @@ impl Generator {
                 TEXT_SPACE.1
             )))
         }
+    }
+}
+
+/// Whether `name` cannot be that of a font or of its style.
+fn bad_name(name: &str) -> bool {
+    name.chars().count() > MAX_NAME || name.chars().any(char::is_control)
+}
+
+impl Generator {
+    /// How many seconds a countdown counts, which is how long its clip lasts; `None` for another generator.
+    pub fn countdown(&self) -> Option<u32> {
+        match self {
+            Self::Countdown { time, .. } => countdown_seconds(time),
+            _ => None,
+        }
+    }
+
+    /// What a countdown shows `elapsed` after its start: the seconds left, the last one until it is over, and
+    /// zero from then on; `None` for another generator.
+    pub fn time_left(&self, elapsed: Duration) -> Option<String> {
+        let total = Duration::from_secs(self.countdown()?.into());
+        let left = total.saturating_sub(elapsed);
+        Some(clock(left.as_secs() + u64::from(left.subsec_nanos() > 0)))
     }
 }
 
@@ -1512,5 +1634,42 @@ mod tests {
         for name in particles.numbers() {
             assert!(particles.clone().number_mut(name).is_some(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_countdown_should_take_a_time_typed_short_and_refuse_what_is_not_one() {
+        for (typed, seconds) in [
+            ("00:10:00", Some(600)),
+            ("5:00", Some(300)),
+            ("90", Some(90)),
+            (" 01:00:00 ", Some(3600)),
+            ("00:90:00", Some(5400)),
+            ("99:59:59", Some(359_999)),
+            ("100:00:00", None),
+            ("00:00:00", None),
+            ("", None),
+            ("1:", None),
+            ("-5", None),
+            ("1:2:3:4", None),
+            ("99999999999", None),
+        ] {
+            assert_eq!(countdown_seconds(typed), seconds, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn a_countdown_should_show_every_second_whole_and_stay_at_zero() {
+        let countdown: Generator =
+            serde_json::from_str(r#"{"kind":"countdown","time":"1:00:01"}"#).unwrap();
+        let at = |ms| countdown.time_left(Duration::from_millis(ms)).unwrap();
+        assert_eq!(at(0), "01:00:01");
+        assert_eq!(at(999), "01:00:01");
+        assert_eq!(at(1000), "01:00:00");
+        assert_eq!(at(1001), "01:00:00");
+        assert_eq!(at(2000), "00:59:59");
+        assert_eq!(at(3_600_999), "00:00:01");
+        assert_eq!(at(3_601_000), "00:00:00");
+        assert_eq!(at(9_000_000), "00:00:00");
+        assert_eq!(Generator::Bars.time_left(Duration::ZERO), None);
     }
 }

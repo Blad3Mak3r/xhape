@@ -1618,6 +1618,24 @@ mod tests {
     }
 
     #[test]
+    fn a_countdown_should_stay_at_its_end_and_its_pass_be_over() {
+        let mut vj = grid();
+        let clip = &mut vj.layers[0].clips[1];
+        clip.generator =
+            Some(serde_json::from_str(r#"{"kind":"countdown","time":"00:00:03"}"#).unwrap());
+        clip.asset = String::new();
+        clip.duration = 3.0;
+        clip.playback = Playback::Hold;
+        vj.layers[0].autopilot = Autopilot::Next;
+        let mut play = GridPlay::default();
+        play.launch(&vj, "b", secs(0.0));
+        assert_eq!(play.layers(&vj, secs(2.0), &probe)[0].frame, 2000);
+        assert_eq!(play.layers(&vj, secs(60.0), &probe)[0].frame, 3000);
+        assert!(!play.autopilot(&vj, secs(2.9), &|_| None));
+        assert!(play.autopilot(&vj, secs(3.0), &|_| None), "goes on at zero");
+    }
+
+    #[test]
     fn the_launches_should_be_those_of_the_clips_and_the_last_one_of_all() {
         let vj = grid();
         let layer = vj.layers[0].id.clone();
