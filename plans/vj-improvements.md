@@ -67,6 +67,7 @@ not reopen that approach.
 | F19 | Project video output and portable presets. | Display assignments were shared by every show and could open a video window from the launcher. | Save routes and window modes in the project. Export and import the composition and screen setup independently. | done (this PR) |
 | F20 | Generators that draw the sound. | Sound only moved numbers of a picture, through the modulation. | Spectrum, Waveform and Particles draw the sound of Analysis source themselves, on the CPU like the other generators (`xhape-video/src/generate/sound.rs`). | done (this PR) |
 | F21 | Countdown generator. | A countdown on screen needed a video made for it. | A clock drawn like a Text Block whose clip lasts the time typed as HH:MM:SS, with a transport of its own: no speed, tempo or region, and it holds at zero. | done (this PR) |
+| F22 | Clock generator. | The time of day, the time gone by and the show's timecode could not be put in the picture. | A clock drawn like the Countdown that shows one of the three, with no length of its own. | done (this PR) |
 
 ## 3. Performance
 

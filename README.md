@@ -81,7 +81,7 @@ Launch clips by hand, mix layers into one composition and send it to your screen
 - **39 built-in effects** in seven categories (colour, distort, blur and edges, glitch, stylise, time and feedback),
   on a clip, a layer, a group or the whole composition, with solo, dry/wet and saved presets.
   See [VJ effects](docs/vj-effects.md).
-- **14 generators**: solid colour, strobe, gradient, colour bars, noise, text block, countdown, outline, chaser, live input
+- **15 generators**: solid colour, strobe, gradient, colour bars, noise, text block, countdown, clock, outline, chaser, live input
   (camera or capture card), graph, and three that follow the music: spectrum, waveform and particles. See [VJ generators](docs/vj-generators.md).
 - **29 blend modes**, plus transitions between clips. See [VJ blend modes](docs/vj-blend-modes.md).
 - **Graph editor.** A node editor to build your own generators, effects and mixers, with subgraphs and macros, shader
@@ -349,7 +349,7 @@ scripts/                       Build and asset-generation tools
 | `xhape-engine` | Transport, LTC and MTC, mixer, cues, outputs, device lookup and cue firing (MIDI, OSC). |
 | `xhape-video` | Video decoding through FFmpeg and the timecode-to-frame mapping. |
 | `xhape-render` | GPU drawing (wgpu) of the video frames on the output windows. |
-| `xhape-text` | Fonts and the rasterising of text for the Text Block and Countdown generators. |
+| `xhape-text` | Fonts and the rasterising of text for the Text Block, Countdown and Clock generators. |
 | `xhape-link` | The Ableton Link session that shares the VJ tempo and beat phase. |
 | `xhape-capture` | Live video inputs: cameras and capture cards. |
 | `xhape-hardware` | The computer's CPU, memory and GPU load shown beside the VJ output. |
