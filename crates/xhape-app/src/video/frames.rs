@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 /// The pace of a monitor stream: one sixtieth of a second.
 const FRAME_EVERY: Duration = Duration::from_micros(16_667);
-const UNACKNOWLEDGED: Duration = Duration::from_secs(2);
 /// How often a stream writes its timing summary to the log.
 const REPORT_EVERY: Duration = Duration::from_secs(30);
 
@@ -269,7 +268,9 @@ impl App {
                     let rendered = started.elapsed();
                     let sent = Instant::now();
                     let (head, len) = bytes.head();
-                    if !send(bytes) || canvas.recv_timeout(UNACKNOWLEDGED).is_err() {
+                    // However long the window takes (it can stall for seconds while it opens): the stream is
+                    // only over when it is stopped, which drops the other end.
+                    if !send(bytes) || canvas.recv().is_err() {
                         break;
                     }
                     stats.add(head, len, rendered, sent.elapsed());
@@ -354,5 +355,29 @@ mod tests {
         finish(&streams.0, &output, 7);
         assert_eq!(canvas.try_recv(), Err(TryRecvError::Disconnected));
         assert!(streams.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stream_should_go_on_after_a_window_that_was_slow_to_show_a_frame() {
+        let (_dir, app) = crate::testing::vj_app();
+        let (sent, frames) = std::sync::mpsc::channel();
+        app.frames_stream(
+            7,
+            "slow".into(),
+            |_| Ok(Vec::new()),
+            move |_| sent.send(()).is_ok(),
+        )
+        .unwrap();
+        let wait = Duration::from_secs(20);
+        frames.recv_timeout(wait).unwrap();
+        thread::sleep(Duration::from_millis(2500));
+        app.vj_frames_ready(7);
+        frames.recv_timeout(wait).unwrap();
+        // Stopping ends the thread, though its last frame was never answered.
+        app.vj_frames_stop(7);
+        assert_eq!(
+            frames.recv_timeout(wait),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
     }
 }
