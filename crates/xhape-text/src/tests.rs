@@ -317,3 +317,93 @@ fn letters_should_not_overlap_at_zero_tracking() {
         assert!(pair[0].1 <= pair[1].0, "{pair:?}");
     }
 }
+
+/// `text` with each part `by` as `poses` says.
+fn parts(text: &str, by: Part, poses: impl FnOnce(usize) -> Vec<Pose>) -> Vec<u8> {
+    rasterise_parts(&block(text), (200, 100), by, poses)
+}
+
+#[test]
+fn a_block_should_be_cut_in_letters_words_and_lines_without_its_spaces() {
+    let count = |by| {
+        let mut found = 0;
+        parts(" one  two\n\nthree", by, |n| {
+            found = n;
+            Vec::new()
+        });
+        found
+    };
+    assert_eq!(
+        [Part::Letter, Part::Word, Part::Line, Part::Block].map(count),
+        [11, 3, 2, 1]
+    );
+}
+
+#[test]
+fn parts_left_alone_should_be_drawn_where_the_block_is() {
+    let whole = draw(&block("Hey"));
+    let still = parts("Hey", Part::Letter, |n| vec![Pose::default(); n]);
+    let ink = |pixels: &[u8]| {
+        pixels
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .map(|&a| u64::from(a))
+            .sum::<u64>()
+    };
+    assert!(ink(&whole).abs_diff(ink(&still)) < ink(&whole) / 50);
+    let apart = whole
+        .iter()
+        .zip(&still)
+        .skip(3)
+        .step_by(4)
+        .filter(|(a, b)| a.abs_diff(**b) > 140)
+        .count();
+    assert!(apart < 5, "no more than half a pixel away: {apart}");
+}
+
+#[test]
+fn a_part_should_move_fade_and_change_colour_by_itself() {
+    let red = |moved: Pose| {
+        parts("II", Part::Letter, |n| {
+            assert_eq!(n, 2);
+            vec![
+                Pose {
+                    opacity: 0.0,
+                    ..Pose::default()
+                },
+                Pose {
+                    colour: Some([255, 0, 0]),
+                    ..moved
+                },
+            ]
+        })
+    };
+    let top = |pixels: &[u8]| {
+        let (at, lit) = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p[3] > 200)
+            .unwrap();
+        assert_eq!(lit[..3], [255, 0, 0]);
+        at / 200
+    };
+    let still = top(&red(Pose::default()));
+    let down = top(&red(Pose {
+        shift: [0.0, 0.5],
+        ..Pose::default()
+    }));
+    assert_eq!(down - still, 20, "half an em of 40");
+    let small = top(&red(Pose {
+        scale: [0.5, 0.5],
+        ..Pose::default()
+    }));
+    assert!(small > still + 3, "it shrinks about its middle");
+    let none = red(Pose {
+        scale: [0.0, 1.0],
+        ..Pose::default()
+    });
+    assert!(none.iter().skip(3).step_by(4).all(|&a| a == 0));
+}

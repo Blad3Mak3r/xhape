@@ -11,8 +11,8 @@
 
 mod colour;
 
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -23,10 +23,12 @@ use rustybuzz::ttf_parser;
 
 mod fonts;
 mod layout;
+mod letters;
 mod raster;
 
 pub use fonts::*;
 pub(crate) use layout::*;
+pub use letters::*;
 pub use raster::*;
 
 #[cfg(test)]
