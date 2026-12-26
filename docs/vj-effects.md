@@ -1,6 +1,6 @@
 # VJ effects
 
-An effect changes the picture of a clip, a layer, a group or the whole composition. Xhape has 39 built-in effects in seven categories,
+An effect changes the picture of a clip, a layer, a group or the whole composition. Xhape has 42 built-in effects in eight categories,
 listed here as the **Effects** tab of the media browser groups them. For the rest of VJ mode see the
 [VJ mode guide](vj-mode.md); for the pictures Xhape makes itself see [VJ generators](vj-generators.md).
 
@@ -21,7 +21,8 @@ project file.
   the effects.
 - On the composition, a switch next to the **FX n** badge bypasses the whole stack at once, for the stage.
 - The order matters for most effects. A few kinds are worked out in fixed groups (all the distortions, then the blurs
-  and colour splits, then the colour effects), so a blur placed below a threshold still blurs first.
+  and colour splits, then the colour effects), so a blur placed below a threshold still blurs first. A LUT or a Graph effect splits the
+  stack: what is above it is finished before it, and what is below starts from its result.
 
 ### Where an effect works
 
@@ -165,6 +166,59 @@ Turns the light tones into their negative.
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
 | Threshold | 0 to 100% | 50% | Colours above this level are inverted. |
+
+### LUT · `lut`
+
+Gives the picture the look of a colour table (a LUT) made in a grading program.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| LUT | the LUTs of the show | none | The table to use. **Load .cube file…** adds one from the computer and chooses it. |
+| Amount | 0 to 100% | 100% | How far the picture goes towards the look. |
+
+- Xhape reads `.cube` files, with a cube of colours (`LUT_3D_SIZE`) or three curves (`LUT_1D_SIZE`), and their input range.
+  A file that has both is refused. A cube of more than 65 points a side is brought down to 65.
+- The LUT is applied to the picture as it is seen on a normal screen (sRGB). One made to convert a camera's log picture
+  also works on a clip recorded that way.
+- The show keeps the table itself, so the file can be moved or deleted and the show can go to another computer. Several
+  effects can use the same one, a show holds up to 32, and one that no effect uses is let go the next time the show is
+  opened.
+- An effect preset remembers which LUT it used, not the table. In a show that does not have it the effect says **Missing
+  LUT** and leaves the picture as it is until the same file is loaded, or another is chosen.
+
+## Key
+
+The keys take cover away from the picture, so what is below it shows. On the composition there is nothing below: what a
+key clears is black on a screen, and transparent on a screen or an NDI or Spout output that is transparent.
+
+Put a key in the stack of the clip, or of the layer to key everything that plays on it. A **Blur** in the same stack runs
+before the key, and the colour effects run in the order of the stack.
+
+### Chroma Key · `chromaKey`
+
+Makes one colour transparent, like a green or blue screen behind a person.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Colour | any colour | #00ff00 | The colour to remove. Pick it from the picture with the dropper of the colour palette. |
+| Tolerance | 0 to 100% | 40% | How different a colour can be and still go. Its light does not count, so a shadow on the screen goes too. |
+| Softness | 0 to 100% | 8% | Width of the transition between what goes and what stays. |
+| Spill | 0 to 100% | 10% | How far past the tolerance colours turn grey, which cleans the green light on the edges of a person. |
+
+The defaults suit the pure green they start with. With the real colour of the screen picked, a **Tolerance** of 10 to 20%
+is usually enough: raise it until the background is gone, then **Softness** until the edge looks natural.
+
+### Luma Key · `lumaKey`
+
+Makes the dark parts transparent, for example the black background of a clip, or the light ones.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Level | 0 to 100% | 10% | What is darker than this goes. |
+| Softness | 0 to 100% | 10% | Width of the transition above the level. |
+| Invert | on / off | off | The light parts go instead of the dark ones. |
+
+The [Luma Key blend mode](vj-blend-modes.md) of a layer does something similar with no level to set.
 
 ## Distort
 

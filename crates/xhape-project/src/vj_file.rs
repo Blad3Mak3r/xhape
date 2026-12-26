@@ -71,6 +71,8 @@ impl VjFile {
         project.output.fixtures = self.fixtures;
         project.mode = ProjectMode::Vj;
         project.vj = self.grid;
+        // Undo and the clipboard keep a table while the show is open, so it only goes here.
+        crate::vj_graph::forget_unused_luts(&mut project.vj);
         let clock = &mut project.timelines[0];
         CLOCK.clone_into(&mut clock.id);
         clock.tempo = self.tempo;

@@ -39,6 +39,8 @@ pub enum ParamSpec {
     },
     /// On or off.
     Flag { key: &'static str, default: bool },
+    /// The id of a table of the project (see [`crate::lut`]); empty is none.
+    Lut { key: &'static str },
 }
 
 impl ParamSpec {
@@ -47,7 +49,8 @@ impl ParamSpec {
             Self::Number { key, .. }
             | Self::Choice { key, .. }
             | Self::Colour { key, .. }
-            | Self::Flag { key, .. } => key,
+            | Self::Flag { key, .. }
+            | Self::Lut { key } => key,
         }
     }
 
@@ -56,6 +59,7 @@ impl ParamSpec {
             Self::Number { default, .. } => Value::from(f64::from(*default)),
             Self::Choice { default, .. } | Self::Colour { default, .. } => Value::from(*default),
             Self::Flag { default, .. } => Value::from(*default),
+            Self::Lut { .. } => Value::from(""),
         }
     }
 
@@ -106,14 +110,19 @@ impl ParamSpec {
                     return bad("is on or off");
                 }
             }
+            Self::Lut { .. } => {
+                if !value.is_string() {
+                    return bad("is the id of a LUT");
+                }
+            }
         }
         Ok(())
     }
 }
 
 /// The groups the inspector lists effects in, in order.
-pub const CATEGORIES: [&str; 7] = [
-    "colour", "distort", "blur", "glitch", "stylise", "time", "feedback",
+pub const CATEGORIES: [&str; 8] = [
+    "colour", "key", "distort", "blur", "glitch", "stylise", "time", "feedback",
 ];
 
 /// What one kind of effect is: its name, its category and its settings.

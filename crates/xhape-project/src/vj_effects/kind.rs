@@ -126,6 +126,24 @@ pub enum EffectKind {
     },
     /// Turns the colours above `threshold` into their negative.
     Solarize { threshold: f32 },
+    /// Colours the picture by the table `lut` of the project (see [`crate::lut`]), `amount` 0 to 1
+    /// of the way; empty or a table that is not there leaves it as it is.
+    Lut { lut: String, amount: f32 },
+    /// Makes what is of `colour` transparent, whatever its light: colours up to `tolerance` away go,
+    /// over a `softness` wide transition, and the ones up to `spill` further lose their colour.
+    ChromaKey {
+        colour: String,
+        tolerance: f32,
+        softness: f32,
+        spill: f32,
+    },
+    /// Makes what is darker than `level` transparent, over a `softness` wide transition above it;
+    /// what is lighter when `invert`.
+    LumaKey {
+        level: f32,
+        softness: f32,
+        invert: bool,
+    },
     /// Cuts each colour to `levels` steps.
     Posterize { levels: f32 },
     /// Turns the picture into `dark` and `light` where its grey is below or above `level`, over a
@@ -490,7 +508,7 @@ mod tests {
     #[test]
     fn every_kind_should_start_with_its_defaults_and_be_valid() {
         let names: Vec<&str> = EffectKind::names().collect();
-        assert_eq!(names.len(), 39);
+        assert_eq!(names.len(), 42);
         for name in &names {
             let kind = EffectKind::default_of(name).unwrap();
             assert_eq!(kind.name(), *name);

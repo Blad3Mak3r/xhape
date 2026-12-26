@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::generator::{Generator, TextAlign, TextLines};
+use crate::lut::{Lut, MAX_LUTS};
 use crate::vj::{DEFAULT_DURATION, MAX_DURATION, MIN_DURATION};
 use crate::{ProjectError, Result};
 
@@ -45,6 +46,9 @@ pub struct Library {
     /// Reusable subgraphs; a patch's linked subgraph is a copy of one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macros: Vec<Macro>,
+    /// The tables the LUT effects draw with, which go wherever the graphs of the effects do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub luts: Vec<Lut>,
 }
 
 impl Library {
@@ -71,8 +75,15 @@ impl Library {
             .find(|patch| patch.kind == PatchKind::Mixer && patch.id == id)
     }
 
+    pub fn lut(&self, id: &str) -> Option<&Lut> {
+        self.luts.iter().find(|lut| lut.id == id)
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.patches.is_empty() && self.active.is_empty() && self.macros.is_empty()
+        self.patches.is_empty()
+            && self.active.is_empty()
+            && self.macros.is_empty()
+            && self.luts.is_empty()
     }
 
     /// The exposed input of the generator, effect or mixer graph `patch` that `key` names.
@@ -105,6 +116,16 @@ impl Library {
                 return Err(invalid("duplicate graph macro ID"));
             }
             item.check()?;
+        }
+        if self.luts.len() > MAX_LUTS {
+            return Err(invalid("too many LUTs"));
+        }
+        let mut luts = BTreeSet::new();
+        for lut in &self.luts {
+            if !luts.insert(&lut.id) {
+                return Err(invalid("duplicate LUT ID"));
+            }
+            lut.validate()?;
         }
         for (&kind, id) in &self.active {
             if kind != PatchKind::Mixer {

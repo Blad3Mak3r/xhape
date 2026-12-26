@@ -34,6 +34,7 @@ mod library;
 mod support;
 mod template;
 
+pub(crate) use effect::stacks;
 pub use effect::*;
 pub use library::*;
 pub use template::*;

@@ -483,6 +483,11 @@ pub enum VjOp {
         target: EffectTarget,
         patch: String,
     },
+    /// Keeps a table in the project, unless it is there already, and gives it to a LUT effect.
+    EffectLut {
+        effect: String,
+        lut: crate::lut::Lut,
+    },
     /// Skips (or brings back) the whole composition stack, whatever each effect's own bypass says.
     CompositionBypass {
         bypass: bool,
