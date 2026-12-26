@@ -94,6 +94,7 @@ impl Dispatcher {
                     log::debug!("remote control: the group column was not launched: {err}");
                 }
             }
+            Input::Taps(taps) => self.vj.taps(taps),
             Input::Osc(message) => {
                 if self.vj.osc(&message, commands) {
                     return;

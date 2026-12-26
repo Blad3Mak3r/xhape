@@ -565,6 +565,13 @@ impl VjRunner {
         self.move_value(&Target::Bpm, VjOp::TapBpm { taps })
     }
 
+    /// Takes the tempo of taps that were timed where they were made.
+    pub fn taps(&mut self, taps: Vec<f64>) {
+        if let Err(err) = self.move_value(&Target::Bpm, VjOp::TapBpm { taps }) {
+            log::debug!("vj control: the taps gave no tempo: {err}");
+        }
+    }
+
     fn play(&self, action: PlayAction) -> Result<(), ProjectError> {
         let app = &*self.app;
         let missing = |what: &str| ProjectError::Invalid(format!("no {what}"));

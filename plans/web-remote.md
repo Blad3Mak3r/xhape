@@ -6,7 +6,7 @@ page that follows the show and, with the right role, operates it:
 
 - **CUE:** the running order, the cues and the clock of the prepared setlist, live. With no setlist prepared, a screen
   that says the show is not ready yet.
-- **VJ:** the clip grid, to launch clips and move the M, V, A and T faders. No video preview.
+- **VJ:** the clip grid, to launch clips and move the M, V, A and T faders, the knobs of the dashboards and the tempo. No video preview.
 - **Devices:** each one signs in once, is recognised by a cookie, and has a role that Xhape gives it and can take away.
 
 Every agent and every contributor follows this file. Name the item ids (`W1`, `W2`…) in the commits' body and the PR.
@@ -67,8 +67,8 @@ frozen clock that looks alive is worse than none.
 into the show by itself when a setlist is prepared.
 
 **VJ.** The decks and the grid with the name of each clip and the colour of each layer, what plays and its progress, and the stop key of
-each layer; the M, V, A and T faders per layer; the groups with their columns, stop, fold and M and V faders, plus the composition master and blackout. On a phone the grid and the
-faders are two tabs. Each clip has the still picture of the grid (W12), asked for once and kept by the browser; no video is sent.
+each layer; the M, V, A and T faders per layer; the groups with their columns, stop, fold and M and V faders, plus the composition master and blackout; the linked knobs of the
+dashboards; the tempo. On a phone they are four tabs. Each clip has the still picture of the grid (W12), asked for once and kept by the browser; no video is sent.
 
 Both follow `DESIGN.md` (dark, phosphor for active, vermilion for live or fault) with touch targets of 44 px or more.
 
@@ -95,7 +95,7 @@ the one of the mode that is open. The list is fixed in code; custom roles only i
 | VJ · Camera | Nothing | Send its camera, as every role below |
 | VJ · Viewer | The grid | Nothing |
 | VJ · Launcher | The grid | Launch clips and columns, stop layers, change deck |
-| VJ · Operator | The grid | The above, plus M, V, A, T, composition master and blackout |
+| VJ · Operator | The grid | The above, plus M, V, A, T, composition master, blackout, dashboards and tempo |
 
 A change of role applies at once, without signing in again. No role edits the project, reads files or manages devices:
 that stays in the Xhape window.
@@ -181,6 +181,8 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W19 | 6. App | The guide to install the certificate on iPhone and Android, which finds out by itself when the device trusts it | done |
 | W20 | 6. App | The pages as an app of the device: they open without Xhape and go on by themselves when they find it | done |
 | W21 | 6. App | A name for the computer on the local network (multicast DNS), in its certificate, so that the app outlives a change of address | done |
+| W22 | 7. More | The tempo on the VJ page: typed, tapped, nudged, held and resynced | done |
+| W23 | 7. More | The knobs of the composition, layer and clip dashboards on the VJ page | done |
 
 Phases 1 to 3 land together.
 

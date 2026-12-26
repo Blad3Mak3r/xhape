@@ -84,6 +84,8 @@ pub enum Input {
         group: String,
         column: String,
     },
+    /// When each of the last taps on the web remote was made, in milliseconds of the clock of that device.
+    Taps(Vec<f64>),
 }
 
 #[derive(Debug, thiserror::Error)]
