@@ -301,8 +301,9 @@ mod tests {
     }
 
     /// Needs the libraries and a graphics card, or a software one:
-    /// `XHAPE_CUTOUT_DIR=… ORT_WEBGPU_EP_ALLOW_SOFTWARE_ADAPTER=1 PERSON=photo.rgb cargo test -p xhape-cutout
-    /// --release -- --ignored`, where the photo is 960x540 RGB with somebody in the middle.
+    /// `XHAPE_CUTOUT_DIR=… ORT_DISABLE_TELEMETRY=1 ORT_WEBGPU_EP_ALLOW_SOFTWARE_ADAPTER=1 PERSON=photo.rgb cargo
+    /// test -p xhape-cutout --release -- --ignored`, where the photo is 960x540 RGB with somebody in the middle.
+    /// With Mesa's llvmpipe, `LD_PRELOAD` libm and libgcc_s, whose functions its shaders look for.
     #[test]
     #[ignore = "needs the cut-out libraries and a graphics card"]
     fn somebody_is_cut_out() {
@@ -346,5 +347,35 @@ mod tests {
                 from.elapsed() - shrunk
             );
         }
+    }
+
+    /// As [`somebody_is_cut_out`]. Two inputs, or a monitor beside the output, share the graphics card.
+    #[test]
+    #[ignore = "needs the cut-out libraries and a graphics card"]
+    fn two_are_cut_out_at_once() {
+        let photo = std::fs::read(std::env::var_os("PERSON").expect("PERSON")).unwrap();
+        let photo = &photo;
+        // The middle of the photo, or a corner of it with nobody.
+        let part = |left: u32| {
+            picture(320, 540, move |x, y| {
+                let at = (y * 960 + x + left) as usize * 3;
+                [photo[at], photo[at + 1], photo[at + 2], 255]
+            })
+        };
+        let kept = |left: u32| {
+            let (picture, mut model) = (part(left), None);
+            for _ in 0..4 {
+                cut(&mut model, &picture).unwrap();
+            }
+            let done = cut(&mut model, &picture).unwrap();
+            done.rgba.chunks(4).filter(|p| p[3] > 200).count()
+        };
+        let alone = [kept(320), kept(0)];
+        assert!(alone[0] > alone[1] * 4, "{alone:?}");
+        let together = thread::scope(|scope| {
+            let both = [scope.spawn(|| kept(320)), scope.spawn(|| kept(0))];
+            both.map(|thread| thread.join().unwrap())
+        });
+        assert_eq!(alone, together);
     }
 }

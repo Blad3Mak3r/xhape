@@ -5,7 +5,7 @@
 use std::ffi::{CStr, CString, OsStr};
 use std::path::{Path, PathBuf};
 use std::ptr::{self, null, null_mut};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use libloading::Library;
 use ort_sys::{
@@ -22,6 +22,13 @@ const API: u32 = 24;
 const LIBRARIES: [&str; 2] = ["onnxruntime.dll", "onnxruntime_providers_webgpu.dll"];
 #[cfg(not(windows))]
 const LIBRARIES: [&str; 2] = ["libonnxruntime.so", "libonnxruntime_providers_webgpu.so"];
+
+/// Held while a model is made, run or released: all of them share what the provider keeps of the
+/// graphics card, and two at once end the process.
+fn card() -> MutexGuard<'static, ()> {
+    static CARD: Mutex<()> = Mutex::new(());
+    CARD.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// How many channels the picture and each of the model's four memories of the last picture have.
 const CHANNELS: [i64; 5] = [3, 16, 20, 40, 64];
@@ -253,8 +260,12 @@ impl Model {
             mask: vec![0.0; pixels].into(),
             size,
         };
-        model.open()?;
-        Ok(model)
+        let opened = {
+            let _card = card();
+            model.open()
+        };
+        // Released with the card free: `drop` takes it.
+        opened.map(|()| model)
     }
 
     fn open(&mut self) -> Result<(), String> {
@@ -370,6 +381,7 @@ impl Model {
 
     /// How much of each pixel of `picture` is a person, 0 to 1, given the pictures before it.
     pub fn run(&mut self) -> Result<&[f32], String> {
+        let _card = card();
         let api = self.runtime.api;
         self.copy(&self.near[..1], &self.inputs[..1])?;
         ort!(api, RunWithBinding(self.session, ptr::null(), self.binding));
@@ -381,6 +393,7 @@ impl Model {
 
 impl Drop for Model {
     fn drop(&mut self) {
+        let _card = card();
         let api = self.runtime.api;
         // SAFETY: each was made by ONNX Runtime or is null, which it ignores, and is released once.
         unsafe {
