@@ -466,6 +466,7 @@ mod tests {
     fn at(sound: &Sound, millis: u64) -> Moment<'_> {
         Moment {
             elapsed: Duration::from_millis(millis),
+            length: Duration::ZERO,
             beats: 0.0,
             size: SIZE,
             outlines: &[],

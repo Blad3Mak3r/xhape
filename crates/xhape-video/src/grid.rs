@@ -991,6 +991,7 @@ impl GridPlay {
                         )
                     }),
                     elapsed,
+                    length: Duration::from_secs_f64(length.max(0.0)),
                     beats: tick.beats,
                     group,
                 })

@@ -9307,6 +9307,14 @@ msgctxt "vj.generator.clock"
 msgid "Clock"
 msgstr "Reloj"
 
+msgctxt "vj.generator.animatedText"
+msgid "Animated Text"
+msgstr "Texto animado"
+
+msgctxt "vj.generator.qrCode"
+msgid "QR Code"
+msgstr "Código QR"
+
 msgctxt "vj.generator.graph"
 msgid "Graph"
 msgstr "Grafo"
@@ -9510,6 +9518,278 @@ msgstr "Tiempo transcurrido"
 msgctxt "vj.gen.shows.timecode"
 msgid "Timecode"
 msgstr "Timecode"
+
+msgctxt "vj.gen.enter"
+msgid "Entrance"
+msgstr "Entrada"
+
+msgctxt "vj.gen.exit"
+msgid "Exit"
+msgstr "Salida"
+
+msgctxt "vj.gen.by"
+msgid "Animate by"
+msgstr "Animar por"
+
+msgctxt "vj.gen.by.letter"
+msgid "Letter"
+msgstr "Letra"
+
+msgctxt "vj.gen.by.word"
+msgid "Word"
+msgstr "Palabra"
+
+msgctxt "vj.gen.by.line"
+msgid "Line"
+msgstr "Línea"
+
+msgctxt "vj.gen.by.block"
+msgid "Block"
+msgstr "Bloque"
+
+msgctxt "vj.gen.transition"
+msgid "In and out time"
+msgstr "Tiempo de entrada y salida"
+
+msgctxt "vj.gen.stagger"
+msgid "Stagger"
+msgstr "Escalonado"
+
+msgctxt "vj.gen.amount"
+msgid "Amount"
+msgstr "Intensidad"
+
+msgctxt "vj.gen.order.forward"
+msgid "First to last"
+msgstr "Del primero al último"
+
+msgctxt "vj.gen.order.backward"
+msgid "Last to first"
+msgstr "Del último al primero"
+
+msgctxt "vj.gen.order.outwards"
+msgid "From the middle"
+msgstr "Desde el centro"
+
+msgctxt "vj.gen.order.inwards"
+msgid "From the ends"
+msgstr "Desde los extremos"
+
+msgctxt "vj.gen.order.random"
+msgid "Random"
+msgstr "Aleatorio"
+
+msgctxt "vj.gen.enter.none"
+msgid "None"
+msgstr "Ninguna"
+
+msgctxt "vj.gen.enter.type"
+msgid "Typed"
+msgstr "Mecanografiado"
+
+msgctxt "vj.gen.enter.fade"
+msgid "Fade"
+msgstr "Fundido"
+
+msgctxt "vj.gen.enter.up"
+msgid "Up"
+msgstr "Hacia arriba"
+
+msgctxt "vj.gen.enter.down"
+msgid "Down"
+msgstr "Hacia abajo"
+
+msgctxt "vj.gen.enter.left"
+msgid "Left"
+msgstr "Hacia la izquierda"
+
+msgctxt "vj.gen.enter.right"
+msgid "Right"
+msgstr "Hacia la derecha"
+
+msgctxt "vj.gen.enter.grow"
+msgid "Grow"
+msgstr "Crecer"
+
+msgctxt "vj.gen.enter.shrink"
+msgid "Shrink"
+msgstr "Encoger"
+
+msgctxt "vj.gen.enter.pop"
+msgid "Pop"
+msgstr "Pop"
+
+msgctxt "vj.gen.enter.bounce"
+msgid "Bounce"
+msgstr "Rebote"
+
+msgctxt "vj.gen.enter.spin"
+msgid "Spin"
+msgstr "Giro"
+
+msgctxt "vj.gen.enter.flip"
+msgid "Flip"
+msgstr "Volteo"
+
+msgctxt "vj.gen.enter.scatter"
+msgid "Scatter"
+msgstr "Dispersión"
+
+msgctxt "vj.gen.enter.scramble"
+msgid "Scramble"
+msgstr "Letras al azar"
+
+msgctxt "vj.gen.exit.none"
+msgid "None"
+msgstr "Ninguna"
+
+msgctxt "vj.gen.exit.type"
+msgid "Typed"
+msgstr "Mecanografiado"
+
+msgctxt "vj.gen.exit.fade"
+msgid "Fade"
+msgstr "Fundido"
+
+msgctxt "vj.gen.exit.up"
+msgid "Up"
+msgstr "Hacia arriba"
+
+msgctxt "vj.gen.exit.down"
+msgid "Down"
+msgstr "Hacia abajo"
+
+msgctxt "vj.gen.exit.left"
+msgid "Left"
+msgstr "Hacia la izquierda"
+
+msgctxt "vj.gen.exit.right"
+msgid "Right"
+msgstr "Hacia la derecha"
+
+msgctxt "vj.gen.exit.grow"
+msgid "Shrink away"
+msgstr "Encoger hasta desaparecer"
+
+msgctxt "vj.gen.exit.shrink"
+msgid "Grow away"
+msgstr "Crecer y desvanecerse"
+
+msgctxt "vj.gen.exit.pop"
+msgid "Pop"
+msgstr "Pop"
+
+msgctxt "vj.gen.exit.bounce"
+msgid "Bounce"
+msgstr "Rebote"
+
+msgctxt "vj.gen.exit.spin"
+msgid "Spin"
+msgstr "Giro"
+
+msgctxt "vj.gen.exit.flip"
+msgid "Flip"
+msgstr "Volteo"
+
+msgctxt "vj.gen.exit.scatter"
+msgid "Scatter"
+msgstr "Dispersión"
+
+msgctxt "vj.gen.exit.scramble"
+msgid "Scramble"
+msgstr "Letras al azar"
+
+msgctxt "vj.gen.motion.none"
+msgid "None"
+msgstr "Ninguno"
+
+msgctxt "vj.gen.motion.wave"
+msgid "Wave"
+msgstr "Onda"
+
+msgctxt "vj.gen.motion.bounce"
+msgid "Bounce"
+msgstr "Rebote"
+
+msgctxt "vj.gen.motion.pulse"
+msgid "Pulse"
+msgstr "Pulso"
+
+msgctxt "vj.gen.motion.swing"
+msgid "Swing"
+msgstr "Balanceo"
+
+msgctxt "vj.gen.motion.shake"
+msgid "Shake"
+msgstr "Temblor"
+
+msgctxt "vj.gen.motion.spin"
+msgid "Spin"
+msgstr "Giro"
+
+msgctxt "vj.gen.motion.flip"
+msgid "Flip"
+msgstr "Volteo"
+
+msgctxt "vj.gen.motion.float"
+msgid "Float"
+msgstr "Flotar"
+
+msgctxt "vj.gen.motion.blink"
+msgid "Blink"
+msgstr "Parpadeo"
+
+msgctxt "vj.gen.motion.shimmer"
+msgid "Shimmer"
+msgstr "Destello"
+
+msgctxt "vj.gen.motion.rainbow"
+msgid "Rainbow"
+msgstr "Arcoíris"
+
+msgctxt "vj.gen.motion.scrollLeft"
+msgid "Scroll left"
+msgstr "Cruzar hacia la izquierda"
+
+msgctxt "vj.gen.motion.scrollRight"
+msgid "Scroll right"
+msgstr "Cruzar hacia la derecha"
+
+msgctxt "vj.gen.motion.scrollUp"
+msgid "Scroll up"
+msgstr "Cruzar hacia arriba"
+
+msgctxt "vj.gen.motion.scrollDown"
+msgid "Scroll down"
+msgstr "Cruzar hacia abajo"
+
+msgctxt "vj.gen.background"
+msgid "Background"
+msgstr "Fondo"
+
+msgctxt "vj.gen.margin"
+msgid "Margin"
+msgstr "Margen"
+
+msgctxt "vj.gen.correction"
+msgid "Error correction"
+msgstr "Corrección de errores"
+
+msgctxt "vj.gen.correction.low"
+msgid "Low"
+msgstr "Baja"
+
+msgctxt "vj.gen.correction.medium"
+msgid "Medium"
+msgstr "Media"
+
+msgctxt "vj.gen.correction.quartile"
+msgid "Quartile"
+msgstr "Alta"
+
+msgctxt "vj.gen.correction.high"
+msgid "High"
+msgstr "Máxima"
 
 msgctxt "vj.gen.hours12"
 msgid "12 hours (AM/PM)"

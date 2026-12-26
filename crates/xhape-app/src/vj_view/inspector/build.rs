@@ -511,6 +511,14 @@ const PLAYBACKS: [(Playback, &str); 3] = [
 const COUNTDOWN_DIRECTIONS: [(Direction, &str); 2] =
     [(Direction::Pause, "pause"), (Direction::Forward, "forward")];
 
+/// An animated text can also stay once it is in.
+const TEXT_PLAYBACKS: [(Playback, &str); 4] = [
+    (Playback::Loop, "loop"),
+    (Playback::Hold, "hold"),
+    (Playback::Once, "once"),
+    (Playback::PingPong, "pingPong"),
+];
+
 const COUNTDOWN_PLAYBACKS: [(Playback, &str); 3] = [
     (Playback::Hold, "hold"),
     (Playback::Once, "once"),
@@ -912,6 +920,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
                 "vj.playback",
                 if clip.is_countdown() {
                     &COUNTDOWN_PLAYBACKS
+                } else if matches!(clip.generator, Some(Generator::AnimatedText { .. })) {
+                    &TEXT_PLAYBACKS
                 } else {
                     &PLAYBACKS
                 },

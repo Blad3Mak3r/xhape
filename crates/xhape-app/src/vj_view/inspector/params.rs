@@ -7,7 +7,9 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
-use xhape_project::generator::{self, ClockTime, LiveSource, SpectrumStyle};
+use xhape_project::generator::{
+    self, ClockTime, LiveSource, SpectrumStyle, TextEntrance, TextMotion,
+};
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
@@ -120,14 +122,17 @@ fn generator_number(name: &str) -> Option<Spec> {
         "rate" => ("Hz", 1.0, 1),
         "angle" | "rotation" => ("°", 1.0, 1),
         "width" | "opacity" | "fill" | "length" | "offset" | "flash" | "fade" | "positionX"
-        | "positionY" | "gap" | "gain" | "softness" | "pulse" => ("%", 100.0, 0),
+        | "positionY" | "gap" | "gain" | "softness" | "pulse" | "stagger" | "amount" => {
+            ("%", 100.0, 0)
+        }
         "size" | "particleSize" => ("%", 100.0, 1),
+        "transition" => ("s", 1.0, 2),
         "lineWidth" => ("px", 1.0, 1),
         "radius" => ("px", 1.0, 0),
-        "echoes" | "bars" | "count" => ("", 1.0, 0),
+        "echoes" | "bars" | "count" | "margin" => ("", 1.0, 0),
         _ => ("", 1.0, 2),
     };
-    let whole = matches!(key, "echoes" | "bars" | "count");
+    let whole = matches!(key, "echoes" | "bars" | "count" | "margin");
     Some(Spec::Number(NumSpec {
         key: key.into(),
         min,
@@ -193,6 +198,91 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 values: vec![0.0, 1.0, 2.0, 4.0, 8.0, 16.0],
                 off: true,
             }),
+        ],
+        "animatedText" => {
+            let (comes, moves) = match generator {
+                Generator::AnimatedText {
+                    enter,
+                    motion,
+                    exit,
+                    ..
+                } => (
+                    *enter != TextEntrance::None || *exit != TextEntrance::None,
+                    !matches!(
+                        motion,
+                        TextMotion::None
+                            | TextMotion::ScrollLeft
+                            | TextMotion::ScrollRight
+                            | TextMotion::ScrollUp
+                            | TextMotion::ScrollDown
+                    ),
+                ),
+                _ => (false, false),
+            };
+            // The settings of an entrance, an exit or a motion there is not.
+            let timing = |spec: Option<Spec>| spec.filter(|_| comes);
+            let beat = |spec: Option<Spec>| spec.filter(|_| moves);
+            const ENTRANCES: [&str; 15] = [
+                "none", "type", "fade", "up", "down", "left", "right", "grow", "shrink", "pop",
+                "bounce", "spin", "flip", "scatter", "scramble",
+            ];
+            vec![
+                Some(Spec::Text("text".into())),
+                Some(choice("enter", &ENTRANCES)),
+                Some(choice(
+                    "motion",
+                    &[
+                        "none",
+                        "wave",
+                        "bounce",
+                        "pulse",
+                        "swing",
+                        "shake",
+                        "spin",
+                        "flip",
+                        "float",
+                        "blink",
+                        "shimmer",
+                        "rainbow",
+                        "scrollLeft",
+                        "scrollRight",
+                        "scrollUp",
+                        "scrollDown",
+                    ],
+                )),
+                Some(choice("exit", &ENTRANCES)),
+                (comes || moves).then(|| choice("by", &["letter", "word", "line", "block"])),
+                timing(Some(choice(
+                    "order",
+                    &["forward", "backward", "outwards", "inwards", "random"],
+                ))),
+                timing(number("transition")),
+                timing(number("stagger")),
+                beat(number("cycle")),
+                beat(number("amount")),
+                Some(Spec::Font("font".into())),
+                Some(Spec::Font("style".into())),
+                number("size"),
+                Some(colour("colour")),
+                number("opacity"),
+                Some(choice("align", &["left", "center", "right"])),
+                number("positionX"),
+                number("positionY"),
+                number("rotation"),
+                number("tracking"),
+                number("leading"),
+            ]
+        }
+        "qrCode" => vec![
+            Some(Spec::Text("text".into())),
+            Some(colour("colour")),
+            Some(colour("background")),
+            number("size"),
+            number("margin"),
+            Some(choice("correction", &["low", "medium", "quartile", "high"])),
+            number("opacity"),
+            number("positionX"),
+            number("positionY"),
         ],
         "countdown" => vec![
             Some(Spec::Text("time".into())),

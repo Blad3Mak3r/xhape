@@ -27,7 +27,7 @@ fn everything() -> (Project, Vec<String>, String, String) {
         format!("g{n}")
     });
     let layer = project.vj.layers[0].id.clone();
-    for _ in 0..11 {
+    for _ in 0..13 {
         put(&mut project, VjOp::AddColumn);
     }
     let columns: Vec<String> = project.vj.decks[0]
@@ -42,8 +42,10 @@ fn everything() -> (Project, Vec<String>, String, String) {
         "bars",
         "noise",
         "text",
+        "animatedText",
         "countdown",
         "clock",
+        "qrCode",
         "outline",
         "chaser",
         "spectrum",

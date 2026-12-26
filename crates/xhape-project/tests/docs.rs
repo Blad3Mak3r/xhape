@@ -72,8 +72,10 @@ fn generators() -> Vec<Generator> {
         "bars",
         "noise",
         "text",
+        "animatedText",
         "countdown",
         "clock",
+        "qrCode",
         "liveInput",
         "outline",
         "chaser",
@@ -97,6 +99,8 @@ fn generators() -> Vec<Generator> {
             | Generator::Graph { .. }
             | Generator::Noise { .. }
             | Generator::Text { .. }
+            | Generator::AnimatedText { .. }
+            | Generator::QrCode { .. }
             | Generator::Countdown { .. }
             | Generator::Clock { .. }
             | Generator::Outline { .. }

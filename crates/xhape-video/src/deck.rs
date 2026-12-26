@@ -512,6 +512,7 @@ impl VideoDeck {
                         self.live(device, asked, size).or_else(|| {
                             let moment = Moment {
                                 elapsed: Duration::ZERO,
+                                length: Duration::ZERO,
                                 beats: 0.0,
                                 size: (0, 0),
                                 outlines: scene.outlines,
@@ -527,6 +528,7 @@ impl VideoDeck {
                     Some(generator) => {
                         let moment = Moment {
                             elapsed: Duration::from_millis(layer.frame),
+                            length: layer.length,
                             beats: layer.beats,
                             size,
                             outlines: scene.outlines,
@@ -625,6 +627,7 @@ impl VideoDeck {
                         let scene = Scene::empty();
                         let moment = Moment {
                             elapsed: Duration::from_millis(millis),
+                            length: Duration::ZERO,
                             beats,
                             size,
                             outlines: &[],
@@ -1052,6 +1055,7 @@ mod tests {
             effects: Vec::new(),
             effect_mix: None,
             elapsed: Duration::ZERO,
+            length: Default::default(),
             beats: 0.0,
             group: None,
         }

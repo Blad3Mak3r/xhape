@@ -351,6 +351,7 @@ fn drawn(generator: &Generator) -> Swatch {
             under = &behind;
         }
         Generator::Text { colour, .. }
+        | Generator::AnimatedText { colour, .. }
         | Generator::Countdown { colour, .. }
         | Generator::Clock { colour, .. } => {
             let [r, g, b] = hex(colour).map(u32::from);
@@ -371,11 +372,15 @@ fn drawn(generator: &Generator) -> Swatch {
     let sound = music();
     let moment = Moment {
         // A countdown shows the whole of its time.
-        elapsed: Duration::from_secs(if generator.countdown().is_some() {
-            0
-        } else {
-            2
-        }),
+        elapsed: match generator {
+            Generator::Countdown { .. } => Duration::ZERO,
+            // Still coming in, with its last letters on their way.
+            Generator::AnimatedText { transition, .. } => {
+                Duration::from_secs_f32(transition * 0.75)
+            }
+            _ => Duration::from_secs(2),
+        },
+        length: Duration::from_secs(10),
         beats,
         size: COMPOSITION,
         outlines: &slices,
@@ -536,8 +541,10 @@ mod tests {
             "bars",
             "noise",
             "text",
+            "animatedText",
             "countdown",
             "clock",
+            "qrCode",
             "outline",
             "chaser",
             "spectrum",
@@ -628,8 +635,10 @@ mod tests {
             "bars",
             "noise",
             "text",
+            "animatedText",
             "countdown",
             "clock",
+            "qrCode",
             "outline",
             "chaser",
             "spectrum",

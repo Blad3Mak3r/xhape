@@ -301,15 +301,17 @@ pub fn on_air<'a>(vj: &Vj, playing: impl IntoIterator<Item = &'a str>) -> HashSe
 }
 
 /// The generators built in, in the order they are offered.
-const STANDARD: [&str; 14] = [
+const STANDARD: [&str; 16] = [
     "solid",
     "strobe",
     "gradient",
     "bars",
     "noise",
     "text",
+    "animatedText",
     "countdown",
     "clock",
+    "qrCode",
     "outline",
     "chaser",
     "spectrum",

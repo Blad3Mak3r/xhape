@@ -1174,6 +1174,47 @@ fn a_clock_should_have_no_transport_and_a_format_only_for_the_time_of_day() {
 }
 
 #[test]
+fn an_animated_text_should_only_have_the_settings_its_animations_use() {
+    let (mut project, _, clip) = strobe();
+    let mut has = |enter: &str, motion: &str, exit: &str| {
+        put(
+            &mut project,
+            VjOp::ClipGenerator {
+                clip: clip.clone(),
+                generator: serde_json::from_value(serde_json::json!({
+                    "kind": "animatedText", "enter": enter, "motion": motion, "exit": exit
+                }))
+                .unwrap(),
+            },
+        );
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &State::default(), &focus);
+        assert!(matches!(
+            &find(&rows, "/playback").control,
+            Control::Segments { options, .. } if options.len() == 4
+        ));
+        ["by", "order", "transition", "stagger", "cycle", "amount"].map(|key| {
+            rows.iter()
+                .any(|row| row.id == format!("{clip}/generator/{key}"))
+        })
+    };
+    assert_eq!(has("none", "none", "none"), [false; 6]);
+    assert_eq!(has("none", "scrollLeft", "none"), [false; 6]);
+    assert_eq!(
+        has("up", "none", "none"),
+        [true, true, true, true, false, false]
+    );
+    assert_eq!(
+        has("none", "wave", "none"),
+        [true, false, false, false, true, true]
+    );
+    assert_eq!(has("none", "wave", "pop"), [true; 6]);
+}
+
+#[test]
 fn inspector_sections_should_fold_independently_without_editing_the_show() {
     let (project, layer, clip) = strobe();
     let focus = Focus {

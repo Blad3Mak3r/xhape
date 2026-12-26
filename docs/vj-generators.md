@@ -171,6 +171,72 @@ With **Lines** on **One** a text block shows a single line of its text.
 
 A text block with no text (or only blanks) draws nothing.
 
+## Animated Text · `animatedText`
+
+A text whose letters, words or lines come in, move and leave one by one, over a transparent background. It has the
+fonts and the look of a [Text Block](#text-block-text), and all of its lines show together.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Text | up to 500 characters | Text | What it says, in one line or several. |
+| Entrance | see below | Up | How the text comes in, at the start of the clip. |
+| Motion | see below | None | How the text moves while it is there. |
+| Exit | the same as Entrance | Fade | How the text leaves, at the end of the clip. |
+| Animate by | Letter, Word, Line, Block | Letter | The parts that are animated one by one. |
+| Order | First to last, Last to first, From the middle, From the ends, Random | First to last | Which parts come in and leave first. |
+| In and out time | 0.05 to 10 s | 1 s | How long the entrance takes, and the exit. |
+| Stagger | 0 to 100% | 70% | How much the parts wait for one another: 0 is all at once, 100% is one after another. |
+| Beats per pass | 0.25 to 64 | 4 | How many beats one pass of the motion takes. |
+| Amount | 0 to 200% | 100% | How strong the motion is. |
+| Font, Style, Size, Colour, Opacity, Align, Position, Rotation, Spacing X, Spacing Y | as for a Text Block | as for a Text Block | How the text looks. |
+
+The inspector hides the settings that the chosen animations do not use.
+
+**Entrance** and **Exit**. An exit is the entrance played backwards, but for those with a direction, which go on the way
+they came: a text that comes in Up leaves upwards too.
+
+| Name | Does |
+| --- | --- |
+| None | The text is there from the start, or until the end. |
+| Typed | Each part shows at once. With Stagger at 100% it is a typewriter. |
+| Fade | From clear to solid. |
+| Up, Down, Left, Right | Slides that way while it fades in. |
+| Grow, Shrink | From nothing to its size, or from three times its size. As an exit they are **Shrink away** and **Grow away**. |
+| Pop | Grows a little past its size and comes back. |
+| Bounce | Falls into its place and bounces. |
+| Spin | Turns once while it grows. |
+| Flip | Turns about its upright axis, as a card. |
+| Scatter | Flies in from anywhere around. |
+| Scramble | Runs through other letters of the text before its own. |
+
+**Motion** follows the beat clock of the grid, one pass every *Beats per pass*, so it moves with a tap or a change of
+tempo. Set it to 1 for a pulse on every beat.
+
+| Name | Does |
+| --- | --- |
+| Wave, Bounce, Swing | Each part goes up and down, jumps, or tilts to both sides, a little after the one before. |
+| Pulse | The parts grow at the start of each pass and settle. |
+| Shake | The parts tremble in their places. |
+| Spin, Flip | The parts turn round, once a pass. Amount does not change them. |
+| Float | Each part drifts about by itself. |
+| Blink | The text shows for half of the pass. With less Amount it only dims for the other half. |
+| Shimmer | A light runs through the parts. |
+| Rainbow | The colours of the rainbow run through the parts, mixed with the text's own when Amount is under 100%. |
+| Scroll left, right, up, down | The whole text crosses the composition from outside one edge to outside the other. |
+
+### The length of an animated text
+
+The entrance and the exit are at the two ends of the clip's **Duration** (10 s in a new clip), and a scroll crosses the
+composition in that time, so a longer Duration is a slower ticker. A clip too short for both gives half of it to each.
+**At the end** then says what follows:
+
+- **Loop** (the default) plays the whole of it again, so the text comes in and leaves over and over.
+- **Hold** stays as the clip ends. With Exit at None the text comes in once and stays until another clip replaces it.
+- **Once** shows nothing after the exit, and **Ping pong** plays it backwards.
+
+In and out time, Stagger and Beats per pass cannot be modulated: where each part is comes from them, so changing one would
+make the text jump.
+
 ## Countdown · `countdown`
 
 A clock that counts down to zero over a transparent background, such as the time left before a show starts. It is drawn
@@ -240,6 +306,25 @@ fixed width.
 
 A clock has no length, so its clip has no transport and nothing happens at the end: it stays until another clip replaces
 it, and the layer's autopilot does not go on from it. In **Preview**, Time elapsed counts from when the clip was selected.
+
+## QR Code · `qrCode`
+
+The QR code of a link or of any other text, such as a song request page, a vote or the address of a profile. It is made
+again as soon as the text changes, and needs no connection.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Text | up to 1000 bytes | `https://xhape.app` | What the code says. A link needs its `https://` for a phone to offer to open it. |
+| Colour | `#rrggbb` | black | The colour of the squares. |
+| Background | `#rrggbb` | white | The colour behind them. |
+| Size | 0.01 to 2 | 0.6 | The side of the code with its margin, as a share of the composition's height. |
+| Margin | 0 to 10, whole | 4 | The blank border, in squares of the code. Phones expect 4. |
+| Error correction | Low, Medium, Quartile, High | Medium | How much of the code can be hidden and still be read: about 7, 15, 25 or 30%. More correction makes a code of more and smaller squares. |
+| Opacity | 0 to 1 | 1 | How solid the code is. |
+| Position X, Position Y | -1 to 2 | 0.5 | Centre of the code, as a share of the composition's width and height. |
+
+For a code that is read from far away, keep the text short, the size large and the colours far apart, with the squares
+darker than the background. An accented letter takes two bytes and an emoji four. Effects on the clip or its layer change the picture of the code too: check it with a phone at the distance of the public.
 
 ## Outline · `outline`
 
@@ -497,6 +582,8 @@ numbers that can be modulated:
 | Color Bars | none |
 | Noise | Rate |
 | Text Block | Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
+| Animated Text | Amount, Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
+| QR Code | Size, Opacity, Position X, Position Y |
 | Outline | Width, Radius, Fill, Length, Offset, Beats per pass |
 | Chaser | Beats, Flash, Fade, Echoes |
 | Spectrum | Bars, Gap, Width, Gain |

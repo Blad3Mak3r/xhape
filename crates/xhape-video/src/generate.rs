@@ -17,6 +17,8 @@ use xhape_project::vj_modulation::Sound;
 
 use crate::decode::Frame;
 
+mod animated;
+mod qr;
 mod sound;
 
 /// The size of a gradient's picture: the shape of a 16:9 composition, so its angle is the one drawn.
@@ -45,6 +47,8 @@ const TEXT_WIDTH: u32 = 1920;
 pub struct Moment<'a> {
     /// How long ago the clip was launched.
     pub elapsed: Duration,
+    /// How long the clip lasts, which an animated text leaves at the end of; zero for what has no end.
+    pub length: Duration,
     /// The beats the grid's clock has counted, which a text block's lines step on.
     pub beats: f64,
     /// The composition's size in pixels, which a text block is drawn to the shape of.
@@ -134,6 +138,15 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         left.hash(&mut hash);
         moment.size.hash(&mut hash);
     }
+    if matches!(generator, Generator::AnimatedText { .. }) {
+        animated::hash(generator, moment, &mut hash)?;
+    }
+    if let Generator::QrCode { text, .. } = generator {
+        if text.trim().is_empty() {
+            return None;
+        }
+        moment.size.hash(&mut hash);
+    }
     if generator.hears() {
         sound::hash(generator, moment, &mut hash);
     }
@@ -153,6 +166,12 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         generator
     {
         return text(generator, index, moment);
+    }
+    if let Generator::AnimatedText { .. } = generator {
+        return animated::picture(generator, index, moment);
+    }
+    if let Generator::QrCode { .. } = generator {
+        return qr::picture(generator, index, moment);
     }
     if let Generator::Outline { .. } = generator {
         return outline(generator, index, moment);
@@ -190,6 +209,8 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         Generator::Text { .. }
         | Generator::Countdown { .. }
         | Generator::Clock { .. }
+        | Generator::AnimatedText { .. }
+        | Generator::QrCode { .. }
         | Generator::Outline { .. }
         | Generator::Chaser { .. }
         | Generator::Spectrum { .. }
@@ -241,11 +262,7 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
             size: *size,
             colour: rgb(colour).unwrap_or([255, 255, 255]),
             opacity: *opacity,
-            align: match align {
-                TextAlign::Left => xhape_text::Align::Left,
-                TextAlign::Center => xhape_text::Align::Center,
-                TextAlign::Right => xhape_text::Align::Right,
-            },
+            align: text_align(*align),
             centre: [*position_x, *position_y],
             rotation: *rotation,
             tracking: *tracking,
@@ -307,6 +324,14 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         height,
         rgba: xhape_text::rasterise(&block, width, height).into(),
         alpha: true,
+    }
+}
+
+fn text_align(align: TextAlign) -> xhape_text::Align {
+    match align {
+        TextAlign::Left => xhape_text::Align::Left,
+        TextAlign::Center => xhape_text::Align::Center,
+        TextAlign::Right => xhape_text::Align::Right,
     }
 }
 
@@ -861,9 +886,10 @@ mod tests {
         slices.iter().cloned().map(OutlineInput::from).collect()
     }
 
-    fn at(ms: u64) -> Moment<'static> {
+    pub(super) fn at(ms: u64) -> Moment<'static> {
         Moment {
             elapsed: Duration::from_millis(ms),
+            length: Duration::from_secs(10),
             beats: 0.0,
             size: (160, 90),
             outlines: &[],
@@ -872,11 +898,11 @@ mod tests {
         }
     }
 
-    fn on_beat(beats: f64) -> Moment<'static> {
+    pub(super) fn on_beat(beats: f64) -> Moment<'static> {
         Moment { beats, ..at(0) }
     }
 
-    fn text(json: serde_json::Value) -> Generator {
+    pub(super) fn text(json: serde_json::Value) -> Generator {
         serde_json::from_value(json).unwrap()
     }
 

@@ -48,6 +48,17 @@ const PARTICLE_SPEED: f32 = 2.0;
 /// The most a full sound makes a particle grow, in times its size.
 pub const PARTICLE_PULSE: f32 = 2.0;
 
+/// How long the entrance and the exit of an animated text take, in seconds.
+const TEXT_TRANSITION: (f32, f32) = (0.05, 10.0);
+/// The strongest the motion of an animated text is.
+const TEXT_AMOUNT: f32 = 2.0;
+/// Most characters an animated text holds.
+pub const MAX_ANIMATED_TEXT: usize = 500;
+/// Most bytes a QR code holds: they fit with the most correction, and more would be too fine to read off a screen.
+pub const MAX_QR: usize = 1000;
+/// The widest blank border of a QR code, in its squares.
+const QR_MARGIN: f32 = 10.0;
+
 /// The size asked of a live input's device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LiveSize {
@@ -114,7 +125,7 @@ impl LiveRate {
 /// The `speed` and `push` of particles have their range here but are not in [`Generator::numbers`]:
 /// where a particle is comes from its speed times the time since the launch, so moving either one
 /// would throw them all about.
-pub const NUMBERS: [(&str, f32, f32, f32); 29] = [
+pub const NUMBERS: [(&str, f32, f32, f32); 33] = [
     ("rate", 0.01, MAX_RATE, 0.01),
     ("width", 0.01, 1.0, 0.01),
     ("angle", -360.0, 360.0, 0.1),
@@ -144,6 +155,10 @@ pub const NUMBERS: [(&str, f32, f32, f32); 29] = [
     ("pulse", 0.0, PARTICLE_PULSE, 0.01),
     ("speed", 0.0, PARTICLE_SPEED, 0.01),
     ("push", 0.0, PARTICLE_SPEED, 0.01),
+    ("transition", TEXT_TRANSITION.0, TEXT_TRANSITION.1, 0.01),
+    ("stagger", 0.0, 1.0, 0.01),
+    ("amount", 0.0, TEXT_AMOUNT, 0.01),
+    ("margin", 0.0, QR_MARGIN, 1.0),
 ];
 
 /// The range of the generator number `name`, whichever generator has it.
@@ -225,6 +240,98 @@ pub enum TextLines {
     #[default]
     All,
     One,
+}
+
+/// How an animated text comes in. It leaves the same way, going on in the direction it came in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextEntrance {
+    #[default]
+    None,
+    /// Each part shows at once, as if typed.
+    Type,
+    Fade,
+    Up,
+    Down,
+    Left,
+    Right,
+    /// From nothing to its size.
+    Grow,
+    /// From larger than its size.
+    Shrink,
+    /// Grows past its size and back.
+    Pop,
+    /// Falls and bounces.
+    Bounce,
+    Spin,
+    /// Turns about its upright axis, as a card.
+    Flip,
+    /// From anywhere around.
+    Scatter,
+    /// Runs through other letters of the text before its own.
+    Scramble,
+}
+
+/// How an animated text moves while it is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextMotion {
+    #[default]
+    None,
+    /// Up and down, each part a little after the one before.
+    Wave,
+    Bounce,
+    /// Grows at the start of each pass.
+    Pulse,
+    Swing,
+    Shake,
+    Spin,
+    Flip,
+    Float,
+    Blink,
+    /// A light that runs through the parts.
+    Shimmer,
+    Rainbow,
+    /// The whole text crosses the composition, once in the length of the clip.
+    ScrollLeft,
+    ScrollRight,
+    ScrollUp,
+    ScrollDown,
+}
+
+/// The parts of an animated text that are animated one by one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextPart {
+    #[default]
+    Letter,
+    Word,
+    Line,
+    Block,
+}
+
+/// The order the parts of an animated text come in and leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextOrder {
+    #[default]
+    Forward,
+    Backward,
+    /// From the middle to the ends.
+    Outwards,
+    Inwards,
+    Random,
+}
+
+/// How much of a QR code can be hidden or dirty and still be read: about 7, 15, 25 and 30% of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QrCorrection {
+    Low,
+    #[default]
+    Medium,
+    Quartile,
+    High,
 }
 
 /// What a clock shows.
@@ -512,6 +619,78 @@ pub enum Generator {
         #[serde(default)]
         tracking: f32,
     },
+    /// A text whose letters, words or lines (`by`) come in, move and leave one by one, over a transparent background, set
+    /// as a [`Generator::Text`]. The entrance takes the first `transition` seconds of the clip and the exit the last ones;
+    /// `stagger` is how much the parts wait for one another, from all at once (0) to one after another (1). `motion` makes
+    /// a pass every `cycle` beats, `amount` strong; the scrolls cross the composition in the length of the clip instead.
+    #[serde(rename_all = "camelCase")]
+    AnimatedText {
+        #[serde(default = "text")]
+        text: String,
+        #[serde(default = "entrance")]
+        enter: TextEntrance,
+        #[serde(default)]
+        motion: TextMotion,
+        #[serde(default = "exit")]
+        exit: TextEntrance,
+        #[serde(default)]
+        by: TextPart,
+        #[serde(default)]
+        order: TextOrder,
+        #[serde(default = "full")]
+        transition: f32,
+        #[serde(default = "stagger")]
+        stagger: f32,
+        #[serde(default = "cycle")]
+        cycle: f32,
+        #[serde(default = "full")]
+        amount: f32,
+        #[serde(default = "font")]
+        font: String,
+        #[serde(default = "style")]
+        style: String,
+        #[serde(default = "text_size")]
+        size: f32,
+        #[serde(default = "white")]
+        colour: String,
+        #[serde(default = "full")]
+        opacity: f32,
+        #[serde(default)]
+        align: TextAlign,
+        #[serde(default = "half")]
+        position_x: f32,
+        #[serde(default = "half")]
+        position_y: f32,
+        #[serde(default)]
+        rotation: f32,
+        #[serde(default)]
+        tracking: f32,
+        #[serde(default)]
+        leading: f32,
+    },
+    /// The QR code of `text`, a link or any other text, over a transparent background: `colour` squares on a `background`
+    /// that goes `margin` squares past them. `size` is its side with the margin, as a fraction of the composition's height.
+    #[serde(rename_all = "camelCase")]
+    QrCode {
+        #[serde(default = "qr_text")]
+        text: String,
+        #[serde(default = "black")]
+        colour: String,
+        #[serde(default = "white")]
+        background: String,
+        #[serde(default = "qr_size")]
+        size: f32,
+        #[serde(default = "qr_margin")]
+        margin: f32,
+        #[serde(default)]
+        correction: QrCorrection,
+        #[serde(default = "full")]
+        opacity: f32,
+        #[serde(default = "half")]
+        position_x: f32,
+        #[serde(default = "half")]
+        position_y: f32,
+    },
     /// The outline of the slices of the Advanced Output, over a transparent background, as
     /// Resolume's Slice Outline and Slice Snake. It is drawn at each slice's input, the part of the
     /// composition the slice takes, so the line lands on the slice's edges at the output. `slices`
@@ -635,6 +814,30 @@ pub enum Generator {
         #[serde(default = "full")]
         pulse: f32,
     },
+}
+
+fn entrance() -> TextEntrance {
+    TextEntrance::Up
+}
+
+fn exit() -> TextEntrance {
+    TextEntrance::Fade
+}
+
+fn stagger() -> f32 {
+    0.7
+}
+
+fn qr_text() -> String {
+    "https://xhape.app".into()
+}
+
+fn qr_size() -> f32 {
+    0.6
+}
+
+fn qr_margin() -> f32 {
+    4.0
 }
 
 fn spectrum_from() -> String {
@@ -794,6 +997,17 @@ impl Generator {
                 "tracking",
                 "leading",
             ],
+            Self::AnimatedText { .. } => &[
+                "amount",
+                "size",
+                "opacity",
+                "positionX",
+                "positionY",
+                "rotation",
+                "tracking",
+                "leading",
+            ],
+            Self::QrCode { .. } => &["size", "opacity", "positionX", "positionY"],
             Self::Countdown { .. } | Self::Clock { .. } => &[
                 "size",
                 "opacity",
@@ -817,40 +1031,54 @@ impl Generator {
             (Self::Strobe { width, .. }, "width") => Some(width),
             (Self::Gradient { angle, .. }, "angle") => Some(angle),
             (
-                Self::Text { size, .. } | Self::Countdown { size, .. } | Self::Clock { size, .. },
+                Self::Text { size, .. }
+                | Self::AnimatedText { size, .. }
+                | Self::QrCode { size, .. }
+                | Self::Countdown { size, .. }
+                | Self::Clock { size, .. },
                 "size",
             ) => Some(size),
             (
                 Self::Text { opacity, .. }
+                | Self::AnimatedText { opacity, .. }
+                | Self::QrCode { opacity, .. }
                 | Self::Countdown { opacity, .. }
                 | Self::Clock { opacity, .. },
                 "opacity",
             ) => Some(opacity),
             (
                 Self::Text { position_x, .. }
+                | Self::AnimatedText { position_x, .. }
+                | Self::QrCode { position_x, .. }
                 | Self::Countdown { position_x, .. }
                 | Self::Clock { position_x, .. },
                 "positionX",
             ) => Some(position_x),
             (
                 Self::Text { position_y, .. }
+                | Self::AnimatedText { position_y, .. }
+                | Self::QrCode { position_y, .. }
                 | Self::Countdown { position_y, .. }
                 | Self::Clock { position_y, .. },
                 "positionY",
             ) => Some(position_y),
             (
                 Self::Text { rotation, .. }
+                | Self::AnimatedText { rotation, .. }
                 | Self::Countdown { rotation, .. }
                 | Self::Clock { rotation, .. },
                 "rotation",
             ) => Some(rotation),
             (
                 Self::Text { tracking, .. }
+                | Self::AnimatedText { tracking, .. }
                 | Self::Countdown { tracking, .. }
                 | Self::Clock { tracking, .. },
                 "tracking",
             ) => Some(tracking),
-            (Self::Text { leading, .. }, "leading") => Some(leading),
+            (Self::Text { leading, .. } | Self::AnimatedText { leading, .. }, "leading") => {
+                Some(leading)
+            }
             (
                 Self::Outline { line_width, .. }
                 | Self::Spectrum { line_width, .. }
@@ -861,7 +1089,9 @@ impl Generator {
             (Self::Outline { fill, .. }, "fill") => Some(fill),
             (Self::Outline { length, .. }, "length") => Some(length),
             (Self::Outline { offset, .. }, "offset") => Some(offset),
-            (Self::Outline { cycle, .. }, "cycle") => Some(cycle),
+            (Self::Outline { cycle, .. } | Self::AnimatedText { cycle, .. }, "cycle") => {
+                Some(cycle)
+            }
             (Self::Chaser { beats, .. }, "beats") => Some(beats),
             (Self::Chaser { flash, .. }, "flash") => Some(flash),
             (Self::Chaser { fade, .. }, "fade") => Some(fade),
@@ -869,6 +1099,10 @@ impl Generator {
             (Self::Spectrum { bars, .. }, "bars") => Some(bars),
             (Self::Spectrum { gap, .. }, "gap") => Some(gap),
             (Self::Spectrum { gain, .. } | Self::Waveform { gain, .. }, "gain") => Some(gain),
+            (Self::AnimatedText { transition, .. }, "transition") => Some(transition),
+            (Self::AnimatedText { stagger, .. }, "stagger") => Some(stagger),
+            (Self::AnimatedText { amount, .. }, "amount") => Some(amount),
+            (Self::QrCode { margin, .. }, "margin") => Some(margin),
             (Self::Particles { count, .. }, "count") => Some(count),
             (Self::Particles { particle_size, .. }, "particleSize") => Some(particle_size),
             (Self::Particles { softness, .. }, "softness") => Some(softness),
@@ -914,11 +1148,15 @@ impl Generator {
             | Self::Strobe { colour, .. }
             | Self::Noise { colour, .. }
             | Self::Text { colour, .. }
+            | Self::AnimatedText { colour, .. }
             | Self::Countdown { colour, .. }
             | Self::Clock { colour, .. }
             | Self::Outline { colour, .. }
             | Self::Chaser { colour, .. }
             | Self::Waveform { colour, .. } => vec![colour],
+            Self::QrCode {
+                colour, background, ..
+            } => vec![colour, background],
             Self::Gradient { from, to, .. }
             | Self::Spectrum { from, to, .. }
             | Self::Particles { from, to, .. } => vec![from, to],
@@ -936,6 +1174,9 @@ impl Generator {
             && let Some((seconds, parts)) = countdown_seconds(time)
         {
             *time = clock(seconds.into(), parts);
+        }
+        if let Self::AnimatedText { text, .. } | Self::QrCode { text, .. } = &mut self {
+            *text = tidy_text(text);
         }
         match &mut self {
             Self::Strobe { rate, width, .. } => {
@@ -956,17 +1197,7 @@ impl Generator {
                 advance,
                 ..
             } => {
-                // Lines end in `\n`, a tab is a space, and no other control character is text.
-                *text = text
-                    .replace("\r\n", "\n")
-                    .chars()
-                    .filter_map(|c| match c {
-                        '\r' => Some('\n'),
-                        '\t' => Some(' '),
-                        c if c.is_control() && c != '\n' => None,
-                        c => Some(c),
-                    })
-                    .collect();
+                *text = tidy_text(text);
                 into(size, TEXT_SIZE.0, TEXT_SIZE.1);
                 into(opacity, 0.0, 1.0);
                 into(position_x, TEXT_POSITION.0, TEXT_POSITION.1);
@@ -1009,6 +1240,8 @@ impl Generator {
             }
             Self::Countdown { .. }
             | Self::Clock { .. }
+            | Self::AnimatedText { .. }
+            | Self::QrCode { .. }
             | Self::Spectrum { .. }
             | Self::Waveform { .. }
             | Self::Particles { .. } => {
@@ -1017,7 +1250,7 @@ impl Generator {
                         && let Some(number) = self.number_mut(name)
                     {
                         *number = number.clamp(lo, hi);
-                        if matches!(name, "bars" | "count") {
+                        if matches!(name, "bars" | "count" | "margin") {
                             *number = number.round();
                         }
                     }
@@ -1039,6 +1272,20 @@ impl Generator {
                 "speed",
                 "push",
             ],
+            Self::AnimatedText { .. } => &[
+                "transition",
+                "stagger",
+                "cycle",
+                "amount",
+                "size",
+                "opacity",
+                "positionX",
+                "positionY",
+                "rotation",
+                "tracking",
+                "leading",
+            ],
+            Self::QrCode { .. } => &["size", "margin", "opacity", "positionX", "positionY"],
             _ => self.numbers(),
         }
     }
@@ -1088,6 +1335,25 @@ impl Generator {
                     "a text block's text and font cannot hold control characters".into(),
                 ));
             }
+        }
+        if let Self::AnimatedText {
+            text, font, style, ..
+        } = self
+            && (text.chars().count() > MAX_ANIMATED_TEXT
+                || text.chars().any(|c| c.is_control() && c != '\n')
+                || bad_name(font)
+                || bad_name(style))
+        {
+            return Err(ProjectError::Invalid(format!(
+                "an animated text holds at most {MAX_ANIMATED_TEXT} characters, and its text and font no control characters"
+            )));
+        }
+        if let Self::QrCode { text, .. } = self
+            && (text.len() > MAX_QR || text.chars().any(|c| c.is_control() && c != '\n'))
+        {
+            return Err(ProjectError::Invalid(format!(
+                "a QR code holds at most {MAX_QR} bytes of text, without control characters"
+            )));
         }
         if let Self::Clock { font, style, .. } = self
             && (bad_name(font) || bad_name(style))
@@ -1165,6 +1431,8 @@ impl Generator {
             }
             Self::Countdown { .. }
             | Self::Clock { .. }
+            | Self::AnimatedText { .. }
+            | Self::QrCode { .. }
             | Self::Spectrum { .. }
             | Self::Waveform { .. }
             | Self::Particles { .. } => {
@@ -1173,7 +1441,8 @@ impl Generator {
                     number_range(name).zip(copy.number_mut(name)).is_some_and(
                         |((lo, hi), number)| {
                             (lo..=hi).contains(number)
-                                && (!matches!(*name, "bars" | "count") || number.fract() == 0.0)
+                                && (!matches!(*name, "bars" | "count" | "margin")
+                                    || number.fract() == 0.0)
                         },
                     )
                 })
@@ -1184,7 +1453,7 @@ impl Generator {
             Ok(())
         } else {
             Err(ProjectError::Invalid(format!(
-                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes, and a spectrum 4 to 128 whole bars, a gap of 0 to 0.9 and a gain of 0.1 to 4, as a waveform, and 1 to 1000 particles, a size of 0.002 to 0.1, a softness of 0 to 1 and a speed, push and pulse of 0 to 2",
+                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes, and a spectrum 4 to 128 whole bars, a gap of 0 to 0.9 and a gain of 0.1 to 4, as a waveform, and 1 to 1000 particles, a size of 0.002 to 0.1, a softness of 0 to 1 and a speed, push and pulse of 0 to 2, and an animated text a transition of 0.05 to 10 s, a stagger of 0 to 1 and an amount of 0 to 2, and a QR code a margin of 0 to 10 whole squares",
                 TEXT_SIZE.0,
                 TEXT_SIZE.1,
                 TEXT_POSITION.0,
@@ -1194,6 +1463,19 @@ impl Generator {
             )))
         }
     }
+}
+
+/// `text` with its lines ended in `\n`, a space for each tab and no other control character.
+fn tidy_text(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .chars()
+        .filter_map(|c| match c {
+            '\r' => Some('\n'),
+            '\t' => Some(' '),
+            c if c.is_control() && c != '\n' => None,
+            c => Some(c),
+        })
+        .collect()
 }
 
 /// Whether `name` cannot be that of a font or of its style.
@@ -1620,6 +1902,61 @@ mod tests {
         for name in text("x").numbers() {
             assert!(number_range(name).is_some());
         }
+    }
+
+    #[test]
+    fn an_animated_text_should_be_tidied_and_checked() {
+        let made = |json: serde_json::Value| {
+            let mut all = serde_json::json!({ "kind": "animatedText" });
+            all.as_object_mut()
+                .unwrap()
+                .extend(json.as_object().unwrap().clone());
+            serde_json::from_value::<Generator>(all).unwrap()
+        };
+        let plain = made(serde_json::json!({}));
+        assert!(plain.validate().is_ok());
+        let json = serde_json::to_value(&plain).unwrap();
+        assert_eq!(
+            (&json["enter"], &json["exit"]),
+            (&"up".into(), &"fade".into())
+        );
+        let tidied =
+            made(serde_json::json!({ "text": "a\r\nb\tc", "stagger": 3.0, "amount": -1.0 })).tidy();
+        assert!(tidied.validate().is_ok());
+        assert!(matches!(
+            &tidied,
+            Generator::AnimatedText { text, stagger: 1.0, amount: 0.0, .. } if text == "a\nb c"
+        ));
+        assert!(
+            made(serde_json::json!({ "transition": 0.0 }))
+                .validate()
+                .is_err()
+        );
+        let long = "x".repeat(MAX_ANIMATED_TEXT + 1);
+        assert!(
+            made(serde_json::json!({ "text": long }))
+                .validate()
+                .is_err()
+        );
+        // Where a part is comes from these, so moving them would make it jump.
+        for name in ["transition", "stagger", "cycle"] {
+            assert!(!plain.numbers().contains(&name));
+        }
+    }
+
+    #[test]
+    fn a_qr_code_should_hold_a_text_that_fits_and_a_whole_margin() {
+        let code = |text: &str, margin: f32| {
+            serde_json::from_value::<Generator>(
+                serde_json::json!({ "kind": "qrCode", "text": text, "margin": margin }),
+            )
+            .unwrap()
+        };
+        assert!(code("https://xhape.app", 4.0).validate().is_ok());
+        assert!(code(&"ñ".repeat(MAX_QR / 2), 0.0).validate().is_ok());
+        assert!(code(&"ñ".repeat(MAX_QR / 2 + 1), 0.0).validate().is_err());
+        assert!(code("x", 2.5).validate().is_err());
+        assert!(code("x", 2.5).tidy().validate().is_ok());
     }
 
     #[test]
