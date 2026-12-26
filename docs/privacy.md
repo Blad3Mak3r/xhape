@@ -6,7 +6,7 @@ This policy describes the Xhape desktop application. It does not cover third-par
 
 Xhape works with projects and media on your computer. A `.xhape` project can contain show information, notes, file paths and embedded media. Most imported media remains linked by path; generated speech is embedded when the project is saved. Xhape also stores preferences, recent project paths, recovery data and caches locally. Generated and imported voice recordings and their associated dialogue may be retained locally for recovery and undo. Files you save or collect to a shared folder or network drive are subject to that location's access controls.
 
-Xhape can use audio and video input devices when you select them. Recordings and project contents remain under your control; sharing a project or recording may disclose its contents and linked paths.
+Xhape can use audio and video input devices when you select them. A live input set to show only its people is processed on this computer; the component that does it (Microsoft's ONNX Runtime) can send usage data, and Xhape turns that off. Recordings and project contents remain under your control; sharing a project or recording may disclose its contents and linked paths.
 
 ## Network connections
 

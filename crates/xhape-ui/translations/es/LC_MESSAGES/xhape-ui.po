@@ -5715,6 +5715,10 @@ msgctxt "autosave.note"
 msgid "Also saves after 2 seconds without edits. These options travel with this project. Recovery copies contain no audio and do not replace Save."
 msgstr "También guarda tras 2 segundos sin ediciones. Estas opciones viajan con este proyecto. Las copias no contienen audio ni sustituyen a Guardar."
 
+msgctxt "cutout.failed"
+msgid "People only does not work on this computer: the input is shown whole."
+msgstr "Solo personas no funciona en este ordenador: la entrada se muestra entera."
+
 msgctxt "autosave.failed"
 msgid "Could not update the recovery copy. Save your project to protect your edits."
 msgstr "No se ha podido actualizar la copia de recuperación. Guarda el proyecto para proteger tus cambios."
@@ -9462,6 +9466,10 @@ msgstr "Hasta"
 msgctxt "vj.gen.sound"
 msgid "Sound"
 msgstr "Sonido"
+
+msgctxt "vj.gen.peopleOnly"
+msgid "People only"
+msgstr "Solo personas"
 
 msgctxt "vj.gen.lowBandwidth"
 msgid "Low bandwidth"

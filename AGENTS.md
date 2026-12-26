@@ -36,7 +36,7 @@ code is `crates/xhape-project/`.
 
 The backend writes a rotating `xhape.log` in the app's log folder and the Help menu opens that folder or exports a zip
 with the logs and a report of the system and devices. Use `log::info!`/`warn!`/`error!` for events, and **never log
-from an audio callback or `xhape-audio`/`xhape-ltc`/`xhape-click`/`xhape-mtc`/`xhape-midi`/`xhape-osc`/`xhape-video`/`xhape-render`/`xhape-text`/`xhape-capture`/`xhape-camera`/`xhape-ndi`/`xhape-spout`/`xhape-web`**: count in an atomic and let the `xhape-log`
+from an audio callback or `xhape-audio`/`xhape-ltc`/`xhape-click`/`xhape-mtc`/`xhape-midi`/`xhape-osc`/`xhape-video`/`xhape-render`/`xhape-text`/`xhape-capture`/`xhape-camera`/`xhape-cutout`/`xhape-ndi`/`xhape-spout`/`xhape-web`**: count in an atomic and let the `xhape-log`
 lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 
 ## Stack
@@ -72,6 +72,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 | `xhape-link` | The Ableton Link session of the VJ beat clock (`rusty_link`, built with CMake and libclang), and the pure mapping of its tempo and phase. |
 | `xhape-capture` | Live video inputs (cameras, capture cards) through FFmpeg's libavdevice: listing devices and a thread that keeps the newest picture, for the Live input generator. |
 | `xhape-camera` | The cameras of the web remote: the WebRTC sessions (`str0m`) with the browsers and their newest picture, for the Live input generator. |
+| `xhape-cutout` | Cutting people out of a live input without a green screen: a small model run on the GPU by ONNX Runtime and its WebGPU provider, both loaded at run time, on a thread per input. |
 | `xhape-ndi` | NDI sources in and screens out, through the NDI runtime installed on the computer, loaded at run time and never bundled; without it there is simply no NDI. |
 | `xhape-spout` | Spout sources in and screens out on Windows, through shared memory and Direct3D 11 textures; elsewhere it answers that there is nothing. |
 | `xhape-hardware` | Sampling of the computer load (CPU, memory, GPU) shown beside the VJ output; a counter a platform cannot report stays absent. |

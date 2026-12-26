@@ -53,6 +53,7 @@ pub use events::{Event, Events};
 pub use paths::Paths;
 pub use session::SharedSession;
 pub use xhape_audio::SharedAudio;
+pub use xhape_cutout::turn_telemetry_off as turn_cutout_telemetry_off;
 pub use xhape_ndi as ndi;
 
 pub struct App {

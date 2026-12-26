@@ -251,6 +251,7 @@ pub fn restore(app: &Weak<App>) {
     let mut screens = Vec::new();
     let mut revision = None;
     let mut awake = super::awake::Awake::default();
+    let mut cutout_failed = false;
     while !outputs.closing.load(Ordering::Relaxed) {
         let Some(app) = app.upgrade() else {
             return;
@@ -260,6 +261,11 @@ pub fn restore(app: &Weak<App>) {
             let name = path.file_name().unwrap_or(path.as_os_str());
             app.events()
                 .emit(Event::MediaFailed(name.to_string_lossy().into_owned()));
+        }
+        if !cutout_failed && let Some(why) = xhape_cutout::failure() {
+            cutout_failed = true;
+            log::warn!("cut-out: {why}");
+            app.events().emit(Event::CutoutFailed);
         }
         let session = Arc::clone(app.session());
         let update = {

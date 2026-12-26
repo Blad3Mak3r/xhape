@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -6,6 +7,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 use xhape_capture::{Capture, Request};
+use xhape_cutout::{Cutout, Picture};
 use xhape_project::playhead::Tick;
 
 use xhape_project::generator::{Generator, LiveSource};
@@ -189,6 +191,8 @@ pub struct VideoDeck {
     /// The open live inputs by device name, one for all the clips that show the same device. A
     /// device is closed when no clip shown uses it.
     lives: HashMap<String, Live>,
+    /// The people of the live inputs that a clip shows without the rest, by device name.
+    people: HashMap<String, People>,
     /// Players of clips that stopped playing, still open, the least recently stopped first, by clip id.
     idle: VecDeque<(String, VideoPlayer)>,
     /// Takes the players that are no longer wanted to a thread that drops them: dropping one waits
@@ -288,6 +292,55 @@ struct Live {
     /// The format asked, to open it again when a clip asks another.
     asked: Asked,
     frame: Option<Arc<Frame>>,
+}
+
+/// The people of a live input and the newest picture of them.
+#[derive(Default)]
+struct People {
+    cutout: Cutout,
+    frame: Option<Arc<Frame>>,
+}
+
+/// Marks the pictures of [`People`], so that a screen tells them from the whole ones.
+const CUT: u64 = 1 << 63;
+
+impl People {
+    /// The newest picture of only the people, given the newest one of the whole input. It is
+    /// `None` until the first is done, and `whole` where nobody can be cut out.
+    fn of(&mut self, whole: Arc<Frame>) -> Option<Arc<Frame>> {
+        if xhape_cutout::failure().is_some() {
+            return Some(whole);
+        }
+        self.cutout.offer(whole.index, move || Picture {
+            index: whole.index,
+            width: whole.width,
+            height: whole.height,
+            // Read there, off the thread that draws: it may be planes, or a texture of the GPU.
+            rgba: match whole.rgba() {
+                Cow::Borrowed(_) => Arc::clone(&whole.rgba),
+                Cow::Owned(rgba) => rgba.into(),
+            },
+        });
+        if let Some(cut) = self.cutout.latest()
+            && self.frame.as_ref().map(|f| f.index) != Some(cut.index | CUT)
+        {
+            self.frame = Some(Arc::new(Frame {
+                index: cut.index | CUT,
+                width: cut.width,
+                height: cut.height,
+                rgba: Arc::clone(&cut.rgba),
+                texture: None,
+                shared: None,
+                alpha: true,
+            }));
+        }
+        self.frame.clone()
+    }
+}
+
+/// Whether `generator` is the live input `device` with only its people.
+fn people_only(generator: Option<&Generator>, device: &str) -> bool {
+    matches!(generator, Some(Generator::LiveInput { device: named, people_only: true, .. }) if named == device)
 }
 
 /// What a live input reads: a device of this computer, what NDI or Spout shares, or a camera of the web remote.
@@ -391,6 +444,7 @@ impl VideoDeck {
             failures: Vec::new(),
             generated: HashMap::new(),
             lives: HashMap::new(),
+            people: HashMap::new(),
             idle: VecDeque::new(),
             closer,
             held: HashMap::new(),
@@ -502,6 +556,11 @@ impl VideoDeck {
                     generator.and_then(|of| asked(of, device)) == Some(live.asked)
                 })
         });
+        self.people.retain(|device, _| {
+            shown
+                .iter()
+                .any(|layer| people_only(layer.generator.as_ref(), device))
+        });
         shown
             .into_iter()
             .map(|mut layer| {
@@ -509,21 +568,29 @@ impl VideoDeck {
                     Some(Generator::Graph { .. }) => None,
                     Some(input @ Generator::LiveInput { device, .. }) => {
                         let asked = asked(input, device).unwrap_or_default();
-                        self.live(device, asked, size).or_else(|| {
-                            let moment = Moment {
-                                elapsed: Duration::ZERO,
-                                length: Duration::ZERO,
-                                beats: 0.0,
-                                size: (0, 0),
-                                outlines: scene.outlines,
-                                sound: scene.sound,
-                                clocks: scene.clocks,
-                            };
-                            let black = generate::picture(input, 0, moment);
-                            // Black is all of the composition, whatever the device's shape.
-                            layer.fit = VideoFit::Stretch;
-                            Some(Arc::new(black))
-                        })
+                        let whole = self.live(device, asked, size);
+                        if people_only(Some(input), device) {
+                            // With no picture there is nobody to show, and not a black one.
+                            whole.and_then(|whole| {
+                                self.people.entry(device.clone()).or_default().of(whole)
+                            })
+                        } else {
+                            whole.or_else(|| {
+                                let moment = Moment {
+                                    elapsed: Duration::ZERO,
+                                    length: Duration::ZERO,
+                                    beats: 0.0,
+                                    size: (0, 0),
+                                    outlines: scene.outlines,
+                                    sound: scene.sound,
+                                    clocks: scene.clocks,
+                                };
+                                let black = generate::picture(input, 0, moment);
+                                // Black is all of the composition, whatever the device's shape.
+                                layer.fit = VideoFit::Stretch;
+                                Some(Arc::new(black))
+                            })
+                        }
                     }
                     Some(generator) => {
                         let moment = Moment {
@@ -819,6 +886,7 @@ impl VideoDeck {
     /// Lets go of every camera, capture card and NDI or Spout source. One that is shown opens again.
     pub fn release_live(&mut self) {
         self.lives.clear();
+        self.people.clear();
     }
 
     /// Tries again the clips whose file failed to open: it may have been relinked.
@@ -1068,6 +1136,7 @@ mod tests {
             size: Default::default(),
             rate: Default::default(),
             low_bandwidth: false,
+            people_only: false,
             sound: false,
         };
         let shown = deck.pictures(
@@ -1078,6 +1147,27 @@ mod tests {
         );
         assert_eq!(shown[0].frame.as_ref().unwrap().rgba[..], [0, 0, 0, 255]);
         assert_eq!(shown[0].layer.fit, VideoFit::Stretch);
+    }
+
+    #[test]
+    fn a_live_input_with_only_its_people_shows_nothing_while_it_has_no_picture() {
+        let mut deck = VideoDeck::new(|_| None);
+        let input = Generator::LiveInput {
+            device: String::new(),
+            size: Default::default(),
+            rate: Default::default(),
+            low_bandwidth: false,
+            people_only: true,
+            sound: false,
+        };
+        let shown = deck.pictures(
+            vec![layer(input)],
+            (0, 0),
+            &Default::default(),
+            Scene::empty(),
+        );
+        assert!(shown[0].frame.is_none());
+        assert!(deck.people.is_empty());
     }
 
     #[test]

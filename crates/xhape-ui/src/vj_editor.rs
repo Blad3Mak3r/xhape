@@ -386,6 +386,10 @@ impl VjEditor {
             .set_message(self.say1("video.failed", name).into());
     }
 
+    pub(crate) fn cutout_failed(&self) {
+        self.data().set_message(self.say("cutout.failed").into());
+    }
+
     pub(crate) fn panic_failed(&self, what: &str) {
         self.data()
             .set_message(self.say1("panic.failed", what).into());

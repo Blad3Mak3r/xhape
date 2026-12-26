@@ -82,6 +82,7 @@ Other lines of the VJ output and monitor:
 
 | Line | Means |
 | --- | --- |
+| `cut-out: ...` | Once, when a live input with **People only** cannot cut anybody out: why (no graphics card for it, or its libraries are missing). The input is shown whole. |
 | `video output NAME: GPU ready in N ms on BACKEND (ADAPTER), shader compiler DXC` or `FXC ...` | Once per screen, when its GPU is ready. On DX12 it says which shader compiler it has; FXC (no `dxcompiler.dll` beside the executable) takes seconds, see [video.md](video.md). `VJ monitor: GPU ready in ...` is the same for the editor monitors. |
 | `draws with no frame: N timeout, N occluded, N outdated, N lost, N failed` | The draws of the last 10 s that gave no picture, by why. It ends every output line. |
 | `VJ output NAME: no frame presented in N s (N drawn); draws with no frame: ...` | Written once instead of the output line when a window presented nothing for a whole interval (white or black window). It says why. |
