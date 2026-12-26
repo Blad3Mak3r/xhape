@@ -456,6 +456,9 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | **Scrub** | | Click or drag on the strip to move the playhead. |
 | **Duration** | 0.1 s to 1 h, 10 s by default | For a still image or a generator only: the length the transport runs over. |
 
+A [Countdown](vj-generators.md#countdown-countdown) has a transport of its own: it lasts the time it counts, can only
+run or be paused, and holds at zero when it ends.
+
 A clip that does not play forwards at its own speed shows a badge on its cell. A video's sound follows the same
 playhead as its picture, backwards in reverse and silent while paused.
 
