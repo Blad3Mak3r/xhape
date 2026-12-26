@@ -199,7 +199,8 @@ export component LayerFader inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.horizontal ? MouseCursor.ew-resize : MouseCursor.ns-resize;
         function at() -> float {
-            return clamp(root.horizontal ? self.mouse-x / self.width : 1 - self.mouse-y / self.height, 0, 1);
+            // The middle of the handle goes under the pointer.
+            return clamp(((root.horizontal ? self.mouse-x : self.height - self.mouse-y) - 7px) / max(1px, root.run), 0, 1);
         }
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
