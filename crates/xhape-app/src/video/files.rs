@@ -15,7 +15,7 @@ use crate::{App, Event, SharedSession};
 use xhape_audio::{AudioError, Decoded, SharedAudio};
 use xhape_project::mapping::FixtureLibrary;
 use xhape_project::{
-    Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup,
+    Project, ProjectError, ProjectState, Result, VideoAsset, VideoClipOp, VideoLookup, media_kind,
 };
 
 /// What the timeline needs of a video: its length and rate, and what to say about it.
@@ -33,6 +33,8 @@ pub struct VideoProbe {
     pub still: bool,
     /// A still that is an SVG: an image drawn as vectors.
     pub vector: bool,
+    /// Only sound: it has no size, and its frames are the engine's samples.
+    pub sound: bool,
 }
 
 impl VideoProbe {
@@ -135,8 +137,12 @@ impl VideoProbes {
             return Ok(known);
         }
         let path = self.resolve(session, asset, wait)?;
-        let info = xhape_video::info(&path)
-            .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
+        let info = if asset.is_sound() {
+            xhape_video::sound_info(&path)
+        } else {
+            xhape_video::info(&path)
+        }
+        .map_err(|err| ProjectError::Invalid(format!("{}: {err}", asset.name)))?;
         let probe = VideoProbe {
             frames: info.frames,
             rate_num: info.rate.num,
@@ -146,6 +152,7 @@ impl VideoProbes {
             codec: info.codec.clone(),
             still: info.frames == 1,
             vector: info.codec == "svg",
+            sound: asset.is_sound(),
         };
         self.known
             .lock()
@@ -462,7 +469,6 @@ impl App {
         asset: &VideoAsset,
     ) -> std::result::Result<Option<Vec<i8>>, String> {
         const BINS: u64 = 512;
-        const BLOCK: u64 = 48_000;
         let info = self.video_probe(asset).map_err(|err| err.to_string())?;
         if info.still || info.seconds() <= 0.0 {
             return Ok(None);
@@ -482,27 +488,9 @@ impl App {
         } else {
             total.min(reader.frames())
         };
-        let mut peaks = Vec::with_capacity(BINS as usize * 2);
-        for bin in 0..BINS {
-            let mut from = total * bin / BINS;
-            let end = (total * (bin + 1) / BINS).min(audio_end);
-            let mut low = 0i16;
-            let mut high = 0i16;
-            while from < end {
-                let count = (end - from).min(BLOCK);
-                let samples = reader
-                    .read(from, count as usize)
-                    .map_err(|err| err.to_string())?;
-                for sample in samples {
-                    low = low.min(sample);
-                    high = high.max(sample);
-                }
-                from += count;
-            }
-            peaks.push((low >> 8) as i8);
-            peaks.push((high >> 8) as i8);
-        }
-        Ok(Some(peaks))
+        read_peaks(&mut reader, BINS, total, audio_end, u64::MAX)
+            .map(Some)
+            .map_err(|err| err.to_string())
     }
 
     /// Adds, moves or removes a slice of the video output (see [`xhape_project::mapping`]); the
@@ -844,6 +832,7 @@ fn thumbs_jpeg(
         None => {
             let path = probes.resolve(session, asset, true)?;
             let made = match chosen {
+                _ if asset.is_sound() => sound_poster(&path),
                 Some(at) => xhape_video::poster_at(&path, at),
                 None if vj => xhape_video::poster(&path),
                 None => xhape_video::thumbnails_with(&path, progress),
@@ -880,13 +869,92 @@ pub enum MediaKind {
 /// Up to two seconds of the start of a video, as a JPEG strip with what describes it, for the preview of a
 /// hover in the media browser.
 pub fn hover_jpeg(path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
+    if media_kind(path) == Some(xhape_project::MediaKind::Audio) {
+        return poster_jpeg(path);
+    }
     strip_jpeg(path, xhape_video::hover_preview(path))
 }
 
 /// The still picture of a file of the media library as a JPEG, with what describes it (see [`VideoThumbs`], whose
 /// `data` is empty), for a UI that decodes the picture itself.
 pub fn poster_jpeg(path: &Path) -> Result<(VideoThumbs, Vec<u8>)> {
+    if media_kind(path) == Some(xhape_project::MediaKind::Audio) {
+        return strip_jpeg(path, sound_poster(path));
+    }
     strip_jpeg(path, xhape_video::poster(path))
+}
+
+/// The lowest and highest sample, as signed bytes, of each of `bins` equal parts of `total` engine frames of sound;
+/// what is past `end` is silence. At most the first `most` frames of a part are read.
+fn read_peaks(
+    reader: &mut xhape_video::AudioReader,
+    bins: u64,
+    total: u64,
+    end: u64,
+    most: u64,
+) -> std::result::Result<Vec<i8>, xhape_video::VideoError> {
+    const BLOCK: u64 = 48_000;
+    let mut peaks = Vec::with_capacity(bins as usize * 2);
+    for bin in 0..bins {
+        let mut from = total * bin / bins;
+        let end = (total * (bin + 1) / bins)
+            .min(end)
+            .min(from.saturating_add(most));
+        let (mut low, mut high) = (0i16, 0i16);
+        while from < end {
+            let count = (end - from).min(BLOCK);
+            for sample in reader.read(from, count as usize)? {
+                low = low.min(sample);
+                high = high.max(sample);
+            }
+            from += count;
+        }
+        peaks.push((low >> 8) as i8);
+        peaks.push((high >> 8) as i8);
+    }
+    Ok(peaks)
+}
+
+/// The picture of a file that is only sound: its waveform, over black. A tenth of a second of each column is read, so
+/// a set of an hour takes no longer than a song.
+fn sound_poster(path: &Path) -> std::result::Result<xhape_video::Thumbs, xhape_video::VideoError> {
+    use crate::timeline_view::tiles::{Peaks, TileReq, draw_wave};
+    const WIDTH: u32 = 320;
+    let height = xhape_video::POSTER_HEIGHT;
+    let mut reader =
+        xhape_video::AudioReader::open(path)?.ok_or(xhape_video::VideoError::NoSound)?;
+    let total = reader.frames();
+    let values = read_peaks(&mut reader, u64::from(WIDTH), total, total, 4_800)?;
+    let mut tile = draw_wave(
+        &Peaks {
+            per_second: WIDTH,
+            values,
+        },
+        &TileReq::Wave {
+            asset: String::new(),
+            x0: 0,
+            x1: WIDTH,
+            height,
+            scale: 1,
+            px_per_second: f64::from(WIDTH).to_bits(),
+            start_seconds: 0.0f64.to_bits(),
+            color: [198, 243, 165],
+        },
+    );
+    for pixel in tile.rgba.as_chunks_mut::<4>().0 {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            *channel = (u16::from(*channel) * alpha / 255) as u8;
+        }
+    }
+    Ok(xhape_video::Thumbs {
+        width: tile.width,
+        height: tile.height,
+        count: 1,
+        every: 1,
+        seconds: 0.0,
+        jpeg: xhape_video::jpeg(&tile.rgba, tile.width as u16, tile.height as u16)?,
+    })
 }
 
 fn strip_jpeg(

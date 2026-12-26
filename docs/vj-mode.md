@@ -42,7 +42,7 @@ Each reading updates once a second. An unavailable reading does not stop the oth
 | **Columns** | The columns of a deck, up to 64. A new show starts with 8. Launching a column starts every clip in it at once. |
 | **Decks** | Sets of columns, up to 32, switched by tabs under the grid while the layers stay. The **‹** and **›** buttons or the Deck menu change deck. |
 | **Global layers** | A layer added as global keeps its clips in slots that are the same in every deck, so they stay when the deck changes. |
-| **Clips** | A video, a still image (an SVG is drawn as vectors, see [SVG](video.md#svg)) or a [generator](vj-generators.md), at most one per cell. |
+| **Clips** | A video, a still image (an SVG is drawn as vectors, see [SVG](video.md#svg)), a [sound](#sound-clips) or a [generator](vj-generators.md), at most one per cell. |
 
 The strip above the layers has three live controls. **X** ejects all active clips over their respective layer
 transitions and is disabled when no active clip can be ejected. **B** (Blackout) turns the composition picture black
@@ -50,8 +50,8 @@ while the clips and their audio continue. Press it again to restore the picture.
 layer's picture and sound by the same factor, keeping
 the individual layer settings. Right-click it to return it to full. The composition master and blackout are live settings.
 
-Import media with **Ctrl+I** or the **Import** button of the **Media** panel (videos and still images: PNG, JPEG, WebP,
-BMP, TIFF, GIF, SVG). The **Media** panel's button only adds the files to the project's media (linked by path, with their
+Import media with **Ctrl+I** or the **Import** button of the **Media** panel (videos, still images: PNG, JPEG, WebP,
+BMP, TIFF, GIF, SVG, and [sounds](#sound-clips)). The **Media** panel's button only adds the files to the project's media (linked by path, with their
 thumbnails and loading bar in the panel) and places them on no clip; **Ctrl+I** and the layer menu's import also put
 each file in the layer's first empty cell.
 
@@ -71,7 +71,7 @@ and **Favorites** filters. Click a file's star to save it in this computer's
 library. Xhape brings over older project favorites whose linked files are available when the library opens.
 Files embedded in a project keep their favorites in the **Project** tab, since they have no linked path.
 Hover over a file to preview it. Videos loop a short section from the start without sound.
-Images stay still. **Expand** gives the library more room and temporarily clears it from view when dragging to the grid.
+Images stay still and a sound shows its waveform. **Expand** gives the library more room and temporarily clears it from view when dragging to the grid.
 A file is linked to the project only when dropped onto the grid. The same file reuses its project asset, and the drop
 can be undone in one step.
 
@@ -123,7 +123,7 @@ and **Reset thumbnail** goes back to the automatic one. Both are steps of the un
 Each drop is one step of the undo history (`dropClips` in the backend). You can also drag files from the file explorer
 straight onto the grid with the same targets: the first goes where you drop and each next one to its right, with new
 columns for the ones past the last column, and the gap line or the cell under the pointer lights up. Files that are not
-videos or images are left out, and the status bar says how many (`project_drop_vj`).
+videos, images or sounds are left out, and the status bar says how many (`project_drop_vj`).
 
 A clip lands in its cell at once, with a loader over it, while Xhape opens the file, makes its thumbnail and opens its
 sound in the background; the grid stays usable and the clip can already be launched. When the loader goes, the clip
@@ -136,6 +136,17 @@ within a budget of 64 MiB for all clips together, however many have sound. A ver
 region far from the start, or a slow disk or network drive can outrun the reading: that part is silent for a moment
 and the log says so (see [Diagnostics](diagnostics.md#streamed-sound)).
 Generators are in the **Generators** tab of the browser, and effects in the **Effects** tab.
+
+### Sound clips
+
+A sound file (WAV, AIFF, FLAC, MP3 or OGG) is a clip too: import it, drop it from the file explorer or drag it from the
+**Media** panel, where the **Sound** filter lists only those. Its cell shows its waveform. It launches, waits for the beat, repeats,
+follows the tempo, fades with the layer's transition and moves on with the autopilot as a video does, and it is heard at the
+level of its layer's **A** and **M** faders. It has no picture: its layer shows nothing while it plays, so the layers below are seen
+through it, and the clip has no size, position, effects or thumbnail to choose. The cover inside a song is not shown.
+
+A layer plays one clip at a time, so give the sounds a layer of their own to keep them playing under the videos. It needs an audio
+output, as the sound of a video does. A show with sound clips opens in an older Xhape, which marks them as failed.
 
 ### Live input
 
@@ -470,6 +481,8 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 
 A [Countdown](vj-generators.md#countdown-countdown) has a transport of its own: it lasts the time it counts, can only
 run or be paused, and holds at zero when it ends.
+
+A [sound clip](#sound-clips) has the transport of a video.
 
 A clip that does not play forwards at its own speed shows a badge on its cell. A video's sound follows the same
 playhead as its picture, backwards in reverse and silent while paused.

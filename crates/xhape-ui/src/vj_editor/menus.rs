@@ -424,7 +424,11 @@ impl VjEditor {
                 });
                 let video =
                     browse::on_disk(state.document.project(), &state.library.offline, &clip.id);
-                editor::vj_clip_rows(trigger, fit, can_paste, video, thumbnail)
+                let sound = found.is_some_and(|(_, found)| {
+                    let videos = &state.document.project().videos;
+                    videos.iter().any(|v| v.id == found.asset && v.is_sound())
+                });
+                editor::vj_clip_rows(trigger, fit, can_paste, video, thumbnail, sound)
             }
         };
         self.show_context(&mut state, rows);

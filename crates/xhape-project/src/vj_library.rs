@@ -43,6 +43,7 @@ pub enum LibraryKind {
     All,
     Video,
     Image,
+    Sound,
 }
 
 /// A linked folder, and whether it cannot be read now.
@@ -63,6 +64,7 @@ pub struct LibraryItem {
     pub path: PathBuf,
     pub name: String,
     pub still: bool,
+    pub sound: bool,
     pub favorite: bool,
     pub offline: bool,
 }
@@ -94,16 +96,12 @@ fn scan(path: &Path) -> std::io::Result<FolderScan> {
             if kind.is_dir() {
                 found.subfolders.insert(path.clone());
                 pending.push(path);
-            } else if kind.is_file() && library_kind(&path).is_some() {
+            } else if kind.is_file() && media_kind(&path).is_some() {
                 found.items.insert(path);
             }
         }
     }
     Ok(found)
-}
-
-fn library_kind(path: &Path) -> Option<MediaKind> {
-    media_kind(path).filter(|kind| *kind != MediaKind::Audio)
 }
 
 impl VjLibrary {
@@ -115,7 +113,7 @@ impl VjLibrary {
             .filter(|video| video.favorite)
             .filter_map(|video| video.link.as_ref())
             .filter_map(|link| Path::new(&link.path).canonicalize().ok())
-            .filter(|path| path.is_file() && library_kind(path).is_some())
+            .filter(|path| path.is_file() && media_kind(path).is_some())
         {
             if self.migrated.insert(path.clone()) {
                 self.migrated_online.insert(path.clone());
@@ -202,20 +200,22 @@ impl VjLibrary {
         let mut items: Vec<_> = paths
             .into_iter()
             .filter_map(|path| {
-                let still = library_kind(path)? == MediaKind::Image;
+                let is = media_kind(path)?;
                 let favorite = self.favorites.get(path).copied().unwrap_or_default();
                 let name = path.file_name()?.to_str()?.to_owned();
                 ((!favorites || favorite)
                     && (query.is_empty() || name.to_lowercase().contains(&query))
                     && match kind {
                         LibraryKind::All => true,
-                        LibraryKind::Video => !still,
-                        LibraryKind::Image => still,
+                        LibraryKind::Video => is == MediaKind::Video,
+                        LibraryKind::Image => is == MediaKind::Image,
+                        LibraryKind::Sound => is == MediaKind::Audio,
                     })
                 .then(|| LibraryItem {
                     path: path.clone(),
                     name,
-                    still,
+                    still: is == MediaKind::Image,
+                    sound: is == MediaKind::Audio,
                     favorite,
                     offline: !(self.migrated_online.contains(path)
                         || self.folders.values().any(|scan| {
@@ -301,6 +301,7 @@ mod tests {
         fs::write(&clip, []).unwrap();
         fs::write(&still, []).unwrap();
         fs::write(root.join("notes.txt"), []).unwrap();
+        fs::write(root.join("Loop.wav"), []).unwrap();
 
         let mut library = VjLibrary::default();
         library
@@ -315,6 +316,9 @@ mod tests {
                 .len(),
             2
         );
+        let sounds = library.view("", LibraryKind::Sound, false, None).items;
+        assert_eq!(sounds.len(), 1);
+        assert!(sounds[0].sound && !sounds[0].still);
         let scoped = library.view("sky", LibraryKind::All, false, Some(&subfolder));
         assert_eq!(scoped.items.len(), 1);
         assert_eq!(scoped.items[0].path, clip);

@@ -63,7 +63,7 @@ impl App {
         Ok(DropPlaced { state, skipped })
     }
 
-    /// Puts video files and images on the VJ grid layer `layer` as one drop at `at` (see
+    /// Puts video files, images and sounds on the VJ grid layer `layer` as one drop at `at` (see
     /// [`xhape_project::VjOp::DropClips`]), with new columns for the files that find no cell. What
     /// is not media, or does not open, is counted as left out.
     pub fn project_drop_vj(
@@ -87,7 +87,7 @@ impl App {
         })
     }
 
-    /// Adds video files and images to the project's media without placing them anywhere, in one
+    /// Adds video files, images and sounds to the project's media without placing them anywhere, in one
     /// undo step. What is not media is counted as left out.
     pub fn project_add_vj_media(&self, project: Project, paths: &[PathBuf]) -> Result<DropPlaced> {
         log::info!("{} files added to the media", paths.len());
@@ -133,12 +133,12 @@ fn stage(
     Some(Staged { media, frames })
 }
 
-/// The files of `paths` that are a video or an image by their extension. Whether FFmpeg opens one
+/// The files of `paths` that are a video, an image or a sound by their extension. Whether FFmpeg opens one
 /// is found out in the background, where an unreadable clip is marked as failed.
 fn grid_media(paths: &[PathBuf]) -> Vec<PathBuf> {
     paths
         .iter()
-        .filter(|path| matches!(media_kind(path), Some(MediaKind::Video | MediaKind::Image)))
+        .filter(|path| media_kind(path).is_some())
         .cloned()
         .collect()
 }
@@ -153,7 +153,9 @@ mod tests {
             PathBuf::from("/nowhere/clip.mp4"),
             PathBuf::from("/nowhere/notes.txt"),
             PathBuf::from("/nowhere/logo.png"),
+            PathBuf::from("/nowhere/song.mp3"),
         ];
-        assert_eq!(grid_media(&paths), [paths[0].clone(), paths[2].clone()]);
+        let kept = [paths[0].clone(), paths[2].clone(), paths[3].clone()];
+        assert_eq!(grid_media(&paths), kept);
     }
 }

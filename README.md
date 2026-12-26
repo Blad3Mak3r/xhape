@@ -70,7 +70,7 @@ Launch clips by hand, mix layers into one composition and send it to your screen
 
 - **Clip grid.** Up to 16 layers and 64 columns per deck, with up to 32 decks switched by tabs. Global layers keep
   their clips across decks. Launch a clip or a whole column, and quantize launches to the beat, bar or N bars.
-- **Clips.** Videos, still images (SVG is drawn as vectors), generators and live inputs, with a per-clip transport,
+- **Clips.** Videos, still images (SVG is drawn as vectors), sounds, generators and live inputs, with a per-clip transport,
   transform (position, scale, rotation, anchor) and crop.
 - **Groups, crossfader and master controls.** Layer groups, an A/B crossfader, eject, blackout and a composition master.
 - **Autopilot.** A layer plays its clips one after the other by itself: next, previous or random, each

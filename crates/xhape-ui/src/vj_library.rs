@@ -373,6 +373,7 @@ impl LibraryView {
             None => String::new(),
             Some(Badge::Vector) => (say.plain)("vj.media.vector"),
             Some(Badge::Still) => (say.plain)("vj.media.still"),
+            Some(Badge::Sound) => (say.plain)("vj.media.kind.sound"),
             Some(Badge::Length(clock)) => clock.clone(),
         };
         let state_text = match tile.state {

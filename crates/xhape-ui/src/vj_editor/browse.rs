@@ -12,7 +12,7 @@ use xhape_app::vj_view::cells::{self, Media};
 use xhape_app::vj_view::folders::{Folders, Source};
 use xhape_app::vj_view::inspector::{Focus, Tab as Inspected};
 use xhape_app::vj_view::library::{self, Badge, Dragged, Entry, Kind, Picture, Tab};
-use xhape_project::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
+use xhape_project::media::{AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use xhape_project::vj::EffectTarget;
 use xhape_project::vj_library::{LibraryKind, LibraryOp};
 
@@ -423,6 +423,7 @@ impl VjEditor {
                 Kind::All => LibraryKind::All,
                 Kind::Video => LibraryKind::Video,
                 Kind::Image => LibraryKind::Image,
+                Kind::Sound => LibraryKind::Sound,
             };
             (
                 op,
@@ -495,7 +496,10 @@ impl VjEditor {
                 // Pictures stay still; a file that is not ready has nothing to play.
                 Some(Entry::Tile(tile))
                     if tile.state == Media::Ready
-                        && !matches!(tile.badge, Some(Badge::Still | Badge::Vector)) =>
+                        && !matches!(
+                            tile.badge,
+                            Some(Badge::Still | Badge::Vector | Badge::Sound)
+                        ) =>
                 {
                     match (&tile.picture, &tile.asset) {
                         (Picture::File(path), _) => {
@@ -596,12 +600,14 @@ impl VjEditor {
                 let all: Vec<&str> = VIDEO_EXTENSIONS
                     .iter()
                     .chain(IMAGE_EXTENSIONS)
+                    .chain(AUDIO_EXTENSIONS)
                     .copied()
                     .collect();
                 rfd::FileDialog::new()
                     .add_filter("Media", &all)
                     .add_filter("Video", VIDEO_EXTENSIONS)
                     .add_filter("Image", IMAGE_EXTENSIONS)
+                    .add_filter("Sound", AUDIO_EXTENSIONS)
                     .pick_files()
                     .unwrap_or_default()
             },
