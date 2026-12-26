@@ -177,7 +177,7 @@ like one line of a [Text Block](#text-block-text), with the same fonts.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
-| Time (HH:MM:SS) | 00:00:01 to 99:59:59 | 00:05:00 | How long it counts, which is also how long the clip lasts. The first parts can be left out: `10:00` is ten minutes and `90` a minute and a half. |
+| Time (HH:MM:SS) | 1 second to 99:59:59 | 5:00 | How long it counts, which is also how long the clip lasts, and the parts the clock shows. |
 | Font | any installed family | Inter | The font family. |
 | Style | Regular, Bold, Italic, Bold Italic | Bold | The face of the family. |
 | Size | 0.01 to 2 | 0.25 | Height of the font as a share of the composition's height. |
@@ -187,8 +187,23 @@ like one line of a [Text Block](#text-block-text), with the same fonts.
 | Rotation | -360 to 360° | 0° | Turn of the clock, clockwise. |
 | Spacing X (tracking) | -0.5 to 2 em | 0 | Extra space between the characters. |
 
-The clock always shows hours, minutes and seconds. Every digit takes the same room, whatever the font, so the clock does
-not shake as it counts.
+### The format of the time
+
+The clock shows the parts the time has, from the start to zero. Type seconds alone, minutes and seconds, or hours,
+minutes and seconds:
+
+| Typed | Clock |
+| --- | --- |
+| `45` | 45, 44, 43 … 0 |
+| `120` or `2:00` | 2:00, 1:59, 1:58 … 0:00 |
+| `2:00:00` or `7200` | 2:00:00, 1:59:59, 1:59:58 … 0:00:00 |
+
+- The first part can hold more than its unit and is carried over: `90:00` becomes 1:30:00.
+- The parts after a colon are two digits from 00 to 59. Anything else, such as `1:75`, `1:5` or letters, is refused with
+  a message and the time stays as it was.
+- A first part of zero is kept, so `0:05:00` shows the hours all along.
+
+Every digit takes the same room, whatever the font, so the clock does not shake as it counts.
 
 ### The transport of a countdown
 
@@ -197,7 +212,7 @@ counts, so its clip has no Duration, Speed, Tempo or Region, and its speed canno
 has these controls:
 
 - **Direction**: Forward or Pause. Pausing stops the clock where it is.
-- **At the end**: **Hold** (the default) stays at 00:00:00 until another clip replaces it, **Once** shows nothing from
+- **At the end**: **Hold** (the default) stays at zero until another clip replaces it, **Once** shows nothing from
   then on, and **Loop** starts the count over. The layer's autopilot goes on to the next clip at zero in all three.
 - The **strip** and the **cues**, which move the clock to another moment of the count.
 

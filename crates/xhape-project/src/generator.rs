@@ -433,7 +433,7 @@ pub enum Generator {
         #[serde(default)]
         advance: u32,
     },
-    /// A clock that counts down `time` (`HH:MM:SS`) to zero over a transparent background, drawn as
+    /// A clock that counts down `time` (`H:MM:SS`, `M:SS` or seconds, the parts it shows) to zero over a transparent background, drawn as
     /// one line of a [`Generator::Text`] with the same settings. The clip lasts `time` exactly: its
     /// transport is fixed (see `Clip::follow_time`).
     #[serde(rename_all = "camelCase")]
@@ -665,7 +665,7 @@ fn text_size() -> f32 {
 }
 
 fn countdown_time() -> String {
-    "00:05:00".into()
+    "5:00".into()
 }
 
 fn countdown_size() -> f32 {
@@ -675,25 +675,40 @@ fn countdown_size() -> f32 {
 /// The longest countdown, in seconds: 99:59:59.
 const MAX_COUNTDOWN: u32 = 99 * 3600 + 59 * 60 + 59;
 
-/// The seconds of a typed time: `HH:MM:SS`, or only its last parts, so `5:00` is five minutes and `90` ninety
-/// seconds. `None` when it is not a time from one second to 99:59:59.
-fn countdown_seconds(time: &str) -> Option<u32> {
+/// A typed time as its seconds and how many parts it shows: `H:MM:SS`, `M:SS` or only seconds. The first part may
+/// hold more than its unit, so `120` is two minutes and shows `2:00`; the others are two digits up to 59. `None`
+/// when it is not a time from one second to 99:59:59.
+fn countdown_seconds(time: &str) -> Option<(u32, usize)> {
     let parts: Vec<&str> = time.trim().split(':').collect();
     if parts.len() > 3 {
         return None;
     }
-    let seconds = parts.iter().try_fold(0u32, |sum, part| {
+    let seconds = parts.iter().enumerate().try_fold(0u32, |sum, (i, part)| {
         let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-        let part: u32 = digits.then(|| part.parse().ok())??;
-        sum.checked_mul(60)?.checked_add(part)
+        let value: u32 = digits.then(|| part.parse().ok())??;
+        if i > 0 && (part.len() != 2 || value > 59) {
+            return None;
+        }
+        sum.checked_mul(60)?.checked_add(value)
     })?;
-    (1..=MAX_COUNTDOWN).contains(&seconds).then_some(seconds)
+    let needed = match seconds {
+        0..60 => 1,
+        60..3600 => 2,
+        _ => 3,
+    };
+    (1..=MAX_COUNTDOWN)
+        .contains(&seconds)
+        .then_some((seconds, parts.len().max(needed)))
 }
 
-/// `seconds` as `HH:MM:SS`.
-fn clock(seconds: u64) -> String {
+/// `seconds` in the last `parts` of `H:MM:SS`, the first of them without a zero before it.
+fn clock(seconds: u64, parts: usize) -> String {
     let (minutes, s) = (seconds / 60, seconds % 60);
-    format!("{:02}:{:02}:{s:02}", minutes / 60, minutes % 60)
+    match parts {
+        1 => s.to_string(),
+        2 => format!("{minutes}:{s:02}"),
+        _ => format!("{}:{:02}:{s:02}", minutes / 60, minutes % 60),
+    }
 }
 
 impl Generator {
@@ -846,9 +861,9 @@ impl Generator {
         // The smallest rate and width that still flash.
         const LEAST: f32 = 0.01;
         if let Self::Countdown { time, .. } = &mut self
-            && let Some(seconds) = countdown_seconds(time)
+            && let Some((seconds, parts)) = countdown_seconds(time)
         {
-            *time = clock(seconds.into());
+            *time = clock(seconds.into(), parts);
         }
         match &mut self {
             Self::Strobe { rate, width, .. } => {
@@ -1007,7 +1022,7 @@ impl Generator {
             && (countdown_seconds(time).is_none() || bad_name(font) || bad_name(style))
         {
             return Err(ProjectError::Invalid(
-                "a countdown needs a time HH:MM:SS from 00:00:01 to 99:59:59 and a font without control characters".into(),
+                "a countdown needs a time such as 120, 2:00 or 2:00:00, up to 99:59:59, and a font without control characters".into(),
             ));
         }
         let fine = match *self {
@@ -1109,17 +1124,24 @@ impl Generator {
     /// How many seconds a countdown counts, which is how long its clip lasts; `None` for another generator.
     pub fn countdown(&self) -> Option<u32> {
         match self {
-            Self::Countdown { time, .. } => countdown_seconds(time),
+            Self::Countdown { time, .. } => countdown_seconds(time).map(|(seconds, _)| seconds),
             _ => None,
         }
     }
 
     /// What a countdown shows `elapsed` after its start: the seconds left, the last one until it is over, and
-    /// zero from then on; `None` for another generator.
+    /// zero from then on, with the parts its time has all the way; `None` for another generator.
     pub fn time_left(&self, elapsed: Duration) -> Option<String> {
-        let total = Duration::from_secs(self.countdown()?.into());
+        let Self::Countdown { time, .. } = self else {
+            return None;
+        };
+        let (seconds, parts) = countdown_seconds(time)?;
+        let total = Duration::from_secs(seconds.into());
         let left = total.saturating_sub(elapsed);
-        Some(clock(left.as_secs() + u64::from(left.subsec_nanos() > 0)))
+        Some(clock(
+            left.as_secs() + u64::from(left.subsec_nanos() > 0),
+            parts,
+        ))
     }
 }
 
@@ -1636,40 +1658,74 @@ mod tests {
         }
     }
 
+    fn countdown(time: &str) -> Generator {
+        serde_json::from_value(serde_json::json!({ "kind": "countdown", "time": time })).unwrap()
+    }
+
     #[test]
-    fn a_countdown_should_take_a_time_typed_short_and_refuse_what_is_not_one() {
-        for (typed, seconds) in [
-            ("00:10:00", Some(600)),
-            ("5:00", Some(300)),
-            ("90", Some(90)),
-            (" 01:00:00 ", Some(3600)),
-            ("00:90:00", Some(5400)),
-            ("99:59:59", Some(359_999)),
-            ("100:00:00", None),
-            ("00:00:00", None),
-            ("", None),
-            ("1:", None),
-            ("-5", None),
-            ("1:2:3:4", None),
-            ("99999999999", None),
+    fn a_countdown_should_take_the_formats_of_a_time_and_refuse_the_rest() {
+        for (typed, time, seconds) in [
+            ("45", "45", 45),
+            ("60", "1:00", 60),
+            ("120", "2:00", 120),
+            ("7200", "2:00:00", 7200),
+            ("2:00", "2:00", 120),
+            ("02:00", "2:00", 120),
+            ("0:45", "0:45", 45),
+            ("90:00", "1:30:00", 5400),
+            (" 2:00:00 ", "2:00:00", 7200),
+            ("00:05:00", "0:05:00", 300),
+            ("99:59:59", "99:59:59", 359_999),
         ] {
-            assert_eq!(countdown_seconds(typed), seconds, "{typed:?}");
+            let tidy = countdown(typed).tidy();
+            assert!(tidy.validate().is_ok(), "{typed:?}");
+            assert_eq!(tidy, countdown(time), "{typed:?}");
+            assert_eq!(tidy.countdown(), Some(seconds), "{typed:?}");
+        }
+        for typed in [
+            "",
+            "soon",
+            "0",
+            "0:00",
+            "1:",
+            ":30",
+            "1:5",
+            "1:60",
+            "1:60:00",
+            "1:00:75",
+            "1:005",
+            "-5",
+            "1.5",
+            "1:2:3:4",
+            "100:00:00",
+            "360000",
+            "99999999999",
+        ] {
+            assert!(countdown(typed).tidy().validate().is_err(), "{typed:?}");
         }
     }
 
     #[test]
-    fn a_countdown_should_show_every_second_whole_and_stay_at_zero() {
-        let countdown: Generator =
-            serde_json::from_str(r#"{"kind":"countdown","time":"1:00:01"}"#).unwrap();
-        let at = |ms| countdown.time_left(Duration::from_millis(ms)).unwrap();
-        assert_eq!(at(0), "01:00:01");
-        assert_eq!(at(999), "01:00:01");
-        assert_eq!(at(1000), "01:00:00");
-        assert_eq!(at(1001), "01:00:00");
-        assert_eq!(at(2000), "00:59:59");
-        assert_eq!(at(3_600_999), "00:00:01");
-        assert_eq!(at(3_601_000), "00:00:00");
-        assert_eq!(at(9_000_000), "00:00:00");
+    fn a_countdown_should_show_the_parts_of_its_time_down_to_zero() {
+        let shown = |time: &str, ms| {
+            countdown(time)
+                .time_left(Duration::from_millis(ms))
+                .unwrap()
+        };
+        assert_eq!(
+            [0, 999, 1000, 1001, 2000, 61_000, 120_000, 900_000].map(|ms| shown("120", ms)),
+            [
+                "2:00", "2:00", "1:59", "1:59", "1:58", "0:59", "0:00", "0:00"
+            ]
+        );
+        assert_eq!(
+            [0, 1000, 2000, 7_199_001, 7_200_000].map(|ms| shown("2:00:00", ms)),
+            ["2:00:00", "1:59:59", "1:59:58", "0:00:01", "0:00:00"]
+        );
+        assert_eq!(
+            [0, 36_000, 45_000].map(|ms| shown("45", ms)),
+            ["45", "9", "0"]
+        );
         assert_eq!(Generator::Bars.time_left(Duration::ZERO), None);
     }
 }

@@ -290,7 +290,7 @@ fn a_countdown_should_last_its_time_and_keep_its_transport() {
     project.validate().unwrap();
     assert_eq!(shown(&project).duration, 300.0);
     assert_eq!(shown(&project).direction, Direction::Pause);
-    assert_eq!(shown(&project).generator, Some(countdown("00:05:00")));
+    assert_eq!(shown(&project).generator, Some(countdown("5:00")));
 
     // What would make it last another time is refused.
     let id = || clip.clone();
