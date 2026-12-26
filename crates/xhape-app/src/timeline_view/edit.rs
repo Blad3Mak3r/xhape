@@ -748,6 +748,13 @@ pub enum Request {
         at: u64,
         track_name: String,
     },
+    /// A clip that shows `text` at `at`, on a video track or on another one (see `ItemOp::AddText`).
+    AddText {
+        track: Option<String>,
+        at: u64,
+        text: String,
+        track_name: String,
+    },
     /// An empty track of a kind, named `name`.
     AddTrack {
         kind: NewTrack,
@@ -918,11 +925,26 @@ impl Request {
         )
     }
 
-    /// Whether it puts new items on the timeline that are copies of others, which are then the ones selected.
-    pub fn adds_copies(&self) -> bool {
+    /// Whether it puts new items on the timeline that are then the ones selected: copies of others, or a text.
+    pub fn selects_new(&self) -> bool {
         matches!(
             self,
-            Self::Paste { .. } | Self::Item(ItemOp::DuplicateClip { .. })
+            Self::Paste { .. } | Self::AddText { .. } | Self::Item(ItemOp::DuplicateClip { .. })
+        )
+    }
+
+    /// Whether it changes only how a clip looks, which nothing that is heard follows.
+    pub fn only_looks(&self) -> bool {
+        matches!(
+            self,
+            Self::Item(
+                ItemOp::SetClipText { .. }
+                    | ItemOp::AddClipEffect { .. }
+                    | ItemOp::RemoveClipEffect { .. }
+                    | ItemOp::MoveClipEffect { .. }
+                    | ItemOp::ToggleClipEffect { .. }
+                    | ItemOp::SetClipEffect { .. }
+            )
         )
     }
 }
@@ -1124,6 +1146,22 @@ impl App {
                     ItemOp::AddNote {
                         track_id: track,
                         at: at as f64,
+                        track_name,
+                    },
+                )
+                .map(|edited| edited.state),
+            Request::AddText {
+                track,
+                at,
+                text,
+                track_name,
+            } => self
+                .item_edit(
+                    project,
+                    ItemOp::AddText {
+                        track_id: track,
+                        at: at as f64,
+                        text,
                         track_name,
                     },
                 )

@@ -341,7 +341,7 @@ impl App {
 
     /// Moves, trims, splits or removes a video clip of the active timeline at `frame` of it (see
     /// [`VideoClipOp`]); the answer is the project with the edit made. The length of the video
-    /// comes from FFmpeg.
+    /// comes from FFmpeg; a text has none.
     pub fn video_clip_edit(
         &self,
         project: Project,
@@ -352,6 +352,9 @@ impl App {
         let (asset, rate) = {
             let mut s = self.session.lock().unwrap_or_else(PoisonError::into_inner);
             s.update(project)?;
+            if s.is_text_clip(id) {
+                return s.edit_video_clip(id, op, frame, 0);
+            }
             s.video_clip_asset(id)?
         };
         let info = self.video_probes.probe(&self.session, &asset, true)?;

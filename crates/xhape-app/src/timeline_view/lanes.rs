@@ -448,22 +448,30 @@ impl Lanes {
                             .filter(|v| v.width > 0)
                             .map(|v| format!("{}×{} {}", v.width, v.height, v.codec))
                             .unwrap_or_default();
-                        let detail = [detail, speed_text(clip.speed)]
+                        let effects = match clip.effects.len() {
+                            0 => String::new(),
+                            count => format!("fx {count}"),
+                        };
+                        let detail = [detail, speed_text(clip.speed), effects]
                             .into_iter()
                             .filter(|part| !part.is_empty())
                             .collect::<Vec<_>>()
                             .join("  ");
-                        let name = video_names
-                            .get(&clip.asset)
-                            .cloned()
-                            .unwrap_or(clip.asset.clone());
+                        let name = match &clip.text {
+                            Some(text) => text.title().to_owned(),
+                            None => video_names
+                                .get(&clip.asset)
+                                .cloned()
+                                .unwrap_or(clip.asset.clone()),
+                        };
                         items.push(Item {
                             id: clip.id.clone(),
                             start: clip.start as f64,
                             len,
                             label: clip.name.clone().unwrap_or(name),
                             detail,
-                            asset: Some(clip.asset.clone()),
+                            // A text has no file.
+                            asset: clip.text.is_none().then(|| clip.asset.clone()),
                             offset_frames: clip.offset,
                             speed: clip.speed,
                             wave_start_seconds: clip.offset as f64 / fps * clip.speed.ratio(),
