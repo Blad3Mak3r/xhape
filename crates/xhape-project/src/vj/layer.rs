@@ -30,9 +30,12 @@ pub struct Layer {
     /// Another layer's visual output in place of this layer's clips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_layer: Option<String>,
-    /// Another layer's luminance and alpha attenuate this layer's picture.
+    /// Another layer's picture attenuates this layer's (see [`Self::mask_by`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask_layer: Option<String>,
+    /// What of [`Self::mask_layer`]'s picture is the mask; absent is its luminance.
+    #[serde(default, skip_serializing_if = "MaskBy::is_luminance")]
+    pub mask_by: MaskBy,
     /// Keep the layer available as a source without drawing it into the composition.
     #[serde(default, skip_serializing_if = "is_false")]
     pub route_only: bool,
@@ -100,6 +103,23 @@ pub struct Layer {
     pub clips: Vec<Clip>,
 }
 
+/// What of a mask layer's picture says how much of the masked layer shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskBy {
+    /// Its light times its alpha.
+    #[default]
+    Luminance,
+    /// Its alpha alone, whatever its colours: the shape of a person, a text or a PNG.
+    Shape,
+}
+
+impl MaskBy {
+    fn is_luminance(&self) -> bool {
+        *self == Self::Luminance
+    }
+}
+
 impl Layer {
     pub(crate) fn new(id: String, global: bool) -> Self {
         Self {
@@ -113,6 +133,7 @@ impl Layer {
             mixer: None,
             source_layer: None,
             mask_layer: None,
+            mask_by: MaskBy::Luminance,
             route_only: false,
             transition: 0.0,
             transition_effect: Blend::Alpha,

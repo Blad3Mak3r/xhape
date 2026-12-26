@@ -106,6 +106,7 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
                 return Err(error);
             }
         }
+        VjOp::LayerMaskBy { layer, by } => vj.layer_mut(&layer)?.mask_by = by,
         VjOp::LayerRouteOnly { layer, enabled } => vj.layer_mut(&layer)?.route_only = enabled,
         VjOp::LayerMixer { layer, mixer } => {
             let mixer = crate::vj_graph::checked_mixer(&vj.graphs, mixer)?;

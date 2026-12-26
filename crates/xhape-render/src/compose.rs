@@ -564,7 +564,12 @@ impl Compose {
             .iter()
             .filter_map(|step| match step {
                 Drawn::Route { opacity, mask, .. } => {
-                    Some(setting(&[*opacity, f32::from(u8::from(mask.is_some()))]))
+                    let by = match mask {
+                        None => 0.0,
+                        Some((_, crate::MaskBy::Luminance)) => 1.0,
+                        Some((_, crate::MaskBy::Alpha)) => 2.0,
+                    };
+                    Some(setting(&[*opacity, by]))
                 }
                 _ => None,
             })
@@ -703,7 +708,7 @@ impl Compose {
                     }
                     if let Some((output, mask, _, _)) = route {
                         let source = &targets.inner[inner].view;
-                        let mask_view = mask.as_ref().map_or(source, |mask| mask.view());
+                        let mask_view = mask.as_ref().map_or(source, |(mask, _)| mask.view());
                         let pair = device.create_bind_group(&wgpu::BindGroupDescriptor {
                             label: Some("VJ route inputs"),
                             layout: &self.post_layout,

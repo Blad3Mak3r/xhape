@@ -1187,8 +1187,18 @@ mod tests {
 
     #[test]
     fn a_routed_layer_uses_source_pixels_and_masks_them_before_compositing() {
+        masked_route([255; 3], crate::MaskBy::Luminance);
+    }
+
+    #[test]
+    fn a_mask_by_its_alpha_shows_the_layer_whatever_its_colours() {
+        masked_route([0; 3], crate::MaskBy::Alpha);
+    }
+
+    /// Checks a red layer masked by a half transparent picture of `colour` on its left half.
+    fn masked_route([r, g, b]: [u8; 3], by: crate::MaskBy) {
         let red = [255, 0, 0, 255].repeat(4);
-        let white = [255, 255, 255, 128].repeat(4);
+        let matte = [r, g, b, 128].repeat(4);
         let source = crate::Picture {
             id: 1,
             width: 2,
@@ -1231,12 +1241,12 @@ mod tests {
                 vec![crate::Picture {
                     id: 2,
                     place: [0.0, 0.0, 0.5, 1.0],
-                    pixels: crate::Pixels::Rgba(&white),
+                    pixels: crate::Pixels::Rgba(&matte),
                     ..source
                 }],
                 None,
             ),
-            route(2, vec![input(0)], Some(mask_index)),
+            route(2, vec![input(0)], Some((mask_index, by))),
             Item::Picture(input(2)),
         ]);
         let size = (8, 4);

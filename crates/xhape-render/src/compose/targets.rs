@@ -174,7 +174,7 @@ pub(crate) enum Drawn<'a> {
     Route {
         pictures: Vec<DrawnPicture<'a>>,
         output: std::sync::Arc<RouteTexture>,
-        mask: Option<std::sync::Arc<RouteTexture>>,
+        mask: Option<(std::sync::Arc<RouteTexture>, crate::MaskBy)>,
         opacity: f32,
         transition: Option<crate::MixerSource<'a>>,
         source_effect: Option<(crate::GraphEffects<'a>, usize, crate::graph_effects::Source)>,

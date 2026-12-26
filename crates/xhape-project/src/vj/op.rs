@@ -105,6 +105,10 @@ pub enum VjOp {
         layer: String,
         mask: Option<String>,
     },
+    LayerMaskBy {
+        layer: String,
+        by: MaskBy,
+    },
     LayerRouteOnly {
         layer: String,
         enabled: bool,

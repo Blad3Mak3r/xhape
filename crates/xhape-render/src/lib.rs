@@ -1191,7 +1191,8 @@ impl Screen {
                     steps.push(compose::Drawn::Route {
                         pictures: staged,
                         output: output.clone(),
-                        mask: mask.and_then(|index| self.routes.get(index).and_then(Option::clone)),
+                        mask: mask
+                            .and_then(|(index, by)| Some((self.routes.get(index)?.clone()?, by))),
                         opacity: *opacity,
                         transition: *transition,
                         source_effect,

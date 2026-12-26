@@ -182,6 +182,7 @@ pub(crate) struct RouteLook {
     cut_groups: Vec<String>,
     source: Option<String>,
     mask: Option<String>,
+    mask_by: xhape_project::vj::MaskBy,
     route_only: bool,
     opacity: f32,
     blend: xhape_project::vj::Blend,
@@ -255,6 +256,7 @@ pub(super) fn route_looks_for(
                 .collect(),
             source: layer.source_layer.clone(),
             mask: layer.mask_layer.clone(),
+            mask_by: layer.mask_by,
             route_only: layer.route_only,
             opacity: play.level(vj, layer),
             blend: layer.blend,
@@ -464,6 +466,13 @@ impl<'a> Nest<'a> {
             mixer: mixer_source(self.library, look.mixer.as_ref(), 1.0),
             ..picture
         }
+    }
+}
+
+fn mask_by(by: xhape_project::vj::MaskBy) -> xhape_render::MaskBy {
+    match by {
+        xhape_project::vj::MaskBy::Luminance => xhape_render::MaskBy::Luminance,
+        xhape_project::vj::MaskBy::Shape => xhape_render::MaskBy::Alpha,
     }
 }
 
@@ -702,7 +711,7 @@ pub(crate) fn routed_items<'a>(
             Item::Route {
                 index,
                 pictures,
-                mask,
+                mask: mask.map(|mask| (mask, mask_by(route.mask_by))),
                 opacity,
                 transition,
             },
