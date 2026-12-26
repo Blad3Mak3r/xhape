@@ -416,14 +416,10 @@ fn a_number_of_the_inspector_has_a_fader() {
     until("the fader goes where it is dragged", move |e| {
         near(at(e), 0.25)
     });
-    press(&[], Key::RightArrow);
-    until("an arrow key moves it a step", move |e| at(e) > 0.25);
     press(&[Key::Control], "z");
-    press(&[Key::Control], "z");
-    until(
-        "one undo takes the step back and another the drag",
-        move |e| near(at(e), start),
-    );
+    until("one undo takes the whole drag back", move |e| {
+        near(at(e), start)
+    });
     hand(Some(0.75));
     until("it is dragged again", move |e| near(at(e), 0.75));
     hand(None);

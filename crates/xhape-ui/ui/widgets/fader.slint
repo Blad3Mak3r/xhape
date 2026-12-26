@@ -121,6 +121,9 @@ export component LayerFader inherits Rectangle {
     in property <float> progress: -1;
     in property <string> label;
     in property <bool> enabled: true;
+    // A press takes the keyboard. Off for a fader that may go away while it has it, which would leave the window's
+    // shortcuts with nobody to hear them; Tab still stops on it.
+    in property <bool> focus-on-press: true;
     // What map mode maps the fader to, and the id of what it acts on: empty for a fader that cannot be mapped.
     in property <string> map-kind;
     in property <string> map-target;
@@ -205,7 +208,7 @@ export component LayerFader inherits Rectangle {
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 root.dragging = true;
-                keys.focus();
+                if root.focus-on-press { keys.focus(); }
                 root.moved(self.at());
             } else if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                 root.dragging = false;
