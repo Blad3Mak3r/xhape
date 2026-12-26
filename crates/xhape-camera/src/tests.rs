@@ -130,8 +130,12 @@ fn pictures_that_nobody_wants_should_not_be_decoded() {
         let camera = cameras.iter().find(|camera| camera.name == "Unwanted");
         camera.and_then(|camera| lock(&camera.latest).clone())
     };
+    // A busy machine can take more than a second to connect.
     let start = Instant::now();
-    phone.send_until(|| start.elapsed() > Duration::from_secs(1));
+    while phone.pictures < 10 && start.elapsed() < Duration::from_secs(10) {
+        let round = Instant::now();
+        phone.send_until(|| round.elapsed() > Duration::from_millis(200));
+    }
     assert!(phone.pictures > 0 && latest().is_none());
     let _receiver = Receiver::start("Unwanted");
     assert!(phone.send_until(|| latest().is_some()));
