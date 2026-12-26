@@ -1004,8 +1004,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
 
 const AUTOPILOTS: [(Autopilot, &str); 4] = [
     (Autopilot::Off, "off"),
-    (Autopilot::Next, "next"),
     (Autopilot::Previous, "previous"),
+    (Autopilot::Next, "next"),
     (Autopilot::Random, "random"),
 ];
 
@@ -1169,7 +1169,7 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
                 mode,
             },
         )
-        .icons(&["off", "skip-forward", "skip-back", "shuffle"])
+        .icons(&["off", "skip-back", "skip-forward", "shuffle"])
         .mapped(Target::LayerAutopilot { layer: id.clone() }),
     );
     let layer_id = id.clone();
