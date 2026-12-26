@@ -14,6 +14,7 @@ export struct MasterChoice {
 // colours, a square (saturation across, brightness down) and the whole spectrum. A pick says the colour as
 // `#rrggbb`; the hex field of the row stays for typing.
 export component ColourPalette inherits VerticalLayout {
+    in property <bool> recessed;
     in property <color> value;
     callback picked(string);
     // The pick is over: a press in the grid, or the end of a drag.
@@ -118,6 +119,7 @@ export component ColourPalette inherits VerticalLayout {
         if root.master-id != "": HorizontalLayout {
             spacing: 4px;
             TextField {
+                recessed: root.recessed;
                 height: 24px;
                 value: root.master-name;
                 horizontal-stretch: 1;

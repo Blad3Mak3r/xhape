@@ -799,6 +799,7 @@ export component LibraryBody inherits Rectangle {
                 picked(index) => { LibraryData.source-picked(index); }
             }
             if LibraryData.source == 0 && LibraryData.scopes.length > 1: Select {
+                recessed: true;
                 y: (parent.height - self.height) / 2;
                 height: 26px;
                 horizontal-stretch: 1;
