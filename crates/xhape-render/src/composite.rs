@@ -307,8 +307,8 @@ impl Canvas {
             let Some((at, glitch)) = fx.walk(uv, size) else {
                 return [0.0; 4];
             };
-            let [r, g, b, cover] = fx.sample(&sample, at, glitch, size);
-            let [r, g, b] = fx.colour_of([r, g, b], uv, size);
+            let read = fx.sample(&sample, at, glitch, size);
+            let [r, g, b, cover] = fx.colour_of(read, uv, size);
             [r * cover, g * cover, b * cover, cover]
         };
         let mix = |sample: &dyn Fn([f32; 2]) -> [f32; 4],

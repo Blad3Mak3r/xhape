@@ -16,7 +16,10 @@
 //! 3. **What colour.** The colour steps apply from the first to the last, on linear light.
 //!    Consecutive affine ones (brightness, contrast, saturation, hue, tint, invert, a lit strobe, a
 //!    twitch's flash) fold into one matrix; posterize, threshold, colorize, solarize, levels,
-//!    vignette, noise and scanlines run in their place.
+//!    vignette, noise and scanlines run in their place, and so do the keys, which also take cover
+//!    away.
+//!
+//! A LUT draws in a pass of its own, as an effect graph does (`graph_effects.rs`).
 //!
 //! The effects of the stages do not interleave: a blur below a threshold in the stack still blurs
 //! first. Everything that moves with time is worked out here, per frame, from the seconds since the
@@ -97,6 +100,8 @@ pub const LEVELS: u32 = 35;
 pub const VIGNETTE: u32 = 36;
 pub const NOISE: u32 = 37;
 pub const SCANLINES: u32 = 38;
+pub const CHROMA_KEY: u32 = 39;
+pub const LUMA_KEY: u32 = 40;
 
 /// When a picture is drawn: the seconds since its clip was launched and the beats of the show's
 /// tempo since its origin.

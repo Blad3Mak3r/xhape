@@ -2353,6 +2353,95 @@ mod tests {
     }
 
     #[test]
+    fn gpu_a_lut_effect_colours_the_picture_in_its_place_in_the_stack() {
+        use crate::{Blend, Effects, GraphEffects, Item, Picture, Post};
+        use xhape_project::lut::Lut;
+        use xhape_project::vj_effects::{Effect, EffectKind};
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let effect = |id: &str, kind| Effect {
+            id: id.into(),
+            bypass: false,
+            solo: false,
+            modulation: Default::default(),
+            kind,
+        };
+        // The red of the picture becomes its green, and the green its red.
+        let lut = Lut::parse(
+            "Swap",
+            "LUT_3D_SIZE 2\n0 0 0\n0 1 0\n1 0 0\n1 1 0\n0 0 1\n0 1 1\n1 0 1\n1 1 1\n",
+        )
+        .unwrap();
+        let look = |amount| {
+            effect(
+                "lut",
+                EffectKind::Lut {
+                    lut: lut.id.clone(),
+                    amount,
+                },
+            )
+        };
+        let key = effect(
+            "key",
+            EffectKind::ChromaKey {
+                colour: "#00ff00".into(),
+                tolerance: 0.3,
+                softness: 0.0,
+                spill: 0.0,
+            },
+        );
+        let library = Library {
+            luts: vec![lut.clone()],
+            ..Library::default()
+        };
+        let empty = Library::default();
+        let pixels = [200, 90, 40, 255].repeat(16);
+        let mut tag = 0;
+        let mut drawn = |stack: &[Effect], pixels: &[u8], library| {
+            tag += 1;
+            let picture = Picture {
+                id: tag,
+                width: 4,
+                height: 4,
+                pixels: Pixels::Rgba(pixels),
+                graph: None,
+                graph_effects: GraphEffects::new(stack, library, Time::default()),
+                projection: None,
+                place: [0.0, 0.0, 1.0, 1.0],
+                opacity: 1.0,
+                blend: Blend::Alpha,
+                mixer: None,
+                effects: Effects::new(stack, Time::default()),
+                nearest: true,
+            };
+            let mut frames =
+                screen.capture(&[Item::Picture(picture)], (4, 4), &Post::default(), tag);
+            frames.extend(screen.capture_finish());
+            let rgba = frames.pop().unwrap().rgba;
+            [rgba[0], rgba[1], rgba[2]]
+        };
+        let near = |a: [u8; 3], b: [u8; 3]| {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2),
+                "{a:?} {b:?}"
+            );
+        };
+        near(drawn(&[look(1.0)], &pixels, Some(&library)), [90, 200, 40]);
+        near(drawn(&[look(0.5)], &pixels, Some(&library)), [145, 145, 40]);
+        near(drawn(&[look(0.0)], &pixels, Some(&library)), [200, 90, 40]);
+        // A table that is not there changes nothing.
+        near(drawn(&[look(1.0)], &pixels, Some(&empty)), [200, 90, 40]);
+        // Red made green by the LUT is then keyed, and not when the key comes first.
+        let red = [255, 0, 0, 255].repeat(16);
+        near(
+            drawn(&[look(1.0), key.clone()], &red, Some(&library)),
+            [0, 0, 0],
+        );
+        near(drawn(&[key, look(1.0)], &red, Some(&library)), [0, 255, 0]);
+    }
+
+    #[test]
     fn gpu_an_effect_graph_with_a_filter_processes_the_picture_before_it() {
         use crate::{Blend, Effects, GraphEffects, Item, Picture, Post};
         use xhape_project::vj_effects::{Effect, EffectKind};
