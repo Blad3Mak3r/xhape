@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
+use chrono::Timelike;
+use xhape_core::FrameRate;
+use xhape_project::generator::Clocks;
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::{self, Bands, Clock, Launches, Modulator, Sound, Values};
 
@@ -30,6 +33,8 @@ const SOUND_EVERY: Duration = Duration::from_millis(33);
 pub struct Modulation {
     modulator: Mutex<Modulator>,
     analysis: SharedAnalysis,
+    /// Where the show's timecode is, while a clock shows it (see `vj::timecode`).
+    timecode: Mutex<Option<(u64, FrameRate)>>,
 }
 
 pub type SharedModulation = Arc<Modulation>;
@@ -61,6 +66,7 @@ impl Modulation {
         Self {
             modulator: Mutex::default(),
             analysis,
+            timecode: Mutex::default(),
         }
     }
 
@@ -103,6 +109,20 @@ impl Modulation {
 
     pub fn bands(&self) -> Bands {
         self.analysis.bands.load()
+    }
+
+    /// The clocks for the generators that show one.
+    pub fn clocks(&self) -> Clocks {
+        let now = chrono::Local::now().time();
+        Clocks {
+            day: Duration::from_secs(now.num_seconds_from_midnight().into()),
+            timecode: *self.timecode.lock().unwrap_or_else(PoisonError::into_inner),
+        }
+    }
+
+    /// Says where the show's timecode is, for [`Self::clocks`].
+    pub fn set_timecode(&self, timecode: Option<(u64, FrameRate)>) {
+        *self.timecode.lock().unwrap_or_else(PoisonError::into_inner) = timecode;
     }
 
     /// The sound for the generators that draw it.

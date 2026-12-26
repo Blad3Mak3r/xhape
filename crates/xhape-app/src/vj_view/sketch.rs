@@ -11,7 +11,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use xhape_project::generator::{Generator, WaveformStyle};
+use xhape_core::FrameRate;
+use xhape_project::generator::{Clocks, Generator, WaveformStyle};
 use xhape_project::graph::{Library, NodeKind, Patch};
 use xhape_project::mapping::{OutlineInput, Rect};
 use xhape_project::vj_modulation::{Bands, SPECTRUM, Sound, WAVE};
@@ -349,7 +350,9 @@ fn drawn(generator: &Generator) -> Swatch {
             beats = f64::from(*step) * 1.01;
             under = &behind;
         }
-        Generator::Text { colour, .. } | Generator::Countdown { colour, .. } => {
+        Generator::Text { colour, .. }
+        | Generator::Countdown { colour, .. }
+        | Generator::Clock { colour, .. } => {
             let [r, g, b] = hex(colour).map(u32::from);
             if r * 3 + g * 6 + b < 600 {
                 under = &paper;
@@ -377,6 +380,11 @@ fn drawn(generator: &Generator) -> Swatch {
         size: COMPOSITION,
         outlines: &slices,
         sound: &sound,
+        // A time of day and a timecode made up, so the picture stays the same.
+        clocks: Clocks {
+            day: Duration::from_secs(21 * 3600 + 30 * 60),
+            timecode: Some((90_000, FrameRate::Fps25)),
+        },
     };
     let (size, rgba) = match generated(&generator, moment) {
         Some(frame) => ((frame.width, frame.height), frame.rgba),
@@ -529,6 +537,7 @@ mod tests {
             "noise",
             "text",
             "countdown",
+            "clock",
             "outline",
             "chaser",
             "spectrum",
@@ -620,6 +629,7 @@ mod tests {
             "noise",
             "text",
             "countdown",
+            "clock",
             "outline",
             "chaser",
             "spectrum",

@@ -470,6 +470,7 @@ mod tests {
             size: SIZE,
             outlines: &[],
             sound,
+            clocks: Default::default(),
         }
     }
 

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
-use xhape_project::generator::{self, LiveSource, SpectrumStyle};
+use xhape_project::generator::{self, ClockTime, LiveSource, SpectrumStyle};
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
@@ -206,6 +206,31 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
             number("rotation"),
             number("tracking"),
         ],
+        "clock" => {
+            let day = matches!(
+                generator,
+                Generator::Clock {
+                    shows: ClockTime::Day,
+                    ..
+                }
+            );
+            // Only the time of day has a format to choose.
+            let flag = |key: &str| day.then(|| Spec::Flag(key.into()));
+            vec![
+                Some(choice("shows", &["day", "elapsed", "timecode"])),
+                flag("hours12"),
+                flag("seconds"),
+                Some(Spec::Font("font".into())),
+                Some(Spec::Font("style".into())),
+                number("size"),
+                Some(colour("colour")),
+                number("opacity"),
+                number("positionX"),
+                number("positionY"),
+                number("rotation"),
+                number("tracking"),
+            ]
+        }
         "outline" => vec![
             Some(colour("colour")),
             number("lineWidth"),

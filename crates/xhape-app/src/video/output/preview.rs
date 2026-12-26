@@ -401,8 +401,11 @@ impl VideoOutputs {
                     &play,
                     now,
                     size,
-                    &outlines(&session),
-                    &modulation.sound(),
+                    xhape_video::Scene {
+                        outlines: &outlines(&session),
+                        sound: &modulation.sound(),
+                        clocks: modulation.clocks(),
+                    },
                 )
             })
             .unwrap_or_default();
@@ -587,8 +590,11 @@ impl VideoOutputs {
                     &preview.grid.play,
                     tick,
                     size,
-                    &outlines(&session),
-                    &modulation.sound(),
+                    xhape_video::Scene {
+                        outlines: &outlines(&session),
+                        sound: &modulation.sound(),
+                        clocks: modulation.clocks(),
+                    },
                 )
             })
             .unwrap_or_default();

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use xhape_core::{FrameRate, Timecode};
 
 use crate::serde_util::full;
 use crate::vj_modulation::Band;
@@ -226,6 +227,28 @@ pub enum TextLines {
     One,
 }
 
+/// What a clock shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClockTime {
+    /// The time of day of the computer.
+    #[default]
+    Day,
+    /// How long ago the clip was launched.
+    Elapsed,
+    /// The show's timecode.
+    Timecode,
+}
+
+/// The clocks outside the grid that a clock can show.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Clocks {
+    /// The time of day, since midnight.
+    pub day: Duration,
+    /// The frame the show's timecode is at and its rate; `None` while none has come in.
+    pub timecode: Option<(u64, FrameRate)>,
+}
+
 /// Where an outline's line sits against the edge of its slice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -440,6 +463,36 @@ pub enum Generator {
     Countdown {
         #[serde(default = "countdown_time")]
         time: String,
+        #[serde(default = "font")]
+        font: String,
+        #[serde(default = "style")]
+        style: String,
+        #[serde(default = "countdown_size")]
+        size: f32,
+        #[serde(default = "white")]
+        colour: String,
+        #[serde(default = "full")]
+        opacity: f32,
+        #[serde(default = "half")]
+        position_x: f32,
+        #[serde(default = "half")]
+        position_y: f32,
+        #[serde(default)]
+        rotation: f32,
+        #[serde(default)]
+        tracking: f32,
+    },
+    /// A clock over a transparent background, drawn as a [`Generator::Countdown`]. It has no length: it shows a time
+    /// for as long as the clip plays. `hours12` and `seconds` are of the time of day only.
+    #[serde(rename_all = "camelCase")]
+    Clock {
+        #[serde(default)]
+        shows: ClockTime,
+        /// 12 hours with AM and PM, instead of 24.
+        #[serde(default)]
+        hours12: bool,
+        #[serde(default = "on")]
+        seconds: bool,
         #[serde(default = "font")]
         font: String,
         #[serde(default = "style")]
@@ -712,10 +765,10 @@ fn clock(seconds: u64, parts: usize) -> String {
 }
 
 impl Generator {
-    /// Whether it has no length: a live input shows its device for as long as the clip plays, so
+    /// Whether it has no length: a live input shows its device, and a clock its time, for as long as the clip plays, so
     /// no duration, end action, countdown or transport applies to it.
     pub fn is_endless(&self) -> bool {
-        matches!(self, Self::LiveInput { .. })
+        matches!(self, Self::LiveInput { .. } | Self::Clock { .. })
     }
 
     /// Whether its picture follows the sound, so the sound has to be analysed.
@@ -741,7 +794,7 @@ impl Generator {
                 "tracking",
                 "leading",
             ],
-            Self::Countdown { .. } => &[
+            Self::Countdown { .. } | Self::Clock { .. } => &[
                 "size",
                 "opacity",
                 "positionX",
@@ -763,22 +816,40 @@ impl Generator {
             (Self::Strobe { rate, .. } | Self::Noise { rate, .. }, "rate") => Some(rate),
             (Self::Strobe { width, .. }, "width") => Some(width),
             (Self::Gradient { angle, .. }, "angle") => Some(angle),
-            (Self::Text { size, .. } | Self::Countdown { size, .. }, "size") => Some(size),
-            (Self::Text { opacity, .. } | Self::Countdown { opacity, .. }, "opacity") => {
-                Some(opacity)
-            }
-            (Self::Text { position_x, .. } | Self::Countdown { position_x, .. }, "positionX") => {
-                Some(position_x)
-            }
-            (Self::Text { position_y, .. } | Self::Countdown { position_y, .. }, "positionY") => {
-                Some(position_y)
-            }
-            (Self::Text { rotation, .. } | Self::Countdown { rotation, .. }, "rotation") => {
-                Some(rotation)
-            }
-            (Self::Text { tracking, .. } | Self::Countdown { tracking, .. }, "tracking") => {
-                Some(tracking)
-            }
+            (
+                Self::Text { size, .. } | Self::Countdown { size, .. } | Self::Clock { size, .. },
+                "size",
+            ) => Some(size),
+            (
+                Self::Text { opacity, .. }
+                | Self::Countdown { opacity, .. }
+                | Self::Clock { opacity, .. },
+                "opacity",
+            ) => Some(opacity),
+            (
+                Self::Text { position_x, .. }
+                | Self::Countdown { position_x, .. }
+                | Self::Clock { position_x, .. },
+                "positionX",
+            ) => Some(position_x),
+            (
+                Self::Text { position_y, .. }
+                | Self::Countdown { position_y, .. }
+                | Self::Clock { position_y, .. },
+                "positionY",
+            ) => Some(position_y),
+            (
+                Self::Text { rotation, .. }
+                | Self::Countdown { rotation, .. }
+                | Self::Clock { rotation, .. },
+                "rotation",
+            ) => Some(rotation),
+            (
+                Self::Text { tracking, .. }
+                | Self::Countdown { tracking, .. }
+                | Self::Clock { tracking, .. },
+                "tracking",
+            ) => Some(tracking),
             (Self::Text { leading, .. }, "leading") => Some(leading),
             (
                 Self::Outline { line_width, .. }
@@ -844,6 +915,7 @@ impl Generator {
             | Self::Noise { colour, .. }
             | Self::Text { colour, .. }
             | Self::Countdown { colour, .. }
+            | Self::Clock { colour, .. }
             | Self::Outline { colour, .. }
             | Self::Chaser { colour, .. }
             | Self::Waveform { colour, .. } => vec![colour],
@@ -936,6 +1008,7 @@ impl Generator {
                 *echoes = echoes.round().clamp(0.0, CHASER_ECHOES);
             }
             Self::Countdown { .. }
+            | Self::Clock { .. }
             | Self::Spectrum { .. }
             | Self::Waveform { .. }
             | Self::Particles { .. } => {
@@ -1016,6 +1089,13 @@ impl Generator {
                 ));
             }
         }
+        if let Self::Clock { font, style, .. } = self
+            && (bad_name(font) || bad_name(style))
+        {
+            return Err(ProjectError::Invalid(
+                "a clock's font cannot hold control characters".into(),
+            ));
+        }
         if let Self::Countdown {
             time, font, style, ..
         } = self
@@ -1084,6 +1164,7 @@ impl Generator {
                     && (0.0..=CHASER_ECHOES).contains(&echoes)
             }
             Self::Countdown { .. }
+            | Self::Clock { .. }
             | Self::Spectrum { .. }
             | Self::Waveform { .. }
             | Self::Particles { .. } => {
@@ -1143,6 +1224,50 @@ impl Generator {
             parts,
         ))
     }
+}
+
+impl Generator {
+    /// What a countdown or a clock shows `elapsed` after its launch; `None` for another generator.
+    pub fn shown_time(&self, elapsed: Duration, clocks: &Clocks) -> Option<String> {
+        let Self::Clock {
+            shows,
+            hours12,
+            seconds,
+            ..
+        } = self
+        else {
+            return self.time_left(elapsed);
+        };
+        Some(match shows {
+            ClockTime::Day => time_of_day(clocks.day, *hours12, *seconds),
+            ClockTime::Elapsed => {
+                let gone = elapsed.as_secs();
+                clock(gone, if gone < 3600 { 2 } else { 3 })
+            }
+            ClockTime::Timecode => clocks.timecode.map_or_else(
+                || "--:--:--:--".into(),
+                |(frame, rate)| Timecode::from_frames(frame, rate).display(rate),
+            ),
+        })
+    }
+}
+
+/// The time of day `since` midnight, as `21:05:09` or `9:05:09 PM`.
+fn time_of_day(since: Duration, hours12: bool, seconds: bool) -> String {
+    let all = since.as_secs();
+    let (h, m, s) = (all / 3600 % 24, all / 60 % 60, all % 60);
+    let mut text = if hours12 {
+        format!("{}:{m:02}", (h + 11) % 12 + 1)
+    } else {
+        format!("{h:02}:{m:02}")
+    };
+    if seconds {
+        text += &format!(":{s:02}");
+    }
+    if hours12 {
+        text += if h < 12 { " AM" } else { " PM" };
+    }
+    text
 }
 
 impl Generator {
@@ -1727,5 +1852,45 @@ mod tests {
             ["45", "9", "0"]
         );
         assert_eq!(Generator::Bars.time_left(Duration::ZERO), None);
+    }
+
+    #[test]
+    fn a_clock_should_show_the_time_it_is_asked_for() {
+        let clock = |json: serde_json::Value| -> Generator {
+            let mut all = serde_json::json!({ "kind": "clock" });
+            all.as_object_mut()
+                .unwrap()
+                .extend(json.as_object().unwrap().clone());
+            serde_json::from_value(all).unwrap()
+        };
+        let at = |h: u64, m: u64, s: u64| Clocks {
+            day: Duration::from_secs(h * 3600 + m * 60 + s),
+            timecode: Some((90_000, FrameRate::Fps25)),
+        };
+        let shown = |json, clocks| {
+            clock(json)
+                .shown_time(Duration::from_secs(65), &clocks)
+                .unwrap()
+        };
+        let day = serde_json::json!({});
+        assert_eq!(shown(day.clone(), at(21, 5, 9)), "21:05:09");
+        assert_eq!(shown(day, at(0, 0, 0)), "00:00:00");
+        let twelve = serde_json::json!({ "hours12": true });
+        assert_eq!(shown(twelve.clone(), at(21, 5, 9)), "9:05:09 PM");
+        assert_eq!(shown(twelve.clone(), at(0, 5, 9)), "12:05:09 AM");
+        assert_eq!(shown(twelve, at(12, 0, 0)), "12:00:00 PM");
+        let short = serde_json::json!({ "seconds": false });
+        assert_eq!(shown(short, at(9, 5, 9)), "09:05");
+        let timecode = serde_json::json!({ "shows": "timecode" });
+        assert_eq!(shown(timecode.clone(), at(0, 0, 0)), "01:00:00:00");
+        assert_eq!(shown(timecode, Clocks::default()), "--:--:--:--");
+        let elapsed = clock(serde_json::json!({ "shows": "elapsed" }));
+        let after = |s| elapsed.shown_time(Duration::from_secs(s), &Clocks::default());
+        assert_eq!(
+            [0, 65, 3599, 3600, 36_000].map(|s| after(s).unwrap()),
+            ["0:00", "1:05", "59:59", "1:00:00", "10:00:00"]
+        );
+        assert!(elapsed.is_endless());
+        assert!(elapsed.tidy().validate().is_ok());
     }
 }

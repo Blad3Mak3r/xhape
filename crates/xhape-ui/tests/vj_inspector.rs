@@ -43,6 +43,7 @@ fn everything() -> (Project, Vec<String>, String, String) {
         "noise",
         "text",
         "countdown",
+        "clock",
         "outline",
         "chaser",
         "spectrum",

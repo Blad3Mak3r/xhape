@@ -136,7 +136,14 @@ fn evaluate(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_mut()
-        .map(|deck| deck.show_grid(drawn, &play, now, size, outlines, &sound))
+        .map(|deck| {
+            let scene = xhape_video::Scene {
+                outlines,
+                sound: &sound,
+                clocks: sources.modulation.clocks(),
+            };
+            deck.show_grid(drawn, &play, now, size, scene)
+        })
         .unwrap_or_default();
     let post = if play.blackout() {
         xhape_render::Post::default()

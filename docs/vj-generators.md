@@ -1,7 +1,7 @@
 # VJ generators
 
 A generator is a clip whose picture Xhape makes itself, with no video file: a solid colour, a strobe, a gradient, colour
-bars, noise, a block of text, a countdown, the outlines of the output's slices, a chaser across them, the spectrum or the wave of the sound, particles that move with it, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
+bars, noise, a block of text, a countdown, a clock, the outlines of the output's slices, a chaser across them, the spectrum or the wave of the sound, particles that move with it, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
 blend, [effects](vj-effects.md), transport) and are stored with the project. See the [VJ mode guide](vj-mode.md) for the
 grid and [VJ blend modes](vj-blend-modes.md) for how layers mix.
 
@@ -22,6 +22,7 @@ at its flash. Live input shows a drawing of a stage, because a camera is not ope
 | [Noise](#noise-noise) | Random snow. |
 | [Text Block](#text-block-text) | Lines of text over a clear background. |
 | [Countdown](#countdown-countdown) | A clock that counts down to zero over a clear background. |
+| [Clock](#clock-clock) | The time of day, the time since the launch or the show's timecode. |
 | [Outline](#outline-outline) | The outline of the output's slices. |
 | [Chaser](#chaser-chaser) | A beat-synced strobe that runs across the output's slices. |
 | [Spectrum](#spectrum-spectrum) | How loud each pitch of the sound is, as bars, a line or a circle. |
@@ -217,6 +218,28 @@ has these controls:
 - The **strip** and the **cues**, which move the clock to another moment of the count.
 
 Changing the time while the clip plays keeps what has already gone by.
+
+## Clock · `clock`
+
+A clock over a transparent background. It is drawn like one line of a [Text Block](#text-block-text), with digits of a
+fixed width.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Shows | Time of day, Time elapsed, Timecode | Time of day | What the clock shows, see below. |
+| 12 hours (AM/PM) | on, off | off | Time of day only: 12 hours with AM and PM, instead of 24. |
+| Seconds | on, off | on | Time of day only: whether the seconds are shown. |
+| Font, Style, Size, Colour, Opacity, Position, Rotation, Spacing X | as for a [Countdown](#countdown-countdown) | as for a Countdown | How the clock looks. |
+
+- **Time of day** is that of the computer Xhape runs on.
+- **Time elapsed** counts up from the launch of the clip: 0:00, 0:01, and 1:00:00 once an hour has gone by. Launching the
+  clip again starts it over.
+- **Timecode** is that of the show's clock, with its frames: Xhape's own when the clock is INT, or the LTC or MTC coming in
+  (see [the timecode clock](vj-mode.md#the-timecode-clock)). It stays where the timecode stops, and shows `--:--:--:--` while no LTC or MTC has
+  come in. While the show has one of these clips, the LTC or MTC input chosen stays open.
+
+A clock has no length, so its clip has no transport and nothing happens at the end: it stays until another clip replaces
+it, and the layer's autopilot does not go on from it. In **Preview**, Time elapsed counts from when the clip was selected.
 
 ## Outline · `outline`
 

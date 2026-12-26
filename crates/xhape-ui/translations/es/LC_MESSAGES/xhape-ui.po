@@ -9303,6 +9303,10 @@ msgctxt "vj.generator.countdown"
 msgid "Countdown"
 msgstr "Cuenta atrás"
 
+msgctxt "vj.generator.clock"
+msgid "Clock"
+msgstr "Reloj"
+
 msgctxt "vj.generator.graph"
 msgid "Graph"
 msgstr "Grafo"
@@ -9490,6 +9494,30 @@ msgstr "Texto"
 msgctxt "vj.gen.time"
 msgid "Time (HH:MM:SS)"
 msgstr "Tiempo (HH:MM:SS)"
+
+msgctxt "vj.gen.shows"
+msgid "Shows"
+msgstr "Muestra"
+
+msgctxt "vj.gen.shows.day"
+msgid "Time of day"
+msgstr "Hora actual"
+
+msgctxt "vj.gen.shows.elapsed"
+msgid "Time elapsed"
+msgstr "Tiempo transcurrido"
+
+msgctxt "vj.gen.shows.timecode"
+msgid "Timecode"
+msgstr "Timecode"
+
+msgctxt "vj.gen.hours12"
+msgid "12 hours (AM/PM)"
+msgstr "12 horas (AM/PM)"
+
+msgctxt "vj.gen.seconds"
+msgid "Seconds"
+msgstr "Segundos"
 
 msgctxt "vj.gen.textHint"
 msgid "Enter starts a new line. Applied when you leave the box or press Ctrl+Enter."
