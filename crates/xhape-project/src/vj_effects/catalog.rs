@@ -79,6 +79,36 @@ pub fn catalog() -> &'static [EffectSpec] {
                 None,
             ),
             kind(
+                "lut",
+                "colour",
+                vec![
+                    ParamSpec::Lut { key: "lut" },
+                    num("amount", 0.0, 1.0, 0.01, 1.0),
+                ],
+                None,
+            ),
+            kind(
+                "chromaKey",
+                "key",
+                vec![
+                    colour("colour", "#00ff00"),
+                    num("tolerance", 0.0, 1.0, 0.01, 0.4),
+                    num("softness", 0.0, 1.0, 0.01, 0.08),
+                    num("spill", 0.0, 1.0, 0.01, 0.1),
+                ],
+                None,
+            ),
+            kind(
+                "lumaKey",
+                "key",
+                vec![
+                    num("level", 0.0, 1.0, 0.01, 0.1),
+                    num("softness", 0.0, 1.0, 0.01, 0.1),
+                    flag("invert", false),
+                ],
+                None,
+            ),
+            kind(
                 "mirror",
                 "distort",
                 vec![choice("axis", &axes, "horizontal")],

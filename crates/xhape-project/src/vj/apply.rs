@@ -548,6 +548,21 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             }
             stack[at].kind = kind.tidy()?;
         }
+        VjOp::EffectLut { effect, lut } => {
+            let (stack, at) = vj.effect_mut(&effect)?;
+            let EffectKind::Lut { lut: used, .. } = &mut stack[at].kind else {
+                return Err(ProjectError::Invalid(format!(
+                    "effect {effect} is not a LUT"
+                )));
+            };
+            used.clone_from(&lut.id);
+            if vj.graphs.lut(&lut.id).is_none() {
+                if vj.graphs.luts.len() >= crate::lut::MAX_LUTS {
+                    crate::vj_graph::forget_unused_luts(vj);
+                }
+                vj.graphs.luts.push(lut);
+            }
+        }
         VjOp::EffectBypass { effect, bypass } => {
             let (stack, at) = vj.effect_mut(&effect)?;
             stack[at].bypass = bypass;
@@ -582,6 +597,7 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             let (stack, at) = vj.effect_mut(&effect)?;
             match &mut stack[at].kind {
                 EffectKind::Graph { values, .. } => values.clear(),
+                EffectKind::Lut { amount, .. } => *amount = 1.0,
                 kind => *kind = EffectKind::default_of(&kind.name())?,
             }
             stack[at].modulation.clear();

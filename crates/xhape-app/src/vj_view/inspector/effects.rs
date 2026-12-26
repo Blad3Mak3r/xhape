@@ -254,8 +254,17 @@ fn effect_head_and_settings(
         },
     )];
     if !folded {
+        // Not those left behind while the looks of the library were tried.
+        let luts: Vec<_> = if matches!(effect.kind, EffectKind::Lut { .. }) {
+            let used = vj.used_luts();
+            let luts = vj.graphs.luts.iter();
+            luts.filter(|lut| used.contains(&lut.id)).collect()
+        } else {
+            Vec::new()
+        };
         out.extend(effect_rows(
             effect,
+            (&luts, &state.luts),
             &Rc::new(vj.master_colours.clone()),
             &state.open,
         ));

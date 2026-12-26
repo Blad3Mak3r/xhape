@@ -110,11 +110,11 @@ impl VjEditor {
         self.on_inspector(
             |d, f| d.on_picked(move |row, at| f((row, at))),
             |e, (row, at)| {
-                let op = usize::try_from(at)
+                let act = usize::try_from(at)
                     .ok()
-                    .and_then(|at| e.inspector.borrow().row(row).and_then(|r| r.pick(at)));
-                if let Some(op) = op {
-                    e.edit(op);
+                    .and_then(|at| e.inspector.borrow().row(row).map(|r| r.choose(at)));
+                if let Some(act) = act {
+                    e.run_do(act);
                 }
             },
         );
@@ -333,8 +333,47 @@ impl VjEditor {
             Do::ExportMappings => self.export_mappings(),
             Do::ConvertHap(asset) => self.open_convert(Some(asset.clone())),
             Do::DetectBpm(asset) => self.detect_bpm(asset),
+            Do::LoadLut(effect) => self.load_lut(effect.clone(), || {
+                rfd::FileDialog::new()
+                    .add_filter("LUT", &[xhape_project::lut::EXTENSION])
+                    .pick_file()
+            }),
+            Do::UseLut { effect, path } => {
+                let path = path.clone();
+                self.load_lut(effect.clone(), || Some(path));
+            }
+            Do::OpenLutFolder => self.background(xhape_app::App::vj_lut_folder, |_, folder| {
+                let opened = folder
+                    .map_err(|err| err.to_string())
+                    .and_then(|dir| open::that_detached(dir).map_err(|err| err.to_string()));
+                if let Err(err) = opened {
+                    log::warn!("the LUT folder did not open: {err}");
+                }
+            }),
             Do::Web(link) => crate::links::open(link, ""),
         }
+    }
+
+    /// Gives the `.cube` file that `pick` answers to a LUT effect, as an edit (one step of undo).
+    fn load_lut(
+        self: &Rc<Self>,
+        effect: String,
+        pick: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static,
+    ) {
+        self.background(
+            |app| {
+                let path = pick()?;
+                Some(app.vj_lut_read(&path).map_err(|err| err.to_string()))
+            },
+            move |editor, read| match read {
+                Some(Ok(lut)) => editor.edit(VjOp::EffectLut { effect, lut }),
+                Some(Err(err)) => {
+                    log::warn!("the LUT was not read: {err}");
+                    editor.data().set_message(editor.told(&err).into());
+                }
+                None => {}
+            },
+        );
     }
 
     /// Finds the tempo of the sound of a video and sets it as its source BPM, as an edit (one step of undo).

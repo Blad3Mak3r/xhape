@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::{CloseRequestResponse, ComponentHandle, Model, Timer, TimerMode};
 use xhape_app::App;
@@ -74,6 +74,8 @@ mod presets;
 
 /// How often the UI thread looks for something new.
 const FRAME: Duration = Duration::from_millis(16);
+/// How often the LUT library is listed while a LUT effect is shown, for the files put in its folder.
+const LUTS: Duration = Duration::from_secs(3);
 
 // The streams the window listens on: it is the only one listening on them.
 const PLAY_WATCH: u32 = 0x564a_0001;
@@ -208,6 +210,8 @@ pub struct VjEditor {
     convert: RefCell<convert::Window>,
     /// The Live input clip the cameras were last listed for.
     cameras_for: RefCell<Option<String>>,
+    /// When the LUT library was last listed.
+    luts_at: Cell<Option<Instant>>,
     /// The payload of the media tile under the pointer, while its preview is wanted.
     hover_want: RefCell<Option<String>>,
 }
@@ -467,6 +471,7 @@ impl VjEditor {
             monitors: RefCell::new(monitors),
             advanced: RefCell::default(),
             cameras_for: RefCell::default(),
+            luts_at: Cell::default(),
             hover_want: RefCell::default(),
             map: RefCell::default(),
             mapfile: RefCell::default(),
@@ -533,6 +538,7 @@ impl VjEditor {
     /// Looks for what the lanes left, and draws it once.
     fn tick(self: &Rc<Self>) {
         self.tick_file_drag();
+        self.look_for_luts();
         let sketches = sketch::arrivals();
         if self.sketches.replace(sketches) != sketches {
             self.view.borrow_mut().changed();
@@ -571,6 +577,19 @@ impl VjEditor {
     }
 
     /// Puts the document, what the grid plays and the clock into the window.
+    /// Lists the LUT library, off the UI thread, while a LUT effect is shown.
+    fn look_for_luts(&self) {
+        let listed = self.luts_at.get();
+        if listed.is_some_and(|at| at.elapsed() < LUTS) || !self.inspector.borrow().shows_a_lut() {
+            return;
+        }
+        self.luts_at.set(Some(Instant::now()));
+        self.background(App::vj_lut_library, |editor, luts| {
+            editor.inspector.borrow_mut().set_luts(luts);
+            editor.refresh();
+        });
+    }
+
     /// Lists the cameras, off the UI thread, each time a Live input clip is selected.
     fn look_for_cameras(&self) {
         let selected = {

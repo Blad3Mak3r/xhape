@@ -1,4 +1,5 @@
 use super::*;
+use crate::composite::to_srgb;
 
 /// What a stack comes to while it is built.
 #[derive(Default)]
@@ -72,6 +73,24 @@ impl Builder {
             }
             EffectKind::Solarize { threshold } => {
                 self.colour(Step::new(SOLARIZE, seed, &[*threshold]));
+            }
+            EffectKind::ChromaKey {
+                colour,
+                tolerance,
+                softness,
+                spill,
+            } => {
+                let key = chroma(light(colour).map(to_srgb));
+                let p = [*tolerance, *softness, *spill, 0.0, key[0], key[1]];
+                self.colour(Step::new(CHROMA_KEY, seed, &p));
+            }
+            EffectKind::LumaKey {
+                level,
+                softness,
+                invert,
+            } => {
+                let p = [*level, *softness, f32::from(*invert)];
+                self.colour(Step::new(LUMA_KEY, seed, &p));
             }
             EffectKind::Posterize { levels } => {
                 self.colour(Step::new(POSTERIZE, seed, &[*levels]));
@@ -266,7 +285,7 @@ impl Builder {
                     self.affine(scale_and_add(0.0, on));
                 }
             }
-            // The affine colour effects went through `matrix`.
+            // The affine colour effects went through `matrix`, and a LUT has a pass of its own.
             _ => {}
         }
     }

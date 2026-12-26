@@ -618,6 +618,82 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_should_draw_alike_on_cpu_and_gpu() {
+        use xhape_project::vj_effects::{Effect, EffectKind};
+        let Ok(mut screen) = Screen::offscreen() else {
+            eprintln!("no graphics adapter: GPU part skipped");
+            return;
+        };
+        // Every mix of five levels of each colour, over what is below through what is cleared.
+        let pixels: Vec<u8> = (0..128u8)
+            .flat_map(|i| [i % 5 * 63, i / 5 % 5 * 63, i / 25 % 5 * 63, 255])
+            .collect();
+        let size = (16, 8);
+        let kinds = [
+            EffectKind::ChromaKey {
+                colour: "#30a050".into(),
+                tolerance: 0.15,
+                softness: 0.1,
+                spill: 0.3,
+            },
+            EffectKind::LumaKey {
+                level: 0.3,
+                softness: 0.4,
+                invert: false,
+            },
+            EffectKind::LumaKey {
+                level: 0.3,
+                softness: 0.4,
+                invert: true,
+            },
+        ];
+        for (tag, kind) in kinds.into_iter().enumerate() {
+            let stack = [Effect {
+                id: "key".into(),
+                bypass: false,
+                solo: false,
+                modulation: Default::default(),
+                kind,
+            }];
+            let picture = crate::Picture {
+                id: 1,
+                width: size.0,
+                height: size.1,
+                pixels: crate::Pixels::Rgba(&pixels),
+                place: [0.0, 0.0, 1.0, 1.0],
+                projection: None,
+                opacity: 1.0,
+                blend: crate::Blend::Alpha,
+                mixer: None,
+                effects: crate::Effects::new(&stack, Default::default()),
+                graph: None,
+                graph_effects: None,
+                nearest: true,
+            };
+            let below = crate::Picture {
+                id: 2,
+                width: 1,
+                height: 1,
+                pixels: crate::Pixels::Rgba(&[255, 0, 255, 255]),
+                effects: Default::default(),
+                ..picture
+            };
+            let cpu = crate::composite(&[below, picture], size.0, size.1);
+            assert!(
+                cpu.as_chunks::<4>().0.contains(&[255, 0, 255, 255]),
+                "{tag}"
+            );
+            let items = [Item::Picture(below), Item::Picture(picture)];
+            let mut frames = screen.capture(&items, size, &Post::default(), tag as u64 + 1);
+            frames.extend(screen.capture_finish());
+            let gpu = &frames.last().expect("the frame arrives").rgba;
+            for (at, (a, b)) in cpu.iter().zip(gpu).enumerate() {
+                assert!(a.abs_diff(*b) <= 3, "{tag}: byte {at} is {a} and {b}");
+            }
+        }
+    }
+
+    #[test]
     fn a_slice_past_the_picture_should_draw_alike_on_cpu_and_gpu() {
         let (width, height) = (8, 8);
         let slice = |input, rotation| crate::Quad {

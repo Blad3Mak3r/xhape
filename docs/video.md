@@ -348,9 +348,10 @@ the clip's scale (dragging one moves the output live: `effectParams` through `vj
 animated effects choose between a rate in Hz and a cycle in beats of the show's tempo. A clip's stack applies first,
 from the top down, then its layer's, so a layer's effects also reach both clips while a transition runs.
 
-The 36 effects of a clip or a layer, by category (settings and ranges are in [the format](project-format.md#vj-effects) and, for operators, in [VJ effects](vj-effects.md)):
+The 39 effects of a clip or a layer, by category (settings and ranges are in [the format](project-format.md#vj-effects) and, for operators, in [VJ effects](vj-effects.md)):
 
-- **Colour:** brightness, contrast, saturation, hue, tint, invert, levels, colorize (gradient map), solarize.
+- **Colour:** brightness, contrast, saturation, hue, tint, invert, levels, colorize (gradient map), solarize, LUT.
+- **Key:** chroma key, luma key.
 - **Distort:** mirror, zoom, shift, rotate, kaleidoscope, polar, wave warp, twirl, bulge (fisheye), tile, pixelate,
   displace.
 - **Blur & edges:** blur, radial blur, zoom blur.
@@ -376,7 +377,11 @@ most 32 steps a picture, 16 pictures: 33 KB of uniform), in three stages that ke
    blue to either side; edge detect looks at the result with a Sobel filter and shows only the edges, or adds them.
 3. **What colour:** the colour steps apply first to last. Consecutive affine ones (brightness, contrast, saturation, hue,
    tint, invert, a lit strobe, a twitch's flash of light) fold into one 3x4 matrix on linear light; posterize, threshold,
-   colorize, solarize, levels, vignette, noise and scanlines run in their place, on a gamma 2.2 scale where it matters.
+   colorize, solarize, levels, vignette, noise and scanlines run in their place, on a gamma 2.2 scale where it matters. The keys run here too and also take cover
+   away.
+
+A LUT is a pass of its own between two of these programs, as an effect graph is (`xhape-render/src/graph_effects.rs`), with
+its table as a 3D texture. The monitor without a GPU leaves both out.
 
 The stages do not interleave, so a blur below a threshold in the stack still blurs first; this is the price of one pass.
 

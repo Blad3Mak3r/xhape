@@ -44,7 +44,7 @@ fn the_shader_should_know_every_kind_of_step_and_size_the_uniform_as_the_program
     use super::{EFFECTS_BANK_LEN, EFFECTS_SIZE, effects};
     let kinds = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 30, 31, 32,
-        33, 34, 35, 36, 37, 38,
+        33, 34, 35, 36, 37, 38, 39, 40,
     ];
     for kind in kinds {
         assert!(SHADER.contains(&format!("kind == {kind}u")), "kind {kind}");

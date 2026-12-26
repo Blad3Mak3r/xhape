@@ -36,6 +36,8 @@ const SAID: &[(&str, &str, bool)] = &[
     ),
     ("too large to open", "error.tooBig", false),
     ("graph file is too large", "error.tooBig", false),
+    ("not a LUT file", "error.notLut", false),
+    ("too many LUTs", "error.tooManyLuts", false),
     ("not a mappings file", "error.notMappings", false),
     ("the template is not valid", "error.badPreset", false),
     ("the preset library is not valid", "error.badPreset", false),

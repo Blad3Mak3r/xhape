@@ -146,7 +146,7 @@ pub(super) fn stack<'a>(vj: &'a Vj, target: &EffectTarget) -> Result<&'a Vec<Eff
     })
 }
 
-pub(super) fn stacks(vj: &Vj) -> impl Iterator<Item = &Vec<Effect>> {
+pub(crate) fn stacks(vj: &Vj) -> impl Iterator<Item = &Vec<Effect>> {
     std::iter::once(&vj.composition_effects)
         .chain(vj.groups.iter().map(|g| &g.effects))
         .chain(vj.layers.iter().flat_map(|layer| {

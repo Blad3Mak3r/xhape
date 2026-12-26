@@ -10423,6 +10423,10 @@ msgctxt "vj.effect.cat.colour"
 msgid "Colour"
 msgstr "Color"
 
+msgctxt "vj.effect.cat.key"
+msgid "Key"
+msgstr "Claves"
+
 msgctxt "vj.effect.cat.distort"
 msgid "Distort"
 msgstr "Distorsión"
@@ -10515,9 +10519,33 @@ msgctxt "vj.effect.solarize"
 msgid "Solarize"
 msgstr "Solarizar"
 
+msgctxt "vj.effect.lut"
+msgid "LUT"
+msgstr "LUT"
+
+msgctxt "vj.effect.chromaKey"
+msgid "Chroma Key"
+msgstr "Clave de croma"
+
+msgctxt "vj.effect.lumaKey"
+msgid "Luma Key"
+msgstr "Clave de luma"
+
 msgctxt "vj.effect.solarize.hint"
 msgid "Turns the light tones into their negative."
 msgstr "Invierte los tonos claros de la imagen."
+
+msgctxt "vj.effect.lut.hint"
+msgid "Colours the picture with a look from a .cube file."
+msgstr "Da a la imagen el color de un archivo .cube."
+
+msgctxt "vj.effect.chromaKey.hint"
+msgid "Makes one colour transparent, like a green screen."
+msgstr "Hace transparente un color, como un fondo verde."
+
+msgctxt "vj.effect.lumaKey.hint"
+msgid "Makes the dark or the light parts transparent."
+msgstr "Hace transparentes las partes oscuras o las claras."
 
 msgctxt "vj.effect.mirror"
 msgid "Mirror"
@@ -10763,6 +10791,22 @@ msgctxt "vj.effect.param.amount"
 msgid "Amount"
 msgstr "Cantidad"
 
+msgctxt "vj.effect.param.lut"
+msgid "LUT"
+msgstr "LUT"
+
+msgctxt "vj.effect.param.tolerance"
+msgid "Tolerance"
+msgstr "Tolerancia"
+
+msgctxt "vj.effect.param.spill"
+msgid "Spill"
+msgstr "Reflejo"
+
+msgctxt "vj.effect.param.invert"
+msgid "Invert"
+msgstr "Invertir"
+
 msgctxt "vj.effect.param.degrees"
 msgid "Angle"
 msgstr "Ángulo"
@@ -10938,6 +10982,22 @@ msgstr "Frecuencia"
 msgctxt "vj.effect.param.beats"
 msgid "Cycle (beats)"
 msgstr "Ciclo (pulsos)"
+
+msgctxt "vj.lut.load"
+msgid "Load .cube file…"
+msgstr "Cargar archivo .cube…"
+
+msgctxt "vj.lut.folder"
+msgid "Open LUT folder"
+msgstr "Abrir carpeta de LUTs"
+
+msgctxt "vj.lut.library"
+msgid "LUT library"
+msgstr "Biblioteca de LUTs"
+
+msgctxt "vj.lut.missing"
+msgid "Missing LUT"
+msgstr "Falta el LUT"
 
 msgctxt "vj.effect.shift.xy"
 msgid "Offset"
@@ -12506,6 +12566,14 @@ msgstr "No es un show de Xhape o el archivo está dañado."
 msgctxt "error.notMappings"
 msgid "This is not a mappings file, or it is damaged."
 msgstr "No es un archivo de asignaciones o está dañado."
+
+msgctxt "error.notLut"
+msgid "This is not a .cube LUT that Xhape can read."
+msgstr "No es un LUT .cube que Xhape pueda leer."
+
+msgctxt "error.tooManyLuts"
+msgid "This show already uses all the LUTs it can hold."
+msgstr "Este show ya usa todos los LUT que admite."
 
 msgctxt "error.badPreset"
 msgid "This preset cannot be read."

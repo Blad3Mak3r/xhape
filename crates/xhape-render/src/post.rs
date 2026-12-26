@@ -524,8 +524,8 @@ fn program(fx: &Effects, light: &mut [[f32; 3]], w: usize, h: usize) {
                 light[y * w + x] = [0.0; 3];
                 continue;
             };
-            let [r, g, b, cover] = fx.sample(&sample, at, glitch, size);
-            let [r, g, b] = fx.colour_of([r, g, b], [u, v], size);
+            let read = fx.sample(&sample, at, glitch, size);
+            let [r, g, b, cover] = fx.colour_of(read, [u, v], size);
             light[y * w + x] = [r * cover, g * cover, b * cover];
         }
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::composite::to_srgb;
 
 impl Effects {
     /// What `chain` comes to at `time`, applied from the first; a bypassed effect is left out.
@@ -292,10 +293,15 @@ impl Effects {
         out
     }
 
-    /// `rgb` (linear light) of the picture at `at` through the colour steps, kept within 0 to 1;
-    /// `size` is the picture's size in pixels.
-    pub fn colour_of(&self, rgb: [f32; 3], at: [f32; 2], size: [f32; 2]) -> [f32; 3] {
-        let mut c = rgb;
+    /// The straight light and the cover of the picture at `at` through the colour steps, kept
+    /// within 0 to 1; `size` is the picture's size in pixels.
+    pub fn colour_of(
+        &self,
+        [r, g, b, mut cover]: [f32; 4],
+        at: [f32; 2],
+        size: [f32; 2],
+    ) -> [f32; 4] {
+        let mut c = [r, g, b];
         for step in self.colour_steps() {
             let s = &step.p;
             match step.kind {
@@ -358,11 +364,23 @@ impl Effects {
                     let dark = 1.0 - s[1] * line;
                     c = c.map(|v| v * dark);
                 }
+                CHROMA_KEY => {
+                    let [x, y] = chroma(c.map(to_srgb));
+                    let away = (x - s[4]).hypot(y - s[5]) - s[0];
+                    cover *= past(away, s[1]);
+                    let (l, keep) = (grey(c), past(away, s[2]));
+                    c = c.map(|v| mix(l, v, keep));
+                }
+                LUMA_KEY => {
+                    let keep = past(encode(grey(c)) - s[0], s[1]);
+                    cover *= if s[2] > 0.5 { 1.0 - keep } else { keep };
+                }
                 _ => {}
             }
             c = c.map(|v| v.clamp(0.0, 1.0));
         }
-        c.map(|v| v.clamp(0.0, 1.0))
+        let [r, g, b] = c.map(|v| v.clamp(0.0, 1.0));
+        [r, g, b, cover]
     }
 
     /// The numbers the shader reads: a header of the three counts, then the steps, each its kind,
@@ -381,6 +399,22 @@ impl Effects {
             out[at + 4..at + STEP_FLOATS].copy_from_slice(&step.p);
         }
         out
+    }
+}
+
+/// The blue and red difference of an encoded colour from its luma: what it is of colour, whatever
+/// its light (Rec. 709).
+pub(super) fn chroma(c: [f32; 3]) -> [f32; 2] {
+    let luma = grey(c);
+    [(c[2] - luma) / 1.8556, (c[0] - luma) / 1.5748]
+}
+
+/// 0 up to an edge and 1 `width` past it, `v` being how far past the edge.
+pub(super) fn past(v: f32, width: f32) -> f32 {
+    if width <= 1e-4 {
+        f32::from(v >= 0.0)
+    } else {
+        smoothstep(0.0, width, v)
     }
 }
 

@@ -448,3 +448,45 @@ fn graph_effects_should_keep_their_patch_reference_after_serialization_and_remov
         }
     );
 }
+
+#[test]
+fn a_lut_effect_should_keep_its_table_in_the_project_until_nothing_uses_it() {
+    let (mut project, mut new_id) = vj_project();
+    place(&mut project, "g1", "g5", &mut new_id); // g13
+    let clip = || EffectTarget::Clip("g13".into());
+    for kind in ["lut", "lut", "blur"] {
+        add_effect(&mut project, clip(), kind, &mut new_id); // g14 to g16
+    }
+    let lut = |light: &str| {
+        crate::lut::Lut::parse("Look", &format!("LUT_1D_SIZE 2\n0 0 0\n{light} 1 1\n")).unwrap()
+    };
+    let (warm, cold) = (lut("1"), lut("0.5"));
+    let give = |project: &mut Project, effect: &str, lut: &crate::lut::Lut| {
+        let op = VjOp::EffectLut {
+            effect: effect.into(),
+            lut: lut.clone(),
+        };
+        apply(project, op, String::new)
+    };
+    // The same file twice is one table.
+    give(&mut project, "g14", &warm).unwrap();
+    give(&mut project, "g15", &warm).unwrap();
+    assert_eq!(project.vj.graphs.luts, std::slice::from_ref(&warm));
+    give(&mut project, "g14", &cold).unwrap();
+    give(&mut project, "g15", &cold).unwrap();
+    assert_eq!(project.vj.graphs.luts.len(), 2);
+    // The one left over goes when the show is opened again.
+    let file = serde_json::to_value(crate::vj_file::VjFile::of(&project)).unwrap();
+    let file: crate::vj_file::VjFile = serde_json::from_value(file).unwrap();
+    let opened = file.into_project();
+    opened.validate().unwrap();
+    assert_eq!(opened.vj.graphs.luts, [cold]);
+    // Only a LUT effect takes a table, and a reset leaves it.
+    assert!(give(&mut project, "g16", &warm).is_err());
+    let reset = VjOp::ResetEffect {
+        effect: "g14".into(),
+    };
+    apply(&mut project, reset, String::new).unwrap();
+    let kept = &project.vj.find_effect("g14").unwrap().kind;
+    assert!(matches!(kept, EffectKind::Lut { lut, .. } if *lut == opened.vj.graphs.luts[0].id));
+}

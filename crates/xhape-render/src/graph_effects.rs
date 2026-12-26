@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use wgpu::util::DeviceExt;
 use xhape_project::graph::{Library, Patch};
+use xhape_project::lut::Lut;
 use xhape_project::vj_effects::{Effect, EffectKind};
 use xhape_project::vj_modulation::Bands;
 
@@ -28,7 +29,7 @@ impl<'a> GraphEffects<'a> {
         };
         stack
             .iter()
-            .any(|effect| chain.patch(effect).is_some())
+            .any(|effect| chain.patch(effect).is_some() || chain.lut(effect).is_some())
             .then_some(chain)
     }
 
@@ -65,6 +66,16 @@ impl<'a> GraphEffects<'a> {
             return Some((self.library?.effect(patch)?, values));
         }
         None
+    }
+
+    /// The table a LUT effect draws with and how much, when it changes the picture.
+    fn lut(&self, effect: &Effect) -> Option<(&'a Lut, f32)> {
+        match &effect.kind {
+            EffectKind::Lut { lut, amount } if !effect.bypass && *amount > 0.0 => {
+                Some((self.library?.lut(lut)?, *amount))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -125,6 +136,7 @@ pub(crate) struct Renderer {
     graph_layout: wgpu::BindGroupLayout,
     native: wgpu::RenderPipeline,
     mix: Mixer,
+    luts: Option<Luts>,
     graphs: HashMap<String, Cached>,
     scratch: HashMap<usize, Scratch>,
 }
@@ -211,6 +223,7 @@ impl Renderer {
             graph_layout,
             native,
             mix: Mixer::new(device, format),
+            luts: None,
             graphs: HashMap::new(),
             scratch: HashMap::new(),
         }
@@ -334,6 +347,30 @@ impl Renderer {
         let mut begin = 0;
         let mut used = Vec::new();
         for (at, effect) in chain.stack.iter().enumerate() {
+            if let Some((lut, amount)) = chain.lut(effect) {
+                Self::draw_native(
+                    (&self.device, &self.native, &self.native_layout),
+                    encoder,
+                    scratch,
+                    input,
+                    &mut last,
+                    Effects::new(&chain.stack[begin..at], chain.time),
+                );
+                let input = last.map_or(input, |i: usize| &scratch.images[i]);
+                let to = last.map_or(0, |i| 1 - i);
+                self.luts
+                    .get_or_insert_with(|| Luts::new(&self.device, self.format))
+                    .draw(
+                        (&self.device, &self.queue),
+                        encoder,
+                        (&input.view, &scratch.images[to].view),
+                        lut,
+                        amount,
+                    );
+                last = Some(to);
+                begin = at + 1;
+                continue;
+            }
             let Some((patch, values)) = chain.patch(effect) else {
                 continue;
             };
@@ -558,6 +595,121 @@ fn draw(
     pass.draw(0..3, 0..1);
 }
 
+/// The pipeline that draws a whole picture with the `vs` and `fs` of `source`.
+fn pass_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    source: &str,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Draws the LUT effects, keeping the tables on the device.
+struct Luts {
+    pipeline: wgpu::RenderPipeline,
+    /// By the id of the table, which is made from what it holds.
+    cubes: HashMap<String, wgpu::TextureView>,
+}
+
+impl Luts {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let source = concat!(include_str!("blend.wgsl"), include_str!("lut.wgsl"));
+        Self {
+            pipeline: pass_pipeline(device, "LUT", source, format),
+            cubes: HashMap::new(),
+        }
+    }
+
+    fn cube(device: &wgpu::Device, queue: &wgpu::Queue, lut: &Lut) -> wgpu::TextureView {
+        let texels: Vec<u8> = lut
+            .table
+            .values()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, u16::MAX])
+            .flat_map(|v| (f32::from(v) / f32::from(u16::MAX)).to_le_bytes())
+            .collect();
+        let texture = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("LUT"),
+                size: wgpu::Extent3d {
+                    width: lut.size,
+                    height: lut.size,
+                    depth_or_array_layers: lut.size,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &texels,
+        );
+        texture.create_view(&Default::default())
+    }
+
+    fn draw(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        encoder: &mut wgpu::CommandEncoder,
+        (from, to): (&wgpu::TextureView, &wgpu::TextureView),
+        lut: &Lut,
+        amount: f32,
+    ) {
+        if self.cubes.len() > xhape_project::lut::MAX_LUTS {
+            self.cubes.clear();
+        }
+        let cube = self
+            .cubes
+            .entry(lut.id.clone())
+            .or_insert_with(|| Self::cube(device, queue, lut));
+        let amount = uniform(device, &amount.to_le_bytes());
+        let inputs = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("LUT"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[
+                binding(0, wgpu::BindingResource::TextureView(from)),
+                binding(1, wgpu::BindingResource::TextureView(cube)),
+                binding(2, amount.as_entire_binding()),
+            ],
+        });
+        draw(encoder, to, &self.pipeline, &[&inputs]);
+    }
+}
+
 pub(crate) struct Mixer {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -565,35 +717,12 @@ pub(crate) struct Mixer {
 
 impl Mixer {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("effect stack mix"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("effect_mix.wgsl").into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("effect stack mix"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pass_pipeline(
+            device,
+            "effect stack mix",
+            include_str!("effect_mix.wgsl"),
+            format,
+        );
         Self {
             layout: pipeline.get_bind_group_layout(0),
             pipeline,

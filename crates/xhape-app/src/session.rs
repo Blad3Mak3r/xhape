@@ -694,6 +694,30 @@ impl App {
         Ok(state)
     }
 
+    /// The table of the `.cube` file at `path`, named after it, for `VjOp::EffectLut`.
+    pub fn vj_lut_read(&self, path: &std::path::Path) -> Result<xhape_project::lut::Lut> {
+        let bytes = xhape_project::limits::read_document(path)?;
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        // A comment can be in any encoding; the numbers are plain letters.
+        xhape_project::lut::Lut::parse(&name, &String::from_utf8_lossy(&bytes))
+    }
+
+    /// The folder of the LUT library, made when it is not there.
+    pub fn vj_lut_folder(&self) -> Result<std::path::PathBuf> {
+        Ok(crate::luts::folder(&self.paths.data)?)
+    }
+
+    /// The files of the LUT library, for the LUT effect to pick from.
+    pub fn vj_lut_library(&self) -> Vec<crate::luts::LutFile> {
+        match self.vj_lut_folder() {
+            Ok(folder) => crate::luts::list(&folder),
+            Err(err) => {
+                log::warn!("the LUT library is not there: {err}");
+                Vec::new()
+            }
+        }
+    }
+
     /// Moves a level or a transform as a fader or a drag goes, without the project going back and
     /// forth; `vj_edit` keeps the value when the hand lets go.
     pub fn vj_preview(&self, op: xhape_project::VjOp) -> Result<()> {

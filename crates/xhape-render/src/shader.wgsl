@@ -153,6 +153,20 @@ fn decode(v: vec3f) -> vec3f {
     return pow(max(v, vec3f(0.0)), vec3f(2.2));
 }
 
+// The blue and red difference of an encoded colour from its luma (Rec. 709).
+fn chroma(c: vec3f) -> vec2f {
+    let luma = dot(LUMA, c);
+    return vec2f((c.b - luma) / 1.8556, (c.r - luma) / 1.5748);
+}
+
+// 0 up to an edge and 1 `width` past it, `v` being how far past the edge.
+fn past(v: f32, width: f32) -> f32 {
+    if width <= 0.0001 {
+        return select(0.0, 1.0, v >= 0.0);
+    }
+    return smoothstep(0.0, width, v);
+}
+
 // Reads a step's four vec4s: `a`, `b` and `c` are its settings 0-3, 4-7 and 8-11.
 fn head(i: u32, k: u32) -> vec4f {
     return fx_step(i, k * 4u);
@@ -367,6 +381,7 @@ fn shade(i: u32, at: vec2f) -> vec4f {
 
     // What colour: the colour steps, first to last.
     var rgb = c.rgb;
+    var cover = c.a;
     for (var k = n_uv + n_sample; k < n_uv + n_sample + n_colour; k++) {
         let h = head(i, k);
         let a = part(i, k, 0u);
@@ -411,10 +426,17 @@ fn shade(i: u32, at: vec2f) -> vec4f {
         } else if kind == 38u {
             let y = at.y * a.x - a.z;
             rgb = rgb * (1.0 - a.y * (0.5 - 0.5 * cos(TAU * y)));
+        } else if kind == 39u {
+            let away = distance(chroma(to_gamma(rgb)), b.xy) - a.x;
+            cover *= past(away, a.y);
+            rgb = mix(vec3f(dot(LUMA, rgb)), rgb, past(away, a.z));
+        } else if kind == 40u {
+            let keep = past(pow(max(dot(LUMA, rgb), 0.0), 1.0 / 2.2) - a.x, a.y);
+            cover *= select(keep, 1.0 - keep, a.z > 0.5);
         }
         rgb = clamp(rgb, vec3f(0.0), vec3f(1.0));
     }
-    return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), c.a);
+    return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), cover);
 }
 
 // The picture's luminance at `at`, for the edge detect.

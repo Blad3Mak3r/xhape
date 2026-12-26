@@ -49,8 +49,16 @@ fn close2(a: [f32; 2], b: [f32; 2]) {
     );
 }
 
+impl Effects {
+    /// The colour an opaque picture gets.
+    fn rgb_of(&self, [r, g, b]: [f32; 3], at: [f32; 2], size: [f32; 2]) -> [f32; 3] {
+        let [r, g, b, _] = self.colour_of([r, g, b, 1.0], at, size);
+        [r, g, b]
+    }
+}
+
 fn one(kind: K, rgb: [f32; 3]) -> [f32; 3] {
-    build(&[kind]).colour_of(rgb, [0.5, 0.5], SQUARE)
+    build(&[kind]).rgb_of(rgb, [0.5, 0.5], SQUARE)
 }
 
 fn source(kind: K, uv: [f32; 2]) -> Option<[f32; 2]> {
@@ -63,7 +71,7 @@ fn no_effect_should_leave_the_picture_as_it_is() {
     assert!(none.is_identity());
     assert_eq!(none, Effects::default());
     close(
-        none.colour_of([0.1, 0.5, 0.9], [0.5; 2], SQUARE),
+        none.rgb_of([0.1, 0.5, 0.9], [0.5; 2], SQUARE),
         [0.1, 0.5, 0.9],
     );
     assert_eq!(none.source([0.3, 0.8], SQUARE), Some([0.3, 0.8]));
@@ -125,7 +133,7 @@ fn hue_should_turn_about_grey_and_come_full_circle() {
     close(one(hue(77.0), [0.3, 0.3, 0.3]), [0.3; 3]);
     let around = build(&vec![hue(90.0); 4]);
     close(
-        around.colour_of([0.7, 0.2, 0.1], [0.5; 2], SQUARE),
+        around.rgb_of([0.7, 0.2, 0.1], [0.5; 2], SQUARE),
         [0.7, 0.2, 0.1],
     );
 }
@@ -157,9 +165,9 @@ fn consecutive_affine_colour_effects_should_fold_into_one_matrix_in_order() {
     assert_eq!((a.colour, b.colour), (1, 1));
     let rgb = [0.3, 0.1, 0.2];
     let by_hand = |v: f32| ((v + 0.2 - GREY) * 2.0 + GREY).clamp(0.0, 1.0);
-    close(a.colour_of(rgb, [0.5; 2], SQUARE), rgb.map(by_hand));
+    close(a.rgb_of(rgb, [0.5; 2], SQUARE), rgb.map(by_hand));
     let other = |v: f32| ((v - GREY) * 2.0 + GREY + 0.2).clamp(0.0, 1.0);
-    close(b.colour_of(rgb, [0.5; 2], SQUARE), rgb.map(other));
+    close(b.rgb_of(rgb, [0.5; 2], SQUARE), rgb.map(other));
     // A longer chain through the matrix is the chain applied one effect at a time.
     let chain = [
         K::Saturation { amount: 1.5 },
@@ -176,7 +184,7 @@ fn consecutive_affine_colour_effects_should_fold_into_one_matrix_in_order() {
             m[i][0] * by_step[0] + m[i][1] * by_step[1] + m[i][2] * by_step[2] + m[i][3]
         });
     }
-    close(whole.colour_of([0.4, 0.3, 0.2], [0.5; 2], SQUARE), by_step);
+    close(whole.rgb_of([0.4, 0.3, 0.2], [0.5; 2], SQUARE), by_step);
 }
 
 #[test]
@@ -605,7 +613,7 @@ fn a_strobe_should_be_on_for_its_duty_of_each_cycle() {
                 beats: 0.0,
             },
         )
-        .colour_of([0.2, 0.4, 0.6], [0.5; 2], SQUARE)
+        .rgb_of([0.2, 0.4, 0.6], [0.5; 2], SQUARE)
     };
     // 2 cycles a second: on for the first eighth of a second of each half second.
     close(at(StrobeMode::Flash, 0.05), [1.0, 0.0, 0.0]);
@@ -697,7 +705,7 @@ fn colorize_should_paint_the_grey_between_two_colours() {
 #[test]
 fn a_vignette_should_darken_the_corners_and_leave_the_centre() {
     let vignette = build(&[named("vignette")]);
-    let at = |x: f32, y: f32| vignette.colour_of([1.0; 3], [x, y], SQUARE)[0];
+    let at = |x: f32, y: f32| vignette.rgb_of([1.0; 3], [x, y], SQUARE)[0];
     assert_eq!(at(0.5, 0.5), 1.0);
     assert!(at(0.0, 0.0) < 0.5);
     assert!(at(0.0, 0.0) < at(0.1, 0.1));
@@ -718,7 +726,7 @@ fn noise_should_be_the_same_for_a_pixel_in_a_step_of_time_and_move_with_it() {
                 beats: 0.0,
             },
         )
-        .colour_of([0.3; 3], [x, 0.5], SQUARE)
+        .rgb_of([0.3; 3], [x, 0.5], SQUARE)
     };
     assert_eq!(at(0.01, 0.2), at(0.02, 0.2));
     assert_ne!(at(0.01, 0.2), at(0.5, 0.2));
@@ -760,7 +768,7 @@ fn scanlines_should_darken_lines_and_scroll_with_the_cycle() {
             },
         )
     };
-    let at = |program: &Effects, y: f32| program.colour_of([1.0; 3], [0.5, y], SQUARE)[0];
+    let at = |program: &Effects, y: f32| program.rgb_of([1.0; 3], [0.5, y], SQUARE)[0];
     let still = lines(0.0);
     // Each line is lit at its top and darkest half way down it.
     assert!((at(&still, 0.0) - 1.0).abs() < 1e-4 && at(&still, 0.05) < 0.01);
@@ -812,4 +820,64 @@ fn the_blur_taps_should_lie_in_the_disc_without_repeating() {
                 .all(|b| (a[0] - b[0]).hypot(a[1] - b[1]) > 0.05)
         );
     }
+}
+
+#[test]
+fn a_chroma_key_should_clear_its_colour_in_any_light_and_clean_what_is_near() {
+    let key = |spill: f32| {
+        build(&[K::ChromaKey {
+            colour: "#30a050".into(),
+            tolerance: 0.12,
+            softness: 0.05,
+            spill,
+        }])
+    };
+    let at = |program: &Effects, hex: &str| {
+        let [r, g, b] = light(hex);
+        program.colour_of([r, g, b, 0.5], [0.5; 2], SQUARE)
+    };
+    let clean = key(0.0);
+    // The screen itself, lit and in a shade.
+    for screen in ["#30a050", "#3cb85e", "#268040"] {
+        assert_eq!(at(&clean, screen)[3], 0.0, "{screen}");
+    }
+    // Skin, white, black and a red stay as they were, cover too.
+    for kept in ["#d9a282", "#ffffff", "#000000", "#c02020"] {
+        let [r, g, b] = light(kept);
+        let out = at(&clean, kept);
+        close([out[0], out[1], out[2]], [r, g, b]);
+        assert_eq!(out[3], 0.5, "{kept}");
+    }
+    // A greenish edge that is kept loses green, and only when asked to.
+    let [r, g, b, cover] = at(&key(0.5), "#a0b8a4");
+    assert_eq!(cover, 0.5);
+    let [r0, g0, b0, _] = at(&clean, "#a0b8a4");
+    assert!(g - r.min(b) < (g0 - r0.min(b0)) * 0.9);
+}
+
+#[test]
+fn a_luma_key_should_clear_the_dark_or_the_light() {
+    let key = |level, softness, invert| {
+        let program = build(&[K::LumaKey {
+            level,
+            softness,
+            invert,
+        }]);
+        move |grey: f32| {
+            program.colour_of(
+                [decode(grey), decode(grey), decode(grey), 1.0],
+                [0.5; 2],
+                SQUARE,
+            )[3]
+        }
+    };
+    let dark = key(0.4, 0.2, false);
+    assert_eq!((dark(0.0), dark(0.4), dark(1.0)), (0.0, 0.0, 1.0));
+    assert!((dark(0.5) - 0.5).abs() < 1e-3);
+    let bright = key(0.4, 0.2, true);
+    assert_eq!((bright(0.0), bright(1.0)), (1.0, 0.0));
+    let hard = key(0.4, 0.0, false);
+    assert_eq!((hard(0.39), hard(0.41)), (0.0, 1.0));
+    // At the bottom it takes nothing away.
+    assert_eq!(key(0.0, 0.0, false)(0.0), 1.0);
 }

@@ -1575,6 +1575,7 @@ export global Words {
         if key == "vj.effect.loading" { return @tr("vj.effect.loading" => "Loading effects…"); }
         if key == "vj.effect.animated" { return @tr("vj.effect.animated" => "Moves with time: in Hz or synced to the tempo"); }
         if key == "vj.effect.cat.colour" { return @tr("vj.effect.cat.colour" => "Colour"); }
+        if key == "vj.effect.cat.key" { return @tr("vj.effect.cat.key" => "Key"); }
         if key == "vj.effect.cat.distort" { return @tr("vj.effect.cat.distort" => "Distort"); }
         if key == "vj.effect.cat.blur" { return @tr("vj.effect.cat.blur" => "Blur & edges"); }
         if key == "vj.effect.cat.glitch" { return @tr("vj.effect.cat.glitch" => "Glitch"); }
@@ -1590,6 +1591,9 @@ export global Words {
         if key == "vj.effect.levels" { return @tr("vj.effect.levels" => "Levels"); }
         if key == "vj.effect.colorize" { return @tr("vj.effect.colorize" => "Colorize"); }
         if key == "vj.effect.solarize" { return @tr("vj.effect.solarize" => "Solarize"); }
+        if key == "vj.effect.lut" { return @tr("vj.effect.lut" => "LUT"); }
+        if key == "vj.effect.chromaKey" { return @tr("vj.effect.chromaKey" => "Chroma Key"); }
+        if key == "vj.effect.lumaKey" { return @tr("vj.effect.lumaKey" => "Luma Key"); }
         if key == "vj.effect.mirror" { return @tr("vj.effect.mirror" => "Mirror"); }
         if key == "vj.effect.zoom" { return @tr("vj.effect.zoom" => "Zoom"); }
         if key == "vj.effect.shift" { return @tr("vj.effect.shift" => "Shift"); }
@@ -1625,6 +1629,10 @@ export global Words {
         if key == "vj.effect.trails" { return @tr("vj.effect.trails" => "Trails"); }
         if key == "vj.effect.bloom" { return @tr("vj.effect.bloom" => "Bloom"); }
         if key == "vj.effect.param.amount" { return @tr("vj.effect.param.amount" => "Amount"); }
+        if key == "vj.effect.param.lut" { return @tr("vj.effect.param.lut" => "LUT"); }
+        if key == "vj.effect.param.tolerance" { return @tr("vj.effect.param.tolerance" => "Tolerance"); }
+        if key == "vj.effect.param.spill" { return @tr("vj.effect.param.spill" => "Spill"); }
+        if key == "vj.effect.param.invert" { return @tr("vj.effect.param.invert" => "Invert"); }
         if key == "vj.effect.param.degrees" { return @tr("vj.effect.param.degrees" => "Angle"); }
         if key == "vj.effect.param.colour" { return @tr("vj.effect.param.colour" => "Colour"); }
         if key == "vj.effect.param.radius" { return @tr("vj.effect.param.radius" => "Radius"); }
@@ -1669,6 +1677,10 @@ export global Words {
         if key == "vj.effect.param.sync" { return @tr("vj.effect.param.sync" => "Sync"); }
         if key == "vj.effect.param.rate" { return @tr("vj.effect.param.rate" => "Rate"); }
         if key == "vj.effect.param.beats" { return @tr("vj.effect.param.beats" => "Cycle (beats)"); }
+        if key == "vj.lut.load" { return @tr("vj.lut.load" => "Load .cube file…"); }
+        if key == "vj.lut.folder" { return @tr("vj.lut.folder" => "Open LUT folder"); }
+        if key == "vj.lut.library" { return @tr("vj.lut.library" => "LUT library"); }
+        if key == "vj.lut.missing" { return @tr("vj.lut.missing" => "Missing LUT"); }
         if key == "vj.effect.shift.xy" { return @tr("vj.effect.shift.xy" => "Offset"); }
         if key == "vj.effect.slide.xy" { return @tr("vj.effect.slide.xy" => "Speed (per cycle)"); }
         if key == "vj.effect.pixelate.size" { return @tr("vj.effect.pixelate.size" => "Cell size"); }
@@ -1867,6 +1879,9 @@ export global Words {
         if key == "vj.effect.levels.hint" { return @tr("vj.effect.levels.hint" => "Sets the black and white points and the mid tones."); }
         if key == "vj.effect.colorize.hint" { return @tr("vj.effect.colorize.hint" => "Paints the greys from a dark to a light colour."); }
         if key == "vj.effect.solarize.hint" { return @tr("vj.effect.solarize.hint" => "Turns the light tones into their negative."); }
+        if key == "vj.effect.lut.hint" { return @tr("vj.effect.lut.hint" => "Colours the picture with a look from a .cube file."); }
+        if key == "vj.effect.chromaKey.hint" { return @tr("vj.effect.chromaKey.hint" => "Makes one colour transparent, like a green screen."); }
+        if key == "vj.effect.lumaKey.hint" { return @tr("vj.effect.lumaKey.hint" => "Makes the dark or the light parts transparent."); }
         if key == "vj.effect.mirror.hint" { return @tr("vj.effect.mirror.hint" => "Folds one half of the picture onto the other."); }
         if key == "vj.effect.zoom.hint" { return @tr("vj.effect.zoom.hint" => "Draws the picture larger or smaller about its centre."); }
         if key == "vj.effect.shift.hint" { return @tr("vj.effect.shift.hint" => "Moves the picture; what leaves one side comes back on the other."); }
@@ -2259,6 +2274,8 @@ export global Words {
         if key == "error.newerProject" { return @tr("error.newerProject" => "This show was made with a newer version of Xhape. Update Xhape to open it."); }
         if key == "error.notProject" { return @tr("error.notProject" => "This is not an Xhape show, or the file is damaged."); }
         if key == "error.notMappings" { return @tr("error.notMappings" => "This is not a mappings file, or it is damaged."); }
+        if key == "error.notLut" { return @tr("error.notLut" => "This is not a .cube LUT that Xhape can read."); }
+        if key == "error.tooManyLuts" { return @tr("error.tooManyLuts" => "This show already uses all the LUTs it can hold."); }
         if key == "error.badPreset" { return @tr("error.badPreset" => "This preset cannot be read."); }
         if key == "error.outOfRange" { return @tr("error.outOfRange" => "The value is out of range."); }
         if key == "error.latency" { return @tr("error.latency" => "The latency must be between -1000 and 1000 ms."); }
