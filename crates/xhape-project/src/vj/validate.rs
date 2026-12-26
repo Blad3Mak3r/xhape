@@ -220,6 +220,12 @@ fn check_transport(clip: &Clip) -> Result<()> {
             clip.id
         )));
     }
+    if !clip.keeps_time() {
+        return Err(ProjectError::Invalid(format!(
+            "clip {} is a countdown: it lasts the time it counts, forwards, whole and at its own speed",
+            clip.id
+        )));
+    }
     let tempo = match clip.tempo {
         Tempo::Free => true,
         Tempo::Beats { beats } => TEMPO_BEATS.contains(&beats),
@@ -231,7 +237,7 @@ fn check_transport(clip: &Clip) -> Result<()> {
         .flatten()
         .all(|cue| (0.0..=1.0).contains(cue));
     if !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed)
-        || !(MIN_DURATION..=MAX_DURATION).contains(&clip.duration)
+        || !(clip.is_countdown() || (MIN_DURATION..=MAX_DURATION).contains(&clip.duration))
         || !tempo
         || !clip.region.valid()
         || !cues

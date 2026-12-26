@@ -8896,6 +8896,7 @@ version = "0.12.2"
 dependencies = [
  "ffmpeg-next",
  "jpeg-encoder",
+ "qrcode",
  "serde_json",
  "snap",
  "tempfile",

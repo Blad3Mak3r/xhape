@@ -944,7 +944,11 @@ impl GridPlay {
                 let (frame, fit) = match &clip.generator {
                     // A live input has no length and never ends: its picture is the device's, with a
                     // shape of its own to size as a video's.
-                    Some(generator) if generator.is_endless() => (0, fit),
+                    Some(xhape_project::generator::Generator::LiveInput { .. }) => (0, fit),
+                    // A clock has no length either: its time is all that has gone by since the launch.
+                    Some(generator) if generator.is_endless() => {
+                        (elapsed.as_millis() as u64, VideoFit::Stretch)
+                    }
                     Some(_) => {
                         let place = head.at(tick, length)?;
                         ((place * length * 1000.0) as u64, VideoFit::Stretch)
@@ -987,6 +991,7 @@ impl GridPlay {
                         )
                     }),
                     elapsed,
+                    length: Duration::from_secs_f64(length.max(0.0)),
                     beats: tick.beats,
                     group,
                 })
@@ -1615,6 +1620,37 @@ mod tests {
         play.follow(&vj, secs(3.5).into(), &|_| None);
         let frame = play.layers(&vj, secs(3.5), &probe)[0].frame;
         assert!((499..=500).contains(&frame), "a loop starts over: {frame}");
+    }
+
+    #[test]
+    fn a_clock_should_never_end_and_count_from_its_launch() {
+        let mut vj = grid();
+        let clip = &mut vj.layers[0].clips[1];
+        clip.generator = Some(serde_json::from_str(r#"{"kind":"clock"}"#).unwrap());
+        clip.asset = String::new();
+        clip.playback = Playback::Once;
+        let mut play = GridPlay::default();
+        play.launch(&vj, "b", secs(5.0));
+        let shown = &play.layers(&vj, secs(7205.0), &probe)[0];
+        assert_eq!((shown.frame, shown.fit), (7_200_000, VideoFit::Stretch));
+    }
+
+    #[test]
+    fn a_countdown_should_stay_at_its_end_and_its_pass_be_over() {
+        let mut vj = grid();
+        let clip = &mut vj.layers[0].clips[1];
+        clip.generator =
+            Some(serde_json::from_str(r#"{"kind":"countdown","time":"00:00:03"}"#).unwrap());
+        clip.asset = String::new();
+        clip.duration = 3.0;
+        clip.playback = Playback::Hold;
+        vj.layers[0].autopilot = Autopilot::Next;
+        let mut play = GridPlay::default();
+        play.launch(&vj, "b", secs(0.0));
+        assert_eq!(play.layers(&vj, secs(2.0), &probe)[0].frame, 2000);
+        assert_eq!(play.layers(&vj, secs(60.0), &probe)[0].frame, 3000);
+        assert!(!play.autopilot(&vj, secs(2.9), &|_| None));
+        assert!(play.autopilot(&vj, secs(3.0), &|_| None), "goes on at zero");
     }
 
     #[test]

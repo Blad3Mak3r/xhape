@@ -39,6 +39,7 @@ use xhape_app::vj_view::layout;
 use xhape_app::vj_view::library;
 use xhape_app::vj_view::output;
 use xhape_app::vj_view::presets::Presets;
+use xhape_app::vj_view::sketch;
 use xhape_core::FrameRate;
 use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
@@ -182,6 +183,8 @@ pub struct VjEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    /// The pictures of graphs drawn when the window last took them.
+    sketches: Cell<u64>,
     file_drag: RefCell<file_drop::FileDrag>,
     /// The digit the last key pressed is, for the shortcuts with Shift and a digit.
     digit: Cell<Option<u8>>,
@@ -453,6 +456,7 @@ impl VjEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            sketches: Cell::new(sketch::arrivals()),
             file_drag: RefCell::default(),
             digit: Cell::default(),
             view: RefCell::default(),
@@ -529,6 +533,12 @@ impl VjEditor {
     /// Looks for what the lanes left, and draws it once.
     fn tick(self: &Rc<Self>) {
         self.tick_file_drag();
+        let sketches = sketch::arrivals();
+        if self.sketches.replace(sketches) != sketches {
+            self.view.borrow_mut().changed();
+            self.library.borrow_mut().changed();
+            self.refresh();
+        }
         if !self.feed.changed.swap(false, Ordering::AcqRel) {
             return;
         }

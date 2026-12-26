@@ -7,6 +7,8 @@ pub(super) struct Placed {
     pub(super) id: GlyphId,
     pub(super) x: f32,
     pub(super) up: f32,
+    /// Where its character is in the line, in bytes.
+    pub(super) at: usize,
 }
 
 /// One line of glyphs, and how long the line is.
@@ -64,32 +66,87 @@ pub(super) fn layout_line(
     em: f32,
     line: &str,
     tracking: f32,
+    fixed_digits: bool,
 ) -> Line {
     use rustybuzz::{Feature, UnicodeBuffer, ttf_parser::Tag};
     let mut glyphs = Vec::with_capacity(line.len());
     let mut pen = 0.0;
     // Space between glyphs would show a ligature as one stuck glyph: ligatures are off then.
     let off = |tag: &[u8; 4]| Feature::new(Tag::from_bytes(tag), 0, ..);
-    let features: &[Feature] = &[off(b"liga"), off(b"clig")];
-    let features = if tracking == 0.0 { &[] } else { features };
+    let mut features = Vec::new();
+    if tracking != 0.0 {
+        features.extend([off(b"liga"), off(b"clig")]);
+    }
+    if fixed_digits {
+        features.push(off(b"kern"));
+    }
+    let mut start = 0;
     for (face, run) in split_runs(line, |ch| face_for(chosen, want, ch)) {
         let k = em / face.upem;
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(run);
         buffer.guess_segment_properties();
-        let shaped = rustybuzz::shape(&face.shaper, features, buffer);
+        let shaped = rustybuzz::shape(&face.shaper, &features, buffer);
+        let scaled = face.glyphs.as_scaled(face.scale(em));
+        let advance = |digit: char| scaled.h_advance(scaled.glyph_id(digit));
+        let widest = ('0'..='9').map(advance).fold(0.0, f32::max);
         for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+            let own = pos.x_advance as f32 * k;
+            let digit = run.as_bytes()[info.cluster as usize].is_ascii_digit();
+            let room = if fixed_digits && digit { widest } else { own };
             glyphs.push(Placed {
                 face: face.clone(),
                 id: GlyphId(info.glyph_id as u16),
-                x: pen + pos.x_offset as f32 * k,
+                x: pen + (room - own) / 2.0 + pos.x_offset as f32 * k,
                 up: pos.y_offset as f32 * k,
+                at: start + info.cluster as usize,
             });
-            pen += pos.x_advance as f32 * k + tracking;
+            pen += room + tracking;
         }
+        start += run.len();
     }
     Line {
         glyphs,
         width: if line.is_empty() { 0.0 } else { pen - tracking },
+    }
+}
+
+/// The lines of a block, before they are drawn.
+pub(super) struct Laid {
+    pub(super) lines: Vec<Line>,
+    pub(super) widest: f32,
+    /// From a baseline to the next.
+    pub(super) pitch: f32,
+    /// From the top of the block to its first baseline.
+    pub(super) ascent: f32,
+    pub(super) height: f32,
+}
+
+pub(super) fn lay_lines(face: &Arc<Face>, block: &Block<'_>) -> Laid {
+    let em = block.size.max(1.0);
+    let want = parse_style(block.style);
+    let scaled = face.glyphs.as_scaled(face.scale(em));
+    let tracking = block.tracking * em;
+    let lines: Vec<Line> = block
+        .text
+        .split('\n')
+        .map(|line| layout_line(face, want, em, line, tracking, block.fixed_digits))
+        .collect();
+    let pitch = (scaled.height() + scaled.line_gap() + block.leading * em).max(1.0);
+    Laid {
+        widest: lines.iter().map(|l| l.width).fold(0.0, f32::max),
+        pitch,
+        ascent: scaled.ascent(),
+        height: pitch * (lines.len() - 1) as f32 + scaled.height(),
+        lines,
+    }
+}
+
+/// Where a line of `width` starts in a block of `widest`.
+pub(super) fn line_indent(align: Align, widest: f32, width: f32) -> f32 {
+    match align {
+        Align::Left => 0.0,
+        Align::Center => (widest - width) / 2.0,
+        Align::Right => widest - width,
     }
 }

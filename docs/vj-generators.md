@@ -1,13 +1,17 @@
 # VJ generators
 
 A generator is a clip whose picture Xhape makes itself, with no video file: a solid colour, a strobe, a gradient, colour
-bars, noise, a block of text, the outlines of the output's slices, a chaser across them, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
+bars, noise, a block of text, a countdown, a clock, the outlines of the output's slices, a chaser across them, the spectrum or the wave of the sound, particles that move with it, a live camera or a graph. Generators fill the composition, take part in the grid like any clip (launch, layer
 blend, [effects](vj-effects.md), transport) and are stored with the project. See the [VJ mode guide](vj-mode.md) for the
 grid and [VJ blend modes](vj-blend-modes.md) for how layers mix.
 
 To use one, open the **Generators** tab of the media browser and drag a generator onto a cell of the grid. Select the
 clip to edit its settings in the inspector. Each entry below is headed by the generator's name and its file name in
 backticks, `like this`.
+
+The picture of a generator, in its cell and in the browser, is what it really draws with its own settings, at one moment.
+Those that follow the sound are drawn as with music playing, Outline and Chaser over four slices, and a strobe as a lamp
+at its flash. Live input shows a drawing of a stage, because a camera is not opened until its clip needs it.
 
 | Generator | Draws |
 | --- | --- |
@@ -17,8 +21,13 @@ backticks, `like this`.
 | [Color Bars](#color-bars-bars) | The bars of a video test card. |
 | [Noise](#noise-noise) | Random snow. |
 | [Text Block](#text-block-text) | Lines of text over a clear background. |
+| [Countdown](#countdown-countdown) | A clock that counts down to zero over a clear background. |
+| [Clock](#clock-clock) | The time of day, the time since the launch or the show's timecode. |
 | [Outline](#outline-outline) | The outline of the output's slices. |
 | [Chaser](#chaser-chaser) | A beat-synced strobe that runs across the output's slices. |
+| [Spectrum](#spectrum-spectrum) | How loud each pitch of the sound is, as bars, a line or a circle. |
+| [Waveform](#waveform-waveform) | The wave of the sound, as a line or a circle. |
+| [Particles](#particles-particles) | Particles that the sound pushes and makes grow. |
 | [Live input](#live-input-liveinput) | A camera, a capture card, or an NDI or Spout source. |
 | [Graph](#graph-graph) | The picture made by a generator graph. |
 
@@ -162,6 +171,163 @@ With **Lines** on **One** a text block shows a single line of its text.
 
 A text block with no text (or only blanks) draws nothing.
 
+## Animated Text · `animatedText`
+
+A text whose letters, words or lines come in, move and leave one by one, over a transparent background. It has the
+fonts and the look of a [Text Block](#text-block-text), and all of its lines show together.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Text | up to 500 characters | Text | What it says, in one line or several. |
+| Entrance | see below | Up | How the text comes in, at the start of the clip. |
+| Motion | see below | None | How the text moves while it is there. |
+| Exit | the same as Entrance | Fade | How the text leaves, at the end of the clip. |
+| Animate by | Letter, Word, Line, Block | Letter | The parts that are animated one by one. |
+| Order | First to last, Last to first, From the middle, From the ends, Random | First to last | Which parts come in and leave first. |
+| In and out time | 0.05 to 10 s | 1 s | How long the entrance takes, and the exit. |
+| Stagger | 0 to 100% | 70% | How much the parts wait for one another: 0 is all at once, 100% is one after another. |
+| Beats per pass | 0.25 to 64 | 4 | How many beats one pass of the motion takes. |
+| Amount | 0 to 200% | 100% | How strong the motion is. |
+| Size | 0.01 to 2 | 0.2 | Height of the font as a share of the composition's height. |
+| Font, Style, Colour, Opacity, Align, Position, Rotation, Spacing X, Spacing Y | as for a Text Block | as for a Text Block | How the text looks. |
+
+The inspector hides the settings that the chosen animations do not use.
+
+**Entrance** and **Exit**. An exit is the entrance played backwards, but for those with a direction, which go on the way
+they came: a text that comes in Up leaves upwards too.
+
+| Name | Does |
+| --- | --- |
+| None | The text is there from the start, or until the end. |
+| Typed | Each part shows at once. With Stagger at 100% it is a typewriter. |
+| Fade | From clear to solid. |
+| Up, Down, Left, Right | Slides that way while it fades in. |
+| Grow, Shrink | From nothing to its size, or from three times its size. As an exit they are **Shrink away** and **Grow away**. |
+| Pop | Grows a little past its size and comes back. |
+| Bounce | Falls into its place and bounces. |
+| Spin | Turns once while it grows. |
+| Flip | Turns about its upright axis, as a card. |
+| Scatter | Flies in from anywhere around. |
+| Scramble | Runs through other letters of the text before its own. |
+
+**Motion** follows the beat clock of the grid, one pass every *Beats per pass*, so it moves with a tap or a change of
+tempo. Set it to 1 for a pulse on every beat.
+
+| Name | Does |
+| --- | --- |
+| Wave, Bounce, Swing | Each part goes up and down, jumps, or tilts to both sides, a little after the one before. |
+| Pulse | The parts grow at the start of each pass and settle. |
+| Shake | The parts tremble in their places. |
+| Spin, Flip | The parts turn round, once a pass. Amount does not change them. |
+| Float | Each part drifts about by itself. |
+| Blink | The text shows for half of the pass. With less Amount it only dims for the other half. |
+| Shimmer | A light runs through the parts. |
+| Rainbow | The colours of the rainbow run through the parts, mixed with the text's own when Amount is under 100%. |
+| Scroll left, right, up, down | The whole text crosses the composition from outside one edge to outside the other. |
+
+### The length of an animated text
+
+The entrance and the exit are at the two ends of the clip's **Duration** (10 s in a new clip), and a scroll crosses the
+composition in that time, so a longer Duration is a slower ticker. A clip too short for both gives half of it to each.
+**At the end** then says what follows:
+
+- **Loop** (the default) plays the whole of it again, so the text comes in and leaves over and over.
+- **Hold** stays as the clip ends. With Exit at None the text comes in once and stays until another clip replaces it.
+- **Once** shows nothing after the exit, and **Ping pong** plays it backwards.
+
+In and out time, Stagger and Beats per pass cannot be modulated: where each part is comes from them, so changing one would
+make the text jump.
+
+## Countdown · `countdown`
+
+A clock that counts down to zero over a transparent background, such as the time left before a show starts. It is drawn
+like one line of a [Text Block](#text-block-text), with the same fonts.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Time (HH:MM:SS) | 1 second to 99:59:59 | 5:00 | How long it counts, which is also how long the clip lasts, and the parts the clock shows. |
+| Font | any installed family | Inter | The font family. |
+| Style | Regular, Bold, Italic, Bold Italic | Bold | The face of the family. |
+| Size | 0.01 to 2 | 0.25 | Height of the font as a share of the composition's height. |
+| Colour | any colour | #ffffff | The colour of the clock. |
+| Opacity | 0 to 1 | 1 | How solid the clock is. |
+| Position X, Position Y | -1 to 2 | 0.5 | Centre of the clock, as a share of the composition's width and height. |
+| Rotation | -360 to 360° | 0° | Turn of the clock, clockwise. |
+| Spacing X (tracking) | -0.5 to 2 em | 0 | Extra space between the characters. |
+
+### The format of the time
+
+The clock shows the parts the time has, from the start to zero. Type seconds alone, minutes and seconds, or hours,
+minutes and seconds:
+
+| Typed | Clock |
+| --- | --- |
+| `45` | 45, 44, 43 … 0 |
+| `120` or `2:00` | 2:00, 1:59, 1:58 … 0:00 |
+| `2:00:00` or `7200` | 2:00:00, 1:59:59, 1:59:58 … 0:00:00 |
+
+- The first part can hold more than its unit and is carried over: `90:00` becomes 1:30:00.
+- The parts after a colon are two digits from 00 to 59. Anything else, such as `1:75`, `1:5` or letters, is refused with
+  a message and the time stays as it was.
+- A first part of zero is kept, so `0:05:00` shows the hours all along.
+
+Every digit takes the same room, whatever the font, so the clock does not shake as it counts.
+
+### The transport of a countdown
+
+The count starts when the clip is launched, and launching it again starts it over. A countdown always lasts the time it
+counts, so its clip has no Duration, Speed, Tempo or Region, and its speed cannot be mapped or linked to a dashboard. It
+has these controls:
+
+- **Direction**: Forward or Pause. Pausing stops the clock where it is.
+- **At the end**: **Hold** (the default) stays at zero until another clip replaces it, **Once** shows nothing from
+  then on, and **Loop** starts the count over. The layer's autopilot goes on to the next clip at zero in all three.
+- The **strip** and the **cues**, which move the clock to another moment of the count.
+
+Changing the time while the clip plays keeps what has already gone by.
+
+## Clock · `clock`
+
+A clock over a transparent background. It is drawn like one line of a [Text Block](#text-block-text), with digits of a
+fixed width.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Shows | Time of day, Time elapsed, Timecode | Time of day | What the clock shows, see below. |
+| 12 hours (AM/PM) | on, off | off | Time of day only: 12 hours with AM and PM, instead of 24. |
+| Seconds | on, off | on | Time of day only: whether the seconds are shown. |
+| Font, Style, Size, Colour, Opacity, Position, Rotation, Spacing X | as for a [Countdown](#countdown-countdown) | as for a Countdown | How the clock looks. |
+
+- **Time of day** is that of the computer Xhape runs on.
+- **Time elapsed** counts up from the launch of the clip: 0:00, 0:01, and 1:00:00 once an hour has gone by. Launching the
+  clip again starts it over.
+- **Timecode** is that of the show's clock, with its frames: Xhape's own when the clock is INT, or the LTC or MTC coming in
+  (see [the timecode clock](vj-mode.md#the-timecode-clock)). It stays where the timecode stops, and shows `--:--:--:--` while no LTC or MTC has
+  come in. While the show has one of these clips, the LTC or MTC input chosen stays open.
+
+A clock has no length, so its clip has no transport and nothing happens at the end: it stays until another clip replaces
+it, and the layer's autopilot does not go on from it. In **Preview**, Time elapsed counts from when the clip was selected.
+
+## QR Code · `qrCode`
+
+The QR code of a link or of any other text, such as a song request page, a vote or the address of a profile. It is made
+again as soon as the text changes, and needs no connection.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Text | up to 1000 bytes | `https://xhape.app` | What the code says. A link needs its `https://` for a phone to offer to open it. |
+| Colour | `#rrggbb` | black | The colour of the squares. |
+| Background | `#rrggbb` | white | The colour behind them. |
+| Size | 0.01 to 2 | 0.6 | The side of the code with its margin, as a share of the composition's height. |
+| Margin | 0 to 10, whole | 4 | The blank border, in squares of the code. Phones expect 4. |
+| Xhape icon | on, off | on | Xhape's symbol over the middle of the code, in its colours, as in the code of the web remote. The code then always has the High correction, so it is read all the same. |
+| Error correction | Low, Medium, Quartile, High | Medium | Only without the icon. How much of the code can be hidden and still be read: about 7, 15, 25 or 30%. More correction makes a code of more and smaller squares. |
+| Opacity | 0 to 1 | 1 | How solid the code is. |
+| Position X, Position Y | -1 to 2 | 0.5 | Centre of the code, as a share of the composition's width and height. |
+
+For a code that is read from far away, keep the text short, the size large and the colours far apart, with the squares
+darker than the background. An accented letter takes two bytes and an emoji four. Effects on the clip or its layer change the picture of the code too: check it with a phone at the distance of the public.
+
 ## Outline · `outline`
 
 The outline of the slices of the [Advanced Output](video-output.md), over a transparent background, as Resolume's Slice
@@ -227,6 +393,67 @@ Order **List** is the order of the Advanced Output, screen by screen and slice b
 to bottom** sort by the centre of each slice's input, the other axis breaking ties. Each echo keeps the brightness
 `1 - k / (echoes + 1)` of its step `k` back, whatever the flash. Where slices overlap, the brighter shows. Between
 flashes, with no echoes, nothing is drawn.
+
+## Spectrum · `spectrum`
+
+How loud each pitch of the sound is, from 30 Hz on the left to 16 kHz on the right, over a transparent background. It
+draws [the sound the show listens to](#the-sound-they-draw).
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| From | `#rrggbb` | `#00b4ff` | The colour where a bar starts. |
+| To | `#rrggbb` | `#ff3cac` | The colour a bar reaches at full height. |
+| Style | Bars, Line, Radial | Bars | Bars side by side, a line through their tops, or bars round a circle, clockwise from the top. |
+| Bars | 4 to 128, whole | 48 | How many bars, or points of the line. |
+| Gap | 0 to 90% | 25% | The part of its room each bar leaves free. Not used by the line. |
+| Width | 1 to 200 | 4 | The width of the line, in pixels of the composition. Only for the line. |
+| Gain | 10 to 400% | 100% | How much the bars are stretched. They stop at full height. |
+| Mirror | on / off | off | Grows from the middle up and down. With Radial, both halves of the circle are the same. |
+
+The loudest pitch of the last seconds reaches full height, whatever the volume, and what is 50 dB under it shows
+nothing. A bar jumps up at once and takes 0.4 s to fall from full height.
+
+## Waveform · `waveform`
+
+The wave of the sound, as an oscilloscope draws it, over a transparent background: about 21 milliseconds, starting where
+the wave rises, so a steady note stands still. It draws [the sound the show listens to](#the-sound-they-draw), and a
+flat line, or a plain circle, in silence.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Colour | `#rrggbb` | white | The colour of the line. |
+| Style | Line, Circle | Line | Across the composition, or closed round a circle. |
+| Width | 1 to 200 | 4 | The width of the line, in pixels of the composition. |
+| Gain | 10 to 400% | 100% | How much the wave is stretched. It stops at the edges. |
+
+## Particles · `particles`
+
+Particles over a transparent background, each of a colour between two, at different distances: the near ones are bigger
+and faster. They move by themselves, and [the sound](#the-sound-they-draw) pushes them and makes them grow.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| From, To | `#rrggbb` | white, `#00b4ff` | The two colours. |
+| Count | 1 to 1000, whole | 200 | How many there are. |
+| Size | 0.2 to 10% | 1.2% | The size of the nearest ones, as a part of the composition's height. |
+| Softness | 0 to 100% | 50% | How much of each one fades towards its edge. 0 is a hard disc. |
+| Flow | Up, Down, Left, Right, Outwards, Inwards, Drift | Up | Where they go: across the composition, out of its middle or into it, or each wandering about. |
+| Speed | 0 to 2 | 0.1 | How fast they go by themselves, in compositions a second. |
+| Band | the bands of [the audio modulation](vj-mode.md#modulation) | Low | The part of the sound that pushes them. |
+| Sound push | 0 to 2 | 0.5 | How much faster they go with that band at full, in compositions a second. |
+| Sound growth | 0 to 200% | 100% | How much bigger they get with that band at full. |
+
+The sound only ever pushes them on, so they surge with each kick and never jump back. With Speed at 0 they wait for the
+sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
+moving, so changing either one moves them all to another place at once. Many big particles are drawn at a lower
+resolution, which their soft edges hide.
+
+### The sound they draw
+
+Spectrum, Waveform and Particles draw the sound chosen in Preferences on the **Audio analysis** page: the show's own
+sound, which is the sound of its clips (the default), or a channel of an audio input. To follow a DJ or a band, bring
+their sound in through an input and choose it there. With the source off, or in silence, the spectrum is empty, the wave
+is flat and the particles move by themselves. Xhape listens while the show has one of these clips, playing or not.
 
 ## Live input · `liveInput`
 
@@ -342,7 +569,7 @@ section of the Clip inspector. It is the length the clip's transport (region, cu
 
 With the clip set to loop, the clip restarts after the Duration (a strobe and noise start their phase over); set to
 once, the layer shows nothing after it. The countdown on the cell counts down what is left of it. See
-[clip transport](vj-mode.md#clip-transport).
+[clip transport](vj-mode.md#clip-transport). A [Countdown](#countdown-countdown) lasts the time it counts instead.
 
 ## Modulating generator numbers
 
@@ -357,8 +584,13 @@ numbers that can be modulated:
 | Color Bars | none |
 | Noise | Rate |
 | Text Block | Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
+| Animated Text | Amount, Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
+| QR Code | Size, Opacity, Position X, Position Y |
 | Outline | Width, Radius, Fill, Length, Offset, Beats per pass |
 | Chaser | Beats, Flash, Fade, Echoes |
+| Spectrum | Bars, Gap, Width, Gain |
+| Waveform | Width, Gain |
+| Particles | Count, Size, Softness, Sound growth |
 
 Colours, the text itself, the font, style, alignment, Lines, Line and Advance cannot be modulated. A modulated value
 stays within the range of its setting. Moving values are rounded to about a pixel, so a slow value costs nothing; very

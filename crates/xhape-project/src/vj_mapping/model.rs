@@ -423,7 +423,11 @@ impl Target {
     pub fn exists(&self, vj: &Vj) -> bool {
         let layer = |id: &str| vj.layers.iter().any(|l| l.id == id);
         match self {
-            Self::ClipLaunch { clip } | Self::ClipSpeed { clip } => vj.find_clip(clip).is_some(),
+            Self::ClipLaunch { clip } => vj.find_clip(clip).is_some(),
+            // The speed of a countdown is fixed.
+            Self::ClipSpeed { clip } => vj
+                .find_clip(clip)
+                .is_some_and(|(_, clip)| !clip.is_countdown()),
             Self::GeneratorNumber { clip, name } => vj
                 .find_clip(clip)
                 .and_then(|(_, clip)| clip.generator.as_ref())

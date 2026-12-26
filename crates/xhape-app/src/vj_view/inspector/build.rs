@@ -507,6 +507,24 @@ const PLAYBACKS: [(Playback, &str); 3] = [
     (Playback::PingPong, "pingPong"),
 ];
 
+/// A countdown only runs or waits, and never goes back.
+const COUNTDOWN_DIRECTIONS: [(Direction, &str); 2] =
+    [(Direction::Pause, "pause"), (Direction::Forward, "forward")];
+
+/// An animated text can also stay once it is in.
+const TEXT_PLAYBACKS: [(Playback, &str); 4] = [
+    (Playback::Loop, "loop"),
+    (Playback::Hold, "hold"),
+    (Playback::Once, "once"),
+    (Playback::PingPong, "pingPong"),
+];
+
+const COUNTDOWN_PLAYBACKS: [(Playback, &str); 3] = [
+    (Playback::Hold, "hold"),
+    (Playback::Once, "once"),
+    (Playback::Loop, "loop"),
+];
+
 const FITS: [(VideoFit, &str); 4] = [
     (VideoFit::Fit, "fit"),
     (VideoFit::Fill, "fill"),
@@ -533,7 +551,14 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             Control::Transport,
         ),
     ];
-    if timed {
+    let countdown = clip.is_countdown();
+    if countdown {
+        out.push(Row::note(
+            format!("{id}/countdown"),
+            Word::key("vj.transport.countdown"),
+        ));
+    }
+    if timed && !countdown {
         let clip_id = id.clone();
         out.push(
             Row::numbers(
@@ -564,15 +589,37 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         segments(
             format!("{id}/direction"),
             "vj.transport.direction",
-            &keyed("vj.transport.direction", &DIRECTIONS),
+            &keyed(
+                "vj.transport.direction",
+                if countdown {
+                    &COUNTDOWN_DIRECTIONS
+                } else {
+                    &DIRECTIONS
+                },
+            ),
             clip.direction,
             move |direction| VjOp::ClipDirection {
                 clip: clip_id.clone(),
                 direction,
             },
         )
-        .icons(&["play-back", "pause", "play", "shuffle"]),
+        .icons(if countdown {
+            &["pause", "play"]
+        } else {
+            &["play-back", "pause", "play", "shuffle"]
+        }),
     );
+    if !countdown {
+        out.extend(pace(clip, timed, heavy));
+    }
+    out.push(cues(clip));
+    out
+}
+
+/// How fast the clip plays and which part of it: what a countdown, which lasts its time, does not have.
+fn pace(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
+    let id = clip.id.clone();
+    let mut out = Vec::new();
     // Reverse, fast and random play of a long-GOP clip decode forward from a keyframe for a picture.
     let seeks = matches!(clip.direction, Direction::Reverse | Direction::Random);
     if heavy && (seeks || clip.speed >= 2.0) {
@@ -696,6 +743,11 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         Word::key("vj.transport.region"),
         vec![region(false), region(true)],
     ));
+    out
+}
+
+fn cues(clip: &Clip) -> Row {
+    let id = &clip.id;
     let cues = (0..clip.cues.len())
         .map(|index| {
             let set = clip.cues[index].is_some();
@@ -733,12 +785,11 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             button
         })
         .collect();
-    out.push(Row::new(
+    Row::new(
         format!("{id}/cues"),
         Word::key("vj.transport.cues"),
         Control::Buttons(cues),
-    ));
-    out
+    )
 }
 
 fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec<Row> {
@@ -865,7 +916,16 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         out.push(segments(
             format!("{id}/playback"),
             "vj.clip.playback",
-            &keyed("vj.playback", &PLAYBACKS),
+            &keyed(
+                "vj.playback",
+                if clip.is_countdown() {
+                    &COUNTDOWN_PLAYBACKS
+                } else if matches!(clip.generator, Some(Generator::AnimatedText { .. })) {
+                    &TEXT_PLAYBACKS
+                } else {
+                    &PLAYBACKS
+                },
+            ),
             clip.playback,
             move |playback| VjOp::ClipPlayback {
                 clip: clip_id.clone(),
@@ -874,7 +934,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         ));
     }
     // A live input's picture has a shape of its own, as a video's; any other generator fills the composition.
-    if clip.generator.is_none() || endless {
+    if matches!(clip.generator, None | Some(Generator::LiveInput { .. })) {
         let clip_id = id.clone();
         out.push(segments(
             format!("{id}/fit"),

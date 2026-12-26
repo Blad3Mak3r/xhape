@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
 
     select_backend(windowing.events(Arc::clone(&app)))?;
+    xhape_app::vj_view::sketch::start();
     let shell = Shell::install(Arc::clone(&app));
     shell.start()?;
     slint::run_event_loop()?;

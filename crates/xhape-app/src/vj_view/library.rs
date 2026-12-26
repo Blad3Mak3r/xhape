@@ -158,7 +158,7 @@ pub enum Picture {
     Video(String),
     /// The poster of a file of a linked folder, which is not one of the show's media yet.
     File(PathBuf),
-    Generator(Generator),
+    Generator(cells::Swatch),
 }
 
 /// A tile: a picture over its name.
@@ -301,15 +301,22 @@ pub fn on_air<'a>(vj: &Vj, playing: impl IntoIterator<Item = &'a str>) -> HashSe
 }
 
 /// The generators built in, in the order they are offered.
-const STANDARD: [&str; 9] = [
+const STANDARD: [&str; 16] = [
     "solid",
     "strobe",
     "gradient",
     "bars",
     "noise",
     "text",
+    "animatedText",
+    "countdown",
+    "clock",
+    "qrCode",
     "outline",
     "chaser",
+    "spectrum",
+    "waveform",
+    "particles",
     "liveInput",
 ];
 
@@ -363,7 +370,7 @@ pub fn generators(vj: &Vj) -> Vec<Entry> {
             path: None,
             favorite: None,
             name,
-            picture: Picture::Generator(generator),
+            picture: Picture::Generator(cells::swatch(&generator, &vj.graphs)),
             badge: None,
             codec: String::new(),
             detail: String::new(),
@@ -1087,9 +1094,10 @@ mod tests {
             panic!("a tile");
         };
         assert_eq!(last.name, Word::raw("My graph"));
-        let Some(Entry::Tile(first)) = entries.iter().find(|e| {
-            matches!(e, Entry::Tile(t) if matches!(&t.picture, Picture::Generator(Generator::Graph { .. })))
-        }) else {
+        let Some(Entry::Tile(first)) = entries
+            .iter()
+            .find(|e| matches!(e, Entry::Tile(t) if t.payload.contains("graph")))
+        else {
             panic!("a graph");
         };
         assert!(

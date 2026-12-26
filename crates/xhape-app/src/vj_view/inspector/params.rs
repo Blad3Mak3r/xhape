@@ -7,7 +7,9 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
-use xhape_project::generator::{self, LiveSource};
+use xhape_project::generator::{
+    self, ClockTime, LiveSource, SpectrumStyle, TextEntrance, TextMotion,
+};
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
@@ -120,20 +122,24 @@ fn generator_number(name: &str) -> Option<Spec> {
         "rate" => ("Hz", 1.0, 1),
         "angle" | "rotation" => ("°", 1.0, 1),
         "width" | "opacity" | "fill" | "length" | "offset" | "flash" | "fade" | "positionX"
-        | "positionY" => ("%", 100.0, 0),
-        "size" => ("%", 100.0, 1),
+        | "positionY" | "gap" | "gain" | "softness" | "pulse" | "stagger" | "amount" => {
+            ("%", 100.0, 0)
+        }
+        "size" | "particleSize" => ("%", 100.0, 1),
+        "transition" => ("s", 1.0, 2),
         "lineWidth" => ("px", 1.0, 1),
         "radius" => ("px", 1.0, 0),
-        "echoes" => ("", 1.0, 0),
+        "echoes" | "bars" | "count" | "margin" => ("", 1.0, 0),
         _ => ("", 1.0, 2),
     };
+    let whole = matches!(key, "echoes" | "bars" | "count" | "margin");
     Some(Spec::Number(NumSpec {
         key: key.into(),
         min,
         max,
-        step: if key == "echoes" { 1.0 } else { step.max(0.01) },
+        step: if whole { 1.0 } else { step.max(0.01) },
         default: min,
-        whole: key == "echoes",
+        whole,
         unit,
         shown,
         decimals,
@@ -193,6 +199,124 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 off: true,
             }),
         ],
+        "animatedText" => {
+            let (comes, moves) = match generator {
+                Generator::AnimatedText {
+                    enter,
+                    motion,
+                    exit,
+                    ..
+                } => (
+                    *enter != TextEntrance::None || *exit != TextEntrance::None,
+                    *motion != TextMotion::None && !motion.crosses(),
+                ),
+                _ => (false, false),
+            };
+            // The settings of an entrance, an exit or a motion there is not.
+            let timing = |spec: Option<Spec>| spec.filter(|_| comes);
+            let beat = |spec: Option<Spec>| spec.filter(|_| moves);
+            const ENTRANCES: [&str; 15] = [
+                "none", "type", "fade", "up", "down", "left", "right", "grow", "shrink", "pop",
+                "bounce", "spin", "flip", "scatter", "scramble",
+            ];
+            vec![
+                Some(Spec::Text("text".into())),
+                Some(choice("enter", &ENTRANCES)),
+                Some(choice(
+                    "motion",
+                    &[
+                        "none",
+                        "wave",
+                        "bounce",
+                        "pulse",
+                        "swing",
+                        "shake",
+                        "spin",
+                        "flip",
+                        "float",
+                        "blink",
+                        "shimmer",
+                        "rainbow",
+                        "scrollLeft",
+                        "scrollRight",
+                        "scrollUp",
+                        "scrollDown",
+                    ],
+                )),
+                Some(choice("exit", &ENTRANCES)),
+                (comes || moves).then(|| choice("by", &["letter", "word", "line", "block"])),
+                timing(Some(choice(
+                    "order",
+                    &["forward", "backward", "outwards", "inwards", "random"],
+                ))),
+                timing(number("transition")),
+                timing(number("stagger")),
+                beat(number("cycle")),
+                beat(number("amount")),
+                Some(Spec::Font("font".into())),
+                Some(Spec::Font("style".into())),
+                number("size"),
+                Some(colour("colour")),
+                number("opacity"),
+                Some(choice("align", &["left", "center", "right"])),
+                number("positionX"),
+                number("positionY"),
+                number("rotation"),
+                number("tracking"),
+                number("leading"),
+            ]
+        }
+        "qrCode" => vec![
+            Some(Spec::Text("text".into())),
+            Some(colour("colour")),
+            Some(colour("background")),
+            number("size"),
+            number("margin"),
+            Some(Spec::Flag("icon".into())),
+            // With the icon it is always the highest.
+            (!matches!(generator, Generator::QrCode { icon: true, .. }))
+                .then(|| choice("correction", &["low", "medium", "quartile", "high"])),
+            number("opacity"),
+            number("positionX"),
+            number("positionY"),
+        ],
+        "countdown" => vec![
+            Some(Spec::Text("time".into())),
+            Some(Spec::Font("font".into())),
+            Some(Spec::Font("style".into())),
+            number("size"),
+            Some(colour("colour")),
+            number("opacity"),
+            number("positionX"),
+            number("positionY"),
+            number("rotation"),
+            number("tracking"),
+        ],
+        "clock" => {
+            let day = matches!(
+                generator,
+                Generator::Clock {
+                    shows: ClockTime::Day,
+                    ..
+                }
+            );
+            // Only the time of day has a format to choose.
+            let flag = |key: &str| day.then(|| Spec::Flag(key.into()));
+            vec![
+                Some(choice("shows", &["day", "elapsed", "timecode"])),
+                flag("hours12"),
+                flag("seconds"),
+                Some(Spec::Font("font".into())),
+                Some(Spec::Font("style".into())),
+                number("size"),
+                Some(colour("colour")),
+                number("opacity"),
+                number("positionX"),
+                number("positionY"),
+                number("rotation"),
+                number("tracking"),
+            ]
+        }
         "outline" => vec![
             Some(colour("colour")),
             number("lineWidth"),
@@ -230,6 +354,46 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 ],
             )),
             Some(choice("order", &["list", "leftToRight", "topToBottom"])),
+        ],
+        "spectrum" => {
+            let line = matches!(
+                generator,
+                Generator::Spectrum {
+                    style: SpectrumStyle::Line,
+                    ..
+                }
+            );
+            vec![
+                Some(colour("from")),
+                Some(colour("to")),
+                Some(choice("style", &["bars", "line", "radial"])),
+                number("bars"),
+                // A line has a width, and bars a gap between them.
+                number(if line { "lineWidth" } else { "gap" }),
+                number("gain"),
+                Some(Spec::Flag("mirror".into())),
+            ]
+        }
+        "waveform" => vec![
+            Some(colour("colour")),
+            Some(choice("style", &["line", "circle"])),
+            number("lineWidth"),
+            number("gain"),
+        ],
+        "particles" => vec![
+            Some(colour("from")),
+            Some(colour("to")),
+            number("count"),
+            number("particleSize"),
+            number("softness"),
+            Some(choice(
+                "flow",
+                &["up", "down", "left", "right", "out", "in", "drift"],
+            )),
+            number("speed"),
+            Some(choice("band", &modulation::BANDS.map(|(_, name)| name))),
+            number("push"),
+            number("pulse"),
         ],
         // An NDI or Spout source sends the format it wants, and NDI its sound and a small preview.
         "liveInput" => {
@@ -337,7 +501,9 @@ impl Owner<'_> {
                     key,
                 )
             }
-            Self::Generator(..) => Word::first(&[format!("vj.gen.{key}")], key),
+            Self::Generator(..) => {
+                Word::first(&[format!("vj.gen.{key}"), format!("vj.mod.{key}")], key)
+            }
         }
     }
 
@@ -361,7 +527,13 @@ impl Owner<'_> {
                     Word::raw(option)
                 }
             }
-            Self::Generator(..) => Word::first(&[format!("vj.gen.{key}.{option}")], option),
+            Self::Generator(..) => Word::first(
+                &[
+                    format!("vj.gen.{key}.{option}"),
+                    format!("vj.mod.{key}.{option}"),
+                ],
+                option,
+            ),
         }
     }
 

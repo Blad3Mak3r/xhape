@@ -10,13 +10,12 @@ use xhape_project::playhead::Tick;
 
 use xhape_project::generator::{Generator, LiveSource};
 use xhape_project::graph::{Library, NodeMedia, Patch};
-use xhape_project::mapping::OutlineInput;
 use xhape_project::vj::Vj;
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
 use crate::decode::{Frame, Texture};
-use crate::generate::{self, Moment};
+use crate::generate::{self, Moment, Scene};
 use crate::grid::GridPlay;
 use crate::layers::{Cue, Layer, layers, upcoming};
 use crate::mapping::Rate;
@@ -468,7 +467,7 @@ impl VideoDeck {
                 }
             }
         }
-        self.pictures(shown, (0, 0), &Default::default(), &[])
+        self.pictures(shown, (0, 0), &Default::default(), Scene::empty())
     }
 
     /// Asks each layer's player for its frame and pairs the layer with the newest one decoded.
@@ -478,7 +477,7 @@ impl VideoDeck {
         shown: Vec<Layer>,
         size: (u32, u32),
         graphs: &xhape_project::graph::Library,
-        outlines: &[OutlineInput],
+        scene: Scene<'_>,
     ) -> Vec<Shown> {
         self.generated
             .retain(|key, _| shown.iter().any(|layer| belongs(key, &layer.clip)));
@@ -513,9 +512,12 @@ impl VideoDeck {
                         self.live(device, asked, size).or_else(|| {
                             let moment = Moment {
                                 elapsed: Duration::ZERO,
+                                length: Duration::ZERO,
                                 beats: 0.0,
                                 size: (0, 0),
-                                outlines,
+                                outlines: scene.outlines,
+                                sound: scene.sound,
+                                clocks: scene.clocks,
                             };
                             let black = generate::picture(input, 0, moment);
                             // Black is all of the composition, whatever the device's shape.
@@ -526,9 +528,12 @@ impl VideoDeck {
                     Some(generator) => {
                         let moment = Moment {
                             elapsed: Duration::from_millis(layer.frame),
+                            length: layer.length,
                             beats: layer.beats,
                             size,
-                            outlines,
+                            outlines: scene.outlines,
+                            sound: scene.sound,
+                            clocks: scene.clocks,
                         };
                         self.generate(&layer.clip, generator, moment)
                     }
@@ -619,11 +624,15 @@ impl VideoDeck {
                     }
                     Some(NodeMedia::Live { device }) => self.graph_live(device, size),
                     Some(text @ NodeMedia::Text { .. }) => text.text_block().and_then(|block| {
+                        let scene = Scene::empty();
                         let moment = Moment {
                             elapsed: Duration::from_millis(millis),
+                            length: Duration::ZERO,
                             beats,
                             size,
                             outlines: &[],
+                            sound: scene.sound,
+                            clocks: scene.clocks,
                         };
                         self.generate(&key, &block, moment)
                     }),
@@ -724,15 +733,15 @@ impl VideoDeck {
     }
 
     /// The layers of the VJ grid to draw `now` on the grid's clock, topmost first, in a composition
-    /// of `size` pixels: it keeps a player for each clip playing and closes the rest. `outlines` are
-    /// the slices an outline generator draws, as [`xhape_project::mapping::outline_inputs`] gives them.
+    /// of `size` pixels: it keeps a player for each clip playing and closes the rest. The
+    /// outlines of `scene` are as [`xhape_project::mapping::outline_inputs`] gives them.
     pub fn show_grid(
         &mut self,
         vj: &Vj,
         play: &GridPlay,
         now: Tick,
         size: (u32, u32),
-        outlines: &[OutlineInput],
+        scene: Scene<'_>,
     ) -> Vec<Shown> {
         let mut playing = play.clips(vj, now.time);
         let media = media_assets(&vj.graphs, &play.graph_clips(vj, now.time));
@@ -745,7 +754,7 @@ impl VideoDeck {
         let (players, svgs) = (&self.players, &self.svgs);
         let probe = |asset: &str| probe_of(players, svgs, asset);
         let shown = play.playback_layers(vj, now, &probe);
-        let mut shown = self.pictures(shown, size, &vj.graphs, outlines);
+        let mut shown = self.pictures(shown, size, &vj.graphs, scene);
         // Keep decoder requests, live inputs and generator caches moving on the clock, but never
         // publish their pictures under blackout. A held picture from before blackout must not
         // reappear if a different clip was launched in the dark.
@@ -1046,6 +1055,7 @@ mod tests {
             effects: Vec::new(),
             effect_mix: None,
             elapsed: Duration::ZERO,
+            length: Default::default(),
             beats: 0.0,
             group: None,
         }
@@ -1060,7 +1070,12 @@ mod tests {
             low_bandwidth: false,
             sound: false,
         };
-        let shown = deck.pictures(vec![layer(input)], (0, 0), &Default::default(), &[]);
+        let shown = deck.pictures(
+            vec![layer(input)],
+            (0, 0),
+            &Default::default(),
+            Scene::empty(),
+        );
         assert_eq!(shown[0].frame.as_ref().unwrap().rgba[..], [0, 0, 0, 255]);
         assert_eq!(shown[0].layer.fit, VideoFit::Stretch);
     }
@@ -1082,7 +1097,7 @@ mod tests {
         show_black(&mut deck, "/dev/xhape-no-such-camera");
         assert_eq!(deck.lives.len(), 1);
         // No layer shows it any more.
-        deck.pictures(Vec::new(), (0, 0), &Default::default(), &[]);
+        deck.pictures(Vec::new(), (0, 0), &Default::default(), Scene::empty());
         assert!(deck.lives.is_empty());
     }
 
@@ -1201,7 +1216,7 @@ mod tests {
             values: Default::default(),
         });
         let mut deck = VideoDeck::new(|_| None);
-        let shown = deck.pictures(vec![layer], (1920, 1080), &graphs, &[]);
+        let shown = deck.pictures(vec![layer], (1920, 1080), &graphs, Scene::empty());
         let media = &shown[0].media;
         assert_eq!(
             media.iter().map(|m| m.node.as_str()).collect::<Vec<_>>(),
@@ -1236,7 +1251,7 @@ mod tests {
             [true, false, false]
         );
         assert!(deck.generated.contains_key("clip/words"));
-        deck.pictures(Vec::new(), (0, 0), &graphs, &[]);
+        deck.pictures(Vec::new(), (0, 0), &graphs, Scene::empty());
         assert!(deck.generated.is_empty(), "closed with its clip");
     }
 
@@ -1378,7 +1393,7 @@ mod tests {
         let wait_for = |deck: &mut VideoDeck, play: &GridPlay, at, expected| {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             loop {
-                let shown = deck.show_grid(&vj, play, tick(at), (0, 0), &[]);
+                let shown = deck.show_grid(&vj, play, tick(at), (0, 0), Scene::empty());
                 if play.blackout() {
                     assert!(shown.is_empty(), "blackout never publishes a picture");
                 }
@@ -1403,7 +1418,7 @@ mod tests {
             wait_for(&mut deck, &play, at, index);
             assert!(deck.held.is_empty());
             play.set_blackout(Some(false));
-            let shown = deck.show_grid(&vj, &play, tick(at), (0, 0), &[]);
+            let shown = deck.show_grid(&vj, &play, tick(at), (0, 0), Scene::empty());
             assert_eq!(shown[0].frame.as_ref().unwrap().index, index);
             assert_eq!(shown[0].layer.frame, index);
         }
@@ -1413,12 +1428,12 @@ mod tests {
         deck.players.insert("c2".into(), VideoPlayer::pending("v1"));
         assert!(play.launch(&vj, "c2", tick(1.4)));
         assert!(
-            deck.show_grid(&vj, &play, tick(1.5), (0, 0), &[])
+            deck.show_grid(&vj, &play, tick(1.5), (0, 0), Scene::empty())
                 .is_empty()
         );
         play.set_blackout(Some(false));
         assert!(
-            deck.show_grid(&vj, &play, tick(1.5), (0, 0), &[])
+            deck.show_grid(&vj, &play, tick(1.5), (0, 0), Scene::empty())
                 .is_empty()
         );
     }
@@ -1432,7 +1447,7 @@ mod tests {
         play.launch(&vj, "c", tick(0.0));
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let shown = loop {
-            let shown = deck.show_grid(&vj, &play, tick(0.1), (0, 0), &[]);
+            let shown = deck.show_grid(&vj, &play, tick(0.1), (0, 0), Scene::empty());
             if shown.iter().all(|s| s.frame.is_some()) && !shown.is_empty() {
                 break shown;
             }
@@ -1444,7 +1459,7 @@ mod tests {
         // The next clip's file never finishes opening.
         deck.players.insert("c2".into(), VideoPlayer::pending("v1"));
         play.launch(&vj, "c2", tick(1.0));
-        let shown = deck.show_grid(&vj, &play, tick(1.1), (0, 0), &[]);
+        let shown = deck.show_grid(&vj, &play, tick(1.1), (0, 0), Scene::empty());
         assert_eq!(shown.len(), 1, "the layer is not left empty");
         assert_eq!(shown[0].layer.clip, "c", "the last picture is held");
         assert!(shown[0].frame.is_some());
@@ -1452,7 +1467,7 @@ mod tests {
         // A clip whose file cannot be opened is not waited for.
         play.launch(&vj, "c3", tick(2.0));
         assert!(
-            deck.show_grid(&vj, &play, tick(2.1), (0, 0), &[])
+            deck.show_grid(&vj, &play, tick(2.1), (0, 0), Scene::empty())
                 .is_empty()
         );
     }

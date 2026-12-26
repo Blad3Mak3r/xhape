@@ -1110,6 +1110,111 @@ fn text_block_should_keep_lines_and_offer_fonts_and_styles() {
 }
 
 #[test]
+fn a_countdown_should_offer_its_time_and_not_what_would_change_it() {
+    let (mut project, _, clip) = strobe();
+    let generator = serde_json::from_str(r#"{"kind":"countdown"}"#).unwrap();
+    put(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip: clip.clone(),
+            generator,
+        },
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    for fixed in ["duration", "speed", "tempo", "region"] {
+        assert!(!rows.iter().any(|row| row.id == format!("{clip}/{fixed}")));
+    }
+    let options = |id: &str| match &find(&rows, id).control {
+        Control::Segments { options, .. } => options.len(),
+        _ => panic!("{id} should be segments"),
+    };
+    assert_eq!((options("/direction"), options("/playback")), (2, 3));
+    let Some(op) = find(&rows, "/generator/time").text("10:00".into()) else {
+        panic!("the time should edit the clip");
+    };
+    put(&mut project, op);
+    let (_, found) = project.vj.find_clip(&clip).unwrap();
+    assert_eq!(found.duration, 600.0);
+}
+
+#[test]
+fn a_clock_should_have_no_transport_and_a_format_only_for_the_time_of_day() {
+    let (mut project, _, clip) = strobe();
+    let mut ids = |json: &str| {
+        put(
+            &mut project,
+            VjOp::ClipGenerator {
+                clip: clip.clone(),
+                generator: serde_json::from_str(json).unwrap(),
+            },
+        );
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &State::default(), &focus);
+        [
+            "transport",
+            "playback",
+            "fit",
+            "generator/hours12",
+            "generator/seconds",
+        ]
+        .map(|id| rows.iter().any(|row| row.id == format!("{clip}/{id}")))
+    };
+    assert_eq!(
+        ids(r#"{"kind":"clock"}"#),
+        [false, false, false, true, true]
+    );
+    assert_eq!(ids(r#"{"kind":"clock","shows":"timecode"}"#), [false; 5]);
+}
+
+#[test]
+fn an_animated_text_should_only_have_the_settings_its_animations_use() {
+    let (mut project, _, clip) = strobe();
+    let mut has = |enter: &str, motion: &str, exit: &str| {
+        put(
+            &mut project,
+            VjOp::ClipGenerator {
+                clip: clip.clone(),
+                generator: serde_json::from_value(serde_json::json!({
+                    "kind": "animatedText", "enter": enter, "motion": motion, "exit": exit
+                }))
+                .unwrap(),
+            },
+        );
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &State::default(), &focus);
+        assert!(matches!(
+            &find(&rows, "/playback").control,
+            Control::Segments { options, .. } if options.len() == 4
+        ));
+        ["by", "order", "transition", "stagger", "cycle", "amount"].map(|key| {
+            rows.iter()
+                .any(|row| row.id == format!("{clip}/generator/{key}"))
+        })
+    };
+    assert_eq!(has("none", "none", "none"), [false; 6]);
+    assert_eq!(has("none", "scrollLeft", "none"), [false; 6]);
+    assert_eq!(
+        has("up", "none", "none"),
+        [true, true, true, true, false, false]
+    );
+    assert_eq!(
+        has("none", "wave", "none"),
+        [true, false, false, false, true, true]
+    );
+    assert_eq!(has("none", "wave", "pop"), [true; 6]);
+}
+
+#[test]
 fn inspector_sections_should_fold_independently_without_editing_the_show() {
     let (project, layer, clip) = strobe();
     let focus = Focus {

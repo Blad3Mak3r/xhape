@@ -417,7 +417,9 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
                     .strip_prefix(crate::vj_modulation::GENERATOR_FIELD)
                     .is_none_or(|name| generator.numbers().contains(&name))
             });
+            let before = clip.is_countdown();
             clip.generator = Some(generator);
+            clip.follow_time(before);
         }
         VjOp::TextLine { clip, step } => {
             let clip = vj.clip_mut(&clip)?;
@@ -964,6 +966,7 @@ fn new_generator_clip(
         graph_generator(vj, &generator)?.map_or(DEFAULT_DURATION, |patch| patch.duration);
     let mut clip = new_clip(new_id(), String::new(), Some(generator.tidy()));
     clip.duration = duration;
+    clip.follow_time(false);
     Ok(clip)
 }
 

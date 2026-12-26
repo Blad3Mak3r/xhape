@@ -259,6 +259,86 @@ fn text_line_should_step_a_text_block_and_refuse_anything_else() {
 }
 
 #[test]
+fn a_countdown_should_last_its_time_and_keep_its_transport() {
+    let (mut project, mut new_id) = vj_project();
+    let countdown = |time: &str| -> Generator {
+        serde_json::from_value(serde_json::json!({ "kind": "countdown", "time": time })).unwrap()
+    };
+    let op = VjOp::PlaceGenerator {
+        generator: countdown("99:59:59"),
+        layer: "g1".into(),
+        column: "g5".into(),
+    };
+    run(&mut project, op, &mut new_id);
+    project.validate().unwrap();
+    let shown = |project: &Project| project.vj.layers[0].clips[0].clone();
+    let clip = shown(&project).id;
+    assert_eq!(shown(&project).duration, 359_999.0, "longer than any other");
+    assert_eq!(shown(&project).playback, Playback::Hold);
+
+    // Another time is another duration, and the pause stays.
+    let edit = |generator| VjOp::ClipGenerator {
+        clip: clip.clone(),
+        generator,
+    };
+    let pause = VjOp::ClipDirection {
+        clip: clip.clone(),
+        direction: Direction::Pause,
+    };
+    run(&mut project, pause, &mut new_id);
+    run(&mut project, edit(countdown("5:00")), &mut new_id);
+    project.validate().unwrap();
+    assert_eq!(shown(&project).duration, 300.0);
+    assert_eq!(shown(&project).direction, Direction::Pause);
+    assert_eq!(shown(&project).generator, Some(countdown("5:00")));
+
+    // What would make it last another time is refused.
+    let id = || clip.clone();
+    for op in [
+        VjOp::ClipSpeed {
+            clip: id(),
+            value: 2.0,
+        },
+        VjOp::ClipDuration {
+            clip: id(),
+            value: 10.0,
+        },
+        VjOp::ClipRegion {
+            clip: id(),
+            start: 0.5,
+            end: 1.0,
+        },
+        VjOp::ClipTempo {
+            clip: id(),
+            tempo: Tempo::Beats { beats: 4 },
+        },
+        VjOp::ClipDirection {
+            clip: id(),
+            direction: Direction::Reverse,
+        },
+        VjOp::ClipPlayback {
+            clip: id(),
+            playback: Playback::PingPong,
+        },
+        edit(countdown("soon")),
+    ] {
+        let mut changed = project.clone();
+        apply(&mut changed, op.clone(), &mut new_id).unwrap();
+        assert!(changed.validate().is_err(), "{op:?}");
+    }
+    let speed = crate::vj_mapping::Target::ClipSpeed { clip: id() };
+    assert!(!speed.exists(&project.vj), "nothing to map");
+
+    // Another generator in its place has the transport of a new clip.
+    run(&mut project, edit(Generator::Bars), &mut new_id);
+    project.validate().unwrap();
+    assert_eq!(shown(&project).duration, DEFAULT_DURATION);
+    assert_eq!(shown(&project).playback, Playback::Loop);
+    assert_eq!(shown(&project).direction, Direction::Forward);
+    assert!(speed.exists(&project.vj));
+}
+
+#[test]
 fn a_clip_should_scale_and_move_within_its_limits_and_keep_them_in_the_file() {
     let (mut project, mut new_id) = vj_project();
     place(&mut project, "g1", "g5", &mut new_id); // g13

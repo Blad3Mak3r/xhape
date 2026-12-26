@@ -456,6 +456,9 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 | **Scrub** | | Click or drag on the strip to move the playhead. |
 | **Duration** | 0.1 s to 1 h, 10 s by default | For a still image or a generator only: the length the transport runs over. |
 
+A [Countdown](vj-generators.md#countdown-countdown) has a transport of its own: it lasts the time it counts, can only
+run or be paused, and holds at zero when it ends.
+
 A clip that does not play forwards at its own speed shows a badge on its cell. A video's sound follows the same
 playhead as its picture, backwards in reverse and silent while paused.
 
@@ -493,11 +496,11 @@ and its dashboard, with the last launch of all. Until something is launched it w
 An LFO runs on the composition's clock, never on a clip's own time, so every LFO of the show stays in phase whatever is
 launched when. A clip's speed is not modulatable.
 
-**Analysis source.** An audio modulation listens to what is chosen in Preferences on the **Audio analysis** page (VJ
+**Analysis source.** An audio modulation, and the [generators that draw the sound](vj-generators.md#the-sound-they-draw), listen to what is chosen in Preferences on the **Audio analysis** page (VJ
 shows only): the show's own sound (the default), one channel of an audio input, or nothing. A small meter of the four
 readings (L, M, H, Lv) in the composition bar shows what it hears; click it to open that page. The analysis only runs while it is needed: while a meter is open (it asks for the
-levels several times a second) or while some parameter of the grid has an audio modulation. A second after the last
-ask, with no audio modulation, it stops listening to the source and the readings fall to zero; opening the meter again
+levels several times a second) or while some parameter of the grid has an audio modulation or a clip draws the sound. A second after the last
+ask, with none of them, it stops listening to the source and the readings fall to zero; opening the meter again
 wakes it.
 
 ## Map mode: MIDI, OSC, DMX and keys

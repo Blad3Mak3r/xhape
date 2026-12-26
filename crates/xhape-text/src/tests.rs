@@ -13,6 +13,7 @@ fn block(text: &str) -> Block<'_> {
         rotation: 0.0,
         tracking: 0.0,
         leading: 0.0,
+        fixed_digits: false,
     }
 }
 
@@ -142,7 +143,7 @@ fn a_missing_family_should_fall_back_to_the_bundled_font() {
 
 fn width_of(text: &str, tracking: f32) -> f32 {
     let face = bundled(400);
-    layout_line(&face, (400, Style::Normal), 100.0, text, tracking).width
+    layout_line(&face, (400, Style::Normal), 100.0, text, tracking, false).width
 }
 
 #[test]
@@ -158,6 +159,16 @@ fn tracking_should_still_widen_a_shaped_line() {
         (loose - (width_of("AVA", 0.0) + 20.0)).abs() < 0.5,
         "{loose}"
     );
+}
+
+#[test]
+fn fixed_digits_should_give_every_clock_the_same_width() {
+    let face = bundled(700);
+    let clock =
+        |text, fixed| layout_line(&face, (700, Style::Normal), 100.0, text, 0.0, fixed).width;
+    let (ones, eights) = ("00:11:11", "08:58:48");
+    assert!(clock(eights, false) - clock(ones, false) > 1.0);
+    assert!((clock(eights, true) - clock(ones, true)).abs() < 0.01);
 }
 
 #[test]
@@ -278,7 +289,7 @@ fn drawn_ink_should_match_the_measured_width() {
         ..block("BEBA")
     };
     let face = bundled(400);
-    let measured = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0).width;
+    let measured = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0, false).width;
     let (first, last, _) = ink_columns(&b);
     let ink = (last - first) as f32;
     assert!(
@@ -290,7 +301,7 @@ fn drawn_ink_should_match_the_measured_width() {
 #[test]
 fn letters_should_not_overlap_at_zero_tracking() {
     let face = bundled(400);
-    let line = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0);
+    let line = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0, false);
     let boxes: Vec<(f32, f32)> = line
         .glyphs
         .iter()
@@ -305,4 +316,94 @@ fn letters_should_not_overlap_at_zero_tracking() {
     for pair in boxes.windows(2) {
         assert!(pair[0].1 <= pair[1].0, "{pair:?}");
     }
+}
+
+/// `text` with each part `by` as `poses` says.
+fn parts(text: &str, by: Part, poses: impl FnOnce(usize) -> Vec<Pose>) -> Vec<u8> {
+    rasterise_parts(&block(text), (200, 100), by, poses)
+}
+
+#[test]
+fn a_block_should_be_cut_in_letters_words_and_lines_without_its_spaces() {
+    let count = |by| {
+        let mut found = 0;
+        parts(" one  two\n\nthree", by, |n| {
+            found = n;
+            Vec::new()
+        });
+        found
+    };
+    assert_eq!(
+        [Part::Letter, Part::Word, Part::Line, Part::Block].map(count),
+        [11, 3, 2, 1]
+    );
+}
+
+#[test]
+fn parts_left_alone_should_be_drawn_where_the_block_is() {
+    let whole = draw(&block("Hey"));
+    let still = parts("Hey", Part::Letter, |n| vec![Pose::default(); n]);
+    let ink = |pixels: &[u8]| {
+        pixels
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .map(|&a| u64::from(a))
+            .sum::<u64>()
+    };
+    assert!(ink(&whole).abs_diff(ink(&still)) < ink(&whole) / 50);
+    let apart = whole
+        .iter()
+        .zip(&still)
+        .skip(3)
+        .step_by(4)
+        .filter(|(a, b)| a.abs_diff(**b) > 140)
+        .count();
+    assert!(apart < 5, "no more than half a pixel away: {apart}");
+}
+
+#[test]
+fn a_part_should_move_fade_and_change_colour_by_itself() {
+    let red = |moved: Pose| {
+        parts("II", Part::Letter, |n| {
+            assert_eq!(n, 2);
+            vec![
+                Pose {
+                    opacity: 0.0,
+                    ..Pose::default()
+                },
+                Pose {
+                    colour: Some([255, 0, 0]),
+                    ..moved
+                },
+            ]
+        })
+    };
+    let top = |pixels: &[u8]| {
+        let (at, lit) = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p[3] > 200)
+            .unwrap();
+        assert_eq!(lit[..3], [255, 0, 0]);
+        at / 200
+    };
+    let still = top(&red(Pose::default()));
+    let down = top(&red(Pose {
+        shift: [0.0, 0.5],
+        ..Pose::default()
+    }));
+    assert_eq!(down - still, 20, "half an em of 40");
+    let small = top(&red(Pose {
+        scale: [0.5, 0.5],
+        ..Pose::default()
+    }));
+    assert!(small > still + 3, "it shrinks about its middle");
+    let none = red(Pose {
+        scale: [0.0, 1.0],
+        ..Pose::default()
+    });
+    assert!(none.iter().skip(3).step_by(4).all(|&a| a == 0));
 }

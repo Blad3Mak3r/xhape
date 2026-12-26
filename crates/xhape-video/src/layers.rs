@@ -41,6 +41,8 @@ pub struct Layer {
     pub effect_mix: Option<(usize, [f32; 2])>,
     /// How long ago the clip was launched, which animated effects run on; nothing on a timeline.
     pub elapsed: std::time::Duration,
+    /// How long the clip lasts, which an animated text leaves at the end of; nothing on a timeline.
+    pub length: std::time::Duration,
     /// The beats the grid's clock has counted, which a generator's text steps its lines on; 0 on a
     /// timeline.
     pub beats: f64,
@@ -122,6 +124,7 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
                             effects: Vec::new(),
                             effect_mix: None,
                             elapsed: Default::default(),
+                            length: Default::default(),
                             beats: 0.0,
                             group: None,
                         },
@@ -208,6 +211,7 @@ pub fn upcoming(timeline: &Timeline, position: u64, ahead: u64, probe: Probe<'_>
                 effects: Vec::new(),
                 effect_mix: None,
                 elapsed: Default::default(),
+                length: Default::default(),
                 beats: 0.0,
                 group: None,
             })

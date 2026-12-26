@@ -1,7 +1,8 @@
 //! Launching clips by timecode: a clip with a launch timecode starts when the show's clock (its own
 //! transport, or the LTC or MTC coming in) passes it.
 //!
-//! One thread looks at the clock while the show has such clips. Only running timecode launches, so
+//! One thread looks at the clock while the show has such clips, or a clock generator that shows the timecode, which
+//! it tells where the clock is. Only running timecode launches, so
 //! typing a place or parking the sender starts nothing.
 
 use std::collections::HashMap;
@@ -12,7 +13,8 @@ use std::time::Duration;
 use xhape_core::FrameRate;
 use xhape_engine::chase::Reading;
 use xhape_engine::transport::TransportState;
-use xhape_project::vj::{ClockSource, Vj};
+use xhape_project::generator::{ClockTime, Generator};
+use xhape_project::vj::{Clip, ClockSource, Vj};
 
 use super::play;
 use crate::App;
@@ -50,14 +52,18 @@ fn run(weak: &Weak<App>) {
                 vj.layers
                     .iter()
                     .flat_map(|layer| &layer.clips)
-                    .any(|clip| clip.timecode.is_some())
+                    .any(|clip| clip.timecode.is_some() || shows_timecode(clip))
             });
         let Some(vj) = vj else {
             (follow, input, every) = (Follow::default(), None, IDLE_EVERY);
+            app.modulation().set_timecode(None);
             continue;
         };
         every = EVERY;
-        let clips = reading(&app, &vj, &mut input)
+        let reading = reading(&app, &vj, &mut input);
+        app.modulation()
+            .set_timecode(reading.map(|now| (now.frame, now.rate)));
+        let clips = reading
             .map(|reading| follow.due(&vj, reading))
             .unwrap_or_default();
         if clips.is_empty() {
@@ -76,13 +82,23 @@ fn run(weak: &Weak<App>) {
     }
 }
 
+/// Whether the clip is a clock that shows the timecode.
+fn shows_timecode(clip: &Clip) -> bool {
+    matches!(
+        clip.generator,
+        Some(Generator::Clock {
+            shows: ClockTime::Timecode,
+            ..
+        })
+    )
+}
+
 /// Where the show's clock is. `input` keeps the LTC or MTC input open while it is the source.
 fn reading(app: &Arc<App>, vj: &Vj, input: &mut Option<Subscription>) -> Option<Reading> {
     let source = match vj.clock {
         ClockSource::Internal => {
             *input = None;
-            let position = app.transport_position()?;
-            let rate = app
+            let clock = app
                 .session()
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -90,11 +106,13 @@ fn reading(app: &Arc<App>, vj: &Vj, input: &mut Option<Subscription>) -> Option<
                 .timelines
                 .first()?
                 .timecode
-                .frame_rate;
+                .clone();
+            // The output is not open until something plays: the clock is then at its start.
+            let position = app.transport_position();
             return Some(Reading {
-                frame: position.frame,
-                rate,
-                running: position.state == TransportState::Playing,
+                frame: position.map_or(clock.start, |position| position.frame),
+                rate: clock.frame_rate,
+                running: position.is_some_and(|position| position.state == TransportState::Playing),
             });
         }
         ClockSource::Ltc => Source::Ltc,
@@ -150,7 +168,6 @@ impl Follow {
 mod tests {
     use super::*;
     use xhape_project::VjOp;
-    use xhape_project::generator::Generator;
     use xhape_project::{Project, ProjectMode};
 
     /// A show with two solids on one layer, launched at 10 and 12 seconds.

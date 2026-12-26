@@ -45,6 +45,16 @@ impl Vj {
         self.any_source(|source| matches!(source, Source::Audio { .. }))
     }
 
+    /// Whether anything of the grid follows the sound: a modulation, or a generator that draws it.
+    pub fn needs_sound(&self) -> bool {
+        self.has_audio_modulation()
+            || self
+                .layers
+                .iter()
+                .flat_map(|l| &l.clips)
+                .any(|c| c.generator.as_ref().is_some_and(|g| g.hears()))
+    }
+
     /// Whether any modulation of the grid follows the launches of the clips.
     pub fn has_envelopes(&self) -> bool {
         self.any_source(|source| matches!(source, Source::Envelope(_)))

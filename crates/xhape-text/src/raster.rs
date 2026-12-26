@@ -14,14 +14,19 @@ pub(super) struct Cover {
 pub(super) static COVERS: Mutex<Vec<(u64, Arc<Cover>)>> = Mutex::new(Vec::new());
 pub(super) const KEPT_COVERS: usize = 8;
 
-pub(super) fn draw_block(face: &Arc<Face>, block: &Block<'_>) -> Arc<Cover> {
+/// The same for the same glyphs in the same places.
+pub(super) fn block_id(face: &Face, block: &Block<'_>) -> u64 {
     let mut hasher = DefaultHasher::new();
-    (face.key, block.text, block.align as u8).hash(&mut hasher);
+    (face.key, block.text, block.align as u8, block.fixed_digits).hash(&mut hasher);
     [block.size, block.tracking, block.leading]
         .map(f32::to_bits)
         .hash(&mut hasher);
     parse_style(block.style).hash(&mut hasher);
-    let id = hasher.finish();
+    hasher.finish()
+}
+
+pub(super) fn draw_block(face: &Arc<Face>, block: &Block<'_>) -> Arc<Cover> {
+    let id = block_id(face, block);
     if let Some((_, found)) = locked(&COVERS).iter().find(|(key, _)| *key == id) {
         return found.clone();
     }
@@ -36,28 +41,20 @@ pub(super) fn draw_block(face: &Arc<Face>, block: &Block<'_>) -> Arc<Cover> {
 
 pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
     let em = block.size.max(1.0);
-    let want = parse_style(block.style);
-    let scaled = face.glyphs.as_scaled(face.scale(em));
-    let tracking = block.tracking * em;
-    let lines: Vec<Line> = block
-        .text
-        .split('\n')
-        .map(|line| layout_line(face, want, em, line, tracking))
-        .collect();
-    let widest = lines.iter().map(|l| l.width).fold(0.0, f32::max);
-    let pitch = (scaled.height() + scaled.line_gap() + block.leading * em).max(1.0);
+    let Laid {
+        lines,
+        widest,
+        pitch,
+        ascent,
+        height: tall,
+    } = lay_lines(face, block);
     let width = ((widest.ceil() as usize) + 2 * PAD).clamp(1, MAX_SIDE);
-    let height = (((pitch * (lines.len() - 1) as f32 + scaled.height()).ceil() as usize) + 2 * PAD)
-        .clamp(1, MAX_SIDE);
+    let height = ((tall.ceil() as usize) + 2 * PAD).clamp(1, MAX_SIDE);
     let mut bytes = vec![0u8; width * height];
     let mut colour: Vec<u8> = Vec::new();
     for (n, line) in lines.iter().enumerate() {
-        let indent = match block.align {
-            Align::Left => 0.0,
-            Align::Center => (widest - line.width) / 2.0,
-            Align::Right => widest - line.width,
-        };
-        let baseline = PAD as f32 + scaled.ascent() + pitch * n as f32;
+        let indent = line_indent(block.align, widest, line.width);
+        let baseline = PAD as f32 + ascent + pitch * n as f32;
         for placed in &line.glyphs {
             let (ox, oy) = (PAD as f32 + indent + placed.x, baseline - placed.up);
             if let Some(tile) =
@@ -139,6 +136,16 @@ pub(super) fn sample_channel(
 ) -> f32 {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
+    let (px, py) = (x0 as i64, y0 as i64);
+    if (0..size.0 as i64 - 1).contains(&px) && (0..size.1 as i64 - 1).contains(&py) {
+        // All four pixels are inside, as nearly always.
+        let first = (py as usize * size.0 + px as usize) * stride + ch;
+        let below = first + size.0 * stride;
+        let of = |at: usize| f32::from(cover[at]);
+        let top = of(first) * (1.0 - fx) + of(first + stride) * fx;
+        let bottom = of(below) * (1.0 - fx) + of(below + stride) * fx;
+        return top * (1.0 - fy) + bottom * fy;
+    }
     let at = |dx: i64, dy: i64| -> f32 {
         let (px, py) = (x0 as i64 + dx, y0 as i64 + dy);
         if (0..size.0 as i64).contains(&px) && (0..size.1 as i64).contains(&py) {

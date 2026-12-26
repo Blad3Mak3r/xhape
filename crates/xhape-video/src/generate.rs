@@ -5,15 +5,21 @@
 use std::collections::hash_map::DefaultHasher;
 use std::f32::consts::PI;
 use std::hash::{Hash, Hasher};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use xhape_project::generator::{
-    ChaserOrder, ChaserPattern, Generator, OutlineMotion, OutlinePosition, OutlineScope, TextAlign,
-    rgb,
+    ChaserOrder, ChaserPattern, Clocks, Generator, OutlineMotion, OutlinePosition, OutlineScope,
+    TextAlign, rgb,
 };
 use xhape_project::mapping::{OutlineInput, Rect};
+use xhape_project::vj_modulation::Sound;
 
 use crate::decode::Frame;
+
+mod animated;
+mod qr;
+mod sound;
 
 /// The size of a gradient's picture: the shape of a 16:9 composition, so its angle is the one drawn.
 const GRADIENT: (u32, u32) = (256, 144);
@@ -41,6 +47,8 @@ const TEXT_WIDTH: u32 = 1920;
 pub struct Moment<'a> {
     /// How long ago the clip was launched.
     pub elapsed: Duration,
+    /// How long the clip lasts, which an animated text leaves at the end of; zero for what has no end.
+    pub length: Duration,
     /// The beats the grid's clock has counted, which a text block's lines step on.
     pub beats: f64,
     /// The composition's size in pixels, which a text block is drawn to the shape of.
@@ -48,6 +56,30 @@ pub struct Moment<'a> {
     /// The slices an outline can draw: each one's id, the part of the composition it takes and its
     /// turn.
     pub outlines: &'a [OutlineInput],
+    /// The sound, for the generators that draw it.
+    pub sound: &'a Sound,
+    /// The time of day and the show's timecode, for a clock.
+    pub clocks: Clocks,
+}
+
+/// What generators draw from outside the grid: the part of a [`Moment`] that is the same for all of them.
+#[derive(Debug, Clone, Copy)]
+pub struct Scene<'a> {
+    pub outlines: &'a [OutlineInput],
+    pub sound: &'a Sound,
+    pub clocks: Clocks,
+}
+
+impl Scene<'static> {
+    /// No slices, in silence, at midnight.
+    pub fn empty() -> Self {
+        static SILENCE: LazyLock<Sound> = LazyLock::new(Sound::default);
+        Self {
+            outlines: &[],
+            sound: &SILENCE,
+            clocks: Clocks::default(),
+        }
+    }
 }
 
 /// Which picture `generator` shows at `moment`: the same index for the same picture, and a new
@@ -102,20 +134,53 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         generator.shown_text(moment.beats)?.hash(&mut hash);
         moment.size.hash(&mut hash);
     }
+    if let Some(left) = generator.shown_time(elapsed, &moment.clocks) {
+        left.hash(&mut hash);
+        moment.size.hash(&mut hash);
+    }
+    if matches!(generator, Generator::AnimatedText { .. }) {
+        animated::hash(generator, moment, &mut hash)?;
+    }
+    if let Generator::QrCode { text, .. } = generator {
+        if text.trim().is_empty() {
+            return None;
+        }
+        moment.size.hash(&mut hash);
+    }
+    if generator.hears() {
+        sound::hash(generator, moment, &mut hash);
+    }
     Some(hash.finish())
 }
 
+/// The picture `generator` shows at `moment`, `None` when it shows nothing then. Not for a graph,
+/// which only the GPU draws.
+pub fn generated(generator: &Generator, moment: Moment<'_>) -> Option<Frame> {
+    index(generator, moment).map(|index| picture(generator, index, moment))
+}
+
 /// The picture `generator` shows for `index` (from [`index`] at the same `moment`): opaque, but
-/// for a text block, whose background is clear.
+/// for those with a clear background, such as a text block.
 pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
-    if let Generator::Text { .. } = generator {
+    if let Generator::Text { .. } | Generator::Countdown { .. } | Generator::Clock { .. } =
+        generator
+    {
         return text(generator, index, moment);
+    }
+    if let Generator::AnimatedText { .. } = generator {
+        return animated::picture(generator, index, moment);
+    }
+    if let Generator::QrCode { .. } = generator {
+        return qr::picture(generator, index, moment);
     }
     if let Generator::Outline { .. } = generator {
         return outline(generator, index, moment);
     }
     if let Generator::Chaser { colour, .. } = generator {
         return chaser(colour, &chase(generator, moment), index, moment);
+    }
+    if generator.hears() {
+        return sound::picture(generator, index, moment);
     }
     let colour = |hex: &str| rgb(hex).unwrap_or([0, 0, 0]);
     let (width, height, rgb) = match generator {
@@ -141,7 +206,16 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         // The picture of no signal; the deck swaps in the device's own when it has one.
         Generator::LiveInput { .. } => (1, 1, vec![0, 0, 0]),
         Generator::Graph { .. } => unreachable!("drawn on the GPU"),
-        Generator::Text { .. } | Generator::Outline { .. } | Generator::Chaser { .. } => {
+        Generator::Text { .. }
+        | Generator::Countdown { .. }
+        | Generator::Clock { .. }
+        | Generator::AnimatedText { .. }
+        | Generator::QrCode { .. }
+        | Generator::Outline { .. }
+        | Generator::Chaser { .. }
+        | Generator::Spectrum { .. }
+        | Generator::Waveform { .. }
+        | Generator::Particles { .. } => {
             unreachable!("drawn above")
         }
     };
@@ -162,46 +236,86 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     }
 }
 
-/// A text block's picture: the shape of the composition, with the glyphs over a clear background.
+/// The picture of a text block, a countdown or a clock: the shape of the composition, with the glyphs over a clear background.
 fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     let (full_w, full_h) = (moment.size.0.max(1), moment.size.1.max(1));
     let width = full_w.min(TEXT_WIDTH);
     let height = (u64::from(full_h) * u64::from(width) / u64::from(full_w)).max(1) as u32;
-    let Generator::Text {
-        font,
-        style,
-        size,
-        colour,
-        opacity,
-        align,
-        position_x,
-        position_y,
-        rotation,
-        tracking,
-        leading,
-        ..
-    } = generator
-    else {
-        unreachable!("only a text block is drawn here")
-    };
-    let shown = generator.shown_text(moment.beats).unwrap_or_default();
-    let block = xhape_text::Block {
-        text: &shown,
-        family: font,
-        style,
-        size: size * height as f32,
-        colour: rgb(colour).unwrap_or([255, 255, 255]),
-        opacity: *opacity,
-        align: match align {
-            TextAlign::Left => xhape_text::Align::Left,
-            TextAlign::Center => xhape_text::Align::Center,
-            TextAlign::Right => xhape_text::Align::Right,
+    let mut block = match generator {
+        Generator::Text {
+            font,
+            style,
+            size,
+            colour,
+            opacity,
+            align,
+            position_x,
+            position_y,
+            rotation,
+            tracking,
+            leading,
+            ..
+        } => xhape_text::Block {
+            text: "",
+            family: font,
+            style,
+            size: *size,
+            colour: rgb(colour).unwrap_or([255, 255, 255]),
+            opacity: *opacity,
+            align: text_align(*align),
+            centre: [*position_x, *position_y],
+            rotation: *rotation,
+            tracking: *tracking,
+            leading: *leading,
+            fixed_digits: false,
         },
-        centre: [position_x * width as f32, position_y * height as f32],
-        rotation: *rotation,
-        tracking: *tracking,
-        leading: *leading,
+        Generator::Countdown {
+            font,
+            style,
+            size,
+            colour,
+            opacity,
+            position_x,
+            position_y,
+            rotation,
+            tracking,
+            ..
+        }
+        | Generator::Clock {
+            font,
+            style,
+            size,
+            colour,
+            opacity,
+            position_x,
+            position_y,
+            rotation,
+            tracking,
+            ..
+        } => xhape_text::Block {
+            text: "",
+            family: font,
+            style,
+            size: *size,
+            colour: rgb(colour).unwrap_or([255, 255, 255]),
+            opacity: *opacity,
+            align: xhape_text::Align::Center,
+            centre: [*position_x, *position_y],
+            rotation: *rotation,
+            tracking: *tracking,
+            leading: 0.0,
+            fixed_digits: true,
+        },
+        _ => unreachable!("only a text block, a countdown and a clock are drawn here"),
     };
+    let shown = generator
+        .shown_time(moment.elapsed, &moment.clocks)
+        .or_else(|| generator.shown_text(moment.beats))
+        .unwrap_or_default();
+    block.text = &shown;
+    block.size *= height as f32;
+    block.centre[0] *= width as f32;
+    block.centre[1] *= height as f32;
     Frame {
         texture: None,
         shared: None,
@@ -210,6 +324,14 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         height,
         rgba: xhape_text::rasterise(&block, width, height).into(),
         alpha: true,
+    }
+}
+
+fn text_align(align: TextAlign) -> xhape_text::Align {
+    match align {
+        TextAlign::Left => xhape_text::Align::Left,
+        TextAlign::Center => xhape_text::Align::Center,
+        TextAlign::Right => xhape_text::Align::Right,
     }
 }
 
@@ -764,20 +886,23 @@ mod tests {
         slices.iter().cloned().map(OutlineInput::from).collect()
     }
 
-    fn at(ms: u64) -> Moment<'static> {
+    pub(super) fn at(ms: u64) -> Moment<'static> {
         Moment {
             elapsed: Duration::from_millis(ms),
+            length: Duration::from_secs(10),
             beats: 0.0,
             size: (160, 90),
             outlines: &[],
+            sound: Box::leak(Box::default()),
+            clocks: Clocks::default(),
         }
     }
 
-    fn on_beat(beats: f64) -> Moment<'static> {
+    pub(super) fn on_beat(beats: f64) -> Moment<'static> {
         Moment { beats, ..at(0) }
     }
 
-    fn text(json: serde_json::Value) -> Generator {
+    pub(super) fn text(json: serde_json::Value) -> Generator {
         serde_json::from_value(json).unwrap()
     }
 
@@ -881,6 +1006,43 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_countdown_should_be_drawn_once_a_second() {
+        let countdown = text(serde_json::json!({ "kind": "countdown", "time": "00:00:10" }));
+        let first = index(&countdown, at(0)).unwrap();
+        assert_eq!(index(&countdown, at(999)), Some(first));
+        let next = index(&countdown, at(1000)).unwrap();
+        assert_ne!(next, first);
+        assert_eq!(
+            index(&countdown, at(10_000)),
+            index(&countdown, at(60_000)),
+            "zero stays"
+        );
+        let (ten, nine) = (
+            picture(&countdown, first, at(0)),
+            picture(&countdown, next, at(1000)),
+        );
+        assert!(ten.alpha && ten.rgba.chunks(4).any(|p| p[3] == 255));
+        assert_ne!(ten.rgba, nine.rgba);
+    }
+
+    #[test]
+    fn a_clock_should_be_drawn_when_what_it_shows_changes() {
+        let clock = text(serde_json::json!({ "kind": "clock", "seconds": false }));
+        let on = |seconds, ms| Moment {
+            clocks: Clocks {
+                day: Duration::from_secs(seconds),
+                timecode: None,
+            },
+            ..at(ms)
+        };
+        let first = index(&clock, on(60, 0)).unwrap();
+        assert_eq!(index(&clock, on(119, 5000)), Some(first));
+        assert_ne!(index(&clock, on(120, 0)), Some(first));
+        let drawn = picture(&clock, first, on(60, 0));
+        assert!(drawn.alpha && drawn.rgba.chunks(4).any(|p| p[3] == 255));
     }
 
     #[test]

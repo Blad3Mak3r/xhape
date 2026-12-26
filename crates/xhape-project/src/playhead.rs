@@ -155,6 +155,7 @@ pub fn fold(u: f64, playback: Playback, direction: Direction) -> Option<f64> {
             Direction::Forward | Direction::Random => (u < 1.0).then_some(u.max(0.0)),
             Direction::Pause => (0.0..=1.0).contains(&u).then_some(u),
         },
+        Playback::Hold => Some(u.clamp(0.0, 1.0)),
         Playback::PingPong => {
             let round = u.rem_euclid(2.0);
             Some(if round <= 1.0 { round } else { 2.0 - round })

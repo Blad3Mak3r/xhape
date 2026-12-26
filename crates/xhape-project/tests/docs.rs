@@ -72,9 +72,16 @@ fn generators() -> Vec<Generator> {
         "bars",
         "noise",
         "text",
+        "animatedText",
+        "countdown",
+        "clock",
+        "qrCode",
         "liveInput",
         "outline",
         "chaser",
+        "spectrum",
+        "waveform",
+        "particles",
     ]
     .iter()
     .map(|kind| serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap())
@@ -92,8 +99,15 @@ fn generators() -> Vec<Generator> {
             | Generator::Graph { .. }
             | Generator::Noise { .. }
             | Generator::Text { .. }
+            | Generator::AnimatedText { .. }
+            | Generator::QrCode { .. }
+            | Generator::Countdown { .. }
+            | Generator::Clock { .. }
             | Generator::Outline { .. }
             | Generator::Chaser { .. }
+            | Generator::Spectrum { .. }
+            | Generator::Waveform { .. }
+            | Generator::Particles { .. }
             | Generator::LiveInput { .. } => {}
         }
     }

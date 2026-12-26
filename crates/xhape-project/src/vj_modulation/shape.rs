@@ -42,6 +42,36 @@ impl Bands {
     }
 }
 
+/// How many points of the spectrum the analysis reads, spaced as the ear hears pitch.
+pub const SPECTRUM: usize = 128;
+/// How many points of the wave it keeps.
+pub const WAVE: usize = 512;
+
+/// The sound as the generators that follow it draw it (see [`crate::generator::Generator::hears`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sound {
+    /// How loud each part of the sound is, low to high, 0 to 1, falling slowly.
+    pub spectrum: [f32; SPECTRUM],
+    /// The newest stretch of the wave, -1 to 1, from where it rises through zero.
+    pub wave: [f32; WAVE],
+    /// Each band, by [`Band`] as a number, falling slowly.
+    pub levels: [f32; Band::ALL.len()],
+    /// Each band added up over time, in seconds of full sound: it only grows, so what moves with it
+    /// speeds up with the sound and never jumps back.
+    pub travel: [f64; Band::ALL.len()],
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self {
+            spectrum: [0.0; SPECTRUM],
+            wave: [0.0; WAVE],
+            levels: [0.0; Band::ALL.len()],
+            travel: [0.0; Band::ALL.len()],
+        }
+    }
+}
+
 fn hash_cycle(seed: u64, cycle: i64) -> f32 {
     let mut z = seed ^ (cycle as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

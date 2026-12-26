@@ -16,6 +16,7 @@ use xhape_app::vj_view::inspector::{
 };
 use xhape_app::vj_view::map::id_of;
 use xhape_project::Project;
+use xhape_project::vj::Clip;
 use xhape_project::vj_mapping::Target;
 
 use crate::live::Say;
@@ -441,6 +442,10 @@ impl InspectorView {
         }
         if data.get_transport_end() != end {
             data.set_transport_end(end);
+        }
+        let whole = clip.is_some_and(Clip::is_countdown);
+        if data.get_transport_whole() != whole {
+            data.set_transport_whole(whole);
         }
         let cues: Vec<f32> = clip
             .map(|clip| clip.cues.iter().map(|cue| cue.unwrap_or(-1.0)).collect())
