@@ -578,7 +578,8 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
                         },
                     )
                     .unit("s", 1)
-                    .step(1.0),
+                    .step(1.0)
+                    .by_ratio(),
                 ],
             )
             .hint(Word::key("vj.transport.durationHint")),
