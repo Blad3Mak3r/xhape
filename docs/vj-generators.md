@@ -320,7 +320,8 @@ again as soon as the text changes, and needs no connection.
 | Background | `#rrggbb` | white | The colour behind them. |
 | Size | 0.01 to 2 | 0.6 | The side of the code with its margin, as a share of the composition's height. |
 | Margin | 0 to 10, whole | 4 | The blank border, in squares of the code. Phones expect 4. |
-| Error correction | Low, Medium, Quartile, High | Medium | How much of the code can be hidden and still be read: about 7, 15, 25 or 30%. More correction makes a code of more and smaller squares. |
+| Xhape icon | on, off | on | Xhape's symbol over the middle of the code, in its colours, as in the code of the web remote. The code then always has the High correction, so it is read all the same. |
+| Error correction | Low, Medium, Quartile, High | Medium | Only without the icon. How much of the code can be hidden and still be read: about 7, 15, 25 or 30%. More correction makes a code of more and smaller squares. |
 | Opacity | 0 to 1 | 1 | How solid the code is. |
 | Position X, Position Y | -1 to 2 | 0.5 | Centre of the code, as a share of the composition's width and height. |
 

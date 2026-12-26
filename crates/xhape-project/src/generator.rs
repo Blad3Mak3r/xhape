@@ -692,6 +692,9 @@ pub enum Generator {
         size: f32,
         #[serde(default = "qr_margin")]
         margin: f32,
+        /// Xhape's symbol over the middle. The code then has the most correction, whatever `correction` says.
+        #[serde(default = "on")]
+        icon: bool,
         #[serde(default)]
         correction: QrCorrection,
         #[serde(default = "full")]

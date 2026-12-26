@@ -272,7 +272,10 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
             Some(colour("background")),
             number("size"),
             number("margin"),
-            Some(choice("correction", &["low", "medium", "quartile", "high"])),
+            Some(Spec::Flag("icon".into())),
+            // With the icon it is always the highest.
+            (!matches!(generator, Generator::QrCode { icon: true, .. }))
+                .then(|| choice("correction", &["low", "medium", "quartile", "high"])),
             number("opacity"),
             number("positionX"),
             number("positionY"),

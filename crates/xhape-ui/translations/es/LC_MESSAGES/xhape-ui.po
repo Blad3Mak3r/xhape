@@ -9771,6 +9771,10 @@ msgctxt "vj.gen.margin"
 msgid "Margin"
 msgstr "Margen"
 
+msgctxt "vj.gen.icon"
+msgid "Xhape icon"
+msgstr "Icono de Xhape"
+
 msgctxt "vj.gen.correction"
 msgid "Error correction"
 msgstr "Corrección de errores"
