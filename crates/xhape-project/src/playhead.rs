@@ -238,7 +238,7 @@ impl Playhead {
             return Some(0.0);
         }
         let rate = self.motion.rate(length, bpm).abs();
-        (rate > 0.0).then(|| left / rate)
+        (rate > 0.0).then_some(left / rate)
     }
 
     /// Moves the playhead to `place`, a fraction of the clip's length, brought into its region.
