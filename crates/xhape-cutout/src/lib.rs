@@ -303,6 +303,7 @@ mod tests {
     /// Needs the libraries and a graphics card, or a software one:
     /// `XHAPE_CUTOUT_DIR=… ORT_DISABLE_TELEMETRY=1 ORT_WEBGPU_EP_ALLOW_SOFTWARE_ADAPTER=1 PERSON=photo.rgb cargo
     /// test -p xhape-cutout --release -- --ignored`, where the photo is 960x540 RGB with somebody in the middle.
+    /// On Windows, with the DLLs of `scripts/fetch-dxc.ps1` beside the test program (`target/release/deps`).
     /// With Mesa's llvmpipe, `LD_PRELOAD` libm and libgcc_s, whose functions its shaders look for.
     #[test]
     #[ignore = "needs the cut-out libraries and a graphics card"]

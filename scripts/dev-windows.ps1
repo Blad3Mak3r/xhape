@@ -107,6 +107,7 @@ $env:PATH = "$(Join-Path $env:FFMPEG_DIR 'bin');$env:PATH"
 # What cuts people out of a live input, which the installer puts beside the program.
 & (Join-Path $PSScriptRoot 'fetch-cutout.ps1')
 $env:XHAPE_CUTOUT_DIR = Join-Path $root 'cutout'
+& (Join-Path $PSScriptRoot 'fetch-dxc.ps1')
 
 Write-Host "MSVC: $env:VCToolsInstallDir ($env:VSCMD_ARG_TGT_ARCH)"
 Write-Host "Windows SDK: $env:WindowsSDKVersion"
@@ -134,6 +135,10 @@ switch ($Action) {
         } elseif ($Configuration -eq 'Release') {
             $cargoArgs += '--release'
         }
+        # wgpu and the cut-out look for the shader compiler beside the program, as it is installed.
+        $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
+        $beside = New-Item (Join-Path $targetRoot $Configuration.ToLowerInvariant()) -ItemType Directory -Force
+        Copy-Item (Join-Path $root 'dxc\*.dll') $beside
     }
 }
 

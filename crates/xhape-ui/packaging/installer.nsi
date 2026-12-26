@@ -480,6 +480,15 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning
 
+  ; Versions up to 0.12.3 had a second shader compiler in cutout and the licences in three folders
+  Delete "$INSTDIR\cutout\dxcompiler.dll"
+  Delete "$INSTDIR\cutout\dxil.dll"
+  Delete "$INSTDIR\cutout\*.txt"
+  Delete "$INSTDIR\dxc\LICENSE-*.txt"
+  RMDir "$INSTDIR\dxc"
+  Delete "$INSTDIR\ffmpeg\LICENSE.txt"
+  RMDir "$INSTDIR\ffmpeg"
+
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 

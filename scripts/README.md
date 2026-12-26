@@ -128,8 +128,6 @@ check out the same commit, then run in PowerShell:
 
 ```powershell
 pwsh -File scripts/dev-windows.ps1 -CheckOnly
-pwsh -File scripts/fetch-dxc.ps1
-pwsh -File scripts/fetch-cutout.ps1
 pwsh -File scripts/dev-windows.ps1 -Action Build
 pwsh -File scripts/dev-windows.ps1 -Action Test
 pwsh -File scripts/dev-windows.ps1

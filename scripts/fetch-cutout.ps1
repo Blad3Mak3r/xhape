@@ -1,6 +1,6 @@
-# Downloads what cuts people out of a live input into cutout: ONNX Runtime and its WebGPU provider, with the
-# shader compiler the provider loads from its own folder. Without them Xhape still runs, and shows the
-# input whole. The installer ships them (crates/xhape-ui/Packager.toml).
+# Downloads what cuts people out of a live input into cutout: ONNX Runtime and its WebGPU provider.
+# Without them Xhape still runs, and shows the input whole. The provider's package has a shader compiler
+# too, left out: the provider also looks beside the program, where that of fetch-dxc.ps1 is. The installer ships them (crates/xhape-ui/Packager.toml).
 #
 #   pwsh scripts/fetch-cutout.ps1
 #
@@ -33,7 +33,7 @@ if (-not (Test-Path (Join-Path $target 'onnxruntime_providers_webgpu.dll'))) {
   if (Test-Path $target) { Remove-Item $target -Recurse -Force }
   New-Item $target -ItemType Directory | Out-Null
   Get-Package $runtime $runtimeSha256 @('onnxruntime.dll') 'onnxruntime'
-  Get-Package $provider $providerSha256 @('dxcompiler.dll', 'dxil.dll', 'onnxruntime_providers_webgpu.dll') 'webgpu'
+  Get-Package $provider $providerSha256 @('onnxruntime_providers_webgpu.dll') 'webgpu'
 }
 
 Write-Host "The cut-out libraries are in $target."

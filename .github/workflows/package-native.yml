@@ -56,7 +56,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll, cutout/onnxruntime.dll, cutout/onnxruntime_providers_webgpu.dll, cutout/dxcompiler.dll
+          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll, cutout/onnxruntime.dll, cutout/onnxruntime_providers_webgpu.dll
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -67,6 +67,22 @@ jobs:
         shell: pwsh
         working-directory: crates/xhape-ui
         run: cargo packager --release --formats ${{ matrix.formats }} --config Packager.toml
+
+      # Installs it here: each library once, and a licence for each.
+      - name: Check what the installer puts on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item target/packager/*.exe) /S -Wait
+          $installed = "$env:LOCALAPPDATA\Xhape"
+          $files = Get-ChildItem $installed -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($installed, $_.FullName) }
+          $files
+          $expected = 'avcodec-*.dll', 'avdevice-*.dll', 'avfilter-*.dll', 'avformat-*.dll', 'avutil-*.dll', 'swresample-*.dll', 'swscale-*.dll',
+            'dxcompiler.dll', 'dxil.dll', 'xhape.exe', 'uninstall.exe', 'cutout\onnxruntime.dll', 'cutout\onnxruntime_providers_webgpu.dll',
+            'licenses\Xhape.txt', 'licenses\FFmpeg.txt', 'licenses\DirectXShaderCompiler-LLVM.txt', 'licenses\DirectXShaderCompiler-Microsoft.txt',
+            'licenses\ONNXRuntime.txt', 'licenses\ONNXRuntime-ThirdParty.txt', 'licenses\ONNXRuntime-WebGPU-ThirdParty.txt'
+          foreach ($name in $expected) { if (@($files -like $name).Count -ne 1) { throw "$name is not installed once" } }
+          if ($files.Count -ne $expected.Count) { throw "$($files.Count) files are installed, not $($expected.Count)" }
 
       # When makensis rejects the generated script, show the lines that copy files into the installer.
       - name: Show the generated NSIS script
