@@ -391,6 +391,8 @@ Xhape™ and the Xhape logo are trademarks of Juan Luis Caro Benito. See [TRADEM
 
 The Windows build includes the Steinberg ASIO SDK (`third_party/asiosdk`), used under its GPLv3 option. ASIO is a trademark of Steinberg Media Technologies GmbH.
 
+**People only**, in the live inputs of VJ mode, uses the [RobustVideoMatting](https://github.com/PeterL1n/RobustVideoMatting) model (GPL-3.0) and carries [ONNX Runtime](https://github.com/microsoft/onnxruntime) and its WebGPU provider (MIT).
+
 NDI® is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video/)). Xhape does not include the NDI runtime: it uses the one installed on the computer.
 
 Video is shared between Windows programs with the protocol of [Spout](https://spout.zeal.co/), by Lynn Jarvis.
