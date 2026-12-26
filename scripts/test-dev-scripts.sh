@@ -3,7 +3,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 for script in setup-linux.sh dev-linux.sh setup-linux-visual.sh visual-linux.sh \
-    setup-windows-cross.sh windows-cross.sh dev-windows-wine.sh setup-windows-vm.sh package-linux.sh; do
+    setup-windows-cross.sh windows-cross.sh dev-windows-wine.sh setup-windows-vm.sh package-linux.sh \
+    fetch-cutout.sh; do
     bash -n "$script"
     test -x "$script"
     "./$script" --help >/dev/null

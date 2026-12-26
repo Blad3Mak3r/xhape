@@ -45,3 +45,6 @@ _site/
 
 # The DirectX Shader Compiler for Windows builds, fetched by scripts/fetch-dxc.ps1
 /dxc/
+
+# ONNX Runtime and its WebGPU provider, fetched by scripts/fetch-cutout.ps1 or fetch-cutout.sh
+/cutout/

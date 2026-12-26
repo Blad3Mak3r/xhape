@@ -56,7 +56,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll
+          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll, cutout/onnxruntime.dll, cutout/onnxruntime_providers_webgpu.dll, cutout/dxcompiler.dll
 
       - name: Package (Linux)
         if: runner.os == 'Linux'

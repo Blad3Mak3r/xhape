@@ -96,9 +96,13 @@ compiler libraries, the `.xhape` file association), and a deb and an AppImage on
 - Linux: `cargo install cargo-packager cargo-generate-rpm --locked`, then `bash scripts/package-linux.sh` (`--formats deb`, `appimage` or `rpm` for some).
   The script fetches the AppImage tools with a mode the current `appimagetool` accepts, which `cargo-packager` does not.
 - Windows: from `crates/xhape-ui`, `cargo packager --release --formats nsis --config Packager.toml`, after
-  `scripts/fetch-ffmpeg.ps1` and `scripts/fetch-dxc.ps1`.
+  `scripts/fetch-ffmpeg.ps1`, `scripts/fetch-dxc.ps1` and `scripts/fetch-cutout.ps1`.
 - Both: Actions > **Package native** (manual, available once it is on `main`) builds the installers on Windows and Linux and keeps them as artifacts. It publishes and
   signs nothing; it checks the packaging without making a release.
+
+Both systems also carry `cutout/`, what cuts people out of a live input (ONNX Runtime and its WebGPU provider, fetched by
+`scripts/fetch-cutout.ps1` or `fetch-cutout.sh`): beside the program on Windows and in `/usr/lib/xhape/cutout` on Linux.
+Do not raise their versions without reading `crates/xhape-cutout/model/README.md`.
 
 cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
 `xhape-ui/Cargo.toml` (binary, desktop entry, MIME type, icon; the library dependencies are found from the binary).

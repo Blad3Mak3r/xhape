@@ -34,3 +34,9 @@ runs:
       if: runner.os == 'Windows'
       shell: pwsh
       run: ./scripts/fetch-dxc.ps1
+
+    # What cuts people out of a live input, loaded when it is first used; the installer ships it.
+    - name: ONNX Runtime
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: ./scripts/fetch-cutout.ps1

@@ -104,6 +104,10 @@ foreach ($file in @('include\libavutil\avutil.h', 'lib\avutil.lib', 'bin\avcodec
 }
 $env:PATH = "$(Join-Path $env:FFMPEG_DIR 'bin');$env:PATH"
 
+# What cuts people out of a live input, which the installer puts beside the program.
+& (Join-Path $PSScriptRoot 'fetch-cutout.ps1')
+$env:XHAPE_CUTOUT_DIR = Join-Path $root 'cutout'
+
 Write-Host "MSVC: $env:VCToolsInstallDir ($env:VSCMD_ARG_TGT_ARCH)"
 Write-Host "Windows SDK: $env:WindowsSDKVersion"
 Write-Host "LLVM: $env:LIBCLANG_PATH"

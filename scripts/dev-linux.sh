@@ -71,6 +71,8 @@ if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -z ${WAYLAND_SOCKET:-} ]]; t
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# What cuts people out of a live input; without it (scripts/fetch-cutout.sh) the input shows whole.
+export XHAPE_CUTOUT_DIR="${XHAPE_CUTOUT_DIR:-$PWD/cutout}"
 cargo_args=(+stable run -p xhape-ui --bin xhape)
 if [[ $configuration == release ]]; then
     cargo_args+=(--release)
