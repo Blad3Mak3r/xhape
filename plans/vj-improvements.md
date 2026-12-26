@@ -68,6 +68,8 @@ not reopen that approach.
 | F20 | Generators that draw the sound. | Sound only moved numbers of a picture, through the modulation. | Spectrum, Waveform and Particles draw the sound of Analysis source themselves, on the CPU like the other generators (`xhape-video/src/generate/sound.rs`). | done (this PR) |
 | F21 | Countdown generator. | A countdown on screen needed a video made for it. | A clock drawn like a Text Block whose clip lasts the time typed as HH:MM:SS, with a transport of its own: no speed, tempo or region, and it holds at zero. | done (this PR) |
 | F22 | Clock generator. | The time of day, the time gone by and the show's timecode could not be put in the picture. | A clock drawn like the Countdown that shows one of the three, with no length of its own. | done (this PR) |
+| F23 | Animated text generator. | The text of a Text Block could only move whole, through the modulation. | A text whose letters, words or lines come in, move with the beats and leave one by one (`xhape-video/src/generate/animated.rs`), its entrance and exit at the ends of the clip. | done (this PR) |
+| F24 | QR code generator. | A QR code had to be made elsewhere and imported as a picture. | A code made from a typed text, with its colours, margin and correction (`xhape-video/src/generate/qr.rs`). | done (this PR) |
 
 ## 3. Performance
 
