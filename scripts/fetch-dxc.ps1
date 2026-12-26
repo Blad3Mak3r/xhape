@@ -1,7 +1,8 @@
 # Downloads Microsoft's DirectX Shader Compiler (dxcompiler.dll and dxil.dll) into dxc. wgpu's
 # DX12 backend compiles shaders with the old FXC unless it finds dxcompiler.dll next to the executable,
 # and FXC took seconds for the pipelines of each output screen where DXC takes milliseconds. Without the
-# DLLs Xhape still runs, on FXC. The installer ships them (tauri.windows.conf.json).
+# DLLs Xhape still runs, on FXC, but cuts nobody out of a live input: the WebGPU provider of fetch-cutout.ps1
+# uses them too. The installer ships them (crates/xhape-ui/Packager.toml).
 #
 #   pwsh scripts/fetch-dxc.ps1
 $ErrorActionPreference = 'Stop'

@@ -1,6 +1,6 @@
 # Downloads the FFmpeg build that Xhape links and ships on Windows into ffmpeg: a shared
 # LGPL build with headers, import libraries and DLLs. Building needs FFMPEG_DIR pointing there; the
-# installer takes the DLLs and the licence from it (tauri.windows.conf.json).
+# installer takes the DLLs and the licence from it (crates/xhape-ui/Packager.toml).
 #
 #   pwsh scripts/fetch-ffmpeg.ps1
 #   $env:FFMPEG_DIR = "$PWD\ffmpeg"

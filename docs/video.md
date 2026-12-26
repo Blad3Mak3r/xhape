@@ -653,12 +653,12 @@ Xhape always ships the FFmpeg it was built against, so a user installs nothing e
 
 | Installer | How FFmpeg comes with it |
 | --- | --- |
-| Windows (NSIS) | `xhape-ui/Packager.toml` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's `LICENSE.txt` under `ffmpeg/`. |
+| Windows (NSIS) | `xhape-ui/Packager.toml` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's licence as `licenses/FFmpeg.txt`. |
 | Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries. |
 | Linux deb / rpm | The package depends on the runner's FFmpeg libraries (`libavformat60` and the rest; for rpm, their sonames), which the package manager installs. The release workflow stops if the runner's FFmpeg major versions no longer match `tauri.conf.json`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |
 
-On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has).
+On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has). The WebGPU provider that cuts people out of a live input uses the same copy, and needs it.
 
 The shipped build is LGPL, so FFmpeg can be replaced by the user, as the licence requires.
 

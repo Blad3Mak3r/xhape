@@ -104,6 +104,17 @@ Both systems also carry `cutout/`, what cuts people out of a live input (ONNX Ru
 `scripts/fetch-cutout.ps1` or `fetch-cutout.sh`): beside the program on Windows and in `/usr/lib/xhape/cutout` on Linux.
 Do not raise their versions without reading `crates/xhape-cutout/model/README.md`.
 
+What is installed on Windows (Linux has `cutout/` and `licenses/` in `/usr/lib/xhape`):
+
+| Where | What |
+| --- | --- |
+| beside `xhape.exe` | FFmpeg, which the program links and Windows looks for only there, and the one DirectX shader compiler (`dxcompiler.dll`, `dxil.dll`), shared by the video outputs and `cutout/`. |
+| `cutout/` | ONNX Runtime and its WebGPU provider. |
+| `licenses/` | The licence of Xhape and of each library, in a file named after it. |
+
+A library added to the installer brings its licence to `licenses/`. When a file moves or goes, delete the old one in
+`packaging/installer.nsi` too: an update installs over the older version.
+
 cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
 `xhape-ui/Cargo.toml` (binary, desktop entry, MIME type, icon; the library dependencies are found from the binary).
 

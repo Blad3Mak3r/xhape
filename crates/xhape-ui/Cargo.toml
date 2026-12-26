@@ -79,5 +79,9 @@ assets = [
     { source = "packaging/xhape.desktop", dest = "/usr/share/applications/xhape.desktop", mode = "644" },
     { source = "packaging/xhape-mime.xml", dest = "/usr/share/mime/packages/xhape.xml", mode = "644" },
     { source = "../../icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/xhape.png", mode = "644" },
-    { source = "../../cutout/*", dest = "/usr/lib/xhape/cutout/", mode = "644" },
+    { source = "../../cutout/*.so", dest = "/usr/lib/xhape/cutout/", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/lib/xhape/licenses/Xhape.txt", mode = "644" },
+    { source = "../../cutout/LICENSE-onnxruntime.txt", dest = "/usr/lib/xhape/licenses/ONNXRuntime.txt", mode = "644" },
+    { source = "../../cutout/ThirdPartyNotices-onnxruntime.txt", dest = "/usr/lib/xhape/licenses/ONNXRuntime-ThirdParty.txt", mode = "644" },
+    { source = "../../cutout/ThirdPartyNotices-webgpu.txt", dest = "/usr/lib/xhape/licenses/ONNXRuntime-WebGPU-ThirdParty.txt", mode = "644" },
 ]
