@@ -4,7 +4,7 @@ VJ mode turns Xhape into a clip launcher for video, in the manner of a media ser
 layers mixed into one composition, and that composition sent to your screens. This page is the overview. The details
 are in three reference pages:
 
-- [VJ effects](vj-effects.md): all 39 effects, their settings and the effect stacks.
+- [VJ effects](vj-effects.md): all 42 effects, their settings and the effect stacks.
 - [VJ generators](vj-generators.md): the clips Xhape draws itself, with the Text Block in depth, and the Live input for a camera, a capture card, or an NDI or Spout source.
 - [VJ blend modes](vj-blend-modes.md): all 29 ways a layer mixes with what is below.
 

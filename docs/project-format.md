@@ -551,7 +551,7 @@ settings require no format migration.
 
 The kinds are described once, in `xhape_project::vj_effects::catalog()`, which holds each one's category and every
 setting's range, step, unit and default; the ops take their defaults and limits from it and `vj_effect_catalog` hands the
-same table to the interface, which draws its lists and controls from it. Categories: `colour`, `distort`, `blur`,
+same table to the interface, which draws its lists and controls from it. Categories: `colour`, `key`, `distort`, `blur`,
 `glitch`, `stylise`, `time` and `feedback`. Colour work (levels, posterize, threshold, solarize, noise) happens on a gamma 2.2
 scale of the light so that its steps look even; everything else works on linear light.
 
@@ -570,6 +570,9 @@ What a cycle is depends on the effect and is given below; at `rate` 0 a free eff
 | colour | `levels` | `black` 0 to 1 (0), `white` 0 to 1 (1), `gamma` 0.1 to 4 (1) |
 | colour | `colorize` | `dark` (`#1a0b3d`), `light` (`#ffb347`), `amount` 0 to 1 (1): a gradient map of the picture's grey |
 | colour | `solarize` | `threshold` 0 to 1 (0.5) |
+| colour | `lut` | `lut` the id of a table of `graphs.luts` (empty: none; a table that is not there leaves the picture as it is), `amount` 0 to 1 (1) |
+| key | `chromaKey` | `colour` (`#00ff00`), `tolerance` 0 to 1 (0.4), `softness` 0 to 1 (0.08), `spill` 0 to 1 (0.1): distances between the blue and red differences from luma (Rec. 709) of the sRGB values |
+| key | `lumaKey` | `level` 0 to 1 (0.1), `softness` 0 to 1 (0.1), `invert` (false) |
 | distort | `mirror` | `axis` `horizontal`, `vertical` or `both` |
 | distort | `zoom` | `amount` 0.25 to 8 (1); outside the picture is transparent |
 | distort | `shift` | `x`, `y` -1 to 1 (0), wrapping around |
@@ -600,6 +603,12 @@ What a cycle is depends on the effect and is given below; at `rate` 0 a free eff
 | feedback | `feedback` | **composition only**; `amount` 0 to 1 (0.6), `zoom` 0.5 to 2 (1.02), `rotate` -180 to 180 degrees a second (0), `x`, `y` -1 to 1 of the frame a second (0), `hue` -180 to 180 degrees a second (0), `blend` `mix`, `add` or `lighten` |
 | feedback | `trails` | **composition only**; `decay` 0 to 1 (0.9), `mode` `blend`, `lighten` or `add` |
 | feedback | `bloom` | **composition only**; `threshold` 0 to 1 (0.6), `intensity` 0 to 4 (1), `radius` 0 to 1 (0.5) |
+
+The tables of the LUT effects are in `graphs.luts[]` of the grid, `{ id, name, size, table }`, at most 32, absent when there
+are none. `size` is 2 to 65 points along each colour and `table` the base64 of the red, green and blue of each point as
+little-endian 16-bit numbers (65535 is full light), the red index changing fastest. `id` is made from the size and the
+CRC-32 of the table, so the same file has the same id in every show. They are read once from a `.cube` file
+(`xhape-project/src/lut.rs`) and one that no effect uses is dropped when the show is opened. Added without a version bump.
 
 The three **composition only** kinds (the catalogue marks them `compositionOnly`) need the frames before them or the
 pixels around them, so a clip's or a layer's stack refuses them (`addEffect` and the file's validation). `amount` and
