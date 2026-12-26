@@ -111,16 +111,22 @@ mod tests {
         drop(rx);
         let polled = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = Arc::clone(&polled);
+        // Goes away with the thread of the watch, however late that starts.
+        let (running, ended) = std::sync::mpsc::channel::<()>();
         watches.start(
             8,
             Duration::from_millis(1),
             move || {
+                let _alive = &running;
                 counted.fetch_add(1, Ordering::SeqCst);
                 Some(1)
             },
             move |v| tx.send(v).is_ok(),
         );
-        thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            ended.recv_timeout(Duration::from_secs(10)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
         assert_eq!(polled.load(Ordering::SeqCst), 1);
     }
 
