@@ -27,6 +27,8 @@ The choices and the devices belong to the computer, not to the project.
 
 The browser of the device remembers it with a cookie, so the next time it comes in by itself with the role it had.
 
+Once a device is in, the top of its page shows the version of the Xhape it is connected to.
+
 ## Roles
 
 A device has one role for CUE shows and another for VJ shows, and the list shows those of the kind of show that is

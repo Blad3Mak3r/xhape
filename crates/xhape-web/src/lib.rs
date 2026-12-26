@@ -266,6 +266,9 @@ pub enum CameraRefused {
 
 /// The application behind the server.
 pub trait Show: Send + Sync + 'static {
+    /// The version of the application, for the devices that are in.
+    fn version(&self) -> &'static str;
+
     /// What there is to draw. Asked ten times a second while a device is connected, on a thread that may block.
     fn scene(&self) -> Scene;
 

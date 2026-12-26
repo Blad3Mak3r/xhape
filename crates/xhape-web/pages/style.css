@@ -166,6 +166,10 @@ progress {
   letter-spacing: 0.16em;
 }
 
+#version {
+  font-size: 11px;
+}
+
 #home {
   color: inherit;
   text-decoration: none;
@@ -187,9 +191,21 @@ progress {
   display: flex;
   gap: 10px;
   align-items: center;
+  min-inline-size: 0;
   margin-inline-start: auto;
   overflow: hidden;
   white-space: nowrap;
+
+  & > :not(.name) {
+    flex: none;
+  }
+
+  /* The keys need the room of a phone: what the device may do shows on them. */
+  @media (width < 480px) {
+    & .tag {
+      display: none;
+    }
+  }
 }
 
 #view {

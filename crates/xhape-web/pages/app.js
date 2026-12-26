@@ -9,6 +9,7 @@ import { t } from "/words.js";
 
 const view = document.getElementById("view");
 const who = document.getElementById("who");
+const version = document.getElementById("version");
 const offline = document.getElementById("offline");
 
 /** How long a connection may take to open: an address where nobody is can take minutes to say so. */
@@ -80,7 +81,8 @@ function hear(message) {
 /** Shows the screen that goes with what the device may do now. */
 function open() {
   draw = null;
-  who.textContent = you.access ? you.name : "";
+  version.textContent = you.version ?? "";
+  who.replaceChildren(el("span", { className: "name" }, you.access ? you.name : ""));
   if (you.role !== "none") who.append(el("span", { className: "tag" }, t(`role.${you.role}`)));
   view.className = "";
   // Whoever follows the grid can also send a camera.

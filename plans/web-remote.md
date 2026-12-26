@@ -183,6 +183,7 @@ So a ban by MAC alone can be dodged, and must not be what keeps the show safe. A
 | W21 | 6. App | A name for the computer on the local network (multicast DNS), in its certificate, so that the app outlives a change of address | done |
 | W22 | 7. More | The tempo on the VJ page: typed, tapped, nudged, held and resynced | done |
 | W23 | 7. More | The knobs of the composition, layer and clip dashboards on the VJ page | done |
+| W24 | 7. More | The version of Xhape on the pages of a device that is in | done |
 
 Phases 1 to 3 land together.
 

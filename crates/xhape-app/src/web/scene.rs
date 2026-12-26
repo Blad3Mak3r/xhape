@@ -75,6 +75,10 @@ impl AppShow {
 }
 
 impl Show for AppShow {
+    fn version(&self) -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn scene(&self) -> Scene {
         let Some(app) = self.app.upgrade() else {
             return Scene::default();

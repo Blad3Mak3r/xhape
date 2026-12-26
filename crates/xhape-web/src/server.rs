@@ -782,6 +782,8 @@ struct You {
     code: String,
     mode: Option<Mode>,
     role: Role,
+    /// The version of Xhape, once the device is in.
+    version: Option<&'static str>,
 }
 
 async fn send(socket: &mut WebSocket, text: String) -> bool {
@@ -848,6 +850,7 @@ async fn serve(mut socket: WebSocket, mut visit: Visit) {
                     mode,
                     name: device.name,
                     code: device.code,
+                    version: approved.then(|| shared.show.version()),
                 }
             });
         let role = now.role;

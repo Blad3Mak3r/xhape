@@ -28,6 +28,10 @@ struct Fake {
 }
 
 impl Show for Fake {
+    fn version(&self) -> &'static str {
+        "1.2.3"
+    }
+
     fn scene(&self) -> Scene {
         self.scene.lock().unwrap().clone()
     }
@@ -166,7 +170,9 @@ impl Bench {
         assert_eq!(hear(&mut socket, "you").await["access"], "pending");
         let id = self.devices.list()[0].id.clone();
         self.devices.approve(&id, mode, role);
-        assert_eq!(hear(&mut socket, "you").await["access"], "approved");
+        let you = hear(&mut socket, "you").await;
+        assert_eq!(you["access"], "approved");
+        assert_eq!(you["version"], "1.2.3");
         (socket, id)
     }
 
@@ -215,6 +221,7 @@ async fn a_device_that_waits_should_see_nothing_of_the_show() {
     let you = hear(&mut socket, "you").await;
     assert_eq!(you["code"], bench.devices.list()[0].code);
     assert_eq!(you["mode"], Value::Null);
+    assert_eq!(you["version"], Value::Null);
     ask(&mut socket, r#"{"do":"go"}"#).await;
     let quiet = tokio::time::timeout(Duration::from_millis(400), hear(&mut socket, "set")).await;
     assert!(quiet.is_err());
