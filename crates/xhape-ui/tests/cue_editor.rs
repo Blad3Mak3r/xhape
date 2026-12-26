@@ -287,11 +287,11 @@ fn saves_the_ruler(path: &Path) {
     let project = xhape_project::open(path).unwrap().0;
     assert!(!project.ruler_bars);
     let clips = project.timelines[0].tracks.iter();
-    let clips = clips.filter_map(|track| match &track.kind {
+    let mut clips = clips.filter_map(|track| match &track.kind {
         TrackKind::Video { clips } => clips.first(),
         _ => None,
     });
-    let text = clips.last().expect("the text is saved");
+    let text = clips.next().expect("the text is saved");
     assert_eq!(text.text.as_ref().unwrap().text, "Hello");
     assert_eq!(text.effects.len(), 1);
 }
