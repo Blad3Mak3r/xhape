@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use xhape_project::generator::{
     self, ClockTime, LiveSource, SpectrumStyle, TextEntrance, TextMotion,
 };
+use xhape_project::lut::Lut;
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
@@ -46,8 +47,13 @@ pub(super) enum Spec {
         options: Vec<String>,
     },
     Colour(String),
-    /// The `device` of a Live input, picked among the cameras the system lists, as `(name, label)`.
-    Camera(Vec<(String, String)>),
+    /// One of the things that there are now, as `(name, label)`: the cameras of a Live input, the tables of a LUT.
+    /// One that is not there any more (or none yet) is still shown, as `missing`.
+    Named {
+        key: String,
+        options: Vec<(String, Word)>,
+        missing: Word,
+    },
     Flag(String),
     Text(String),
     Font(String),
@@ -57,9 +63,8 @@ impl Spec {
     fn key(&self) -> &str {
         match self {
             Self::Number(number) => &number.key,
-            Self::Snap { key, .. } | Self::Choice { key, .. } => key,
+            Self::Snap { key, .. } | Self::Choice { key, .. } | Self::Named { key, .. } => key,
             Self::Colour(key) | Self::Flag(key) | Self::Text(key) | Self::Font(key) => key,
-            Self::Camera(_) => "device",
         }
     }
 }
@@ -111,7 +116,20 @@ impl From<&ParamSpec> for Spec {
             },
             ParamSpec::Colour { key, .. } => Self::Colour((*key).into()),
             ParamSpec::Flag { key, .. } => Self::Flag((*key).into()),
+            ParamSpec::Lut { key } => lut_spec(key, &[]),
         }
+    }
+}
+
+/// The choice of one of the tables of the project.
+fn lut_spec(key: &str, luts: &[Lut]) -> Spec {
+    Spec::Named {
+        key: key.into(),
+        options: luts
+            .iter()
+            .map(|lut| (lut.id.clone(), Word::raw(&lut.name)))
+            .collect(),
+        missing: Word::key("vj.lut.missing"),
     }
 }
 
@@ -408,7 +426,17 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                     // Nothing to pick from: the name can still be typed.
                     Spec::Text("device".into())
                 } else {
-                    Spec::Camera(cameras.to_vec())
+                    let options = cameras.iter();
+                    Spec::Named {
+                        key: "device".into(),
+                        options: options.map(|(n, l)| (n.clone(), Word::raw(l))).collect(),
+                        missing: match generator {
+                            Generator::LiveInput { device, .. } => {
+                                Word::raw(LiveSource::of(device).label())
+                            }
+                            _ => Word::raw(""),
+                        },
+                    }
                 }),
                 asked(choice(
                     "size",
@@ -625,6 +653,7 @@ pub(super) fn units_of(vj: &Vj, target: &Target) -> Option<(f64, String, usize)>
 /// The settings of an effect, as rows.
 pub(super) fn effect_rows(
     effect: &Effect,
+    luts: &[Lut],
     masters: &Rc<Vec<MasterColour>>,
     open: &HashSet<String>,
 ) -> Vec<Row> {
@@ -635,8 +664,31 @@ pub(super) fn effect_rows(
     else {
         return Vec::new();
     };
-    let specs: Vec<Spec> = spec.params.iter().map(Spec::from).collect();
-    rows(&Owner::Effect(effect), &specs, spec.animated, masters, open)
+    let specs: Vec<Spec> = spec
+        .params
+        .iter()
+        .map(|param| match param {
+            ParamSpec::Lut { key } => lut_spec(key, luts),
+            param => param.into(),
+        })
+        .collect();
+    let mut rows = rows(&Owner::Effect(effect), &specs, spec.animated, masters, open);
+    if matches!(effect.kind, EffectKind::Lut { .. }) {
+        let load = Word::key("vj.lut.load");
+        rows.insert(
+            1,
+            Row::new(
+                format!("{}/load", effect.id),
+                Word::raw(""),
+                Control::Buttons(vec![super::Button::text(
+                    "",
+                    load,
+                    super::Do::LoadLut(effect.id.clone()),
+                )]),
+            ),
+        );
+    }
+    rows
 }
 
 /// The settings of a generator clip, as rows.
@@ -948,40 +1000,44 @@ fn rows(
                     },
                 ));
             }
-            Spec::Camera(cameras) => {
-                let current_value = text("device");
-                let mut devices = cameras.clone();
-                // Keep a camera that is not plugged in (or none yet) visible without changing the project.
-                let current = devices
+            Spec::Named {
+                key,
+                options,
+                missing,
+            } => {
+                let current_value = text(key);
+                let mut named = options.clone();
+                // Keep one that is not there (or none yet) visible without changing the project.
+                let current = named
                     .iter()
                     .position(|(name, _)| *name == current_value)
                     .unwrap_or_else(|| {
                         let label = if current_value.is_empty() {
-                            "—".into()
+                            Word::raw("—")
                         } else {
-                            LiveSource::of(&current_value).label()
+                            missing.clone()
                         };
-                        devices.insert(0, (current_value.clone(), label));
+                        named.insert(0, (current_value.clone(), label));
                         0
                     });
-                let choices = devices
+                let choices = named
                     .iter()
                     .map(|(_, label)| Choice {
-                        word: Word::raw(label),
+                        word: label.clone(),
                         heading: false,
                     })
                     .collect();
-                let (settings, make) = (settings.clone(), make.clone());
+                let (settings, make, key) = (settings.clone(), make.clone(), key.clone());
                 out.push(Row::new(
                     row_id,
-                    owner.label("device"),
+                    owner.label(&key),
                     Control::Select {
                         options: choices,
                         current: Some(current),
                         pick: Rc::new(move |at| {
-                            let (name, _) = devices.get(at)?;
+                            let (name, _) = named.get(at)?;
                             let mut next = (*settings).clone();
-                            next.insert("device".into(), Value::from(name.as_str()));
+                            next.insert(key.clone(), Value::from(name.as_str()));
                             make(next)
                         }),
                     },

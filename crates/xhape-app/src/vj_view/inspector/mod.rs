@@ -235,6 +235,8 @@ pub enum Do {
     ConvertHap(String),
     /// Finds the tempo of the sound of a video (by asset id) and records it as its source BPM.
     DetectBpm(String),
+    /// Picks a `.cube` file for a LUT effect (by its id).
+    LoadLut(String),
     /// Lists only the mappings of this kind of source.
     Filter(Filter),
     /// Opens a page in the browser, by the name of its link.

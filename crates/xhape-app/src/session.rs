@@ -694,6 +694,14 @@ impl App {
         Ok(state)
     }
 
+    /// The table of the `.cube` file at `path`, named after it, for `VjOp::EffectLut`.
+    pub fn vj_lut_read(&self, path: &std::path::Path) -> Result<xhape_project::lut::Lut> {
+        let bytes = xhape_project::limits::read_document(path)?;
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        // A comment can be in any encoding; the numbers are plain letters.
+        xhape_project::lut::Lut::parse(&name, &String::from_utf8_lossy(&bytes))
+    }
+
     /// Moves a level or a transform as a fader or a drag goes, without the project going back and
     /// forth; `vj_edit` keeps the value when the hand lets go.
     pub fn vj_preview(&self, op: xhape_project::VjOp) -> Result<()> {

@@ -256,6 +256,7 @@ fn effect_head_and_settings(
     if !folded {
         out.extend(effect_rows(
             effect,
+            &vj.graphs.luts,
             &Rc::new(vj.master_colours.clone()),
             &state.open,
         ));

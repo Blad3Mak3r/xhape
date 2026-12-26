@@ -333,8 +333,29 @@ impl VjEditor {
             Do::ExportMappings => self.export_mappings(),
             Do::ConvertHap(asset) => self.open_convert(Some(asset.clone())),
             Do::DetectBpm(asset) => self.detect_bpm(asset),
+            Do::LoadLut(effect) => self.load_lut(effect.clone()),
             Do::Web(link) => crate::links::open(link, ""),
         }
+    }
+
+    /// Asks for a `.cube` file and gives it to a LUT effect, as an edit (one step of undo).
+    fn load_lut(self: &Rc<Self>, effect: String) {
+        self.background(
+            |app| {
+                let path = rfd::FileDialog::new()
+                    .add_filter("LUT", &[xhape_project::lut::EXTENSION])
+                    .pick_file()?;
+                Some(app.vj_lut_read(&path).map_err(|err| err.to_string()))
+            },
+            move |editor, read| match read {
+                Some(Ok(lut)) => editor.edit(VjOp::EffectLut { effect, lut }),
+                Some(Err(err)) => {
+                    log::warn!("the LUT was not read: {err}");
+                    editor.data().set_message(editor.told(&err).into());
+                }
+                None => {}
+            },
+        );
     }
 
     /// Finds the tempo of the sound of a video and sets it as its source BPM, as an edit (one step of undo).

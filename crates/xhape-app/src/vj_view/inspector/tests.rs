@@ -456,6 +456,55 @@ fn effects_should_be_added_ordered_and_bypassed_from_the_catalogue() {
 }
 
 #[test]
+fn a_lut_effect_should_choose_among_the_tables_of_the_show_and_load_one() {
+    let (mut project, layer, _) = strobe();
+    put(
+        &mut project,
+        VjOp::AddEffect {
+            target: xhape_project::vj::EffectTarget::Layer(layer.clone()),
+            kind: "lut".into(),
+        },
+    );
+    let id = project.vj.layers[0].effects[0].id.clone();
+    let state = State {
+        tab: Tab::Layer,
+        ..State::default()
+    };
+    let focus = Focus {
+        clip: None,
+        layer: Some(&layer),
+    };
+    let chosen = |project: &Project| {
+        let rows = of(project, &state, &focus);
+        let row = rows.iter().find(|row| row.id == format!("{id}/lut"));
+        let Control::Select {
+            options, current, ..
+        } = &row.expect("the choice of a table").control
+        else {
+            panic!("not a select");
+        };
+        (options.len(), options[current.unwrap()].word.clone())
+    };
+    assert_eq!(chosen(&project), (1, Word::raw("—")));
+    let rows = of(&project, &state, &focus);
+    let load = rows.iter().find(|row| row.id == format!("{id}/load"));
+    let Control::Buttons(buttons) = &load.expect("the button that loads one").control else {
+        panic!("not a button");
+    };
+    assert_eq!(buttons[0].act, Do::LoadLut(id.clone()));
+    let text = "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n";
+    let op = VjOp::EffectLut {
+        effect: id.clone(),
+        lut: xhape_project::lut::Lut::parse("Warm", text).unwrap(),
+    };
+    put(&mut project, op);
+    assert_eq!(chosen(&project), (1, Word::raw("Warm")));
+    // A preset from another show can name one this show does not have.
+    project.vj.graphs.luts.clear();
+    assert_eq!(chosen(&project), (1, Word::key("vj.lut.missing")));
+}
+
+#[test]
 fn an_effect_should_show_only_the_pace_that_applies() {
     let (mut project, layer, _) = strobe();
     put(
