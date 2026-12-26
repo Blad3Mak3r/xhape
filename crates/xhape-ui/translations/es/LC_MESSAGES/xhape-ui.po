@@ -7548,12 +7548,24 @@ msgid "Own clips"
 msgstr "Clips propios"
 
 msgctxt "vj.layer.mask"
-msgid "Luminance mask"
-msgstr "Máscara de luminancia"
+msgid "Mask"
+msgstr "Máscara"
 
 msgctxt "vj.layer.noMask"
 msgid "No mask"
 msgstr "Sin máscara"
+
+msgctxt "vj.layer.maskBy"
+msgid "Mask by"
+msgstr "Máscara por"
+
+msgctxt "vj.layer.maskBy.luminance"
+msgid "Brightness"
+msgstr "Brillo"
+
+msgctxt "vj.layer.maskBy.shape"
+msgid "Shape"
+msgstr "Silueta"
 
 msgctxt "vj.layer.routeOnly"
 msgid "Route only"
@@ -9511,6 +9523,22 @@ msgctxt "vj.gen.peopleOnly"
 msgid "People only"
 msgstr "Solo personas"
 
+msgctxt "vj.gen.background"
+msgid "Background"
+msgstr "Fondo"
+
+msgctxt "vj.gen.background.clear"
+msgid "Transparent"
+msgstr "Transparente"
+
+msgctxt "vj.gen.background.blurred"
+msgid "Blurred"
+msgstr "Borroso"
+
+msgctxt "vj.gen.background.veryBlurred"
+msgid "Very blurred"
+msgstr "Muy borroso"
+
 msgctxt "vj.gen.lowBandwidth"
 msgid "Low bandwidth"
 msgstr "Baja resolución"
@@ -10471,6 +10499,10 @@ msgctxt "vj.effect.cat.key"
 msgid "Key"
 msgstr "Claves"
 
+msgctxt "vj.effect.cat.silhouette"
+msgid "Silhouette"
+msgstr "Silueta"
+
 msgctxt "vj.effect.cat.distort"
 msgid "Distort"
 msgstr "Distorsión"
@@ -10575,6 +10607,14 @@ msgctxt "vj.effect.lumaKey"
 msgid "Luma Key"
 msgstr "Clave de luma"
 
+msgctxt "vj.effect.neonOutline"
+msgid "Neon Outline"
+msgstr "Contorno de neón"
+
+msgctxt "vj.effect.silhouetteTrail"
+msgid "Silhouette Trail"
+msgstr "Estela de la silueta"
+
 msgctxt "vj.effect.solarize.hint"
 msgid "Turns the light tones into their negative."
 msgstr "Invierte los tonos claros de la imagen."
@@ -10590,6 +10630,14 @@ msgstr "Hace transparente un color, como un fondo verde."
 msgctxt "vj.effect.lumaKey.hint"
 msgid "Makes the dark or the light parts transparent."
 msgstr "Hace transparentes las partes oscuras o las claras."
+
+msgctxt "vj.effect.neonOutline.hint"
+msgid "A neon line around people, texts and anything cut out."
+msgstr "Una línea de neón alrededor de personas, textos y todo lo recortado."
+
+msgctxt "vj.effect.silhouetteTrail.hint"
+msgid "People, texts and anything cut out leave a trail behind."
+msgstr "Personas, textos y todo lo recortado dejan una estela."
 
 msgctxt "vj.effect.mirror"
 msgid "Mirror"
@@ -10862,6 +10910,34 @@ msgstr "Color"
 msgctxt "vj.effect.param.radius"
 msgid "Radius"
 msgstr "Radio"
+
+msgctxt "vj.effect.param.width"
+msgid "Width"
+msgstr "Grosor"
+
+msgctxt "vj.effect.param.glow"
+msgid "Glow"
+msgstr "Resplandor"
+
+msgctxt "vj.effect.param.picture"
+msgid "Picture"
+msgstr "Imagen"
+
+msgctxt "vj.effect.param.length"
+msgid "Length"
+msgstr "Duración"
+
+msgctxt "vj.effect.param.opacity"
+msgid "Opacity"
+msgstr "Opacidad"
+
+msgctxt "vj.effect.param.tint"
+msgid "Tint"
+msgstr "Teñido"
+
+msgctxt "vj.effect.silhouetteTrail.zoom"
+msgid "Growth (per second)"
+msgstr "Crecimiento (por segundo)"
 
 msgctxt "vj.effect.param.axis"
 msgid "Axis"

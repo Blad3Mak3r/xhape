@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use xhape_project::vj::{
     Autopilot, Clip, CropEdge, Direction, EffectTarget, Generator, Group, Layer, MAX_OFFSET,
-    MAX_SCALE, MAX_SPEED, MAX_TRANSITION, MIN_SPEED, ModTarget, Playback, Scope, Tempo, Transform,
-    TransformField, Trigger, Vj, VjOp,
+    MAX_SCALE, MAX_SPEED, MAX_TRANSITION, MIN_SPEED, MaskBy, ModTarget, Playback, Scope, Tempo,
+    Transform, TransformField, Trigger, Vj, VjOp,
 };
 use xhape_project::vj_mapping::{ColourOwner, Target};
 use xhape_project::{MediaKind, VideoAsset, VideoFit, media_kind};
@@ -988,6 +988,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
 
 // ---- Layer ----
 
+const MASKS: [(MaskBy, &str); 2] = [(MaskBy::Luminance, "luminance"), (MaskBy::Shape, "shape")];
+
 const AUTOPILOTS: [(Autopilot, &str); 4] = [
     (Autopilot::Off, "off"),
     (Autopilot::Next, "next"),
@@ -1093,6 +1095,19 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
             mask,
         },
     ));
+    if layer.mask_layer.is_some() {
+        let layer_id = id.clone();
+        out.push(segments(
+            format!("{id}/maskBy"),
+            "vj.layer.maskBy",
+            &keyed("vj.layer.maskBy", &MASKS),
+            layer.mask_by,
+            move |by| VjOp::LayerMaskBy {
+                layer: layer_id.clone(),
+                by,
+            },
+        ));
+    }
     let layer_id = id.clone();
     out.push(segments(
         format!("{id}/fit"),

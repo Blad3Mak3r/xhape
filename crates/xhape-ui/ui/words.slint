@@ -1255,8 +1255,11 @@ export global Words {
         if key == "vj.layer.blend" { return @tr("vj.layer.blend" => "Blend mode"); }
         if key == "vj.layer.source" { return @tr("vj.layer.source" => "Picture source"); }
         if key == "vj.layer.ownClips" { return @tr("vj.layer.ownClips" => "Own clips"); }
-        if key == "vj.layer.mask" { return @tr("vj.layer.mask" => "Luminance mask"); }
+        if key == "vj.layer.mask" { return @tr("vj.layer.mask" => "Mask"); }
         if key == "vj.layer.noMask" { return @tr("vj.layer.noMask" => "No mask"); }
+        if key == "vj.layer.maskBy" { return @tr("vj.layer.maskBy" => "Mask by"); }
+        if key == "vj.layer.maskBy.luminance" { return @tr("vj.layer.maskBy.luminance" => "Brightness"); }
+        if key == "vj.layer.maskBy.shape" { return @tr("vj.layer.maskBy.shape" => "Shape"); }
         if key == "vj.layer.routeOnly" { return @tr("vj.layer.routeOnly" => "Route only"); }
         if key == "vj.layer.transitionEffect" { return @tr("vj.layer.transitionEffect" => "Transition mode"); }
         if key == "vj.layer.transition" { return @tr("vj.layer.transition" => "Transition"); }
@@ -1397,6 +1400,10 @@ export global Words {
         if key == "vj.gen.to" { return @tr("vj.gen.to" => "To"); }
         if key == "vj.gen.sound" { return @tr("vj.gen.sound" => "Sound"); }
         if key == "vj.gen.peopleOnly" { return @tr("vj.gen.peopleOnly" => "People only"); }
+        if key == "vj.gen.background" { return @tr("vj.gen.background" => "Background"); }
+        if key == "vj.gen.background.clear" { return @tr("vj.gen.background.clear" => "Transparent"); }
+        if key == "vj.gen.background.blurred" { return @tr("vj.gen.background.blurred" => "Blurred"); }
+        if key == "vj.gen.background.veryBlurred" { return @tr("vj.gen.background.veryBlurred" => "Very blurred"); }
         if key == "vj.gen.lowBandwidth" { return @tr("vj.gen.lowBandwidth" => "Low bandwidth"); }
         if key == "vj.gen.rate" { return @tr("vj.gen.rate" => "Rate"); }
         if key == "vj.gen.width" { return @tr("vj.gen.width" => "Flash"); }
@@ -1587,6 +1594,7 @@ export global Words {
         if key == "vj.effect.animated" { return @tr("vj.effect.animated" => "Moves with time: in Hz or synced to the tempo"); }
         if key == "vj.effect.cat.colour" { return @tr("vj.effect.cat.colour" => "Colour"); }
         if key == "vj.effect.cat.key" { return @tr("vj.effect.cat.key" => "Key"); }
+        if key == "vj.effect.cat.silhouette" { return @tr("vj.effect.cat.silhouette" => "Silhouette"); }
         if key == "vj.effect.cat.distort" { return @tr("vj.effect.cat.distort" => "Distort"); }
         if key == "vj.effect.cat.blur" { return @tr("vj.effect.cat.blur" => "Blur & edges"); }
         if key == "vj.effect.cat.glitch" { return @tr("vj.effect.cat.glitch" => "Glitch"); }
@@ -1605,6 +1613,8 @@ export global Words {
         if key == "vj.effect.lut" { return @tr("vj.effect.lut" => "LUT"); }
         if key == "vj.effect.chromaKey" { return @tr("vj.effect.chromaKey" => "Chroma Key"); }
         if key == "vj.effect.lumaKey" { return @tr("vj.effect.lumaKey" => "Luma Key"); }
+        if key == "vj.effect.neonOutline" { return @tr("vj.effect.neonOutline" => "Neon Outline"); }
+        if key == "vj.effect.silhouetteTrail" { return @tr("vj.effect.silhouetteTrail" => "Silhouette Trail"); }
         if key == "vj.effect.mirror" { return @tr("vj.effect.mirror" => "Mirror"); }
         if key == "vj.effect.zoom" { return @tr("vj.effect.zoom" => "Zoom"); }
         if key == "vj.effect.shift" { return @tr("vj.effect.shift" => "Shift"); }
@@ -1647,6 +1657,13 @@ export global Words {
         if key == "vj.effect.param.degrees" { return @tr("vj.effect.param.degrees" => "Angle"); }
         if key == "vj.effect.param.colour" { return @tr("vj.effect.param.colour" => "Colour"); }
         if key == "vj.effect.param.radius" { return @tr("vj.effect.param.radius" => "Radius"); }
+        if key == "vj.effect.param.width" { return @tr("vj.effect.param.width" => "Width"); }
+        if key == "vj.effect.param.glow" { return @tr("vj.effect.param.glow" => "Glow"); }
+        if key == "vj.effect.param.picture" { return @tr("vj.effect.param.picture" => "Picture"); }
+        if key == "vj.effect.param.length" { return @tr("vj.effect.param.length" => "Length"); }
+        if key == "vj.effect.param.opacity" { return @tr("vj.effect.param.opacity" => "Opacity"); }
+        if key == "vj.effect.param.tint" { return @tr("vj.effect.param.tint" => "Tint"); }
+        if key == "vj.effect.silhouetteTrail.zoom" { return @tr("vj.effect.silhouetteTrail.zoom" => "Growth (per second)"); }
         if key == "vj.effect.param.axis" { return @tr("vj.effect.param.axis" => "Axis"); }
         if key == "vj.effect.param.x" { return @tr("vj.effect.param.x" => "Horizontal"); }
         if key == "vj.effect.param.y" { return @tr("vj.effect.param.y" => "Vertical"); }
@@ -1893,6 +1910,8 @@ export global Words {
         if key == "vj.effect.lut.hint" { return @tr("vj.effect.lut.hint" => "Colours the picture with a look from a .cube file."); }
         if key == "vj.effect.chromaKey.hint" { return @tr("vj.effect.chromaKey.hint" => "Makes one colour transparent, like a green screen."); }
         if key == "vj.effect.lumaKey.hint" { return @tr("vj.effect.lumaKey.hint" => "Makes the dark or the light parts transparent."); }
+        if key == "vj.effect.neonOutline.hint" { return @tr("vj.effect.neonOutline.hint" => "A neon line around people, texts and anything cut out."); }
+        if key == "vj.effect.silhouetteTrail.hint" { return @tr("vj.effect.silhouetteTrail.hint" => "People, texts and anything cut out leave a trail behind."); }
         if key == "vj.effect.mirror.hint" { return @tr("vj.effect.mirror.hint" => "Folds one half of the picture onto the other."); }
         if key == "vj.effect.zoom.hint" { return @tr("vj.effect.zoom.hint" => "Draws the picture larger or smaller about its centre."); }
         if key == "vj.effect.shift.hint" { return @tr("vj.effect.shift.hint" => "Moves the picture; what leaves one side comes back on the other."); }
