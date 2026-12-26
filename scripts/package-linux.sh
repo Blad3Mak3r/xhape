@@ -44,6 +44,7 @@ if [[ $formats == *appimage* ]]; then
 fi
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+"$root/scripts/fetch-cutout.sh"
 if [[ -n $formats ]]; then
     cd -- "$root/crates/xhape-ui"
     # NO_STRIP: linuxdeploy's bundled strip cannot read the binaries of a current toolchain.

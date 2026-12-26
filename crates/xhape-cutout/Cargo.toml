@@ -1,0 +1,11 @@
+[package]
+name = "xhape-cutout"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+description = "Cuts the people out of a live picture without a green screen, on the graphics card"
+edition = "2024"
+
+[dependencies]
+libloading = "0.8"
+# Only the C interface: `disable-linking` neither links nor downloads ONNX Runtime, which is loaded at run time.
+ort-sys = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "disable-linking", "api-24"] }

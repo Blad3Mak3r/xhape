@@ -103,6 +103,9 @@ pub fn bridge(app: &Arc<App>) {
             crate::shell::on_editor(move |editor| editor.media_failed(&cue));
             crate::shell::on_vj(move |editor| editor.media_failed(&vj));
         }
+        Event::CutoutFailed => {
+            crate::shell::on_vj(|editor| editor.cutout_failed());
+        }
         Event::PanicFailed(what) => {
             let (cue, vj) = (what.clone(), what.clone());
             crate::shell::on_editor(move |editor| editor.panic_failed(&cue));

@@ -470,6 +470,7 @@ their camera and, on Windows, [Spout sources](#spout-sources) of other programs 
 | Device | a camera or capture card the system lists, an NDI or Spout source, or a camera of the web remote | none | The device shown. The **↻** button looks for devices again, for one plugged in after Xhape started. |
 | Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Only for those of this computer. |
 | Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Only for those of this computer. |
+| People only | on, off | off | Cuts out the people in the picture, with no green screen: the rest is transparent and the layers below show through. See [People only](#people-only). |
 | Sound | on, off | on | Plays the sound of an NDI source. Only for NDI. |
 | Low bandwidth | on, off | off | Receives the small preview of an NDI source. Only for NDI. |
 
@@ -489,6 +490,22 @@ their camera and, on Windows, [Spout sources](#spout-sources) of other programs 
 - The first time, macOS asks to let Xhape use the camera; allow it in System Settings > Privacy & Security > Camera if it
   was refused. Windows lists DirectShow devices, macOS AVFoundation ones and Linux Video4Linux ones (`/dev/video*`).
 - It has no numbers to modulate.
+
+### People only
+
+Shows only the people of the picture, over the layers below, without a green screen. It works with every source of the
+list: cameras, capture cards, NDI, Spout and phones.
+
+- It runs on the graphics card, through Direct3D 12 on Windows and Vulkan on Linux, and nothing leaves the computer. The
+  people appear one picture later than the whole input would, about 6 ms of graphics card for each one on an RTX 4080. If
+  the card cannot keep up, pictures of the input are skipped and the output does not slow down.
+- The first time takes a moment to load: until then, and while the input is not connected, the clip shows nothing.
+- It is made for people, one or several, seen whole or from the waist up. What they hold may be cut away, and thin or
+  fast things, such as fingers, get soft edges. Even light and a background unlike their clothes help.
+- One input can be in two clips at once, whole in one layer and with only its people in another above it, for example to
+  put a text between the two.
+- Where it cannot run, the clip shows the whole input, a message says so and the log says why
+  (see [Logging and diagnostics](diagnostics.md)).
 
 ### Capture cards
 

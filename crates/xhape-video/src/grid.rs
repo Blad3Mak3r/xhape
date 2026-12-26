@@ -1714,6 +1714,7 @@ mod tests {
             size: Default::default(),
             rate: Default::default(),
             low_bandwidth: false,
+            people_only: false,
             sound: true,
         });
         live.asset = String::new();

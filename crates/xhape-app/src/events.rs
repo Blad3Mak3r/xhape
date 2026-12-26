@@ -38,6 +38,8 @@ pub enum Event {
     TransportFailed(String),
     /// A video or a drawing could not be opened or decoded: the name of its file.
     MediaFailed(String),
+    /// Nobody can be cut out of a live input on this computer.
+    CutoutFailed,
     /// The MIDI panic of the remote control did not reach everything: the ports, or why.
     PanicFailed(String),
     /// What only the window can do, asked by the remote control: open the output to play, switch

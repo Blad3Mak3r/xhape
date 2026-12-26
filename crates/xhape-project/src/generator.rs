@@ -533,6 +533,9 @@ pub enum Generator {
         /// Of an NDI source, whether its sound is heard while the clip plays.
         #[serde(default = "on")]
         sound: bool,
+        /// Only the people in the picture show, found by `xhape-cutout`; the rest is transparent.
+        #[serde(default)]
+        people_only: bool,
     },
     /// A block of text over a transparent background, as Resolume's Text Block. `size` is the height
     /// of the font as a fraction of the composition's, `position_x` and `position_y` the centre of
@@ -1670,6 +1673,7 @@ mod tests {
                 rate: LiveRate::Auto,
                 low_bandwidth: false,
                 sound: true,
+                people_only: false,
             }
         );
         let asked: Generator = serde_json::from_str(
@@ -1684,6 +1688,7 @@ mod tests {
                 rate: LiveRate::F59_94,
                 low_bandwidth: false,
                 sound: true,
+                people_only: false,
             }
         );
         assert_eq!(serde_json::to_value(&asked).unwrap()["rate"], "59.94");
@@ -1714,6 +1719,7 @@ mod tests {
             rate: LiveRate::Auto,
             low_bandwidth: false,
             sound: true,
+            people_only: false,
         };
         assert!(bad.validate().is_err());
     }

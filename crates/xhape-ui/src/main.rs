@@ -14,6 +14,8 @@ use xhape_ui::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Before there are other threads: it writes the environment.
+    xhape_app::turn_cutout_telemetry_off();
     // The saved graphics choices, read before any thread or window exists. Nothing here starts a webview.
     let _ = xhape_app::graphics::startup(
         std::env::args_os().skip(1),

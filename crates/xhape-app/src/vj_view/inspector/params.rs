@@ -444,6 +444,7 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                     &["auto", "1280x720", "1920x1080", "3840x2160"],
                 )),
                 asked(choice("rate", &["auto", "25", "30", "50", "59.94", "60"])),
+                Some(Spec::Flag("peopleOnly".into())),
                 flag("sound"),
                 flag("lowBandwidth"),
             ]

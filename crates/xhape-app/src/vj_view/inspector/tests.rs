@@ -1561,6 +1561,11 @@ fn a_live_input_should_pick_its_camera_from_the_ones_listed() {
         panic!("a pick edits the generator");
     };
     assert!(matches!(generator, Generator::LiveInput { device, .. } if device == "video0"));
+    // Every source can show only its people.
+    assert!(matches!(
+        find(&rows, "/generator/peopleOnly").control,
+        Control::Flag { .. }
+    ));
     // What only NDI has, and its link, show with a source of it.
     let has = |rows: &[Row], name: &str| rows.iter().any(|r| r.id.ends_with(name));
     let ndi = [
