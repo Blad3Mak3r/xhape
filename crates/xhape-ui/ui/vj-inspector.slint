@@ -129,7 +129,7 @@ export global InspectorData {
 }
 
 // A number along its range: the fader of the grid, lying down. A level of a layer or a group (its `tag` is the letter of
-// its fader in the header) keeps that letter and colour; any other number is the master's amber, with no letter.
+// its fader in the header) keeps that letter and colour; any other number is the app's phosphor, with no letter.
 component ParamSlider inherits LayerFader {
     in property <float> fraction;
     in property <string> name;
@@ -145,7 +145,7 @@ component ParamSlider inherits LayerFader {
     value: root.fraction;
     label: root.name + " · " + @tr("vj.fader.reset" => "Right-click: reset");
     letter: root.tag == "M" || root.tag == "A" || root.tag == "V" || root.tag == "T" ? root.tag : "";
-    tint: root.letter == "A" ? Theme.vj-audio : root.letter == "V" ? Theme.vj-video : root.letter == "T" ? Theme.vj-transition : Theme.vj-master;
+    tint: root.letter == "A" ? Theme.vj-audio : root.letter == "V" ? Theme.vj-video : root.letter == "T" ? Theme.vj-transition : root.letter == "M" ? Theme.vj-master : Theme.phosphor;
     moved(f) => { root.held = true; root.slid(f); }
     committed(f) => { root.held = false; root.slid-end(f); }
     cancelled => { root.held = false; root.slid-end(root.fraction); }
