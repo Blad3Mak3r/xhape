@@ -229,6 +229,12 @@ export global TimelineData {
     callback inspector-committed(string, string);
     callback inspector-picked(string, int);
     callback inspector-pressed(string, bool);
+    callback inspector-slid(string, float, bool);
+    callback inspector-nudged(string, int, int);
+    callback inspector-reset(string);
+    callback inspector-coloured(string, string);
+    callback inspector-let-go();
+    callback inspector-eyedrop(string);
     // A click on the free part of a header selects its track (the y in pixels of the rows); the output button of a
     // header (the index) selects it too and opens the panel.
     callback header-clicked(length);
@@ -1671,6 +1677,12 @@ export component InspectorShell inherits Rectangle {
         committed(key, text) => { TimelineData.inspector-committed(key, text); }
         picked(key, index) => { TimelineData.inspector-picked(key, index); }
         pressed(key, on) => { TimelineData.inspector-pressed(key, on); }
+        slid(key, at, done) => { TimelineData.inspector-slid(key, at, done); }
+        nudged(key, way, size) => { TimelineData.inspector-nudged(key, way, size); }
+        reset(key) => { TimelineData.inspector-reset(key); }
+        coloured(key, hex) => { TimelineData.inspector-coloured(key, hex); }
+        let-go => { TimelineData.inspector-let-go(); }
+        eyedrop(key) => { TimelineData.inspector-eyedrop(key); }
     }
     if root.open && TimelineData.inspector.length == 0 && TimelineData.selection-title != "": VerticalLayout {
         x: 20px;

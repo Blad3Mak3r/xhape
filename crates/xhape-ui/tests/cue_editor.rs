@@ -9,13 +9,14 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, LogicalSize};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
+use xhape_app::timeline_view::edit::Request;
 use xhape_app::{App, Paths};
 use xhape_core::FrameRate;
-use xhape_project::ItemOp;
-use xhape_ui::TimelineData;
+use xhape_project::{ItemOp, TrackKind};
 use xhape_ui::cue_editor::CueEditor;
 use xhape_ui::shell::{Shell, on_editor};
+use xhape_ui::{InspectorRow, TimelineData};
 
 /// How long a step may take before the test gives up on it: a loaded runner is slow, and a step that works ends at once.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -118,6 +119,7 @@ fn the_timeline_zooms_with_the_wheel_and_keeps_its_ruler() {
             opens_with_its_ruler();
             a_click_outside_clears_the_selection();
             zooms();
+            a_text_is_written_and_given_an_effect();
             saves_the_ruler(&path);
         });
         let _ = slint::quit_event_loop();
@@ -210,6 +212,65 @@ fn zooms() {
     assert_eq!(wheel(ruler.0, ruler.1, 6.0, None), "125%");
 }
 
+/// The row `key` of the Selection panel.
+fn row(editor: &CueEditor, key: &str) -> InspectorRow {
+    let rows = data(editor).get_inspector();
+    let found = rows.iter().find(|row| row.key.ends_with(key));
+    found.unwrap_or_else(|| panic!("the panel has no {key}"))
+}
+
+fn undo(editor: &CueEditor) {
+    let window = editor.window().window();
+    let control = slint::SharedString::from(Key::Control);
+    for text in [control.clone(), "z".into()] {
+        window.dispatch_event(WindowEvent::KeyPressed { text });
+    }
+    for text in ["z".into(), control] {
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+}
+
+fn a_text_is_written_and_given_an_effect() {
+    ui(|editor| {
+        editor.edit(Request::AddText {
+            track: None,
+            at: 500,
+            text: "Welcome".into(),
+            track_name: "Text".into(),
+        });
+        // It is the one selected, ready to be written.
+        assert_eq!(row(editor, "text/text").value, "Welcome");
+        data(editor).invoke_inspector_committed("text/text".into(), "Hello".into());
+        assert_eq!(row(editor, "text/text").value, "Hello");
+
+        // A drag is followed as it moves and undone at once.
+        assert_eq!(row(editor, "text/size").value, "12 %");
+        for (at, done) in [(0.2, false), (0.4, false), (0.5, true)] {
+            data(editor).invoke_inspector_slid("text/size".into(), at, done);
+        }
+        assert_eq!(row(editor, "text/size").value, "51 %");
+        undo(editor);
+        assert_eq!(row(editor, "text/size").value, "12 %");
+
+        data(editor).invoke_inspector_coloured("text/colour".into(), "#ff0000".into());
+        data(editor).invoke_inspector_coloured("text/colour".into(), "#00ff00".into());
+        data(editor).invoke_inspector_let_go();
+        assert_eq!(row(editor, "text/colour").value, "#00ff00");
+
+        // The first row of the list is a heading, which adds nothing.
+        let before = data(editor).get_inspector().row_count();
+        data(editor).invoke_inspector_picked("fx.add".into(), 0);
+        assert_eq!(data(editor).get_inspector().row_count(), before);
+        data(editor).invoke_inspector_picked("fx.add".into(), 1);
+        assert!(data(editor).get_inspector().row_count() > before);
+        for row in data(editor).get_inspector().iter() {
+            let said = [&row.label, &row.value].map(|text| text.to_string());
+            let keyed = |text: &String| text.starts_with("vj.") || text.starts_with("textClip.");
+            assert!(!said.iter().any(keyed), "{} has no words", row.key);
+        }
+    });
+}
+
 fn saves_the_ruler(path: &Path) {
     ui(|editor| {
         data(editor).invoke_ruler_picked(0);
@@ -223,5 +284,14 @@ fn saves_the_ruler(path: &Path) {
         window.dispatch_event(WindowEvent::KeyReleased { text });
     });
     until("the show is saved", |e| !e.window().get_dirty());
-    assert!(!xhape_project::open(path).unwrap().0.ruler_bars);
+    let project = xhape_project::open(path).unwrap().0;
+    assert!(!project.ruler_bars);
+    let clips = project.timelines[0].tracks.iter();
+    let clips = clips.filter_map(|track| match &track.kind {
+        TrackKind::Video { clips } => clips.first(),
+        _ => None,
+    });
+    let text = clips.last().expect("the text is saved");
+    assert_eq!(text.text.as_ref().unwrap().text, "Hello");
+    assert_eq!(text.effects.len(), 1);
 }

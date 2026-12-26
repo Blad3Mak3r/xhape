@@ -5,6 +5,10 @@ use super::*;
 impl CueEditor {
     /// The SELECTION panel: the rows of the item or track selected, or else the summary of what has none.
     pub(super) fn sync_panel(&self) {
+        self.show_panel(false);
+    }
+
+    fn show_panel(&self, kept: bool) {
         let (rate, start) = Self::rate_and_start(&self.state.borrow());
         self.timeline.borrow().show_selection(
             &self.window,
@@ -27,6 +31,7 @@ impl CueEditor {
             &active,
             live,
             &|key, values| self.say_with(key, values),
+            kept,
         );
     }
 
@@ -362,6 +367,47 @@ impl CueEditor {
         }
     }
 
+    /// Something of the panel is held and moves: the show follows it, and [`Self::let_go`] makes it one step of undo.
+    pub(super) fn hold(self: &Rc<Self>, key: &str, used: Used<'_>) {
+        if !self.accepts_project_input() || self.state.borrow().show_locked || self.editing.get() {
+            return;
+        }
+        let outcome = self
+            .timeline
+            .borrow()
+            .inspect(key, used, &|k, values| self.say_with(k, values));
+        let Outcome::Edit(request) = outcome else {
+            return;
+        };
+        let project = self.state.borrow().document.project().clone();
+        match self.app.timeline_edit(project, request) {
+            Ok(state) => {
+                self.holding.set(true);
+                self.state
+                    .borrow_mut()
+                    .document
+                    .controlled(state.project, state.active, false);
+                self.show_panel(true);
+            }
+            Err(err) => self.tell_error(&err.to_string()),
+        }
+    }
+
+    /// What was held in the panel was let go.
+    pub(super) fn let_go(&self) {
+        if !self.holding.take() {
+            return;
+        }
+        {
+            let document = &mut self.state.borrow_mut().document;
+            let (project, active) = (document.project().clone(), document.active().to_owned());
+            document.controlled(project, active, true);
+        }
+        self.reload_timeline();
+        self.show_panel(true);
+        self.refresh();
+    }
+
     /// Makes `request` on the timeline: one step of undo. What reads audio runs off the UI thread.
     pub fn edit(self: &Rc<Self>, request: Request) {
         if !self.accepts_project_input() || self.state.borrow().show_locked || self.editing.get() {
@@ -378,6 +424,7 @@ impl CueEditor {
             Request::Collapse { .. } | Request::Item(xhape_project::ItemOp::ToggleLock { .. }) => {
                 false
             }
+            _ if request.only_looks() => false,
             _ => self.state.borrow().info.is_some(),
         };
         let slow = matches!(
@@ -393,7 +440,7 @@ impl CueEditor {
         );
         if !slow {
             let copies = request
-                .adds_copies()
+                .selects_new()
                 .then(|| self.timeline.borrow().all_ids());
             let answer = self.app.timeline_edit(project, request);
             let done = answer.is_ok();
