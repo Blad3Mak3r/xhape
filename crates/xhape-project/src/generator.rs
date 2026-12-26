@@ -299,6 +299,16 @@ pub enum TextMotion {
     ScrollDown,
 }
 
+impl TextMotion {
+    /// Whether the text crosses the composition in the length of the clip, instead of following the beats.
+    pub fn crosses(self) -> bool {
+        matches!(
+            self,
+            Self::ScrollLeft | Self::ScrollRight | Self::ScrollUp | Self::ScrollDown
+        )
+    }
+}
+
 /// The parts of an animated text that are animated one by one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -649,7 +659,7 @@ pub enum Generator {
         font: String,
         #[serde(default = "style")]
         style: String,
-        #[serde(default = "text_size")]
+        #[serde(default = "animated_size")]
         size: f32,
         #[serde(default = "white")]
         colour: String,
@@ -918,6 +928,10 @@ fn style() -> String {
 
 fn text_size() -> f32 {
     0.12
+}
+
+fn animated_size() -> f32 {
+    0.2
 }
 
 fn countdown_time() -> String {

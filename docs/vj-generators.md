@@ -188,7 +188,8 @@ fonts and the look of a [Text Block](#text-block-text), and all of its lines sho
 | Stagger | 0 to 100% | 70% | How much the parts wait for one another: 0 is all at once, 100% is one after another. |
 | Beats per pass | 0.25 to 64 | 4 | How many beats one pass of the motion takes. |
 | Amount | 0 to 200% | 100% | How strong the motion is. |
-| Font, Style, Size, Colour, Opacity, Align, Position, Rotation, Spacing X, Spacing Y | as for a Text Block | as for a Text Block | How the text looks. |
+| Size | 0.01 to 2 | 0.2 | Height of the font as a share of the composition's height. |
+| Font, Style, Colour, Opacity, Align, Position, Rotation, Spacing X, Spacing Y | as for a Text Block | as for a Text Block | How the text looks. |
 
 The inspector hides the settings that the chosen animations do not use.
 

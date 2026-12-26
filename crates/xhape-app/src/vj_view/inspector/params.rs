@@ -208,14 +208,7 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                     ..
                 } => (
                     *enter != TextEntrance::None || *exit != TextEntrance::None,
-                    !matches!(
-                        motion,
-                        TextMotion::None
-                            | TextMotion::ScrollLeft
-                            | TextMotion::ScrollRight
-                            | TextMotion::ScrollUp
-                            | TextMotion::ScrollDown
-                    ),
+                    *motion != TextMotion::None && !motion.crosses(),
                 ),
                 _ => (false, false),
             };

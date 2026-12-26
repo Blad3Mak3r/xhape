@@ -311,6 +311,9 @@ fn graph(screen: &mut xhape_render::Screen, patch: &Patch, values: &Values) -> O
     Some(shrunk(&over, (picture.width, picture.height)))
 }
 
+/// How long the clip of a sketch lasts.
+const LENGTH: Duration = Duration::from_secs(10);
+
 /// The sketch of a generator the CPU draws.
 fn drawn(generator: &Generator) -> Swatch {
     match generator {
@@ -374,13 +377,15 @@ fn drawn(generator: &Generator) -> Swatch {
         // A countdown shows the whole of its time.
         elapsed: match generator {
             Generator::Countdown { .. } => Duration::ZERO,
+            // Halfway across.
+            Generator::AnimatedText { motion, .. } if motion.crosses() => LENGTH / 2,
             // Still coming in, with its last letters on their way.
             Generator::AnimatedText { transition, .. } => {
                 Duration::from_secs_f32(transition * 0.75)
             }
             _ => Duration::from_secs(2),
         },
-        length: Duration::from_secs(10),
+        length: LENGTH,
         beats,
         size: COMPOSITION,
         outlines: &slices,

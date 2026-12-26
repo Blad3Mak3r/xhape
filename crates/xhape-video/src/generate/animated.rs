@@ -26,16 +26,6 @@ const ROLL: f64 = 0.05;
 /// How many passes a part is behind the one before, in the motions that run through the text.
 const BEHIND: f32 = 0.125;
 
-fn scrolls(motion: TextMotion) -> bool {
-    matches!(
-        motion,
-        TextMotion::ScrollLeft
-            | TextMotion::ScrollRight
-            | TextMotion::ScrollUp
-            | TextMotion::ScrollDown
-    )
-}
-
 /// Where the text of `generator` is at `moment`; `None` once it has left, and when it has none.
 fn stage(generator: &Generator, moment: Moment<'_>) -> Option<Stage> {
     let Generator::AnimatedText {
@@ -71,7 +61,7 @@ fn stage(generator: &Generator, moment: Moment<'_>) -> Option<Stage> {
         return None;
     }
     let entered = if enters { (now / span).min(1.0) } else { 1.0 };
-    let still = *motion == TextMotion::None || scrolls(*motion);
+    let still = *motion == TextMotion::None || motion.crosses();
     Some(Stage {
         entered: entered as f32,
         left: left as f32,
@@ -80,7 +70,7 @@ fn stage(generator: &Generator, moment: Moment<'_>) -> Option<Stage> {
         } else {
             progress(*cycle, moment.beats)
         },
-        across: if scrolls(*motion) {
+        across: if motion.crosses() {
             (now / length.max(1e-3)).min(1.0) as f32
         } else {
             0.0
@@ -167,7 +157,7 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
     if stage.entered >= 1.0 && stage.left <= 0.0 && *motion == TextMotion::None {
         return frame(xhape_text::rasterise(&block, width, height));
     }
-    if scrolls(*motion) {
+    if motion.crosses() {
         // From just outside one edge to just outside the other.
         let [w, h] = xhape_text::block_size(&block);
         let (sin, cos) = rotation.to_radians().sin_cos();
