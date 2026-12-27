@@ -34,13 +34,25 @@ Audio callbacks must not allocate or wait, so they never log. The stream error c
 | Counter | Counts |
 | --- | --- |
 | `xruns` | `cpal::ErrorKind::Xrun`: the device under- or overran its buffer, heard as a dropout. The device stays in use. |
-| `stream_errors` | Every other stream error. The device is marked lost. |
+| `stream_errors` | Every other stream error. The device is marked lost. `DeviceChanged` and `RealtimeDenied` are not counted: the stream goes on playing after them. |
 | `mtc_errors` | MIDI messages that could not be sent. |
 | `cue_errors` | Messages of the MIDI and OSC cue tracks that could not be sent (`xhape-midi`, `xhape-osc`). |
 
 The `xhape-log` lane (`xhape-app/src/transport/logging.rs`) compares them every ~33 ms and writes one line at most each second, e.g.
 `3 audio dropouts, 1 MIDI messages not sent`. cpal has no counter for late callbacks beyond `Xrun`; the existing
 real-time pace check (`clock_unpaced`) covers a device that runs ahead of the clock.
+
+A device that calls back no more for a second also counts as lost, without a stream error. A lost programme device is
+looked for at once and the output opens again when it is there. One that had worked for less than 10 s waits first: 1 s,
+then 2, 4 and at most 8 while it goes on failing, so that a device that opens but never plays does not fill the log
+(`DeviceLane`, `xhape-app/src/transport/lanes.rs`).
+
+### Memory on Linux
+
+glibc keeps what its heaps free, and gives threads up to eight heaps per core. In a long show, where decoders and
+monitors come and go, the process grew to 3 GB with some 300 MB in use. `xhape_app::memory::limit_heaps` allows two
+heaps, before any other thread starts. To tell a leak from memory that the allocator keeps, call `malloc_trim(0)` from a
+debugger: what the process gives back was free.
 
 ### Streamed sound
 
