@@ -68,7 +68,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          check='! ldd /usr/bin/xhape | grep "not found" && ldd /usr/bin/xhape | grep -c "/usr/lib/xhape/libav"'
+          check='! ldd /usr/bin/xhape | grep "not found" && ldd /usr/bin/xhape | grep "/lib/xhape/libavcodec.so.63"'
           for image in ubuntu:24.04 ubuntu:26.04; do
             docker run --rm -v "$PWD/target/packager:/packages:ro" "$image" sh -ec "
               apt-get update -qq && apt-get install -qq -y --no-install-recommends /packages/*.deb > /dev/null; $check"
