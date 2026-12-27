@@ -176,11 +176,19 @@ impl SharedClock {
     }
 
     /// A stream reported an error. Safe to call from the error callback: it only touches atomics.
-    /// A dropout is counted and the device stays in use; any other error loses the device: the
-    /// programme's, or the one `flag` belongs to when the stream is not the programme's.
+    /// A dropout is counted and the device stays in use, and so it does after a notice that leaves
+    /// the stream playing: it moved to another device, or its thread got no real-time priority. Any
+    /// other error loses the device: the programme's, or the one `flag` belongs to when the stream
+    /// is not the programme's.
     pub fn stream_failed(&self, kind: cpal::ErrorKind, flag: Option<&AtomicBool>) {
         if kind == cpal::ErrorKind::Xrun {
             self.faults[0].fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        if matches!(
+            kind,
+            cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
+        ) {
             return;
         }
         self.faults[1].fetch_add(1, Ordering::Relaxed);

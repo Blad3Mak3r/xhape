@@ -1166,6 +1166,17 @@ fn stream_failed_should_count_an_xrun_without_losing_the_device() {
 }
 
 #[test]
+fn stream_failed_should_keep_a_device_whose_stream_goes_on_playing() {
+    let clock = SharedClock::new();
+
+    clock.stream_failed(cpal::ErrorKind::DeviceChanged, None);
+    clock.stream_failed(cpal::ErrorKind::RealtimeDenied, None);
+
+    assert_eq!(clock.faults().stream_errors, 0);
+    assert!(!clock.is_lost());
+}
+
+#[test]
 fn stream_failed_should_lose_the_device_that_failed() {
     let clock = SharedClock::new();
 
