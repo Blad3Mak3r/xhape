@@ -152,6 +152,13 @@ impl Converter {
         }
     }
 
+    /// Lets go of the blocks of the layer `slot`, which its next picture makes again.
+    pub(super) fn release(&mut self, slot: usize) {
+        if let Some(source) = self.sources.get_mut(slot) {
+            *source = None;
+        }
+    }
+
     /// Draws `blocks` (see [`xhape_core::ycocg_len`]), `size` pixels, into `target`, a view of the
     /// texture of layer `slot`, recording the pass in `encoder`: the caller submits it with the
     /// passes that read the texture. `alpha` says the BC4 blocks follow the BC3 ones.

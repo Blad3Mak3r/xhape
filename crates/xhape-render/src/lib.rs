@@ -20,7 +20,7 @@ pub mod post;
 
 pub use capture::{Captured, monitor_texture};
 pub use composite::{composite, composite_items, composite_post};
-pub use compositor::FrameId;
+pub use compositor::{FrameId, shared_memory};
 pub use effects::{Effects, Time};
 pub use graph::{time_generator, validate_graph, validate_graph_library};
 pub use mapped::{map_screen, map_screen_from};
@@ -33,6 +33,7 @@ pub mod isf;
 pub use graph_effects::GraphEffects;
 
 mod geometry;
+mod memory;
 mod pipelines;
 mod projection;
 mod shared;
@@ -43,6 +44,7 @@ mod ycocg;
 mod yuv;
 
 pub use geometry::*;
+pub use memory::GpuMemory;
 use pipelines::*;
 pub use projection::Projection;
 pub use timing::{DrawStats, ImportRefusal};
@@ -253,6 +255,8 @@ pub struct Screen {
     shared: shared::Shared,
     /// The texture of each layer, from the bottom.
     pictures: Vec<Option<Uploaded>>,
+    /// Since when the pictures and the composition are not drawn (see [`memory`]).
+    idle: memory::Idle,
     route_size: (u32, u32),
     routes: Vec<Option<std::sync::Arc<compose::RouteTexture>>>,
     ordered_effects: Option<graph_effects::Renderer>,
@@ -446,6 +450,7 @@ fn request_device(
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("xhape-render"),
         required_features,
+        memory_hints: memory::BLOCKS,
         ..Default::default()
     }))?;
     if let Some(luid) = shared::adapter_luid(&device) {
@@ -827,6 +832,7 @@ impl Screen {
             ycocg: None,
             shared: Default::default(),
             pictures: (0..MAX_DRAW_SLOTS).map(|_| None).collect(),
+            idle: Default::default(),
             route_size: (0, 0),
             routes: Vec::new(),
             ordered_effects: None,
@@ -1083,6 +1089,7 @@ impl Screen {
             .saturating_sub(slot_limit);
         let mut slot = 0;
         let mut graph_drawn = [false; MAX_DRAW_SLOTS];
+        let mut drawn = [false; MAX_DRAW_SLOTS];
         for item in items {
             let (pictures, group) = match item {
                 Item::Picture(picture) => (std::slice::from_ref(picture), None),
@@ -1120,6 +1127,7 @@ impl Screen {
                             None => self.upload(at, *picture, encoder),
                         });
                 if ready {
+                    drawn[at] = true;
                     let (source, size, block) = if let Some(route) = &route {
                         (
                             graph_effects::Source {
@@ -1265,6 +1273,7 @@ impl Screen {
                 program.release();
             }
         }
+        self.release_idle(drawn, std::time::Instant::now());
         Staged { steps, program }
     }
 
@@ -1323,7 +1332,8 @@ impl Screen {
         let Some((composer, id)) = composer else {
             // Black takes no composition, whose pipelines may take a moment to make the first time.
             let drawn = self.compose.as_ref().is_some_and(|c| c.is_drawn());
-            if items.is_empty() && post.is_empty() && !drawn {
+            let empty = items.is_empty() && post.is_empty();
+            if empty && !drawn {
                 return None;
             }
             let started = std::time::Instant::now();
@@ -1334,6 +1344,7 @@ impl Screen {
             self.crisp = items.iter().any(Item::nearest);
             self.stats.encode += staged_at.elapsed();
             self.stats.compositions += u32::from(!items.is_empty());
+            self.release_empty(empty, std::time::Instant::now());
             return None;
         };
         self.release_composition();
@@ -1749,7 +1760,7 @@ impl Screen {
                         yuv: Some(&mut self.yuv),
                         shared: Some(&mut self.shared),
                         wide: self.wide_textures,
-                        slot: MAX_DRAW_SLOTS + slot * xhape_project::graph::MAX_MEDIA_NODES,
+                        slot: memory::media_slots(slot).start,
                     },
                 ),
                 post.graph_signals,

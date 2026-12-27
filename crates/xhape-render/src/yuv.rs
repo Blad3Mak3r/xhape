@@ -183,6 +183,13 @@ impl Converter {
         }
     }
 
+    /// Lets go of the planes of the layer `slot`, which its next picture makes again.
+    pub(super) fn release(&mut self, slot: usize) {
+        if let Some(planes) = self.planes.get_mut(slot) {
+            *planes = None;
+        }
+    }
+
     /// Draws `data` (see [`xhape_core::yuv420_len`]), `size` pixels, into `target`, a view of the
     /// texture of layer `slot`, recording the pass in `encoder`: the caller submits it with the
     /// passes that read the texture, and each slot has parameters of its own.
