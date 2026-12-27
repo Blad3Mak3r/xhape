@@ -17,6 +17,13 @@ pub(crate) const BLOCKS: wgpu::MemoryHints = wgpu::MemoryHints::Manual {
     suballocated_device_memory_block_size: 32 << 20..64 << 20,
 };
 
+/// Those of the device the UI draws on. Its renderer leaves a small texture beside each picture for
+/// as long as it lives, and one alone holds its block: in small ones less is held. A large upload
+/// takes a block of its own each time there.
+pub(crate) const UI_BLOCKS: wgpu::MemoryHints = wgpu::MemoryHints::Manual {
+    suballocated_device_memory_block_size: 16 << 20..16 << 20,
+};
+
 /// Since when each picture's slot, and the composition, are not drawn.
 pub(crate) struct Idle {
     slots: [Option<Instant>; MAX_DRAW_SLOTS],

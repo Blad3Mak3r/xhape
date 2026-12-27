@@ -429,6 +429,7 @@ const TIMESTAMPS: wgpu::Features =
 /// errors (which go to `errors`).
 fn request_device(
     adapter: &wgpu::Adapter,
+    memory_hints: wgpu::MemoryHints,
     errors: &Errors,
 ) -> Result<
     (
@@ -450,7 +451,7 @@ fn request_device(
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("xhape-render"),
         required_features,
-        memory_hints: memory::BLOCKS,
+        memory_hints,
         ..Default::default()
     }))?;
     if let Some(luid) = shared::adapter_luid(&device) {
@@ -503,20 +504,21 @@ fn best_adapter(
 }
 
 impl SharedGpu {
-    /// Opens the best adapter and a device on it, as a screen of its own would.
+    /// Opens the best adapter and a device on it for the UI to draw on.
     pub fn request() -> Result<Self, RenderError> {
         let instance = new_instance();
         let adapter = best_adapter(&instance, None)?;
-        Self::on(instance, adapter, Errors::default())
+        Self::on(instance, adapter, memory::UI_BLOCKS, Errors::default())
     }
 
-    /// Opens a device on `adapter`, whose errors go to `errors`.
+    /// Opens a device on `adapter` that takes the blocks of `memory_hints`, whose errors go to `errors`.
     fn on(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
+        memory_hints: wgpu::MemoryHints,
         errors: Errors,
     ) -> Result<Self, RenderError> {
-        let (device, queue, lost) = request_device(&adapter, &errors)?;
+        let (device, queue, lost) = request_device(&adapter, memory_hints, &errors)?;
         Ok(Self {
             instance,
             adapter,
@@ -612,7 +614,12 @@ impl Screen {
     pub fn offscreen() -> Result<Self, RenderError> {
         let instance = new_instance();
         let adapter = best_adapter(&instance, None)?;
-        Self::on_gpu(&SharedGpu::on(instance, adapter, Errors::default())?)
+        Self::on_gpu(&SharedGpu::on(
+            instance,
+            adapter,
+            memory::BLOCKS,
+            Errors::default(),
+        )?)
     }
 
     /// A screen as [`Screen::offscreen`] makes, that can show the composition other screens show
@@ -641,7 +648,10 @@ impl Screen {
             let gpu = compositor.gpu.clone();
             (Some(compositor), gpu)
         } else {
-            (None, SharedGpu::on(instance, adapter, errors)?)
+            (
+                None,
+                SharedGpu::on(instance, adapter, memory::BLOCKS, errors)?,
+            )
         };
         let mut screen = Self::build(&gpu, surface.take(), size, frame_latency)?;
         screen.compositor = compositor;
@@ -678,7 +688,7 @@ impl Screen {
         let mut fresh = if self.is_sharing() {
             Self::sharing(instance, adapter, &mut self.surface, size, latency, errors)?
         } else {
-            let gpu = SharedGpu::on(instance, adapter, errors)?;
+            let gpu = SharedGpu::on(instance, adapter, memory::BLOCKS, errors)?;
             Self::build(&gpu, self.surface.take(), size, latency)?
         };
         fresh.window = self.window.take();

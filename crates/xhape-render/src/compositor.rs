@@ -100,7 +100,7 @@ impl Compositor {
         if let Some(found) = found {
             return Ok(found);
         }
-        let gpu = SharedGpu::on(instance, adapter, errors)?;
+        let gpu = SharedGpu::on(instance, adapter, crate::memory::BLOCKS, errors)?;
         let compositor = Arc::new(Self {
             composer: Mutex::new(Composer {
                 screen: Screen::on_gpu(&gpu)?,
