@@ -168,9 +168,9 @@ def key(x, w, lamp, label, small, small_x, text_x):
     return (f'<rect x="{n(x + .5)}" y="486.5" width="{n(w - 1)}" height="45" fill="{C["panel-lo"]}" stroke="{C["rule-strong"]}"/>'
             f'<rect x="{n(x + 19)}" y="503" width="12" height="12" fill="{lamp}"/>{t1}{t2}')
 
-# the screenshot: exactly the visible crop (the right 593 x 463 px of the image drawn 1080px wide: the grid and the monitors), embedded at 2x
+# the screenshot: exactly the visible crop (x 687..1280, y 99..562 of the 1000px-wide image), embedded at 2x
 src = Image.open(SHOT).convert("RGB")
-big = src.resize((2160, round(src.height * 2160 / src.width)), Image.LANCZOS).crop((2160 - 593 * 2, 0, 2160, 463 * 2))
+big = src.resize((2000, round(src.height * 2000 / src.width)), Image.LANCZOS).crop((0, 0, 593 * 2, 463 * 2))
 jb = io.BytesIO(); big.save(jb, "JPEG", quality=85, optimize=True)
 shot_b64 = base64.b64encode(jb.getvalue()).decode()
 
