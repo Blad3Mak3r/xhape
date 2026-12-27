@@ -170,6 +170,7 @@ impl VideoOutputs {
                 Some(HardwareOutput {
                     screen: screen.clone(),
                     frames: live.frames.load(Ordering::Relaxed),
+                    window: matches!(live.surface, Surface::Window(_)),
                     gpu: live.gpu.clone(),
                 })
             })

@@ -124,6 +124,7 @@ impl App {
         Context {
             events: self.events.clone(),
             session: Arc::clone(&self.session),
+            reopen_pace: Arc::clone(&self.reopen_pace),
         }
     }
 

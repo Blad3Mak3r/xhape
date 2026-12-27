@@ -300,6 +300,9 @@ pub type SharedVideoOutput = Arc<VideoOutputs>;
 pub struct HardwareOutput {
     pub screen: String,
     pub frames: u64,
+    /// Whether it is a window, drawn at the rate of its display, and not a source for other programs,
+    /// which has a rate of its own.
+    pub window: bool,
     pub gpu: xhape_hardware::Gpu,
 }
 

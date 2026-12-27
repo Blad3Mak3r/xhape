@@ -123,16 +123,20 @@ fn levels_lane_should_stay_quiet_from_the_start_while_the_tracks_are_silent() {
     assert_eq!(LevelsLane::default().next(peak(0.0)), None);
 }
 
+fn device_lane(opened: Instant) -> DeviceLane {
+    DeviceLane::new(opened, Arc::default())
+}
+
 #[test]
 fn device_lane_should_not_look_for_a_device_that_is_not_lost() {
-    let mut lane = DeviceLane::default();
+    let mut lane = device_lane(Instant::now() - DEVICE_STEADY);
 
     assert!(!lane.back(false, Instant::now(), || panic!("looked")));
 }
 
 #[test]
 fn device_lane_should_look_once_a_second_and_announce_once() {
-    let mut lane = DeviceLane::default();
+    let mut lane = device_lane(Instant::now() - DEVICE_STEADY);
     let start = Instant::now();
 
     assert!(!lane.back(true, start, || false));
@@ -147,6 +151,26 @@ fn device_lane_should_look_once_a_second_and_announce_once() {
             "announced"
         ))
     );
+}
+
+#[test]
+fn device_lane_should_wait_before_reopening_a_device_that_failed_at_once() {
+    let opened = Instant::now();
+    let mut lane = device_lane(opened);
+    let lost = opened + Duration::from_millis(100);
+
+    assert!(!lane.back(true, lost, || panic!("too soon")));
+    assert!(lane.back(true, lost + DEVICE_CHECK_INTERVAL, || true));
+}
+
+#[test]
+fn reopen_pace_should_slow_down_until_the_device_lasts() {
+    let mut pace = ReopenPace::default();
+
+    let failing = [(); 5].map(|()| pace.lost_after(Duration::ZERO).as_secs());
+    assert_eq!(failing, [1, 2, 4, 8, 8]);
+    assert_eq!(pace.lost_after(DEVICE_STEADY), Duration::ZERO);
+    assert_eq!(pace.lost_after(Duration::ZERO), DEVICE_CHECK_INTERVAL);
 }
 
 #[test]

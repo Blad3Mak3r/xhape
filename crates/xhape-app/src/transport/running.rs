@@ -117,7 +117,7 @@ impl Running {
 
         let (reader, device) = (running.output.reader(), running.output.programme_device());
         let events = context.events.clone();
-        let mut back = DeviceLane::default();
+        let mut back = DeviceLane::new(Instant::now(), Arc::clone(&context.reopen_pace));
         running.spawn_lane("xhape-device", move || {
             // A prepared show is not reopened under the operator: they leave it and prepare again.
             let lost = reader.position().device_lost && reader.show().is_none();

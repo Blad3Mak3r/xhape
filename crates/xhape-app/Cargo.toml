@@ -36,8 +36,10 @@ zip = { version = "9.3.0", default-features = false, features = ["deflate"] }
 thiserror = "2.0.21"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
-# Asks the desktop to keep the display on while there is video output. `keyring` already brings it in.
+# `zbus` asks the desktop to keep the display on while there is video output (`keyring` already brings it in);
+# `libc` bounds the heaps of the allocator.
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 zbus = "5.19"
 
 [target.'cfg(windows)'.dependencies]

@@ -17,6 +17,7 @@ pub mod live;
 pub mod live_view;
 pub mod luts;
 pub mod media;
+pub mod memory;
 pub mod messages;
 pub mod modulation;
 pub mod osc_api;
@@ -65,6 +66,7 @@ pub struct App {
     recoveries: recovery::SharedRecoveries,
     audio: SharedAudio,
     output: transport::SharedOutput,
+    reopen_pace: Arc<Mutex<transport::ReopenPace>>,
     analysis: analysis::SharedAnalysis,
     modulation: modulation::SharedModulation,
     timecode_in: timecode_in::SharedTimecodeIn,
@@ -100,6 +102,7 @@ impl App {
             recoveries,
             audio: SharedAudio::default(),
             output: transport::SharedOutput::default(),
+            reopen_pace: Arc::default(),
             modulation: Arc::new(modulation::Modulation::new(Arc::clone(&analysis))),
             analysis,
             timecode_in: timecode_in::SharedTimecodeIn::default(),

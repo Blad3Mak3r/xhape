@@ -1,14 +1,43 @@
 use super::*;
 use crate::Event;
 
-/// The device lane: says once when the programme's device is back after it was lost.
+/// How long a lost device is left alone before it is looked for. It outlives the outputs, so that a
+/// device that opens and fails at once, over and over, is tried less and less often.
 #[derive(Default)]
+pub(crate) struct ReopenPace {
+    wait: Duration,
+}
+
+impl ReopenPace {
+    /// The wait for a device lost after working for `lived`.
+    pub(super) fn lost_after(&mut self, lived: Duration) -> Duration {
+        self.wait = if lived >= DEVICE_STEADY {
+            Duration::ZERO
+        } else {
+            (self.wait * 2).clamp(DEVICE_CHECK_INTERVAL, DEVICE_WAIT_MAX)
+        };
+        self.wait
+    }
+}
+
+/// The device lane: says once when the programme's device is back after it was lost.
 pub(super) struct DeviceLane {
-    last_check: Option<Instant>,
+    opened: Instant,
+    pace: Arc<Mutex<ReopenPace>>,
+    next_check: Option<Instant>,
     announced: bool,
 }
 
 impl DeviceLane {
+    pub(super) fn new(opened: Instant, pace: Arc<Mutex<ReopenPace>>) -> Self {
+        Self {
+            opened,
+            pace,
+            next_check: None,
+            announced: false,
+        }
+    }
+
     /// Whether to tell the window now. `present` looks for the device, which is not cheap, so it
     /// only runs while the device is lost, at most once an interval.
     pub(super) fn back(
@@ -20,13 +49,17 @@ impl DeviceLane {
         if !lost || self.announced {
             return false;
         }
-        let due = self
-            .last_check
-            .is_none_or(|last| now.duration_since(last) >= DEVICE_CHECK_INTERVAL);
-        if !due {
+        let next_check = *self.next_check.get_or_insert_with(|| {
+            now + self
+                .pace
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .lost_after(now.duration_since(self.opened))
+        });
+        if now < next_check {
             return false;
         }
-        self.last_check = Some(now);
+        self.next_check = Some(now + DEVICE_CHECK_INTERVAL);
         self.announced = present();
         self.announced
     }

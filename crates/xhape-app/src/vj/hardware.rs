@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::App;
+use crate::video::HardwareOutput;
 use crate::watch::Changes;
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
@@ -20,6 +21,16 @@ pub struct VjHardwareStats {
     pub ram_used_bytes: Option<u64>,
     pub ram_total_bytes: Option<u64>,
     pub gpu_names: Vec<String>,
+}
+
+/// The frames of the outputs whose rate is shown: the windows, or the screens sent to other programs
+/// when there is no window. Those are sent at the show's rate, far below that of a fast display.
+fn counted(outputs: &[HardwareOutput]) -> impl Iterator<Item = (String, u64)> {
+    let windows = outputs.iter().any(|output| output.window);
+    outputs
+        .iter()
+        .filter(move |output| output.window == windows)
+        .map(|output| (output.screen.clone(), output.frames))
 }
 
 impl App {
@@ -65,12 +76,7 @@ impl App {
                 }
                 samples = samples.wrapping_add(1);
                 changes.next(VjHardwareStats {
-                    fps: fps.sample(
-                        Instant::now(),
-                        outputs
-                            .iter()
-                            .map(|output| (output.screen.clone(), output.frames)),
-                    ),
+                    fps: fps.sample(Instant::now(), counted(&outputs)),
                     gpu_percent: usage.gpu_percent,
                     cpu_percent: usage.cpu_percent,
                     ram_used_bytes: usage.ram_used_bytes,
@@ -80,5 +86,39 @@ impl App {
             },
             sink,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(screen: &str, window: bool) -> HardwareOutput {
+        HardwareOutput {
+            screen: screen.into(),
+            frames: 7,
+            window,
+            gpu: xhape_hardware::Gpu {
+                name: String::new(),
+                vendor: 0,
+                device: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn counted_should_leave_out_the_screens_sent_while_there_is_a_window() {
+        let outputs = [output("main", true), output("ndi", false)];
+
+        let screens: Vec<_> = counted(&outputs).map(|(screen, _)| screen).collect();
+
+        assert_eq!(screens, ["main"]);
+    }
+
+    #[test]
+    fn counted_should_take_the_screens_sent_when_there_is_no_window() {
+        let outputs = [output("ndi", false)];
+
+        assert_eq!(counted(&outputs).count(), 1);
     }
 }
