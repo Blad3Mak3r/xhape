@@ -29,6 +29,7 @@ PNGs are transparent unless noted. "Dark" variants are for light backgrounds.
 | [`logo/xhape-symbol-mono-black.svg`](logo/xhape-symbol-mono-black.svg) | Symbol, one colour (`#101820`) | One-colour uses on light grounds (fax, print) |
 | [`social-preview/xhape-social-preview.svg`](social-preview/xhape-social-preview.svg) | 1280x640 social card, self-contained (outlined text, embedded screenshot) | GitHub social preview, Open Graph; the site serves a PNG of it, `site/public/img/og-image.png` |
 | [`social-preview/social-preview.html`](social-preview/social-preview.html) | The HTML the card was first laid out in | Regenerating `og-image.png` |
+| [`patreon/patreon-cover.png`](patreon/patreon-cover.png) | 2500x625 cover: projected surfaces around the lockup and the tagline, which stay in the central 1000px | Patreon page |
 | [`installer/`](installer/) | Script that draws the Windows installer images | Installer art |
 
 Previews (1024px, transparent; the dark variants are meant for light grounds):
@@ -40,6 +41,8 @@ Previews (1024px, transparent; the dark variants are meant for light grounds):
 | ![Stacked lockup](png/xhape-lockup-stacked.png) | ![Stacked lockup, dark](png/xhape-lockup-stacked-dark.png) | ![Symbol, ink](png/xhape-symbol-mono-ink.png) |
 
 ![Social preview](../site/public/img/og-image.png)
+
+![Patreon cover](patreon/patreon-cover.png)
 
 ## Colours
 
@@ -98,4 +101,6 @@ installer sidebar.
   uharfbuzz pillow`; Inter and DejaVu Sans Mono at the Linux paths set at the top of the script).
 - PNG previews in `png/`: `NODE_PATH=<node_modules with playwright> node branding/scripts/export-png.mjs`.
 - Site `og-image.png`: `node branding/social-preview/render.js` (renders the HTML).
+- Patreon cover: `python3 branding/patreon/surfaces.py` (needs `pip install numpy pillow`), then
+  `node branding/patreon/render.js`.
 - Installer images: `python3 branding/installer/nsis-images.py`.
