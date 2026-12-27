@@ -15,6 +15,7 @@ pub use files::{
     ConvertProgress, MediaKind, SharedProbes, VideoProbe, VideoProbes, VideoSound, VideoThumbs,
 };
 pub use frames::{FrameSource, FrameStreams};
+pub(crate) use output::HardwareOutput;
 pub use output::{
     Control, Display, MonitorFrame, MonitorTexture, NdiAudience, OutputState, Scope, ScreenStatus,
     SharedVideoOutput, Snapshot, VideoOutputStatus, VideoOutputs, gpu_shared, share_gpu,

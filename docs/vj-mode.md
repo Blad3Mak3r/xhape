@@ -23,8 +23,9 @@ The status bar shows the output frame rate and the computer's **GPU**, **CPU** a
 hardware statistics** hides or shows the readings; they start shown and the choice belongs to this computer, not to
 the project.
 
-- **FPS** is the slowest active output window, because that is the screen most at risk of stuttering. It is `—` when
-  no output window is open.
+- **FPS** is the slowest active output window, because that is the screen most at risk of stuttering. A screen sent
+  through NDI or Spout goes at the show's rate, not at a display's, so it only counts when there is no window. It is
+  `—` when nothing is open.
 - **GPU** is the native load the operating system exposes. On Linux Xhape matches the renderer by vendor and device
   when the driver provides that counter; on Windows it shows the busiest GPU engine because the system counter has
   no stable renderer identity; macOS shows `—` because it has no public system-wide utilization counter. The tooltip
