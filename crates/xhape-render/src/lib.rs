@@ -343,34 +343,39 @@ pub fn intel_gen7(vendor: u32, device: u32) -> bool {
             || (matches!(device >> 8, 0x04 | 0x0A | 0x0C | 0x0D) && device & 0xFF < 0x30))
 }
 
-/// The backends to use when `WGPU_BACKEND` does not say: OpenGL when every Vulkan adapter is an
-/// Intel Gen7 GPU, else `None` for wgpu's defaults. Decided once, on Linux only.
+/// Whether an adapter is a GPU whose Vulkan driver is complete.
+fn has_full_vulkan(info: &wgpu::AdapterInfo) -> bool {
+    info.device_type != wgpu::DeviceType::Cpu && !intel_gen7(info.vendor, info.device)
+}
+
+/// The backends to use when `WGPU_BACKEND` does not say: OpenGL when it reaches a GPU and Vulkan none
+/// but Intel Gen7 ones, else `None` for wgpu's defaults. wgpu may leave those out of the Vulkan list, where
+/// Mesa's software driver can then be alone. Decided once, on Linux only.
 fn gl_fallback() -> Option<wgpu::Backends> {
     static CHOICE: std::sync::OnceLock<Option<wgpu::Backends>> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| {
         if !cfg!(target_os = "linux") || wgpu::Backends::from_env().is_some() {
             return None;
         }
-        let probe = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapters = pollster::block_on(probe.enumerate_adapters(wgpu::Backends::VULKAN));
-        let all_gen7 = !adapters.is_empty()
-            && adapters.iter().all(|adapter| {
-                let info = adapter.get_info();
-                intel_gen7(info.vendor, info.device)
+        let adapters = |backends| {
+            let probe = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                backends,
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
             });
-        all_gen7.then_some(wgpu::Backends::GL)
+            let found = pollster::block_on(probe.enumerate_adapters(backends));
+            found.into_iter().map(|adapter| adapter.get_info())
+        };
+        let serves = !adapters(wgpu::Backends::VULKAN).any(|info| has_full_vulkan(&info))
+            && adapters(wgpu::Backends::GL).any(|info| info.device_type != wgpu::DeviceType::Cpu);
+        serves.then_some(wgpu::Backends::GL)
     })
 }
 
-/// What to log once, if the screens draw through OpenGL because Vulkan is incomplete on this GPU.
+/// What to log once, if the screens draw through OpenGL because this GPU has no complete Vulkan.
 /// The crate never logs itself: the app does, after the first screen started.
 pub fn backend_note() -> Option<&'static str> {
-    gl_fallback().map(
-        |_| "video output: Vulkan is incomplete on this Intel GPU (Gen7), drawing through OpenGL",
-    )
+    gl_fallback()
+        .map(|_| "video output: this GPU has no complete Vulkan driver, drawing through OpenGL")
 }
 
 /// The wgpu instance of a screen, windowed or offscreen. `WGPU_BACKEND` wins over everything else.
