@@ -1066,7 +1066,8 @@ fn open_decoder(
 ) -> Result<(decoder::Video, Decoding), VideoError> {
     let mut context = CodecContext::from_parameters(parameters.clone())?;
     threaded(&mut context);
-    let try_d3d12 = d3d12 && !coded_beyond_texture(&parameters);
+    let try_d3d12 =
+        d3d12 && (codec::version() >= AVCODEC_9_1 || !coded_beyond_texture(&parameters));
     let device = (accelerate && !gpu_cannot_decode(&context))
         .then(|| gpu_device(context.id(), try_d3d12))
         .flatten();
@@ -1119,11 +1120,14 @@ fn gpu_cannot_decode(context: &CodecContext) -> bool {
     context.id() == codec::Id::H264 && UNSUPPORTED.contains(&profile)
 }
 
-/// Whether the pictures of `parameters` are coded larger than the texture that FFmpeg 8 gives D3D12VA
+/// The version of libavcodec in FFmpeg 9.1.
+const AVCODEC_9_1: u32 = 63 << 16 | 24 << 8;
+
+/// Whether the pictures of `parameters` are coded larger than the texture that FFmpeg before 9.1 gives D3D12VA
 /// for them. It makes the texture of the size shown, which only rounds up to 16 lines, and the driver
 /// then removes the device, which is the one of the whole process: the app closed. HEVC pictures
 /// coded in blocks of 32, as NVENC makes them, are 2176 lines for 2160 and 736 for 720. FFmpeg 9.1
-/// takes the coded size, so this can go with that version.
+/// takes the coded size: this is for a build with an older one, which the download falls back to.
 fn coded_beyond_texture(parameters: &codec::Parameters) -> bool {
     if parameters.id() != codec::Id::HEVC {
         return false;
