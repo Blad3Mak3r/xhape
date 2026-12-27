@@ -183,6 +183,12 @@ impl Converter {
         }
     }
 
+    /// How many layers have planes.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> usize {
+        self.planes.iter().flatten().count()
+    }
+
     /// Lets go of the planes of the layer `slot`, which its next picture makes again.
     pub(super) fn release(&mut self, slot: usize) {
         if let Some(planes) = self.planes.get_mut(slot) {

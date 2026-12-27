@@ -146,18 +146,18 @@ mod tests {
         screen.capture_finish();
     }
 
-    fn used(screen: &Screen) -> u64 {
-        let _ = screen.device.poll(wgpu::PollType::wait_indefinitely());
-        let report = screen.device.generate_allocator_report();
-        report
-            .expect("the backend reports it")
-            .total_allocated_bytes
+    /// How many layers keep a texture and how many keep planes. Not in bytes: OpenGL does not
+    /// report them.
+    fn held(screen: &Screen) -> (usize, usize) {
+        (
+            screen.pictures.iter().flatten().count(),
+            screen.yuv.as_ref().map_or(0, crate::yuv::Converter::held),
+        )
     }
 
     /// Makes what is idle on `screen` look as if it had been for longer than it is kept.
     fn age(screen: &mut Screen) {
-        let Idle { slots, empty } = &mut screen.idle;
-        for since in slots.iter_mut().chain([empty]).flatten() {
+        for since in screen.idle.slots.iter_mut().flatten() {
             *since -= KEPT;
         }
     }
@@ -165,31 +165,26 @@ mod tests {
     #[test]
     fn a_layer_not_drawn_for_a_while_should_give_its_textures_back() {
         let mut screen = Screen::offscreen().unwrap();
-        draw(&mut screen, 1);
-        let one = used(&screen);
         draw(&mut screen, 4);
         draw(&mut screen, 1);
-        let four = used(&screen);
+        assert_eq!(held(&screen), (4, 4), "kept at first");
         age(&mut screen);
         draw(&mut screen, 1);
 
-        assert!(four > one + (30 << 20), "kept at first: {one} {four}");
-        assert_eq!(used(&screen), one);
+        assert_eq!(held(&screen), (1, 1));
     }
 
     #[test]
     fn an_empty_composition_should_give_everything_back() {
         let mut screen = Screen::offscreen().unwrap();
-        draw(&mut screen, 0);
-        let nothing = used(&screen);
         draw(&mut screen, 2);
         draw(&mut screen, 0);
-        assert!(used(&screen) > nothing + (100 << 20), "kept at first");
-        age(&mut screen);
+        assert_eq!(held(&screen), (2, 2), "kept at first");
+        // Only the composition: its slots, a moment behind, must not be left waiting for ever.
+        screen.idle.empty = screen.idle.empty.map(|since| since - KEPT);
         draw(&mut screen, 0);
 
-        // The pipelines and their buffers stay.
-        assert!(used(&screen) < nothing + (4 << 20));
+        assert_eq!(held(&screen), (0, 0));
         assert!(!screen.compose.as_ref().is_some_and(|c| c.is_drawn()));
     }
 
