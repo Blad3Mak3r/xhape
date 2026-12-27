@@ -9,12 +9,13 @@ use crate::{MAX_DRAW_SLOTS, Screen, SharedGpu};
 /// How long what is not drawn keeps its textures. A clip launched again meanwhile finds them there.
 const KEPT: Duration = Duration::from_secs(10);
 
-/// The blocks a device takes from the system: 64 to 128 MiB for the GPU, and half of that for what
-/// the CPU writes and reads. wgpu's own choice is twice as much, of which every device keeps one
-/// block of each kind, and one texture alive keeps the whole of its block. The CPU's largest still
-/// holds a 4K RGBA picture, so uploading one takes no block of its own each time.
+/// The blocks a device takes from the system: 32 to 64 MiB for the GPU, and half of that for what
+/// the CPU writes and reads. One small texture alive keeps the whole of its block, and the UI's are
+/// spread among all of them: with blocks of 64 to 128 MiB an empty show held 768 MiB to use 130, and
+/// wgpu's own are twice as big. A larger texture takes a block of its own, which goes with it. The
+/// CPU's largest still holds a 4K RGBA picture, so uploading one takes no block each time.
 pub(crate) const BLOCKS: wgpu::MemoryHints = wgpu::MemoryHints::Manual {
-    suballocated_device_memory_block_size: 64 << 20..128 << 20,
+    suballocated_device_memory_block_size: 32 << 20..64 << 20,
 };
 
 /// Since when each picture's slot, and the composition, are not drawn.
