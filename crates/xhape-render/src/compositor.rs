@@ -78,6 +78,11 @@ pub(crate) fn instance() -> wgpu::Instance {
     }
 }
 
+/// The instance of a screen that draws on `window`.
+pub(crate) fn instance_for(window: &Arc<dyn crate::Window>) -> wgpu::Instance {
+    crate::gl_instance(window).unwrap_or_else(instance)
+}
+
 impl Compositor {
     /// The one in use on `adapter` that can draw on `surface`, or a new one, whose errors go to
     /// `errors`. One whose device was lost is not used again.

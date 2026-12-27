@@ -51,16 +51,29 @@ pub(super) fn unpack(packed: u64) -> (u32, u32) {
     ((packed >> 32) as u32, packed as u32)
 }
 
-/// Makes the window's surface again on the main thread and draws on it from now on. On failure
+/// Runs `make`, which makes the surface of a window, on the thread that has to: the main one, or on Linux this
+/// one, as the UI may have an OpenGL context on the main thread, where wgpu cannot then use its own.
+pub(super) fn make_surface(
+    windowing: &dyn Windowing,
+    make: impl FnOnce() + Send + 'static,
+) -> Result<(), String> {
+    if cfg!(target_os = "linux") {
+        make();
+        return Ok(());
+    }
+    windowing.run_on_main(Box::new(make))
+}
+
+/// Makes the window's surface again and draws on it from now on. On failure
 /// the screen stays stale and the next refresh tries again.
 fn renew_surface(windowing: &dyn Windowing, screen: &mut Screen) {
     let Some(maker) = screen.surface_maker() else {
         return;
     };
     let (tx, rx) = std::sync::mpsc::channel();
-    let sent = windowing.run_on_main(Box::new(move || {
+    let sent = make_surface(windowing, move || {
         let _ = tx.send(maker.make());
-    }));
+    });
     if sent.is_ok()
         && let Ok(Ok(fresh)) = rx.recv_timeout(Duration::from_secs(2))
     {

@@ -377,6 +377,10 @@ pub fn backend_note() -> Option<&'static str> {
 fn new_instance() -> wgpu::Instance {
     // Without a display handle: Vulkan, DX12 and Metal take what they need from the window,
     // and the GL backend's handle check refuses some window systems' handles.
+    wgpu::Instance::new(instance_descriptor())
+}
+
+fn instance_descriptor() -> wgpu::InstanceDescriptor {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     if let Some(backends) = wgpu::Backends::from_env()
         .or_else(gl_fallback)
@@ -384,7 +388,32 @@ fn new_instance() -> wgpu::Instance {
     {
         descriptor.backends = backends;
     }
-    wgpu::Instance::new(descriptor)
+    descriptor
+}
+
+/// The display of a window, for the instance that draws on it.
+struct WindowDisplay(std::sync::Arc<dyn Window>);
+
+impl std::fmt::Debug for WindowDisplay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WindowDisplay")
+    }
+}
+
+impl HasDisplayHandle for WindowDisplay {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        self.0.display_handle()
+    }
+}
+
+/// An instance to draw on `window` through OpenGL, which only draws on the windows of the display it
+/// was opened on; `None` when the screens use another API.
+fn gl_instance(window: &std::sync::Arc<dyn Window>) -> Option<wgpu::Instance> {
+    let descriptor = instance_descriptor();
+    (descriptor.backends == wgpu::Backends::GL).then(|| {
+        let display = WindowDisplay(std::sync::Arc::clone(window));
+        wgpu::Instance::new(descriptor.with_display_handle(Box::new(display)))
+    })
 }
 
 /// Presents one cleared black frame of `surface`, which needs no pipeline.
@@ -529,6 +558,12 @@ impl SharedGpu {
         })
     }
 
+    /// Whether the UI can draw its windows on this device. One of OpenGL is not tied to the display of
+    /// the windows, so it can only draw offscreen.
+    pub fn draws_windows(&self) -> bool {
+        self.adapter.get_info().backend != wgpu::Backend::Gl
+    }
+
     /// Whether this device can hold a picture the UI imports (see [`monitor_texture`]). It is drawn
     /// through an sRGB view of an `Rgba8Unorm` texture, which the GL backend does not support (the
     /// draw silently writes nothing), so there the monitors fall back to reading the picture back.
@@ -546,13 +581,13 @@ impl SharedGpu {
 
 impl Screen {
     /// Makes the GPU surface of `window`. Call it on the thread the platform wants windows touched
-    /// from (the main thread on macOS); [`Screen::new`] can then run on any thread.
+    /// from (the main thread on macOS, any other on Linux); [`Screen::new`] can then run on any thread.
     pub fn target<W>(window: W) -> Result<Target, RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let instance = compositor::instance();
         let window: std::sync::Arc<dyn Window> = std::sync::Arc::new(window);
+        let instance = compositor::instance_for(&window);
         let surface = instance.create_surface(std::sync::Arc::clone(&window))?;
         Ok(Target {
             instance,
