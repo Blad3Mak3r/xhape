@@ -61,7 +61,9 @@ fn read_second(uv: vec2f) -> vec4f {
 fn fs_route(in: Out) -> @location(0) vec4f {
     let colour = textureSampleLevel(first, linear_sampler, in.uv, 0.0);
     let matte = textureSampleLevel(second, linear_sampler, in.uv, 0.0);
-    let cover = select(1.0, clamp(dot(matte.rgb, LUMA) * matte.a, 0.0, 1.0), p.a.y > 0.5);
+    // 0 is no mask, 1 one by its light and 2 one by its alpha alone.
+    let light = select(clamp(dot(matte.rgb, LUMA), 0.0, 1.0), 1.0, p.a.y > 1.5);
+    let cover = select(1.0, light * matte.a, p.a.y > 0.5);
     return vec4f(colour.rgb, colour.a * p.a.x * cover);
 }
 

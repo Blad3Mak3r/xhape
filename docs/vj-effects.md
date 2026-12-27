@@ -1,6 +1,6 @@
 # VJ effects
 
-An effect changes the picture of a clip, a layer, a group or the whole composition. Xhape has 42 built-in effects in eight categories,
+An effect changes the picture of a clip, a layer, a group or the whole composition. Xhape has 44 built-in effects in nine categories,
 listed here as the **Effects** tab of the media browser groups them. For the rest of VJ mode see the
 [VJ mode guide](vj-mode.md); for the pictures Xhape makes itself see [VJ generators](vj-generators.md).
 
@@ -23,7 +23,7 @@ The clips of a timeline show take most of them too: see [Effects on a clip](time
   the effects.
 - On the composition, a switch next to the **FX n** badge bypasses the whole stack at once, for the stage.
 - The order matters for most effects. A few kinds are worked out in fixed groups (all the distortions, then the blurs
-  and colour splits, then the colour effects), so a blur placed below a threshold still blurs first. A LUT or a Graph effect splits the
+  and colour splits, then the colour effects), so a blur placed below a threshold still blurs first. A LUT, a Silhouette or a Graph effect splits the
   stack: what is above it is finished before it, and what is below starts from its result.
 
 ### Where an effect works
@@ -226,6 +226,44 @@ Makes the dark parts transparent, for example the black background of a clip, or
 | Invert | on / off | off | The light parts go instead of the dark ones. |
 
 The [Luma Key blend mode](vj-blend-modes.md) of a layer does something similar with no level to set.
+
+## Silhouette
+
+These follow the shape of what is not transparent: the people of a live input with
+[People only](vj-generators.md#people-only), a text, a PNG, or a picture after a key. A picture that fills its frame has
+no silhouette, so they do nothing to it, nor to a whole composition. They draw inside the frame of the picture: on a
+clip that is its own frame, and on a group the whole composition.
+
+### Neon Outline · `neonOutline`
+
+A neon tube along the edge of the silhouette, with its light around it.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Colour | any colour | #00d5ff | The colour of the light. The core of the tube is nearly white. |
+| Width | 0 to 100% | 15% | Width of the tube. |
+| Glow | 0 to 100% | 50% | How strong the light around is. |
+| Radius | 0 to 100% | 40% | How far the light reaches. |
+| Picture | 0 to 100% | 100% | How much of the picture shows inside. At 0% only the neon is left. |
+
+Added to a VJ show it already follows the music: the bass moves **Glow** between 20% and 100%, through an ordinary
+[modulation](vj-mode.md#modulation) that you can change or remove with the "~" button. The sound is the one of
+**Analysis source**; in silence the glow rests at 20%. On a clip of the timeline there is no modulation, and Glow stays
+where it is set.
+
+### Silhouette Trail · `silhouetteTrail`
+
+Leaves the silhouette behind where it was, painted and fading, under the picture.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Length | 0.1 to 5 s | 1 s | How long a trail lasts. |
+| Opacity | 0 to 100% | 80% | How strong the trail starts. |
+| Colour | any colour | #ff2bd6 | What it is painted with. |
+| Tint | 0 to 100% | 60% | How much it is painted. At 0% the trail keeps the colours of the picture. |
+| Growth (per second) | 0.25 to 4 times | 1.2 | How much larger the trail gets, out of the middle of the picture, so somebody standing still has one too. At 1 it stays where it was. |
+
+The trail starts empty when the clip is launched. A **Snapshot** of the composition is a single picture and has no trail. After a **Neon Outline** in the same stack, the trail is of the neon too.
 
 ## Distort
 

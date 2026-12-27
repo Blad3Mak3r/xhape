@@ -2,7 +2,7 @@
 //! same places, opacities and blends the GPU draws on the screens, before their mapping.
 
 use crate::post::{History, Post};
-use crate::{Blend, Item, Picture, Pixels};
+use crate::{Blend, Item, MaskBy, Picture, Pixels};
 
 /// Where an output column or row samples a picture: between its pixels `a` and `b`, `t` of the
 /// way to `b`.
@@ -124,10 +124,13 @@ pub fn composite_items(
                     inner.draw_routed(picture, &routes, &tables);
                 }
                 let mut rgba = inner.rgba();
-                let mask = mask.and_then(|index| routes.get(&index).map(Vec::as_slice));
+                let mask = mask.and_then(|(index, by)| Some((routes.get(&index)?.as_slice(), by)));
                 for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    let cover = mask.map_or(1.0, |mask| {
+                    let cover = mask.map_or(1.0, |(mask, by)| {
                         let at = i * 4;
+                        if by == MaskBy::Alpha {
+                            return f32::from(mask[at + 3]) / 255.0;
+                        }
                         let sample = |channel| tables.linear[usize::from(mask[at + channel])];
                         (0.2126 * sample(0) + 0.7152 * sample(1) + 0.0722 * sample(2))
                             * f32::from(mask[at + 3])

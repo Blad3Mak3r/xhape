@@ -39,6 +39,7 @@ mod walk;
 
 use builder::*;
 pub use hash::*;
+pub(crate) use matrix::light;
 use matrix::*;
 pub use walk::*;
 

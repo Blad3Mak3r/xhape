@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::*;
 use crate::vj::{MAX_OFFSET, MAX_SCALE, Vj};
-use crate::vj_effects::Effect;
+use crate::vj_effects::{Effect, EffectKind, active_effects};
 
 impl Vj {
     /// Whether anything of the grid is modulated.
@@ -53,6 +53,18 @@ impl Vj {
                 .iter()
                 .flat_map(|l| &l.clips)
                 .any(|c| c.generator.as_ref().is_some_and(|g| g.hears()))
+    }
+
+    /// Whether an effect of the grid follows the silhouette of a picture, which only the GPU draws.
+    pub fn has_silhouettes(&self) -> bool {
+        crate::vj_presets::stacks(self).any(|stack| {
+            active_effects(stack).any(|e| {
+                matches!(
+                    e.kind,
+                    EffectKind::NeonOutline { .. } | EffectKind::SilhouetteTrail { .. }
+                )
+            })
+        })
     }
 
     /// Whether any modulation of the grid follows the launches of the clips.

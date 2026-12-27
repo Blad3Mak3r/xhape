@@ -736,6 +736,18 @@ fn the_levels_of_a_layer_should_edit_it_by_their_ranges() {
         find(&rows, "/mask").pick(1),
         Some(VjOp::LayerMask { mask: Some(_), .. })
     ));
+    // What of the mask counts is asked once there is one.
+    assert!(!rows.iter().any(|row| row.id.ends_with("/maskBy")));
+    let mut masked = project.clone();
+    let edit = find(&rows, "/mask").pick(1).unwrap();
+    put(&mut masked, edit);
+    assert!(matches!(
+        find(&of(&masked, &state, &focus), "/maskBy").pick(1),
+        Some(VjOp::LayerMaskBy {
+            by: xhape_project::vj::MaskBy::Shape,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -1565,6 +1577,27 @@ fn a_live_input_should_pick_its_camera_from_the_ones_listed() {
     assert!(matches!(
         find(&rows, "/generator/peopleOnly").control,
         Control::Flag { .. }
+    ));
+    // What is behind them is asked once only they show.
+    assert!(!rows.iter().any(|row| row.id.ends_with("/background")));
+    let people = find(&rows, "/generator/peopleOnly").flag(true).unwrap();
+    let mut only = project.clone();
+    put(&mut only, people);
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let Some(VjOp::ClipGenerator { generator, .. }) =
+        find(&of(&only, &state, &focus), "/generator/background").pick(1)
+    else {
+        panic!("a background can be picked");
+    };
+    assert!(matches!(
+        generator,
+        Generator::LiveInput {
+            background: xhape_project::generator::Background::Blurred,
+            ..
+        }
     ));
     // What only NDI has, and its link, show with a source of it.
     let has = |rows: &[Row], name: &str| rows.iter().any(|r| r.id.ends_with(name));

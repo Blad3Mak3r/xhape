@@ -237,7 +237,8 @@ pub struct Model {
     outputs: [*mut OrtValue; 5],
     /// Red, then green, then blue, 0 to 1. Boxed: `near` points into it.
     pub picture: Box<[f32]>,
-    mask: Box<[f32]>,
+    /// How much of each pixel of `picture` is a person, 0 to 1, once it has [`Self::run`].
+    pub mask: Box<[f32]>,
     pub size: (u32, u32),
 }
 
@@ -379,15 +380,14 @@ impl Model {
         Ok(())
     }
 
-    /// How much of each pixel of `picture` is a person, 0 to 1, given the pictures before it.
-    pub fn run(&mut self) -> Result<&[f32], String> {
+    /// Finds the people of `picture`, given the pictures before it, and leaves them in `mask`.
+    pub fn run(&mut self) -> Result<(), String> {
         let _card = card();
         let api = self.runtime.api;
         self.copy(&self.near[..1], &self.inputs[..1])?;
         ort!(api, RunWithBinding(self.session, ptr::null(), self.binding));
         self.copy(&self.outputs[1..], &self.inputs[1..])?;
-        self.copy(&self.outputs[..1], &self.near[1..])?;
-        Ok(&self.mask)
+        self.copy(&self.outputs[..1], &self.near[1..])
     }
 }
 

@@ -121,8 +121,16 @@ impl ParamSpec {
 }
 
 /// The groups the inspector lists effects in, in order.
-pub const CATEGORIES: [&str; 8] = [
-    "colour", "key", "distort", "blur", "glitch", "stylise", "time", "feedback",
+pub const CATEGORIES: [&str; 9] = [
+    "colour",
+    "key",
+    "silhouette",
+    "distort",
+    "blur",
+    "glitch",
+    "stylise",
+    "time",
+    "feedback",
 ];
 
 /// What one kind of effect is: its name, its category and its settings.

@@ -59,6 +59,18 @@ pub const MAX_QR: usize = 1000;
 /// The widest blank border of a QR code, in its squares.
 const QR_MARGIN: f32 = 10.0;
 
+/// What is behind the people of a live input that shows only them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Background {
+    /// Nothing: the layers below show.
+    #[default]
+    Clear,
+    /// The rest of the picture, out of focus.
+    Blurred,
+    VeryBlurred,
+}
+
 /// The size asked of a live input's device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LiveSize {
@@ -536,6 +548,9 @@ pub enum Generator {
         /// Only the people in the picture show, found by `xhape-cutout`; the rest is transparent.
         #[serde(default)]
         people_only: bool,
+        /// What is behind the people when only they show.
+        #[serde(default)]
+        background: Background,
     },
     /// A block of text over a transparent background, as Resolume's Text Block. `size` is the height
     /// of the font as a fraction of the composition's, `position_x` and `position_y` the centre of
@@ -1674,6 +1689,7 @@ mod tests {
                 low_bandwidth: false,
                 sound: true,
                 people_only: false,
+                background: Background::Clear,
             }
         );
         let asked: Generator = serde_json::from_str(
@@ -1689,6 +1705,7 @@ mod tests {
                 low_bandwidth: false,
                 sound: true,
                 people_only: false,
+                background: Background::Clear,
             }
         );
         assert_eq!(serde_json::to_value(&asked).unwrap()["rate"], "59.94");
@@ -1720,6 +1737,7 @@ mod tests {
             low_bandwidth: false,
             sound: true,
             people_only: false,
+            background: Background::Clear,
         };
         assert!(bad.validate().is_err());
     }

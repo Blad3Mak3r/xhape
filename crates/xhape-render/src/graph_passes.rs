@@ -31,18 +31,18 @@ use xhape_project::Result;
 use xhape_project::graph::{Node, NodeKind, Patch, ValueType, invalid};
 use xhape_project::vj_modulation::Bands;
 
-use crate::graph::{PRELUDE, UNIFORM_BYTES, UNIFORM_VALUES, check_wgsl, emit, fill_controls};
+use crate::graph::{PRELUDE, UNIFORM_BYTES, UNIFORM_VALUES, check_wgsl, emit};
 use crate::yuv;
-use crate::{GraphMedia, GraphSource, Pixels};
+use crate::{GraphMedia, Pixels, Time};
 
-const FILTERS: &str = include_str!("graph_filters.wgsl");
+pub(crate) const FILTERS: &str = include_str!("graph_filters.wgsl");
 /// Mip levels a picture has below its own: a blur of a tenth of the height reads the one about as
 /// wide as the gap between its taps.
 const MAX_MIPS: u32 = 6;
 /// The longest step of time the history takes into account: a stall does not throw it.
 const MAX_DT: f32 = 0.25;
 /// Where the bind group of a pass has its first picture: before it the input, sampler and uniform.
-const FIRST_PICTURE: u32 = 4;
+pub(crate) const FIRST_PICTURE: u32 = 4;
 /// What a media node's picture is kept as: the format of every picture the screen uploads.
 const MEDIA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DOWN: &str = "
@@ -514,8 +514,12 @@ impl Program {
         patch: &Patch,
         role: Role,
     ) -> Option<Self> {
+        Self::of(device, format, compile(patch, role).ok()?)
+    }
+
+    /// The program of `plan`, `None` when the device rejects a shader.
+    pub fn of(device: &wgpu::Device, format: wgpu::TextureFormat, plan: Plan) -> Option<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let plan = compile(patch, role).ok()?;
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -659,7 +663,11 @@ pub(crate) struct State {
 /// What is drawn in a frame.
 #[derive(Clone, Copy)]
 pub(crate) struct Frame<'a> {
-    pub source: GraphSource<'a>,
+    pub time: Time,
+    pub media: &'a [GraphMedia<'a>],
+    /// What the shaders read: the controls, already in their places after the signals, which the
+    /// state fills in.
+    pub settings: [f32; UNIFORM_VALUES],
     pub size: (u32, u32),
     pub signals: (f32, Bands),
     /// What the history belongs to: another clip starts it again.
@@ -960,13 +968,9 @@ impl State {
         upload: &mut Upload<'_>,
     ) -> bool {
         let Frame {
-            source:
-                GraphSource {
-                    patch,
-                    values,
-                    time,
-                    media,
-                },
+            time,
+            media,
+            mut settings,
             size,
             signals: (bpm, bands),
             clip,
@@ -981,7 +985,6 @@ impl State {
             None => {}
         }
         let (width, height) = (size.0 as f32, size.1 as f32);
-        let mut settings = [0.0; UNIFORM_VALUES];
         settings[..12].copy_from_slice(&[
             time.seconds as f32,
             time.beats as f32,
@@ -996,7 +999,6 @@ impl State {
             (self.levels - 1) as f32,
             dt,
         ]);
-        fill_controls(&mut settings, patch, values, 0);
         self.fill_media(&program.plan.media, media, upload, encoder);
         self.queue.write_buffer(
             &self.uniform,

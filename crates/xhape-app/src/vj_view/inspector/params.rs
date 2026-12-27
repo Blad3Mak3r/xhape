@@ -445,6 +445,14 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 )),
                 asked(choice("rate", &["auto", "25", "30", "50", "59.94", "60"])),
                 Some(Spec::Flag("peopleOnly".into())),
+                matches!(
+                    generator,
+                    Generator::LiveInput {
+                        people_only: true,
+                        ..
+                    }
+                )
+                .then(|| choice("background", &["clear", "blurred", "veryBlurred"])),
                 flag("sound"),
                 flag("lowBandwidth"),
             ]

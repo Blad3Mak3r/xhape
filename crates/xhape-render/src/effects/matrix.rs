@@ -32,7 +32,7 @@ pub(super) fn grey_mix(keep: f32, towards: [f32; 3]) -> Colour {
 }
 
 /// The linear light of `#rrggbb`; white when it is not.
-pub(super) fn light(colour: &str) -> [f32; 3] {
+pub(crate) fn light(colour: &str) -> [f32; 3] {
     rgb(colour)
         .unwrap_or([255; 3])
         .map(|c| to_linear(f32::from(c) / 255.0))

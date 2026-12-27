@@ -7,10 +7,10 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 use xhape_capture::{Capture, Request};
-use xhape_cutout::{Cutout, Picture};
+use xhape_cutout::{Behind, Cutout, Picture};
 use xhape_project::playhead::Tick;
 
-use xhape_project::generator::{Generator, LiveSource};
+use xhape_project::generator::{Background, Generator, LiveSource};
 use xhape_project::graph::{Library, NodeMedia, Patch};
 use xhape_project::vj::Vj;
 use xhape_project::{Timeline, TrackKind, VideoFit};
@@ -298,7 +298,8 @@ struct Live {
 #[derive(Default)]
 struct People {
     cutout: Cutout,
-    frame: Option<Arc<Frame>>,
+    /// The one for each background a clip shows.
+    frames: HashMap<Behind, Arc<Frame>>,
 }
 
 /// Marks the pictures of [`People`], so that a screen tells them from the whole ones.
@@ -307,11 +308,11 @@ const CUT: u64 = 1 << 63;
 impl People {
     /// The newest picture of only the people, given the newest one of the whole input. It is
     /// `None` until the first is done, and `whole` where nobody can be cut out.
-    fn of(&mut self, whole: Arc<Frame>) -> Option<Arc<Frame>> {
+    fn of(&mut self, whole: Arc<Frame>, behind: Behind) -> Option<Arc<Frame>> {
         if xhape_cutout::failure().is_some() {
             return Some(whole);
         }
-        self.cutout.offer(whole.index, move || Picture {
+        self.cutout.offer(whole.index, behind, move || Picture {
             index: whole.index,
             width: whole.width,
             height: whole.height,
@@ -321,20 +322,34 @@ impl People {
                 Cow::Owned(rgba) => rgba.into(),
             },
         });
-        if let Some(cut) = self.cutout.latest()
-            && self.frame.as_ref().map(|f| f.index) != Some(cut.index | CUT)
+        let kept = self.frames.get(&behind);
+        if let Some(cut) = self.cutout.latest(behind)
+            && kept.map(|f| f.index) != Some(cut.index | CUT)
         {
-            self.frame = Some(Arc::new(Frame {
+            let frame = Frame {
                 index: cut.index | CUT,
                 width: cut.width,
                 height: cut.height,
                 rgba: Arc::clone(&cut.rgba),
                 texture: None,
                 shared: None,
-                alpha: true,
-            }));
+                alpha: behind == Behind::Nothing,
+            };
+            self.frames.insert(behind, Arc::new(frame));
         }
-        self.frame.clone()
+        self.frames.get(&behind).cloned()
+    }
+}
+
+/// What a live input that shows only its people has behind them.
+fn behind(input: &Generator) -> Behind {
+    match input {
+        Generator::LiveInput { background, .. } => match background {
+            Background::Clear => Behind::Nothing,
+            Background::Blurred => Behind::Blur,
+            Background::VeryBlurred => Behind::StrongBlur,
+        },
+        _ => Behind::Nothing,
     }
 }
 
@@ -573,7 +588,8 @@ impl VideoDeck {
                         if people_only(Some(input), device) {
                             // With no picture there is nobody to show, and not a black one.
                             whole.and_then(|whole| {
-                                self.people.entry(device.clone()).or_default().of(whole)
+                                let people = self.people.entry(device.clone()).or_default();
+                                people.of(whole, behind(input))
                             })
                         } else {
                             whole.or_else(|| {
@@ -1138,6 +1154,7 @@ mod tests {
             rate: Default::default(),
             low_bandwidth: false,
             people_only: false,
+            background: Background::Clear,
             sound: false,
         };
         let shown = deck.pictures(
@@ -1159,6 +1176,7 @@ mod tests {
             rate: Default::default(),
             low_bandwidth: false,
             people_only: true,
+            background: Background::Clear,
             sound: false,
         };
         let shown = deck.pictures(

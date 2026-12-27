@@ -471,6 +471,7 @@ their camera and, on Windows, [Spout sources](#spout-sources) of other programs 
 | Resolution | Auto, 1280 × 720, 1920 × 1080, 3840 × 2160 | Auto | The picture size asked of the device. Only for those of this computer. |
 | Frame rate | Auto, 25, 30, 50, 59.94, 60 | Auto | The frame rate asked of the device. Only for those of this computer. |
 | People only | on, off | off | Cuts out the people in the picture, with no green screen: the rest is transparent and the layers below show through. See [People only](#people-only). |
+| Background | Transparent, Blurred, Very blurred | Transparent | What is behind the people. Only with People only on. |
 | Sound | on, off | on | Plays the sound of an NDI source. Only for NDI. |
 | Low bandwidth | on, off | off | Receives the small preview of an NDI source. Only for NDI. |
 
@@ -504,6 +505,14 @@ list: cameras, capture cards, NDI, Spout and phones.
   fast things, such as fingers, get soft edges. Even light and a background unlike their clothes help.
 - One input can be in two clips at once, whole in one layer and with only its people in another above it, for example to
   put a text between the two.
+- **Background** says what is behind the people. **Blurred** and **Very blurred** put the rest of the picture there out of
+  focus, with no trace of the people in it, so the clip fills its frame as a camera does.
+- **To change the background**, leave it on Transparent and play anything in a layer below: a video, a picture, a generator.
+- **Neon and trails:** the [Silhouette effects](vj-effects.md#silhouette) draw a neon outline that follows the music or leave a
+  trail behind the people. They need a Transparent background. To have them over the blurred room, play the input in
+  two layers: below with the background Blurred, and above Transparent with the effect.
+- **A video inside the people:** make the input the [mask](vj-mode.md#layer-routing-and-masks) of the layer with the video or the
+  generator, by **Shape**, and turn on **Route only** in the layer of the input.
 - Where it cannot run, the clip shows the whole input, a message says so and the log says why
   (see [Logging and diagnostics](diagnostics.md)).
 

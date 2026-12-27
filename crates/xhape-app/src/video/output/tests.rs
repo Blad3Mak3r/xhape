@@ -107,6 +107,7 @@ fn layer(id: &str, clips: Vec<Clip>) -> Layer {
         mixer: None,
         source_layer: None,
         mask_layer: None,
+        mask_by: Default::default(),
         route_only: false,
         fit: VideoFit::Fit,
         transition: 2.0,

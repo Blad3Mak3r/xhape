@@ -471,6 +471,7 @@ impl VideoOutputs {
             (width.is_some()
                 || mapping
                 || !drawn.graphs.is_empty()
+                || drawn.has_silhouettes()
                 || shown.iter().any(|layer| layer.graph.is_some()))
             .then(|| {
                 let gpu = if scope.is_none() {
@@ -606,7 +607,7 @@ impl VideoOutputs {
                 )
             })
             .unwrap_or_default();
-        Ok(monitor_picture(
+        let picture = monitor_picture(
             &shown,
             &looks_of(&preview.grid.play, drawn, tick),
             (&[], None),
@@ -620,7 +621,10 @@ impl VideoOutputs {
             (bpm, modulation.bands()),
             false,
             Some((&mut preview.gpu, "", false, textured)),
-        ))
+        );
+        // The first picture makes the shaders, which can take longer than the preview may go unasked.
+        preview.polled = Some(Instant::now());
+        Ok(picture)
     }
 }
 

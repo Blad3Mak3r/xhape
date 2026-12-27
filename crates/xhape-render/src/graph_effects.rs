@@ -1,4 +1,3 @@
-use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 use wgpu::util::DeviceExt;
@@ -8,7 +7,8 @@ use xhape_project::vj_effects::{Effect, EffectKind};
 use xhape_project::vj_modulation::Bands;
 
 use crate::graph_passes::{Frame, Program, Role, State, Upload, needs_passes};
-use crate::{Effects, GraphSource, Time};
+use crate::silhouette::{Kind, Silhouette};
+use crate::{Effects, Time};
 
 /// A picture's stack and the project patches it can use.
 #[derive(Clone, Copy, Debug)]
@@ -23,13 +23,17 @@ impl<'a> GraphEffects<'a> {
     pub fn new(stack: &'a [Effect], library: Option<&'a Library>, time: Time) -> Option<Self> {
         let chain = Self {
             stack,
-            library: Some(library?),
+            library,
             time,
             mix: None,
         };
         stack
             .iter()
-            .any(|effect| chain.patch(effect).is_some() || chain.lut(effect).is_some())
+            .any(|effect| {
+                chain.patch(effect).is_some()
+                    || chain.lut(effect).is_some()
+                    || Silhouette::of(effect).is_some()
+            })
             .then_some(chain)
     }
 
@@ -89,8 +93,45 @@ struct Scratch {
     size: (u32, u32),
     images: [Source; 2],
     mixed: Option<Source>,
-    /// What each graph with filters keeps between frames, by the effect's ID.
-    states: HashMap<String, State>,
+}
+
+/// What each effect with passes keeps between frames.
+#[derive(Default)]
+struct States {
+    /// By the effect's ID and which of its uses in the frame it is: a layer's effect draws both
+    /// clips of a transition. Not by the slot of its picture, which changes as clips below come and go.
+    kept: HashMap<(String, usize), State>,
+    /// How many times each effect has drawn in this frame.
+    seen: HashMap<String, usize>,
+}
+
+impl States {
+    fn of(
+        &mut self,
+        gpu: (&wgpu::Device, &wgpu::Queue),
+        effect: &str,
+        program: &Program,
+        size: (u32, u32),
+    ) -> &mut State {
+        let uses = self.seen.entry(effect.to_owned()).or_default();
+        let key = (effect.to_owned(), *uses);
+        *uses += 1;
+        self.kept
+            .entry(key)
+            .and_modify(|state| {
+                if !state.fits(program, size) {
+                    *state = State::new(gpu, program, size, 0);
+                }
+            })
+            .or_insert_with(|| State::new(gpu, program, size, 0))
+    }
+
+    /// An effect that was not drawn in the frame lets go of what it kept.
+    fn end_frame(&mut self) {
+        let seen = std::mem::take(&mut self.seen);
+        self.kept
+            .retain(|(effect, uses), _| seen.get(effect).is_some_and(|seen| uses < seen));
+    }
 }
 
 /// A graph as the device runs it: one pipeline, or the passes of a graph with filters.
@@ -138,6 +179,8 @@ pub(crate) struct Renderer {
     mix: Mixer,
     luts: Option<Luts>,
     graphs: HashMap<String, Cached>,
+    silhouettes: HashMap<Kind, Option<Program>>,
+    states: States,
     scratch: HashMap<usize, Scratch>,
 }
 
@@ -225,11 +268,15 @@ impl Renderer {
             mix: Mixer::new(device, format),
             luts: None,
             graphs: HashMap::new(),
+            silhouettes: HashMap::new(),
+            states: States::default(),
             scratch: HashMap::new(),
         }
     }
 
+    /// Once a frame, with the slots whose pictures it draws.
     pub fn forget_inactive(&mut self, used: &[bool]) {
+        self.states.end_frame();
         self.scratch.retain(|&slot, _| {
             used.get(slot % (crate::MAX_DRAW_SLOTS + 2))
                 .copied()
@@ -345,7 +392,6 @@ impl Renderer {
         ]);
         let mut last = None;
         let mut begin = 0;
-        let mut used = Vec::new();
         for (at, effect) in chain.stack.iter().enumerate() {
             if let Some((lut, amount)) = chain.lut(effect) {
                 Self::draw_native(
@@ -366,6 +412,46 @@ impl Renderer {
                         (&input.view, &scratch.images[to].view),
                         lut,
                         amount,
+                    );
+                last = Some(to);
+                begin = at + 1;
+                continue;
+            }
+            if let Some(silhouette) = Silhouette::of(effect) {
+                let Some(program) = self
+                    .silhouettes
+                    .entry(silhouette.kind)
+                    .or_insert_with_key(|kind| Program::of(&self.device, self.format, kind.plan()))
+                else {
+                    continue;
+                };
+                Self::draw_native(
+                    (&self.device, &self.native, &self.native_layout),
+                    encoder,
+                    scratch,
+                    input,
+                    &mut last,
+                    Effects::new(&chain.stack[begin..at], chain.time),
+                );
+                let input = last.map_or(input, |i: usize| &scratch.images[i]);
+                let to = last.map_or(0, |i| 1 - i);
+                let mut settings = [0.0; crate::graph::UNIFORM_VALUES];
+                silhouette.fill(&mut settings);
+                self.states
+                    .of((&self.device, &self.queue), &effect.id, program, size)
+                    .draw(
+                        program,
+                        encoder,
+                        (&scratch.images[to].view, Some(&input.view)),
+                        Frame {
+                            time: chain.time,
+                            media: &[],
+                            settings,
+                            size,
+                            signals: (bpm, bands),
+                            clip: 0,
+                        },
+                        &mut Upload::cpu(),
                     );
                 last = Some(to);
                 begin = at + 1;
@@ -418,45 +504,30 @@ impl Renderer {
                     draw(encoder, &scratch.images[to].view, pipeline, &[&bindings]);
                 }
                 Compiled::Filters(Some(program)) => {
-                    let state = scratch.states.entry(effect.id.clone());
-                    let state = match state {
-                        Entry::Occupied(entry) if entry.get().fits(program, size) => {
-                            entry.into_mut()
-                        }
-                        Entry::Occupied(mut entry) => {
-                            entry.insert(State::new((&self.device, &self.queue), program, size, 0));
-                            entry.into_mut()
-                        }
-                        Entry::Vacant(entry) => {
-                            entry.insert(State::new((&self.device, &self.queue), program, size, 0))
-                        }
-                    };
-                    used.push(effect.id.as_str());
-                    state.draw(
-                        program,
-                        encoder,
-                        (&scratch.images[to].view, Some(&input.view)),
-                        Frame {
-                            source: GraphSource {
-                                patch,
-                                values,
+                    let mut settings = [0.0; crate::graph::UNIFORM_VALUES];
+                    crate::graph::fill_controls(&mut settings, patch, values, 0);
+                    self.states
+                        .of((&self.device, &self.queue), &effect.id, program, size)
+                        .draw(
+                            program,
+                            encoder,
+                            (&scratch.images[to].view, Some(&input.view)),
+                            Frame {
                                 time: chain.time,
                                 media: &[],
+                                settings,
+                                size,
+                                signals: (bpm, bands),
+                                clip: 0,
                             },
-                            size,
-                            signals: (bpm, bands),
-                            clip: 0,
-                        },
-                        &mut Upload::cpu(),
-                    );
+                            &mut Upload::cpu(),
+                        );
                 }
                 _ => continue,
             }
             last = Some(to);
             begin = at + 1;
         }
-        // An effect that is not run lets go of what it kept.
-        scratch.states.retain(|id, _| used.contains(&id.as_str()));
         // If a device rejected every graph, apply the full built-in program.
         Self::draw_native(
             (&self.device, &self.native, &self.native_layout),
@@ -516,7 +587,6 @@ impl Scratch {
             size,
             images: std::array::from_fn(|_| Self::image(device, size, format, picture, sampler)),
             mixed: None,
-            states: HashMap::new(),
         }
     }
 

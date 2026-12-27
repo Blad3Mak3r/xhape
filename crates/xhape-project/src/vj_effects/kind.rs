@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::*;
+use crate::vj_modulation::{Band, Source};
 use crate::{ProjectError, Result};
 
 /// Which side of the picture an effect mirrors onto the other, or which way it waves.
@@ -143,6 +144,24 @@ pub enum EffectKind {
         level: f32,
         softness: f32,
         invert: bool,
+    },
+    /// Draws a line of `colour` along the edge of what is not transparent, `width` wide, with a
+    /// `glow` round it that reaches `radius` far, over `picture` of the picture (0 leaves only the line).
+    NeonOutline {
+        colour: String,
+        width: f32,
+        glow: f32,
+        radius: f32,
+        picture: f32,
+    },
+    /// Leaves behind what is not transparent where it was, for `length` seconds, painted `tint` of
+    /// the way to `colour` and `zoom` times larger every second.
+    SilhouetteTrail {
+        length: f32,
+        opacity: f32,
+        colour: String,
+        tint: f32,
+        zoom: f32,
     },
     /// Cuts each colour to `levels` steps.
     Posterize { levels: f32 },
@@ -352,6 +371,26 @@ impl EffectKind {
         }
     }
 
+    /// What moves its settings when it is added to the grid: the glow of a neon outline follows the bass.
+    pub(crate) fn first_modulation(&self) -> BTreeMap<String, Modulation> {
+        match self {
+            Self::NeonOutline { .. } => BTreeMap::from([(
+                "glow".to_owned(),
+                Modulation {
+                    source: Source::Audio {
+                        band: Band::Low,
+                        gain: 1.0,
+                        attack: 0.01,
+                        release: 0.25,
+                    },
+                    min: 0.2,
+                    max: 1.0,
+                },
+            )]),
+            _ => BTreeMap::new(),
+        }
+    }
+
     /// Its name, as in the [`catalog`].
     pub fn name(&self) -> String {
         match self.to_map().get("effect") {
@@ -508,7 +547,7 @@ mod tests {
     #[test]
     fn every_kind_should_start_with_its_defaults_and_be_valid() {
         let names: Vec<&str> = EffectKind::names().collect();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 44);
         for name in &names {
             let kind = EffectKind::default_of(name).unwrap();
             assert_eq!(kind.name(), *name);

@@ -227,6 +227,15 @@ pub struct Group<'a> {
     pub effects: Effects,
 }
 
+/// What of a mask's picture says how much of a layer shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskBy {
+    /// Its light times its alpha.
+    Luminance,
+    /// Its alpha alone.
+    Alpha,
+}
+
 /// What is drawn in the composition: a picture, or a group of them.
 #[derive(Debug, Clone)]
 pub enum Item<'a> {
@@ -236,7 +245,7 @@ pub enum Item<'a> {
     Route {
         index: usize,
         pictures: Vec<Picture<'a>>,
-        mask: Option<usize>,
+        mask: Option<(usize, MaskBy)>,
         opacity: f32,
         transition: Option<MixerSource<'a>>,
     },

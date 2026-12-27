@@ -49,6 +49,10 @@ fn layer_routing_validates_missing_sources_and_clears_links_on_removal() {
             layer: "g3".into(),
             mask: Some("g2".into()),
         },
+        VjOp::LayerMaskBy {
+            layer: "g3".into(),
+            by: MaskBy::Shape,
+        },
         VjOp::LayerRouteOnly {
             layer: "g2".into(),
             enabled: true,
@@ -61,6 +65,8 @@ fn layer_routing_validates_missing_sources_and_clears_links_on_removal() {
     assert_eq!(saved["layers"][0]["sourceLayer"], "g2");
     assert_eq!(saved["layers"][1]["routeOnly"], true);
     assert_eq!(saved["layers"][2]["maskLayer"], "g2");
+    assert_eq!(saved["layers"][2]["maskBy"], "shape");
+    assert!(saved["layers"][0].get("maskBy").is_none());
     let loaded: Vj = serde_json::from_value(saved).unwrap();
     assert_eq!(loaded.layers, project.vj.layers);
 

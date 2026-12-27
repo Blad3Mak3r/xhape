@@ -1292,6 +1292,7 @@ mod tests {
             mixer: None,
             source_layer: None,
             mask_layer: None,
+            mask_by: Default::default(),
             route_only: false,
             fit: Default::default(),
             transition: 0.0,
@@ -1715,6 +1716,7 @@ mod tests {
             rate: Default::default(),
             low_bandwidth: false,
             people_only: false,
+            background: Default::default(),
             sound: true,
         });
         live.asset = String::new();
