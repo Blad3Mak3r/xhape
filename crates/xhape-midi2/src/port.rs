@@ -1,6 +1,7 @@
 //! The port: a virtual device of Windows MIDI Services.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use windows_core::{HSTRING, Ref};
 
@@ -9,6 +10,9 @@ use crate::ump::{self, Decoder};
 
 /// Windows 11 25H2. The one before has the service too, but Microsoft does not support the API there.
 const FIRST_BUILD: u32 = 26_200;
+
+/// How long the MIDI service can take to be ready after it starts.
+const SERVICE_START: Duration = Duration::from_secs(60);
 
 /// The port, open for the other programs. Dropping it closes it.
 pub struct Port {
@@ -37,10 +41,16 @@ impl Port {
             MidiVirtualDeviceManager::CreateVirtualDevice(&config)
                 .map_err(failed("the port cannot be created"))
         };
-        // The service gives Windows 10 seconds to add the device, which the first one of a computer can outlast.
-        let device = match create()? {
-            Some(device) => device,
-            None => create()?.ok_or("the MIDI service did not create the port")?,
+        // The service starts with its first program, and answers before it can create devices when that takes over 10 s.
+        let start = Instant::now();
+        let device = loop {
+            if let Some(device) = create()? {
+                break device;
+            }
+            if start.elapsed() > SERVICE_START {
+                return Err("the MIDI service did not create the port".into());
+            }
+            std::thread::sleep(Duration::from_secs(1));
         };
         let session = MidiSession::Create(&HSTRING::from(name))
             .map_err(failed("no MIDI session"))?

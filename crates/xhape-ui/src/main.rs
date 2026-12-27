@@ -40,8 +40,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::Builder::new()
         .name("xhape-control-start".into())
         .spawn(move || {
-            control.control_start();
             control.web_start();
+            // Last, since the MIDI service of Windows can take its time to start.
+            control.control_start();
         })?;
 
     select_backend(windowing.events(Arc::clone(&app)))?;
