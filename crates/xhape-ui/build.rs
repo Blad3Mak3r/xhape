@@ -11,6 +11,11 @@ fn main() {
         // Where the deb and the rpm put FFmpeg. As RPATH, not RUNPATH: it also serves the libraries of
         // FFmpeg that only others of it need.
         println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib/xhape");
+        // The folders of this script come first: another library's may have the FFmpeg of the system.
+        println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
+        if let Ok(ffmpeg) = std::env::var("FFMPEG_DIR") {
+            println!("cargo:rustc-link-search=native={ffmpeg}/lib");
+        }
     }
 
     // The widget kit is ours (U4). The Spanish catalogue is written by hand; `scripts/slint-i18n.test.mjs`
