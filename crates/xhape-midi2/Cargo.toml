@@ -1,0 +1,13 @@
+[package]
+name = "xhape-midi2"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+description = "A MIDI port of Xhape's own on Windows, through Windows MIDI Services"
+edition = "2024"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows-collections = "0.3"
+
+[target.'cfg(windows)'.dev-dependencies]
+midir = "0.11.1"

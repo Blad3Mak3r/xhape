@@ -30,6 +30,7 @@ cpal = { version = "0.18.2", features = ["jack"] }
 # third_party/asiosdk (GPLv3 option of Steinberg's dual licence); the build also needs libclang and
 # MSVC. See docs/audio-routing.md.
 [target.'cfg(target_os = "windows")'.dependencies]
+xhape-midi2 = { path = "../xhape-midi2" }
 cpal = { version = "0.18.2", features = ["jack", "asio"] }
 
 [dev-dependencies]

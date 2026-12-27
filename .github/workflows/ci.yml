@@ -130,3 +130,25 @@ jobs:
           "${runner[@]}" cargo run -p xhape-ui --example field_window
       - name: Build native desktop
         run: cargo build -p xhape-ui --bin xhape
+
+  # The only runner whose Windows has the MIDI service and is new enough for its API.
+  midi:
+    name: Windows MIDI port
+    needs: format
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        shell: pwsh
+        env:
+          XHAPE_MIDI2_TEST: '1'
+        run: |
+          ./scripts/fetch-midi2.ps1
+          [Environment]::OSVersion.Version
+          # The library goes beside the test, as it is installed beside the program.
+          $built = cargo test -p xhape-midi2 --no-run --message-format=json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $built.executable | Where-Object { $_ } | ForEach-Object { Copy-Item midi2/Windows.Devices.Midi2.* (Split-Path $_) }
+          cargo test -p xhape-midi2 -- --nocapture

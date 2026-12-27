@@ -8797,6 +8797,7 @@ dependencies = [
  "thiserror 2.0.21",
  "xhape-audio",
  "xhape-core",
+ "xhape-midi2",
  "xhape-project",
 ]
 
@@ -8813,6 +8814,15 @@ name = "xhape-link"
 version = "0.2.2"
 dependencies = [
  "rusty_link",
+]
+
+[[package]]
+name = "xhape-midi2"
+version = "0.1.0"
+dependencies = [
+ "midir",
+ "windows-collections",
+ "windows-core",
 ]
 
 [[package]]
