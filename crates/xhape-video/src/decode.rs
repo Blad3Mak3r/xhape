@@ -1177,14 +1177,23 @@ fn gpu_device(
         let device = if Some(kind) == d3d12_kind() {
             d3d12_device()?
         } else {
+            #[cfg(target_os = "linux")]
+            if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI && !crate::libva::ready() {
+                return None;
+            }
             let mut device = std::ptr::null_mut();
-            // SAFETY: on success `device` is a new reference that the caller owns.
+            let mut options = ffmpeg_next::Dictionary::new();
+            if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI {
+                // Without a GPU to open, FFmpeg goes on with libva-x11, and ends the process if it is missing.
+                options.set("connection_type", "drm");
+            }
+            // SAFETY: on success `device` is a new reference that the caller owns. The options are only read.
             let opened = unsafe {
                 ffmpeg_next::ffi::av_hwdevice_ctx_create(
                     &mut device,
                     kind,
                     std::ptr::null(),
-                    std::ptr::null_mut(),
+                    options.as_mut_ptr(),
                     0,
                 )
             };

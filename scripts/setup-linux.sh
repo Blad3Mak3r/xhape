@@ -40,15 +40,16 @@ if [[ $legacy == true ]]; then
 fi
 
 # Keep the CI and local native build dependencies in one place.
-# ALSA/JACK/PipeWire: audio and MIDI; FFmpeg and libclang: video/capture.
+# ALSA/JACK/PipeWire: audio and MIDI; libclang: the FFmpeg bindings (its libraries come from
+# fetch-ffmpeg.sh, and the ffmpeg program makes test videos); libdrm: its libva; rpm: what the rpm
+# package needs.
 # GTK, Wayland and xkbcommon: desktop; CMake: Ableton Link.
 "${root[@]}" apt-get update
 "${root[@]}" apt-get install -y --no-install-recommends \
     git curl ca-certificates build-essential pkg-config libssl-dev libxdo-dev libdbus-1-dev \
     libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev librsvg2-dev "${legacy_packages[@]}" \
     libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libspa-0.2-dev \
-    libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev \
-    clang libclang-dev cmake ffmpeg libvulkan1 libegl1 libgl1
+    libdrm-dev clang libclang-dev cmake ffmpeg libvulkan1 libegl1 libgl1 rpm
 
 if [[ $system_only == true ]]; then
     exit 0
@@ -63,5 +64,6 @@ if ! command -v rustup >/dev/null; then
 fi
 
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+bash "$(dirname -- "${BASH_SOURCE[0]}")/fetch-ffmpeg.sh"
 bash "$(dirname -- "${BASH_SOURCE[0]}")/dev-linux.sh" --check-only
 echo 'If Cargo is not yet on your PATH, source ~/.cargo/env (or $CARGO_HOME/env) and configure your shell PATH.'

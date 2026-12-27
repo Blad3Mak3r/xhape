@@ -20,3 +20,9 @@ runs:
           args+=(--legacy)
         fi
         bash "$GITHUB_ACTION_PATH/../../../scripts/setup-linux.sh" "${args[@]}"
+
+    # xhape-video links FFmpeg, the same build as on Windows; the packages carry it.
+    - name: FFmpeg
+      if: runner.os == 'Linux'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../../../scripts/fetch-ffmpeg.sh"

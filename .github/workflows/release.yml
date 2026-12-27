@@ -87,7 +87,7 @@ jobs:
           - name: Windows
             os: windows-latest
           - name: Linux
-            # The deb names Ubuntu 24.04's FFmpeg 6 libraries (xhape-ui/Packager.toml) and the binary needs its glibc, so the packages install on 24.04 and newer; moving the image means updating those names.
+            # The binary needs its glibc, so the packages install on 24.04 and newer.
             os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     steps:
@@ -105,13 +105,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ env.FFMPEG_CACHE_KEY }}
-
-      # The deb names the FFmpeg libraries by the major versions of the runner's FFmpeg, which the
-      # binary links. Stop if they moved.
-      - name: Check the FFmpeg versions the Linux packages name
-        if: runner.os == 'Linux'
-        shell: bash
-        run: dpkg -s libavformat60 libavcodec60 libavutil58 libswscale7 libavdevice60 libswresample4 > /dev/null
 
       # The Windows steps run in PowerShell: Git's bash puts its own link.exe ahead of the MSVC linker.
       - name: Install the packagers

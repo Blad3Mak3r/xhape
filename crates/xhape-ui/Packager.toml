@@ -52,6 +52,7 @@ resources = [
     { src = "../../cutout/*onnxruntime*.so", target = "cutout/" },
     { src = "../../LICENSE", target = "licenses/Xhape.txt" },
     { src = "../../ffmpeg/LICENSE.txt", target = "licenses/FFmpeg.txt" },
+    { src = "../../ffmpeg/LICENSE-libva.txt", target = "licenses/libva.txt" },
     { src = "../../dxc/LICENSE-LLVM.txt", target = "licenses/DirectXShaderCompiler-LLVM.txt" },
     { src = "../../dxc/LICENSE-MS.txt", target = "licenses/DirectXShaderCompiler-Microsoft.txt" },
     { src = "../../cutout/LICENSE-onnxruntime.txt", target = "licenses/ONNXRuntime.txt" },
@@ -74,18 +75,14 @@ role = "editor"
 packageName = "xhape"
 section = "video"
 # Ubuntu 24.04 and newer: the `t64` names come first, the older ones follow for other Debian
-# systems. FFmpeg 6 is what the binary links (the release workflow checks it). The window, the
-# GPU and the file dialog libraries are opened at run time, so they are listed too.
+# systems. The window, the GPU and the file dialog libraries are opened at run time, so they are listed
+# too, as are the drivers that decode video on it.
 depends = [
     "libgtk-3-0t64 | libgtk-3-0",
     "libasound2t64 | libasound2",
     "libpipewire-0.3-0t64 | libpipewire-0.3-0",
-    "libavformat60",
-    "libavcodec60",
-    "libavutil58",
-    "libavdevice60",
-    "libswscale7",
-    "libswresample4",
+    "libdrm2",
+    "va-driver-all | va-driver",
     "libfontconfig1",
     "libxkbcommon0",
     "libwayland-client0",
@@ -96,9 +93,24 @@ depends = [
 # (source in this folder = destination in the package).
 [deb.files]
 "packaging/xhape-mime.xml" = "usr/share/mime/packages/xhape.xml"
+# FFmpeg (`scripts/fetch-ffmpeg.sh`), by the names the binary looks for in that folder (`build.rs`).
+# linuxdeploy adds it to the AppImage by itself, except libva, which is opened at run time.
+"../../ffmpeg/lib/libavcodec.so.63" = "usr/lib/xhape/libavcodec.so.63"
+"../../ffmpeg/lib/libavdevice.so.63" = "usr/lib/xhape/libavdevice.so.63"
+"../../ffmpeg/lib/libavfilter.so.12" = "usr/lib/xhape/libavfilter.so.12"
+"../../ffmpeg/lib/libavformat.so.63" = "usr/lib/xhape/libavformat.so.63"
+"../../ffmpeg/lib/libavutil.so.61" = "usr/lib/xhape/libavutil.so.61"
+"../../ffmpeg/lib/libswresample.so.7" = "usr/lib/xhape/libswresample.so.7"
+"../../ffmpeg/lib/libswscale.so.10" = "usr/lib/xhape/libswscale.so.10"
+"../../ffmpeg/lib/libva" = "usr/lib/xhape/libva"
+
+[appimage]
+# The build machine's, which would hide a newer one of the system.
+excludedLibs = ["libva.so*"]
 
 [appimage.files]
 "packaging/xhape-mime.xml" = "usr/share/mime/packages/xhape.xml"
+"../../ffmpeg/lib/libva" = "usr/lib/libva"
 
 [nsis]
 installMode = "currentUser"

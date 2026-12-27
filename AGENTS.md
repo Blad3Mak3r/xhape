@@ -153,6 +153,8 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   - `bash scripts/setup-linux.sh` — prepare Debian/Ubuntu native development dependencies and stable Rust (from the repo root, regular user).
   - `bash scripts/dev-linux.sh --check-only` — check the Linux environment without compiling or opening a window;
     `bash scripts/dev-linux.sh` runs the real Slint app in Release, `--debug` uses Debug.
+  - Direct Cargo commands on Linux: `bash scripts/fetch-ffmpeg.sh` once, then
+    `export FFMPEG_DIR="$PWD/ffmpeg" LD_LIBRARY_PATH="$PWD/ffmpeg/lib"` (the FFmpeg 9.1 that every installer carries).
   - For a headless Linux machine, see [bare-metal validation](scripts/README.md): install visual tools with
     `scripts/setup-linux-visual.sh`, then run the real app in `scripts/visual-linux.sh x11` or `wayland`.
     Use the private desktop for input automation and screenshots, never the owner's active desktop.
