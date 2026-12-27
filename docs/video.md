@@ -643,7 +643,7 @@ FFmpeg's development files (headers and libraries) must be installed to build th
 
 | Platform | Install |
 | --- | --- |
-| Linux | `bash scripts/fetch-ffmpeg.sh` downloads the same build as on Windows, for Linux, into `ffmpeg`. Set `FFMPEG_DIR` to that folder and add its `lib` to `LD_LIBRARY_PATH`; `scripts/dev-linux.sh` does it all. |
+| Linux | `bash scripts/fetch-ffmpeg.sh` downloads the same build as on Windows, for Linux, into `ffmpeg`, and builds `libva` beside it. Set `FFMPEG_DIR` to that folder and add its `lib` to `LD_LIBRARY_PATH`; `scripts/dev-linux.sh` does it all. |
 | macOS | `brew install ffmpeg pkg-config` |
 | Windows | `pwsh scripts/fetch-ffmpeg.ps1` downloads the shared LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) into `ffmpeg`. Set `FFMPEG_DIR` to that folder, and add its `bin` to `PATH` for `cargo test`. The app build copies the DLLs next to the executable. |
 
@@ -658,8 +658,8 @@ Xhape always ships the FFmpeg it was built against, the same version on Windows 
 | Installer | How FFmpeg comes with it |
 | --- | --- |
 | Windows (NSIS) | `xhape-ui/Packager.toml` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's licence as `licenses/FFmpeg.txt`. |
-| Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries (`scripts/package-linux.sh` tells it where they are). |
-| Linux deb / rpm | The libraries go in `/usr/lib/xhape`, where the binary looks for them (its RPATH, `xhape-ui/build.rs`), so the packages install whatever FFmpeg the system has. Decoding on the GPU uses the system's `libva` and its drivers. A new major version changes the file names in `xhape-ui/Packager.toml`. |
+| Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries (`scripts/package-linux.sh` tells it where they are), and `libva` goes in as below. |
+| Linux deb / rpm | The libraries go in `/usr/lib/xhape`, where the binary looks for them (its RPATH, `xhape-ui/build.rs`), so the packages install whatever FFmpeg the system has. Decoding on the GPU uses the drivers of the system and its `libva`. FFmpeg ends the process when that is older than 2.21, as Ubuntu 24.04's is, so a newer one comes in `libva/` for those systems (`xhape-video/src/libva.rs`). A new major version changes the file names in `xhape-ui/Packager.toml`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |
 
 On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has). The WebGPU provider that cuts people out of a live input uses the same copy, and needs it.

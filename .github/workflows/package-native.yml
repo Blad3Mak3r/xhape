@@ -68,7 +68,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          check='! ldd /usr/bin/xhape | grep "not found" && ldd /usr/bin/xhape | grep "/lib/xhape/libavcodec.so.63"'
+          check='! ldd /usr/bin/xhape | grep "not found" && ldd /usr/bin/xhape | grep "/lib/xhape/libavcodec.so.63" && ls /usr/lib/xhape/libva/libva.so.2 /usr/lib/xhape/libva/libva-drm.so.2'
           for image in ubuntu:24.04 ubuntu:26.04; do
             docker run --rm -v "$PWD/target/packager:/packages:ro" "$image" sh -ec "
               apt-get update -qq && apt-get install -qq -y --no-install-recommends /packages/*.deb > /dev/null; $check"
@@ -77,6 +77,8 @@ jobs:
             dnf install -q -y --setopt=install_weak_deps=False /packages/*.rpm; $check"
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/target/packager/*.AppImage --appimage-extract > /dev/null)
           env -u LD_LIBRARY_PATH ldd "$RUNNER_TEMP/squashfs-root/usr/bin/xhape" | tee /dev/stderr | grep -q "squashfs-root/.*/libavcodec.so.63"
+          ls "$RUNNER_TEMP"/squashfs-root/usr/lib/libva/libva{,-drm}.so.2
+          [ ! -e "$RUNNER_TEMP/squashfs-root/usr/lib/libva.so.2" ]
 
       # Installs it here: each library once, and a licence for each.
       - name: Check what the installer puts on Windows
