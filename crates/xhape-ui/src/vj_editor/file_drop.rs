@@ -18,7 +18,7 @@ use xhape_project::vj::DropAt;
 
 use super::VjEditor;
 use crate::windowing::{cursor, digit};
-use crate::{DockData, VjDropGrid, VjLayer};
+use crate::{DockData, VjDropGrid, VjRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Hit {
@@ -29,7 +29,7 @@ struct Hit {
 
 fn hit(
     grid: &VjDropGrid,
-    rows: impl Iterator<Item = VjLayer>,
+    rows: impl Iterator<Item = VjRow>,
     columns: usize,
     (x, y): (f32, f32),
 ) -> Option<Hit> {
@@ -58,17 +58,17 @@ fn hit(
     };
 
     let mut top = 0.0;
-    for (row, layer) in rows.enumerate() {
-        let start = top + if layer.split { 8.0 } else { grid.gap };
-        let height = if layer.collapsed || layer.group_row {
+    for (at, row) in rows.enumerate() {
+        let start = top + if row.split { 8.0 } else { grid.gap };
+        let height = if row.collapsed || row.group_row {
             28.0
         } else {
             grid.row_height
         };
         top = start + height;
         if (start..top).contains(&y) {
-            return (!layer.group_row).then_some(Hit {
-                row: i32::try_from(row).ok()?,
+            return (!row.group_row).then_some(Hit {
+                row: i32::try_from(at).ok()?,
                 column: i32::try_from(column).ok()?,
                 edge,
             });
@@ -325,7 +325,7 @@ impl VjEditor {
         let data = self.data();
         hit(
             grid,
-            data.get_layers().iter(),
+            data.get_rows().iter(),
             data.get_columns().row_count(),
             position,
         )
@@ -586,7 +586,7 @@ mod tests {
     }
 
     fn at(grid: &VjDropGrid, x: f32, y: f32) -> Option<Hit> {
-        hit(grid, std::iter::once(VjLayer::default()), 2, (x, y))
+        hit(grid, std::iter::once(VjRow::default()), 2, (x, y))
     }
 
     #[test]
@@ -604,7 +604,7 @@ mod tests {
         let grid = grid();
         assert_eq!(at(&grid, 99.0, 40.0), None);
         assert_eq!(at(&grid, 150.0, 32.0), None);
-        let group = VjLayer {
+        let group = VjRow {
             group_row: true,
             ..Default::default()
         };
@@ -632,7 +632,7 @@ mod tests {
             scroll_y: -84.0,
             ..grid()
         };
-        let rows = [VjLayer::default(), VjLayer::default()];
+        let rows = [VjRow::default(), VjRow::default()];
         assert_eq!(
             hit(&grid, rows.into_iter(), 2, (150.0, 40.0)),
             Some(Hit {

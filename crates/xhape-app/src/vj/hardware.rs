@@ -40,7 +40,7 @@ impl App {
         id: u32,
         sink: impl FnMut(VjHardwareStats) -> bool + Send + 'static,
     ) {
-        let outputs = Arc::clone(self.video_output());
+        let video = Arc::clone(self.video_output());
         let mut system = xhape_hardware::Sampler::default();
         let mut fps = xhape_hardware::Fps::default();
         let mut changes = Changes::default();
@@ -50,7 +50,7 @@ impl App {
             id,
             SAMPLE_EVERY,
             move || {
-                let outputs = outputs.hardware_outputs();
+                let outputs = video.hardware_outputs();
                 let mut seen = HashSet::new();
                 let gpus: Vec<_> = outputs
                     .iter()
@@ -67,10 +67,11 @@ impl App {
                 if samples.is_multiple_of(30) || moved {
                     let mib = |bytes: Option<u64>| bytes.map_or(-1, |bytes| (bytes >> 20) as i64);
                     log::info!(
-                        "VJ memory: process {} MiB, computer {} of {} MiB",
+                        "VJ memory: process {} MiB, computer {} of {} MiB; {}",
                         mib(usage.process_ram_bytes),
                         mib(usage.ram_used_bytes),
-                        mib(usage.ram_total_bytes)
+                        mib(usage.ram_total_bytes),
+                        video.held()
                     );
                     logged = held;
                 }

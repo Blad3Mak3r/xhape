@@ -11,6 +11,11 @@ pub fn share_gpu(gpu: SharedGpu) {
     let _ = SHARED.set(gpu);
 }
 
+/// What the device shared with the front end holds.
+pub(super) fn shared_gpu_memory() -> Option<xhape_render::GpuMemory> {
+    SHARED.get()?.memory()
+}
+
 /// Whether the monitors can draw into textures of the front end's device.
 pub fn gpu_shared() -> bool {
     SHARED.get().is_some_and(SharedGpu::can_share_pictures)

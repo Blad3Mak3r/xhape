@@ -52,11 +52,19 @@ fn data(editor: &VjEditor) -> VjData<'_> {
 }
 
 fn rows(editor: &VjEditor) -> Vec<VjLayer> {
-    data(editor).get_layers().iter().collect()
+    data(editor)
+        .get_rows()
+        .iter()
+        .map(|row| row.layer.row_data(0).unwrap())
+        .collect()
 }
 
 fn cells(editor: &VjEditor) -> Vec<VjCell> {
-    data(editor).get_cells().iter().collect()
+    data(editor)
+        .get_rows()
+        .iter()
+        .flat_map(|row| row.cells.iter().collect::<Vec<_>>())
+        .collect()
 }
 
 /// The first cell whose clip is called `name`.
@@ -209,7 +217,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
 
 fn opens() {
     until("the show opens", |e| {
-        e.window().get_show_name() == "Friday" && !data(e).get_layers().iter().next().is_none()
+        e.window().get_show_name() == "Friday" && !data(e).get_rows().iter().next().is_none()
     });
     ui(|editor| {
         let window = editor.window().window();

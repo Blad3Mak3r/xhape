@@ -54,6 +54,19 @@ monitors come and go, the process grew to 3 GB with some 300 MB in use. `xhape_a
 heaps, before any other thread starts. To tell a leak from memory that the allocator keeps, call `malloc_trim(0)` from a
 debugger: what the process gives back was free.
 
+### Memory of the VJ mode
+
+While the VJ window is open, one line every 30 s, and one more when the process grows or shrinks by 64 MiB:
+
+```
+VJ memory: process 1450 MiB, computer 14210 of 32536 MiB; videos open 4 and 2 stopped, editor GPU 210 of 384 MiB, outputs GPU 320 of 448 MiB
+```
+
+The GPU figures are what the textures and buffers use, of the blocks the device took from the system. They leave out the
+pictures of the GPU decoder, which follow the videos open, and the driver's own. What stops being used is
+given back after a while: a stopped video closes after 60 s, and the textures of a layer that shows nothing, or of an empty
+composition, go after 10 s.
+
 ### Streamed sound
 
 The sound of the VJ grid's clips is read from their files while it plays (`xhape-sound` thread, `xhape-app/src/vj/stream.rs`). The audio

@@ -39,6 +39,38 @@ global VjTone {
     out property <color> badge-ground: #020306b3; // oklch(0.1 0.01 250 / 0.7): the FX badge
 }
 
+// A cell of the clip grid, as `.vj-clip` and `.vj-slot` draw it. `clip` is empty for an empty slot.
+export struct VjCell {
+    clip: string,
+    name: string,
+    // The small line under the name: the trigger, what happens at the end, the motion.
+    meta: string,
+    // The video's picture, or a generator's sketch.
+    image: image,
+    // 0 ready, 1 being read, 2 cannot be read, 3 offline.
+    state: int,
+    // The clip is on air, is queued for the next boundary of the clock, and is the one the keys act on.
+    live: bool,
+    pending: bool,
+    // While it is queued: the beats left until it starts, and how much of its launch interval that is, 1 to 0.
+    wait-beats: int,
+    wait: float,
+    selected: bool,
+    // The time the clip has left, `-MM:SS`, while it plays.
+    left: string,
+    fx: int,
+    // How far the work on its file is, 0 to 1: -1 when there is none, 2 while it cannot tell how far.
+    progress: float,
+}
+
+// What of a layer moves on every frame while its clip plays.
+export struct VjPlay {
+    // Where the clip is in its region, or -1, and the time it has left.
+    bar: float,
+    left: string,
+}
+
+// What the header of a layer shows.
 export struct VjLayer {
     // The id of the layer, or of the group when the row is its header: what the mappings name it by.
     id: string,
@@ -60,17 +92,14 @@ export struct VjLayer {
     audio: float,
     video: float,
     transition: float,
-    // Where the layer's transition is while it runs, or -1.
-    progress: float,
-    // Where the clip is in its region, or -1, and the time it has left.
-    bar: float,
-    left: string,
+    // Where the layer's transition is while it runs, or -1: one row.
+    progress: [float],
+    // One row.
+    play: [VjPlay],
     // The row of `VjData.blends` that is on.
     blend: int,
     playing: bool,
     stopping: bool,
-    // The first deck layer under a global one: a line is drawn over it.
-    split: bool,
     // The row is the header of a group: `number`, `name`, `collapsed`, `bypass`, `solo`, `master`, `video`, `blend`
     // and `fx` are the group's, and `count` the words of how many layers it holds.
     group-row: bool,
@@ -104,28 +133,18 @@ export struct VjColumn {
     live: bool,
 }
 
-// A cell of the clip grid, as `.vj-clip` and `.vj-slot` draw it. `clip` is empty for an empty slot.
-export struct VjCell {
-    clip: string,
-    name: string,
-    // The small line under the name: the trigger, what happens at the end, the motion.
-    meta: string,
-    // The video's picture, or a generator's sketch.
-    image: image,
-    // 0 ready, 1 being read, 2 cannot be read, 3 offline.
-    state: int,
-    // The clip is on air, is queued for the next boundary of the clock, and is the one the keys act on.
-    live: bool,
-    pending: bool,
-    // While it is queued: the beats left until it starts, and how much of its launch interval that is, 1 to 0.
-    wait-beats: int,
-    wait: float,
-    selected: bool,
-    // The time the clip has left, `-MM:SS`, while it plays.
-    left: string,
-    fx: int,
-    // How far the work on its file is, 0 to 1: -1 when there is none, 2 while it cannot tell how far.
-    progress: float,
+// A row of the grid. What a launch, a fader or a frame changes is in the models: a field written here draws the whole row
+// again, with a texture and a render pass for each of its cells.
+export struct VjRow {
+    // The first deck layer under a global one: a line is drawn over it.
+    split: bool,
+    // As in its `VjLayer`.
+    group-row: bool,
+    collapsed: bool,
+    // One row.
+    layer: [VjLayer],
+    // A cell for each of `VjData.columns`.
+    cells: [VjCell],
 }
 
 // The visible clip area in logical window pixels, including its scroll offsets.
@@ -154,11 +173,9 @@ export global VjData {
     in-out property <int> external-row: -1;
     in-out property <int> external-column: -1;
     in-out property <int> external-edge: 0;
-    in-out property <[VjLayer]> layers;
+    in-out property <[VjRow]> rows;
     in-out property <[VjDeck]> decks;
     in-out property <[VjColumn]> columns;
-    // The cells of every row of `layers` by every column: `row * columns.length + column`.
-    in-out property <[VjCell]> cells;
     in-out property <[MenuEntry]> blends;
     in-out property <[MenuEntry]> transitions;
     in-out property <[MenuEntry]> menu;
@@ -1678,7 +1695,7 @@ component LayerHeader inherits Rectangle {
                 source: root.layer.image;
                 image-fit: cover;
             }
-            if root.layer.has-clip && root.layer.left != "": Rectangle {
+            if root.layer.has-clip && root.layer.play[0].left != "": Rectangle {
                 x: parent.width - self.width - 3px;
                 y: parent.height - self.height - 5px;
                 width: time.preferred-width + 6px;
@@ -1686,7 +1703,7 @@ component LayerHeader inherits Rectangle {
                 background: #00000099;
                 border-radius: 1px;
                 time := Text {
-                    text: root.layer.left;
+                    text: root.layer.play[0].left;
                     color: Theme.ink;
                     font-family: Theme.font-measure;
                     font-size: 10px;
@@ -1694,17 +1711,17 @@ component LayerHeader inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            if root.layer.bar >= 0: Rectangle {
+            if root.layer.play[0].bar >= 0: Rectangle {
                 y: parent.height - 3px;
                 height: 2px;
                 background: #00000080;
-                Rectangle { x: 0; width: parent.width * root.layer.bar; background: Theme.signal; }
+                Rectangle { x: 0; width: parent.width * root.layer.play[0].bar; background: Theme.signal; }
             }
-            if root.layer.progress >= 0: Rectangle {
+            if root.layer.progress[0] >= 0: Rectangle {
                 y: 0;
                 height: 3px;
                 background: #00000080;
-                Rectangle { x: 0; width: parent.width * root.layer.progress; background: Theme.vj-transition; }
+                Rectangle { x: 0; width: parent.width * root.layer.progress[0]; background: Theme.vj-transition; }
             }
         }
         // `.vj-tcol`: the transition fader and its mode.
@@ -1717,7 +1734,7 @@ component LayerHeader inherits Rectangle {
             which: 3;
             owner: root.layer.id;
             level: root.layer.transition;
-            progress: root.layer.progress;
+            progress: root.layer.progress[0];
             letter: "T";
             tint: Theme.vj-transition;
             label: @tr("vj.fader.transition" => "Transition between clips") + " " + round(root.layer.transition * 100) + " · " + @tr("vj.fader.reset" => "Right-click: reset");
@@ -2482,26 +2499,26 @@ component GridContent inherits Rectangle {
             width: flick.width;
             alignment: start;
             padding-bottom: 6px;
-            for layer[i] in VjData.layers: Rectangle {
-                private property <length> top: layer.split ? 8px : root.gap;
-                private property <length> h: layer.group-row || layer.collapsed ? 28px : root.row-h;
+            for row[i] in VjData.rows: Rectangle {
+                private property <length> top: row.split ? 8px : root.gap;
+                private property <length> h: row.group-row || row.collapsed ? 28px : root.row-h;
                 height: self.top + self.h;
                 private property <int> stepped: VjData.grid-row == i ? VjData.grid-serial : 0;
                 changed stepped => {
                     if self.stepped > 0 { flick.content-y = clamp(clamp(flick.content-y, -self.y, flick.height - self.y - self.height), root.min-y, 0px); }
                 }
-                if layer.split: Rectangle { y: 1px; height: 1px; background: #9bc1f166; }
-                if !layer.group-row: LayerHeader {
+                if row.split: Rectangle { y: 1px; height: 1px; background: #9bc1f166; }
+                if !row.group-row: LayerHeader {
                     x: 0px;
                     y: parent.top;
-                    layer: layer;
+                    layer: row.layer[0];
                     at: i;
                     row-h: parent.h;
                 }
-                if layer.group-row: GroupHeader {
+                if row.group-row: GroupHeader {
                     x: 0px;
                     y: parent.top;
-                    layer: layer;
+                    layer: row.layer[0];
                     at: i;
                     row-h: parent.h;
                 }
@@ -2512,21 +2529,21 @@ component GridContent inherits Rectangle {
                     width: root.width - self.x;
                     height: parent.h;
                     clip: true;
-                    if !layer.group-row: Rectangle {
+                    if !row.group-row: Rectangle {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
-                        for column[c] in VjData.columns: GridCell {
+                        for cell[c] in row.cells: GridCell {
                             x: root.scroll-x + c * (root.cell-w + 4px);
                             y: 0px;
                             width: root.cell-w;
                             height: parent.height;
-                            cell: VjData.cells[i * VjData.columns.length + c];
+                            cell: cell;
                             at-row: i;
                             at-col: c;
                             index: i * VjData.columns.length + c;
-                            folded: layer.collapsed;
+                            folded: row.collapsed;
                         }
                         EndZone {
                             x: root.scroll-x + VjData.columns.length * (root.cell-w + 4px);
@@ -2536,13 +2553,13 @@ component GridContent inherits Rectangle {
                             at-row: i;
                         }
                     }
-                    if layer.group-row: Rectangle {
+                    if row.group-row: Rectangle {
                         for column[c] in VjData.columns: GroupCell {
                             x: root.scroll-x + c * (root.cell-w + 4px);
                             y: 0px;
                             width: root.cell-w;
-                            collapsed: layer.collapsed;
-                            tip: @tr("vj.group.launch" => "Launch column {0} on the layers of {1}", column.number, layer.name);
+                            collapsed: row.collapsed;
+                            tip: @tr("vj.group.launch" => "Launch column {0} on the layers of {1}", column.number, row.layer[0].name);
                             clicked => { VjData.group-launched(i, c); }
                         }
                     }

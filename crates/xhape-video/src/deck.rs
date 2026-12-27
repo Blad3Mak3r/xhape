@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use xhape_capture::{Capture, Request};
 use xhape_cutout::{Behind, Cutout, Picture};
@@ -41,13 +41,24 @@ const WARM_PLAYERS: usize = 8;
 /// gigabytes. The least recently stopped are closed beyond this too.
 const WARM_PIXELS: u64 = 3 * 3840 * 2160;
 
+/// How long a stopped player stays open. Its decoder keeps the pictures of its busiest moment, a few
+/// dozen, so without an end an empty grid would hold as much as a full one.
+const WARM_FOR: Duration = Duration::from_secs(60);
+
 /// The longest side an SVG is drawn at: a texture's limit.
 const SVG_LONGEST: f32 = 8192.0;
 
+/// The player of a clip that stopped playing.
+struct Idle {
+    clip: String,
+    player: VideoPlayer,
+    since: Instant,
+}
+
 /// Pixels of the pictures the idle players' clips have.
-fn warm_pixels(idle: &VecDeque<(String, VideoPlayer)>) -> u64 {
+fn warm_pixels(idle: &VecDeque<Idle>) -> u64 {
     idle.iter()
-        .filter_map(|(_, player)| player.info())
+        .filter_map(|idle| idle.player.info())
         .map(|info| u64::from(info.width) * u64::from(info.height))
         .sum()
 }
@@ -193,8 +204,8 @@ pub struct VideoDeck {
     lives: HashMap<String, Live>,
     /// The people of the live inputs that a clip shows without the rest, by device name.
     people: HashMap<String, People>,
-    /// Players of clips that stopped playing, still open, the least recently stopped first, by clip id.
-    idle: VecDeque<(String, VideoPlayer)>,
+    /// Players of clips that stopped playing, still open, the least recently stopped first.
+    idle: VecDeque<Idle>,
     /// Takes the players that are no longer wanted to a thread that drops them: dropping one waits
     /// for its decoding thread, which must not happen on the render path.
     closer: Sender<VideoPlayer>,
@@ -910,8 +921,8 @@ impl VideoDeck {
     pub fn retry_failed(&mut self) {
         self.failed.clear();
         // A relinked file would be played from the old player.
-        while let Some((_, player)) = self.idle.pop_front() {
-            self.close(player);
+        while let Some(idle) = self.idle.pop_front() {
+            self.close(idle.player);
         }
     }
 
@@ -960,8 +971,9 @@ impl VideoDeck {
 
     /// Keeps a player for each `(clip, asset)`: one taken back from the idle ones when there is,
     /// else a new one that opens in the background. The players no longer wanted stay open, idle,
-    /// up to [`WARM_PLAYERS`]. Nothing here waits for FFmpeg.
+    /// up to [`WARM_PLAYERS`] and for [`WARM_FOR`]. Nothing here waits for FFmpeg.
     fn keep_players(&mut self, near: &[(&str, &str)]) {
+        self.close_cold(Instant::now());
         let gone: Vec<String> = self
             .players
             .keys()
@@ -1029,25 +1041,44 @@ impl VideoDeck {
         if player.state() == PlayerState::Failed {
             return self.close(player);
         }
-        if let Some(old) = self.idle.iter().position(|(id, _)| *id == clip) {
-            let (_, old) = self.idle.remove(old).expect("the position was just found");
-            self.close(old);
+        if let Some(old) = self.idle.iter().position(|idle| idle.clip == clip) {
+            let old = self.idle.remove(old).expect("the position was just found");
+            self.close(old.player);
         }
         // The last picture is no use to a stopped clip, and it is the largest thing the player holds.
         player.forget();
-        self.idle.push_back((clip, player));
+        self.idle.push_back(Idle {
+            clip,
+            player,
+            since: Instant::now(),
+        });
         while crowded(self.idle.len(), warm_pixels(&self.idle)) {
-            if let Some((_, oldest)) = self.idle.pop_front() {
-                self.close(oldest);
+            if let Some(oldest) = self.idle.pop_front() {
+                self.close(oldest.player);
             }
         }
+    }
+
+    /// Closes the idle players that stopped [`WARM_FOR`] or longer before `now`.
+    fn close_cold(&mut self, now: Instant) {
+        while let Some(idle) = self
+            .idle
+            .pop_front_if(|idle| now.duration_since(idle.since) >= WARM_FOR)
+        {
+            self.close(idle.player);
+        }
+    }
+
+    /// How many videos are open: those of the clips that play, and those that stopped.
+    pub fn open_players(&self) -> (usize, usize) {
+        (self.players.len(), self.idle.len())
     }
 
     /// The idle player of `clip` that plays `asset`, with no picture of where it stopped. An idle
     /// player of the clip with another asset is stale and closed.
     fn take_idle(&mut self, clip: &str, asset: &str) -> Option<VideoPlayer> {
-        let at = self.idle.iter().position(|(id, _)| id == clip)?;
-        let (_, player) = self.idle.remove(at)?;
+        let at = self.idle.iter().position(|idle| idle.clip == clip)?;
+        let Idle { player, .. } = self.idle.remove(at)?;
         if player.asset() != asset {
             self.close(player);
             return None;
@@ -1063,7 +1094,7 @@ impl Drop for VideoDeck {
             .players
             .drain()
             .map(|(_, player)| player)
-            .chain(self.idle.drain(..).map(|(_, player)| player))
+            .chain(self.idle.drain(..).map(|idle| idle.player))
             .collect();
         for player in players {
             self.close(player);
@@ -1385,7 +1416,7 @@ mod tests {
             {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline, "{clip} never opened");
+            assert!(Instant::now() < deadline, "{clip} never opened");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -1431,7 +1462,7 @@ mod tests {
         player.request(3);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while player.latest().is_none() {
-            assert!(std::time::Instant::now() < deadline, "no frame arrived");
+            assert!(Instant::now() < deadline, "no frame arrived");
             std::thread::sleep(Duration::from_millis(5));
         }
         let before = std::ptr::from_ref(player.stats());
@@ -1472,9 +1503,24 @@ mod tests {
             deck.keep_players(&[]);
         }
         assert_eq!(deck.idle.len(), WARM_PLAYERS);
-        let kept: Vec<_> = deck.idle.iter().map(|(clip, _)| clip.as_str()).collect();
+        let kept: Vec<_> = deck.idle.iter().map(|idle| idle.clip.as_str()).collect();
         assert_eq!(kept.first(), Some(&"2"), "0 and 1 were the oldest");
         assert_eq!(kept.last(), Some(&"9"));
+    }
+
+    #[test]
+    fn close_cold_should_close_only_what_stopped_long_ago() {
+        let mut deck = VideoDeck::new(|_| None);
+        for clip in ["old", "new"] {
+            deck.park(clip.into(), VideoPlayer::pending("v1"));
+        }
+        let start = deck.idle[0].since;
+        deck.idle[1].since = start + Duration::from_secs(1);
+
+        deck.close_cold(start + WARM_FOR);
+
+        assert_eq!(deck.open_players(), (0, 1));
+        assert_eq!(deck.idle[0].clip, "new");
     }
 
     fn vj() -> Vj {
@@ -1514,10 +1560,7 @@ mod tests {
                 {
                     return;
                 }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "frame {expected} did not arrive"
-                );
+                assert!(Instant::now() < deadline, "frame {expected} did not arrive");
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
@@ -1560,7 +1603,7 @@ mod tests {
             if shown.iter().all(|s| s.frame.is_some()) && !shown.is_empty() {
                 break shown;
             }
-            assert!(std::time::Instant::now() < deadline, "no picture");
+            assert!(Instant::now() < deadline, "no picture");
             std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(shown[0].layer.clip, "c");

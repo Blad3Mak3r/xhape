@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use crate::{Errors, RenderError, Screen, SharedGpu};
+use crate::{Errors, GpuMemory, RenderError, Screen, SharedGpu};
 
 /// Which frame of the show a draw is of (see [`Screen::show_frame`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,23 @@ pub(crate) struct Composer {
     screen: Screen,
     /// The frame in its textures, and the size of its composition.
     drawn: Option<(FrameId, (u32, u32))>,
+}
+
+/// What the devices that screens share hold, all together (see [`crate::GpuMemory`]).
+pub fn shared_memory() -> GpuMemory {
+    // Taken out first: reporting a device takes its time, and an opening screen waits for the list.
+    let open: Vec<_> = OPEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter_map(Weak::upgrade)
+        .collect();
+    open.iter()
+        .filter_map(|compositor| compositor.gpu.memory())
+        .fold(GpuMemory::default(), |all, one| GpuMemory {
+            reserved: all.reserved + one.reserved,
+            used: all.used + one.used,
+        })
 }
 
 pub(crate) type Lock<'a> = MutexGuard<'a, Composer>;
@@ -83,7 +100,7 @@ impl Compositor {
         if let Some(found) = found {
             return Ok(found);
         }
-        let gpu = SharedGpu::on(instance, adapter, errors)?;
+        let gpu = SharedGpu::on(instance, adapter, crate::memory::BLOCKS, errors)?;
         let compositor = Arc::new(Self {
             composer: Mutex::new(Composer {
                 screen: Screen::on_gpu(&gpu)?,

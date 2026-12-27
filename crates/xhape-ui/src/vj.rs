@@ -21,7 +21,8 @@ use xhape_project::{Project, VjOp};
 use crate::editor::rate_key;
 use crate::live::Say;
 use crate::{
-    AnalysisState, MenuEntry, MenuKind, VjCell, VjColumn, VjData, VjDeck, VjLayer, VjWindow,
+    AnalysisState, MenuEntry, MenuKind, VjCell, VjColumn, VjData, VjDeck, VjLayer, VjPlay, VjRow,
+    VjWindow,
 };
 
 /// What the clock and the meter are given on a frame, besides the project and what the grid plays.
@@ -80,6 +81,25 @@ pub(crate) fn picture(width: u32, height: u32, pixels: &[u8]) -> slint::Image {
 /// Where in a video the picture of its clip is taken, as a fraction of its length.
 pub(crate) const THUMB_AT: f64 = 0.3;
 
+/// The models of a row that a frame writes without drawing the rest of the row again.
+#[derive(Default)]
+struct RowModels {
+    cells: Rc<VecModel<VjCell>>,
+    /// One row each.
+    layer: Rc<VecModel<VjLayer>>,
+    play: Rc<VecModel<VjPlay>>,
+    progress: Rc<VecModel<f32>>,
+}
+
+/// Writes the only row of `model`, when it differs.
+fn put_only<T: Clone + PartialEq + 'static>(model: &VecModel<T>, value: T) {
+    match model.row_data(0) {
+        None => model.push(value),
+        Some(shown) if shown != value => model.set_row_data(0, value),
+        Some(_) => {}
+    }
+}
+
 fn entry(kind: MenuKind, label: String) -> MenuEntry {
     MenuEntry {
         kind,
@@ -94,10 +114,11 @@ fn entry(kind: MenuKind, label: String) -> MenuEntry {
 
 #[derive(Default)]
 pub struct VjView {
-    layers: Rc<VecModel<VjLayer>>,
+    grid_rows: Rc<VecModel<VjRow>>,
     decks: Rc<VecModel<VjDeck>>,
     columns: Rc<VecModel<VjColumn>>,
-    cells: Rc<VecModel<VjCell>>,
+    /// The models of each row of `grid_rows`.
+    models: Vec<RowModels>,
     blends: Rc<VecModel<MenuEntry>>,
     transitions: Rc<VecModel<MenuEntry>>,
     menu: Rc<VecModel<MenuEntry>>,
@@ -117,10 +138,9 @@ pub struct VjView {
 impl VjView {
     pub fn attach(&self, window: &VjWindow) {
         let data = window.global::<VjData>();
-        data.set_layers(ModelRc::from(self.layers.clone()));
+        data.set_rows(ModelRc::from(self.grid_rows.clone()));
         data.set_decks(ModelRc::from(self.decks.clone()));
         data.set_columns(ModelRc::from(self.columns.clone()));
-        data.set_cells(ModelRc::from(self.cells.clone()));
         data.set_blends(ModelRc::from(self.blends.clone()));
         data.set_transitions(ModelRc::from(self.transitions.clone()));
         data.set_menu(ModelRc::from(self.menu.clone()));
@@ -309,20 +329,20 @@ impl VjView {
         );
         self.grid = cells::cells(&project.vj, &project.videos, rows);
         let columns = self.grid.columns.len();
-        let mut flat = Vec::with_capacity(rows.len() * columns);
-        for row in &self.grid.rows {
-            for at in 0..columns {
-                flat.push(match row.get(at).and_then(Option::as_ref) {
+        self.models.resize_with(rows.len(), RowModels::default);
+        for (row, models) in self.grid.rows.iter().zip(&self.models) {
+            let cells: Vec<_> = (0..columns)
+                .map(|at| match row.get(at).and_then(Option::as_ref) {
                     Some(clip) => slint_cell(clip, library, say),
                     None => VjCell {
                         progress: -1.0,
                         ..VjCell::default()
                     },
-                });
-            }
+                })
+                .collect();
+            models.cells.set_vec(cells);
         }
-        self.looks = vec![Look::IDLE; flat.len()];
-        self.cells.set_vec(flat);
+        self.looks = vec![Look::IDLE; rows.len() * columns];
         let blend_mixers = picked_mixers(rows, false);
         let blend_mixers: Vec<&str> = blend_mixers.iter().map(String::as_str).collect();
         let listed = grid::blend_rows(&project.vj.graphs, &blend_mixers);
@@ -350,22 +370,28 @@ impl VjView {
 
     /// The rows of the layer headers, each written only when it differs from what is drawn.
     fn draw_layers(&mut self, rows: &[Row], say: &Say<'_>, force: bool) {
-        let drawn: Vec<VjLayer> = rows
-            .iter()
-            .map(|row| match row {
-                Row::Layer(layer) => self.slint_layer(layer, say),
-                Row::Group(group) => self.slint_group(group, say),
-            })
-            .collect();
-        for (at, layer) in drawn.iter().enumerate() {
-            if at >= self.layers.row_count() {
-                self.layers.push(layer.clone());
-            } else if force || self.layers.row_data(at).as_ref() != Some(layer) {
-                self.layers.set_row_data(at, layer.clone());
+        self.models.resize_with(rows.len(), RowModels::default);
+        for (at, (row, models)) in rows.iter().zip(&self.models).enumerate() {
+            let (layer, split) = match row {
+                Row::Layer(layer) => (self.slint_layer(layer, models, say), layer.split),
+                Row::Group(group) => (self.slint_group(group, models, say), false),
+            };
+            let drawn = VjRow {
+                split,
+                group_row: layer.group_row,
+                collapsed: layer.collapsed,
+                layer: ModelRc::from(models.layer.clone()),
+                cells: ModelRc::from(models.cells.clone()),
+            };
+            put_only(&models.layer, layer);
+            if at >= self.grid_rows.row_count() {
+                self.grid_rows.push(drawn);
+            } else if force || self.grid_rows.row_data(at).as_ref() != Some(&drawn) {
+                self.grid_rows.set_row_data(at, drawn);
             }
         }
-        while self.layers.row_count() > drawn.len() {
-            self.layers.remove(self.layers.row_count() - 1);
+        while self.grid_rows.row_count() > rows.len() {
+            self.grid_rows.remove(self.grid_rows.row_count() - 1);
         }
     }
 
@@ -408,7 +434,7 @@ impl VjView {
                     _ => Look::IDLE,
                 };
                 if self.looks.get(at) != Some(&look)
-                    && let Some(mut cell) = self.cells.row_data(at)
+                    && let Some(mut cell) = self.models[r].cells.row_data(c)
                 {
                     cell.live = look.live;
                     cell.pending = look.wait.is_some();
@@ -417,7 +443,7 @@ impl VjView {
                     cell.selected = look.selected;
                     cell.left = look.left.as_str().into();
                     cell.progress = look.progress;
-                    self.cells.set_row_data(at, cell);
+                    self.models[r].cells.set_row_data(c, cell);
                     self.looks[at] = look;
                 }
                 at += 1;
@@ -438,7 +464,15 @@ impl VjView {
         }
     }
 
-    fn slint_layer(&self, row: &LayerRow, say: &Say<'_>) -> VjLayer {
+    fn slint_layer(&self, row: &LayerRow, models: &RowModels, say: &Say<'_>) -> VjLayer {
+        put_only(&models.progress, row.progress.unwrap_or(-1.0));
+        put_only(
+            &models.play,
+            VjPlay {
+                bar: row.bar.unwrap_or(-1.0),
+                left: row.left.clone().unwrap_or_default().into(),
+            },
+        );
         VjLayer {
             id: row.id.as_str().into(),
             number: row.number as i32,
@@ -471,13 +505,11 @@ impl VjView {
             audio: row.audio,
             video: row.video,
             transition: row.transition,
-            progress: row.progress.unwrap_or(-1.0),
-            bar: row.bar.unwrap_or(-1.0),
-            left: row.left.clone().unwrap_or_default().into(),
+            progress: ModelRc::from(models.progress.clone()),
+            play: ModelRc::from(models.play.clone()),
             blend: row_of(&self.blend_rows, &row.pick),
             playing: row.playing,
             stopping: row.stopping,
-            split: row.split,
             group_row: false,
             count: Default::default(),
             depth: row.depth as i32,
@@ -490,14 +522,14 @@ impl VjView {
             image: row
                 .clip_id
                 .as_deref()
-                .and_then(|id| self.cells.iter().find(|cell| cell.clip == id))
+                .and_then(|id| models.cells.iter().find(|cell| cell.clip == id))
                 .map(|cell| cell.image)
                 .unwrap_or_default(),
         }
     }
 
     /// A group's header row: the fields it shares with a layer's, and the count of its layers.
-    fn slint_group(&self, row: &GroupRow, say: &Say<'_>) -> VjLayer {
+    fn slint_group(&self, row: &GroupRow, models: &RowModels, say: &Say<'_>) -> VjLayer {
         VjLayer {
             id: row.id.as_str().into(),
             number: row.number as i32,
@@ -518,13 +550,11 @@ impl VjView {
             audio: 1.0,
             video: row.video,
             transition: 0.0,
-            progress: -1.0,
-            bar: -1.0,
-            left: Default::default(),
+            progress: ModelRc::from(models.progress.clone()),
+            play: ModelRc::from(models.play.clone()),
             blend: row_of(&self.blend_rows, &row.pick),
             playing: row.playing,
             stopping: row.playing && !row.can_stop,
-            split: false,
             group_row: true,
             count: if row.layers == 1 {
                 (say.plain)(grid::group_layers_key(1))

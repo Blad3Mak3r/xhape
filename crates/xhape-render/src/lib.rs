@@ -20,7 +20,7 @@ pub mod post;
 
 pub use capture::{Captured, monitor_texture};
 pub use composite::{composite, composite_items, composite_post};
-pub use compositor::FrameId;
+pub use compositor::{FrameId, shared_memory};
 pub use effects::{Effects, Time};
 pub use graph::{time_generator, validate_graph, validate_graph_library};
 pub use mapped::{map_screen, map_screen_from};
@@ -33,6 +33,7 @@ pub mod isf;
 pub use graph_effects::GraphEffects;
 
 mod geometry;
+mod memory;
 mod pipelines;
 mod projection;
 mod shared;
@@ -43,6 +44,7 @@ mod ycocg;
 mod yuv;
 
 pub use geometry::*;
+pub use memory::GpuMemory;
 use pipelines::*;
 pub use projection::Projection;
 pub use timing::{DrawStats, ImportRefusal};
@@ -253,6 +255,8 @@ pub struct Screen {
     shared: shared::Shared,
     /// The texture of each layer, from the bottom.
     pictures: Vec<Option<Uploaded>>,
+    /// Since when the pictures and the composition are not drawn (see [`memory`]).
+    idle: memory::Idle,
     route_size: (u32, u32),
     routes: Vec<Option<std::sync::Arc<compose::RouteTexture>>>,
     ordered_effects: Option<graph_effects::Renderer>,
@@ -425,6 +429,7 @@ const TIMESTAMPS: wgpu::Features =
 /// errors (which go to `errors`).
 fn request_device(
     adapter: &wgpu::Adapter,
+    memory_hints: wgpu::MemoryHints,
     errors: &Errors,
 ) -> Result<
     (
@@ -446,6 +451,7 @@ fn request_device(
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("xhape-render"),
         required_features,
+        memory_hints,
         ..Default::default()
     }))?;
     if let Some(luid) = shared::adapter_luid(&device) {
@@ -498,20 +504,21 @@ fn best_adapter(
 }
 
 impl SharedGpu {
-    /// Opens the best adapter and a device on it, as a screen of its own would.
+    /// Opens the best adapter and a device on it for the UI to draw on.
     pub fn request() -> Result<Self, RenderError> {
         let instance = new_instance();
         let adapter = best_adapter(&instance, None)?;
-        Self::on(instance, adapter, Errors::default())
+        Self::on(instance, adapter, memory::UI_BLOCKS, Errors::default())
     }
 
-    /// Opens a device on `adapter`, whose errors go to `errors`.
+    /// Opens a device on `adapter` that takes the blocks of `memory_hints`, whose errors go to `errors`.
     fn on(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
+        memory_hints: wgpu::MemoryHints,
         errors: Errors,
     ) -> Result<Self, RenderError> {
-        let (device, queue, lost) = request_device(&adapter, &errors)?;
+        let (device, queue, lost) = request_device(&adapter, memory_hints, &errors)?;
         Ok(Self {
             instance,
             adapter,
@@ -607,7 +614,12 @@ impl Screen {
     pub fn offscreen() -> Result<Self, RenderError> {
         let instance = new_instance();
         let adapter = best_adapter(&instance, None)?;
-        Self::on_gpu(&SharedGpu::on(instance, adapter, Errors::default())?)
+        Self::on_gpu(&SharedGpu::on(
+            instance,
+            adapter,
+            memory::BLOCKS,
+            Errors::default(),
+        )?)
     }
 
     /// A screen as [`Screen::offscreen`] makes, that can show the composition other screens show
@@ -636,7 +648,10 @@ impl Screen {
             let gpu = compositor.gpu.clone();
             (Some(compositor), gpu)
         } else {
-            (None, SharedGpu::on(instance, adapter, errors)?)
+            (
+                None,
+                SharedGpu::on(instance, adapter, memory::BLOCKS, errors)?,
+            )
         };
         let mut screen = Self::build(&gpu, surface.take(), size, frame_latency)?;
         screen.compositor = compositor;
@@ -673,7 +688,7 @@ impl Screen {
         let mut fresh = if self.is_sharing() {
             Self::sharing(instance, adapter, &mut self.surface, size, latency, errors)?
         } else {
-            let gpu = SharedGpu::on(instance, adapter, errors)?;
+            let gpu = SharedGpu::on(instance, adapter, memory::BLOCKS, errors)?;
             Self::build(&gpu, self.surface.take(), size, latency)?
         };
         fresh.window = self.window.take();
@@ -827,6 +842,7 @@ impl Screen {
             ycocg: None,
             shared: Default::default(),
             pictures: (0..MAX_DRAW_SLOTS).map(|_| None).collect(),
+            idle: Default::default(),
             route_size: (0, 0),
             routes: Vec::new(),
             ordered_effects: None,
@@ -1083,6 +1099,7 @@ impl Screen {
             .saturating_sub(slot_limit);
         let mut slot = 0;
         let mut graph_drawn = [false; MAX_DRAW_SLOTS];
+        let mut drawn = [false; MAX_DRAW_SLOTS];
         for item in items {
             let (pictures, group) = match item {
                 Item::Picture(picture) => (std::slice::from_ref(picture), None),
@@ -1120,6 +1137,7 @@ impl Screen {
                             None => self.upload(at, *picture, encoder),
                         });
                 if ready {
+                    drawn[at] = true;
                     let (source, size, block) = if let Some(route) = &route {
                         (
                             graph_effects::Source {
@@ -1265,6 +1283,7 @@ impl Screen {
                 program.release();
             }
         }
+        self.release_idle(drawn, std::time::Instant::now());
         Staged { steps, program }
     }
 
@@ -1323,7 +1342,8 @@ impl Screen {
         let Some((composer, id)) = composer else {
             // Black takes no composition, whose pipelines may take a moment to make the first time.
             let drawn = self.compose.as_ref().is_some_and(|c| c.is_drawn());
-            if items.is_empty() && post.is_empty() && !drawn {
+            let empty = items.is_empty() && post.is_empty();
+            if empty && !drawn {
                 return None;
             }
             let started = std::time::Instant::now();
@@ -1334,6 +1354,7 @@ impl Screen {
             self.crisp = items.iter().any(Item::nearest);
             self.stats.encode += staged_at.elapsed();
             self.stats.compositions += u32::from(!items.is_empty());
+            self.release_empty(empty, std::time::Instant::now());
             return None;
         };
         self.release_composition();
@@ -1749,7 +1770,7 @@ impl Screen {
                         yuv: Some(&mut self.yuv),
                         shared: Some(&mut self.shared),
                         wide: self.wide_textures,
-                        slot: MAX_DRAW_SLOTS + slot * xhape_project::graph::MAX_MEDIA_NODES,
+                        slot: memory::media_slots(slot).start,
                     },
                 ),
                 post.graph_signals,
