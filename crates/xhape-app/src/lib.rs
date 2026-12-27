@@ -17,6 +17,7 @@ pub mod live;
 pub mod live_view;
 pub mod luts;
 pub mod media;
+pub mod memory;
 pub mod messages;
 pub mod modulation;
 pub mod osc_api;
