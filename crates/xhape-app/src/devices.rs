@@ -21,6 +21,11 @@ impl App {
         list_midi()
     }
 
+    /// Whether Xhape's own MIDI port comes from the preview of Windows MIDI Services it ships.
+    pub fn devices_midi_preview(&self) -> bool {
+        xhape_engine::virtual_port::uses_preview()
+    }
+
     /// The audio device a project's name hint refers to on `driver`, or `None` when it is not
     /// connected.
     pub fn devices_find_audio(&self, name: &str, driver: Option<&str>) -> Option<AudioDevice> {

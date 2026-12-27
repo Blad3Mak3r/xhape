@@ -18,6 +18,8 @@ export global AboutState {
     in-out property <bool> visible;
     in property <bool> animate-transitions: true;
     in property <string> version;
+    // Its MIDI port comes from Microsoft's preview, whose terms ask to say so.
+    in property <bool> midi-preview;
     in property <UpdateView> update;
     callback check-update();
     callback install-update();
@@ -225,6 +227,13 @@ component AboutModal inherits ModalFrame {
             }
             Text {
                 text: @tr("about.trademark" => "Xhape™ and the Xhape logo are trademarks of {0}.", "Juan Luis Caro Benito");
+                color: Theme.ink-faint;
+                font-size: Theme.text-legend;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+            if AboutState.midi-preview: Text {
+                text: @tr("about.midiPreview" => "The virtual MIDI port uses a preview version of Windows MIDI Services.");
                 color: Theme.ink-faint;
                 font-size: Theme.text-legend;
                 wrap: word-wrap;

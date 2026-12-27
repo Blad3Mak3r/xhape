@@ -4207,6 +4207,10 @@ msgctxt "about.trademark"
 msgid "Xhape™ and the Xhape logo are trademarks of {0}."
 msgstr "Xhape™ y el logotipo de Xhape son marcas de {0}."
 
+msgctxt "about.midiPreview"
+msgid "The virtual MIDI port uses a preview version of Windows MIDI Services."
+msgstr "El puerto MIDI virtual usa una versión preliminar de Windows MIDI Services."
+
 msgctxt "about.close"
 msgid "Close"
 msgstr "Cerrar"

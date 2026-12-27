@@ -906,6 +906,7 @@ impl Shell {
                     return;
                 }
                 about.set_version(env!("CARGO_PKG_VERSION").into());
+                about.set_midi_preview(self.app.devices_midi_preview());
                 if let Some(update) = self.about_update.borrow().clone() {
                     about.set_update(update);
                 }
