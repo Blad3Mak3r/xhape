@@ -763,9 +763,10 @@ impl VideoFile {
         let copied;
         // SAFETY: `picture` is a valid frame; its `hw_frames_ctx` is only read.
         let picture = if unsafe { (*picture.as_ptr()).hw_frames_ctx.is_null() } {
-            // FFmpeg goes on on the CPU by itself when the GPU cannot take this stream; a D3D12VA
-            // decoder that did is an error, so that D3D11VA gets its turn (see `Self::frame`).
-            if self.decoding == Decoding::Hardware(D3D12) {
+            // FFmpeg goes on on the CPU by itself when the GPU cannot take this stream, with the one
+            // thread that a GPU needs. That is an error, so that the next GPU decoder gets its turn or
+            // the CPU all its threads (see `Self::frame`). A still image cannot be read twice.
+            if self.decoding == Decoding::Hardware(D3D12) || (self.gpu && self.info.frames > 1) {
                 return Err(ffmpeg_next::Error::DecoderNotFound.into());
             }
             self.decoding = Decoding::Software;
@@ -781,6 +782,7 @@ impl VideoFile {
             if result < 0 {
                 return Err(ffmpeg_next::Error::from(result).into());
             }
+            keep_colours(picture, &mut memory);
             copied = memory;
             &copied
         };
@@ -838,6 +840,7 @@ impl VideoFile {
                 },
             )?),
         };
+        read_colours(scaler, picture);
         let mut rgba = frame::Video::empty();
         scaler.run(picture, &mut rgba)?;
         let packed = pack_rows(rgba.data(0), rgba.stride(0), row, height as usize);
@@ -904,6 +907,67 @@ fn yuv_frame(index: u64, picture: &frame::Video) -> Option<Frame> {
         shared: None,
         alpha: false,
     })
+}
+
+/// Copies to `memory` how the colours of `picture` are read: a copy from the GPU carries only its samples.
+fn keep_colours(picture: &frame::Video, memory: &mut frame::Video) {
+    memory.set_color_space(picture.color_space());
+    memory.set_color_range(picture.color_range());
+}
+
+/// Has `scaler` read the colours of a YUV `picture` as [`yuv_format`] says, like the GPU does. By
+/// itself it takes every picture for BT.601.
+fn read_colours(scaler: &mut Scaler, picture: &frame::Video) {
+    use ffmpeg_next::ffi;
+    use xhape_core::{YuvMatrix, YuvRange};
+    // SAFETY: the descriptors are static; an unknown format has none.
+    let descriptor = unsafe { ffi::av_pix_fmt_desc_get(picture.format().into()).as_ref() };
+    if descriptor
+        .is_none_or(|d| d.nb_components < 3 || d.flags & ffi::AV_PIX_FMT_FLAG_RGB as u64 != 0)
+    {
+        return;
+    }
+    let format = yuv_format(
+        picture.color_space(),
+        picture.color_range(),
+        picture.height(),
+        false,
+    );
+    let matrix = match format.matrix {
+        YuvMatrix::Bt601 => ffi::SWS_CS_ITU601,
+        YuvMatrix::Bt709 => ffi::SWS_CS_ITU709,
+        YuvMatrix::Bt2020 => ffi::SWS_CS_BT2020,
+    };
+    let (mut from, mut to) = (std::ptr::null_mut(), std::ptr::null_mut());
+    let (mut from_full, mut to_full) = (0, 0);
+    let (mut brightness, mut contrast, mut saturation) = (0, 0, 0);
+    // SAFETY: the context is valid and the tables are static or its own. swscale does nothing when
+    // the values are those it has.
+    unsafe {
+        let context = scaler.as_mut_ptr();
+        if ffi::sws_getColorspaceDetails(
+            context,
+            &mut from,
+            &mut from_full,
+            &mut to,
+            &mut to_full,
+            &mut brightness,
+            &mut contrast,
+            &mut saturation,
+        ) >= 0
+        {
+            ffi::sws_setColorspaceDetails(
+                context,
+                ffi::sws_getCoefficients(matrix),
+                i32::from(format.range == YuvRange::Full),
+                to,
+                to_full,
+                brightness,
+                contrast,
+                saturation,
+            );
+        }
+    }
 }
 
 /// How to read a picture's colours: the matrix and range it says, and when it says nothing, BT.709
@@ -1343,6 +1407,73 @@ mod tests {
         assert_eq!(&rgba[16..20], [0, 0, 0, 255]);
         let rgb = frame::Video::new(Pixel::RGBA, 2, 2);
         assert!(yuv_frame(0, &rgb).is_none());
+    }
+
+    /// A picture is the same colour whether the GPU decodes it (NV12, read by a shader) or the CPU
+    /// (planar, read by swscale).
+    #[test]
+    fn swscale_should_read_the_colours_as_the_gpu_does() {
+        use ffmpeg_next::color::{Range, Space};
+        for (space, range, height) in [
+            (Space::BT709, Range::MPEG, 64),
+            (Space::SMPTE170M, Range::MPEG, 64),
+            (Space::BT2020NCL, Range::MPEG, 64),
+            (Space::BT709, Range::JPEG, 64),
+            (Space::Unspecified, Range::Unspecified, 720),
+        ] {
+            let filled = |format, planes: &[&[u8]]| {
+                let mut picture = frame::Video::new(format, 64, height);
+                picture.set_color_space(space);
+                picture.set_color_range(range);
+                for (plane, samples) in planes.iter().enumerate() {
+                    let data = picture.data_mut(plane);
+                    for (at, byte) in data.iter_mut().enumerate() {
+                        *byte = samples[at % samples.len()];
+                    }
+                }
+                picture
+            };
+            let gpu = filled(Pixel::NV12, &[&[120], &[90, 170]]);
+            let cpu = filled(Pixel::YUV420P, &[&[120], &[90], &[170]]);
+            let expected = yuv_frame(0, &gpu).expect("NV12 is a YUV picture");
+            let expected = expected.rgba();
+            let mut scaler = Scaler::get(
+                Pixel::YUV420P,
+                64,
+                height,
+                Pixel::RGBA,
+                64,
+                height,
+                Flags::BILINEAR,
+            )
+            .unwrap();
+            // Twice, as the scaler is kept from one frame to the next.
+            for _ in 0..2 {
+                read_colours(&mut scaler, &cpu);
+                let mut rgba = frame::Video::empty();
+                scaler.run(&cpu, &mut rgba).unwrap();
+                for (a, b) in rgba.data(0)[..4].iter().zip(&expected[..4]) {
+                    assert!(
+                        a.abs_diff(*b) <= 2,
+                        "{space:?} {range:?} {height}: {:?} is not {:?}",
+                        &rgba.data(0)[..4],
+                        &expected[..4]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_from_the_gpu_should_keep_how_its_colours_are_read() {
+        use ffmpeg_next::color::{Range, Space};
+        let mut picture = frame::Video::new(Pixel::NV12, 16, 16);
+        picture.set_color_space(Space::SMPTE170M);
+        picture.set_color_range(Range::JPEG);
+        let mut memory = frame::Video::new(Pixel::NV12, 16, 16);
+        keep_colours(&picture, &mut memory);
+        assert_eq!(memory.color_space(), Space::SMPTE170M);
+        assert_eq!(memory.color_range(), Range::JPEG);
     }
 
     /// Timing of the two ways a 4K NV12 frame reaches the GPU: `cargo test --release -- --ignored

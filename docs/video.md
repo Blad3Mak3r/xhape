@@ -64,8 +64,8 @@ that sends and receives a picture needs the runtime: `cargo test -p xhape-ndi --
   and that the codec supports is handed to FFmpeg (`hw_device_ctx`, with 4 extra surfaces for the frames kept while one
   is chosen). Each frame is copied from the GPU (`av_hwframe_transfer_data`) and converted to RGBA as before. When
   FFmpeg cannot take the stream on the GPU (a profile the GPU lacks, such as 4:2:2 or lossless) it goes on on the CPU by
-  itself, and a decode error on the GPU reopens the decoder on the CPU and tries the frame again; either way the file
-  stays on the CPU from then on. On Windows D3D12VA comes first (see [diagnostics](diagnostics.md)), except, with
+  itself with one thread; that, or a decode error on the GPU, reopens the decoder on the CPU with all its threads and
+  tries the frame again, and the file stays on the CPU from then on. On Windows D3D12VA comes first (see [diagnostics](diagnostics.md)), except, with
   FFmpeg before 9.1, for HEVC coded in more lines than it makes the texture for (2176 for 2160, as NVENC does), which
   would lose the GPU for the whole app. `decoding()` says which it is. Probing and thumbnails use `open`, on the CPU.
   Resolume DXV in its DXT1 ("Normal Quality") and DXT5 ("High Quality", with alpha) variants, at a size that is a

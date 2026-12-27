@@ -127,25 +127,41 @@ pub fn cells(vj: &Vj, videos: &[VideoAsset], rows: &[Row]) -> Cells {
                             clip.column.as_deref() == Some(column.as_str())
                         }
                     })?;
-                    Some(ClipCell {
-                        id: clip.id.clone(),
-                        label: clip_label(clip, videos, &vj.graphs),
-                        asset: (!clip.asset.is_empty()).then(|| clip.asset.clone()),
-                        thumbnail: clip.thumbnail,
-                        swatch: clip
-                            .generator
-                            .as_ref()
-                            .map(|generator| swatch(generator, &vj.graphs)),
-                        trigger: clip.trigger,
-                        playback: clip.playback,
-                        motion: motion(clip),
-                        effects: clip.effects.len(),
-                    })
+                    Some(cell(vj, videos, clip))
                 })
                 .collect()
         })
         .collect();
     Cells { columns, rows }
+}
+
+/// The cell of `clip`, of `vj` with its master colours resolved.
+fn cell(vj: &Vj, videos: &[VideoAsset], clip: &Clip) -> ClipCell {
+    ClipCell {
+        id: clip.id.clone(),
+        label: clip_label(clip, videos, &vj.graphs),
+        asset: (!clip.asset.is_empty()).then(|| clip.asset.clone()),
+        thumbnail: clip.thumbnail,
+        swatch: clip
+            .generator
+            .as_ref()
+            .map(|generator| swatch(generator, &vj.graphs)),
+        trigger: clip.trigger,
+        playback: clip.playback,
+        motion: motion(clip),
+        effects: clip.effects.len(),
+    }
+}
+
+/// The cell of the clip `id`, on whatever deck it is.
+pub fn clip_cell(vj: &Vj, videos: &[VideoAsset], id: &str) -> Option<ClipCell> {
+    let resolved = xhape_project::vj::resolved(vj);
+    let clip = resolved
+        .layers
+        .iter()
+        .flat_map(|layer| &layer.clips)
+        .find(|clip| clip.id == id)?;
+    Some(cell(&resolved, videos, clip))
 }
 
 /// What shows on a cell of a clip that does not play forwards at its own speed.
