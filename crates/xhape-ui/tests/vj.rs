@@ -278,7 +278,7 @@ fn cascading_menus_should_keep_the_menubar_reachable() {
 // Exercise the actual grid without a project, video decoder or GPU.
 fn interaction_grid() -> (VjWindow, Rc<MinimalSoftwareWindow>) {
     use slint::{Image, ModelRc, SharedPixelBuffer, VecModel};
-    use xhape_ui::{DockData, DockLeaf, VjCell, VjColumn, VjLayer};
+    use xhape_ui::{DockData, DockLeaf, VjCell, VjColumn, VjLayer, VjRow};
 
     slint::platform::set_platform(Box::new(Headless)).unwrap();
     let window = VjWindow::new().unwrap();
@@ -328,9 +328,13 @@ fn interaction_grid() -> (VjWindow, Rc<MinimalSoftwareWindow>) {
             ..Default::default()
         },
     ]));
-    data.set_layers(ModelRc::new(VecModel::from(vec![VjLayer {
+    let layer = VjLayer {
         id: "layer".into(),
         name: "Hover test layer".into(),
+        ..Default::default()
+    };
+    data.set_rows(ModelRc::new(VecModel::from(vec![VjRow {
+        layer: ModelRc::new(VecModel::from(vec![layer])),
         cells,
         ..Default::default()
     }])));
@@ -339,12 +343,13 @@ fn interaction_grid() -> (VjWindow, Rc<MinimalSoftwareWindow>) {
 }
 
 /// Layers with no clip in any of their cells.
-fn empty_layers(layers: usize, columns: usize) -> slint::ModelRc<xhape_ui::VjLayer> {
+fn empty_layers(layers: usize, columns: usize) -> slint::ModelRc<xhape_ui::VjRow> {
     use slint::{ModelRc, VecModel};
-    use xhape_ui::{VjCell, VjLayer};
+    use xhape_ui::{VjCell, VjLayer, VjRow};
 
     let rows: Vec<_> = (0..layers)
-        .map(|_| VjLayer {
+        .map(|_| VjRow {
+            layer: ModelRc::new(VecModel::from(vec![VjLayer::default()])),
             cells: ModelRc::new(VecModel::from(vec![VjCell::default(); columns])),
             ..Default::default()
         })
@@ -352,11 +357,19 @@ fn empty_layers(layers: usize, columns: usize) -> slint::ModelRc<xhape_ui::VjLay
     ModelRc::new(VecModel::from(rows))
 }
 
+/// What the header of each row shows, top first.
+fn headers(data: &VjData<'_>) -> Vec<xhape_ui::VjLayer> {
+    data.get_rows()
+        .iter()
+        .map(|row| row.layer.row_data(0).unwrap())
+        .collect()
+}
+
 /// The cells of every row, top first.
 fn grid_cells(data: &VjData<'_>) -> Vec<xhape_ui::VjCell> {
-    data.get_layers()
+    data.get_rows()
         .iter()
-        .flat_map(|layer| layer.cells.iter().collect::<Vec<_>>())
+        .flat_map(|row| row.cells.iter().collect::<Vec<_>>())
         .collect()
 }
 
@@ -373,7 +386,7 @@ fn grid_reserves_space_only_for_overflowing_axes() {
             VjColumn::default();
             columns
         ])));
-        data.set_layers(empty_layers(layers, columns));
+        data.set_rows(empty_layers(layers, columns));
         slint::platform::update_timers_and_animations();
         surface.draw_if_needed(|renderer| {
             renderer.render(&mut pixels, 1280);
@@ -407,7 +420,7 @@ fn dragging_the_grid_scrollbars_moves_only_the_requested_axis() {
     let (window, surface) = interaction_grid();
     let data = window.global::<VjData>();
     data.set_columns(ModelRc::new(VecModel::from(vec![VjColumn::default(); 31])));
-    data.set_layers(empty_layers(12, 31));
+    data.set_rows(empty_layers(12, 31));
     let mut pixels = vec![Rgb8Pixel::default(); 1280 * 800];
     slint::platform::update_timers_and_animations();
     surface.draw_if_needed(|renderer| {
@@ -533,7 +546,7 @@ fn occupied_inactive_clips_should_show_an_outline_on_hover() {
         let size = element.size();
         (p.x + size.width / 2.0, p.y, size.height)
     };
-    let cells = data.get_layers().row_data(0).unwrap().cells;
+    let cells = data.get_rows().row_data(0).unwrap().cells;
     for size in 0..3 {
         data.set_clip_size(size);
         move_to(1.0, 1.0);
@@ -682,7 +695,7 @@ fn the_vj_screen_of_a_show_should_draw() {
         &say,
     );
     let data = window.global::<VjData>();
-    let rows: Vec<_> = data.get_layers().iter().collect();
+    let rows = headers(&data);
     assert_eq!(rows.iter().filter(|row| row.group_row).count(), 1);
     assert_eq!(
         rows.iter()
@@ -708,7 +721,7 @@ fn the_vj_screen_of_a_show_should_draw() {
         )
         .unwrap();
     draw(&mut view, &state.project);
-    assert_eq!(window.global::<VjData>().get_layers().row_count(), 2);
+    assert_eq!(window.global::<VjData>().get_rows().row_count(), 2);
     shoot(1920, 1080, "v1-group-folded.png");
 }
 
@@ -724,7 +737,7 @@ fn clip_grid(
     use xhape_app::vj_view::cells::{Library, Selection};
     let data = window.global::<VjData>();
     let columns = data.get_columns().row_count();
-    let rows = data.get_layers().row_count();
+    let rows = data.get_rows().row_count();
     assert_eq!(grid_cells(&data).len(), rows * columns);
     let clips: Vec<String> = project
         .vj
@@ -738,6 +751,7 @@ fn clip_grid(
         .count();
     assert_eq!(filled, clips.len(), "a cell for each clip, in its column");
     let Some(first) = clips.first() else { return };
+    let grid: Vec<_> = data.get_rows().iter().collect();
     let play = app.vj_launch(first).unwrap();
     let library = Library::default();
     let selection = Selection::clip(clips.last().unwrap());
@@ -751,12 +765,15 @@ fn clip_grid(
     let lit = cells.iter().filter(|c| c.live).count();
     assert_eq!(lit, 1, "the launched clip is on air");
     assert_eq!(cells.iter().filter(|c| c.selected).count(), 1);
+    assert!(
+        grid == data.get_rows().iter().collect::<Vec<_>>(),
+        "a launch writes no row, which would draw every cell of it again"
+    );
     shoot(1920, 1080, "v2-grid.png");
     shoot(1366, 768, "v2-grid-compact.png");
 
-    // The clip moves on: its cell and the time in its header are written, and no row, which would draw every cell of
-    // it again.
-    let before: Vec<_> = data.get_layers().iter().collect();
+    // The clip moves on: its cell and the time in its header are written, and nothing else of the row.
+    let before = headers(&data);
     let mut later = play.clone();
     for playing in &mut later.playing {
         playing.progress = Some(0.5);
@@ -764,8 +781,8 @@ fn clip_grid(
         playing.transition = Some(0.25);
     }
     view.draw(window, project, &later, &inputs, say);
-    let after: Vec<_> = data.get_layers().iter().collect();
-    assert!(before == after, "a frame writes no row");
+    let after = headers(&data);
+    assert!(before == after, "a frame writes no header");
     let row = after.iter().find(|row| row.playing).unwrap();
     assert_eq!(row.play.row_data(0).unwrap().bar, 0.5);
     assert_eq!(row.progress.row_data(0), Some(0.25));

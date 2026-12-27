@@ -21,7 +21,8 @@ use xhape_project::{Project, VjOp};
 use crate::editor::rate_key;
 use crate::live::Say;
 use crate::{
-    AnalysisState, MenuEntry, MenuKind, VjCell, VjColumn, VjData, VjDeck, VjLayer, VjPlay, VjWindow,
+    AnalysisState, MenuEntry, MenuKind, VjCell, VjColumn, VjData, VjDeck, VjLayer, VjPlay, VjRow,
+    VjWindow,
 };
 
 /// What the clock and the meter are given on a frame, besides the project and what the grid plays.
@@ -85,6 +86,7 @@ pub(crate) const THUMB_AT: f64 = 0.3;
 struct RowModels {
     cells: Rc<VecModel<VjCell>>,
     /// One row each.
+    layer: Rc<VecModel<VjLayer>>,
     play: Rc<VecModel<VjPlay>>,
     progress: Rc<VecModel<f32>>,
 }
@@ -112,10 +114,10 @@ fn entry(kind: MenuKind, label: String) -> MenuEntry {
 
 #[derive(Default)]
 pub struct VjView {
-    layers: Rc<VecModel<VjLayer>>,
+    grid_rows: Rc<VecModel<VjRow>>,
     decks: Rc<VecModel<VjDeck>>,
     columns: Rc<VecModel<VjColumn>>,
-    /// The models of each row of `layers`.
+    /// The models of each row of `grid_rows`.
     models: Vec<RowModels>,
     blends: Rc<VecModel<MenuEntry>>,
     transitions: Rc<VecModel<MenuEntry>>,
@@ -136,7 +138,7 @@ pub struct VjView {
 impl VjView {
     pub fn attach(&self, window: &VjWindow) {
         let data = window.global::<VjData>();
-        data.set_layers(ModelRc::from(self.layers.clone()));
+        data.set_rows(ModelRc::from(self.grid_rows.clone()));
         data.set_decks(ModelRc::from(self.decks.clone()));
         data.set_columns(ModelRc::from(self.columns.clone()));
         data.set_blends(ModelRc::from(self.blends.clone()));
@@ -369,23 +371,27 @@ impl VjView {
     /// The rows of the layer headers, each written only when it differs from what is drawn.
     fn draw_layers(&mut self, rows: &[Row], say: &Say<'_>, force: bool) {
         self.models.resize_with(rows.len(), RowModels::default);
-        let drawn: Vec<VjLayer> = rows
-            .iter()
-            .zip(&self.models)
-            .map(|(row, models)| match row {
-                Row::Layer(layer) => self.slint_layer(layer, models, say),
-                Row::Group(group) => self.slint_group(group, models, say),
-            })
-            .collect();
-        for (at, layer) in drawn.iter().enumerate() {
-            if at >= self.layers.row_count() {
-                self.layers.push(layer.clone());
-            } else if force || self.layers.row_data(at).as_ref() != Some(layer) {
-                self.layers.set_row_data(at, layer.clone());
+        for (at, (row, models)) in rows.iter().zip(&self.models).enumerate() {
+            let (layer, split) = match row {
+                Row::Layer(layer) => (self.slint_layer(layer, models, say), layer.split),
+                Row::Group(group) => (self.slint_group(group, models, say), false),
+            };
+            let drawn = VjRow {
+                split,
+                group_row: layer.group_row,
+                collapsed: layer.collapsed,
+                layer: ModelRc::from(models.layer.clone()),
+                cells: ModelRc::from(models.cells.clone()),
+            };
+            put_only(&models.layer, layer);
+            if at >= self.grid_rows.row_count() {
+                self.grid_rows.push(drawn);
+            } else if force || self.grid_rows.row_data(at).as_ref() != Some(&drawn) {
+                self.grid_rows.set_row_data(at, drawn);
             }
         }
-        while self.layers.row_count() > drawn.len() {
-            self.layers.remove(self.layers.row_count() - 1);
+        while self.grid_rows.row_count() > rows.len() {
+            self.grid_rows.remove(self.grid_rows.row_count() - 1);
         }
     }
 
@@ -501,11 +507,9 @@ impl VjView {
             transition: row.transition,
             progress: ModelRc::from(models.progress.clone()),
             play: ModelRc::from(models.play.clone()),
-            cells: ModelRc::from(models.cells.clone()),
             blend: row_of(&self.blend_rows, &row.pick),
             playing: row.playing,
             stopping: row.stopping,
-            split: row.split,
             group_row: false,
             count: Default::default(),
             depth: row.depth as i32,
@@ -548,11 +552,9 @@ impl VjView {
             transition: 0.0,
             progress: ModelRc::from(models.progress.clone()),
             play: ModelRc::from(models.play.clone()),
-            cells: ModelRc::from(models.cells.clone()),
             blend: row_of(&self.blend_rows, &row.pick),
             playing: row.playing,
             stopping: row.playing && !row.can_stop,
-            split: false,
             group_row: true,
             count: if row.layers == 1 {
                 (say.plain)(grid::group_layers_key(1))
