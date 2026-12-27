@@ -1066,8 +1066,9 @@ fn open_decoder(
 ) -> Result<(decoder::Video, Decoding), VideoError> {
     let mut context = CodecContext::from_parameters(parameters.clone())?;
     threaded(&mut context);
+    let try_d3d12 = d3d12 && !coded_beyond_texture(&parameters);
     let device = (accelerate && !gpu_cannot_decode(&context))
-        .then(|| gpu_device(context.id(), d3d12))
+        .then(|| gpu_device(context.id(), try_d3d12))
         .flatten();
     let Some((device, name)) = device else {
         return Ok((context.decoder().video()?, Decoding::Software));
@@ -1116,6 +1117,37 @@ fn gpu_cannot_decode(context: &CodecContext) -> bool {
     // SAFETY: the context is valid; `profile` is a plain field.
     let profile = unsafe { (*context.as_ptr()).profile };
     context.id() == codec::Id::H264 && UNSUPPORTED.contains(&profile)
+}
+
+/// Whether the pictures of `parameters` are coded larger than the texture that FFmpeg 8 gives D3D12VA
+/// for them. It makes the texture of the size shown, which only rounds up to 16 lines, and the driver
+/// then removes the device, which is the one of the whole process: the app closed. HEVC pictures
+/// coded in blocks of 32, as NVENC makes them, are 2176 lines for 2160 and 736 for 720. FFmpeg 9.1
+/// takes the coded size, so this can go with that version.
+fn coded_beyond_texture(parameters: &codec::Parameters) -> bool {
+    if parameters.id() != codec::Id::HEVC {
+        return false;
+    }
+    // The size coded is in the stream's header, which a decoder reads as it opens.
+    let decoder = CodecContext::from_parameters(parameters.clone())
+        .and_then(|context| context.decoder().video());
+    decoder.is_ok_and(|decoder| {
+        // SAFETY: the context is open; these are plain fields.
+        let (shown, coded) = unsafe {
+            let raw = decoder.as_ptr();
+            (
+                ((*raw).width, (*raw).height),
+                ((*raw).coded_width, (*raw).coded_height),
+            )
+        };
+        exceeds_texture(shown, coded)
+    })
+}
+
+/// Whether a picture `coded` pixels wide and high does not fit a texture made for the size `shown`.
+fn exceeds_texture(shown: (i32, i32), coded: (i32, i32)) -> bool {
+    let rounded = |size: i32| (size + 15) & !15;
+    coded.0 > rounded(shown.0) || coded.1 > rounded(shown.1)
 }
 
 /// A GPU device that the decoder of `codec` can decode on, with its name: the first of
@@ -1189,6 +1221,30 @@ fn ticks_to_index(ticks: i64, time_base: Rational, rate: Rate) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exceeds_texture_should_hold_for_the_sizes_that_lost_the_device() {
+        // Seen with HEVC of NVENC on an RTX 4080.
+        for (shown, coded) in [(2160, 2176), (1200, 1216), (900, 928), (720, 736)] {
+            assert!(exceeds_texture((1280, shown), (1280, coded)), "{shown}");
+        }
+        for (shown, coded) in [(2160, 2160), (2168, 2176), (1080, 1088), (1440, 1440)] {
+            assert!(!exceeds_texture((1280, shown), (1280, coded)), "{shown}");
+        }
+    }
+
+    #[test]
+    fn coded_beyond_texture_should_read_the_coded_size_from_the_file() {
+        let beyond = |file: &str| {
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+            let input = ffmpeg_next::format::input(&fixtures.join(file)).unwrap();
+            let stream = input.streams().best(Type::Video).unwrap();
+            coded_beyond_texture(&stream.parameters())
+        };
+        // 64 x 48 in blocks of 32: 64 lines are coded.
+        assert!(beyond("hevc-tall.mp4"));
+        assert!(!beyond("gray25.mp4"));
+    }
 
     #[test]
     fn semi_planar_packing_should_drop_the_padding_and_round_chroma_up() {
