@@ -12,7 +12,7 @@ export struct StartupRow {
     message: string,
 }
 
-// The launcher: the mark on a flat ground and one line naming the check that runs now.
+// The launcher: the brand between two folded rows of projected surfaces, and one line naming the check that runs now.
 export component LauncherWindow inherits BaseWindow {
     in property <[StartupRow]> rows: [
         { state: StartupState.waiting, count: -1, message: "" },
@@ -25,7 +25,7 @@ export component LauncherWindow inherits BaseWindow {
     in property <bool> finished;
     // The name of the project Xhape is about to open by itself; empty when it opens the welcome window.
     in property <string> opening;
-    // The app version, drawn small in the bottom right corner.
+    // The app version, drawn small under the line.
     in property <string> version;
     // The check for updates, when the user asked for one: a release found waits here for an answer.
     in property <UpdateView> update;
@@ -37,12 +37,12 @@ export component LauncherWindow inherits BaseWindow {
     background: Theme.screen;
     no-frame: true;
     always-on-top: true;
-    preferred-width: 480px;
-    preferred-height: 320px;
-    min-width: 480px;
-    max-width: 480px;
-    min-height: 320px;
-    max-height: 320px;
+    preferred-width: 800px;
+    preferred-height: 400px;
+    min-width: 800px;
+    max-width: 800px;
+    min-height: 400px;
+    max-height: 400px;
 
     // What each check does, in the order of the rows.
     pure function step-label(i: int) -> string {
@@ -73,29 +73,46 @@ export component LauncherWindow inherits BaseWindow {
             : @tr("launcher.starting" => "Starting")
     }
 
-    // The projected X on the left and the wordmark on the right, centred as one block.
+    // Drawn by branding/launcher/launcher.py: everything below stays in the 396px between the surfaces.
+    Image {
+        source: @image-url("launcher-ground.png");
+        width: 100%;
+        height: 100%;
+        accessible-role: none;
+    }
+    Image {
+        y: 104px;
+        width: 320px;
+        height: 79px;
+        source: @image-url("xhape-lockup.svg");
+        image-fit: contain;
+        accessible-role: image;
+        accessible-label: @tr("app.title" => "Xhape");
+    }
     HorizontalLayout {
+        y: 206px;
+        height: 20px;
         alignment: center;
-        spacing: 28px;
-        Image {
-            source: @image-url("xhape-symbol.svg");
-            width: 120px;
-            height: 120px;
-            image-fit: contain;
-            y: (parent.height - self.height) / 2;
-            accessible-role: none;
+        spacing: 0.3 * Theme.text-title;
+        Text {
+            text: @tr("launcher.tagline" => "Live visuals and show control");
+            color: Theme.ink;
+            font-size: Theme.text-title;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
         }
         Text {
-            text: @tr("app.title" => "Xhape");
-            color: Theme.ink;
-            font-size: 44px;
-            font-weight: Theme.weight-bold;
-            letter-spacing: 0.16 * 44px;
+            text: @tr("launcher.tagline.stage" => "for the stage.");
+            color: Theme.phosphor;
+            font-size: Theme.text-title;
+            font-weight: Theme.weight-semibold;
             vertical-alignment: center;
         }
     }
     Text {
-        y: root.height - (root.asking ? 92px : 56px);
+        y: root.asking ? 278px : 312px;
+        width: 380px;
+        overflow: elide;
         height: 20px;
         text: root.current();
         color: root.asking ? Theme.ink : Theme.ink-dim;
@@ -106,7 +123,7 @@ export component LauncherWindow inherits BaseWindow {
     }
     if root.step == UpdateStep.installing: Rectangle {
         x: (root.width - self.width) / 2;
-        y: root.height - 28px;
+        y: 342px;
         width: 240px;
         height: 4px;
         background: Theme.panel;
@@ -117,7 +134,7 @@ export component LauncherWindow inherits BaseWindow {
         }
     }
     if root.asking: HorizontalLayout {
-        y: root.height - 62px;
+        y: 308px;
         height: Theme.control-h;
         alignment: center;
         spacing: Theme.space-sm;
@@ -133,15 +150,12 @@ export component LauncherWindow inherits BaseWindow {
         }
     }
     Text {
-        x: root.width - self.width - 14px;
-        y: root.height - self.height - 10px;
-        width: 120px;
+        y: 362px;
         height: 16px;
         text: root.version;
-        color: #ffffff;
-        opacity: 0.45;
+        color: Theme.ink-faint;
         font-size: Theme.text-legend;
-        horizontal-alignment: right;
+        horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;
     }

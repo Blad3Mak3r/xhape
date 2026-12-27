@@ -4483,6 +4483,14 @@ msgctxt "menu.media"
 msgid "Media…"
 msgstr "Medios…"
 
+msgctxt "launcher.tagline"
+msgid "Live visuals and show control"
+msgstr "Visuales y control de show"
+
+msgctxt "launcher.tagline.stage"
+msgid "for the stage."
+msgstr "en directo."
+
 msgctxt "launcher.opening"
 msgid "Opening “{0}”"
 msgstr "Abriendo «{0}»"

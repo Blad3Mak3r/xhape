@@ -9,6 +9,7 @@ use std::rc::Rc;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, VecModel};
+use xhape_app::preferences::Locale;
 use xhape_engine::output::{LtcInfo, MtcInfo, OutputInfo, Position};
 use xhape_engine::transport::TransportState;
 use xhape_project::keymap::{self, Overrides};
@@ -16,7 +17,7 @@ use xhape_project::{AudioOutput, LtcOutput, MtcOutput, OutputConfig};
 use xhape_ui::editor::{self, Keys, LampInput, MenuState, Presence, Presences};
 use xhape_ui::{
     AboutState, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow, StartupState,
-    TemplateRow, UpdateStep, UpdateView, WelcomeWindow, Words,
+    TemplateRow, UpdateStep, UpdateView, WelcomeWindow, Words, language,
 };
 
 thread_local! {
@@ -150,10 +151,21 @@ fn the_windows_of_u5_should_draw() {
         startup(StartupState::Waiting, -1),
         startup(StartupState::Waiting, -1),
     ]));
-    let running = shoot(&launcher, 480, 320, "u5-launcher.png");
+    let running = shoot(&launcher, 800, 400, "u5-launcher.png");
     launcher.set_finished(true);
-    let done = shoot(&launcher, 480, 320, "u5-launcher-done.png");
+    let done = shoot(&launcher, 800, 400, "u5-launcher-done.png");
     assert!(differ(&running, &done), "the line follows the checks");
+    launcher.set_update(UpdateView {
+        step: UpdateStep::Available,
+        version: "9.9.9".into(),
+        code: "".into(),
+        progress: -1.0,
+    });
+    // Spanish, the longer of the two languages.
+    language::select(Some(Locale::Es));
+    let asking = shoot(&launcher, 800, 400, "u5-launcher-update-es.png");
+    language::select(None);
+    assert!(differ(&done, &asking), "an update found asks what to do");
 
     let welcome = WelcomeWindow::new().unwrap();
     welcome.set_recents(recents());
