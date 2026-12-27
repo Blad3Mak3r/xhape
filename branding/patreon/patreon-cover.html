@@ -1,0 +1,33 @@
+<!-- Xhape 2500x625 Patreon cover. surfaces.py draws the surfaces it reads from build/; render.js writes patreon-cover.png. The logo and the tagline stay in the central 1000px, so a crop of the sides keeps them. -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Xhape Patreon cover</title><style>
+@font-face{font-family:Archivo;src:url(../../site/public/fonts/archivo-latin-wdth-normal.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
+:root{--screen:oklch(0.175 0.024 205);--grid:oklch(0.215 0.028 205);--ink:oklch(0.93 0.012 85);--phosphor:oklch(0.87 0.17 128)}
+*{box-sizing:border-box;margin:0}
+body{position:relative;width:2500px;height:625px;overflow:hidden;
+background:
+ repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 50px),
+ repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 50px) 0 12px,
+ var(--screen)}
+.surfaces,.outlines{position:absolute;inset:0}
+.brand{position:absolute;left:750px;top:0;width:1000px;height:590px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px}
+.brand img{width:700px}
+p{font:650 45px/1 Archivo,sans-serif;letter-spacing:-.005em;white-space:nowrap;color:var(--ink)}
+em{font-style:normal;color:var(--phosphor)}
+</style></head><body>
+<img class="surfaces" src="build/surfaces.png" alt="">
+<svg class="outlines" width="2500" height="625"></svg>
+<div class="brand">
+ <img src="../logo/xhape-lockup-horizontal.svg" alt="Xhape">
+ <p>Live visuals and show control <em>for the stage.</em></p>
+</div>
+<script src="build/quads.js"></script>
+<script>
+const outline = (quad, colour, width) =>
+  `<polygon points="${quad.join(" ")}" fill="none" stroke="${colour}" stroke-width="${width}"/>`;
+const handle = ([x, y]) => `<rect x="${x - 13}" y="${y - 13}" width="26" height="26" fill="#EBE7DF"/>`;
+const selected = [QUADS[1], QUADS[4]];
+document.querySelector(".outlines").innerHTML =
+  QUADS.map((quad) => outline(quad, "#0A1416", 7)).join("") +
+  selected.map((quad) => outline(quad, "#B4E966", 5) + quad.map(handle).join("")).join("");
+</script>
+</body></html>

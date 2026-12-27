@@ -48,3 +48,6 @@ _site/
 
 # ONNX Runtime and its WebGPU provider, fetched by scripts/fetch-cutout.ps1 or fetch-cutout.sh
 /cutout/
+
+# Surfaces of the Patreon cover, drawn by branding/patreon/surfaces.py
+/branding/patreon/build/
