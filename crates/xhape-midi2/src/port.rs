@@ -32,11 +32,16 @@ impl Port {
         if !MidiApi::EnsureServiceAvailable().map_err(failed("Windows.Devices.Midi2"))? {
             return Err("Windows MIDI Services is off".into());
         }
-        let device = MidiVirtualDeviceManager::CreateVirtualDevice(
-            &config(name).map_err(failed("the port cannot be described"))?,
-        )
-        .map_err(failed("the port cannot be created"))?
-        .ok_or("the MIDI service did not create the port")?;
+        let config = config(name).map_err(failed("the port cannot be described"))?;
+        let create = || {
+            MidiVirtualDeviceManager::CreateVirtualDevice(&config)
+                .map_err(failed("the port cannot be created"))
+        };
+        // The service gives Windows 10 seconds to add the device, which the first one of a computer can outlast.
+        let device = match create()? {
+            Some(device) => device,
+            None => create()?.ok_or("the MIDI service did not create the port")?,
+        };
         let session = MidiSession::Create(&HSTRING::from(name))
             .map_err(failed("no MIDI session"))?
             .ok_or("the MIDI service opened no session")?;

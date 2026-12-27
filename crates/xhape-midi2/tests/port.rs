@@ -42,7 +42,7 @@ fn another_program_should_find_the_port_and_talk_with_it() {
     let messages: [&[u8]; 4] = [&[0x90, 60, 100], &[0xF1, 0x23], &[0xF8], &sysex];
 
     let (to_program, received) = mpsc::channel();
-    let _input = wait_for(|| {
+    let input = wait_for(|| {
         let mut client = MidiInput::new("test").ok()?;
         client.ignore(Ignore::None);
         let names: Vec<_> = client.ports().iter().map(|p| client.port_name(p)).collect();
@@ -68,16 +68,24 @@ fn another_program_should_find_the_port_and_talk_with_it() {
     })
     .expect("WinMM lists the port as an output");
 
+    println!("connected");
     for message in messages {
         assert!(port.send(message), "{message:02X?} is sent");
         assert_eq!(received.recv_timeout(WAIT).as_deref(), Ok(message));
+        println!("heard from Xhape: {message:02X?}");
     }
     for message in messages {
         output.send(message).unwrap();
         assert_eq!(heard.recv_timeout(WAIT).as_deref(), Ok(message));
+        println!("heard by Xhape: {message:02X?}");
     }
 
-    drop((_input, output, port));
+    drop(input);
+    println!("input closed");
+    drop(output);
+    println!("output closed");
+    drop(port);
+    println!("port closed");
     let gone = wait_for(|| {
         let client = MidiInput::new("test").ok()?;
         let still = client
