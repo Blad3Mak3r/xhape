@@ -16,16 +16,29 @@ export component ConfirmDialog inherits ModalDialog {
 export component UnsavedDialog inherits ModalDialog {
     in property <string> name;
     in property <bool> save-disabled;
+    // What else is lost by going on, said after the changes.
+    in property <string> also;
     in property <string> save-label: @tr("dialog.save" => "Save");
     callback save();
     callback discard();
     callback cancelled();
     title: @tr("dialog.unsaved.title" => "Save changes to {0}?", root.name);
-    body: @tr("dialog.unsaved.body" => "Your changes are lost if you do not save them.");
+    body: @tr("dialog.unsaved.body" => "Your changes are lost if you do not save them.") + (root.also != "" ? "\n" + root.also : "");
     dismissed => { root.cancelled(); }
     Button { text: root.save-label; variant: ButtonVariant.primary; enabled: !root.save-disabled; clicked => { root.save(); } }
     Button { text: @tr("dialog.discard" => "Don't save"); clicked => { root.discard(); } }
     Button { text: @tr("dialog.cancel" => "Cancel"); clicked => { root.cancelled(); } }
+}
+
+// `OnAirDialog`: asked before a VJ show with clips on air is left.
+export component OnAirDialog inherits ModalDialog {
+    callback accepted();
+    callback cancelled();
+    title: @tr("vj.onAir.title" => "Close with clips on air?");
+    body: @tr("vj.onAir.body" => "There are clips on air. They leave the screens if you go on.");
+    dismissed => { root.cancelled(); }
+    Button { text: @tr("dialog.cancel" => "Cancel"); variant: ButtonVariant.primary; clicked => { root.cancelled(); } }
+    Button { text: @tr("vj.onAir.go" => "Stop them and go on"); clicked => { root.accepted(); } }
 }
 
 // `SaveNameDialog`: asks for the name of a project that was never saved, before the file is chosen. Enter saves,

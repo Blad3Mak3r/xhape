@@ -465,6 +465,11 @@ impl VjEditor {
             },
         );
         self.on(
+            |d, f| d.on_cell_ranged(move |row, column| f((row, column))),
+            |e, (row, column)| e.select_to(row, column),
+        );
+        self.on(|d, f| d.on_lock_set(f), |e, locked| e.set_locked(locked));
+        self.on(
             |d, f| d.on_cell_menu(move |row, column| f((row, column))),
             |e, (row, column)| e.open_cell_menu(row, column),
         );

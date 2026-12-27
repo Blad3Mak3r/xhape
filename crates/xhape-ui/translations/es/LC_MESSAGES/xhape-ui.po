@@ -13470,3 +13470,51 @@ msgstr "Adónde envían su luz las pistas DMX."
 msgctxt "prefs.dmxVjHint"
 msgid "The network the LEDs leave by. Their protocol and address are set in Advanced Output."
 msgstr "La red por la que salen los LED. Su protocolo y dirección se eligen en Salida avanzada."
+
+msgctxt "vj.onAir.title"
+msgid "Close with clips on air?"
+msgstr "¿Cerrar con clips en el aire?"
+
+msgctxt "vj.onAir.body"
+msgid "There are clips on air. They leave the screens if you go on."
+msgstr "Hay clips en el aire. Si sigues, desaparecen de las pantallas."
+
+msgctxt "vj.onAir.go"
+msgid "Stop them and go on"
+msgstr "Pararlos y seguir"
+
+msgctxt "vj.lock.lock"
+msgid "Lock"
+msgstr "Bloquear"
+
+msgctxt "vj.lock.lockHint"
+msgid "Lock editing: clips still launch and faders still move, but nothing can be added, moved, renamed or deleted"
+msgstr "Bloquear la edición: los clips se lanzan y los faders se mueven, pero no se puede añadir, mover, renombrar ni borrar nada"
+
+msgctxt "vj.lock.locked"
+msgid "Locked · hold to unlock"
+msgstr "Bloqueado · mantén pulsado para desbloquear"
+
+msgctxt "vj.lock.unlockHint"
+msgid "Editing is locked. Press and hold to unlock"
+msgstr "La edición está bloqueada. Mantén pulsado para desbloquear"
+
+msgctxt "vj.lock.menu"
+msgid "Lock editing"
+msgstr "Bloquear la edición"
+
+msgctxt "vj.lock.on"
+msgid "Editing locked"
+msgstr "Edición bloqueada"
+
+msgctxt "vj.lock.off"
+msgid "Editing unlocked"
+msgstr "Edición desbloqueada"
+
+msgctxt "show.error.gridLocked"
+msgid "Editing is locked. Hold the padlock of the grid to unlock it."
+msgstr "La edición está bloqueada. Mantén pulsado el candado de la rejilla para desbloquearla."
+
+msgctxt "show.error.pasteLayers"
+msgid "The copied clips need more layers than the grid has."
+msgstr "Los clips copiados necesitan más capas de las que tiene la rejilla."

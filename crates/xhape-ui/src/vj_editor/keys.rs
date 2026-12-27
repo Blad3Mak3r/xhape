@@ -185,38 +185,34 @@ impl VjEditor {
                 }
             }
             Run::CopyClip => {
-                let clip = self.selected_clip();
-                self.state.borrow_mut().clipboard = clip;
-                self.refresh_menus();
+                self.copy_clips();
             }
             Run::CutClip => {
-                self.run(Run::CopyClip);
-                self.run(Run::ClearClip);
+                if self.copy_clips() {
+                    self.run(Run::ClearClip);
+                }
             }
             Run::ClearClip => {
-                if let Some(clip) = self.selected_clip() {
-                    self.edit(cells::remove(&clip.id));
-                }
+                let clips = self.selected_clips();
+                self.edit_all(clips.iter().map(|id| cells::remove(id)).collect());
             }
             Run::PasteClip => {
                 let op = {
                     let state = self.state.borrow();
                     let target = state.selection.target(&state.document.project().vj);
-                    state
-                        .clipboard
-                        .as_ref()
-                        .zip(target)
-                        .map(|(clip, (layer, column))| cells::paste(clip, &layer, &column))
+                    target
+                        .filter(|_| !state.clipboard.is_empty())
+                        .map(|(layer, column)| cells::paste(&state.clipboard, &layer, &column))
                 };
                 if let Some(op) = op {
                     self.edit(op);
                 }
             }
             Run::DuplicateClip => {
-                if let Some(clip) = self.selected_clip() {
-                    self.edit(VjOp::DuplicateClip { clip: clip.id });
-                }
+                let clips = self.selected_clips().into_iter();
+                self.edit_all(clips.map(|clip| VjOp::DuplicateClip { clip }).collect());
             }
+            Run::LockEditing => self.set_locked(!self.data().get_locked()),
             Run::LaunchClip => {
                 if let Some(clip) = self.selected_clip() {
                     self.play_answer(|app| app.vj_launch(&clip.id));

@@ -190,8 +190,11 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             groups_eject_their_clips();
             decks_and_columns();
             copies_and_deletes_from_the_keyboard();
+            acts_on_several_clips_at_once();
+            plays_but_does_not_edit_while_locked();
             tools_open_over_the_show();
             saves(&path);
+            asks_before_leaving_with_clips_on_air();
             asks_before_leaving_unsaved_work();
         });
         let _ = slint::quit_event_loop();
@@ -463,6 +466,62 @@ fn copies_and_deletes_from_the_keyboard() {
     ui(|e| data(e).invoke_cell_selected(1, 1));
     press(&[], Key::Delete);
     until("the copy is deleted", move |e| named(e) == 1);
+}
+
+fn acts_on_several_clips_at_once() {
+    let named = |e: &VjEditor| cells(e).iter().filter(|cell| cell.name == "Red").count();
+    ui(|e| data(e).invoke_cell_selected(1, 0));
+    press(&[Key::Control], "c");
+    ui(|e| data(e).invoke_cell_selected(1, 1));
+    press(&[Key::Control], "v");
+    until("there are two clips", move |e| named(e) == 2);
+    ui(|e| data(e).invoke_cell_selected(1, 0));
+    ui(|e| data(e).invoke_cell_ranged(1, 1));
+    let chosen = |e: &VjEditor| cells(e).iter().filter(|cell| cell.selected).count();
+    ui(move |e| assert_eq!(chosen(e), 2, "Shift selects up to the clip"));
+    // The menu of one of them keeps both, and its Piano goes to both.
+    ui(|e| data(e).invoke_cell_menu(1, 1));
+    ui(move |e| assert_eq!(chosen(e), 2, "a right click keeps the selection"));
+    press(&[], Key::Delete);
+    until("both are deleted", move |e| named(e) == 0);
+    press(&[Key::Control], "z");
+    until("one step brings both back", move |e| named(e) == 2);
+    ui(|e| data(e).invoke_cell_selected(1, 1));
+    press(&[], Key::Delete);
+    until("the copy is deleted", move |e| named(e) == 1);
+}
+
+fn plays_but_does_not_edit_while_locked() {
+    let named = |e: &VjEditor| cells(e).iter().filter(|cell| cell.name == "Red").count();
+    ui(|e| data(e).invoke_lock_set(true));
+    ui(|e| data(e).invoke_cell_selected(1, 0));
+    press(&[], Key::Delete);
+    press(&[Key::Control], "z");
+    let columns = ui(|e| data(e).get_columns().row_count());
+    press(&[Key::Control], "t");
+    ui(move |e| {
+        assert_eq!(named(e), 1, "the clip is still there");
+        assert_eq!(data(e).get_columns().row_count(), columns);
+        assert!(data(e).get_message().contains("locked"));
+    });
+    let master = ui(|e| rows(e)[1].master);
+    ui(|e| data(e).invoke_fader_set(1, 0, 0.4));
+    until("a fader moves", |e| (rows(e)[1].master - 0.4).abs() < 0.01);
+    ui(move |e| data(e).invoke_fader_set(1, 0, master));
+    ui(|e| data(e).invoke_lock_set(false));
+}
+
+fn asks_before_leaving_with_clips_on_air() {
+    click("Red", 0);
+    until("the clip plays", |e| {
+        cell(e, "Red").is_some_and(|cell| cell.live)
+    });
+    ui(|e| assert!(!e.window().get_dirty()));
+    ui(|e| e.window().invoke_close_editor());
+    ui(|e| {
+        assert!(e.window().get_asking_on_air(), "it asks first");
+        e.window().set_asking_on_air(false);
+    });
 }
 
 /// Neither tool may take the editor down with it: each opens over the show, which still answers and can be edited.

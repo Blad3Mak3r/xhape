@@ -5,9 +5,10 @@ import { Theme, Motion } from "theme.slint";
 import { BaseWindow } from "base-window.slint";
 import { AboutOverlay, AboutState } from "about.slint";
 import { BrandMark } from "brand.slint";
-import { UnsavedDialog, SaveNameDialog } from "dialogs.slint";
+import { OnAirDialog, UnsavedDialog, SaveNameDialog } from "dialogs.slint";
 import { MaximizeButton, WindowButton } from "window-buttons.slint";
 import { ContextMenu, FocusRing, Icon, KeyFocus, LayerFader, MenuBar, MenuEntry, MenuKind, MenuPanel, MenuTitle, Segment, Segments, TipBubble, KeyPress } from "widgets.slint";
+import { HoldButton } from "live.slint";
 import { StatusBar, WorkBar } from "timeline.slint";
 import { InspectorBody, InspectorData, VjParam } from "vj-inspector.slint";
 import { LibraryBody, LibraryData, LibraryFloat } from "vj-library.slint";
@@ -244,6 +245,11 @@ export global VjData {
     in property <int> grid-column: -1;
     in property <int> grid-serial;
     callback cell-toggled(int, int);
+    // Shift: from the cell selected to this one.
+    callback cell-ranged(int, int);
+    // Editing is locked: clips play and faders move, and the rest is refused by the backend.
+    in property <bool> locked;
+    callback lock-set(bool);
     callback cell-menu(int, int);
     callback cell-renamed(int, int, string);
     // What was dropped (the text its drag carried: a clip, a file, a generator or an effect) on a row's cell, and where
@@ -1172,7 +1178,7 @@ component DeckTab inherits Rectangle {
             if event.button == PointerEventButton.left && !root.deck.on { VjData.deck-picked(root.index); }
             else if event.button == PointerEventButton.right { VjData.deck-menu(root.index); VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
         }
-        double-clicked => { VjData.renaming-deck = root.index; }
+        double-clicked => { if !VjData.locked { VjData.renaming-deck = root.index; } }
     }
     KeyPress { enabled: !root.renaming; pressed => { VjData.deck-picked(root.index); } }
     MapMark { x: 0px; y: 0px; width: root.width; height: root.height; kind: "deckSelect"; target: root.deck.id; }
@@ -1432,7 +1438,7 @@ component LayerName inherits Rectangle {
                 y: 0px;
                 width: parent.width;
                 height: parent.height;
-                enabled: !MapState.on;
+                enabled: !MapState.on && !VjData.locked;
                 allow-move: true;
                 data: LibraryData.transfer("layer:" + root.layer.id);
                 drag-image: @image-url("icons/move.svg");
@@ -1446,7 +1452,7 @@ component LayerName inherits Rectangle {
                             VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                         }
                     }
-                    double-clicked => { VjData.renaming-layer = root.at; }
+                    double-clicked => { if !VjData.locked { VjData.renaming-layer = root.at; } }
                 }
             }
             KeyPress { pressed => { VjData.layer-selected(root.at); } }
@@ -1803,7 +1809,7 @@ component GroupName inherits Rectangle {
                         VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                     }
                 }
-                double-clicked => { VjData.renaming-layer = root.at; }
+                double-clicked => { if !VjData.locked { VjData.renaming-layer = root.at; } }
             }
             KeyPress { pressed => { VjData.layer-selected(root.at); } }
         }
@@ -1903,6 +1909,7 @@ component Panel inherits Rectangle {
 component HeadButton inherits Rectangle {
     in property <string> text;
     in property <string> icon;
+    in property <string> tip;
     callback clicked();
     height: Theme.vj-panel-head-control-h;
     preferred-width: row.preferred-width + 16px;
@@ -1920,6 +1927,7 @@ component HeadButton inherits Rectangle {
     }
     touch := TouchArea { clicked => { root.clicked(); } }
     KeyPress { pressed => { root.clicked(); } }
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
 }
 
 // `.vj-gcell`: the key of a column on a group's row, which launches the column on the group's layers only.
@@ -2113,7 +2121,7 @@ component GridCell inherits Rectangle {
         y: 0px;
         width: root.width;
         height: root.height;
-        enabled: root.filled && VjData.renaming-cell != root.index;
+        enabled: root.filled && !VjData.locked && VjData.renaming-cell != root.index;
         allow-move: true;
         data: VjData.clip-transfer(root.cell.clip);
         drag-image: root.cell.image.width > 0 ? root.cell.image : @image-url("icons/video.svg");
@@ -2128,13 +2136,13 @@ component GridCell inherits Rectangle {
                 private property <bool> toggling;
                 pointer-event(event) => {
                     if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                        self.toggling = event.modifiers.control || event.modifiers.meta;
-                        if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
+                        self.toggling = event.modifiers.control || event.modifiers.meta || event.modifiers.shift;
+                        if event.modifiers.shift { VjData.cell-ranged(root.at-row, root.at-col); }
+                        else if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
                         else { VjData.cell-launched(root.at-row, root.at-col); }
                     }
                     if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && !self.toggling { VjData.cell-released(root.at-row, root.at-col); }
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
-                        VjData.cell-selected(root.at-row, root.at-col);
                         VjData.cell-menu(root.at-row, root.at-col);
                         VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                     }
@@ -2153,16 +2161,16 @@ component GridCell inherits Rectangle {
                 enabled: root.strip-h > 0px;
                 pointer-event(event) => {
                     if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                        self.toggling = event.modifiers.control || event.modifiers.meta;
-                        if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
+                        self.toggling = event.modifiers.control || event.modifiers.meta || event.modifiers.shift;
+                        if event.modifiers.shift { VjData.cell-ranged(root.at-row, root.at-col); }
+                        else if self.toggling { VjData.cell-toggled(root.at-row, root.at-col); }
                     }
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
-                        VjData.cell-selected(root.at-row, root.at-col);
                         VjData.cell-menu(root.at-row, root.at-col);
                         VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                     }
                 }
-                double-clicked => { if root.filled { VjData.renaming-cell = root.index; } }
+                double-clicked => { if root.filled && !VjData.locked { VjData.renaming-cell = root.index; } }
             }
             Tooltip { TipBubble { text: root.filled ? @tr("vj.clip.select" => "Select the clip without launching it") : @tr("vj.cell.select" => "Select this empty slot"); } }
         }
@@ -2443,7 +2451,7 @@ component GridContent inherits Rectangle {
                             VjMenu.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                         }
                     }
-                    double-clicked => { VjData.renaming-column = i; }
+                    double-clicked => { if !VjData.locked { VjData.renaming-column = i; } }
                 }
                 KeyPress { enabled: VjData.renaming-column != i; pressed => { VjData.column-launched(i); } }
                 Tooltip { TipBubble { text: @tr("vj.column.launch" => "Launch the column"); } }
@@ -2627,6 +2635,25 @@ component DeckPanel inherits Panel {
                     horizontal-stretch: MapState.on ? 0 : 1;
                 }
                 if MapState.on: MapBar { horizontal-stretch: 1; }
+                if !VjData.locked: HeadButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: "unlock";
+                    text: @tr("vj.lock.lock" => "Lock");
+                    tip: @tr("vj.lock.lockHint" => "Lock editing: clips still launch and faders still move, but nothing can be added, moved, renamed or deleted");
+                    clicked => { VjData.lock-set(true); }
+                }
+                if VjData.locked: HoldButton {
+                    horizontal-stretch: 0;
+                    max-width: self.preferred-width;
+                    y: (parent.height - self.height) / 2;
+                    height: Theme.vj-panel-head-control-h;
+                    fill: true;
+                    show-icon: true;
+                    locked-icon: true;
+                    text: @tr("vj.lock.locked" => "Locked · hold to unlock");
+                    tooltip: @tr("vj.lock.unlockHint" => "Editing is locked. Press and hold to unlock");
+                    held => { VjData.lock-set(false); }
+                }
                 Segments {
                     height: Theme.vj-panel-head-control-h;
                     y: (parent.height - self.height) / 2;
@@ -2881,8 +2908,11 @@ export component VjWindow inherits BaseWindow {
     in property <string> show-name;
     in property <bool> dirty;
     in-out property <bool> asking-unsaved;
+    // Leaving the show takes clips off the screens: said in the question about the changes, or asked on its own.
+    in property <bool> leaving-on-air;
+    in-out property <bool> asking-on-air;
     in-out property <bool> asking-name;
-    out property <bool> modal-open: root.asking-unsaved || root.asking-name || root.presets-open
+    out property <bool> modal-open: root.asking-unsaved || root.asking-on-air || root.asking-name || root.presets-open
         || root.map-file-open || root.about-open;
     in property <[MenuTitle]> menus;
     title: root.show-name + (root.dirty ? " ●" : "") + " — " + @tr("app.title" => "Xhape");
@@ -2899,7 +2929,7 @@ export component VjWindow inherits BaseWindow {
                 if event.text == Key.Escape { AboutState.visible = false; }
                 return accept;
             }
-            if root.asking-unsaved || root.asking-name { return reject; }
+            if root.asking-unsaved || root.asking-on-air || root.asking-name { return reject; }
             if root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat) { return accept; }
             reject
         }
@@ -3052,8 +3082,13 @@ export component VjWindow inherits BaseWindow {
         saved(name) => { root.asking-name = false; root.name-saved(name); }
         cancelled => { root.asking-name = false; root.name-cancelled(); root.focus-keys(); }
     }
+    if root.asking-on-air: OnAirDialog {
+        accepted => { root.asking-on-air = false; root.discard-and-close(); }
+        cancelled => { root.asking-on-air = false; root.focus-keys(); }
+    }
     if root.asking-unsaved: UnsavedDialog {
         name: root.show-name;
+        also: root.leaving-on-air ? @tr("vj.onAir.body" => "There are clips on air. They leave the screens if you go on.") : "";
         save => { root.asking-unsaved = false; root.save-and-close(); }
         discard => { root.asking-unsaved = false; root.discard-and-close(); }
         cancelled => { root.asking-unsaved = false; root.focus-keys(); }

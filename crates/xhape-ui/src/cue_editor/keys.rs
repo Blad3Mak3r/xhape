@@ -342,6 +342,7 @@ impl CueEditor {
             | Run::Record
             | Run::LaunchClip
             | Run::DuplicateClip
+            | Run::LockEditing
             | Run::ClearClip
             | Run::Context(_) => {}
         }
