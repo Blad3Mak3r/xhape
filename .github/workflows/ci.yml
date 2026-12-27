@@ -156,7 +156,8 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          Get-Service midisrv, DeviceInstall, DsmSvc, PlugPlay | Format-Table Name, Status, StartType
+          $ErrorActionPreference = 'Continue'
+          Get-Service midisrv, DeviceInstall, DsmSvc | Format-Table Name, Status, StartType
           Get-PnpDevice | Where-Object InstanceId -match 'MIDI' | Format-List InstanceId, Status, Problem, Service
           Get-Content C:\Windows\INF\setupapi.dev.log -Tail 120
           (Get-Item C:\Windows\System32\midisrv.exe).VersionInfo.ProductVersion
