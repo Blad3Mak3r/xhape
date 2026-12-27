@@ -725,6 +725,78 @@ fn the_vj_screen_of_a_show_should_draw() {
     shoot(1920, 1080, "v1-group-folded.png");
 }
 
+/// A clip goes on playing when another deck is shown, whose grid has no cell for it.
+#[test]
+fn the_header_keeps_the_picture_of_a_clip_on_another_deck() {
+    use xhape_project::vj::{DropAt, DropSource, Generator, Region, Vj, VjOp, apply};
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+    let window = VjWindow::new().unwrap();
+    let mut project = xhape_project::Project::new("Show", xhape_core::FrameRate::Fps25);
+    project.mode = xhape_project::ProjectMode::Vj;
+    let mut last = 0;
+    let mut id = || {
+        last += 1;
+        format!("id{last}")
+    };
+    project.vj = Vj::starting(&mut id);
+    let layer = project.vj.layers[0].id.clone();
+    let column = project.vj.decks[0].columns[0].id.clone();
+    let red = DropSource::Generator {
+        generator: Generator::Solid {
+            colour: "#ff0000".into(),
+        },
+    };
+    let drop = VjOp::DropClips {
+        sources: vec![red],
+        layer: layer.clone(),
+        at: DropAt::Cell { column },
+    };
+    apply(&mut project, drop, &mut id).unwrap();
+    let play = GridState {
+        playing: vec![xhape_app::vj::PlayingClip {
+            clip: project.vj.layers[0].clips[0].id.clone(),
+            layer,
+            seconds: 0.0,
+            position: None,
+            progress: None,
+            remaining: None,
+            region: Region {
+                start: 0.0,
+                end: 1.0,
+            },
+            cues: Default::default(),
+            rate: 1.0,
+            pass_seconds: None,
+            level: 1.0,
+            transition: None,
+            stopping: false,
+            line: None,
+        }],
+        ..GridState::default()
+    };
+    apply(&mut project, VjOp::AddDeck, &mut id).unwrap();
+    let deck = project.vj.decks[1].id.clone();
+    apply(&mut project, VjOp::SelectDeck { deck }, &mut id).unwrap();
+
+    let say = Say {
+        plain: &|key| key.to_owned(),
+        with: &|key, _| key.to_owned(),
+    };
+    let mut view = VjView::default();
+    view.attach(&window);
+    view.changed();
+    view.draw(&window, &project, &play, &Inputs::default(), &say);
+    let data = window.global::<VjData>();
+    assert!(grid_cells(&data).iter().all(|cell| cell.clip.is_empty()));
+    let shown = headers(&data);
+    let header = shown.iter().find(|row| row.has_clip).expect("on air");
+    let pixels = header.image.to_rgba8().expect("a picture");
+    assert_eq!(pixels.as_bytes()[..3], [255, 0, 0]);
+    view.draw(&window, &project, &play, &Inputs::default(), &say);
+    assert!(shown == headers(&data), "a frame writes no header");
+}
+
 /// The cells of the clip grid: every row by every column, a launched clip lit with its time, a selected one outlined,
 /// a video that is still being read marked as such, and only the cells that changed written.
 fn clip_grid(

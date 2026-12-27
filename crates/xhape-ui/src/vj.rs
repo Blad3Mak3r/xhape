@@ -2,6 +2,7 @@
 //! says is `xhape_app::vj_view`; this keeps what it last drew and writes only what differs, so a frame of a
 //! playing show costs the rows that moved and the few values that changed (the beat, the timecode, the faders).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -131,6 +132,8 @@ pub struct VjView {
     /// The cells as the project made them, and the look of each as it is drawn.
     pub(crate) grid: Cells,
     looks: Vec<Look>,
+    /// The pictures of the clips on air whose cells are on another deck, by clip.
+    away: HashMap<String, slint::Image>,
     /// The project changed since the decks, columns and blend rows were made.
     dirty: bool,
 }
@@ -235,6 +238,7 @@ impl VjView {
         if rebuilt {
             self.rebuild(&data, project, &rows, library, say);
         }
+        self.picture_away(project, &rows, library);
         self.draw_layers(&rows, say, rebuilt);
         self.draw_cells(&rows, play, library, inputs.selection);
         self.draw_columns(play);
@@ -328,6 +332,7 @@ impl VjView {
                 .unwrap_or_default(),
         );
         self.grid = cells::cells(&project.vj, &project.videos, rows);
+        self.away.clear();
         let columns = self.grid.columns.len();
         self.models.resize_with(rows.len(), RowModels::default);
         for (row, models) in self.grid.rows.iter().zip(&self.models) {
@@ -366,6 +371,23 @@ impl VjView {
         };
         data.set_side_a(sides(Side::A).into());
         data.set_side_b(sides(Side::B).into());
+    }
+
+    /// Makes the pictures of the clips on air that the deck shown has no cell for, once each: the
+    /// headers are compared on every frame.
+    fn picture_away(&mut self, project: &Project, rows: &[Row], library: &Library) {
+        for (row, cells) in rows.iter().zip(&self.grid.rows) {
+            let Some(id) = row.layer().and_then(|layer| layer.clip_id.as_deref()) else {
+                continue;
+            };
+            if self.away.contains_key(id) || cells.iter().flatten().any(|cell| cell.id == id) {
+                continue;
+            }
+            let image = cells::clip_cell(&project.vj, &project.videos, id)
+                .map(|cell| clip_image(&cell, library))
+                .unwrap_or_default();
+            self.away.insert(id.to_owned(), image);
+        }
     }
 
     /// The rows of the layer headers, each written only when it differs from what is drawn.
@@ -522,8 +544,11 @@ impl VjView {
             image: row
                 .clip_id
                 .as_deref()
-                .and_then(|id| models.cells.iter().find(|cell| cell.clip == id))
-                .map(|cell| cell.image)
+                .and_then(|id| {
+                    let cell = models.cells.iter().find(|cell| cell.clip == id);
+                    cell.map(|cell| cell.image)
+                        .or_else(|| self.away.get(id).cloned())
+                })
                 .unwrap_or_default(),
         }
     }
@@ -649,19 +674,23 @@ impl VjView {
     }
 }
 
-/// A cell of a clip, as the project makes it: the picture, the words, and how its video is.
-fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
+/// The picture of a clip: what its generator draws, or a frame of its video.
+fn clip_image(clip: &ClipCell, library: &Library) -> slint::Image {
     let strip = clip
         .asset
         .as_deref()
         .and_then(|asset| library.picture(asset, clip.thumbnail));
-    let image = match (&clip.swatch, strip) {
+    match (&clip.swatch, strip) {
         (Some(swatch), _) => picture(swatch.width, swatch.height, &swatch.rgba),
         (None, Some(strip)) => cells::frame(strip, THUMB_AT)
             .map(|(w, h, pixels)| picture(w, h, &pixels))
             .unwrap_or_default(),
         (None, None) => slint::Image::default(),
-    };
+    }
+}
+
+/// A cell of a clip, as the project makes it: the picture, the words, and how its video is.
+fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
     let media = clip
         .asset
         .as_deref()
@@ -670,7 +699,7 @@ fn slint_cell(clip: &ClipCell, library: &Library, say: &Say<'_>) -> VjCell {
         clip: clip.id.as_str().into(),
         name: clip.label.text(say.plain).into(),
         meta: clip.meta(say.plain).into(),
-        image,
+        image: clip_image(clip, library),
         state: match media {
             Media::Ready => 0,
             Media::Processing => 1,
