@@ -1,6 +1,7 @@
 """Draws the projected surfaces of the Patreon cover: build/surfaces.png and build/quads.js, read by patreon-cover.html.
 
 Needs numpy and pillow. Each surface is a pattern in the style of the VJ generators, corner-pinned onto a quad.
+branding/launcher/launcher.py draws the launcher's ground with the same surfaces.
 """
 
 import json
@@ -80,20 +81,27 @@ def swirl(x, y):
     return pick(fract(turn * 4 + r * 1.15) < 0.5, mix(rgb("ff86c8"), rgb("cdbdff"), (y + 1) / 2), "54206a")
 
 
-def main():
-    quads = [
+PATTERNS = [tunnel, bloom, weave, tiles, waves, swirl]
+
+
+def quads_of(*sides):
+    """The quads between the folds of each side, from left to right."""
+    return [
         [(a[0], a[1]), (b[0], b[1]), (b[0], b[2]), (a[0], a[2])]
-        for folds in (LEFT, RIGHT)
+        for folds in sides
         for a, b in zip(folds, folds[1:])
     ]
-    patterns = [(tunnel, 1.0), (bloom, 0.75), (weave, 0.72), (tiles, 0.72), (waves, 0.75), (swirl, 1.0)]
-    out = np.zeros((HEIGHT, WIDTH, 4))
-    for quad, (pattern, aspect) in zip(quads, patterns):
+
+
+def draw(width, height, quads, aspects):
+    """The surfaces on a transparent ground, one pattern for each quad; an aspect below 1 narrows its pattern."""
+    out = np.zeros((height, width, 4))
+    for quad, pattern, aspect in zip(quads, PATTERNS, aspects):
         left = max(0, quad[0][0])
-        right = min(WIDTH, quad[1][0] + 1)
+        right = min(width, quad[1][0] + 1)
         x, y = np.meshgrid(
             (np.arange((right - left) * SAMPLES) + 0.5) / SAMPLES + left,
-            (np.arange(HEIGHT * SAMPLES) + 0.5) / SAMPLES,
+            (np.arange(height * SAMPLES) + 0.5) / SAMPLES,
         )
         h = homography(quad)
         w = h[2, 0] * x + h[2, 1] * y + 1
@@ -102,12 +110,16 @@ def main():
         inside = ((u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)).astype(float)
         colour = pattern((u * 2 - 1) * aspect, v * 2 - 1) * inside[..., None]
         fine = np.dstack([colour, inside * 255])
-        out[:, left:right] += fine.reshape(HEIGHT, SAMPLES, right - left, SAMPLES, 4).mean((1, 3))
+        out[:, left:right] += fine.reshape(height, SAMPLES, right - left, SAMPLES, 4).mean((1, 3))
     alpha = out[..., 3:] / 255
     out[..., :3] = np.divide(out[..., :3], alpha, out=np.zeros_like(out[..., :3]), where=alpha > 0)
+    return Image.fromarray(np.clip(out, 0, 255).round().astype("uint8"))
 
+
+def main():
+    quads = quads_of(LEFT, RIGHT)
     BUILD.mkdir(exist_ok=True)
-    Image.fromarray(np.clip(out, 0, 255).round().astype("uint8")).save(BUILD / "surfaces.png")
+    draw(WIDTH, HEIGHT, quads, [1.0, 0.75, 0.72, 0.72, 0.75, 1.0]).save(BUILD / "surfaces.png")
     (BUILD / "quads.js").write_text("const QUADS = " + json.dumps(quads) + ";\n")
 
 
