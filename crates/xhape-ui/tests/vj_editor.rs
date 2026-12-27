@@ -56,7 +56,10 @@ fn rows(editor: &VjEditor) -> Vec<VjLayer> {
 }
 
 fn cells(editor: &VjEditor) -> Vec<VjCell> {
-    data(editor).get_cells().iter().collect()
+    rows(editor)
+        .iter()
+        .flat_map(|layer| layer.cells.iter().collect::<Vec<_>>())
+        .collect()
 }
 
 /// The first cell whose clip is called `name`.
