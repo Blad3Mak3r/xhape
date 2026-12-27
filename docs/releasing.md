@@ -80,9 +80,8 @@ The Windows installer's sidebar and header pictures are `installer/nsis-*.bmp`, 
 
 The app refuses to install while the transport is playing, so an update cannot cut the timecode in the middle of a show.
 
-The Linux build runs on `ubuntu-24.04` (pinned), so its binaries need glibc 2.39 or newer, and the deb FFmpeg
-dependency names in `crates/xhape-ui/Packager.toml` match that image. Moving to a newer image means updating those names (the
-workflow's check step stops otherwise). To support older distributions, pin an older Ubuntu in `release.yml`, once the
+The Linux build runs on `ubuntu-24.04` (pinned), so its binaries need glibc 2.39 or newer. FFmpeg comes with the
+packages (`scripts/fetch-ffmpeg.sh`), so they do not depend on the one of the system. To support older distributions, pin an older Ubuntu in `release.yml`, once the
 audio crates are checked to build there.
 
 ## Packaging and the updater
@@ -104,7 +103,7 @@ Both systems also carry `cutout/`, what cuts people out of a live input (ONNX Ru
 `scripts/fetch-cutout.ps1` or `fetch-cutout.sh`): beside the program on Windows and in `/usr/lib/xhape/cutout` on Linux.
 Do not raise their versions without reading `crates/xhape-cutout/model/README.md`.
 
-What is installed on Windows (Linux has `cutout/` and `licenses/` in `/usr/lib/xhape`):
+What is installed on Windows (Linux has FFmpeg, `cutout/` and `licenses/` in `/usr/lib/xhape`):
 
 | Where | What |
 | --- | --- |
@@ -116,7 +115,8 @@ A library added to the installer brings its licence to `licenses/`. When a file 
 `packaging/installer.nsi` too: an update installs over the older version.
 
 cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
-`xhape-ui/Cargo.toml` (binary, desktop entry, MIME type, icon; the library dependencies are found from the binary).
+`xhape-ui/Cargo.toml` (binary, FFmpeg, desktop entry, MIME type, icon). The library dependencies are found from the binary,
+leaving out the FFmpeg that the package carries (`packaging/rpm-requires.sh`).
 
 The native updater is `xhape-ui/src/updater.rs` (`cargo-packager-updater`). It reads the same endpoint
 (`releases/latest/download/latest.json`) and checks signatures with the minisign public key the earlier Tauri app carried, so

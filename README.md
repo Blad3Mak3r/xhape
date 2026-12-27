@@ -224,9 +224,9 @@ declarative `.slint` components by `slint-build`, with Rust bindings and a winit
 
 - The [Rust toolchain](https://rustup.rs/) (edition 2024) and Cargo.
 - A native C/C++ toolchain, CMake and libclang (for FFmpeg, Ableton Link and platform audio bindings).
-- FFmpeg development libraries (see [Video decoding](docs/video.md#building)).
+- FFmpeg 9.1, which a script downloads on Windows and Linux (see [Video decoding](docs/video.md#building)).
 - On Windows: MSVC and the Windows SDK, LLVM/libclang and PowerShell 7 (`pwsh`).
-- On Linux: `pkg-config`, GTK 3 development files for native dialogs, and the ALSA, JACK, PipeWire, D-Bus and FFmpeg
+- On Linux: `pkg-config`, GTK 3 development files for native dialogs, and the ALSA, JACK, PipeWire and D-Bus
   development libraries. The [Linux setup script](scripts/setup-linux.sh) is shared with CI.
 - For real output: an audio interface, a MIDI interface and/or displays, depending on the mode.
 
@@ -269,7 +269,7 @@ bash scripts/dev-linux.sh
 bash scripts/dev-linux.sh --debug
 ```
 
-The setup installs the same native libraries as Linux CI, plus the stable Rust toolchain with rustfmt and Clippy.
+The setup installs the same native libraries as Linux CI, FFmpeg in `ffmpeg/` and the stable Rust toolchain with rustfmt and Clippy.
 Only the system package installation uses sudo; Rust and Cargo run as your user. The setup can be rerun and
 does not install the legacy WebKit dependencies unless requested. For system packages alone, pass `--system-only`.
 If Cargo is not on your shell PATH after the first setup, run `source "$HOME/.cargo/env"` (or use your custom
@@ -280,8 +280,13 @@ compile or open a window, so it can also run over SSH or in a terminal coding se
 desktop UI, run the launcher from your graphical session. Both Wayland and X11 are left to the native backend;
 the script does not force either protocol, set a GPU backend or install graphics drivers. Install the appropriate
 Vulkan/graphics driver for your GPU through your distribution (e.g. Mesa for Intel/AMD or the NVIDIA driver).
-Audio, MIDI and capture devices must be accessible to your desktop user. The FFmpeg libraries are discovered
-through pkg-config by default; remove any stale SDK environment overrides if switching from another build setup.
+Audio, MIDI and capture devices must be accessible to your desktop user. The launcher builds with
+the FFmpeg of `ffmpeg/`. For manual Cargo commands on Linux, set it first:
+
+```bash
+bash scripts/fetch-ffmpeg.sh
+export FFMPEG_DIR="$PWD/ffmpeg" LD_LIBRARY_PATH="$PWD/ffmpeg/lib"
+```
 
 The scripts prepare the Xhape workspace, not external coding tools or their credentials. Run terminal development
 tools from the repository root so they can read the project instructions. Node.js is optional for the native app;

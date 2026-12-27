@@ -14,9 +14,10 @@ source "${CARGO_HOME:-$HOME/.cargo}/env"  # if Rust is not already on PATH
 ./scripts/dev-linux.sh
 ```
 
-For fast checks in a terminal session, no display is needed:
+For fast checks in a terminal session, no display is needed. Cargo finds FFmpeg by the two variables:
 
 ```bash
+export FFMPEG_DIR="$PWD/ffmpeg" LD_LIBRARY_PATH="$PWD/ffmpeg/lib"
 cargo fmt --all --check
 CARGO_PROFILE_DEV_DEBUG=0 cargo clippy --workspace --all-targets -- -D warnings
 CARGO_PROFILE_TEST_DEBUG=0 cargo test --workspace

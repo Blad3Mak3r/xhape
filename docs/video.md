@@ -26,9 +26,8 @@ The Rust bindings are [`ffmpeg-next`](https://crates.io/crates/ffmpeg-next), wit
 `software-scaling` features (demuxing, decoding and the conversion to RGBA).
 
 Live cameras and capture cards are read by their own crate, `xhape-capture` (`crates/xhape-capture/`), through
-FFmpeg's **libavdevice** (`dshow` on Windows, `avfoundation` on macOS, `v4l2` on Linux). Building needs the libavdevice
-headers (`libavdevice-dev` on Linux), and the Linux packages depend on `libavdevice60` and the Windows installer ships the
-`avdevice` and `avfilter` DLLs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
+FFmpeg's **libavdevice** (`dshow` on Windows, `avfoundation` on macOS, `v4l2` on Linux). The installers
+ship `avdevice` and the `avfilter` it needs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
 closes it when none does. See [Live input](vj-generators.md#live-input-liveinput).
 
 The cameras of the web remote are the work of `xhape-camera` (`crates/xhape-camera/`): it answers the WebRTC offer of a
@@ -644,7 +643,7 @@ FFmpeg's development files (headers and libraries) must be installed to build th
 
 | Platform | Install |
 | --- | --- |
-| Ubuntu / Debian | `sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev` (plus `clang` and `pkg-config`) |
+| Linux | `bash scripts/fetch-ffmpeg.sh` downloads the same build as on Windows, for Linux, into `ffmpeg`. Set `FFMPEG_DIR` to that folder and add its `lib` to `LD_LIBRARY_PATH`; `scripts/dev-linux.sh` does it all. |
 | macOS | `brew install ffmpeg pkg-config` |
 | Windows | `pwsh scripts/fetch-ffmpeg.ps1` downloads the shared LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) into `ffmpeg`. Set `FFMPEG_DIR` to that folder, and add its `bin` to `PATH` for `cargo test`. The app build copies the DLLs next to the executable. |
 
@@ -654,13 +653,13 @@ ASIO bindings). CI installs FFmpeg in `.github/actions/linux-deps`, `.github/act
 
 ## FFmpeg in the installers
 
-Xhape always ships the FFmpeg it was built against, so a user installs nothing else:
+Xhape always ships the FFmpeg it was built against, the same version on Windows and Linux, so a user installs nothing else:
 
 | Installer | How FFmpeg comes with it |
 | --- | --- |
 | Windows (NSIS) | `xhape-ui/Packager.toml` adds `avcodec`, `avformat`, `avutil`, `swresample` and `swscale` from `ffmpeg/bin` next to `xhape.exe`, and FFmpeg's licence as `licenses/FFmpeg.txt`. |
-| Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries. |
-| Linux deb / rpm | The package depends on the runner's FFmpeg libraries (`libavformat60` and the rest; for rpm, their sonames), which the package manager installs. The release workflow stops if the runner's FFmpeg major versions no longer match `tauri.conf.json`. |
+| Linux AppImage | linuxdeploy bundles the FFmpeg libraries the binary links, like its other libraries (`scripts/package-linux.sh` tells it where they are). |
+| Linux deb / rpm | The libraries go in `/usr/lib/xhape`, where the binary looks for them (its RPATH, `xhape-ui/build.rs`), so the packages install whatever FFmpeg the system has. Decoding on the GPU uses the system's `libva` and its drivers. A new major version changes the file names in `xhape-ui/Packager.toml`. |
 | macOS | Not released yet. A macOS installer will need FFmpeg's dylibs inside the app bundle, since Homebrew's are not portable. |
 
 On Windows the installer also ships Microsoft's DirectX Shader Compiler (`dxcompiler.dll` and `dxil.dll`, fetched by `pwsh scripts/fetch-dxc.ps1` into `dxc`) next to `xhape.exe`. When the GPU is reached through DX12, wgpu uses it to compile the output's shaders in milliseconds; without the DLLs it falls back to FXC, which takes seconds for each screen (the log line `GPU ready in ... ms` says which one it has). The WebGPU provider that cuts people out of a live input uses the same copy, and needs it.
