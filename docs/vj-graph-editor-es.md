@@ -8,7 +8,7 @@ lang: es
 
 Abre un [proyecto VJ](./vj-mode.md) y elige **Ver → Editor de grafos**. El editor se abre en su propia ventana. Abre un grafo en **Grafos del proyecto**, o elige una **Plantilla de grafo** y pulsa **Nuevo grafo**.
 
-![El editor de grafos con una copia del preset Chromatic Drift: la lista de nodos a la izquierda, el grafo de nodos Time, Multiply, Sine, Solid color, Gradient y Mix en el centro con Mix como salida del grafo, y el inspector y la vista previa a la derecha](./screenshots/graph-editor.jpg)
+![El editor de grafos con un grafo llamado Neon Crowd: la lista de nodos a la izquierda, dos nodos Media que pasan por los nodos Kaleidoscope, Edge detect, Tint y Blend en el centro, cada uno con una pequeña imagen en vivo, con Bloom seleccionado como salida del grafo, y el inspector y la vista previa a la derecha](./screenshots/graph-editor.jpg)
 
 ## Planifica el grafo
 

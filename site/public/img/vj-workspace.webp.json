@@ -1,4 +1,4 @@
 {
-  "prompt": "Source: Xhape VJ workspace playing the generator-only sample show Club night, extended to six coloured layers and ten columns of generators, rendered at 1920 x 1080, unscaled, by the app's own VJ screen and compositor (software Vulkan, no display) and converted to WebP.",
-  "createdAt": "2026-12-16T08:20:00.000Z"
+  "prompt": "Source: a real screenshot of Xhape playing the sample VJ show Club night, whose visuals were generated for it, taken at 3840 x 2160 (the interface at 1920 x 1080, twice the density) on a virtual display with software Vulkan, and scaled to 1920 x 1080. The frame rate of the two monitors is painted over, because it only said how slow the software renderer is.",
+  "createdAt": "2026-12-27T21:05:00.000Z"
 }

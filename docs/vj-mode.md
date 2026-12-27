@@ -820,13 +820,13 @@ Ctrl+Z and Ctrl+Y, or **Undo** and **Redo**, in Advanced Output undo and redo it
 **LED fixtures**, which have a history of their own. The VJ editor has a separate history for its edits
 to the same project.
 
-![Advanced Output in Input selection: the LED wall screen with two slices on the left, the 1920 x 1080 composition with each slice's rectangle over the picture in the middle, and the selected slice's picture and corners in pixels on the right](./screenshots/vj-advanced-output-input.jpg)
+![Advanced Output in Input selection: a stage screen with a centre wall and two wings and a DJ booth screen on the left, the 1920 x 1080 composition with each slice's rectangle over the picture in the middle, and the selected slice's picture and corners in pixels on the right](./screenshots/vj-advanced-output-input.jpg)
 
 The switch in front of each screen turns the output to it on or off, as in Resolume: a screen that is off keeps its window
 open (it does not jump around) but shows black, and its row is dimmed. The main screen can be turned off too. It is also in
 the screen's properties, and it is part of the show, so it is undone like any other edit.
 
-![Advanced Output in Output transformation: the same two slices placed on the 2880 x 1800 screen, the first one corner-pinned into a keystone with its four corner handles and the rotate handle above it](./screenshots/vj-advanced-output-transform.jpg)
+![Advanced Output in Output transformation: the same three slices placed on the 1920 x 1080 screen, each corner-pinned to the angle of its surface, the centre wall selected with its four corner handles](./screenshots/vj-advanced-output-transform.jpg)
 
 ### Grid, snapping and selection
 

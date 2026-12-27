@@ -4,7 +4,7 @@
 
 Open a [VJ project](./vj-mode.md) and choose **View → Graph editor**. The editor opens in its own window. Open a graph under **Project graphs**, or choose a **Graph template** and click **New graph**.
 
-![The Graph editor with a copy of the Chromatic Drift preset: the node list on the left, the graph of Time, Multiply, Sine, Solid color, Gradient and Mix nodes in the middle with Mix as the graph output, and the Inspector and preview on the right](./screenshots/graph-editor.jpg)
+![The Graph editor with a graph named Neon Crowd: the node list on the left, two Media nodes going through Kaleidoscope, Edge detect, Tint and Blend nodes in the middle, each with a small live picture, with Bloom selected as the graph output, and the Inspector and preview on the right](./screenshots/graph-editor.jpg)
 
 ## Plan the graph
 

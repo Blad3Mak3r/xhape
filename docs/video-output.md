@@ -7,7 +7,7 @@ stage. How the decoding works and what building Xhape needs is in [Video decodin
 
 ## Clips on the timeline
 
-![The Edit view playing a show with an audio track, a video track with its thumbnails, notes, MIDI and OSC](./screenshots/edit-1440.jpg)
+![The Edit view playing a show with an audio track, a video track with an opacity curve over its thumbnails and a volume curve over its sound, notes, MIDI, OSC and DMX](./screenshots/edit-1440.jpg)
 
 **File > Import > Video** adds a file on a new video track of the active timeline, with a clip at the playhead. Xhape
 reads MP4, M4V, MOV, WebM, MKV and AVI (VP8, VP9 or AV1 in WebM). What plays depends on the codec inside the file. A file it cannot read is refused with the reason. Transparency is kept:
