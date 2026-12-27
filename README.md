@@ -175,7 +175,7 @@ runs the show.
 - **Diagnostics.** A rotating log and a one-click zip of logs plus a system and device report, from the Help menu.
 - **English and Spanish.** The language is saved per computer.
 - **Automatic updates.** Published Windows and Linux AppImage builds update themselves and refuse to update while the
-  transport is playing. The native build’s updater is still being integrated.
+  transport is playing. The `.deb` and `.rpm` packages are updated by installing the new package.
 - **Platforms.** Windows and Linux are the supported desktop platforms. macOS support, CI and releases are out of scope for now.
 
 ## Download
@@ -183,8 +183,7 @@ runs the show.
 Get the latest release from [GitHub Releases](https://github.com/Blad3Mak3r/xhape/releases/latest): a setup `.exe` for
 Windows x64, and `.deb`, `.rpm` and `.AppImage` packages for Linux. More at [xhape.app](https://xhape.app).
 
-These are the published builds. Native Slint development builds can be run from source using the instructions below;
-native installers and automatic updates are tracked in the [migration plan](plans/slint-migration.md).
+To run a development build, see [Building from source](#building-from-source).
 
 ## Documentation
 
@@ -303,8 +302,8 @@ cargo test -p xhape-app -p xhape-ui
 ```
 
 The release command builds the native executable in `target/release/`; it does not create an installer.
-The Windows executable needs the matching FFmpeg DLLs available on its PATH. Native packaging and updater
-integration are still in progress (see [the migration plan](plans/slint-migration.md)).
+The Windows executable needs the matching FFmpeg DLLs available on its PATH. To build the installers
+and packages, see [Releasing](docs/releasing.md).
 
 Node.js and npm are not needed to compile or run the native desktop binary. They are still used by separate
 documentation and asset-generation tools, including the translation catalogue and icon generation.
@@ -359,18 +358,17 @@ scripts/                       Build and asset-generation tools
 
 ## Status
 
-Xhape is in early development (`0.13.0`). The native Slint UI is under active development on this branch.
-The following table describes the published product’s feature set, not a guarantee of native UI parity. Follow the
-[Slint migration plan](plans/slint-migration.md) for the implementation, parity review, packaging and switch-over status.
+Xhape is in early development (`0.13.0`).
 
 | Available today | Not built yet |
 | --- | --- |
 | **VJ:** clip grid with layers, groups and decks, quantized launch | **CUE:** chasing an external timecode |
-| **VJ:** 44 effects, 10 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
-| **VJ:** BPM bar, Ableton Link, MIDI clock, map mode with LED and OSC feedback | **VJ:** clip triggering from timecode |
-| **VJ:** Advanced Output with slices, soft edges and masks; recording | **VJ:** image sequences as clips |
-| **CUE:** several timelines, audio, notes, MIDI, OSC, DMX and video tracks | **VJ:** parameter envelopes with keyframes |
-| **CUE:** LTC and MTC generation with a full transport | **VJ:** mesh warping and pixel mapping |
+| **VJ:** 44 effects, 17 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
+| **VJ:** BPM bar, Ableton Link, MIDI clock, map mode with LED and OSC feedback | |
+| **VJ:** clips launched by timecode, image sequences, envelopes with keyframes | |
+| **VJ:** Advanced Output with slices, mesh warping, soft edges, masks and LED pixel mapping; recording | |
+| **CUE:** several timelines, audio, notes, MIDI, OSC, DMX and video tracks | |
+| **CUE:** LTC and MTC generation with a full transport | |
 | **CUE:** Live view, setlists with GO, spoken operator tracks | |
 | **CUE:** MIDI and OSC remote control, with lit pads | |
 
