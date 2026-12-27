@@ -78,26 +78,27 @@ in the config. Link other guides with a relative `other.md` link; VitePress turn
 ## Screenshots
 
 The CUE screenshots show the desktop app (`cargo run -p xhape-ui --bin xhape`) running the sample show *Summer tour*. It has two
-timelines (Opening and Anthem) in a setlist, audio and video tracks, operator notes, MIDI Show Control and OSC cues,
+timelines (Opening and Anthem) in a setlist, audio and video tracks with opacity and volume curves, operator notes, MIDI Show Control, OSC and DMX cues,
 and two projector screens blended with a soft edge, one with a mask. The song and abstract visuals were generated
 for the sample show.
 
-They are taken at twice the pixel density (on Linux, `GDK_SCALE=2`, with the editor at 1440 × 900 points, so 2880 ×
+They are taken at twice the pixel density (on Linux, `WINIT_X11_SCALE_FACTOR=2`, with the editor at 1440 × 900 points, so 2880 ×
 1800 pixels) and saved as JPEG at full size plus a half-size copy for `srcset` (the mapping editor is cropped to the
 Preferences dialog, 1560 pixels wide; the output windows are captured at their own size and put side by side).
-The VJ screenshots use the sample VJ show *Club night*, built only from generators (no media), with the same
-density; the test card is the 1600 × 1000 top-left of a 1920 × 1080 LED wall output window with two slices and the
+The VJ screenshots use the sample VJ show *Club night*, with abstract loops generated for it and Xhape's own generators,
+at the same density. On a software renderer the frame rate of the two monitors is painted over, because it says nothing
+about Xhape; the test card is the 1600 × 1000 top-left of a 1920 × 1080 LED wall output window with two slices and the
 Xhape symbol as the slice logo. Audio ran through a dummy JACK server, so the clock and meters behave as on stage.
 Use sample media you can redistribute and match the pixel density when adding a screenshot.
 
 | File | Shows |
 | --- | --- |
-| `edit-*.jpg` | The Edit view while playing. Also the `og:image`. |
+| `edit-*.jpg` | The Edit view while playing, with a video clip selected to show its curves. |
 | `live-*.jpg` | Live with the setlist prepared. |
 | `outputs-*.jpg` | Two projector windows side by side. |
 | `mapping-*.jpg` | Preferences > Outputs > Video with a slice selected. |
 | `vj-test-card.webp` | VJ LED slice test output. A WebP copy of `docs/screenshots/test-card-led.png`. |
-| `vj-workspace.webp` | The VJ workspace playing *Club night*, rendered at 1920 × 1080 at the interface's own size (no scaling) and converted to WebP. |
+| `vj-workspace.webp` | The VJ workspace playing *Club night*, with the interface at 1920 × 1080, taken at twice the density, scaled to 1920 × 1080 and converted to WebP. |
 
 ## Preview locally
 
