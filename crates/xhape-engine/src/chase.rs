@@ -13,13 +13,12 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
-use midir::{Ignore, MidiInput, MidiInputConnection};
+use midir::Ignore;
 use serde::Serialize;
 use xhape_core::Timecode;
 use xhape_project::FrameRate;
 
-use crate::control_in::ListenError;
-use crate::devices::find_by_name;
+use crate::control_in::{ListenError, open_input};
 use crate::ltc::BITS_PER_FRAME;
 use crate::recording::{self, Error as DeviceError};
 
@@ -301,36 +300,25 @@ const MIDI_CLIENT_NAME: &str = "Xhape timecode in";
 
 /// An MTC input that is open. Dropping it closes the port.
 pub struct MtcReader {
-    _connection: MidiInputConnection<MtcDecoder>,
+    _connection: Box<dyn Send>,
 }
 
 impl MtcReader {
     /// Opens the port a stored name hint refers to and keeps what it reads in `latest`.
     pub fn open(hint: &str, latest: Arc<Latest>) -> Result<Self, ListenError> {
-        let mut client = MidiInput::new(MIDI_CLIENT_NAME)
-            .map_err(|err| ListenError::Unavailable(err.to_string()))?;
+        let mut decoder = MtcDecoder::default();
         // Quarter frames are time messages and the full frame is a SysEx: keep both.
-        client.ignore(Ignore::ActiveSense);
-        let ports: Vec<_> = client
-            .ports()
-            .into_iter()
-            .filter_map(|port| Some((client.port_name(&port).ok()?, port)))
-            .collect();
-        let (_, port) = find_by_name(hint, &ports, 0, |(name, _)| name)
-            .cloned()
-            .ok_or(ListenError::Missing)?;
-        let connection = client
-            .connect(
-                &port,
-                "Xhape timecode in",
-                move |_, bytes, decoder| {
-                    if let Some((frame, rate)) = decoder.feed(bytes) {
-                        latest.store(frame, rate);
-                    }
-                },
-                MtcDecoder::default(),
-            )
-            .map_err(|err| ListenError::Unavailable(err.to_string()))?;
+        let (_, connection) = open_input(
+            hint,
+            0,
+            MIDI_CLIENT_NAME,
+            Ignore::ActiveSense,
+            move |bytes| {
+                if let Some((frame, rate)) = decoder.feed(bytes) {
+                    latest.store(frame, rate);
+                }
+            },
+        )?;
         Ok(Self {
             _connection: connection,
         })

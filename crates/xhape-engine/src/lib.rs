@@ -29,6 +29,7 @@ pub mod network;
 pub mod osc;
 pub mod output;
 pub mod transport;
+pub mod virtual_port;
 
 pub mod preflight;
 

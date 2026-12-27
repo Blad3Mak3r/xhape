@@ -135,12 +135,6 @@ pub trait MidiWrite {
     fn write(&mut self, bytes: &[u8]) -> bool;
 }
 
-impl MidiWrite for midir::MidiOutputConnection {
-    fn write(&mut self, bytes: &[u8]) -> bool {
-        self.send(bytes).is_ok()
-    }
-}
-
 /// Writes messages to a port and remembers which notes are on, so it can release them.
 #[derive(Debug)]
 pub struct MidiSink<W> {

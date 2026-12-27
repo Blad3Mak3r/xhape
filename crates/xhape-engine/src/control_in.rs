@@ -13,11 +13,12 @@ use std::sync::mpsc::Sender;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use midir::{Ignore, MidiInput, MidiInputConnection};
+use midir::{Ignore, MidiInput};
 
 use crate::artnet::{ARTNET_PORT, DmxFrame, parse_art_dmx};
 use crate::control::{ControlAction, KeyMsg, MidiMsg, OscMessage, decode_midi_message, decode_osc};
 use crate::devices::{DeviceError, find_by_name, list_midi_inputs};
+use crate::virtual_port;
 use xhape_project::vj_mapping::{Command, Target};
 
 const MIDI_CLIENT_NAME: &str = "Xhape control";
@@ -97,40 +98,53 @@ pub enum ListenError {
     Missing,
 }
 
+/// Opens the input port a stored name hint refers to (`index` picks among ports of the same name) and calls `on` with
+/// each message it receives, except those `ignore` leaves out; Xhape's own port leaves out none. Answers with the
+/// port's name and what closes it when dropped.
+pub(crate) fn open_input(
+    hint: &str,
+    index: usize,
+    client_name: &str,
+    ignore: Ignore,
+    mut on: impl FnMut(&[u8]) + Send + 'static,
+) -> Result<(String, Box<dyn Send>), ListenError> {
+    if hint == virtual_port::NAME && virtual_port::open().is_ok() {
+        return Ok((hint.to_owned(), Box::new(virtual_port::listen(on))));
+    }
+    let mut client =
+        MidiInput::new(client_name).map_err(|err| ListenError::Unavailable(err.to_string()))?;
+    client.ignore(ignore);
+    let ports: Vec<_> = client
+        .ports()
+        .into_iter()
+        .filter_map(|port| Some((client.port_name(&port).ok()?, port)))
+        .collect();
+    let (name, port) = find_by_name(hint, &ports, index, |(name, _)| name)
+        .cloned()
+        .ok_or(ListenError::Missing)?;
+    let connection = client
+        .connect(&port, client_name, move |_, bytes, ()| on(bytes), ())
+        .map_err(|err| ListenError::Unavailable(err.to_string()))?;
+    Ok((name, Box::new(connection)))
+}
+
 /// A MIDI input port that is open. Dropping it closes the port.
 pub struct MidiListener {
     name: String,
-    _connection: MidiInputConnection<()>,
+    _connection: Box<dyn Send>,
 }
 
 impl MidiListener {
     /// Opens the port a stored name hint refers to (`index` picks among ports of the same name)
     /// and sends the triggers it receives to `inputs`.
     pub fn open(hint: &str, index: usize, inputs: Sender<Input>) -> Result<Self, ListenError> {
-        let mut client = MidiInput::new(MIDI_CLIENT_NAME)
-            .map_err(|err| ListenError::Unavailable(err.to_string()))?;
-        client.ignore(Ignore::All);
-        let ports: Vec<_> = client
-            .ports()
-            .into_iter()
-            .filter_map(|port| Some((client.port_name(&port).ok()?, port)))
-            .collect();
-        let (name, port) = find_by_name(hint, &ports, index, |(name, _)| name)
-            .cloned()
-            .ok_or(ListenError::Missing)?;
-        let connection = client
-            .connect(
-                &port,
-                "Xhape control in",
-                move |_, bytes, ()| {
-                    if let Some(message) = decode_midi_message(bytes) {
-                        // The receiver is gone while the listener is being replaced.
-                        let _ = inputs.send(Input::Midi(message));
-                    }
-                },
-                (),
-            )
-            .map_err(|err| ListenError::Unavailable(err.to_string()))?;
+        let (name, connection) =
+            open_input(hint, index, MIDI_CLIENT_NAME, Ignore::All, move |bytes| {
+                if let Some(message) = decode_midi_message(bytes) {
+                    // The receiver is gone while the listener is being replaced.
+                    let _ = inputs.send(Input::Midi(message));
+                }
+            })?;
         Ok(Self {
             name,
             _connection: connection,

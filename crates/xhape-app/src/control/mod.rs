@@ -38,6 +38,7 @@ use xhape_engine::control_light::{Facts, Lamps, LightPort, by_port};
 use xhape_engine::devices::{self, MidiPort};
 use xhape_engine::output::OutputError;
 use xhape_engine::transport::{Command, TransportState};
+use xhape_engine::virtual_port;
 use xhape_project::vj_feedback::Lights as PadLights;
 use xhape_project::vj_mapping::{Command as VjCommand, Target};
 
@@ -222,6 +223,11 @@ pub type SharedLearn = Arc<Mutex<Option<Target>>>;
 impl App {
     /// Opens the inputs the saved preferences ask for. Called once the app is up.
     pub fn control_start(self: &Arc<Self>) {
+        // From the start, so that other programs find the port before Xhape sends anything.
+        match virtual_port::open() {
+            Ok(()) => log::info!("the MIDI port \"{}\" is open", virtual_port::NAME),
+            Err(err) => log::info!("no virtual MIDI port: {err}"),
+        }
         let prefs = load(&self.control_file());
         self.control.apply(self, prefs);
     }

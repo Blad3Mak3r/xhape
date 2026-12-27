@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::control::{Binding, ControlAction, Feedback, MidiTrigger, TriggerKind, seek_target};
 use crate::cues::Cue;
 use crate::midi_cue::MidiWrite;
-use crate::output::connect_midi;
+use crate::output::{MidiOut, connect_midi};
 use crate::show::{GoAction, ShowTick};
 use crate::transport::TransportState;
 use xhape_project::vj_feedback::{Lights, Pad};
@@ -278,7 +278,7 @@ impl Lamps {
 /// The MIDI output of a controller. Dropping it closes the port.
 pub struct LightPort {
     name: String,
-    connection: midir::MidiOutputConnection,
+    connection: MidiOut,
 }
 
 impl LightPort {
