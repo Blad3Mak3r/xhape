@@ -152,3 +152,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $built.executable | Where-Object { $_ } | ForEach-Object { Copy-Item midi2/Windows.Devices.Midi2.* (Split-Path $_) }
           cargo test -p xhape-midi2 -- --nocapture
+      - name: Report on the MIDI devices
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Service midisrv, DeviceInstall, DsmSvc, PlugPlay | Format-Table Name, Status, StartType
+          Get-PnpDevice | Where-Object InstanceId -match 'MIDI' | Format-List InstanceId, Status, Problem, Service
+          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 120
+          (Get-Item C:\Windows\System32\midisrv.exe).VersionInfo.ProductVersion
+          $env:XHAPE_MIDI2_TEST = '1'
+          cargo test -p xhape-midi2 --test port -- --nocapture
