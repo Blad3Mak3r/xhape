@@ -351,7 +351,10 @@ component VjKey inherits Rectangle {
         alignment: center;
         if root.icon != "": Icon {
             name: root.icon;
-            tint: root.live ? VjTone.on-signal : touch.has-hover ? Theme.ink : Theme.ink-dim;
+            tint: root.live ? VjTone.on-signal
+                : root.on || (root.accent && root.down) ? VjTone.on-amber
+                : root.accent ? Theme.vj-master
+                : touch.has-hover ? Theme.ink : Theme.ink-dim;
             width: 14px;
             height: 14px;
             y: (parent.height - self.height) / 2;
@@ -633,7 +636,7 @@ component Tempo inherits HorizontalLayout {
     }
     VjKey {
         y: (parent.height - self.height) / 2;
-        text: @tr("vj.beat.resync" => "Resync");
+        icon: "refresh";
         map-kind: "bpmResync";
         tip: @tr("vj.beat.resyncNote" => "Make this moment the first beat of a bar");
         accent: true;
@@ -641,7 +644,7 @@ component Tempo inherits HorizontalLayout {
     }
     VjKey {
         y: (parent.height - self.height) / 2;
-        text: @tr("vj.beat.pause" => "Pause");
+        icon: "pause";
         map-kind: "bpmPause";
         tip: @tr("vj.beat.pauseNote" => "Hold the beats; press again to go on from the same phase");
         accent: true;

@@ -239,7 +239,7 @@ start from the playhead. The timeline scrolls to show what they select, and the 
 ## Keyboard shortcuts
 
 Every key of the timeline can be changed in **Preferences > Application > Shortcuts** (Ctrl/Cmd+,). Click the keys of
-an action and press the new combination (Esc cancels). **Clear** leaves an action without a key, **Reset** gives it back
+an action and press the new combination (Esc cancels). **Clear** (the cross) leaves an action without a key, **Reset** (the circular arrow) gives it back
 its default, and **Reset all** restores every default. A key that another action already uses is refused, with the name
 of that action: clear or change that one first. If you had given an action a key that a later version uses by default for
 another, yours stays and the new action starts without that key. The menus and tooltips always show the keys in use.

@@ -144,21 +144,24 @@ fn opens_with_its_ruler() {
     });
 }
 
+/// Presses Ctrl+A and answers the title of the Selection panel.
+fn select_all(editor: &CueEditor) -> String {
+    let window = editor.window().window();
+    let control = slint::SharedString::from(Key::Control);
+    for text in [control.clone(), "a".into()] {
+        window.dispatch_event(WindowEvent::KeyPressed { text });
+    }
+    for text in ["a".into(), control] {
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+    data(editor).get_selection_title().to_string()
+}
+
 fn a_click_outside_clears_the_selection() {
     const NOTHING: &str = "";
-    let all = || {
-        ui(|editor| {
-            let window = editor.window().window();
-            let control = slint::SharedString::from(Key::Control);
-            for text in [control.clone(), "a".into()] {
-                window.dispatch_event(WindowEvent::KeyPressed { text });
-            }
-            for text in ["a".into(), control] {
-                window.dispatch_event(WindowEvent::KeyReleased { text });
-            }
-            data(editor).get_selection_title().to_string()
-        })
-    };
+    // The shortcuts are read from the preferences on a thread.
+    until("the keys select", |e| select_all(e) == "3 items selected");
+    let all = || ui(|editor| select_all(editor));
     let (lanes, headers) = (LANES, 100.0);
     let note = |at: f64| lanes.0 + at as f32 * PIXELS_PER_FRAME + 4.0;
     // On the lane after them, under the lanes and under the track names.

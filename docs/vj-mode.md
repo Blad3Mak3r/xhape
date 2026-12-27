@@ -414,8 +414,8 @@ and the modulations all follow.
 | **TAP** | Tap on the beat: the tempo follows your last taps (up to eight, with gaps shorter than two seconds). |
 | **÷2 / ×2** | Halves or doubles the tempo. |
 | **Nudge** (the two arrows) | Hold to run the beats a little slower or faster, to line up with the music. Let go to go back to the tempo. |
-| **RESYNC** | Makes this moment the first beat of a bar. |
-| **PAUSE** | Holds the beats; press again to go on from the same phase. |
+| **Resync** (the circular arrow) | Makes this moment the first beat of a bar. |
+| **Pause** (the two bars) | Holds the beats; press again to go on from the same phase. |
 
 The beat count keeps its phase when the tempo changes, so everything that follows the beats stays in step.
 
@@ -430,7 +430,7 @@ tempo and one beat phase with Xhape, and the number beside the button is how man
 - **Phase.** Xhape's beats keep the phase of the session's bar of four, so the beat lights, the beat-based clips and the
   modulations land on the same beat as the other applications.
 - **Hold and nudge are yours.** While the beats are held or nudged they leave the session's phase, and go back to it when
-  you let go. **RESYNC** does nothing in a session, because the bar is the session's and no peer is moved.
+  you let go. **Resync** does nothing in a session, because the bar is the session's and no peer is moved.
 - Whether the show joins is saved with the project (`vj.link`); it is off in a new show. Start and stop are not shared.
 
 Link finds its peers by broadcasting on the local network, so a firewall that blocks UDP multicast keeps them from
@@ -479,7 +479,7 @@ Each clip has a transport in the Clip inspector, as in Resolume:
 
 | Control | Range | Does |
 | --- | --- | --- |
-| **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). |
+| **At the end** | Loop, Once, Ping-pong | What the clip does when it reaches its end (or the end of its region). The options are icons; point at one to read its name. |
 | **Direction** | Forward, Reverse, Pause, Random slices | Which way it plays. **Random slices** cuts the region in 8 equal slices and plays each once a pass, in an order that changes with every pass; the order is the same each time the clip is launched, so a show repeats exactly. Ping-pong loops, as there is no way back through it. |
 | **Speed** | 0.05 to 8, 1 is normal | How fast it plays while the tempo is Free. Reset with the 1x button. |
 | **Tempo** | Free or Sync | **Free** plays at the Speed. **Sync** makes the clip follow the show's tempo: it plays at its natural pace when the show runs at the video's Source BPM, and faster or slower in proportion (Speed still multiplies it), and a launch waits for the next beat (see [Launch](#launching-clips)). It needs the Source BPM, typed or detected; changing or clearing that value updates the clip. Generators and pictures have no Tempo row. A clip from a show that gave it a number of beats keeps it, one pass lasting that many beats whatever the speed, and the row shows the number until you choose another. |
