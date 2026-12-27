@@ -46,6 +46,7 @@ not reopen that approach.
 | P13 | A device that is present but stops as soon as it opens is opened again every two seconds for ever, which fills the log. | `xhape-app/src/transport/lanes.rs` (`DeviceLane`) | Done: the wait doubles from 1 s to 8 s until the device lasts 10 s. | done (#504) |
 | P14 | The FPS of the status bar falls to 49 when a screen is sent through NDI or Spout, though the window goes on as before, and the log says that the sent screen presents nothing. | `xhape-app/src/vj/hardware.rs`, `video/output/frame_stats.rs` | Done: the reading takes the windows, and the screens sent only when there is none; the log counts the pictures sent. | done (#504) |
 | P15 | Each session leaves an empty `.lock` file in the recovery folder. | `xhape-project/src/recovery.rs` (`sweep`) | Done: those of ended sessions are deleted at startup. | done (#504) |
+| P16 | The memory of a long show rises to 3.8 GB on Windows and is not given back when every layer is emptied. | `xhape-render/src/memory.rs`, `xhape-video/src/deck.rs` (`close_cold`), `xhape-app/src/vj/hardware.rs` | Every device kept the textures of the most layers it ever drew, up to eight stopped videos stayed open with no end, and wgpu took blocks of 128 to 256 MiB per device. Now the textures go after 10 s, a stopped video closes after 60 s and the blocks are half as big; the `VJ memory` log line says what each part holds. Still to be measured on Windows. | in progress |
 
 ## 2. Missing features
 
