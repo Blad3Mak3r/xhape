@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use xhape_project::VideoAsset;
-use xhape_project::vj::{Clip, Direction, DropAt, DropSource, Playback, Tempo, Trigger, Vj, VjOp};
+use xhape_project::vj::{
+    Clip, Copied, Direction, DropAt, DropSource, Playback, Tempo, Trigger, Vj, VjOp,
+};
 
 use super::grid::{ClipLabel, Row, clip_label};
 pub use super::sketch::{Swatch, swatch};
@@ -380,6 +382,70 @@ impl Selection {
         }
     }
 
+    /// Makes `id` the clip the inspector shows; the others of its selection stay selected with it. A clip outside the
+    /// selection is selected alone.
+    pub fn focus(&mut self, id: &str) {
+        if !self.contains(id) {
+            *self = Self::clip(id);
+        } else if let Some(at) = self.additional.iter().position(|clip| clip == id)
+            && let Some(before) = self.clip.replace(id.to_owned())
+        {
+            self.additional[at] = before;
+        }
+    }
+
+    /// Selects the clips of the rectangle from the cell `from` to the cell `to` (row, column). The clip at `from` goes
+    /// on being the one the inspector shows, so the next range starts there too.
+    pub fn range(grid: &Cells, from: (usize, usize), to: (usize, usize)) -> Self {
+        let span = |a: usize, b: usize| a.min(b)..=a.max(b);
+        let mut ids: Vec<String> = span(from.0, to.0)
+            .flat_map(|row| span(from.1, to.1).map(move |column| (row, column)))
+            .filter_map(|(row, column)| Some(grid.clip(row, column)?.id.clone()))
+            .collect();
+        let first = [from, to]
+            .into_iter()
+            .find_map(|(row, column)| grid.clip(row, column))
+            .and_then(|clip| ids.iter().position(|id| *id == clip.id))
+            .unwrap_or(0);
+        Self {
+            clip: (!ids.is_empty()).then(|| ids.remove(first)),
+            additional: ids,
+            slot: None,
+        }
+    }
+
+    /// The clips the edits act on, in grid order: those of the selection that the grid shows, or the only one.
+    pub fn clips(&self, grid: &Cells) -> Vec<String> {
+        if self.additional.is_empty() {
+            return self.clip.iter().cloned().collect();
+        }
+        grid.rows
+            .iter()
+            .flatten()
+            .flatten()
+            .filter(|cell| self.contains(&cell.id))
+            .map(|cell| cell.id.clone())
+            .collect()
+    }
+
+    /// `op` for each clip of the selection, when it is a choice they can share and is made on one of them.
+    pub fn spread(&self, grid: &Cells, mut op: VjOp) -> Vec<VjOp> {
+        match op.shared_clip() {
+            Some(clip) if self.contains(clip) => self
+                .clips(grid)
+                .into_iter()
+                .map(|id| {
+                    let mut op = op.clone();
+                    if let Some(clip) = op.shared_clip() {
+                        *clip = id;
+                    }
+                    op
+                })
+                .collect(),
+            _ => vec![op],
+        }
+    }
+
     /// Move only visible clips, in grid order, as one undoable edit.
     pub fn drop_clips(
         &self,
@@ -394,15 +460,10 @@ impl Selection {
             && self.contains(clip)
             && let VjOp::DropClips { sources, .. } = &mut op
         {
-            *sources = grid
-                .rows
-                .iter()
-                .flatten()
-                .flatten()
-                .filter(|cell| self.contains(&cell.id))
-                .map(|cell| DropSource::Clip {
-                    clip: cell.id.clone(),
-                })
+            *sources = self
+                .clips(grid)
+                .into_iter()
+                .map(|clip| DropSource::Clip { clip })
                 .collect();
             if !sources
                 .iter()
@@ -442,16 +503,49 @@ impl Selection {
     }
 }
 
-/// Puts a copy of the clipboard's clip in the cell of `layer` under `column`, in place of what is there.
-pub fn paste(clip: &Clip, layer: &str, column: &str) -> VjOp {
-    VjOp::DropClips {
-        sources: vec![DropSource::Copy {
-            clip: Box::new(clip.clone()),
-        }],
+/// What the clipboard holds of the clips `ids` of the deck shown: each with its place among them.
+pub fn copy(vj: &Vj, ids: &[String]) -> Vec<Copied> {
+    let Some(deck) = vj.shown_deck() else {
+        return Vec::new();
+    };
+    // The layers are listed bottom first.
+    let found: Vec<(usize, usize, &Clip)> = vj
+        .layers
+        .iter()
+        .rev()
+        .enumerate()
+        .flat_map(|(row, layer)| layer.clips.iter().map(move |clip| (row, clip)))
+        .filter(|(_, clip)| ids.contains(&clip.id))
+        .filter_map(|(row, clip)| {
+            let column = match &clip.column {
+                Some(id) => deck.columns.iter().position(|column| column.id == *id),
+                None => clip.slot,
+            };
+            Some((row, column?, clip))
+        })
+        .collect();
+    let top = found.iter().map(|(row, ..)| *row).min().unwrap_or(0);
+    let left = found
+        .iter()
+        .map(|(_, column, _)| *column)
+        .min()
+        .unwrap_or(0);
+    found
+        .into_iter()
+        .map(|(row, column, clip)| Copied {
+            clip: clip.clone(),
+            down: row - top,
+            across: column - left,
+        })
+        .collect()
+}
+
+/// Puts copies of what the clipboard holds on the grid from the cell of `layer` under `column`, in place of what is there.
+pub fn paste(clips: &[Copied], layer: &str, column: &str) -> VjOp {
+    VjOp::PasteClips {
+        clips: clips.to_vec(),
         layer: layer.to_owned(),
-        at: DropAt::Cell {
-            column: column.to_owned(),
-        },
+        column: column.to_owned(),
     }
 }
 
@@ -543,7 +637,9 @@ mod tests {
 
     /// Applies `op` with ids `n1`, `n2`, ...
     fn put(project: &mut xhape_project::Project, op: VjOp) {
-        let mut n = 0;
+        // Past the ids of the ops before.
+        let clips = project.vj.layers.iter().map(|layer| layer.clips.len());
+        let mut n = 10 * clips.sum::<usize>();
         xhape_project::vj::apply(project, op, || {
             n += 1;
             format!("n{n}")
@@ -654,6 +750,97 @@ mod tests {
         selection.toggle(first);
         selection.toggle("hidden");
         assert_eq!(selection, Selection::clip(second));
+    }
+
+    /// A show with a clip on the two first columns of its two first layers, and the cells of it.
+    fn block() -> (xhape_project::Project, Cells) {
+        let mut project = show();
+        let column = project.vj.decks[0].columns[0].id.clone();
+        for at in 0..2 {
+            let op = VjOp::DropClips {
+                sources: vec![
+                    DropSource::Generator {
+                        generator: Generator::Bars
+                    };
+                    2
+                ],
+                layer: project.vj.layers[at].id.clone(),
+                at: DropAt::Cell {
+                    column: column.clone(),
+                },
+            };
+            put(&mut project, op);
+        }
+        let grid = seen(&project);
+        (project, grid)
+    }
+
+    fn seen(project: &xhape_project::Project) -> Cells {
+        let rows = super::super::grid::rows(&project.vj, &project.videos, &GridState::default());
+        cells(&project.vj, &project.videos, &rows)
+    }
+
+    #[test]
+    fn a_range_should_take_the_clips_of_the_rectangle_and_keep_where_it_began() {
+        let (_, grid) = block();
+        let last = grid.rows.len() - 1;
+        let range = Selection::range(&grid, (last, 1), (last - 1, 0));
+        assert_eq!(range.clips(&grid).len(), 4);
+        assert_eq!(range.clip, grid.clip(last, 1).map(|clip| clip.id.clone()));
+        let row = Selection::range(&grid, (last, 0), (last, 5));
+        assert_eq!(row.clips(&grid).len(), 2);
+        assert_eq!(
+            Selection::range(&grid, (last, 4), (last, 5)),
+            Selection::default()
+        );
+    }
+
+    #[test]
+    fn a_right_click_should_keep_the_selection_it_falls_on() {
+        let mut selection = Selection::clip("a");
+        selection.toggle("b");
+        selection.focus("a");
+        assert_eq!(selection.clip.as_deref(), Some("a"));
+        assert!(selection.contains("b"));
+        selection.focus("c");
+        assert_eq!(selection, Selection::clip("c"));
+    }
+
+    #[test]
+    fn a_choice_should_go_to_every_clip_selected_and_a_number_to_its_own() {
+        let (_, grid) = block();
+        let last = grid.rows.len() - 1;
+        let all = Selection::range(&grid, (last, 0), (last - 1, 1));
+        let clip = all.clip.clone().unwrap();
+        let trigger = |clip: &str| VjOp::ClipTrigger {
+            clip: clip.to_owned(),
+            trigger: Trigger::Piano,
+        };
+        assert_eq!(all.spread(&grid, trigger(&clip)).len(), 4);
+        assert_eq!(all.spread(&grid, trigger("other")), [trigger("other")]);
+        let speed = VjOp::ClipSpeed { clip, value: 2.0 };
+        assert_eq!(all.spread(&grid, speed.clone()), [speed]);
+    }
+
+    #[test]
+    fn several_clips_should_be_pasted_as_they_were_placed() {
+        let (mut project, grid) = block();
+        let last = grid.rows.len() - 1;
+        // The two of a diagonal: the bottom left and the top right.
+        let mut diagonal = Selection::clip(&grid.clip(last, 0).unwrap().id);
+        diagonal.toggle(&grid.clip(last - 1, 1).unwrap().id);
+        let copied = copy(&project.vj, &diagonal.clips(&grid));
+        // From the last column of the bottom layer: a column is added, and the block goes up to fit.
+        let bottom = project.vj.layers[0].id.clone();
+        let columns = grid.columns.len();
+        let op = paste(&copied, &bottom, grid.columns.last().unwrap());
+        put(&mut project, op);
+        let after = seen(&project);
+        assert_eq!(after.columns.len(), columns + 1);
+        assert!(after.clip(last, columns - 1).is_some());
+        assert!(after.clip(last - 1, columns).is_some());
+        assert!(after.clip(last, columns).is_none());
+        assert!(after.clip(last - 1, columns - 1).is_none());
     }
 
     #[test]

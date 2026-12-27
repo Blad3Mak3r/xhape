@@ -143,6 +143,7 @@ impl Session {
         layer: &str,
         column: Option<&str>,
     ) -> Result<ProjectState> {
+        self.ensure_grid_unlocked()?;
         let asset = video_asset(file)?;
         self.change(|project, _| {
             let column = match column {
@@ -199,6 +200,7 @@ impl Session {
         layer: &str,
         at: DropAt,
     ) -> Result<ProjectState> {
+        self.ensure_grid_unlocked()?;
         let assets = files
             .iter()
             .map(|file| video_asset(file))
