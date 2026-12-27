@@ -763,9 +763,10 @@ impl VideoFile {
         let copied;
         // SAFETY: `picture` is a valid frame; its `hw_frames_ctx` is only read.
         let picture = if unsafe { (*picture.as_ptr()).hw_frames_ctx.is_null() } {
-            // FFmpeg goes on on the CPU by itself when the GPU cannot take this stream; a D3D12VA
-            // decoder that did is an error, so that D3D11VA gets its turn (see `Self::frame`).
-            if self.decoding == Decoding::Hardware(D3D12) {
+            // FFmpeg goes on on the CPU by itself when the GPU cannot take this stream, with the one
+            // thread that a GPU needs. That is an error, so that the next GPU decoder gets its turn or
+            // the CPU all its threads (see `Self::frame`). A still image cannot be read twice.
+            if self.decoding == Decoding::Hardware(D3D12) || (self.gpu && self.info.frames > 1) {
                 return Err(ffmpeg_next::Error::DecoderNotFound.into());
             }
             self.decoding = Decoding::Software;
