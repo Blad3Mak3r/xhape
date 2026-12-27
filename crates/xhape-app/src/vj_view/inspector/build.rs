@@ -1175,7 +1175,7 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
         Word::key("vj.layer.transition"),
         vec![
             Number::new(
-                Word::raw("s"),
+                Word::raw("T"),
                 f64::from(layer.transition),
                 (0.0, f64::from(MAX_TRANSITION)),
                 0.0,

@@ -186,6 +186,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             waits_for_the_beat();
             a_synced_clip_waits_for_the_beat_by_itself();
             faders_are_one_step_each();
+            a_number_of_the_inspector_has_a_fader();
             an_envelope_is_drawn_with_the_pointer();
             groups_eject_their_clips();
             decks_and_columns();
@@ -356,16 +357,80 @@ fn on_point(nth: usize, by: (f32, f32), twice: bool) {
     });
 }
 
-fn an_envelope_is_drawn_with_the_pointer() {
-    // Tall enough for the whole panel, so that nothing has to be scrolled to.
-    let resize = |height: f32| {
+/// Makes the window `height` tall.
+fn resize(height: f32) {
+    ui(move |e| {
+        let size = LogicalSize::new(1600.0, height);
+        e.window()
+            .window()
+            .dispatch_event(WindowEvent::Resized { size });
+    });
+}
+
+/// The first number the inspector shows with a fader: its label and where along its range it is.
+fn fader(editor: &VjEditor) -> Option<(SharedString, f32)> {
+    let leaves = editor.window().global::<DockData>().get_leaves();
+    leaves
+        .iter()
+        .flat_map(|leaf| leaf.rows.iter().collect::<Vec<_>>())
+        .find(|row| row.kind == 2 && row.a.present && !row.b.present)
+        .map(|row| (row.label, row.a.fraction))
+}
+
+fn a_number_of_the_inspector_has_a_fader() {
+    resize(2400.0);
+    ui(|e| data(e).invoke_cell_selected(0, 0));
+    until("a fader is shown", |e| fader(e).is_some());
+    let at = |e: &VjEditor| fader(e).map_or(-1.0, |(_, at)| at);
+    let start = ui(move |e| at(e));
+    // Drags the fader from its left end to `to`, or right-clicks it.
+    let hand = |to: Option<f32>| {
         ui(move |e| {
-            let size = LogicalSize::new(1600.0, height);
-            e.window()
-                .window()
-                .dispatch_event(WindowEvent::Resized { size });
+            let label = format!("{} · Right-click: reset", fader(e).unwrap().0);
+            let element = ElementHandle::find_by_accessible_label(e.window(), &label)
+                .next()
+                .expect("the fader is drawn");
+            let (from, size) = (element.absolute_position(), element.size());
+            let along = |part: f32| {
+                // The middle of the handle, which is 14 px wide, goes under the pointer.
+                let x = from.x + 7.0 + (size.width - 14.0) * part;
+                LogicalPosition::new(x, from.y + size.height / 2.0)
+            };
+            let send = |event| e.window().window().dispatch_event(event);
+            let button = if to.is_some() {
+                PointerEventButton::Left
+            } else {
+                PointerEventButton::Right
+            };
+            let position = along(0.0);
+            send(WindowEvent::PointerMoved { position });
+            send(WindowEvent::PointerPressed { position, button });
+            let position = along(to.unwrap_or(0.0));
+            send(WindowEvent::PointerMoved { position });
+            send(WindowEvent::PointerReleased { position, button });
         });
     };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+
+    hand(Some(0.25));
+    until("the fader goes where it is dragged", move |e| {
+        near(at(e), 0.25)
+    });
+    press(&[Key::Control], "z");
+    until("one undo takes the whole drag back", move |e| {
+        near(at(e), start)
+    });
+    hand(Some(0.75));
+    until("it is dragged again", move |e| near(at(e), 0.75));
+    hand(None);
+    until("a right click brings back the default", move |e| {
+        near(at(e), start)
+    });
+    resize(900.0);
+}
+
+fn an_envelope_is_drawn_with_the_pointer() {
+    // Tall enough for the whole panel, so that nothing has to be scrolled to.
     resize(2400.0);
     ui(|e| {
         data(e).invoke_cell_selected(0, 0);

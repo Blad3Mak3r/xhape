@@ -3,7 +3,7 @@ import { Theme, Motion } from "theme.slint";
 import { VjMenu } from "vj-menu.slint";
 import { MapMark } from "vj-map.slint";
 import { Words } from "words.slint";
-import { Button, ColourPalette, MasterChoice, FocusRing, KeyFocus, Icon, Knob, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble, KeyPress } from "widgets.slint";
+import { Button, ColourPalette, MasterChoice, FocusRing, KeyFocus, Icon, Knob, LayerFader, MenuEntry, NumberField, Segment, Segments, Select, TextField, TipBubble, KeyPress } from "widgets.slint";
 
 // The inspector of the VJ screen (plan item V4): the rows `xhape_app::vj_view::inspector` makes of what is
 // selected, drawn as `.vj-f` draws them, a label and its control. Every row is one `VjParam`; what a row holds
@@ -128,60 +128,32 @@ export global InspectorData {
     callback transport-region(string, bool, float, bool);
 }
 
-// A thin track with the value filled in, which a drag along it moves.
-component ParamSlider inherits Rectangle {
+// A number along its range: the fader of the grid, lying down. A level of a layer or a group (its `tag` is the letter of
+// its fader in the header) keeps that letter and colour; any other number is the app's phosphor, with no letter.
+component ParamSlider inherits LayerFader {
     in property <float> fraction;
     in property <string> name;
-    callback moved(float);
-    callback ended(float);
+    in property <string> tag;
+    callback slid(float);
+    callback slid-end(float);
+    callback restored();
     private property <bool> held;
-    height: 28px;
+    horizontal: true;
+    focus-on-press: false;
+    height: 20px;
     min-width: 60px;
-    accessible-role: slider;
-    accessible-label: root.name;
-    accessible-value: Math.round(root.fraction * 100) + "%";
-
-    Rectangle {
-        x: 0;
-        y: (parent.height - self.height) / 2;
-        width: parent.width;
-        height: 4px;
-        background: Theme.vj-well;
-        border-radius: 2px;
-        Rectangle {
-            x: 0;
-            y: 0;
-            width: parent.width * clamp(root.fraction, 0, 1);
-            height: parent.height;
-            background: root.held || touch.has-hover ? Theme.phosphor : Theme.phosphor-dim;
-            border-radius: 2px;
-        }
-    }
-    Rectangle {
-        x: clamp(root.fraction, 0, 1) * (parent.width - self.width);
-        y: (parent.height - self.height) / 2;
-        width: 8px;
-        height: 14px;
-        background: root.held ? Theme.ink : Theme.vj-ctl-hi;
-        border-radius: 2px;
-        border-width: 1px;
-        border-color: root.held || touch.has-hover ? Theme.phosphor : Theme.rule-strong;
-    }
-    touch := TouchArea {
-        mouse-cursor: MouseCursor.ew-resize;
-        pointer-event(event) => {
-            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                root.held = true;
-                root.moved(clamp(self.mouse-x / self.width, 0, 1));
-            } else if event.kind == PointerEventKind.up && root.held {
-                root.held = false;
-                root.ended(clamp(self.mouse-x / self.width, 0, 1));
-            } else if event.kind == PointerEventKind.cancel && root.held {
-                root.held = false;
-                root.ended(root.fraction);
-            }
-        }
-        moved => { if root.held { root.moved(clamp(self.mouse-x / self.width, 0, 1)); } }
+    value: root.fraction;
+    label: root.name + " · " + @tr("vj.fader.reset" => "Right-click: reset");
+    letter: root.tag == "M" || root.tag == "A" || root.tag == "V" || root.tag == "T" ? root.tag : "";
+    tint: root.letter == "A" ? Theme.vj-audio : root.letter == "V" ? Theme.vj-video : root.letter == "T" ? Theme.vj-transition : root.letter == "M" ? Theme.vj-master : Theme.phosphor;
+    moved(f) => { root.held = true; root.slid(f); }
+    committed(f) => { root.held = false; root.slid-end(f); }
+    cancelled => { root.held = false; root.slid-end(root.fraction); }
+    jumped(end) => { root.slid-end(end < 0 ? 0 : 1); }
+    // A right click in the middle of a drag ends the drag first, so the history holds both.
+    reset => {
+        if root.held { root.held = false; root.slid-end(root.fraction); }
+        root.restored();
     }
 }
 
@@ -228,9 +200,13 @@ component ParamNumber inherits Rectangle {
         if root.slider: ParamSlider {
             name: root.name;
             fraction: root.number.fraction;
+            y: (parent.height - self.height) / 2;
+            tag: root.number.tag;
             horizontal-stretch: 1;
-            moved(f) => { root.slid(f); }
-            ended(f) => { root.slid-end(f); }
+            slid(f) => { root.slid(f); }
+            slid-end(f) => { root.slid-end(f); }
+            nudged(direction) => { root.stepped(direction, false); }
+            restored => { root.reset(); }
         }
         NumberField {
             label: root.number.tag;
