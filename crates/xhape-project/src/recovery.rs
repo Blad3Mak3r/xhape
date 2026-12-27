@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -111,6 +111,24 @@ pub fn claim(dir: &Path, id: &str) -> Result<File> {
     Ok(lock)
 }
 
+/// A lock is made just before its record, so one with no record is only left over once it is this old.
+const LEFT_OVER: Duration = Duration::from_secs(3600);
+
+/// Deletes the lock at `path` when its session ended and left no record: each one that is closed
+/// normally leaves its empty file behind.
+fn sweep(dir: &Path, path: &Path) {
+    let old = fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT_OVER));
+    let id = path.file_stem().and_then(|name| name.to_str());
+    if old
+        && !path.with_extension("json").exists()
+        && let Some(_lease) = id.and_then(|id| claim(dir, id).ok())
+    {
+        let _ = fs::remove_file(path);
+    }
+}
+
 pub fn write(dir: &Path, recovery: &Recovery) -> Result<()> {
     recovery.validate()?;
     fs::create_dir_all(dir)?;
@@ -168,6 +186,7 @@ pub fn remove(dir: &Path, id: &str) -> Result<()> {
     }
 }
 
+/// The records that can be recovered, newest first. It also clears the locks nothing uses.
 pub fn list(dir: &Path) -> Result<Vec<Summary>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -177,6 +196,9 @@ pub fn list(dir: &Path) -> Result<Vec<Summary>> {
     let mut summaries = Vec::new();
     for entry in entries {
         let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "lock") {
+            sweep(dir, &path);
+        }
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
@@ -274,6 +296,33 @@ mod tests {
         assert!(claim(dir.path(), &record.id).is_err());
         drop(lease);
         assert_eq!(list(dir.path()).unwrap().len(), 1);
+    }
+
+    /// A lock last touched two hours ago.
+    fn old_lock(dir: &Path) -> (PathBuf, File) {
+        let id = Uuid::new_v4().to_string();
+        let lease = claim(dir, &id).unwrap();
+        lease
+            .set_modified(SystemTime::now() - 2 * LEFT_OVER)
+            .unwrap();
+        (file(dir, &id).unwrap().with_extension("lock"), lease)
+    }
+
+    #[test]
+    fn list_should_delete_only_the_locks_that_nothing_uses() {
+        let dir = tempfile::tempdir().unwrap();
+        let (left, _) = old_lock(dir.path());
+        let (live, _lease) = old_lock(dir.path());
+        let (recorded, _) = old_lock(dir.path());
+        fs::write(recorded.with_extension("json"), b"broken").unwrap();
+        let id = Uuid::new_v4().to_string();
+        drop(claim(dir.path(), &id).unwrap());
+        let young = file(dir.path(), &id).unwrap().with_extension("lock");
+
+        list(dir.path()).unwrap();
+
+        let kept = [left, live, recorded, young].map(|path| path.exists());
+        assert_eq!(kept, [false, true, true, true]);
     }
 
     #[test]
