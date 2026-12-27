@@ -25,6 +25,7 @@ if [[ ,$formats, == *,rpm,* ]]; then
     want_rpm=1
     formats=$(sed -E 's/(^|,)rpm(,|$)/\1/; s/,$//' <<<"$formats")
     command -v cargo-generate-rpm >/dev/null || { echo 'Install cargo-generate-rpm first.' >&2; exit 1; }
+    [[ -x /usr/lib/rpm/find-requires ]] || { echo 'Install the rpm package first.' >&2; exit 1; }
 fi
 if [[ -n $formats ]]; then
     command -v cargo-packager >/dev/null || { echo 'Install cargo-packager first.' >&2; exit 1; }
@@ -45,6 +46,10 @@ fi
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 "$root/scripts/fetch-cutout.sh"
+"$root/scripts/fetch-ffmpeg.sh"
+export FFMPEG_DIR=$root/ffmpeg
+# linuxdeploy looks for the libraries of the AppImage there.
+export LD_LIBRARY_PATH=$FFMPEG_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 if [[ -n $formats ]]; then
     cd -- "$root/crates/xhape-ui"
     # NO_STRIP: linuxdeploy's bundled strip cannot read the binaries of a current toolchain.
@@ -56,5 +61,5 @@ if ((want_rpm)); then
     cd -- "$root"
     cargo build --release -p xhape-ui --bin xhape
     mkdir -p target/packager
-    cargo generate-rpm -p crates/xhape-ui -o target/packager/
+    cargo generate-rpm -p crates/xhape-ui --auto-req "$root/crates/xhape-ui/packaging/rpm-requires.sh" -o target/packager/
 fi

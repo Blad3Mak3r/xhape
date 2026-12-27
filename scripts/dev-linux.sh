@@ -40,7 +40,7 @@ cargo +stable --version
 rustup run stable rustc --version
 if ! pkg-config --print-errors --exists \
     alsa jack libpipewire-0.3 libspa-0.2 dbus-1 gtk+-3.0 xkbcommon xkbcommon-x11 wayland-client \
-    librsvg-2.0 openssl libavformat libavcodec libavutil libswscale libswresample libavdevice; then
+    librsvg-2.0 openssl; then
     echo 'Missing development libraries. Run bash scripts/setup-linux.sh first.' >&2
     exit 1
 fi
@@ -57,7 +57,6 @@ elif ! /sbin/ldconfig -p | grep -E 'libclang(-[0-9]+)?\.so' >/dev/null; then
     exit 1
 fi
 
-echo "FFmpeg (libavcodec): $(pkg-config --modversion libavcodec)"
 echo "Desktop session: ${XDG_SESSION_TYPE:-unknown}"
 if [[ $check_only == true ]]; then
     echo 'Linux development prerequisites are ready.'
@@ -71,6 +70,10 @@ if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} && -z ${WAYLAND_SOCKET:-} ]]; t
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# Use the repository's FFmpeg build, not the system's or a stale FFMPEG_DIR.
+scripts/fetch-ffmpeg.sh >/dev/null
+export FFMPEG_DIR=$PWD/ffmpeg
+export LD_LIBRARY_PATH=$FFMPEG_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 # What cuts people out of a live input; without it (scripts/fetch-cutout.sh) the input shows whole.
 export XHAPE_CUTOUT_DIR="${XHAPE_CUTOUT_DIR:-$PWD/cutout}"
 cargo_args=(+stable run -p xhape-ui --bin xhape)

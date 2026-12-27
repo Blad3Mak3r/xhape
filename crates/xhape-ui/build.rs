@@ -7,6 +7,12 @@ fn main() {
             .expect("embed the Xhape icon in xhape.exe");
     }
 
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        // Where the deb and the rpm put FFmpeg. As RPATH, not RUNPATH: it also serves the libraries of
+        // FFmpeg that only others of it need.
+        println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib/xhape");
+    }
+
     // The widget kit is ours (U4). The Spanish catalogue is written by hand; `scripts/slint-i18n.test.mjs`
     // keeps it in step with the `@tr` messages of `ui/`.
     // Debug builds keep the debug info the tests need to find elements.

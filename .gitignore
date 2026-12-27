@@ -40,7 +40,7 @@ _site/
 # Cargo build output
 /target/
 
-# FFmpeg for Windows builds, fetched by scripts/fetch-ffmpeg.ps1
+# FFmpeg, fetched by scripts/fetch-ffmpeg.ps1 or fetch-ffmpeg.sh
 /ffmpeg/
 
 # The DirectX Shader Compiler for Windows builds, fetched by scripts/fetch-dxc.ps1
