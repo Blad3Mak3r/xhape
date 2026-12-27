@@ -177,6 +177,26 @@ impl VideoOutputs {
             .collect()
     }
 
+    /// What the videos and the GPU hold, for the log: it tells which of them a process that grows
+    /// is growing with.
+    pub(crate) fn held(&self) -> String {
+        let (playing, stopped) = self
+            .deck
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(xhape_video::VideoDeck::open_players)
+            .unwrap_or_default();
+        let gpu = |memory: xhape_render::GpuMemory| {
+            format!("{} of {} MiB", memory.used >> 20, memory.reserved >> 20)
+        };
+        format!(
+            "videos open {playing} and {stopped} stopped, editor GPU {}, outputs GPU {}",
+            super::monitor_gpu::shared_gpu_memory().map_or_else(|| "unknown".into(), gpu),
+            gpu(xhape_render::shared_memory())
+        )
+    }
+
     /// Closes every window for good: the app is quitting.
     pub fn close_all(&self) {
         self.closing.store(true, Ordering::Relaxed);
