@@ -12,6 +12,7 @@ Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
 !include x64.nsh
+!include WinVer.nsh
 !include WordFunc.nsh
 !include "FileAssociation.nsh"
 !include "StrFunc.nsh"
@@ -501,6 +502,12 @@ Section Install
   {{#each resources}}
     File /a "/oname={{this}}" "{{@key}}"
   {{/each}}
+
+  ; Microsoft does not support its MIDI API before Windows 11 25H2, and asks not to ship it there
+  ${IfNot} ${AtLeastBuild} 26200
+    Delete "$INSTDIR\Windows.Devices.Midi2.dll"
+    Delete "$INSTDIR\Windows.Devices.Midi2.pri"
+  ${EndIf}
 
   ; Copy external binaries
   {{#each binaries}}

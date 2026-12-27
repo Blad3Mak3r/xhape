@@ -51,7 +51,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll, cutout/onnxruntime.dll, cutout/onnxruntime_providers_webgpu.dll
+          Get-Item ffmpeg/bin/avcodec-*.dll, dxc/dxcompiler.dll, dxc/dxil.dll, cutout/onnxruntime.dll, cutout/onnxruntime_providers_webgpu.dll, midi2/Windows.Devices.Midi2.dll, midi2/Windows.Devices.Midi2.pri
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -92,7 +92,10 @@ jobs:
           $expected = 'avcodec-*.dll', 'avdevice-*.dll', 'avfilter-*.dll', 'avformat-*.dll', 'avutil-*.dll', 'swresample-*.dll', 'swscale-*.dll',
             'dxcompiler.dll', 'dxil.dll', 'xhape.exe', 'uninstall.exe', 'cutout\onnxruntime.dll', 'cutout\onnxruntime_providers_webgpu.dll',
             'licenses\Xhape.txt', 'licenses\FFmpeg.txt', 'licenses\DirectXShaderCompiler-LLVM.txt', 'licenses\DirectXShaderCompiler-Microsoft.txt',
-            'licenses\ONNXRuntime.txt', 'licenses\ONNXRuntime-ThirdParty.txt', 'licenses\ONNXRuntime-WebGPU-ThirdParty.txt'
+            'licenses\ONNXRuntime.txt', 'licenses\ONNXRuntime-ThirdParty.txt', 'licenses\ONNXRuntime-WebGPU-ThirdParty.txt',
+            'licenses\WindowsMIDIServices.txt', 'licenses\WindowsMIDIServices-ThirdParty.txt'
+          # Installed from Windows 11 25H2 only.
+          if ([Environment]::OSVersion.Version.Build -ge 26200) { $expected += 'Windows.Devices.Midi2.dll', 'Windows.Devices.Midi2.pri' }
           foreach ($name in $expected) { if (@($files -like $name).Count -ne 1) { throw "$name is not installed once" } }
           if ($files.Count -ne $expected.Count) { throw "$($files.Count) files are installed, not $($expected.Count)" }
 

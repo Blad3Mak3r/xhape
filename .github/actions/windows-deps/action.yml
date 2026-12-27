@@ -35,6 +35,12 @@ runs:
       shell: pwsh
       run: ./scripts/fetch-dxc.ps1
 
+    # Xhape's own MIDI port on Windows 11 25H2, loaded when the app starts; the installer ships it.
+    - name: Windows MIDI Services API
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: ./scripts/fetch-midi2.ps1
+
     # What cuts people out of a live input, loaded when it is first used; the installer ships it.
     - name: ONNX Runtime
       if: runner.os == 'Windows'
