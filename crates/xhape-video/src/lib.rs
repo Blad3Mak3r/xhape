@@ -14,6 +14,8 @@ mod grid;
 mod hap;
 mod haptex;
 mod layers;
+#[cfg(target_os = "linux")]
+mod libva;
 mod mapping;
 mod player;
 mod record;

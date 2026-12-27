@@ -8913,6 +8913,8 @@ version = "0.13.0"
 dependencies = [
  "ffmpeg-next",
  "jpeg-encoder",
+ "libc",
+ "libloading 0.8.9",
  "qrcode",
  "serde_json",
  "snap",
