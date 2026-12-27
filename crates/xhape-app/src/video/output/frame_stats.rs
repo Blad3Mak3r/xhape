@@ -112,6 +112,12 @@ impl WindowMetrics {
         }
     }
 
+    /// A picture was sent to other programs, which the renderer does not count: it only counts those a
+    /// window shows.
+    pub(super) fn sent(&mut self) {
+        self.draw.frames += 1;
+    }
+
     /// A draw returned an error (the surface or the device, which the renderer reports apart).
     pub(super) fn failed(&mut self) {
         self.failed += 1;
@@ -308,6 +314,20 @@ mod tests {
                 .unwrap()
                 .ends_with("gpu median 2.50 ms p95 2.50 ms (n=1)")
         );
+    }
+
+    #[test]
+    fn a_screen_sent_to_other_programs_should_write_its_line() {
+        let mut metrics = WindowMetrics::new();
+        let start = Instant::now();
+        for n in 0..3 {
+            metrics.sent();
+            metrics.presented(start + Duration::from_millis(20 * n));
+        }
+
+        let line = metrics.line("ndi").unwrap();
+
+        assert!(line.contains("(3 frames), frame median 20.00 ms"), "{line}");
     }
 
     #[test]

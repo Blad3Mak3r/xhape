@@ -333,6 +333,9 @@ impl Render {
         };
         if presented {
             self.frames.fetch_add(1, Ordering::Relaxed);
+            if self.sending.is_some() {
+                self.metrics.sent();
+            }
         }
         // A black frame (blackout, or nothing playing) is paced slowly on purpose: it is not a
         // late frame, so it restarts the measure instead of counting as missed.
