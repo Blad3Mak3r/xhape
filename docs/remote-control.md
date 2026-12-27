@@ -39,7 +39,7 @@ second and works again when it is back, with nothing to touch; so does one whose
 
 ### Other programs on the same computer
 
-On Linux and macOS, Xhape has a MIDI port of its own, **Xhape virtual port**, from the moment it starts until it is closed.
+On Windows 11 25H2 or later, Linux and macOS, Xhape has a MIDI port of its own, **Xhape virtual port**, from the moment it starts until it is closed.
 Other programs find it in their lists of MIDI devices, with nothing else to install:
 
 - **From another program to Xhape:** choose **Xhape virtual port** as the input port here (or as the timecode input), and send
@@ -49,8 +49,12 @@ Other programs find it in their lists of MIDI devices, with nothing else to inst
 
 The two directions are apart: Xhape never hears what it sends to the port.
 
-Windows gives programs no way to make such a port through the MIDI interface Xhape uses, so it is not in the lists there. Use a
-loopback port instead, such as one made with loopMIDI: Xhape lists it like any other.
+On Windows it uses **a preview version of Windows MIDI Services**, Microsoft's new MIDI system, which Xhape brings until Windows
+has it. **Help > About Xhape** says so while it is in use. If something goes wrong with that port, tell us from
+**Report a problem** there.
+
+The port is not in the lists before Windows 11 25H2, or when the computer is set to the old MIDI system (legacy MIDI API). Use
+a loopback port instead, such as one made with loopMIDI: Xhape lists it like any other. The log says why there is no port.
 
 ## OSC
 

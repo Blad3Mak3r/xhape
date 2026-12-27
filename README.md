@@ -146,7 +146,8 @@ runs the show.
 
 - **LTC** through an audio interface and **MTC** through a MIDI port, at 24, 25, 29.97 drop-frame and 30 fps.
 - **MIDI cues.** Notes, control and program change, MIDI Show Control and SysEx.
-- **Virtual MIDI port.** On Linux and macOS, other programs on the computer connect to Xhape with nothing else to install.
+- **Virtual MIDI port.** On Windows 11 25H2 or later, Linux and macOS, other programs on the computer connect to Xhape with
+  nothing else to install. On Windows it uses a preview version of Windows MIDI Services.
 - **OSC cues** over UDP.
 - **DMX lighting.** Scenes over Art-Net and sACN that fade the lights in step with the timeline.
 - **Video.** Clips on one or many screens, with slices, soft edges and masks.
