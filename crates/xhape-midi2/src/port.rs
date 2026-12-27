@@ -1,5 +1,6 @@
 //! The port: a virtual device of Windows MIDI Services.
 
+use std::mem::ManuallyDrop;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -14,12 +15,12 @@ const FIRST_BUILD: u32 = 26_200;
 /// How long the MIDI service can take to be ready after it starts.
 const SERVICE_START: Duration = Duration::from_secs(60);
 
-/// The port, open for the other programs. Dropping it closes it.
+/// The port, open for the other programs until this one ends. Dropping it does not close it: this preview can wait forever
+/// there, while the service closes by itself what belonged to a program that has ended.
 pub struct Port {
-    session: MidiSession,
-    connection: MidiEndpointConnection,
-    // The service answers for the device through this.
-    _device: MidiVirtualDevice,
+    connection: ManuallyDrop<MidiEndpointConnection>,
+    // The connection belongs to the session, and the service answers for the device.
+    _kept: ManuallyDrop<(MidiSession, MidiVirtualDevice)>,
 }
 
 impl Port {
@@ -84,9 +85,8 @@ impl Port {
             return Err("the port cannot be opened".into());
         }
         Ok(Self {
-            session,
-            connection,
-            _device: device,
+            connection: ManuallyDrop::new(connection),
+            _kept: ManuallyDrop::new((session, device)),
         })
     }
 
@@ -106,12 +106,6 @@ impl Port {
     /// Whether the API is the preview Xhape ships, and not the one of Windows.
     pub fn is_preview() -> bool {
         MidiApi::IsSystemProvided().is_ok_and(|system| !system)
-    }
-}
-
-impl Drop for Port {
-    fn drop(&mut self) {
-        let _ = self.session.Close();
     }
 }
 
