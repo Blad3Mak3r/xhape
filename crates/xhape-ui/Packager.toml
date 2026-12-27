@@ -86,7 +86,8 @@ depends = [
     "libfontconfig1",
     "libxkbcommon0",
     "libwayland-client0",
-    "libvulkan1 | libgl1",
+    "libvulkan1",
+    "libgl1",
 ]
 
 # The MIME type of the file association, which the desktop needs to know to open .xhape files

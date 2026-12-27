@@ -171,9 +171,9 @@ impl VideoOutput {
 
         let (target_tx, target_rx) = std::sync::mpsc::channel();
         let target = Arc::clone(window);
-        app.windowing().run_on_main(Box::new(move || {
+        super::render::make_surface(&*app.windowing(), move || {
             let _ = target_tx.send(Screen::target(target));
-        }))?;
+        })?;
         match target_rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok(target)) => Ok(target),
             Ok(Err(err)) => Err(err.to_string()),

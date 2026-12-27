@@ -2879,6 +2879,7 @@ dependencies = [
  "drm 0.14.1",
  "gbm",
  "gbm-sys",
+ "glutin",
  "i-slint-common",
  "i-slint-core",
  "i-slint-renderer-femtovg",
@@ -2890,6 +2891,7 @@ dependencies = [
  "memmap2",
  "nix 0.31.4",
  "pkg-config",
+ "raw-window-handle",
  "wgpu",
  "xkbcommon",
 ]

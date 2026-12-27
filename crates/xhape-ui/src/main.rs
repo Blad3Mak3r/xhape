@@ -55,13 +55,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// wgpu 30, as `xhape-render`: the compositor opens the device and the UI renders on it, so the monitors are textures
 /// of it that need no copy through the CPU. When that device cannot be had or the UI refuses it, the UI picks its own
-/// and the monitors are pictures from the CPU.
+/// and the monitors are pictures from the CPU. On Linux it draws through OpenGL then, which any driver has: wgpu gives
+/// OpenGL for a GPU whose Vulkan is incomplete (Intel of 2012 to 2014), and Slint cannot draw with that device.
 fn select_backend(events: OutputEvents) -> Result<(), Box<dyn std::error::Error>> {
-    let select = |config| {
-        let selector = slint::BackendSelector::new()
+    let selector = || {
+        slint::BackendSelector::new()
             .backend_name("winit".into())
             .with_winit_custom_application_handler(events.clone())
-            .require_wgpu_30(config);
+    };
+    let select = |config| {
+        let selector = selector().require_wgpu_30(config);
         #[cfg(target_os = "windows")]
         let selector = selector.with_winit_window_attributes_hook(|attributes| {
             use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
@@ -72,6 +75,9 @@ fn select_backend(events: OutputEvents) -> Result<(), Box<dyn std::error::Error>
         selector.select()
     };
     match SharedGpu::request() {
+        Ok(gpu) if !gpu.draws_windows() => {
+            log::info!("the UI draws through OpenGL: there is no other API for this GPU");
+        }
         Ok(gpu) => {
             let config = WGPUConfiguration::Manual {
                 instance: gpu.instance.clone(),
@@ -89,5 +95,8 @@ fn select_backend(events: OutputEvents) -> Result<(), Box<dyn std::error::Error>
         }
         Err(error) => log::warn!("no GPU device to share with the UI: {error}"),
     }
+    #[cfg(target_os = "linux")]
+    return Ok(selector().renderer_name("femtovg".into()).select()?);
+    #[cfg(not(target_os = "linux"))]
     Ok(select(WGPUConfiguration::default())?)
 }
