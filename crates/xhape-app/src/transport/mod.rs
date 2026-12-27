@@ -33,6 +33,7 @@ mod running;
 mod setup;
 mod snapshot;
 
+pub(crate) use self::lanes::ReopenPace;
 use self::lanes::*;
 use self::playback::{apply_pending, transition};
 pub use self::playback::{send, show_reader, show_send};
@@ -44,6 +45,12 @@ const LANE_INTERVAL: Duration = Duration::from_millis(33);
 
 /// How often a lost programme device is looked for.
 const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A device that worked this long before it was lost is looked for at once.
+const DEVICE_STEADY: Duration = Duration::from_secs(10);
+
+/// The longest wait before looking for a device that keeps failing as soon as it opens.
+const DEVICE_WAIT_MAX: Duration = Duration::from_secs(8);
 
 #[derive(serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +108,7 @@ impl OutputSinks {
 struct Context {
     events: Events,
     session: SharedSession,
+    reopen_pace: Arc<Mutex<ReopenPace>>,
 }
 
 struct PendingAudio {
