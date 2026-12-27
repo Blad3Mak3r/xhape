@@ -87,7 +87,11 @@ fn mapped(target: Option<&Target>, sig: &mut String) -> (slint::SharedString, sl
 }
 
 fn number(number: &Number, say: &Say<'_>, sig: &mut String) -> VjNumber {
-    let tag = text(&number.tag, say);
+    let mut tag = text(&number.tag, say);
+    // The unit is said after the number: its handle does not say it again.
+    if tag == number.unit {
+        tag = "↔".into();
+    }
     let shown = number.text();
     let modulation = number.modulation.as_ref();
     sig.push_str(&format!(

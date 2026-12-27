@@ -697,6 +697,21 @@ fn a_modulation_should_start_open_and_edit_its_source() {
 }
 
 #[test]
+fn the_fader_of_a_duration_should_give_short_times_most_of_its_run() {
+    let (project, layer, clip) = strobe();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: Some(&layer),
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let duration = find(&rows, "/duration").number(0).unwrap();
+    assert!((0.4..0.5).contains(&duration.fraction()));
+    assert!((duration.along(duration.fraction()) - duration.value).abs() < 1e-6);
+    assert!((duration.along(0.0) - 0.1).abs() < 1e-6);
+    assert!((duration.along(1.0) - 3600.0).abs() < 1e-6);
+}
+
+#[test]
 fn the_levels_of_a_layer_should_edit_it_by_their_ranges() {
     let (project, layer, _) = strobe();
     let state = State {

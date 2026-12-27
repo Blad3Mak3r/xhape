@@ -295,6 +295,8 @@ pub struct Number {
     /// How much an arrow key moves it.
     pub step: f64,
     pub whole: bool,
+    /// The slider goes by ratios, for a range whose short values matter as much as its long ones.
+    pub ratio: bool,
     pub modulation: Option<Mod>,
     /// What a mapping of it drives, in map mode.
     pub map: Option<Target>,
@@ -321,6 +323,7 @@ impl Number {
             per_pixel: (max - min) / 160.0,
             step: (max - min) / 100.0,
             whole: false,
+            ratio: false,
             modulation: None,
             map: None,
             set: Rc::new(set),
@@ -356,6 +359,12 @@ impl Number {
         self
     }
 
+    /// The slider goes by ratios; the range starts above zero.
+    pub(crate) fn by_ratio(mut self) -> Self {
+        self.ratio = true;
+        self
+    }
+
     pub(crate) fn step(mut self, step: f64) -> Self {
         self.step = step;
         self
@@ -378,7 +387,9 @@ impl Number {
 
     /// How far along the slider the value is, 0 to 1.
     pub fn fraction(&self) -> f64 {
-        if self.max > self.min {
+        if self.ratio {
+            ((self.value / self.min).ln() / (self.max / self.min).ln()).clamp(0.0, 1.0)
+        } else if self.max > self.min {
             ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
         } else {
             0.0
@@ -396,7 +407,12 @@ impl Number {
 
     /// The number a position along the slider says.
     pub fn along(&self, fraction: f64) -> f64 {
-        self.min + (self.max - self.min) * fraction.clamp(0.0, 1.0)
+        let fraction = fraction.clamp(0.0, 1.0);
+        if self.ratio {
+            self.min * (self.max / self.min).powf(fraction)
+        } else {
+            self.min + (self.max - self.min) * fraction
+        }
     }
 
     /// The number a drag of `pixels` from `from` comes to; `fine` is a tenth of it.

@@ -29,6 +29,8 @@ export component TextField inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> placeholder;
     in property <TextHorizontalAlignment> align: left;
+    // Drawn as the number boxes of the VJ panels are, a dark well with a faint edge.
+    in property <bool> recessed;
     // For the gallery and tests: draw the focused state without the keyboard.
     in property <bool> preview-focus;
     callback committed(string);
@@ -47,9 +49,9 @@ export component TextField inherits Rectangle {
 
     height: Theme.control-h;
     min-width: 60px;
-    background: Theme.screen;
+    background: root.recessed ? Theme.vj-well : Theme.screen;
     border-width: Theme.rule-width;
-    border-color: root.invalid ? Theme.signal : Theme.rule-strong;
+    border-color: root.invalid ? Theme.signal : root.recessed ? Theme.vj-line : Theme.rule-strong;
     border-radius: Theme.radius-control;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: text-input;
@@ -158,7 +160,8 @@ export component NumberField inherits Rectangle {
 
     HorizontalLayout {
         if !root.compact: Rectangle {
-            width: grip.preferred-width + 2 * Theme.space-s;
+            // The least width puts the numbers of a column of boxes in line.
+            width: max(28px, grip.preferred-width + 2 * Theme.space-s);
             grip := Text {
                 text: root.label;
                 color: handle.has-hover || root.dragging ? Theme.ink : Theme.ink-faint;
@@ -226,7 +229,7 @@ export component NumberField inherits Rectangle {
             }
         }
         Rectangle {
-            width: tail.preferred-width + (root.compact ? 2px : Theme.space-sm + 3px);
+            width: root.compact ? tail.preferred-width + 2px : max(22px, tail.preferred-width + Theme.space-sm + 3px);
             tail := Text {
                 x: root.compact ? 0px : 3px;
                 text: root.unit;

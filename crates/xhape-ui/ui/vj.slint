@@ -596,14 +596,15 @@ component Tempo inherits HorizontalLayout {
     }
     HorizontalLayout {
         spacing: 2px;
-        VjKey { text: "−"; map-kind: "bpmMinus"; tip: @tr("vj.tempo.down" => "One BPM slower"); clicked => { VjData.bpm-step(0); } }
-        VjKey { text: "+"; map-kind: "bpmPlus"; tip: @tr("vj.tempo.up" => "One BPM faster"); clicked => { VjData.bpm-step(1); } }
-        VjKey { text: "÷2"; map-kind: "bpmHalf"; tip: @tr("vj.tempo.half" => "Half the tempo"); clicked => { VjData.bpm-step(2); } }
-        VjKey { text: "×2"; map-kind: "bpmDouble"; tip: @tr("vj.tempo.double" => "Double the tempo"); clicked => { VjData.bpm-step(3); } }
+        VjKey { y: (parent.height - self.height) / 2; text: "−"; map-kind: "bpmMinus"; tip: @tr("vj.tempo.down" => "One BPM slower"); clicked => { VjData.bpm-step(0); } }
+        VjKey { y: (parent.height - self.height) / 2; text: "+"; map-kind: "bpmPlus"; tip: @tr("vj.tempo.up" => "One BPM faster"); clicked => { VjData.bpm-step(1); } }
+        VjKey { y: (parent.height - self.height) / 2; text: "÷2"; map-kind: "bpmHalf"; tip: @tr("vj.tempo.half" => "Half the tempo"); clicked => { VjData.bpm-step(2); } }
+        VjKey { y: (parent.height - self.height) / 2; text: "×2"; map-kind: "bpmDouble"; tip: @tr("vj.tempo.double" => "Double the tempo"); clicked => { VjData.bpm-step(3); } }
     }
     HorizontalLayout {
         spacing: 2px;
         VjKey {
+            y: (parent.height - self.height) / 2;
             icon: "skip-back";
             map-kind: "bpmNudgeDown";
             tip: @tr("vj.beat.nudgeBack" => "Hold to run the beats slower");
@@ -612,6 +613,7 @@ component Tempo inherits HorizontalLayout {
             released => { VjData.nudge(0); }
         }
         VjKey {
+            y: (parent.height - self.height) / 2;
             icon: "skip-forward";
             map-kind: "bpmNudgeUp";
             tip: @tr("vj.beat.nudgeForward" => "Hold to run the beats faster");
@@ -621,6 +623,7 @@ component Tempo inherits HorizontalLayout {
         }
     }
     VjKey {
+        y: (parent.height - self.height) / 2;
         text: @tr("vj.tempo.tap" => "Tap");
         map-kind: "bpmTap";
         tip: @tr("vj.tempo.tapNote" => "Tap on the beat: the tempo follows your last taps");
@@ -629,6 +632,7 @@ component Tempo inherits HorizontalLayout {
         pressed => { VjData.tapped(); }
     }
     VjKey {
+        y: (parent.height - self.height) / 2;
         text: @tr("vj.beat.resync" => "Resync");
         map-kind: "bpmResync";
         tip: @tr("vj.beat.resyncNote" => "Make this moment the first beat of a bar");
@@ -636,6 +640,7 @@ component Tempo inherits HorizontalLayout {
         clicked => { VjData.resynced(); }
     }
     VjKey {
+        y: (parent.height - self.height) / 2;
         text: @tr("vj.beat.pause" => "Pause");
         map-kind: "bpmPause";
         tip: @tr("vj.beat.pauseNote" => "Hold the beats; press again to go on from the same phase");
@@ -652,7 +657,7 @@ component Tempo inherits HorizontalLayout {
         letter-spacing: 0.08 * 11px;
         vertical-alignment: center;
     }
-    QuantizeSelect { }
+    QuantizeSelect { y: (parent.height - self.height) / 2; }
     if VjData.quantum == 2: VjInput {
         width: 44px;
         value: VjData.bars;
@@ -662,6 +667,7 @@ component Tempo inherits HorizontalLayout {
         committed(text) => { VjData.bars-typed(text); }
     }
     VjKey {
+        y: (parent.height - self.height) / 2;
         text: @tr("vj.link.name" => "Link") + (VjData.link ? "  " + VjData.peers : "");
         tip: VjData.link
             ? @tr("vj.link.on" => "In a Link session. {0} other applications. Click to leave", VjData.peers)
@@ -783,6 +789,7 @@ component TimecodeClock inherits HorizontalLayout {
     if root.internal: HorizontalLayout {
         spacing: 2px;
         VjKey {
+            y: (parent.height - self.height) / 2;
             icon: VjData.clock-playing ? "pause" : "play";
             grow: 4px;
             on-press: false;
@@ -791,6 +798,7 @@ component TimecodeClock inherits HorizontalLayout {
             clicked => { VjData.clock-toggled(); }
         }
         VjKey {
+            y: (parent.height - self.height) / 2;
             icon: "stop";
             grow: 4px;
             tip: @tr("vj.clock.stop" => "Stop and go back to the start");
@@ -937,7 +945,7 @@ component CompositionBar inherits Rectangle {
 component CrossfaderTrack inherits Rectangle {
     private property <float> shown: held >= 0 ? held : VjData.crossfader;
     private property <float> held: -1;
-    private property <length> knob-w: 10px;
+    private property <length> knob-w: 14px;
     private property <length> knob-h: Theme.compact ? 20px : 22px;
     private property <length> run-w: max(1px, root.width - root.knob-w);
     private property <length> knob-x: root.run-w * clamp(root.shown, 0, 1);
@@ -2169,10 +2177,10 @@ component GridCell inherits Rectangle {
     }
     // A thumbnail can hide the background hover. Draw a neutral, two-tone outline above it:
     // the dark edge reads against bright pictures, the light edge against dark ones.
-    // Keep selection/queue outlines outside it and leave playback, mapping and drops alone.
-    if root.filled && !root.cell.live && !root.over && !MapState.on
+    // Keep the queue outline outside it and leave the selection, playback, mapping and drops alone.
+    if root.filled && !root.cell.live && !root.cell.selected && !root.over && !MapState.on
         && VjData.renaming-cell != root.index && (pic-touch.has-hover || strip-touch.has-hover): Rectangle {
-        private property <length> inset: root.cell.selected ? 2px : root.cell.pending ? 1px : 0px;
+        private property <length> inset: root.cell.pending ? 1px : 0px;
         x: self.inset;
         y: self.inset;
         width: root.width - 2 * self.inset;
@@ -2732,7 +2740,7 @@ component MonitorBox inherits Rectangle {
             pill-text := Text {
                 x: parent.width - 28px - fps-text.width - 12px - self.width - 12px;
                 text: root.view.pill != "" ? "● " + root.view.pill : "";
-                color: Theme.phosphor;
+                color: Theme.signal;
                 font-size: 12px;
                 vertical-alignment: center;
             }

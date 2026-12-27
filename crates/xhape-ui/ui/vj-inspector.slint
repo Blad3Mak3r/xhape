@@ -228,6 +228,8 @@ component ParamNumber inherits Rectangle {
             tip: InspectorData.mod-tip;
             clicked => { root.modulate(); }
         }
+        // Its place is kept without it, so the faders and boxes of the rows end in line.
+        if root.slider && !root.number.can-modulate: Rectangle { width: 24px; }
     }
     MapMark {
         x: 0px;
@@ -248,7 +250,7 @@ component ParamKey inherits Rectangle {
     callback clicked(bool);
     // Keys sized to their words, which give up a little padding when the row is tight.
     min-width: root.key.icon == "" ? word.preferred-width + 4px : 24px;
-    preferred-width: root.key.icon == "" ? word.preferred-width + 12px : 24px;
+    preferred-width: root.key.icon == "" ? word.preferred-width + (root.well ? 24px : 12px) : 24px;
     height: 24px;
     background: root.key.on ? Theme.vj-ctl-hi : touch.has-hover && !root.key.disabled ? Theme.vj-ctl : root.well ? Theme.vj-well : transparent;
     border-radius: Theme.radius-control;
@@ -793,7 +795,7 @@ component ParamRow inherits Rectangle {
     if root.p.kind == 15 && InspectorData.transport-audio-key: Button {
         x: Theme.space-md;
         y: 50px;
-        width: root.width - 2 * Theme.space-md;
+        width: self.preferred-width;
         height: 26px;
         text: InspectorData.transport-audio-removed
             ? @tr("vj.transport.restoreAudio" => "Restore audio")
@@ -856,6 +858,7 @@ component ParamRow inherits Rectangle {
             picked(index) => { InspectorData.picked(root.at, index); }
         }
         if root.p.kind == 4 || root.p.kind == 14: Select {
+            recessed: true;
             preview-fonts: root.p.kind == 14;
             y: (parent.height - self.height) / 2;
             height: 26px;
@@ -905,6 +908,7 @@ component ParamRow inherits Rectangle {
                 }
             }
             TextField {
+                recessed: true;
                 y: (parent.height - self.height) / 2;
                 height: 26px;
                 monospace: true;
@@ -915,6 +919,7 @@ component ParamRow inherits Rectangle {
             }
         }
         if root.p.kind == 16: ColourPalette {
+            recessed: true;
             value: root.p.swatch;
             picked(hex) => { InspectorData.written(root.at, hex); }
             dropper => { InspectorData.eyedrop(root.at); }
@@ -949,6 +954,7 @@ component ParamRow inherits Rectangle {
             }
         }
         if root.p.kind == 7 || root.p.kind == 12: TextField {
+            recessed: true;
             multiline: root.p.kind == 12;
             y: (parent.height - self.height) / 2;
             height: root.p.kind == 12 ? 108px : 26px;
@@ -959,6 +965,7 @@ component ParamRow inherits Rectangle {
             entered => { InspectorData.entered(); }
         }
         if root.p.kind == 10 || root.p.kind == 11: Select {
+            recessed: true;
             y: (parent.height - self.height) / 2;
             height: 26px;
             options: root.p.entries;
@@ -970,6 +977,8 @@ component ParamRow inherits Rectangle {
         if root.p.kind == 8: HorizontalLayout {
             spacing: 2px;
             horizontal-stretch: 1;
+            // A bank of keys shares the row; one or a few are as wide as their words.
+            alignment: root.p.buttons.length > 3 ? stretch : start;
             for k[b] in root.p.buttons: ParamKey {
                 horizontal-stretch: 1;
                 well: true;

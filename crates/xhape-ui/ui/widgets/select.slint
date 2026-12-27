@@ -18,6 +18,8 @@ export component Select inherits Rectangle {
     in property <string> text;
     in property <bool> keep-open;
     in property <bool> preview-fonts;
+    // Drawn as the number boxes of the VJ panels are, a dark well with a faint edge.
+    in property <bool> recessed;
     // The least width of the list, for options longer than the box (each row also has a tick slot and padding).
     in property <length> list-width;
     callback picked(int);
@@ -25,9 +27,9 @@ export component Select inherits Rectangle {
 
     height: Theme.control-h;
     min-width: 96px;
-    background: Theme.screen;
+    background: root.recessed ? Theme.vj-well : Theme.screen;
     border-width: Theme.rule-width;
-    border-color: root.open ? Theme.phosphor : Theme.rule-strong;
+    border-color: root.open ? Theme.phosphor : root.recessed ? Theme.vj-line : Theme.rule-strong;
     border-radius: Theme.radius-control;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: combobox;
