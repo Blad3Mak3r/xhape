@@ -313,6 +313,8 @@ pub enum Run {
     CopyClip,
     PasteClip,
     DuplicateClip,
+    /// Locks editing of a VJ show, or unlocks it.
+    LockEditing,
     ClearClip,
     About,
     Preferences,
@@ -778,6 +780,8 @@ pub struct VjMenuState {
     /// A clip of the grid is selected, and a clip is on the clipboard, and a slot to paste it in is selected.
     pub clip: bool,
     pub can_paste: bool,
+    /// Editing is locked.
+    pub locked: bool,
     /// The names of the templates a new show can start from.
     pub templates: Vec<String>,
     /// The layer the Layer menu acts on, by its place from the bottom.
@@ -903,6 +907,8 @@ pub fn vj_menus(s: &VjMenuState) -> Vec<Menu> {
                 Row::item("vj.clip.duplicate", None, Some(Run::DuplicateClip)).off(!s.clip),
                 Row::item("vj.clip.remove", Some("clearClip"), Some(Run::ClearClip)).off(!s.clip),
                 Row::item("menu.deselect", None, Some(Run::Deselect)).off(!s.clip),
+                Row::rule(),
+                Row::item("vj.lock.menu", None, Some(Run::LockEditing)).ticked(s.locked),
             ],
         },
         Menu {

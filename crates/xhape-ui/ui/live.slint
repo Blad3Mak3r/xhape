@@ -151,7 +151,7 @@ component CueNumber inherits Rectangle {
 
 // A button that acts only when it is held (the pointer, or Space and Enter), for what must not happen by accident on
 // stage. A bar fills while it is held; letting go early empties it.
-component HoldButton inherits Rectangle {
+export component HoldButton inherits Rectangle {
     in property <string> text;
     in property <string> tooltip;
     // `fill` is the lock that is on: vermilion ground. Otherwise an outline in vermilion.

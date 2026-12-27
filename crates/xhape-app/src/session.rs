@@ -665,7 +665,18 @@ impl App {
         project: Option<Project>,
         op: xhape_project::VjOp,
     ) -> Result<ProjectState> {
-        let graph = matches!(&op, xhape_project::VjOp::SetGraphParameter { .. });
+        self.vj_edit_all(project, vec![op])
+    }
+
+    /// As [`Self::vj_edit`] with several ops, which are made all or none.
+    pub fn vj_edit_all(
+        &self,
+        project: Option<Project>,
+        ops: Vec<xhape_project::VjOp>,
+    ) -> Result<ProjectState> {
+        let graph = ops
+            .iter()
+            .any(|op| matches!(op, xhape_project::VjOp::SetGraphParameter { .. }));
         let state = self.run(|s| {
             if let Some(project) = project {
                 s.update(project)?;
@@ -674,15 +685,17 @@ impl App {
                     .unwrap_or_else(PoisonError::into_inner)
                     .replay(s);
             }
-            if let xhape_project::VjOp::SetVideoBpm { asset, .. } = &op
-                && let Some(mut prepared) = s.vj_project().cloned()
-            {
-                xhape_project::vj::apply(&mut prepared, op.clone(), String::new)?;
-                if let Some(video) = prepared.videos.iter().find(|video| video.id == *asset) {
-                    vj_media_tempos::remember(&self.paths, video)?;
+            for op in &ops {
+                if let xhape_project::VjOp::SetVideoBpm { asset, .. } = op
+                    && let Some(mut prepared) = s.vj_project().cloned()
+                {
+                    xhape_project::vj::apply(&mut prepared, op.clone(), String::new)?;
+                    if let Some(video) = prepared.videos.iter().find(|video| video.id == *asset) {
+                        vj_media_tempos::remember(&self.paths, video)?;
+                    }
                 }
             }
-            s.edit_vj(op)
+            s.edit_vj_all(ops)
         })?;
         crate::modulation::wake();
         self.vj_refresh_sound();
@@ -692,6 +705,22 @@ impl App {
             ));
         }
         Ok(state)
+    }
+
+    /// Whether editing of the VJ grid is locked, and locking it or not (see [`Session::vj_lock`]).
+    pub fn vj_lock_get(&self) -> bool {
+        self.session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .vj_lock
+    }
+
+    pub fn vj_lock_set(&self, locked: bool) {
+        self.session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .vj_lock = locked;
+        log::info!("VJ editing {}", if locked { "locked" } else { "unlocked" });
     }
 
     /// The table of the `.cube` file at `path`, named after it, for `VjOp::EffectLut`.

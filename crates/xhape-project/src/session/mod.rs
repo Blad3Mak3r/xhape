@@ -82,6 +82,9 @@ pub struct Session {
     /// The operator's show lock: while set, nothing that could disrupt a running show is accepted.
     /// Session state, never saved with the project and off at start.
     pub show_lock: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Editing of the VJ grid is locked: only the edits of [`crate::VjOp::works_locked`] are accepted. Never saved, and
+    /// off again with another project.
+    pub vj_lock: bool,
     recovery_id: String,
     recovery_revision: u64,
     /// The grid last shared by [`Session::grid_shared`], with the identity and revision it was taken at.
@@ -135,6 +138,14 @@ impl Session {
         document.active.clone_from(&active);
         self.recovery_revision += 1;
         Ok(ProjectState { project, active })
+    }
+
+    /// Fails while editing of the VJ grid is locked.
+    pub(super) fn ensure_grid_unlocked(&self) -> Result<()> {
+        if self.vj_lock {
+            return Err(ProjectError::Invalid("show.error.gridLocked".into()));
+        }
+        Ok(())
     }
 
     /// The document being edited, if one was started.

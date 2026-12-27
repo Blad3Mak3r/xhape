@@ -11,6 +11,44 @@ impl VjEditor {
         Some(clip.clone())
     }
 
+    /// The clips the keys and the menus of the grid act on, as many as are selected.
+    pub(super) fn selected_clips(&self) -> Vec<String> {
+        self.state
+            .borrow()
+            .selection
+            .clips(&self.view.borrow().grid)
+    }
+
+    /// Puts the selected clips on the clipboard; whether there was any.
+    pub(super) fn copy_clips(&self) -> bool {
+        let clips = self.selected_clips();
+        let copied = cells::copy(&self.state.borrow().document.project().vj, &clips);
+        if copied.is_empty() {
+            return false;
+        }
+        self.state.borrow_mut().clipboard = copied;
+        self.refresh_menus();
+        true
+    }
+
+    /// Selects the clips from the one selected to the cell at `row` and `column`.
+    pub(super) fn select_to(&self, row: i32, column: i32) {
+        let (Some(from), Ok(row_at), Ok(column_at)) = (
+            self.selected_cell(),
+            usize::try_from(row),
+            usize::try_from(column),
+        ) else {
+            return self.select(row, column);
+        };
+        let range = Selection::range(&self.view.borrow().grid, from, (row_at, column_at));
+        if range.clip.is_none() {
+            return self.select(row, column);
+        }
+        self.state.borrow_mut().selection = range;
+        self.show_inspector(Tab::Clip, false);
+        self.refresh();
+    }
+
     pub(super) fn drop_on_grid(
         self: &Rc<Self>,
         dragged: &library::Dragged,

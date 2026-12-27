@@ -45,7 +45,7 @@ use xhape_engine::output::{OutputInfo, Position};
 use xhape_engine::transport::{Command, TransportState};
 use xhape_project::generator::Generator;
 use xhape_project::vj::LayerColor;
-use xhape_project::vj::{Autopilot, Clip, ClockSource, DropAt, Group, Side, Trigger, Vj};
+use xhape_project::vj::{Autopilot, Clip, ClockSource, Copied, DropAt, Group, Side, Trigger, Vj};
 use xhape_project::vj_groups::{MAX_GROUP_DEPTH, MAX_GROUPS, group_fits, group_wraps};
 use xhape_project::vj_layout::ClipSize;
 use xhape_project::vj_presets::TemplateInfo;
@@ -165,9 +165,9 @@ struct State {
     context_rows: Vec<Menu>,
     /// The layer the Layer menu acts on, by id.
     selected: Option<String>,
-    /// The cell the keys of the grid act on, and the clip the clipboard holds (whole, for a paste to copy).
+    /// The cell the keys of the grid act on, and the clips the clipboard holds (whole, for a paste to copy).
     selection: Selection,
-    clipboard: Option<Clip>,
+    clipboard: Vec<Copied>,
     /// What is known of the videos, and the ones a worker is reading.
     library: Library,
     loading: HashSet<String>,
@@ -456,7 +456,7 @@ impl VjEditor {
                 context_rows: Vec::new(),
                 selected: None,
                 selection: Selection::default(),
-                clipboard: None,
+                clipboard: Vec::new(),
                 library: Library::default(),
                 loading: HashSet::new(),
                 transport_waves: HashMap::new(),
@@ -810,13 +810,24 @@ impl VjEditor {
     // ---- Editing ----
 
     /// Makes an edit of the grid: one step of undo, unless it is live state. The backend answers with the project, or says why not.
+    /// A choice made on a clip of a selection goes to all of it.
     fn edit(self: &Rc<Self>, op: VjOp) {
-        if !self.accepts_project_input() {
+        let ops = self
+            .state
+            .borrow()
+            .selection
+            .spread(&self.view.borrow().grid, op);
+        self.edit_all(ops);
+    }
+
+    /// As [`Self::edit`], with several edits as one step.
+    fn edit_all(self: &Rc<Self>, ops: Vec<VjOp>) {
+        if ops.is_empty() || !self.accepts_project_input() {
             return;
         }
         let project = self.state.borrow().document.project().clone();
-        let live = op.is_live();
-        match self.app.vj_edit(Some(project), op) {
+        let live = ops.iter().all(VjOp::is_live);
+        match self.app.vj_edit_all(Some(project), ops) {
             Ok(state) => {
                 {
                     // Let go before `after_edit`, which borrows the state again.
@@ -836,6 +847,15 @@ impl VjEditor {
                 self.redraw_inspector();
             }
         }
+    }
+
+    /// Locks editing, or unlocks it: the backend refuses the edits, and the window says so.
+    fn set_locked(&self, locked: bool) {
+        self.app.vj_lock_set(locked);
+        self.data().set_locked(locked);
+        let key = if locked { "vj.lock.on" } else { "vj.lock.off" };
+        self.data().set_message(self.say(key).into());
+        self.refresh_menus();
     }
 
     pub(crate) fn project_work(&self) -> Arc<ProjectWork> {
@@ -947,6 +967,7 @@ impl VjEditor {
 
     /// Reads the keys and the size of the clips, then opens the output.
     pub(crate) fn start(self: &Rc<Self>) {
+        self.app.vj_lock_set(false);
         self.opened();
         let project = self.state.borrow().document.project().clone();
         let feed = Arc::clone(&self.feed);

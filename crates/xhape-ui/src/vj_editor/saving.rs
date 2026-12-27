@@ -4,6 +4,11 @@ use super::*;
 
 impl VjEditor {
     pub(super) fn step_history(self: &Rc<Self>, undo: bool) {
+        // A step can take a clip away or bring it back.
+        if self.data().get_locked() {
+            let message = self.told("show.error.gridLocked");
+            return self.data().set_message(message.into());
+        }
         self.step_document(|document| {
             if undo {
                 document.undo();
@@ -40,7 +45,7 @@ impl VjEditor {
         );
     }
 
-    /// Settles the unsaved changes before `then`: asks when there are some.
+    /// Settles what `then` would lose first: asks when there are unsaved changes or clips on air.
     pub(super) fn guard(self: &Rc<Self>, then: Then) {
         if self
             .shell
@@ -49,9 +54,17 @@ impl VjEditor {
         {
             return;
         }
-        if self.state.borrow().document.is_dirty() {
+        let (dirty, on_air) = {
+            let state = self.state.borrow();
+            (state.document.is_dirty(), !state.play.playing.is_empty())
+        };
+        self.window.set_leaving_on_air(on_air);
+        if dirty {
             self.state.borrow_mut().then = Some(then);
             self.window.set_asking_unsaved(true);
+        } else if on_air {
+            self.state.borrow_mut().then = Some(then);
+            self.window.set_asking_on_air(true);
         } else {
             self.perform(then);
         }
@@ -248,7 +261,12 @@ impl VjEditor {
                     );
                     editor.refresh();
                     if let Some(then) = then {
-                        editor.guard(then);
+                        // What was on air was said when it asked to save.
+                        if editor.state.borrow().document.is_dirty() {
+                            editor.guard(then);
+                        } else {
+                            editor.perform(then);
+                        }
                     }
                 }
                 Err(err) => log::warn!("the show stays open: {err}"),

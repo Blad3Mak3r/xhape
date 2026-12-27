@@ -30,6 +30,16 @@ pub enum DropSource {
     Copy { clip: Box<Clip> },
 }
 
+/// A clip on the clipboard: the clip, and how many rows down and columns to the right of the top left corner of what
+/// was copied it was.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Copied {
+    pub clip: Clip,
+    pub down: usize,
+    pub across: usize,
+}
+
 /// Where a drop lands, in the deck the grid shows.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(
@@ -348,6 +358,14 @@ pub enum VjOp {
         sources: Vec<DropSource>,
         layer: String,
         at: DropAt,
+    },
+    /// Pastes copies of `clips` as they were placed, their top left corner on the cell of `layer` and `column` of the
+    /// deck shown, in place of what is there. Columns are added when they run out; clips that would go below the last
+    /// layer push the whole block up.
+    PasteClips {
+        clips: Vec<Copied>,
+        layer: String,
+        column: String,
     },
     RemoveClip {
         clip: String,
@@ -680,6 +698,41 @@ impl VjOp {
         )
     }
 
+    /// Whether the op still works while editing is locked: the live state, the values a fader or a controller moves,
+    /// and how layers mix. What adds, removes, moves or renames something is held back.
+    pub fn works_locked(&self) -> bool {
+        self.is_live()
+            || self.is_preview()
+            || matches!(
+                self,
+                Self::LayerLevelReset { .. }
+                    | Self::GroupLevelReset { .. }
+                    | Self::LayerBlend { .. }
+                    | Self::GroupBlend { .. }
+                    | Self::LayerCrossfade { .. }
+                    | Self::LayerAutopilot { .. }
+                    | Self::LayerTransitionEffect { .. }
+                    | Self::LayerTransitionMixer { .. }
+                    | Self::LayerCollapse { .. }
+                    | Self::GroupCollapse { .. }
+                    | Self::CompositionBypass { .. }
+                    | Self::EffectBypass { .. }
+                    | Self::EffectSolo { .. }
+            )
+    }
+
+    /// The clip of an op that makes sense for several clips at once: how they play, start and fit, not their numbers.
+    pub fn shared_clip(&mut self) -> Option<&mut String> {
+        match self {
+            Self::ClipPlayback { clip, .. }
+            | Self::ClipDirection { clip, .. }
+            | Self::ClipTrigger { clip, .. }
+            | Self::ClipIgnoreColumn { clip, .. }
+            | Self::ClipFit { clip, .. } => Some(clip),
+            _ => None,
+        }
+    }
+
     /// Whether the op never changes what is heard, so a preview of it leaves the audio mix alone:
     /// only the picture follows (`GridPlay::sound_level` reads the volumes, masters, crossfader
     /// sides, bypasses and solos, none of which these touch).
@@ -720,6 +773,7 @@ impl VjOp {
                 | Self::PlaceGenerator { .. }
                 | Self::MoveClip { .. }
                 | Self::DropClips { .. }
+                | Self::PasteClips { .. }
                 | Self::ClipGenerator { .. }
                 | Self::LayerMixer { .. }
                 | Self::GroupMixer { .. }

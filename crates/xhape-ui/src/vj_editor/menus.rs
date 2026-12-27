@@ -35,7 +35,8 @@ impl VjEditor {
                     .collect(),
                 layers: vj.layers.len(),
                 clip: state.selection.clip.is_some(),
-                can_paste: state.clipboard.is_some() && state.selection.target(vj).is_some(),
+                locked: self.data().get_locked(),
+                can_paste: !state.clipboard.is_empty() && state.selection.target(vj).is_some(),
                 templates: state.templates.iter().map(|t| t.name.clone()).collect(),
                 layer,
                 dock: self
@@ -399,8 +400,20 @@ impl VjEditor {
         let Some(target) = self.view.borrow().target(row, column) else {
             return;
         };
+        // A right click on a clip of the selection keeps the others: the menu acts on all of them.
+        let kept = target
+            .clip
+            .as_ref()
+            .is_some_and(|clip| self.state.borrow().selection.contains(&clip.id));
+        if !kept {
+            self.select(row, column);
+        } else if let Some(clip) = &target.clip {
+            self.state.borrow_mut().selection.focus(&clip.id);
+            self.show_inspector(Tab::Clip, false);
+            self.refresh();
+        }
         let mut state = self.state.borrow_mut();
-        let can_paste = state.clipboard.is_some();
+        let can_paste = !state.clipboard.is_empty();
         let rows = match &target.clip {
             None => {
                 state.context = Context::Slot(row, column);

@@ -357,7 +357,18 @@ impl Session {
 
     /// Edits the VJ grid of a VJ project (see [`crate::vj`]).
     pub fn edit_vj(&mut self, op: crate::VjOp) -> Result<ProjectState> {
-        self.change(|project, _| crate::vj::apply(project, op, || Uuid::new_v4().to_string()))
+        self.edit_vj_all(vec![op])
+    }
+
+    /// Edits the VJ grid with several ops as one change: all of them, or none when one is refused.
+    pub fn edit_vj_all(&mut self, ops: Vec<crate::VjOp>) -> Result<ProjectState> {
+        if !ops.iter().all(crate::VjOp::works_locked) {
+            self.ensure_grid_unlocked()?;
+        }
+        self.change(|project, _| {
+            ops.into_iter()
+                .try_for_each(|op| crate::vj::apply(project, op, || Uuid::new_v4().to_string()))
+        })
     }
 
     /// Puts the mappings of a `.xhapemap` file into the VJ grid (see [`crate::vj_mapfile`]); the
@@ -367,6 +378,7 @@ impl Session {
         file: &crate::vj_mapfile::MapFile,
         choice: &crate::vj_mapfile::ImportChoice,
     ) -> Result<(ProjectState, crate::vj_mapfile::ImportReport)> {
+        self.ensure_grid_unlocked()?;
         let mut report = crate::vj_mapfile::ImportReport::default();
         let state = self.change(|project, _| {
             if project.mode != crate::ProjectMode::Vj {

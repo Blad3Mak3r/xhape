@@ -343,6 +343,11 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             }];
             drop_clips(project, &sources, &layer, &at, &mut new_id)?;
         }
+        VjOp::PasteClips {
+            clips,
+            layer,
+            column,
+        } => paste_clips(project, clips, &layer, &column, &mut new_id)?,
         VjOp::RemoveClip { clip } => {
             vj.clip_mut(&clip)?;
             for layer in &mut vj.layers {
@@ -830,6 +835,52 @@ fn copy_of(clip: &Clip, mut new_id: impl FnMut() -> String) -> Clip {
         }
     }
     copy
+}
+
+/// Pastes `clips` as [`VjOp::PasteClips`] says.
+fn paste_clips(
+    project: &mut Project,
+    clips: Vec<Copied>,
+    layer: &str,
+    column: &str,
+    new_id: &mut impl FnMut() -> String,
+) -> Result<()> {
+    let vj = &mut project.vj;
+    let down = clips.iter().map(|c| c.down).max().unwrap_or(0);
+    let across = clips.iter().map(|c| c.across).max().unwrap_or(0);
+    // The layers are listed bottom first.
+    let top = layer_index(vj, layer)?.max(down);
+    if top >= vj.layers.len() {
+        return Err(ProjectError::Invalid("show.error.pasteLayers".into()));
+    }
+    let shown = vj.deck_index(&vj.deck.clone())?;
+    let columns = &mut vj.decks[shown].columns;
+    let first = columns.iter().position(|c| c.id == column).ok_or_else(|| {
+        ProjectError::Invalid(format!("column {column} is not in the deck shown"))
+    })?;
+    let needed = first.saturating_add(across).saturating_add(1);
+    if needed > MAX_COLUMNS {
+        return Err(ProjectError::Invalid(format!(
+            "a deck has at most {MAX_COLUMNS} columns"
+        )));
+    }
+    while columns.len() < needed {
+        columns.push(Column {
+            id: new_id(),
+            name: None,
+        });
+    }
+    for copied in clips {
+        let layer = project.vj.layers[top - copied.down].id.clone();
+        let column = project.vj.decks[shown].columns[first + copied.across]
+            .id
+            .clone();
+        let source = DropSource::Copy {
+            clip: Box::new(copied.clip),
+        };
+        drop_clips(project, &[source], &layer, &DropAt::Cell { column }, new_id)?;
+    }
+    Ok(())
 }
 
 /// What [`VjOp::DuplicateClip`] drops: the layer, the clip, and where it goes.

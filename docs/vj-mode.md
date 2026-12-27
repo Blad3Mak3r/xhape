@@ -106,14 +106,22 @@ Both the picture and the **name strip** of a clip start a drag. The picture also
 selects it, so it is the way to move a clip without playing it. A click on the name strip selects, and a double click
 renames the clip in place.
 
+**Several clips at once**: **Ctrl/Cmd+click** a clip to add it to the selection or take it off, and **Shift+click** to select
+every clip between the selected one and the one you click, over several layers too. **Copy**, **Cut**, **Clear** and
+**Duplicate** then act on all of them as one step of the undo history, and so do the choices of the menu and of the
+inspector that several clips can share: trigger style, playback, direction, Resize and ignoring the column launch. Numbers,
+such as the speed, are changed only on the clip the inspector shows. A paste keeps the clips placed as they were, from the
+selected cell to the right and down: columns are added when they run out, and the block goes up when it would pass the last
+layer. Dragging one of the selected clips moves them all one after another on the layer you drop them on.
+
 **Right-click** a clip for its menu, in Resolume Arena's order: **Cut**, **Copy**, **Paste** (disabled while the clipboard
 is empty; it replaces this clip), **Duplicate**, **Rename**, **Clear**; **Trigger style** (Normal, Piano or Toggle) and **Resize**
 (Layer, Fit, Fill, Stretch, No fit; **Layer** takes the fit of the clip's layer); **Update thumbnail** and **Reset thumbnail** (videos only, see below); **Show in media browser** and **Show in folder** (videos only; the folder item only while the
 file is online); and **Properties**, which shows the clip in the inspector. Right-click an empty cell for **Paste**.
-The clipboard holds the clip inside Xhape (not the system clipboard); a paste or a duplicate makes a new clip with its own
+A right-click on a clip of the selection keeps the others selected. The clipboard holds the clips inside Xhape (not the system clipboard); a paste or a duplicate makes a new clip with its own
 effects, and the clip's dashboard follows them (`DropSource::Copy`, `duplicateClip` in the backend). **Duplicate** puts the
 copy in the empty cell to the right of the clip, or in a new column right after it when that cell is taken. The same
-items are in the **Edit** and **Clip** menus and act on the selected clip.
+items are in the **Edit** and **Clip** menus and act on the selected clips.
 
 **Update thumbnail** makes the clip's picture on the grid from the frame it is at: in the **Preview** monitor when it
 shows the clip (a right-click selects it), else where it plays on the output, else its start. It launches nothing and
@@ -166,6 +174,16 @@ What you do to play the show is not an edit to take back: the deck shown, **B** 
 (typed, tapped, from a controller or from Link) and the **LINK** button. They are saved with the show and mark it as
 unsaved, but Ctrl+Z and Ctrl+Y leave them as they are, so undoing an edit during a show never brings a layer back or moves
 the tempo. The clips playing, the crossfader, the composition master and the blackout are not saved at all.
+
+## Locking the editing
+
+**Lock**, in the head of the grid, or **Edit > Lock editing**, keeps a show from being changed by accident while you play it.
+Clips and columns still launch, and the faders, the values of effects and generators, the blends, **B**, **S**, the tempo
+and the controllers still work. What adds, moves, renames or deletes something is refused, undo and redo included, and the
+status bar says why. **Press and hold** the red key to unlock it, or use the menu. Saving works as always. The lock is not
+saved with the show, and it is off when a show is opened.
+
+Leaving a show (closing it, or opening or making another) asks first while clips are on air, since they leave the screens.
 
 ## Launching clips
 
@@ -880,8 +898,9 @@ are in the menus. The backend refuses to learn exactly these keys (the list is `
 | Ctrl+Z / Ctrl+Y | Undo / redo. |
 | Ctrl+K / Ctrl+L / Ctrl+T | New deck / new layer / new column. |
 | Ctrl+G | New group with the selected layer. |
-| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste the selected clip. A paste goes to the selected clip's cell, or the selected empty cell. |
-| Delete | Clear the selected clip. |
+| Ctrl+click / Shift+click | Add a clip to the selection or take it off / select up to it. |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste the selected clips. A paste goes to the selected clip's cell, or the selected empty cell. |
+| Delete | Clear the selected clips. |
 | Ctrl+Shift+C | Composition settings (the inspector's Composition tab). |
 | Ctrl+Shift+M, Ctrl+Shift+K, Ctrl+Shift+O, Ctrl+Shift+X | Map mode (MIDI, keys, OSC, DMX: one mode learns all four); Esc stops it. |
 | Ctrl+Shift+A | Open the advanced output. |

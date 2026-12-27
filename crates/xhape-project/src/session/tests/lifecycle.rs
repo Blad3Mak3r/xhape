@@ -9,6 +9,35 @@ use crate::archive::{self};
 use xhape_core::FrameRate;
 
 #[test]
+fn the_grid_lock_should_refuse_edits_of_the_grid_but_not_what_plays_it() {
+    let mut session = Session::default();
+    let mut project = Project::new("Show", FrameRate::Fps25);
+    project.mode = crate::ProjectMode::Vj;
+    let mut ids = 0..;
+    project.vj = crate::vj::Vj::starting(&mut || format!("g{}", ids.next().unwrap()));
+    session.update(project).unwrap();
+    let grid = session.vj_project().unwrap().vj.clone();
+    let layer = grid.layers[0].id.clone();
+    session.vj_lock = true;
+    let opacity = crate::VjOp::LayerOpacity {
+        layer: layer.clone(),
+        value: 0.5,
+    };
+    session.edit_vj(opacity).unwrap();
+    let before = session.vj_project().unwrap().clone();
+    // Several are refused together.
+    let bypass = crate::VjOp::LayerBypass { layer, on: true };
+    assert!(
+        session
+            .edit_vj_all(vec![bypass, crate::VjOp::AddColumn])
+            .is_err()
+    );
+    assert_eq!(session.vj_project().unwrap(), &before);
+    session.vj_lock = false;
+    session.edit_vj(crate::VjOp::AddColumn).unwrap();
+}
+
+#[test]
 fn the_show_lock_should_refuse_edits_opening_and_closing_but_not_starting_the_output() {
     let mut session = Session::default();
     let project = session.new_project("Show", xhape_core::FrameRate::Fps25);
