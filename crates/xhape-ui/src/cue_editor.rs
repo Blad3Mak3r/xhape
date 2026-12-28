@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -141,6 +141,8 @@ pub struct CueEditor {
     shown_entry: RefCell<String>,
     /// The answer to the last request for the cues; an older one is dropped.
     live_ticket: Cell<u32>,
+    /// The openings of the output: the number of the newest, and the lock that has them one after another.
+    openings: Arc<(AtomicU32, Mutex<()>)>,
     /// The frame the state was last asked for, when no output reports it.
     live_asked: Cell<Option<u64>>,
 }
@@ -463,6 +465,7 @@ impl CueEditor {
             media_ticket: Cell::new(0),
             shown_entry: RefCell::default(),
             live_ticket: Cell::new(0),
+            openings: Arc::default(),
             live_asked: Cell::new(None),
         });
         editor.timeline.borrow().attach(&editor.window);
@@ -634,7 +637,7 @@ impl CueEditor {
     }
 
     fn select_timeline(self: &Rc<Self>, index: i32) {
-        if self.playing() {
+        if self.playing() || self.show.borrow().prepared() {
             return;
         }
         let (project, id) = {
@@ -988,7 +991,7 @@ impl CueEditor {
         self.live.borrow_mut().clear_state();
         self.live_asked.set(None);
         let feed = Arc::clone(&self.feed);
-        self.background(
+        self.open_newest(
             move |app| {
                 let (output, presence) = look_at_devices(app, &project, &active);
                 (
@@ -998,18 +1001,60 @@ impl CueEditor {
                 )
             },
             |editor, (output, presence, opened)| {
-                {
+                let moved = {
                     let mut state = editor.state.borrow_mut();
                     state.output = output;
                     state.presence = presence;
                     match opened {
-                        Ok(info) => state.info = Some(info),
-                        Err(err) => log::warn!("the output did not open: {err}"),
+                        Ok(info) => {
+                            state.info = Some(info);
+                            // The playhead was moved while the output opened.
+                            state.parked.take()
+                        }
+                        Err(err) => {
+                            log::warn!("the output did not open: {err}");
+                            None
+                        }
                     }
+                };
+                if let Some(frame) = moved {
+                    editor.send(Command::Seek(frame));
                 }
                 editor.refresh();
             },
         );
+    }
+
+    /// Runs `open`, which opens the output, once the opening under way ends; not at all when a newer one was asked
+    /// for meanwhile, so the output is always the one of the document as it is now.
+    fn open_newest<T: Send + 'static>(
+        &self,
+        open: impl FnOnce(&App) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        let openings = Arc::clone(&self.openings);
+        let turn = openings.0.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        self.background(
+            move |app| {
+                let (newest, gate) = &*openings;
+                let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
+                (newest.load(Ordering::Acquire) == turn).then(|| open(app))
+            },
+            |editor, opened| {
+                if let Some(opened) = opened {
+                    done(editor, opened);
+                }
+            },
+        );
+    }
+
+    /// Opens the output again when the show counts another clock than `before`: another timeline is the active one,
+    /// or its timecode changed. The output that is open goes on playing the old one.
+    fn follow_clock(self: &Rc<Self>, before: &(String, xhape_project::TimecodeSettings)) {
+        let changed = self.state.borrow().document.clock() != *before;
+        if changed {
+            self.reopen_output();
+        }
     }
 
     // ---- What is shown ----

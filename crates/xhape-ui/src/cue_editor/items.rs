@@ -503,12 +503,15 @@ impl CueEditor {
     pub(super) fn edited(self: &Rc<Self>, answer: Result<xhape_project::ProjectState, String>) {
         match answer {
             Ok(state) => {
-                self.state
-                    .borrow_mut()
-                    .document
-                    .apply(state.project, state.active);
+                let clock = {
+                    let document = &mut self.state.borrow_mut().document;
+                    let clock = document.clock();
+                    document.apply(state.project, state.active);
+                    clock
+                };
                 self.reload_timeline();
                 self.after_edit_state();
+                self.follow_clock(&clock);
             }
             Err(err) => {
                 self.reload_timeline();

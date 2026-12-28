@@ -14,7 +14,9 @@ use std::path::PathBuf;
 use xhape_project::graph::Library;
 use xhape_project::mapping::{Composition, Fixture, VideoScreen, link_fixtures};
 use xhape_project::vj::{self, VjOp};
-use xhape_project::{AudioAsset, Meta, Project, ProjectMode, ShowOutputs, TrackKind, VideoAsset};
+use xhape_project::{
+    AudioAsset, Meta, Project, ProjectMode, ShowOutputs, TimecodeSettings, TrackKind, VideoAsset,
+};
 
 /// How many steps each history keeps.
 pub const HISTORY_LIMIT: usize = 200;
@@ -649,6 +651,24 @@ impl Document {
         self.rebased = true;
     }
 
+    /// What the output of the show counts: the active timeline and its timecode.
+    pub fn clock(&self) -> (String, TimecodeSettings) {
+        let timeline = self.active_timeline();
+        (timeline.id.clone(), timeline.timecode.clone())
+    }
+
+    /// Undoes or redoes a step. False, with nothing changed, when the show is `playing` and the step would give it
+    /// another clock.
+    pub fn step_clock(&mut self, undo: bool, playing: bool) -> bool {
+        let clock = self.clock();
+        self.step_history(undo);
+        let fits = !playing || self.clock() == clock;
+        if !fits {
+            self.step_history(!undo);
+        }
+        fits
+    }
+
     pub fn undo(&mut self) {
         self.step_history(true);
     }
@@ -848,6 +868,21 @@ mod tests {
 
     /// The id of the timeline every test project has.
     const TL: &str = "l1";
+
+    #[test]
+    fn a_step_that_changes_the_clock_should_wait_until_the_show_stops() {
+        let mut doc = Document::load(project(), None, TL.into());
+        let mut retimed = project();
+        retimed.timelines[0].timecode.start = 90_000;
+        doc.apply(retimed.clone(), TL.into());
+        assert!(!doc.step_clock(true, true));
+        assert_eq!(doc.project(), &retimed);
+        assert!(doc.can_undo() && !doc.can_redo());
+        assert!(doc.step_clock(true, false));
+        assert_eq!(doc.project().timelines[0].timecode.start, 0);
+        doc.apply(with_gain(&project(), -6.0), TL.into());
+        assert!(doc.step_clock(true, true), "the clock is the same");
+    }
 
     fn project() -> Project {
         let mut project = Project::new("Show", FrameRate::Fps25);

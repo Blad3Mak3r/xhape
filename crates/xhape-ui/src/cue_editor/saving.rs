@@ -4,34 +4,35 @@ use super::*;
 
 impl CueEditor {
     pub(super) fn step_history(self: &Rc<Self>, undo: bool) {
-        self.step_document(|document| {
-            if undo {
-                document.undo();
-            } else {
-                document.redo();
-            }
-        });
+        let playing = self.playing();
+        let mut refused = false;
+        self.step_document(|document| refused = !document.step_clock(undo, playing));
+        if refused {
+            self.tell("timeline.lockedPlaying");
+        }
     }
 
     pub(super) fn step_document(self: &Rc<Self>, step: impl FnOnce(&mut Document)) {
-        let project = {
+        let (project, clock) = {
             let mut state = self.state.borrow_mut();
             if state.show_locked {
                 return;
             }
+            let clock = state.document.clock();
             step(&mut state.document);
-            state.document.project().clone()
+            (state.document.project().clone(), clock)
         };
         self.reload_timeline();
         self.after_edit_state();
         // The backend keeps the project the window shows, and says which timeline is active now.
         self.background(
             move |app| app.project_sync(project).map_err(|err| err.to_string()),
-            |editor, synced| match synced {
+            move |editor, synced| match synced {
                 Ok(active) => {
                     editor.state.borrow_mut().document.set_active(active);
                     editor.reload_timeline();
                     editor.after_edit_state();
+                    editor.follow_clock(&clock);
                 }
                 Err(err) => log::warn!("the project was not synced: {err}"),
             },
