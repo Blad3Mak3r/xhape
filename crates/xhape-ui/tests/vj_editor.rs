@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use i_slint_backend_testing::ElementHandle;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
+use xhape_app::vj::control::{Change, Controlled};
 use xhape_app::{App, Paths};
 use xhape_core::FrameRate;
 use xhape_project::generator::Generator;
@@ -194,6 +195,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             waits_for_the_beat();
             a_synced_clip_waits_for_the_beat_by_itself();
             faders_are_one_step_each();
+            a_controllers_moves_are_drawn_together(&app);
             a_number_of_the_inspector_has_a_fader();
             an_envelope_is_drawn_with_the_pointer();
             groups_eject_their_clips();
@@ -317,6 +319,41 @@ fn faders_are_one_step_each() {
     });
     press(&[Key::Control], "z");
     until("one undo takes the whole drag back", move |e| {
+        master(e) == 1.0
+    });
+}
+
+/// The moves of a controller can come faster than the window draws: they are taken at once and drawn together.
+fn a_controllers_moves_are_drawn_together(app: &App) {
+    let master = |e: &VjEditor| rows(e)[0].master;
+    let document = app
+        .session()
+        .lock()
+        .unwrap()
+        .recovery_revision()
+        .0
+        .to_owned();
+    ui(move |e| {
+        let layer = rows(e)[0].id.to_string();
+        let tell = |change| {
+            e.controlled(Controlled {
+                document: document.clone(),
+                change,
+            });
+        };
+        for value in [0.8, 0.6, 0.4] {
+            let layer = layer.clone();
+            tell(Change::Moves {
+                ops: vec![VjOp::LayerMaster { layer, value }],
+                upto: 0,
+            });
+            assert_eq!(master(e), 1.0, "nothing is drawn for a move alone");
+        }
+        tell(Change::Rest);
+    });
+    until("the last move is drawn", move |e| master(e) == 0.4);
+    press(&[Key::Control], "z");
+    until("one undo takes the whole sweep back", move |e| {
         master(e) == 1.0
     });
 }

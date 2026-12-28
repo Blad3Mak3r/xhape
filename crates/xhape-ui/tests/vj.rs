@@ -795,6 +795,40 @@ fn the_header_keeps_the_picture_of_a_clip_on_another_deck() {
     assert_eq!(pixels.as_bytes()[..3], [255, 0, 0]);
     view.draw(&window, &project, &play, &Inputs::default(), &say);
     assert!(shown == headers(&data), "a frame writes no header");
+
+    // A fader that a controller moves is written in its header; the cells, dear to draw, are left as they are. (A
+    // picture that is made again is another one.)
+    let deck = project.vj.decks[0].id.clone();
+    apply(&mut project, VjOp::SelectDeck { deck }, &mut id).unwrap();
+    view.moved();
+    view.draw(&window, &project, &play, &Inputs::default(), &say);
+    let cells = grid_cells(&data);
+    assert!(cells.iter().any(|cell| cell.live), "the other deck's cells");
+    let (layer, clip) = {
+        let layer = &project.vj.layers[0];
+        (layer.id.clone(), layer.clips[0].id.clone())
+    };
+    let opacity = VjOp::LayerOpacity { layer, value: 0.25 };
+    apply(&mut project, opacity, &mut id).unwrap();
+    view.moved();
+    view.draw(&window, &project, &play, &Inputs::default(), &say);
+    assert!(headers(&data).iter().any(|row| row.video == 0.25));
+    assert!(cells == grid_cells(&data), "a fader writes no cell");
+    let green = VjOp::ClipGenerator {
+        clip,
+        generator: Generator::Solid {
+            colour: "#00ff00".into(),
+        },
+    };
+    apply(&mut project, green, &mut id).unwrap();
+    view.moved();
+    view.draw(&window, &project, &play, &Inputs::default(), &say);
+    let now = grid_cells(&data);
+    let written: Vec<_> = now.iter().zip(&cells).filter(|(a, b)| a != b).collect();
+    assert_eq!(written.len(), 1, "only the cell whose clip moved");
+    let pixels = written[0].0.image.to_rgba8().expect("a picture");
+    assert_eq!(pixels.as_bytes()[..3], [0, 255, 0]);
+    assert!(written[0].0.live, "and it goes on being on air");
 }
 
 /// The cells of the clip grid: every row by every column, a launched clip lit with its time, a selected one outlined,

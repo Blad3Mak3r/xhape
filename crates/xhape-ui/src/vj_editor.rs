@@ -185,6 +185,8 @@ pub struct VjEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    /// A controller moved values that the window does not show yet.
+    moved: Cell<bool>,
     /// The pictures of graphs drawn when the window last took them.
     sketches: Cell<u64>,
     file_drag: RefCell<file_drop::FileDrag>,
@@ -464,6 +466,7 @@ impl VjEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            moved: Cell::default(),
             sketches: Cell::new(sketch::arrivals()),
             file_drag: RefCell::default(),
             digit: Cell::default(),
@@ -549,7 +552,11 @@ impl VjEditor {
             self.library.borrow_mut().changed();
             self.refresh();
         }
-        if !self.feed.changed.swap(false, Ordering::AcqRel) {
+        let moved = self.moved.take();
+        if moved {
+            self.values_moved();
+        }
+        if !self.feed.changed.swap(false, Ordering::AcqRel) && !moved {
             return;
         }
         {
@@ -877,6 +884,12 @@ impl VjEditor {
     /// The project changed: what is drawn of it is made again.
     fn changed(&self) {
         self.view.borrow_mut().changed();
+        self.inspector.borrow_mut().changed();
+    }
+
+    /// Values of the project moved, and nothing else of it: what is drawn of them is made again.
+    fn values_moved(&self) {
+        self.view.borrow_mut().moved();
         self.inspector.borrow_mut().changed();
     }
 
