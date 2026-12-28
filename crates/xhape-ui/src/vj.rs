@@ -92,6 +92,19 @@ struct RowModels {
     progress: Rc<VecModel<f32>>,
 }
 
+/// Writes `values` into `model`: only the rows that differ, or all of them when their number changed.
+fn put_all<T: Clone + PartialEq + 'static>(model: &VecModel<T>, values: Vec<T>) {
+    if model.row_count() != values.len() {
+        model.set_vec(values);
+        return;
+    }
+    for (at, value) in values.into_iter().enumerate() {
+        if model.row_data(at).as_ref() != Some(&value) {
+            model.set_row_data(at, value);
+        }
+    }
+}
+
 /// Writes the only row of `model`, when it differs.
 fn put_only<T: Clone + PartialEq + 'static>(model: &VecModel<T>, value: T) {
     match model.row_data(0) {
@@ -136,6 +149,8 @@ pub struct VjView {
     away: HashMap<String, slint::Image>,
     /// The project changed since the decks, columns and blend rows were made.
     dirty: bool,
+    /// Only values of the project moved since then.
+    moved: bool,
 }
 
 impl VjView {
@@ -152,6 +167,12 @@ impl VjView {
     /// The project changed: the decks, columns and blend rows are made again on the next draw.
     pub fn changed(&mut self) {
         self.dirty = true;
+    }
+
+    /// Values of the project moved, as a fader does many times a second: the next draw writes only the cells
+    /// that show something else. Drawing every cell again takes longer than the next move to come.
+    pub fn moved(&mut self) {
+        self.moved = true;
     }
 
     /// The row `at` of the headers (rows are listed top first): a layer or a group.
@@ -233,10 +254,11 @@ impl VjView {
         let bar = bar::bar(&project.vj, bpm, play);
 
         let rebuilt = std::mem::take(&mut self.dirty);
+        let moved = std::mem::take(&mut self.moved);
         let none = Library::default();
         let library = inputs.library.unwrap_or(&none);
-        if rebuilt {
-            self.rebuild(&data, project, &rows, library, say);
+        if rebuilt || moved {
+            self.rebuild(&data, project, &rows, library, say, rebuilt);
         }
         self.picture_away(project, &rows, library);
         self.draw_layers(&rows, say, rebuilt);
@@ -285,7 +307,8 @@ impl VjView {
         write_status(&data, inputs.stats, inputs.record);
     }
 
-    /// The decks, the columns and the blend rows, which only the project changes.
+    /// The decks, the columns, the cells and the blend rows, which only the project changes. `whole` writes every
+    /// cell, for a change that is not of the project (the picture of a video was read).
     fn rebuild(
         &mut self,
         data: &VjData<'_>,
@@ -293,9 +316,11 @@ impl VjView {
         rows: &[Row],
         library: &Library,
         say: &Say<'_>,
+        whole: bool,
     ) {
         let decks = grid::decks(&project.vj);
-        self.decks.set_vec(
+        put_all(
+            &self.decks,
             decks
                 .iter()
                 .map(|deck| VjDeck {
@@ -315,7 +340,9 @@ impl VjView {
             .iter()
             .find(|deck| deck.id == project.vj.deck)
             .or(project.vj.decks.first());
-        self.columns.set_vec(
+        let lit = |at| self.columns.row_data(at).is_some_and(|column| column.live);
+        put_all(
+            &self.columns,
             shown
                 .map(|deck| {
                     deck.columns
@@ -325,38 +352,51 @@ impl VjView {
                             id: column.id.as_str().into(),
                             number: at as i32 + 1,
                             name: column.name.clone().unwrap_or_default().into(),
-                            live: false,
+                            // `draw_columns` says which it is.
+                            live: lit(at),
                         })
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default(),
         );
-        self.grid = cells::cells(&project.vj, &project.videos, rows);
+        let grid = cells::cells(&project.vj, &project.videos, rows);
+        let old = std::mem::replace(&mut self.grid, grid);
         self.away.clear();
         let columns = self.grid.columns.len();
         self.models.resize_with(rows.len(), RowModels::default);
-        for (row, models) in self.grid.rows.iter().zip(&self.models) {
-            let cells: Vec<_> = (0..columns)
-                .map(|at| match row.get(at).and_then(Option::as_ref) {
-                    Some(clip) => slint_cell(clip, library, say),
-                    None => VjCell {
-                        progress: -1.0,
-                        ..VjCell::default()
-                    },
-                })
-                .collect();
-            models.cells.set_vec(cells);
+        let make = |clip: Option<&ClipCell>| match clip {
+            Some(clip) => slint_cell(clip, library, say),
+            None => VjCell {
+                progress: -1.0,
+                ..VjCell::default()
+            },
+        };
+        if !whole && old.columns == self.grid.columns && old.rows.len() == self.grid.rows.len() {
+            for (r, models) in self.models.iter().enumerate() {
+                for c in 0..columns {
+                    let clip = self.grid.clip(r, c);
+                    if clip != old.clip(r, c) {
+                        models.cells.set_row_data(c, make(clip));
+                        self.looks[r * columns + c] = Look::IDLE;
+                    }
+                }
+            }
+        } else {
+            for (r, models) in self.models.iter().enumerate() {
+                let cells: Vec<_> = (0..columns).map(|c| make(self.grid.clip(r, c))).collect();
+                models.cells.set_vec(cells);
+            }
+            self.looks = vec![Look::IDLE; rows.len() * columns];
         }
-        self.looks = vec![Look::IDLE; rows.len() * columns];
         let blend_mixers = picked_mixers(rows, false);
         let blend_mixers: Vec<&str> = blend_mixers.iter().map(String::as_str).collect();
         let listed = grid::blend_rows(&project.vj.graphs, &blend_mixers);
-        self.blends.set_vec(menu_entries(&listed, say));
+        put_all(&self.blends, menu_entries(&listed, say));
         self.blend_rows = listed.into_iter().map(|(row, _)| row).collect();
         let transition_mixers = picked_mixers(rows, true);
         let transition_mixers: Vec<&str> = transition_mixers.iter().map(String::as_str).collect();
         let listed = grid::transition_rows(&project.vj.graphs, &transition_mixers);
-        self.transitions.set_vec(menu_entries(&listed, say));
+        put_all(&self.transitions, menu_entries(&listed, say));
         self.transition_rows = listed.into_iter().map(|(row, _)| row).collect();
         let sides = |side| {
             let names = grid::side_names(&project.vj, side, &|n, name| {

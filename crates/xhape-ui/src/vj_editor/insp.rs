@@ -512,7 +512,7 @@ impl VjEditor {
 
     /// The project moved under the hand: the inspector and the grid show it, with no more than that.
     pub(super) fn redraw_inspector_and_grid(&self) {
-        self.changed();
+        self.values_moved();
         self.refresh();
     }
 }

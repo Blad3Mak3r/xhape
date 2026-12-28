@@ -17,6 +17,7 @@ use xhape_project::{Project, ProjectState, VjOp};
 
 use super::VjEditor;
 use crate::MapState;
+use crate::advanced::Host;
 
 /// What map mode keeps: the mode, the marks of the show's mappings (while it is on) and the keys that were sent as
 /// down, with the modifiers they went down with, so that their release says the same.
@@ -314,11 +315,13 @@ impl VjEditor {
                     }
                 }
                 self.app.vj_moves_seen(upto);
-                self.redraw_inspector_and_grid();
+                // Drawn once by the next tick: moves that come faster than they are drawn must not queue up.
+                self.moved.set(true);
             }
             Change::Rest => {
                 self.state.borrow_mut().document.rest();
-                self.after_edit();
+                self.moved.set(true);
+                self.advanced_changed();
             }
             Change::Edit(edited) => {
                 let ProjectState {
