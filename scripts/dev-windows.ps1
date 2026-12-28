@@ -108,6 +108,7 @@ $env:PATH = "$(Join-Path $env:FFMPEG_DIR 'bin');$env:PATH"
 & (Join-Path $PSScriptRoot 'fetch-cutout.ps1')
 $env:XHAPE_CUTOUT_DIR = Join-Path $root 'cutout'
 & (Join-Path $PSScriptRoot 'fetch-dxc.ps1')
+& (Join-Path $PSScriptRoot 'fetch-midi2.ps1')
 
 Write-Host "MSVC: $env:VCToolsInstallDir ($env:VSCMD_ARG_TGT_ARCH)"
 Write-Host "Windows SDK: $env:WindowsSDKVersion"
@@ -135,10 +136,11 @@ switch ($Action) {
         } elseif ($Configuration -eq 'Release') {
             $cargoArgs += '--release'
         }
-        # wgpu and the cut-out look for the shader compiler beside the program, as it is installed.
+        # wgpu and the cut-out look for the shader compiler beside the program, as it is installed, and Windows for the MIDI API.
         $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
         $beside = New-Item (Join-Path $targetRoot $Configuration.ToLowerInvariant()) -ItemType Directory -Force
         Copy-Item (Join-Path $root 'dxc\*.dll') $beside
+        Copy-Item (Join-Path $root 'midi2\Windows.Devices.Midi2.*') $beside
     }
 }
 

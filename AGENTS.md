@@ -73,6 +73,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 | `xhape-capture` | Live video inputs (cameras, capture cards) through FFmpeg's libavdevice: listing devices and a thread that keeps the newest picture, for the Live input generator. |
 | `xhape-camera` | The cameras of the web remote: the WebRTC sessions (`str0m`) with the browsers and their newest picture, for the Live input generator. |
 | `xhape-cutout` | Cutting people out of a live input without a green screen: a small model run on the GPU by ONNX Runtime and its WebGPU provider, both loaded at run time, on a thread per input. |
+| `xhape-midi2` | The MIDI port of Xhape's own on Windows, through the preview of Windows MIDI Services shipped beside the program; `src/bindings.rs` is generated. |
 | `xhape-ndi` | NDI sources in and screens out, through the NDI runtime installed on the computer, loaded at run time and never bundled; without it there is simply no NDI. |
 | `xhape-spout` | Spout sources in and screens out on Windows, through shared memory and Direct3D 11 textures; elsewhere it answers that there is nothing. |
 | `xhape-hardware` | Sampling of the computer load (CPU, memory, GPU) shown beside the VJ output; a counter a platform cannot report stays absent. |

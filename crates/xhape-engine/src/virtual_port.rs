@@ -2,12 +2,10 @@
 //! whole app, in both directions: what Xhape sends to it reaches every program that listens to it, and what they send
 //! to it is heard by whatever in Xhape has it as its input. It lives as long as the app, so other programs keep it.
 //!
-//! ALSA and CoreMIDI offer this. WinMM does not, so on Windows there is no such port and it is never listed.
-#![cfg_attr(windows, allow(dead_code))]
+//! ALSA and CoreMIDI offer this. On Windows it is Windows MIDI Services that does, from Windows 11 25H2 ([`xhape_midi2`]);
+//! where it does not, there is no such port and it is never listed.
 
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
-
-use midir::MidiOutputConnection;
 
 use crate::midi_cue::MidiWrite;
 
@@ -19,14 +17,16 @@ type Listener = Box<dyn FnMut(&[u8]) + Send>;
 static PORT: LazyLock<Result<VirtualPort, String>> = LazyLock::new(VirtualPort::create);
 static LISTENERS: Mutex<Vec<(u64, Listener)>> = Mutex::new(Vec::new());
 
+#[cfg(unix)]
 struct VirtualPort {
-    output: Mutex<MidiOutputConnection>,
-    #[cfg(unix)]
+    output: Mutex<midir::MidiOutputConnection>,
     _input: Mutex<midir::MidiInputConnection<()>>,
 }
+#[cfg(windows)]
+struct VirtualPort(xhape_midi2::Port);
 
+#[cfg(unix)]
 impl VirtualPort {
-    #[cfg(unix)]
     fn create() -> Result<Self, String> {
         use midir::os::unix::{VirtualInput, VirtualOutput};
 
@@ -48,10 +48,28 @@ impl VirtualPort {
         })
     }
 
-    #[cfg(not(unix))]
-    fn create() -> Result<Self, String> {
-        Err("this system has no virtual MIDI ports".into())
+    fn send(&self, bytes: &[u8]) -> bool {
+        lock(&self.output).send(bytes).is_ok()
     }
+}
+
+#[cfg(windows)]
+impl VirtualPort {
+    fn create() -> Result<Self, String> {
+        xhape_midi2::Port::open(NAME, deliver).map(Self)
+    }
+
+    fn send(&self, bytes: &[u8]) -> bool {
+        self.0.send(bytes)
+    }
+}
+
+/// Whether the port is there through the preview of Windows MIDI Services that Xhape ships, which people are told.
+pub fn uses_preview() -> bool {
+    #[cfg(windows)]
+    return PORT.is_ok() && xhape_midi2::Port::is_preview();
+    #[cfg(not(windows))]
+    false
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -73,8 +91,7 @@ pub(crate) struct VirtualOut;
 
 impl MidiWrite for VirtualOut {
     fn write(&mut self, bytes: &[u8]) -> bool {
-        PORT.as_ref()
-            .is_ok_and(|port| lock(&port.output).send(bytes).is_ok())
+        PORT.as_ref().is_ok_and(|port| port.send(bytes))
     }
 }
 

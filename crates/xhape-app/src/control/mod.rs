@@ -225,7 +225,15 @@ impl App {
     pub fn control_start(self: &Arc<Self>) {
         // From the start, so that other programs find the port before Xhape sends anything.
         match virtual_port::open() {
-            Ok(()) => log::info!("the MIDI port \"{}\" is open", virtual_port::NAME),
+            Ok(()) => log::info!(
+                "the MIDI port \"{}\" is open{}",
+                virtual_port::NAME,
+                if virtual_port::uses_preview() {
+                    ", through the preview of Windows MIDI Services"
+                } else {
+                    ""
+                }
+            ),
             Err(err) => log::info!("no virtual MIDI port: {err}"),
         }
         let prefs = load(&self.control_file());

@@ -95,7 +95,7 @@ compiler libraries, the `.xhape` file association), and a deb and an AppImage on
 - Linux: `cargo install cargo-packager cargo-generate-rpm --locked`, then `bash scripts/package-linux.sh` (`--formats deb`, `appimage` or `rpm` for some).
   The script fetches the AppImage tools with a mode the current `appimagetool` accepts, which `cargo-packager` does not.
 - Windows: from `crates/xhape-ui`, `cargo packager --release --formats nsis --config Packager.toml`, after
-  `scripts/fetch-ffmpeg.ps1`, `scripts/fetch-dxc.ps1` and `scripts/fetch-cutout.ps1`.
+  `scripts/fetch-ffmpeg.ps1`, `scripts/fetch-dxc.ps1`, `scripts/fetch-midi2.ps1` and `scripts/fetch-cutout.ps1`.
 - Both: Actions > **Package native** (manual, available once it is on `main`) builds the installers on Windows and Linux and keeps them as artifacts. It publishes and
   signs nothing; it checks the packaging without making a release.
 
@@ -108,11 +108,27 @@ What is installed on Windows (Linux has FFmpeg, `cutout/` and `licenses/` in `/u
 | Where | What |
 | --- | --- |
 | beside `xhape.exe` | FFmpeg, which the program links and Windows looks for only there, and the one DirectX shader compiler (`dxcompiler.dll`, `dxil.dll`), shared by the video outputs and `cutout/`. |
+| beside `xhape.exe`, from Windows 11 25H2 | `Windows.Devices.Midi2.dll` and `.pri`, the preview of the Windows MIDI Services API. |
 | `cutout/` | ONNX Runtime and its WebGPU provider. |
 | `licenses/` | The licence of Xhape and of each library, in a file named after it. |
 
 A library added to the installer brings its licence to `licenses/`. When a file moves or goes, delete the old one in
 `packaging/installer.nsi` too: an update installs over the older version.
+
+### The preview of Windows MIDI Services
+
+Xhape's own MIDI port on Windows (`crates/xhape-midi2`) needs an API that Windows does not bring yet. Microsoft lets programs
+ship its preview, under the terms in the notes of
+[In-box Preview 11](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-11), which Xhape has accepted:
+
+- Keep up with the later previews: raise the version and the checksum in `scripts/fetch-midi2.ps1`.
+- Tell people that a preview is in use. About Xhape and the [remote control guide](remote-control.md#midi) do.
+- Do not ship it before Windows 11 25H2. `packaging/installer.nsi` leaves it out and `xhape-midi2` does not use it.
+- Report its bugs in [microsoft/MIDI](https://github.com/microsoft/MIDI/issues).
+- Once Windows has the API, build against it, take the library out of the installer (deleting it in `installer.nsi`), and ask
+  people to update.
+
+`crates/xhape-midi2/src/bindings.rs` is written by `windows-bindgen`; `crates/xhape-midi2/README.md` says how.
 
 cargo-packager has no RPM format, so the rpm is built by `cargo-generate-rpm` from `[package.metadata.generate-rpm]` in
 `xhape-ui/Cargo.toml` (binary, FFmpeg, desktop entry, MIME type, icon). The library dependencies are found from the binary,

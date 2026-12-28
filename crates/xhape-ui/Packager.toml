@@ -35,6 +35,7 @@ icons = [
 # What the Windows installer carries beside the program: the FFmpeg and DirectX shader compiler
 # libraries that `scripts/fetch-ffmpeg.ps1` and `scripts/fetch-dxc.ps1` download. FFmpeg is linked, so Windows
 # only finds it there; the shader compiler is shared by wgpu and the WebGPU provider of `cutout`.
+# `midi2` is the MIDI port of Xhape's own (`scripts/fetch-midi2.ps1`), which `installer.nsi` leaves out before Windows 11 25H2.
 # `cutout` is what cuts people out of a live input, on Windows and on Linux (`scripts/fetch-cutout.*`).
 # Every licence goes in `licenses`, named after what it covers.
 # A pattern with no file, as those of Windows on Linux, adds nothing. A single file needs its own name as target (`./` is empty).
@@ -48,6 +49,8 @@ resources = [
     { src = "../../ffmpeg/bin/swscale-*.dll", target = "./" },
     { src = "../../dxc/dxcompiler.dll", target = "dxcompiler.dll" },
     { src = "../../dxc/dxil.dll", target = "dxil.dll" },
+    { src = "../../midi2/Windows.Devices.Midi2.dll", target = "Windows.Devices.Midi2.dll" },
+    { src = "../../midi2/Windows.Devices.Midi2.pri", target = "Windows.Devices.Midi2.pri" },
     { src = "../../cutout/*onnxruntime*.dll", target = "cutout/" },
     { src = "../../cutout/*onnxruntime*.so", target = "cutout/" },
     { src = "../../LICENSE", target = "licenses/Xhape.txt" },
@@ -55,6 +58,8 @@ resources = [
     { src = "../../ffmpeg/LICENSE-libva.txt", target = "licenses/libva.txt" },
     { src = "../../dxc/LICENSE-LLVM.txt", target = "licenses/DirectXShaderCompiler-LLVM.txt" },
     { src = "../../dxc/LICENSE-MS.txt", target = "licenses/DirectXShaderCompiler-Microsoft.txt" },
+    { src = "../../midi2/LICENSE.txt", target = "licenses/WindowsMIDIServices.txt" },
+    { src = "../../midi2/NOTICE.md", target = "licenses/WindowsMIDIServices-ThirdParty.txt" },
     { src = "../../cutout/LICENSE-onnxruntime.txt", target = "licenses/ONNXRuntime.txt" },
     { src = "../../cutout/ThirdPartyNotices-onnxruntime.txt", target = "licenses/ONNXRuntime-ThirdParty.txt" },
     { src = "../../cutout/ThirdPartyNotices-webgpu.txt", target = "licenses/ONNXRuntime-WebGPU-ThirdParty.txt" },
