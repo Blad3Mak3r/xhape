@@ -1244,6 +1244,17 @@ impl CueEditor {
                 step: view.grid_step(),
                 follow: view.follow(),
             };
+            let track = view.selected_lane().map(|at| {
+                let lanes = &view.lanes().lanes;
+                let lane = &lanes[at];
+                editor::TrackMenu {
+                    name: lane.name.clone(),
+                    muted: lane.muted,
+                    locked: lane.locked,
+                    first: at == 0,
+                    last: at + 1 == lanes.len(),
+                }
+            });
             drop(view);
             MenuState {
                 edit,
@@ -1260,6 +1271,8 @@ impl CueEditor {
                     .iter()
                     .map(|t| (t.name.clone(), t.id == active))
                     .collect(),
+                track,
+                inspector: w.global::<crate::TimelineData>().get_inspector_open(),
             }
         };
         // The tabs lock while the show plays.

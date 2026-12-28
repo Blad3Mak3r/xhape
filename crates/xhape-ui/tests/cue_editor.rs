@@ -119,6 +119,7 @@ fn the_timeline_zooms_with_the_wheel_and_keeps_its_ruler() {
             opens_with_its_ruler();
             a_click_outside_clears_the_selection();
             zooms();
+            the_keys_of_the_marks_and_timelines(&app);
             a_text_is_written_and_given_an_effect();
             saves_the_ruler(&path);
         });
@@ -213,6 +214,59 @@ fn zooms() {
         wheel(ruler.0, ruler.1, 6.0, None);
     }
     assert_eq!(wheel(ruler.0, ruler.1, 6.0, None), "125%");
+}
+
+/// Presses a key with `held` down.
+fn press(editor: &CueEditor, held: Option<Key>, key: impl Into<slint::SharedString>) {
+    let window = editor.window().window();
+    let (held, key) = (held.map(slint::SharedString::from), key.into());
+    for text in held.iter().chain([&key]).cloned() {
+        window.dispatch_event(WindowEvent::KeyPressed { text });
+    }
+    for text in [key].into_iter().chain(held) {
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+}
+
+fn the_keys_of_the_marks_and_timelines(app: &Arc<App>) {
+    let shown = Arc::clone(app);
+    let timelines = move || shown.project_document().unwrap().unwrap().project.timelines;
+    ui(|editor| {
+        press(editor, None, "m");
+        assert_eq!(select_all(editor), "3 items selected");
+        press(editor, None, "r");
+        press(editor, None, Key::Escape);
+    });
+    let first = timelines().remove(0);
+    assert_eq!(first.markers.len(), 1);
+    let spans: Vec<_> = first.regions.iter().map(|r| r.start).collect();
+    assert_eq!(spans, [NOTES[0] as u64], "it covers the notes");
+
+    ui(|editor| {
+        let panel = data(editor).get_inspector_open();
+        press(editor, Some(Key::Control), "b");
+        assert_ne!(data(editor).get_inspector_open(), panel);
+        press(editor, Some(Key::Control), "b");
+        assert_eq!(data(editor).get_inspector_open(), panel);
+
+        data(editor).invoke_timeline_added();
+        assert_eq!(data(editor).get_current(), 1);
+        press(editor, Some(Key::Control), Key::PageUp);
+        assert_eq!(data(editor).get_current(), 0);
+        press(editor, Some(Key::Control), Key::PageDown);
+        assert_eq!(data(editor).get_current(), 1);
+        // There is none after it.
+        press(editor, Some(Key::Control), Key::PageDown);
+        assert_eq!(data(editor).get_current(), 1);
+        press(editor, None, "n");
+    });
+    assert_eq!(timelines()[1].tracks.len(), 1, "a track for the note");
+    // The note, the timeline, the region and the marker.
+    ui(|editor| (0..4).for_each(|_| undo(editor)));
+    until("they are undone", move |_| {
+        let left = timelines();
+        left.len() == 1 && left[0].markers.is_empty() && left[0].regions.is_empty()
+    });
 }
 
 /// The row `key` of the Selection panel.

@@ -101,6 +101,38 @@ impl CueEditor {
         })
     }
 
+    /// The place and the id of the active timeline.
+    fn active_at(&self) -> (i32, String) {
+        let state = self.state.borrow();
+        let active = &state.document.active_timeline().id;
+        let timelines = &state.document.project().timelines;
+        let at = timelines.iter().position(|t| &t.id == active);
+        (at.unwrap_or_default() as i32, active.clone())
+    }
+
+    /// The place and the id of the track that the Track menu acts on.
+    fn menu_track(&self) -> Option<(usize, String)> {
+        let view = self.timeline.borrow();
+        let at = view.selected_lane()?;
+        Some((at, view.track_at(at)?))
+    }
+
+    /// Moves the playhead to the marker before or after it, or says that there is none.
+    fn step_marker(self: &Rc<Self>, forward: bool) {
+        let to = {
+            let state = self.state.borrow();
+            let project = state.document.project();
+            let timeline = &state.document.active_timeline().id;
+            let from = Self::frame_of(&state).saturating_sub(Self::rate_and_start(&state).1);
+            self.app.marker_step_at(project, timeline, from, forward)
+        };
+        match to {
+            Some(frame) => self.seek_to_offset(frame),
+            None if forward => self.tell("marks.step.none.next"),
+            None => self.tell("marks.step.none.previous"),
+        }
+    }
+
     pub(super) fn run(self: &Rc<Self>, run: Run) {
         match run {
             Run::AdvancedOutput => self.open_advanced(),
@@ -182,6 +214,69 @@ impl CueEditor {
             }
             Run::Rail(index) => self.rail_action(index),
             Run::GoToTimeline(index) => self.select_timeline(i32::from(index)),
+            Run::StepTimeline(forward) => {
+                if self.playing() {
+                    return self.tell("timeline.lockedPlaying");
+                }
+                let (at, _) = self.active_at();
+                self.select_timeline(if forward { at + 1 } else { at - 1 });
+            }
+            Run::AddTimeline => self.add_timeline(),
+            Run::RenameTimeline => self.rename_tab(self.active_at().0),
+            Run::DeleteTimeline => self.ask_remove(&self.active_at().1),
+            Run::MoveTimeline(right) => {
+                let (at, id) = self.active_at();
+                if let Ok(to) = usize::try_from(if right { at + 1 } else { at - 1 }) {
+                    self.act(Action::Edit(Request::MoveTimeline { id, to }));
+                }
+            }
+            Run::AddTrack(kind) => self.act(Action::AddTrack(kind)),
+            Run::AddNote => {
+                let track = self.timeline.borrow().selected_notes();
+                self.act(Action::AddNote {
+                    track,
+                    at: self.playhead_offset(),
+                });
+            }
+            Run::RenameTrack => {
+                if let Some((_, track)) = self.menu_track() {
+                    self.act(Action::RenameTrack(track));
+                }
+            }
+            Run::MuteTrack => {
+                if let Some((_, track)) = self.menu_track() {
+                    self.edit(Request::ToggleMute { track });
+                }
+            }
+            Run::MoveTrack(down) => {
+                if let Some((at, id)) = self.menu_track()
+                    && let Some(to) = at.checked_add_signed(if down { 1 } else { -1 })
+                {
+                    self.edit(Request::MoveTrack { id, to });
+                }
+            }
+            Run::DeleteTrack => {
+                if let Some((_, id)) = self.menu_track() {
+                    self.edit(Request::RemoveTrack { id });
+                }
+            }
+            Run::AddMarker => self.act(Action::AddMarker(self.playhead_offset())),
+            Run::AddRegion => {
+                let label = self.say("marks.region.label");
+                let request = self.timeline.borrow().region_request(&label);
+                match request {
+                    Some(request) => self.edit(request),
+                    None => self.tell("marks.region.needSelection"),
+                }
+            }
+            Run::StepMarker(forward) => self.step_marker(forward),
+            Run::ToggleInspector => {
+                let data = self.window.global::<crate::TimelineData>();
+                data.set_inspector_open(!data.get_inspector_open());
+                self.refresh();
+            }
+            Run::Setlists => self.window.global::<crate::ShowData>().invoke_manage(),
+            Run::CheckShow => self.window.global::<crate::ShowData>().invoke_check(),
             Run::Delete => {
                 let request = {
                     let mut view = self.timeline.borrow_mut();

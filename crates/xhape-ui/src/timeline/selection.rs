@@ -146,7 +146,7 @@ impl TimelineView {
     }
 
     /// The lane of the item or of the header that is selected.
-    pub(super) fn selected_lane(&self) -> Option<usize> {
+    pub fn selected_lane(&self) -> Option<usize> {
         if let Some(id) = self.selected.last() {
             return self.lanes.index.get(id).map(|&(lane, _)| lane);
         }
@@ -221,6 +221,27 @@ impl TimelineView {
     /// The id of the track of the header `index`.
     pub fn track_at(&self, index: usize) -> Option<String> {
         self.lanes.lanes.get(index).map(|lane| lane.id.clone())
+    }
+
+    /// The track that is selected when it holds notes, which is where a new note goes.
+    pub fn selected_notes(&self) -> Option<String> {
+        let lane = &self.lanes.lanes[self.selected_lane()?];
+        (lane.kind == Kind::Notes).then(|| lane.id.clone())
+    }
+
+    /// The region that covers the items selected, `None` when they cover nothing.
+    pub fn region_request(&self, label: &str) -> Option<Request> {
+        let spans = self.selected.iter().filter_map(|id| self.describe(id));
+        let (start, end) = spans.fold((f64::INFINITY, 0.0_f64), |(a, b), (_, start, end)| {
+            (a.min(start), b.max(end))
+        });
+        (end > start).then(|| {
+            Request::Marks(xhape_project::MarksOp::AddRegion {
+                start: start.round() as u64,
+                end: end.round() as u64,
+                label: label.to_owned(),
+            })
+        })
     }
 
     /// The id of the track whose header is at `y` pixels from the top of the rows.

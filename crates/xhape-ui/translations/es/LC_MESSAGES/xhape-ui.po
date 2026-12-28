@@ -1301,7 +1301,7 @@ msgstr "Añadir cambio de tempo aquí"
 
 msgctxt "marks.menu.addMarkerAtPlayhead"
 msgid "Add marker at playhead"
-msgstr "Añadir marcador en el cabezal"
+msgstr "Marcador en el cabezal"
 
 msgctxt "marks.menu.previousMarker"
 msgid "Previous marker"
@@ -3601,11 +3601,11 @@ msgstr "Eliminar línea de tiempo…"
 
 msgctxt "menu.timeline.previous"
 msgid "Previous timeline"
-msgstr "Línea de tiempo anterior"
+msgstr "Ir a la anterior"
 
 msgctxt "menu.timeline.next"
 msgid "Next timeline"
-msgstr "Línea de tiempo siguiente"
+msgstr "Ir a la siguiente"
 
 msgctxt "menu.view"
 msgid "View"
@@ -3637,7 +3637,7 @@ msgstr "Añadir"
 
 msgctxt "menu.noTrack"
 msgid "No track selected"
-msgstr "Ninguna pista seleccionada"
+msgstr "Sin pista elegida"
 
 msgctxt "menu.untitledTrack"
 msgid "Untitled track"
@@ -3646,10 +3646,6 @@ msgstr "Pista sin nombre"
 msgctxt "menu.timeline.goTo"
 msgid "Go to timeline"
 msgstr "Ir a la línea de tiempo"
-
-msgctxt "menu.view.timeline"
-msgid "Timeline editor"
-msgstr "Editor de línea de tiempo"
 
 msgctxt "menu.docs"
 msgid "Documentation"
@@ -5746,6 +5742,10 @@ msgstr "Eliminar macro"
 msgctxt "graph.deleteMacroBody"
 msgid "Delete this macro from the project? Its copies in graphs stay as plain subgraphs."
 msgstr "¿Eliminar esta macro del proyecto? Sus copias en los grafos siguen como subgrafos normales."
+
+msgctxt "autosave.group"
+msgid "Recovery copy"
+msgstr "Copia de recuperación"
 
 msgctxt "autosave.enabled"
 msgid "Automatically save a recovery copy"

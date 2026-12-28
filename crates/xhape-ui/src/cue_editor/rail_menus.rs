@@ -250,6 +250,12 @@ impl CueEditor {
             }
         });
         let weak = Rc::downgrade(self);
+        data.on_toggle_inspector(move || {
+            if let Some(e) = weak.upgrade() {
+                e.run(Run::ToggleInspector);
+            }
+        });
+        let weak = Rc::downgrade(self);
         data.on_inspector_committed(move |key, text| {
             if let Some(e) = weak.upgrade() {
                 e.inspect(&key, Used::Text(&text));
@@ -425,7 +431,7 @@ impl CueEditor {
             .set_confirm_name(name.into());
     }
 
-    /// What a row of a menu of the timeline does: type over a name, go somewhere, or make the edit.
+    /// What a row of a right-click menu of the timeline does.
     pub(super) fn rail_action(self: &Rc<Self>, index: u8) {
         let action = self
             .state
@@ -433,7 +439,13 @@ impl CueEditor {
             .rail_actions
             .get(usize::from(index))
             .cloned();
-        let Some(action) = action else { return };
+        if let Some(action) = action {
+            self.act(action);
+        }
+    }
+
+    /// Does what a menu of the timeline or a key asks: type over a name, go somewhere, or make the edit.
+    pub(super) fn act(self: &Rc<Self>, action: Action) {
         match &action {
             Action::Rename(id) => {
                 self.timeline.borrow_mut().start_rename(&self.window, id);

@@ -268,7 +268,6 @@ export global Words {
         if key == "menu.timeline.previous" { return @tr("menu.timeline.previous" => "Previous timeline"); }
         if key == "menu.timeline.next" { return @tr("menu.timeline.next" => "Next timeline"); }
         if key == "menu.timeline.goTo" { return @tr("menu.timeline.goTo" => "Go to timeline"); }
-        if key == "menu.view.timeline" { return @tr("menu.view.timeline" => "Timeline editor"); }
         if key == "menu.zoomFit" { return @tr("menu.zoomFit" => "Zoom to fit"); }
         if key == "menu.playPause" { return @tr("menu.playPause" => "Play / Pause"); }
         if key == "menu.stop" { return @tr("menu.stop" => "Stop"); }
@@ -399,6 +398,15 @@ export global Words {
         if key == "voice.status.stale" { return @tr("voice.status.stale" => "Outdated audio"); }
         if key == "voice.positionInvalid" { return @tr("voice.positionInvalid" => "Invalid position"); }
         if key == "cutout.failed" { return @tr("cutout.failed" => "People only does not work on this computer: the input is shown whole."); }
+        if key == "marks.step.none.previous" { return @tr("marks.step.none.previous" => "There is no marker before the playhead."); }
+        if key == "marks.step.none.next" { return @tr("marks.step.none.next" => "There is no marker after the playhead."); }
+        if key == "marks.region.needSelection" { return @tr("marks.region.needSelection" => "Select some clips or notes first: the region covers them."); }
+        if key == "project.start" { return @tr("project.start" => "Start timecode"); }
+        if key == "project.frameRateNote" { return @tr("project.frameRateNote" => "Positions are frame counts, so changing the rate moves them in time."); }
+        if key == "autosave.group" { return @tr("autosave.group" => "Recovery copy"); }
+        if key == "autosave.enabled" { return @tr("autosave.enabled" => "Automatically save a recovery copy"); }
+        if key == "autosave.interval" { return @tr("autosave.interval" => "Autosave interval"); }
+        if key == "autosave.note" { return @tr("autosave.note" => "Also saves after 2 seconds without edits. These options travel with this project. Recovery copies contain no audio and do not replace Save."); }
         if key == "autosave.failed" { return @tr("autosave.failed" => "Could not update the recovery copy. Save your project to protect your edits."); }
         if key == "status.ready" { return @tr("status.ready" => "Ready"); }
         if key == "status.splitNeedsClip" { return @tr("status.splitNeedsClip" => "Select a clip to split it"); }
@@ -2357,6 +2365,7 @@ export global Words {
 
     // The messages that take one value.
     public pure function label1(key: string, value: string) -> string {
+        if key == "autosave.seconds" { return @tr("autosave.seconds" => "{0} seconds", value); }
         if key == "prefs.web.code" { return @tr("prefs.web.code" => "Code {0}", value); }
         if key == "voice.duration" { return @tr("voice.duration" => "{0} s", value); }
         if key == "graph.connected" { return @tr("graph.connected" => "Connected from {0}", value); }

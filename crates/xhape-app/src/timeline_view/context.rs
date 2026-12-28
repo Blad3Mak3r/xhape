@@ -561,9 +561,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                 paste.items,
                 Action::Edit(Request::Paste { at: *at }),
             ),
-            Item::Off {
-                key: "menu.importAudio",
-            },
+            row("menu.importAudio", Action::Key("importAudio")),
             Item::Rule,
             snap(*on),
         ],
@@ -665,9 +663,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
                 },
             ),
             paste_row(paste),
-            Item::Off {
-                key: "menu.importAudio",
-            },
+            row("menu.importAudio", Action::Key("importAudio")),
             Item::Rule,
             snap(*on),
         ],
@@ -764,9 +760,7 @@ pub fn menu(spot: &Spot, paste: Pasteable) -> Vec<Item> {
             rows
         }
         Spot::Tracks { playhead } => [
-            Item::Off {
-                key: "menu.addSong",
-            },
+            row("menu.addSong", Action::Key("importAudio")),
             row(
                 "menu.addNote",
                 Action::AddNote {
