@@ -203,7 +203,7 @@ pub struct VideoDeck {
     /// vectors, only when the size it covers changes.
     svgs: HashMap<String, SvgClip>,
     /// Clips whose file could not be opened, kept so it is not retried on every call.
-    failed: HashMap<String, PathBuf>,
+    failed: HashMap<String, (String, PathBuf)>,
     /// The files of the clips that failed since they were last taken with [`Self::take_failures`].
     failures: Vec<PathBuf>,
     /// The last few pictures of each generator clip shown, made again only when it changes. More
@@ -573,17 +573,13 @@ impl VideoDeck {
     ) -> Vec<Shown> {
         self.generated
             .retain(|key, _| shown.iter().any(|layer| belongs(key, &layer.clip)));
-        let graph_of = |layer: &Layer| match &layer.generator {
-            Some(Generator::Graph { patch, .. }) => graphs.generator(patch),
-            _ => None,
-        };
         // The devices the media nodes of the graphs shown read, asked for in the default format.
         let graph_devices: Vec<String> = shown
             .iter()
-            .filter_map(graph_of)
-            .flat_map(Patch::media_nodes)
-            .filter_map(|node| match &node.media {
-                Some(NodeMedia::Live { device }) => Some(device.clone()),
+            .filter_map(|layer| clip_graph(graphs, layer.generator.as_ref()?))
+            .flat_map(|graph| graph.nodes)
+            .filter_map(|node| match node.media {
+                Some(NodeMedia::Live { device }) => Some(device),
                 _ => None,
             })
             .collect();
@@ -944,7 +940,9 @@ impl VideoDeck {
 
     /// Clips whose file failed to open, with the path tried, for Show check to report.
     pub fn failed(&self) -> impl Iterator<Item = (&str, &PathBuf)> {
-        self.failed.iter().map(|(clip, path)| (clip.as_str(), path))
+        self.failed
+            .iter()
+            .map(|(clip, (_, path))| (clip.as_str(), path))
     }
 
     /// The files that failed to open or to decode since the last call, for the app to tell. One that was not found is
@@ -953,9 +951,10 @@ impl VideoDeck {
         std::mem::take(&mut self.failures)
     }
 
-    fn fail(&mut self, clip: &str, path: PathBuf) {
+    fn fail(&mut self, (clip, asset): (&str, &str), path: PathBuf) {
         self.failures.push(path.clone());
-        self.failed.insert(clip.to_owned(), path);
+        self.failed
+            .insert(clip.to_owned(), (asset.to_owned(), path));
     }
 
     /// Opens a player for every clip that shows at `position` or starts within the preload window,
@@ -985,11 +984,12 @@ impl VideoDeck {
     /// up to [`WARM_PLAYERS`] and for [`WARM_FOR`]. Nothing here waits for FFmpeg.
     fn keep_players(&mut self, near: &[(&str, &str)]) {
         self.close_cold(Instant::now());
+        // A clip that shows another file now is as good as another clip.
         let gone: Vec<String> = self
             .players
-            .keys()
-            .filter(|clip| !near.iter().any(|(id, _)| id == clip))
-            .cloned()
+            .iter()
+            .filter(|(clip, player)| !near.contains(&(clip, player.asset())))
+            .map(|(clip, _)| clip.clone())
             .collect();
         for clip in gone {
             if let Some(player) = self.players.remove(&clip) {
@@ -997,13 +997,15 @@ impl VideoDeck {
             }
         }
         self.svgs
-            .retain(|clip, _| near.iter().any(|(id, _)| id == clip));
+            .retain(|clip, svg| near.contains(&(clip, &svg.asset)));
+        self.failed
+            .retain(|clip, (asset, _)| !near.iter().any(|(id, of)| id == clip && of != asset));
         for &(clip, asset) in near {
             if let Some(player) = self.players.get(clip) {
                 if player.state() == PlayerState::Failed
                     && let Some(player) = self.players.remove(clip)
                 {
-                    self.fail(clip, player.path().clone());
+                    self.fail((clip, asset), player.path().clone());
                     self.close(player);
                 }
                 continue;
@@ -1016,7 +1018,8 @@ impl VideoDeck {
                 continue;
             }
             let Some(path) = (self.resolve)(asset) else {
-                self.failed.insert(clip.to_owned(), PathBuf::new());
+                self.failed
+                    .insert(clip.to_owned(), (asset.to_owned(), PathBuf::new()));
                 continue;
             };
             if xhape_svg::is_svg(&path) {
@@ -1032,7 +1035,7 @@ impl VideoDeck {
                             },
                         );
                     }
-                    Err(_) => self.fail(clip, path),
+                    Err(_) => self.fail((clip, asset), path),
                 }
                 continue;
             }
@@ -1041,7 +1044,7 @@ impl VideoDeck {
                     self.players
                         .insert(clip.to_owned(), player.for_asset(asset));
                 }
-                Err(_) => self.fail(clip, path),
+                Err(_) => self.fail((clip, asset), path),
             }
         }
     }
@@ -1504,6 +1507,15 @@ mod tests {
         assert_eq!(deck.idle.len(), 1);
         deck.retry_failed();
         assert!(deck.idle.is_empty());
+    }
+
+    #[test]
+    fn a_clip_on_air_that_changes_its_file_closes_the_old_one() {
+        let mut deck = fixture_deck();
+        deck.players.insert("c".into(), VideoPlayer::pending("old"));
+        deck.keep_players(&[("c", "v1")]);
+        assert_eq!(deck.players["c"].asset(), "v1");
+        assert!(deck.idle.is_empty(), "the old one is not kept");
     }
 
     #[test]
