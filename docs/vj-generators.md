@@ -55,7 +55,7 @@ blends as other sources.
 | Kaleido Bloom | Coral stars and mint gems folded into an eight-part mandala | 15 s |
 | Glow Rings | Neon cyan and magenta rings flowing out from the centre, with a soft glow from a Bloom filter | 8 s |
 | Feedback Tunnel | A turning star that flashes on the beat and flies out as a tunnel of its own echoes (a Feedback filter) | 20 s |
-| Logo Rain | Copies of an image, such as a logo, falling at several depths over a transparent background (see [Logo Rain](#logo-rain)) | 20 s |
+| Logo Rain | Copies of an image, such as a logo, falling at several depths, turning in 3D, over a transparent background (see [Logo Rain](#logo-rain)) | 20 s |
 | Shader Plasma | A slow plasma of overlapping sine waves in shifting colours, written as one Shader node; its colour shift and scale are controls | 12 s |
 
 In the graph editor, **New clip duration (s)** sets the starting duration of each clip you place from that generator
@@ -89,6 +89,14 @@ Each clip keeps its own image, so two Logo Rain clips can show two logos.
 | Depth | How much smaller, slower and dimmer the far copies are. At 0 they are all alike. |
 | Tilt | The most a copy is turned, in degrees, to either side. |
 | Sway | How much the copies swing as they fall. |
+| Spin | How much the copies turn over in space, seen in perspective. Up to the middle they rock to either side; above it they turn over completely, and at the top they do it at an even pace. |
+| Thickness | How deep the copies are, as if the image were cut out of a plate: at the top, half as deep as the copy is high. |
+| Light | A lamp above, to the left and in front, which shades the copies as they turn and flashes on them. At 0 the faces keep the image's own colours and only the rim is darker. |
+
+With **Spin**, **Thickness** and **Light** at 0 the copies are flat pictures. The side that faces you is always the
+front, so a logo is never read backwards. Thickness follows the transparency of the image, so an image without
+transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then **Density**
+and **Size**, if a 4K output with large copies falls behind.
 
 At normal speed the nearest copies take about four seconds from top to bottom. The clip's own **Speed** makes the rain
 faster or slower, and playing it backwards makes the copies rise. The rain meets itself after 20 seconds, the clip's

@@ -754,6 +754,9 @@ fn logo_rain() -> Patch {
                     ("depth", 0.6),
                     ("tilt", 12.0),
                     ("sway", 0.3),
+                    ("spin", 0.45),
+                    ("thickness", 0.3),
+                    ("light", 0.6),
                 ],
             ),
         ],
@@ -774,6 +777,9 @@ fn logo_rain() -> Patch {
         number("depth", "Depth", 0.0, 1.0),
         number("tilt", "Tilt", 0.0, 180.0),
         number("sway", "Sway", 0.0, 1.0),
+        number("spin", "Spin", 0.0, 1.0),
+        number("thickness", "Thickness", 0.0, 1.0),
+        number("light", "Light", 0.0, 1.0),
     ];
     patch
 }

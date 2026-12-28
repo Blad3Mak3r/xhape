@@ -1111,6 +1111,9 @@ impl NodeKind {
                             ..discrete("tilt", 12.0, 1.0)
                         },
                         unit("sway", 0.3),
+                        unit("spin", 0.0),
+                        unit("thickness", 0.0),
+                        unit("light", 0.0),
                     ]
                 },
             ),

@@ -401,13 +401,16 @@ pub(crate) fn filter_body(
         NodeKind::Edges => format!("return edges_image(pass_0, uv, {});", scalar("strength")),
         NodeKind::Sharpen => format!("return sharpen_image(pass_0, uv, {});", scalar("amount")),
         NodeKind::Rain => format!(
-            "return rain_image(pass_0, uv, {}, {}, {}, {}, {}, {});",
+            "return rain_image(pass_0, uv, {}, {}, {}, {}, {}, {}, {}, {}, {});",
             scalar("phase"),
             scalar("size"),
             scalar("density"),
             scalar("depth"),
             scalar("tilt"),
             scalar("sway"),
+            scalar("spin"),
+            scalar("thickness"),
+            scalar("light"),
         ),
         NodeKind::Feedback => format!(
             "return feedback_image(pass_0, pass_1, uv, {}, {}, {}, vec2f({}, {}));",
