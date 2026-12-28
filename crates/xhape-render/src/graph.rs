@@ -2342,12 +2342,18 @@ mod tests {
         let thick = drawn(&[("thickness", 1.0)]);
         assert!(lit(&thick) > lit(&start), "{} pixels lit", lit(&thick));
         // Copies that turn and rock come round to the same picture too.
-        let turned = drawn(&[("turns", 3.0), ("light", 1.0), ("phase", 0.0)]);
-        assert_ne!(turned, thick);
-        assert_eq!(drawn(&[("phase", 1.0)]), turned);
-        let rocked = drawn(&[("turns", 0.0), ("rock", 1.0), ("phase", 0.0)]);
-        assert_ne!(rocked, turned);
-        assert_eq!(drawn(&[("phase", 1.0)]), rocked);
+        for (axis, most) in [
+            ("turnsX", 3.0),
+            ("turnsY", 3.0),
+            ("turnsZ", 3.0),
+            ("rockX", 1.0),
+            ("rockY", 1.0),
+        ] {
+            let turned = drawn(&[(axis, most), ("phase", 0.0)]);
+            assert_ne!(turned, thick, "{axis}");
+            assert_eq!(drawn(&[("phase", 1.0)]), turned, "{axis}");
+            assert_eq!(drawn(&[(axis, 0.0), ("phase", 0.0)]), thick, "{axis}");
+        }
         assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);
     }
 

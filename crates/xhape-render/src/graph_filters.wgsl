@@ -142,28 +142,46 @@ fn rain_picture(tex: texture_2d<f32>, st: vec2f, pixels: vec2f, lod: f32) -> vec
     return tap(tex, st, lod) * clamp(min(border.x, border.y) + 0.5, 0.0, 1.0);
 }
 
-// How a copy stands in space. It is turned about its own upright axis by the angle of `sine` and
-// `cosine`; `half_depth` is half its thickness, in copies high; `lamp` is the direction
-// of the light, turned with the copy, and `light` how much of it there is.
+// How a copy stands in space. `stand` takes its own axes (across, down and away from us through
+// its thickness) to those of the output; `half_depth` is half its thickness, in copies high, and
+// `light` how much of the lamp it takes.
 struct RainPose {
-    sine: f32,
-    cosine: f32,
+    stand: mat3x3f,
     half_depth: f32,
-    lamp: vec3f,
     light: f32,
 };
+
+// The angle of a copy about one axis: about `turns` whole turns in a phase, at its own pace, from
+// its own start and either way round, on top of rocking to either side by `rock` of a quarter turn.
+// It meets itself after a phase, and is 0 with both at 0. `own` is what tells the copy from others.
+fn rain_angle(turn: f32, turns: f32, rock: f32, own: vec4f) -> f32 {
+    let whole = round(clamp(turns, 0.0, 40.0));
+    let round_trip = max(round(whole * (0.7 + 0.6 * own.x)), min(whole, 1.0));
+    let way = select(-1.0, 1.0, own.y < 0.5);
+    let start = select(0.0, own.z, whole > 0.0);
+    let rocking = 0.25 * clamp(rock, 0.0, 1.0) * sin(GRAPH_TAU * (turn * round(4.0 + 4.0 * own.y) + own.w));
+    return GRAPH_TAU * (way * turn * round_trip + start + rocking);
+}
+
+// A copy turned by `angle` about each axis: first about its own upright one, then tumbling about
+// the one across, and last in the plane of the output.
+fn rain_stand(angle: vec3f) -> mat3x3f {
+    let s = sin(angle);
+    let c = cos(angle);
+    let about_y = mat3x3f(vec3f(c.y, 0.0, s.y), vec3f(0.0, 1.0, 0.0), vec3f(-s.y, 0.0, c.y));
+    let about_x = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, c.x, s.x), vec3f(0.0, -s.x, c.x));
+    let about_z = mat3x3f(vec3f(c.z, s.z, 0.0), vec3f(-s.z, c.z, 0.0), vec3f(0.0, 0.0, 1.0));
+    return about_z * about_x * about_y;
+}
 
 // One copy seen from RAIN_EYE copies away, at `q` from its middle in copies high: the picture cut
 // out of a plate. The ray of the pixel is taken to the plate, where it meets the face or enters by
 // the rim and walks through the plate until it finds the picture.
 fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod: f32) -> vec4f {
     let aspect = pixels.x / pixels.y;
-    let eye = vec3f(-RAIN_EYE * pose.sine, 0.0, -RAIN_EYE * pose.cosine);
-    var ray = vec3f(
-        q.x * pose.cosine + RAIN_EYE * pose.sine,
-        q.y,
-        RAIN_EYE * pose.cosine - q.x * pose.sine,
-    );
+    // A vector times the matrix goes the other way: from the output to the copy.
+    let eye = vec3f(0.0, 0.0, -RAIN_EYE) * pose.stand;
+    var ray = vec3f(q, RAIN_EYE) * pose.stand;
     ray = select(ray, vec3f(0.00001), abs(ray) < vec3f(0.00001));
     // Where the ray is inside the plate, which is a pixel wider for its smooth edge.
     let half_size = vec3f(0.5 * aspect, 0.5, pose.half_depth) + vec3f(1.0, 1.0, 0.0) / pixels.y;
@@ -178,14 +196,14 @@ fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod:
     }
     let shape = vec2f(aspect, 1.0);
     let look = -normalize(vec3f(q, RAIN_EYE));
-    let gleam = normalize(pose.lamp + look);
+    let gleam = normalize(RAIN_LAMP + look);
     var face = vec4f(0.0);
     if enter.z >= start {
         // Seen at a slant the picture is narrower, so a smaller copy of it is read.
-        let slant = max(abs(pose.cosine), 0.1);
+        let slant = max(abs(pose.stand[2].z), 0.1);
         face = rain_picture(tex, (eye + ray * start).xy / shape + 0.5, pixels * slant, min(lod - 0.5 * log2(slant), p.c.z));
-        let normal = vec3f(pose.sine, 0.0, -pose.cosine) * sign(ray.z);
-        let level = 0.3 + 0.7 * max(dot(normal, pose.lamp), 0.0) / -pose.lamp.z;
+        let normal = -pose.stand[2] * sign(ray.z);
+        let level = 0.3 + 0.7 * max(dot(normal, RAIN_LAMP), 0.0) / -RAIN_LAMP.z;
         let shine = pow(max(dot(normal, gleam), 0.0), 60.0);
         face = rain_lit(face, level, shine, pose.light);
     }
@@ -237,8 +255,8 @@ fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod:
         slope -= to * rain_picture(tex, (hit + to * reach) / shape + 0.5, pixels, min(lod + 1.5, p.c.z)).a;
     }
     slope = slope / max(length(slope), 0.0001);
-    let normal = vec3f(slope.x * pose.cosine, slope.y, slope.x * pose.sine);
-    let lit = 0.15 + 0.75 * max(dot(normal, pose.lamp), 0.0);
+    let normal = pose.stand * vec3f(slope, 0.0);
+    let lit = 0.15 + 0.75 * max(dot(normal, RAIN_LAMP), 0.0);
     let shine = 0.25 * pow(max(dot(normal, gleam), 0.0), 20.0);
     let rim = rain_lit(vec4f(found.rgb * RAIN_RIM, found.a), lit / RAIN_RIM, shine, pose.light);
     return face + rim * (1.0 - face.a);
@@ -254,11 +272,10 @@ fn rain_lit(c: vec4f, level: f32, shine: f32, light: f32) -> vec4f {
 // farthest. A layer is a grid of columns that fall at their own speed, with a drop in `density` of
 // the cells. `phase` 1 is a whole number of rows for every column and of swings for every drop, and
 // the rows repeat after it, so the rain meets itself there. `turns` is how many times a copy
-// turns round in a phase, about, and `rock` how far it rocks. They, `thickness` and `light` stand
+// turns round each axis in a phase, about, and `rock` how far it rocks about the first two. They, `thickness` and `light` stand
 // the copies in space (see `rain_copy`); at 0 they are flat pictures.
-fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32, turns: f32, rock: f32, thickness: f32, light: f32) -> vec4f {
+fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32, turns: vec3f, rock: vec2f, thickness: f32, light: f32) -> vec4f {
     let turn = fract(phase);
-    let whole = round(clamp(turns, 0.0, 40.0));
     let at = vec2f(uv.x * p.b.w, uv.y);
     let far = clamp(depth, 0.0, 1.0);
     var sum = vec4f(0.0);
@@ -291,23 +308,17 @@ fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f
                 let middle = 0.5 + 0.6 * (dice.yz - 0.5) + vec2f(0.15 * clamp(sway, 0.0, 1.0) * sin(swing), 0.0);
                 let away = (vec2f(x, y) - vec2f(column, row) - middle) * cell;
                 let angle = radians((dice.w * 2.0 - 1.0) * tilt + 20.0 * clamp(sway, 0.0, 1.0) * cos(swing));
-                let s = sin(angle);
-                let c = cos(angle);
-                // Whole turns about its own upright axis, each copy at its own pace and either way
-                // round, on top of the rocking.
-                let round_trip = max(round(whole * (0.7 + 0.6 * more.w)), min(whole, 1.0));
-                let way = select(-1.0, 1.0, more.z < 0.5);
-                let rocking = 0.25 * clamp(rock, 0.0, 1.0) * sin(GRAPH_TAU * (turn * round(4.0 + 4.0 * more.z) + more.w));
-                let start = select(0.0, dice.y * 7.0, whole > 0.0);
-                let facing = GRAPH_TAU * (way * turn * round_trip + start + rocking);
+                let other = rain_hash(vec3f(more.zw * 73.0, seed + 41.0));
                 let pose = RainPose(
-                    sin(facing),
-                    cos(facing),
+                    rain_stand(vec3f(
+                        rain_angle(turn, turns.x, rock.x, other),
+                        rain_angle(turn, turns.y, rock.y, vec4f(more.wz, dice.y * 7.0, more.w)),
+                        rain_angle(turn, turns.z, 0.0, other.zwxy) + angle,
+                    )),
                     0.25 * clamp(thickness, 0.0, 1.0),
-                    vec3f(c * RAIN_LAMP.x + s * RAIN_LAMP.y, c * RAIN_LAMP.y - s * RAIN_LAMP.x, RAIN_LAMP.z),
                     light,
                 );
-                let q = vec2f(c * away.x + s * away.y, c * away.y - s * away.x) / drop.y;
+                let q = away / drop.y;
                 let copy = rain_copy(tex, q, pose, drop * p.c.y, lod) * (1.0 - hidden);
                 sum += copy * (1.0 - 0.6 * back);
                 hidden += copy.a;

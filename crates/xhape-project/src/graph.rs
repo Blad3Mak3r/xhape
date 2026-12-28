@@ -612,6 +612,14 @@ const fn discrete(name: &'static str, value: f32, step: f32) -> Input {
     }
 }
 
+/// Whole turns, which start at none.
+const fn turns(name: &'static str) -> Input {
+    Input {
+        range: Some((0.0, 40.0)),
+        ..discrete(name, 0.0, 1.0)
+    }
+}
+
 const fn unit(name: &'static str, value: f32) -> Input {
     Input {
         range: Some((0.0, 1.0)),
@@ -1111,11 +1119,11 @@ impl NodeKind {
                             ..discrete("tilt", 12.0, 1.0)
                         },
                         unit("sway", 0.3),
-                        Input {
-                            range: Some((0.0, 40.0)),
-                            ..discrete("turns", 0.0, 1.0)
-                        },
-                        unit("rock", 0.0),
+                        turns("turnsX"),
+                        turns("turnsY"),
+                        turns("turnsZ"),
+                        unit("rockX", 0.0),
+                        unit("rockY", 0.0),
                         unit("thickness", 0.0),
                         unit("light", 0.0),
                     ]

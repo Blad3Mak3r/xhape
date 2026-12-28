@@ -5543,13 +5543,25 @@ msgctxt "graph.input.sway"
 msgid "Sway"
 msgstr "Balanceo"
 
-msgctxt "graph.input.turns"
-msgid "Turns"
-msgstr "Vueltas"
+msgctxt "graph.input.turnsX"
+msgid "Turns X"
+msgstr "Vueltas X"
 
-msgctxt "graph.input.rock"
-msgid "Rock"
-msgstr "Vaivén"
+msgctxt "graph.input.turnsY"
+msgid "Turns Y"
+msgstr "Vueltas Y"
+
+msgctxt "graph.input.turnsZ"
+msgid "Turns Z"
+msgstr "Vueltas Z"
+
+msgctxt "graph.input.rockX"
+msgid "Rock X"
+msgstr "Vaivén X"
+
+msgctxt "graph.input.rockY"
+msgid "Rock Y"
+msgstr "Vaivén Y"
 
 msgctxt "graph.input.light"
 msgid "Light"

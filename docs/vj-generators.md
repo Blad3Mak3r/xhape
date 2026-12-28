@@ -89,12 +89,12 @@ Each clip keeps its own image, so two Logo Rain clips can show two logos.
 | Depth | How much smaller, slower and dimmer the far copies are. At 0 they are all alike. |
 | Tilt | The most a copy is turned, in degrees, to either side. |
 | Sway | How much the copies swing as they fall. |
-| Turns | How many times a copy turns round its own upright axis in 20 seconds, as it falls, seen in perspective. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 they do not turn. |
-| Rock | How far the copies rock to either side of their upright axis, up to edge-on. With **Turns** at 0 a logo only rocks, so it always shows its front and can be read. |
+| Turns X, Turns Y, Turns Z | How many times a copy turns round each axis in 20 seconds, as it falls, seen in perspective. X tumbles it head over heels, Y turns it round its own upright axis, like a revolving door, and Z spins it flat, like a wheel. They add up. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 it does not turn. |
+| Rock X, Rock Y | How far the copies rock to either side of those axes, up to edge-on. With **Turns X** and **Turns Y** at 0 a logo only rocks, so it always shows its front and can be read. For Z, **Tilt** and **Sway** do this. |
 | Thickness | How deep the copies are, as if the image were cut out of a plate: at the top, half as deep as the copy is high. |
 | Light | A lamp above, to the left and in front, which shades the copies as they turn and flashes on them. At 0 the faces keep the image's own colours and only the rim is darker. |
 
-With **Turns**, **Rock**, **Thickness** and **Light** at 0 the copies are flat pictures. Moving **Turns** on air places
+With every **Turns** and **Rock**, **Thickness** and **Light** at 0 the copies are flat pictures. Moving **Turns** on air places
 the copies anew, as each whole number is another movement. Thickness follows the transparency of the image, so an image
 without transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then
 **Density** and **Size**, if a 4K output with large copies falls behind.
@@ -241,8 +241,7 @@ they came: a text that comes in Up leaves upwards too.
 | Grow, Shrink | From nothing to its size, or from three times its size. As an exit they are **Shrink away** and **Grow away**. |
 | Pop | Grows a little past its size and comes back. |
 | Bounce | Falls into its place and bounces. |
-| Turns | How many times a copy turns round its own upright axis in 20 seconds, as it falls, seen in perspective. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 they do not turn. |
-| Rock | How far the copies rock to either side of their upright axis, up to edge-on. With **Turns** at 0 a logo only rocks, so it always shows its front and can be read. |
+| Spin | Turns once while it grows. |
 | Flip | Turns about its upright axis, as a card. |
 | Scatter | Flies in from anywhere around. |
 | Scramble | Runs through other letters of the text before its own. |
