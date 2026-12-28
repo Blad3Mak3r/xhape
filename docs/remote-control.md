@@ -37,6 +37,21 @@ One pad runs one action: learning a pad that already has one replaces it. Ports 
 the same name are told apart by their place, as the MTC outputs do. A controller that is unplugged is looked for once a
 second and works again when it is back, with nothing to touch; so does one whose port was in use by another program.
 
+### Other programs on the same computer
+
+On Linux and macOS, Xhape has a MIDI port of its own, **Xhape virtual port**, from the moment it starts until it is closed.
+Other programs find it in their lists of MIDI devices, with nothing else to install:
+
+- **From another program to Xhape:** choose **Xhape virtual port** as the input port here (or as the timecode input), and send
+  to it from the other program.
+- **From Xhape to another program:** choose it as the port of an MTC output, of the MIDI clock or of a MIDI track, and
+  listen to it from the other program.
+
+The two directions are apart: Xhape never hears what it sends to the port.
+
+Windows gives programs no way to make such a port through the MIDI interface Xhape uses, so it is not in the lists there. Use a
+loopback port instead, such as one made with loopMIDI: Xhape lists it like any other.
+
 ## OSC
 
 Enable it and pick a UDP port (default **9000**). OSC has no password, so Xhape hears only this computer until you turn on

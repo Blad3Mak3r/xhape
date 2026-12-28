@@ -1,4 +1,21 @@
 use super::*;
+use crate::midi_cue::MidiWrite;
+use crate::virtual_port::{self, VirtualOut};
+
+/// A MIDI output that is open: a port of the system or Xhape's own virtual one.
+pub(crate) enum MidiOut {
+    Port(midir::MidiOutputConnection),
+    Virtual(VirtualOut),
+}
+
+impl MidiWrite for MidiOut {
+    fn write(&mut self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Port(connection) => connection.send(bytes).is_ok(),
+            Self::Virtual(port) => port.write(bytes),
+        }
+    }
+}
 
 /// Connects to the MIDI output port a project's name hint refers to, the `index`-th one of that
 /// name. Returns the port's position in the system's list, its name and the connection. The error
@@ -7,7 +24,11 @@ pub(crate) fn connect_midi(
     hint: &str,
     index: usize,
     client: &str,
-) -> Result<(usize, String, midir::MidiOutputConnection), String> {
+) -> Result<(usize, String, MidiOut), String> {
+    if hint == virtual_port::NAME && virtual_port::open().is_ok() {
+        // No position in the system's list is this one.
+        return Ok((usize::MAX, hint.to_owned(), MidiOut::Virtual(VirtualOut)));
+    }
     let output =
         midir::MidiOutput::new(client).map_err(|err| format!("MIDI is unavailable: {err}"))?;
     let ports: Vec<(String, midir::MidiOutputPort)> = output
@@ -24,7 +45,7 @@ pub(crate) fn connect_midi(
         .unwrap_or(0);
     output
         .connect(port, client)
-        .map(|connection| (at, name.clone(), connection))
+        .map(|connection| (at, name.clone(), MidiOut::Port(connection)))
         .map_err(|err| format!("cannot open {name}: {err}"))
 }
 
@@ -60,14 +81,14 @@ pub(super) trait MidiLink {
 /// The connection to a MIDI port and the name it was found by, to find it again after it is
 /// unplugged.
 pub(super) struct PortLink {
-    pub(super) connection: midir::MidiOutputConnection,
+    pub(super) connection: MidiOut,
     pub(super) hint: String,
     pub(super) index: usize,
 }
 
 impl MidiLink for PortLink {
     fn send(&mut self, message: &[u8]) -> bool {
-        self.connection.send(message).is_ok()
+        self.connection.write(message)
     }
 
     fn reconnect(&mut self) -> bool {

@@ -1,0 +1,137 @@
+//! Xhape's own MIDI port, which the other programs of the computer see without a loopback driver. There is one for the
+//! whole app, in both directions: what Xhape sends to it reaches every program that listens to it, and what they send
+//! to it is heard by whatever in Xhape has it as its input. It lives as long as the app, so other programs keep it.
+//!
+//! ALSA and CoreMIDI offer this. WinMM does not, so on Windows there is no such port and it is never listed.
+#![cfg_attr(windows, allow(dead_code))]
+
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+use midir::MidiOutputConnection;
+
+use crate::midi_cue::MidiWrite;
+
+/// What the port is called for the other programs, in Xhape's own lists and in what is saved.
+pub const NAME: &str = "Xhape virtual port";
+
+type Listener = Box<dyn FnMut(&[u8]) + Send>;
+
+static PORT: LazyLock<Result<VirtualPort, String>> = LazyLock::new(VirtualPort::create);
+static LISTENERS: Mutex<Vec<(u64, Listener)>> = Mutex::new(Vec::new());
+
+struct VirtualPort {
+    output: Mutex<MidiOutputConnection>,
+    #[cfg(unix)]
+    _input: Mutex<midir::MidiInputConnection<()>>,
+}
+
+impl VirtualPort {
+    #[cfg(unix)]
+    fn create() -> Result<Self, String> {
+        use midir::os::unix::{VirtualInput, VirtualOutput};
+
+        const CLIENT: &str = "Xhape";
+        // First, since ALSA tools that are given a name take the first client that has it.
+        let output = midir::MidiOutput::new(CLIENT)
+            .map_err(|err| err.to_string())?
+            .create_virtual(NAME)
+            .map_err(|err| err.to_string())?;
+        let mut input = midir::MidiInput::new(CLIENT).map_err(|err| err.to_string())?;
+        // The timecode input needs the time messages and the SysEx.
+        input.ignore(midir::Ignore::ActiveSense);
+        let input = input
+            .create_virtual(NAME, |_, bytes, ()| deliver(bytes), ())
+            .map_err(|err| err.to_string())?;
+        Ok(Self {
+            output: Mutex::new(output),
+            _input: Mutex::new(input),
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn create() -> Result<Self, String> {
+        Err("this system has no virtual MIDI ports".into())
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Creates the port unless it is there already. The error says why there is none.
+pub fn open() -> Result<(), &'static str> {
+    PORT.as_ref().map(|_| ()).map_err(String::as_str)
+}
+
+/// Whether the system lists `name` for the port itself: ALSA puts the client before it and its numbers after.
+pub(crate) fn is_own(name: &str) -> bool {
+    name.contains(NAME)
+}
+
+/// Sends to the programs that listen to the port.
+pub(crate) struct VirtualOut;
+
+impl MidiWrite for VirtualOut {
+    fn write(&mut self, bytes: &[u8]) -> bool {
+        PORT.as_ref()
+            .is_ok_and(|port| lock(&port.output).send(bytes).is_ok())
+    }
+}
+
+fn deliver(bytes: &[u8]) {
+    for (_, listener) in lock(&LISTENERS).iter_mut() {
+        listener(bytes);
+    }
+}
+
+/// Hears the port until it is dropped.
+pub(crate) struct Listening(u64);
+
+/// Calls `on` with each message other programs send to the port.
+pub(crate) fn listen(on: impl FnMut(&[u8]) + Send + 'static) -> Listening {
+    let mut listeners = lock(&LISTENERS);
+    let id = listeners.last().map_or(0, |(id, _)| id + 1);
+    listeners.push((id, Box::new(on)));
+    Listening(id)
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        lock(&LISTENERS).retain(|(id, _)| *id != self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn every_listener_should_hear_a_message_until_it_is_dropped() {
+        let hear = |tx: mpsc::Sender<Vec<u8>>| {
+            listen(move |bytes| {
+                let _ = tx.send(bytes.to_vec());
+            })
+        };
+        let ((a, heard_a), (b, heard_b)) = (mpsc::channel(), mpsc::channel());
+        let first = hear(a);
+        let _second = hear(b);
+
+        deliver(&[0x90, 60, 100]);
+        drop(first);
+        deliver(&[0x80, 60, 0]);
+
+        assert_eq!(heard_a.iter().collect::<Vec<_>>(), [[0x90, 60, 100]]);
+        assert_eq!(
+            heard_b.try_iter().collect::<Vec<_>>(),
+            [[0x90, 60, 100], [0x80, 60, 0]]
+        );
+    }
+
+    #[test]
+    fn is_own_should_know_the_port_as_alsa_and_coremidi_list_it() {
+        assert!(is_own("Xhape:Xhape virtual port 128:0"));
+        assert!(is_own("Xhape virtual port"));
+        assert!(!is_own("Midi Through:Midi Through Port-0 14:0"));
+    }
+}

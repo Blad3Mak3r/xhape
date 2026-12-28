@@ -12,6 +12,8 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
+use crate::virtual_port;
+
 /// Rates worth offering in a picker; a device usually reports a continuous range instead.
 const STANDARD_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
@@ -212,27 +214,37 @@ fn is_listed(host: &str, pcm_id: Option<&str>, name: &str) -> bool {
     }
 }
 
+/// The ports of the system, with Xhape's own once, last and by its plain name: it is not reached through the system.
+fn with_virtual(names: impl Iterator<Item = String>) -> Vec<MidiPort> {
+    names
+        .filter(|name| !virtual_port::is_own(name))
+        .chain(
+            virtual_port::open()
+                .is_ok()
+                .then(|| virtual_port::NAME.into()),
+        )
+        .map(|name| MidiPort { name })
+        .collect()
+}
+
+/// The MIDI ports Xhape can send to, its own virtual one among them.
 pub fn list_midi() -> Result<Vec<MidiPort>, DeviceError> {
     let output = midir::MidiOutput::new(MIDI_CLIENT_NAME)
         .map_err(|err| DeviceError::Midi(err.to_string()))?;
-    Ok(output
-        .ports()
-        .iter()
-        .filter_map(|port| output.port_name(port).ok())
-        .map(|name| MidiPort { name })
-        .collect())
+    let ports = output.ports();
+    Ok(with_virtual(
+        ports.iter().filter_map(|port| output.port_name(port).ok()),
+    ))
 }
 
 /// The MIDI ports that send to Xhape (controllers, pads), as [`list_midi`] lists those it sends to.
 pub fn list_midi_inputs() -> Result<Vec<MidiPort>, DeviceError> {
     let input = midir::MidiInput::new(MIDI_INPUT_CLIENT_NAME)
         .map_err(|err| DeviceError::Midi(err.to_string()))?;
-    Ok(input
-        .ports()
-        .iter()
-        .filter_map(|port| input.port_name(port).ok())
-        .map(|name| MidiPort { name })
-        .collect())
+    let ports = input.ports();
+    Ok(with_virtual(
+        ports.iter().filter_map(|port| input.port_name(port).ok()),
+    ))
 }
 
 pub fn device_name(device: &cpal::Device) -> Option<String> {

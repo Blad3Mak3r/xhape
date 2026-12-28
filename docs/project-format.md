@@ -232,7 +232,8 @@ Nothing is cached, so calling a list command again is the refresh after a hot-pl
 
 A hint matches exactly, or else ignoring case, surrounding whitespace and the `client:port` numbers ALSA appends to
 MIDI port names. A missing device is `null`, never an error: the UI asks for a replacement and opening a project
-never fails because of hardware.
+never fails because of hardware. Xhape's own port is stored as `Xhape virtual port`; where the system has none (Windows), it
+is a missing port like any other.
 
 ## Project metadata
 
