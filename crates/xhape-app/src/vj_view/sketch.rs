@@ -405,6 +405,7 @@ fn drawn(generator: &Generator) -> Swatch {
     }
     let sound = music();
     let moment = Moment {
+        flowed: None,
         // A countdown shows the whole of its time.
         elapsed: match generator {
             Generator::Countdown { .. } => Duration::ZERO,

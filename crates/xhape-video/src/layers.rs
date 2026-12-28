@@ -24,6 +24,8 @@ pub struct Layer {
     pub asset: String,
     /// The video frame to show; for a generator, the milliseconds since it was launched.
     pub frame: u64,
+    /// How particles have flowed; none for anything else.
+    pub flow: Option<Flow>,
     /// What makes the picture when it is not a video.
     pub generator: Option<xhape_project::generator::Generator>,
     /// How the clip is sized into the composition.
@@ -50,6 +52,15 @@ pub struct Layer {
     pub beats: f64,
     /// The id of the group of the grid whose picture this is part of; none on a timeline.
     pub group: Option<String>,
+}
+
+/// How the Particles of a clip have flowed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Flow {
+    /// How many seconds they have gone at the clip's speed, less those they went backwards.
+    pub gone: f64,
+    /// Which way they go now: 1 forwards, -1 backwards.
+    pub sign: f64,
 }
 
 /// How a group of the grid is drawn: its layers' pictures are mixed together first, and the mix is
@@ -141,6 +152,7 @@ pub fn layers(timeline: &Timeline, cue: Cue, probe: Probe<'_>) -> Vec<Layer> {
                             clip: clip.id.clone(),
                             asset: clip.asset.clone(),
                             frame,
+                            flow: None,
                             generator: clip.text.as_ref().map(|text| text.generator()),
                             // The picture of a text is as large as the composition.
                             fit: if clip.text.is_some() {
@@ -238,6 +250,7 @@ pub fn upcoming(timeline: &Timeline, position: u64, ahead: u64, probe: Probe<'_>
                 clip: clip.id.clone(),
                 asset: clip.asset.clone(),
                 frame: source_frame(clip, clip.start, rate, video, frames)?,
+                flow: None,
                 generator: None,
                 fit: clip.fit,
                 opacity: 0.0,

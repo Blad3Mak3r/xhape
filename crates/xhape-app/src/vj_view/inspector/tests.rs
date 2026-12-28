@@ -1924,7 +1924,7 @@ fn a_graph_with_a_media_node_should_offer_the_images_of_the_show() {
 }
 
 #[test]
-fn a_clip_made_of_particles_should_have_a_speed_and_a_duration_but_no_transport() {
+fn a_clip_made_of_particles_should_have_a_duration_a_speed_and_a_direction_but_no_transport() {
     for generator in [
         r#"{"kind":"particles"}"#,
         r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
@@ -1937,15 +1937,10 @@ fn a_clip_made_of_particles_should_have_a_speed_and_a_duration_but_no_transport(
         };
         let rows = of(&project, &State::default(), &focus);
         let shown = |end: &str| rows.iter().any(|row| row.id == format!("{clip}/{end}"));
-        assert!(shown("duration") && shown("speed"), "{generator}");
-        for gone in [
-            "transport",
-            "strip",
-            "direction",
-            "region",
-            "cues",
-            "playback",
-        ] {
+        for there in ["duration", "speed", "direction"] {
+            assert!(shown(there), "{generator}: {there}");
+        }
+        for gone in ["transport", "strip", "region", "cues", "playback"] {
             assert!(!shown(gone), "{generator}: {gone}");
         }
     }

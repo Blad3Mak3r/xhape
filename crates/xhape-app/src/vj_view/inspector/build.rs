@@ -511,6 +511,12 @@ const PLAYBACKS: [(Playback, &str); 3] = [
 const COUNTDOWN_DIRECTIONS: [(Direction, &str); 2] =
     [(Direction::Pause, "pause"), (Direction::Forward, "forward")];
 
+/// Particles go one way or the other.
+const FLOW_DIRECTIONS: [(Direction, &str); 2] = [
+    (Direction::Reverse, "reverse"),
+    (Direction::Forward, "forward"),
+];
+
 /// An animated text can also stay once it is in.
 const TEXT_PLAYBACKS: [(Playback, &str); 4] = [
     (Playback::Loop, "loop"),
@@ -561,31 +567,17 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     if timed && !countdown {
         out.push(duration(clip, "vj.transport.durationHint"));
     }
-    let clip_id = id.clone();
-    out.push(
-        segments(
-            format!("{id}/direction"),
-            "vj.transport.direction",
-            &keyed(
-                "vj.transport.direction",
-                if countdown {
-                    &COUNTDOWN_DIRECTIONS
-                } else {
-                    &DIRECTIONS
-                },
-            ),
+    out.push(if countdown {
+        direction(
+            clip,
             clip.direction,
-            move |direction| VjOp::ClipDirection {
-                clip: clip_id.clone(),
-                direction,
-            },
+            &COUNTDOWN_DIRECTIONS,
+            &["pause", "play"],
         )
-        .icons(if countdown {
-            &["pause", "play"]
-        } else {
-            &["play-back", "pause", "play", "shuffle"]
-        }),
-    );
+    } else {
+        let icons = &["play-back", "pause", "play", "shuffle"];
+        direction(clip, clip.direction, &DIRECTIONS, icons)
+    });
     if !countdown {
         out.extend(pace(clip, timed, heavy));
     }
@@ -617,6 +609,27 @@ fn duration(clip: &Clip, hint: &'static str) -> Row {
         ],
     )
     .hint(Word::key(hint))
+}
+
+/// Which way the clip plays, `now` being the one shown as chosen.
+fn direction(
+    clip: &Clip,
+    now: Direction,
+    ways: &[(Direction, &str)],
+    icons: &'static [&'static str],
+) -> Row {
+    let clip_id = clip.id.clone();
+    segments(
+        format!("{}/direction", clip.id),
+        "vj.transport.direction",
+        &keyed("vj.transport.direction", ways),
+        now,
+        move |direction| VjOp::ClipDirection {
+            clip: clip_id.clone(),
+            direction,
+        },
+    )
+    .icons(icons)
 }
 
 fn speed(clip: &Clip) -> Row {
@@ -929,6 +942,14 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     if flows {
         out.push(duration(clip, "vj.transport.autopilotHint"));
         out.push(speed(clip));
+        // A show saved before may hold another direction, which plays forwards.
+        let now = vj.motion(clip).direction;
+        out.push(direction(
+            clip,
+            now,
+            &FLOW_DIRECTIONS,
+            &["play-back", "play"],
+        ));
     } else if !endless {
         let clip_id = id.clone();
         let (playbacks, icons): (&[_], &'static [_]) = if clip.is_countdown() {

@@ -100,8 +100,8 @@ without transparency becomes a rectangular plate. It is also what costs the grap
 **Density** and **Size**, if a 4K output with large copies falls behind.
 
 The rain has no end and its clip has no transport: see [Clips made of particles](#clips-made-of-particles). At normal
-speed the nearest copies take about four seconds from top to bottom, and the clip's **Speed** makes the rain faster or
-slower. To colour or light up the logos, add effects to the clip as usual.
+speed the nearest copies take about four seconds from top to bottom, the clip's **Speed** makes the rain faster or
+slower, and its **Direction** makes the copies rise. To colour or light up the logos, add effects to the clip as usual.
 
 To use the rain on something else, press **Edit a copy** in the Graph editor: the **Rain** node takes any image.
 
@@ -479,23 +479,25 @@ and faster. They move by themselves, and [the sound](#the-sound-they-draw) pushe
 | Sound push | 0 to 2 | 0.5 | How much faster they go with that band at full, in compositions a second. |
 | Sound growth | 0 to 200% | 100% | How much bigger they get with that band at full. |
 
-The sound only ever pushes them on, so they surge with each kick and never jump back. With Speed at 0 they wait for the
-sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
+The sound only ever pushes them the way they go, so they surge with each kick and never jump back. With
+Speed at 0 they wait for the sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
 moving, so changing either one moves them all to another place at once. Many big particles are drawn at a lower
 resolution, which their soft edges hide.
 
 ### Clips made of particles
 
 Particles, [Logo Rain](#logo-rain) and any graph of your own with a **Rain** node go on for as long as their clip plays:
-they do not loop, end or start over. Their clip has no transport (strip, direction, region, cues) and nothing happens at
-an end. Two settings stay in the **Clip** section:
+they do not loop, end or start over. Their clip has no transport (strip, region, cues) and nothing happens at
+an end. Three settings stay in the **Clip** section:
 
 - **Duration** is only how long the layer's [autopilot](vj-mode.md#autopilot) leaves the clip on. The cell then counts
   down to the next clip. Without autopilot, or with no other clip to go to, the particles go on.
 - **Speed** makes them all faster or slower, and moving it never makes them jump.
+- **Direction** plays them backwards or forwards: the rain rises, and Particles go against their Flow. They turn round
+  where they are, with no jump, and the sound pushes Particles the way they go.
 
 An envelope that follows the clip runs once in each Duration. A show saved before keeps the transport its clips had in
-the file, but only their speed and duration count.
+the file, but only their speed, duration and direction count, and one paused or in random slices plays forwards.
 
 ### The sound they draw
 

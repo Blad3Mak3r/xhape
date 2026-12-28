@@ -13,6 +13,7 @@ use xhape_project::playhead::Tick;
 use xhape_project::generator::{Background, Generator, LiveSource};
 use xhape_project::graph::{Library, NodeMedia, Patch};
 use xhape_project::vj::Vj;
+use xhape_project::vj_modulation::{Band, Sound};
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
@@ -210,6 +211,8 @@ pub struct VideoDeck {
     /// than one, so that screens asking a moment apart for a modulated generator, and the monitor
     /// and the screens, find the picture another of them made instead of making it again.
     generated: HashMap<String, VecDeque<Arc<Frame>>>,
+    /// How far the sound has pushed the particles of each clip shown, by clip id.
+    pushed: HashMap<String, Pushed>,
     /// The open live inputs by device name, one for all the clips that show the same device. A
     /// device is closed when no clip shown uses it.
     lives: HashMap<String, Live>,
@@ -223,6 +226,30 @@ pub struct VideoDeck {
     /// The last picture of each grid layer's video, by layer id, to show while the clip launched
     /// on it is still opening.
     held: HashMap<String, Shown>,
+}
+
+/// How far the sound has pushed the particles of a clip, in each band: always the way they go, which `Sound::travel`,
+/// that only grows, does not know.
+#[derive(Debug, Default)]
+struct Pushed {
+    /// The sound's travel when it was last asked.
+    heard: Option<[f64; Band::ALL.len()]>,
+    gone: [f64; Band::ALL.len()],
+}
+
+impl Pushed {
+    /// `sound` with the travel of these particles, which go forwards with `sign` 1 and backwards with -1.
+    fn by(&mut self, sound: &Sound, sign: f64) -> Sound {
+        let before = self.heard.replace(sound.travel).unwrap_or(sound.travel);
+        for ((gone, now), before) in self.gone.iter_mut().zip(sound.travel).zip(before) {
+            // Another source starts its travel again from 0, which moves nothing.
+            *gone += (now - before).max(0.0) * sign;
+        }
+        Sound {
+            travel: self.gone,
+            ..sound.clone()
+        }
+    }
 }
 
 /// An SVG clip: the drawing and the picture of it at the size it covers now.
@@ -480,6 +507,7 @@ impl VideoDeck {
             failed: HashMap::new(),
             failures: Vec::new(),
             generated: HashMap::new(),
+            pushed: HashMap::new(),
             lives: HashMap::new(),
             people: HashMap::new(),
             idle: VecDeque::new(),
@@ -573,6 +601,8 @@ impl VideoDeck {
     ) -> Vec<Shown> {
         self.generated
             .retain(|key, _| shown.iter().any(|layer| belongs(key, &layer.clip)));
+        self.pushed
+            .retain(|clip, _| shown.iter().any(|layer| &layer.clip == clip));
         // The devices the media nodes of the graphs shown read, asked for in the default format.
         let graph_devices: Vec<String> = shown
             .iter()
@@ -613,6 +643,7 @@ impl VideoDeck {
                             whole.or_else(|| {
                                 let moment = Moment {
                                     elapsed: Duration::ZERO,
+                                    flowed: None,
                                     length: Duration::ZERO,
                                     beats: 0.0,
                                     size: (0, 0),
@@ -628,13 +659,18 @@ impl VideoDeck {
                         }
                     }
                     Some(generator) => {
+                        let pushed = layer.flow.map(|flow| {
+                            let pushed = self.pushed.entry(layer.clip.clone()).or_default();
+                            pushed.by(scene.sound, flow.sign)
+                        });
                         let moment = Moment {
                             elapsed: Duration::from_millis(layer.frame),
+                            flowed: layer.flow.map(|flow| flow.gone),
                             length: layer.length,
                             beats: layer.beats,
                             size,
                             outlines: scene.outlines,
-                            sound: scene.sound,
+                            sound: pushed.as_ref().unwrap_or(scene.sound),
                             clocks: scene.clocks,
                         };
                         self.generate(&layer.clip, generator, moment)
@@ -729,6 +765,7 @@ impl VideoDeck {
                         let scene = Scene::empty();
                         let moment = Moment {
                             elapsed: Duration::from_millis(millis),
+                            flowed: None,
                             length: Duration::ZERO,
                             beats,
                             size,
@@ -1119,6 +1156,21 @@ impl Drop for VideoDeck {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_sound_should_push_particles_the_way_they_go_and_never_make_them_jump() {
+        let heard = |travel| Sound {
+            travel: [travel; Band::ALL.len()],
+            ..Sound::default()
+        };
+        let mut pushed = Pushed::default();
+        let mut gone = |travel, sign| pushed.by(&heard(travel), sign).travel[0];
+        assert_eq!(gone(50.0, 1.0), 0.0);
+        assert_eq!(gone(52.0, 1.0), 2.0);
+        assert_eq!(gone(52.0, -1.0), 2.0, "turning round moves nothing");
+        assert_eq!(gone(55.0, -1.0), -1.0);
+        assert_eq!(gone(0.0, -1.0), -1.0, "nor does another source");
+    }
+
+    #[test]
     fn idle_players_are_kept_by_count_and_by_picture_size() {
         let (hd, uhd) = (1920 * 1080, 3840 * 2160);
         assert!(!crowded(WARM_PLAYERS, WARM_PLAYERS as u64 * hd));
@@ -1174,6 +1226,7 @@ mod tests {
             clip: "clip".into(),
             asset: String::new(),
             frame: 0,
+            flow: None,
             generator: Some(generator),
             fit: Default::default(),
             opacity: 1.0,

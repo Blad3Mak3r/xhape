@@ -16,7 +16,7 @@ use xhape_project::vj::{Autopilot, Blend, Playback, Side, Trigger, Vj};
 use xhape_project::vj_effects::active_effects;
 use xhape_project::vj_modulation::{Launch, Launches};
 
-use crate::layers::{GroupLook, Layer, Probe};
+use crate::layers::{Flow, GroupLook, Layer, Probe};
 use crate::mapping::Rate;
 
 /// What a layer plays: the clip launched last, and the transition into it while it runs.
@@ -996,6 +996,10 @@ impl GridPlay {
                 // A generator fills the composition and lasts its duration: its time is the place in
                 // it, in milliseconds, so a loop starts its strobe and noise over.
                 let length = f64::from(clip.duration);
+                let flow = Flow {
+                    gone: head.phase(tick, FLOW) * FLOW,
+                    sign: head.motion().direction.sign(),
+                };
                 let (frame, fit) = match &clip.generator {
                     // A live input has no length and never ends: its picture is the device's, with a
                     // shape of its own to size as a video's.
@@ -1005,13 +1009,13 @@ impl GridPlay {
                         (elapsed.as_millis() as u64, VideoFit::Stretch)
                     }
                     Some(generator) if vj.flows(clip) => {
-                        let gone = head.phase(tick, FLOW) * FLOW;
+                        let gone = flow.gone;
                         // A graph counts its time in 32 bits, which after some hours no longer tell a
                         // frame from the next: it starts over after many of its loops, where they meet.
                         let gone = match generator {
                             Generator::Graph { patch, .. } => {
                                 let patch = vj.graphs.generator(patch)?;
-                                gone % (f64::from(patch.duration) * FLOW_LOOPS)
+                                gone.rem_euclid(f64::from(patch.duration) * FLOW_LOOPS)
                             }
                             _ => gone,
                         };
@@ -1031,6 +1035,8 @@ impl GridPlay {
                     clip: clip.id.clone(),
                     asset: clip.asset.clone(),
                     frame,
+                    flow: matches!(clip.generator, Some(Generator::Particles { .. }))
+                        .then_some(flow),
                     generator: clip.generator.clone(),
                     fit,
                     opacity,
@@ -1740,6 +1746,33 @@ mod tests {
             alone.layers[0].clips.retain(|clip| clip.id == "b");
             assert!(!play.autopilot(&alone, secs(210.0), 0.0, &|_| None));
             assert!(play.autopilot(&vj, secs(204.0), 0.0, &|_| None));
+        }
+    }
+
+    #[test]
+    fn particles_should_turn_round_where_they_are() {
+        use xhape_project::vj::Direction;
+        for generator in [
+            r#"{"kind":"particles"}"#,
+            r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+        ] {
+            let mut vj = grid();
+            let clip = &mut vj.layers[0].clips[1];
+            clip.generator = Some(serde_json::from_str(generator).unwrap());
+            clip.asset = String::new();
+            let mut play = GridPlay::default();
+            play.launch(&vj, "b", secs(0.0));
+            vj.layers[0].clips[1].direction = Direction::Reverse;
+            play.follow(&vj, secs(10.0).into(), &|_| None);
+            let layer = |at| play.layers(&vj, secs(at), &probe).remove(0);
+            assert_eq!(layer(10.0).frame, 10_000, "{generator}");
+            assert_eq!(layer(14.0).frame, 6_000, "{generator}");
+            let before = layer(24.5);
+            match before.flow {
+                Some(flow) => assert_eq!((flow.gone, flow.sign), (-4.5, -1.0)),
+                // The rain goes on from the end of its time, where it meets itself.
+                None => assert_eq!(before.frame, 256 * 20_000 - 4_500),
+            }
         }
     }
 
