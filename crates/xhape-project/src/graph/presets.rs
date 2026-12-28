@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use super::{Control, Edge, ExposedInput, Node, NodeKind, Patch, PatchKind};
 
 pub fn generator_presets() -> &'static [Patch] {
-    static PRESETS: LazyLock<[Patch; 15]> = LazyLock::new(|| {
+    static PRESETS: LazyLock<[Patch; 16]> = LazyLock::new(|| {
         [
             line_weave(),
             chromatic_drift(),
@@ -20,6 +20,7 @@ pub fn generator_presets() -> &'static [Patch] {
             kaleido_bloom(),
             glow_rings(),
             feedback_tunnel(),
+            logo_rain(),
             shader_plasma(),
         ]
     });
@@ -293,7 +294,7 @@ fn geometric_tiles() -> Patch {
                 430.0,
                 &[("width", 0.31), ("height", 0.54)],
             ),
-            node("spin", Transform, 672.0, 350.0, &[]),
+            node("rock", Transform, 672.0, 350.0, &[]),
             node("dot", Circle, 256.0, 650.0, &[("radius", 0.13)]),
             node("stamp", Over, 880.0, 350.0, &[]),
             node(
@@ -307,12 +308,12 @@ fn geometric_tiles() -> Patch {
         ],
         vec![
             edge("cycle", "turn", "a"),
-            edge("turn", "spin", "rotation"),
+            edge("turn", "rock", "rotation"),
             edge("amber", "square", "image"),
-            edge("square", "spin", "image"),
+            edge("square", "rock", "image"),
             edge("mint", "dot", "image"),
             edge("dot", "stamp", "a"),
-            edge("spin", "stamp", "b"),
+            edge("rock", "stamp", "b"),
             edge("stamp", "tiles", "image"),
             edge("tiles", "output", "a"),
             edge("charcoal", "output", "b"),
@@ -689,7 +690,7 @@ fn feedback_tunnel() -> Patch {
             ),
             node("wave", Sine, 464.0, 48.0, &[]),
             node("drift", Multiply, 672.0, 48.0, &[("b", 0.4)]),
-            node("spin", Multiply, 464.0, 245.0, &[("b", 36.0)]),
+            node("rock", Multiply, 464.0, 245.0, &[("b", 36.0)]),
             color("magenta", 453.0, [1.0, 0.1, 0.5]),
             color("cyan", 660.0, [0.1, 0.8, 1.0]),
             color("ink", 868.0, [0.01, 0.005, 0.04]),
@@ -718,8 +719,8 @@ fn feedback_tunnel() -> Patch {
             edge("cycle", "wave", "value"),
             edge("wave", "drift", "a"),
             edge("drift", "paint", "offset"),
-            edge("time", "spin", "a"),
-            edge("spin", "star", "rotation"),
+            edge("time", "rock", "a"),
+            edge("rock", "star", "rotation"),
             edge("magenta", "paint", "a"),
             edge("cyan", "paint", "b"),
             edge("paint", "star", "image"),
@@ -731,6 +732,64 @@ fn feedback_tunnel() -> Patch {
             edge("ink", "output", "b"),
         ],
     }
+}
+
+/// Copies of one picture falling; each clip picks its own (`Generator::Graph::media`).
+fn logo_rain() -> Patch {
+    use NodeKind::*;
+    let mut patch = cycling(
+        "builtin/logo-rain",
+        "Logo Rain",
+        20.0,
+        vec![
+            node("logo", Media, 256.0, 245.0, &[]),
+            node(
+                "output",
+                Rain,
+                464.0,
+                48.0,
+                &[
+                    ("size", 0.16),
+                    ("density", 0.35),
+                    ("depth", 0.6),
+                    ("tilt", 12.0),
+                    ("sway", 0.3),
+                    ("turnsX", 0.0),
+                    ("turnsY", 6.0),
+                    ("turnsZ", 0.0),
+                    ("rockX", 0.0),
+                    ("rockY", 0.0),
+                    ("thickness", 0.3),
+                    ("light", 0.6),
+                ],
+            ),
+        ],
+        vec![
+            edge("cycle", "output", "phase"),
+            edge("logo", "output", "image"),
+        ],
+    );
+    let number = |input: &str, name: &str, min, max| ExposedInput {
+        node: "output".into(),
+        input: input.into(),
+        name: name.into(),
+        control: Control::Number { min, max },
+    };
+    patch.exposed = vec![
+        number("size", "Size", 0.02, 0.6),
+        number("density", "Density", 0.0, 1.0),
+        number("depth", "Depth", 0.0, 1.0),
+        number("tilt", "Tilt", 0.0, 180.0),
+        number("sway", "Sway", 0.0, 1.0),
+        number("turnsX", "Turns X", 0.0, 20.0),
+        number("turnsY", "Turns Y", 0.0, 20.0),
+        number("turnsZ", "Turns Z", 0.0, 20.0),
+        number("rockX", "Rock X", 0.0, 1.0),
+        number("rockY", "Rock Y", 0.0, 1.0),
+        number("thickness", "Thickness", 0.0, 1.0),
+        number("light", "Light", 0.0, 1.0),
+    ];
+    patch
 }
 
 const PLASMA: &str = "\

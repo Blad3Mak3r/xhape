@@ -409,6 +409,7 @@ fn dropping_a_graph_in_a_gap_copies_its_duration() {
     let generator = Generator::Graph {
         patch: patch.id.clone(),
         values: Default::default(),
+        media: Default::default(),
     };
     project.vj.graphs.patches.push(patch);
     let source = DropSource::Generator {
@@ -431,6 +432,7 @@ fn dropping_a_missing_graph_does_not_insert_a_column() {
         generator: Generator::Graph {
             patch: "missing".into(),
             values: Default::default(),
+            media: Default::default(),
         },
     };
     let op = drop_op(vec![source], "g1", DropAt::End);

@@ -514,11 +514,14 @@ pub enum Generator {
     Bars,
     /// A generator patch from this show's graph library or the bundled presets. `values` holds
     /// this clip's own value of each input the graph exposes, by [`crate::graph::ExposedInput::key`];
-    /// an input it lacks takes the graph's default.
+    /// an input it lacks takes the graph's default. `media` holds the asset this clip shows in each
+    /// Media node, by the node's id; a node it lacks shows what the graph says.
     Graph {
         patch: String,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         values: BTreeMap<String, f32>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        media: BTreeMap<String, String>,
     },
     /// Random snow of `colour`, new `rate` times a second.
     Noise {
@@ -1160,6 +1163,14 @@ impl Generator {
         }
     }
 
+    /// This graph showing `asset` in its Media node `node`; any other generator as it is.
+    pub fn showing(mut self, node: &str, asset: &str) -> Self {
+        if let Self::Graph { media, .. } = &mut self {
+            media.insert(node.to_owned(), asset.to_owned());
+        }
+        self
+    }
+
     /// Sets the number `name` to a modulated `value`, rounded to its step and kept in its range;
     /// nothing when this generator has no such number.
     pub fn set_modulated(&mut self, name: &str, value: f32) {
@@ -1328,9 +1339,18 @@ impl Generator {
     /// Checks its parameters: known colours, a rate above 0 up to [`MAX_RATE`], a flash width
     /// above 0 up to 1, an angle of -360 to 360 and a text block's text and numbers.
     pub(crate) fn validate(&self) -> Result<()> {
-        if let Self::Graph { patch, values } = self
+        if let Self::Graph {
+            patch,
+            values,
+            media,
+        } = self
             && (!crate::graph::valid_text(patch)
                 || values.len() > crate::graph::MAX_EXPOSED_INPUTS
+                || media.len() > crate::graph::MAX_NODES
+                || media
+                    .iter()
+                    .flat_map(|(node, asset)| [node, asset])
+                    .any(|id| !crate::graph::valid_text(id))
                 || values
                     .iter()
                     .any(|(key, value)| !crate::graph::valid_text(key) || !value.is_finite()))

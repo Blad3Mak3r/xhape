@@ -714,6 +714,34 @@ impl App {
         Ok(state)
     }
 
+    /// Adds an image to the project's media and shows it in the Media node `node` of the graph that
+    /// the clip `clip` draws. FFmpeg reads it first, like [`Self::project_import_video`].
+    pub fn vj_import_graph_image(
+        &self,
+        project: Project,
+        path: &Path,
+        clip: &str,
+        node: &str,
+    ) -> Result<ProjectState> {
+        log::info!("importing image {} into a graph", path.display());
+        self.run(|s| {
+            check_video(path)?;
+            s.update(project)?;
+            let added = s.import_media(path)?.project;
+            let generator = added
+                .vj
+                .find_clip(clip)
+                .and_then(|(_, clip)| clip.generator.clone())
+                .zip(added.videos.last())
+                .map(|(generator, image)| generator.showing(node, &image.id))
+                .ok_or_else(|| ProjectError::Invalid("the clip is no longer there".into()))?;
+            s.edit_vj_all(vec![xhape_project::VjOp::ClipGenerator {
+                clip: clip.to_owned(),
+                generator,
+            }])
+        })
+    }
+
     /// Whether editing of the VJ grid is locked, and locking it or not (see [`Session::vj_lock`]).
     pub fn vj_lock_get(&self) -> bool {
         self.session
@@ -957,6 +985,44 @@ mod tests {
         app.project_close().unwrap();
         assert!(app.project_document().unwrap().is_none());
         assert!(!app.grid().lock().unwrap().paused());
+    }
+
+    #[test]
+    fn an_image_imported_into_a_graph_should_be_shown_by_its_clip() {
+        let dir = TempDir::new().unwrap();
+        let app = App::new(crate::Paths {
+            data: dir.path().to_path_buf(),
+            logs: dir.path().to_path_buf(),
+            cache: dir.path().to_path_buf(),
+        });
+        let project = app
+            .project_new("logos".into(), FrameRate::Fps25, Some(ProjectMode::Vj))
+            .unwrap()
+            .project;
+        let place = xhape_project::VjOp::PlaceGenerator {
+            generator: serde_json::from_value(
+                serde_json::json!({ "kind": "graph", "patch": "builtin/logo-rain" }),
+            )
+            .unwrap(),
+            layer: project.vj.layers[0].id.clone(),
+            column: project.vj.decks[0].columns[0].id.clone(),
+        };
+        let project = app.vj_edit(Some(project), place).unwrap().project;
+        let clip = project.vj.layers[0].clips[0].id.clone();
+        let logo = dir.path().join("logo.svg");
+        fs::write(
+            &logo,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="9" height="9"/></svg>"#,
+        )
+        .unwrap();
+
+        let import = |clip: &str| app.vj_import_graph_image(project.clone(), &logo, clip, "logo");
+        assert!(import("gone").is_err());
+        let project = import(&clip).unwrap().project;
+        let image = project.videos.last().unwrap();
+        assert_eq!(image.name, "logo");
+        let shown: Vec<_> = project.vj.layers[0].clips[0].graph_media().collect();
+        assert_eq!(shown, [image.id.as_str()]);
     }
 
     #[test]

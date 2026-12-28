@@ -1,5 +1,5 @@
 use super::*;
-use xhape_project::vj::Direction;
+use xhape_project::vj::{Autopilot, Direction};
 
 use crate::App;
 use crate::video::SharedProbes;
@@ -140,7 +140,7 @@ pub(super) fn state(
             let duration = f64::from(clip.duration);
             let length = if let Some(generator) = &clip.generator {
                 // A live input has no length: no position, progress or countdown.
-                (!generator.is_endless()).then_some(duration)
+                (!generator.is_endless() && !vj.flows(clip)).then_some(duration)
             } else {
                 let asset = session
                     .lock()
@@ -156,7 +156,17 @@ pub(super) fn state(
                         }
                     })
             };
-            let report = Report::of(head, tick, bpm, length);
+            let mut report = Report::of(head, tick, bpm, length);
+            // Particles have no end: what is left is what the autopilot leaves them on.
+            if vj.flows(clip)
+                && vj
+                    .layers
+                    .iter()
+                    .any(|l| &l.id == layer && l.autopilot != Autopilot::Off)
+            {
+                report.remaining =
+                    Some(duration - elapsed.as_secs_f64()).filter(|left| *left > 0.0);
+            }
             let fading = launched.fading(now);
             let transition = fading.map(|fade| fade.progress(now));
             let stopping = launched.clip.is_none();

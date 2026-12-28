@@ -89,6 +89,7 @@ fn generators() -> Vec<Generator> {
     all.push(Generator::Graph {
         patch: "builtin/line-weave".into(),
         values: Default::default(),
+        media: Default::default(),
     });
     for generator in &all {
         match generator {

@@ -90,7 +90,7 @@ For patterned images, add **Rings**, **Checkerboard**, **Waves**, **Spiral** or 
 
 ### Filters and feedback
 
-A graph without filters is drawn in one pass, where each node works on a single pixel. A **filter** needs its neighbours (**Blur**, **Bloom**, **Edge detect**, **Sharpen**) or the frames before it (**Feedback**, **Trails**), so the graph is cut at each one: what feeds a filter is drawn first into a picture of its own, the size of the output, the filter works on that, and the nodes after it read its picture. Each branch has its own limit of repeated samples, so a filter also starts the count again.
+A graph without filters is drawn in one pass, where each node works on a single pixel. A **filter** needs its neighbours (**Blur**, **Bloom**, **Edge detect**, **Sharpen**, **Rain**) or the frames before it (**Feedback**, **Trails**), so the graph is cut at each one: what feeds a filter is drawn first into a picture of its own, the size of the output, the filter works on that, and the nodes after it read its picture. Each branch has its own limit of repeated samples, so a filter also starts the count again.
 
 - Filters work in generators and effects. The mixer's graph is one pass for now, and Xhape refuses a filter there with "filters are not available in mixer graphs yet".
 - A graph can use up to 8 filters that reach its output. Detached nodes do not count.
@@ -139,6 +139,8 @@ A generator graph can bring a picture from outside into the graph with three nod
 - **Media** plays a video, or shows an image or SVG, from the project's media (**File → Media…** lists them). Pick it in the Inspector. **Speed** (1 is normal) and **Offset** (seconds) set where the video is at the clip's time: it plays frame `(time × speed + offset)`, looping at its end. They are numbers you set or expose as controls; they cannot be wired.
 - **Live input** shows the newest picture of a camera, a capture card, or an [NDI](vj-generators.md#ndi-sources) or [Spout](vj-generators.md#spout-sources) source, chosen in the Inspector. It is opened in the device's default format, and a device that two nodes or clips use is opened once.
 - **Text** draws a text block: the text, its size (a share of the picture's height), colour, alignment and font. It is the same block as the **Text** generator, in the middle of the picture, bold.
+
+A clip can show another file in each **Media** node of its graph: pick it as **Image** in the clip inspector, or import one there. What the node holds is what a clip shows until then, so one graph serves many clips, each with its own image. [Logo Rain](./vj-generators.md#logo-rain) works this way.
 
 Each has an **Opacity** input, which you can wire, and the picture is fitted into the output with its shape kept, with nothing around it. A file that is offline, an asset the project no longer has, or a device that is not connected shows nothing (a transparent picture), never an error. The graph stores only the asset's id or the device's name, so a `.xhapegraph` file keeps them as they are and shows nothing in a project that has no such asset.
 
@@ -280,6 +282,7 @@ Filters are not part of the mixer's graph: use them in generators and effects. A
 | **Bloom** | `bloom` | Image, Threshold, Radius, Intensity | Adds back a glow of what is brighter than Threshold (on the scale of the colour steps), blurred over Radius (a percentage of the height, 0 to 10) and Intensity times as strong. |
 | **Edge detect** | `edges` | Image, Strength | Draws the outlines of Image as white light on transparent: a Sobel filter over its brightness and its transparency. Strength 1 is full white at a hard edge; up to 4 brings out faint ones. Tint or Gradient map the result to colour it. |
 | **Sharpen** | `sharpen` | Image, Amount | Adds the difference between Image and a one-pixel blur of it, Amount times. 0 leaves Image as it is. |
+| **Rain** | `rain` | Image, Phase, Size, Density, Depth, Tilt, Sway, Turns X, Turns Y, Turns Z, Rock X, Rock Y, Thickness, Light | Draws many copies of Image falling, over transparent. Phase is how far they have fallen: wire Time to it through Multiply, and each whole number is another stretch of the same rain, which goes on with no jump and only repeats after 256. A clip of a graph with this node has no end (see [Clips made of particles](vj-generators.md#clips-made-of-particles)). Size is the share of the output a near copy takes, Density how many there are, Depth how much smaller, slower and dimmer the far ones are, Tilt the most a copy is turned, in degrees, and Sway how much they swing. Turns X, Y and Z are how many times, about, each one turns round that axis in a whole phase (head over heels, round its upright axis, and flat), Rock X and Y how far they rock about it, Thickness cuts them out of a plate that follows the transparency of Image, and Light shades them; at 0, where they start, the copies are flat. |
 
 ### Feedback and trails
 
@@ -314,7 +317,7 @@ These two remember what they drew in the frame before. See [Filters and feedback
 2. Select **Instances** and change **Columns** from `16` to `8` to double the spacing between lines. Check the result in the preview.
 3. Rename the draft and click **Apply graph**. Both the built-in and your new generator are available under **Generators → Graph generators**. Drag your version to a cell to use it.
 
-Try **Chromatic Drift** to experiment with colour. Its four **Solid color** nodes feed two **Gradient** nodes. Change a colour to see it immediately in the blend. The [generator reference](./vj-generators.md#graph-graph) lists all fifteen built-in presets.
+Try **Chromatic Drift** to experiment with colour. Its four **Solid color** nodes feed two **Gradient** nodes. Change a colour to see it immediately in the blend. The [generator reference](./vj-generators.md#graph-graph) lists all sixteen built-in presets.
 
 ## Importing ISF shaders
 

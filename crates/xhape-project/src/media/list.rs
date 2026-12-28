@@ -26,6 +26,9 @@ pub fn list(project: &Project) -> MediaList {
     }
     for clip in project.vj.layers.iter().flat_map(|layer| &layer.clips) {
         *counts.entry(&clip.asset).or_default() += 1;
+        for asset in clip.graph_media() {
+            *counts.entry(asset).or_default() += 1;
+        }
     }
     for slice in project.output.screens.iter().flat_map(|s| &s.slices) {
         *counts.entry(&slice.test_card.logo).or_default() += 1;

@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use xhape_project::graph::{ExposedInput, Patch, PatchKind};
+use xhape_project::VideoAsset;
+use xhape_project::graph::{ExposedInput, NodeKind, NodeMedia, Patch, PatchKind};
 use xhape_project::vj::{
     Clip, Effect, Generator, Group, Layer, LayerMixer, ModTarget, Modulation, Vj, VjOp,
 };
@@ -16,7 +17,7 @@ use xhape_project::vj_modulation::{GENERATOR_FIELD, MIXER_FIELD};
 use super::super::library::graph_word;
 use super::build::number_row;
 use super::modulation::Range;
-use super::{Control, Head, Number, Row, State, Word};
+use super::{Button, Choice, Control, Do, Head, Number, Row, State, Word};
 
 type Values = BTreeMap<String, f32>;
 /// What a modulation of a number is set on, and the one it has.
@@ -116,12 +117,18 @@ fn rows(owner: &Owner<'_>, state: &State) -> Vec<Row> {
 }
 
 /// The controls of the graph a generator clip draws.
-pub(super) fn clip(vj: &Vj, clip: &Clip, state: &State) -> Vec<Row> {
-    let Some(Generator::Graph { patch, values }) = &clip.generator else {
+pub(super) fn clip(vj: &Vj, videos: &[VideoAsset], clip: &Clip, state: &State) -> Vec<Row> {
+    let Some(Generator::Graph {
+        patch,
+        values,
+        media,
+    }) = &clip.generator
+    else {
         return Vec::new();
     };
-    let (id, graph) = (clip.id.clone(), patch.clone());
-    rows(
+    let (id, graph, own) = (clip.id.clone(), patch.clone(), media.clone());
+    let mut out = images(vj, videos, clip);
+    out.extend(rows(
         &Owner {
             id: format!("{id}/generator"),
             patch: vj.graphs.generator(patch),
@@ -131,6 +138,7 @@ pub(super) fn clip(vj: &Vj, clip: &Clip, state: &State) -> Vec<Row> {
                 generator: Generator::Graph {
                     patch: graph.clone(),
                     values,
+                    media: own.clone(),
                 },
             }),
             map: &|name| Target::GeneratorNumber {
@@ -145,7 +153,86 @@ pub(super) fn clip(vj: &Vj, clip: &Clip, state: &State) -> Vec<Row> {
             },
         },
         state,
-    )
+    ));
+    out
+}
+
+/// What the clip shows in each Media node that makes the picture of its graph, to pick from the
+/// media of the show or from a file.
+fn images(vj: &Vj, videos: &[VideoAsset], clip: &Clip) -> Vec<Row> {
+    let Some(generator @ Generator::Graph { patch, media, .. }) = &clip.generator else {
+        return Vec::new();
+    };
+    let Some(patch) = vj.graphs.generator(patch) else {
+        return Vec::new();
+    };
+    let nodes = patch.media_nodes().into_iter();
+    let nodes: Vec<_> = nodes.filter(|node| node.kind == NodeKind::Media).collect();
+    let mut out = Vec::new();
+    for (at, node) in nodes.iter().enumerate() {
+        let shown = media.get(&node.id).or(match &node.media {
+            Some(NodeMedia::Asset { asset }) => Some(asset),
+            _ => None,
+        });
+        let mut listed: Vec<(String, Word)> = videos
+            .iter()
+            .filter(|video| !video.is_sound())
+            .map(|video| (video.id.clone(), Word::raw(&video.name)))
+            .collect();
+        let current = shown.and_then(|id| listed.iter().position(|(listed, _)| listed == id));
+        let current = current.unwrap_or_else(|| {
+            // None yet, or one the show no longer has.
+            let word = match shown {
+                Some(_) => "output.state.missing",
+                None => "vj.card.logoNone",
+            };
+            listed.insert(0, (String::new(), Word::key(word)));
+            0
+        });
+        let id = format!("{}/generator/media/{}", clip.id, node.id);
+        let image = Word::key("graph.input.image");
+        let label = if nodes.len() == 1 {
+            image
+        } else {
+            Word::join(vec![image, Word::raw((at + 1).to_string())], " ")
+        };
+        let options = listed
+            .iter()
+            .map(|(_, word)| Choice {
+                word: word.clone(),
+                heading: false,
+            })
+            .collect();
+        let (clip_id, generator, node_id) = (clip.id.clone(), generator.clone(), node.id.clone());
+        out.push(Row::new(
+            id.clone(),
+            label,
+            Control::Select {
+                options,
+                current: Some(current),
+                pick: Rc::new(move |at| {
+                    let (asset, _) = listed.get(at).filter(|(id, _)| !id.is_empty())?;
+                    Some(VjOp::ClipGenerator {
+                        clip: clip_id.clone(),
+                        generator: generator.clone().showing(&node_id, asset),
+                    })
+                }),
+            },
+        ));
+        out.push(Row::new(
+            format!("{id}/import"),
+            Word::raw(""),
+            Control::Buttons(vec![Button::text(
+                "",
+                Word::key("vj.card.logoImport"),
+                Do::ImportGraphImage {
+                    clip: clip.id.clone(),
+                    node: node.id.clone(),
+                },
+            )]),
+        ));
+    }
+    out
 }
 
 /// The controls of the graph an effect runs.

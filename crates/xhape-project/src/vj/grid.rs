@@ -1,4 +1,6 @@
 use super::*;
+use crate::graph::NodeKind;
+use crate::playhead::Motion;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -285,6 +287,39 @@ impl Vj {
             let found = layer.clips.iter().find(|c| c.id == clip)?;
             Some((layer, found))
         })
+    }
+
+    /// Whether `clip` flows: it is made of particles (the Particles generator, or a graph with a Rain node), which go on
+    /// for as long as it plays. It has no end and no place to go back to, so its duration only tells the autopilot how
+    /// long to leave it on, and of its transport only the speed and the direction count.
+    pub fn flows(&self, clip: &Clip) -> bool {
+        match &clip.generator {
+            Some(Generator::Particles { .. }) => true,
+            Some(Generator::Graph { patch, .. }) => self
+                .graphs
+                .generator(patch)
+                .is_some_and(|patch| patch.nodes.iter().any(|node| node.kind == NodeKind::Rain)),
+            _ => false,
+        }
+    }
+
+    /// How `clip` moves: by its transport or, when it [flows](Self::flows), at its speed, forwards or backwards or held still.
+    pub fn motion(&self, clip: &Clip) -> Motion {
+        let motion = Motion::of(clip);
+        if !self.flows(clip) {
+            return motion;
+        }
+        Motion {
+            speed: motion.speed,
+            direction: match motion.direction {
+                // It has no slices to play in another order.
+                Direction::Random => Direction::Forward,
+                direction => direction,
+            },
+            tempo: Tempo::Free,
+            region: Region::default(),
+            playback: Playback::Loop,
+        }
     }
 
     pub(crate) fn layer_mut(&mut self, id: &str) -> Result<&mut Layer> {

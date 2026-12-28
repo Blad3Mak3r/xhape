@@ -254,11 +254,12 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
                 .enumerate()
                 .map(|(at, word)| {
                     let label = text(word, say);
-                    sig.push_str(&format!("<{label}>"));
+                    let enabled = !row.off.contains(&at);
+                    sig.push_str(&format!("<{label}{enabled}>"));
                     Segment {
                         text: label.into(),
                         icon: row.icons.get(at).copied().unwrap_or_default().into(),
-                        enabled: true,
+                        enabled,
                     }
                 })
                 .collect();

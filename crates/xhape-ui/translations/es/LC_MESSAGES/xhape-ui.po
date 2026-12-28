@@ -5187,6 +5187,10 @@ msgctxt "graph.node.sharpen"
 msgid "Sharpen"
 msgstr "Enfoque"
 
+msgctxt "graph.node.rain"
+msgid "Rain"
+msgstr "Lluvia"
+
 msgctxt "graph.node.feedback"
 msgid "Feedback"
 msgstr "Retroalimentación"
@@ -5522,6 +5526,46 @@ msgstr "Zoom"
 msgctxt "graph.input.decay"
 msgid "Decay"
 msgstr "Desvanecimiento"
+
+msgctxt "graph.input.size"
+msgid "Size"
+msgstr "Tamaño"
+
+msgctxt "graph.input.depth"
+msgid "Depth"
+msgstr "Profundidad"
+
+msgctxt "graph.input.tilt"
+msgid "Tilt"
+msgstr "Inclinación"
+
+msgctxt "graph.input.sway"
+msgid "Sway"
+msgstr "Balanceo"
+
+msgctxt "graph.input.turnsX"
+msgid "Turns X"
+msgstr "Vueltas X"
+
+msgctxt "graph.input.turnsY"
+msgid "Turns Y"
+msgstr "Vueltas Y"
+
+msgctxt "graph.input.turnsZ"
+msgid "Turns Z"
+msgstr "Vueltas Z"
+
+msgctxt "graph.input.rockX"
+msgid "Rock X"
+msgstr "Vaivén X"
+
+msgctxt "graph.input.rockY"
+msgid "Rock Y"
+msgstr "Vaivén Y"
+
+msgctxt "graph.input.light"
+msgid "Light"
+msgstr "Luz"
 
 msgctxt "graph.option.sine"
 msgid "Sine"
@@ -8779,6 +8823,10 @@ msgctxt "vj.transport.durationHint"
 msgid "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over."
 msgstr "Cuánto dura esta imagen o generador, en segundos: la longitud sobre la que corren la región, los cues, el bucle, el una vez y el tempo."
 
+msgctxt "vj.transport.autopilotHint"
+msgid "How long the layer's autopilot leaves this clip on, in seconds. The particles have no end: without autopilot they go on until another clip replaces them."
+msgstr "Cuánto deja puesto este clip el autopilot de la capa, en segundos. Las partículas no tienen final: sin autopilot siguen hasta que otro clip las sustituye."
+
 msgctxt "vj.transport.countdown"
 msgid "This clip lasts the time it counts down, set in Time below. Its speed and region are fixed."
 msgstr "Este clip dura el tiempo que cuenta, que se pone abajo en Tiempo. Su velocidad y su región son fijas."
@@ -9438,6 +9486,10 @@ msgstr "Aros luminosos"
 msgctxt "vj.generator.feedbackTunnel"
 msgid "Feedback Tunnel"
 msgstr "Túnel de retroalimentación"
+
+msgctxt "vj.generator.logoRain"
+msgid "Logo Rain"
+msgstr "Lluvia de logotipos"
 
 msgctxt "vj.generator.shaderPlasma"
 msgid "Shader Plasma"

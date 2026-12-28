@@ -1867,3 +1867,88 @@ fn a_control_of_the_composition_mixer_should_be_a_step_of_the_main_history() {
     document.redo();
     assert!((value(document.project()).value - 0.2).abs() < 1e-6);
 }
+
+#[test]
+fn a_graph_with_a_media_node_should_offer_the_images_of_the_show() {
+    let (mut project, _, clip) = strobe();
+    project.vj.layers[0].clips[0].generator = Some(
+        serde_json::from_value(
+            serde_json::json!({ "kind": "graph", "patch": "builtin/logo-rain" }),
+        )
+        .unwrap(),
+    );
+    project.videos.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "logo", "name": "Logo", "file": "video/logo_Logo.png"
+        }))
+        .unwrap(),
+    );
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let image = |project: &Project| {
+        let rows = of(project, &State::default(), &focus);
+        let row = find(&rows, "/generator/media/logo").clone();
+        let Control::Select {
+            options,
+            current,
+            pick,
+        } = row.control
+        else {
+            panic!("a list of images");
+        };
+        (options, current.unwrap(), pick)
+    };
+    let (options, current, pick) = image(&project);
+    assert_eq!(options[current].word, Word::key("vj.card.logoNone"));
+    assert!(pick(current).is_none(), "nothing to choose there");
+    let at = options
+        .iter()
+        .position(|option| option.word == Word::raw("Logo"))
+        .unwrap();
+    put(&mut project, pick(at).unwrap());
+    let (options, current, _) = image(&project);
+    assert_eq!(options[current].word, Word::raw("Logo"));
+    // A new value of a control keeps the image.
+    let rows = of(&project, &State::default(), &focus);
+    let Control::Numbers(numbers) = &find(&rows, "/graph/output.size").control else {
+        panic!("a number");
+    };
+    put(&mut project, (numbers[0].set)(0.3).unwrap());
+    let (options, current, _) = image(&project);
+    assert_eq!(options[current].word, Word::raw("Logo"));
+    project.videos.retain(|video| video.id != "logo");
+    let (options, current, _) = image(&project);
+    assert_eq!(options[current].word, Word::key("output.state.missing"));
+}
+
+#[test]
+fn the_transport_of_a_clip_made_of_particles_should_have_no_strip_nor_random_slices() {
+    for generator in [
+        r#"{"kind":"particles"}"#,
+        r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+    ] {
+        let (mut project, _, clip) = strobe();
+        project.vj.layers[0].clips[0].generator = Some(serde_json::from_str(generator).unwrap());
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &State::default(), &focus);
+        let shown = |end: &str| rows.iter().any(|row| row.id == format!("{clip}/{end}"));
+        for there in ["transport", "duration", "direction", "speed"] {
+            assert!(shown(there), "{generator}: {there}");
+        }
+        for gone in ["strip", "region", "cues", "playback"] {
+            assert!(!shown(gone), "{generator}: {gone}");
+        }
+        let direction = find(&rows, "/direction");
+        let picked = [0, 1, 2, 3].map(|at| match direction.pick(at) {
+            Some(VjOp::ClipDirection { direction, .. }) => Some(direction),
+            _ => None,
+        });
+        use xhape_project::vj::Direction::{Forward, Pause, Reverse};
+        assert_eq!(picked, [Some(Reverse), Some(Pause), Some(Forward), None]);
+    }
+}

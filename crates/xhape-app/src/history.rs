@@ -367,7 +367,8 @@ fn uses_output_media(project: &Project, id: &str) -> bool {
             .vj
             .layers
             .iter()
-            .any(|layer| layer.clips.iter().any(|clip| clip.asset == id))
+            .flat_map(|layer| &layer.clips)
+            .any(|clip| clip.asset == id || clip.graph_media().any(|asset| asset == id))
         || project
             .vj
             .graphs
