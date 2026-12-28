@@ -218,6 +218,41 @@ impl Letters {
         self.letters.last().map_or(0, |last| last.part(by) + 1)
     }
 
+    /// The left, top, right and bottom of the ink of each part, from the middle of the block.
+    fn boxes(&self, by: Part) -> Vec<[f32; 4]> {
+        let mut boxes = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; self.count(by)];
+        for letter in &self.letters {
+            let drawn = &self.drawn[letter.drawn];
+            let left = letter.origin[0] + drawn.left * self.pixel;
+            let top = letter.origin[1] + drawn.top * self.pixel;
+            let [x0, y0, x1, y1] = &mut boxes[letter.part(by)];
+            *x0 = x0.min(left);
+            *y0 = y0.min(top);
+            *x1 = x1.max(left + drawn.width as f32 * self.pixel);
+            *y1 = y1.max(top + drawn.height as f32 * self.pixel);
+        }
+        boxes
+    }
+
+    /// The parts that do not look as one before them, in order, up to [`SHEET_PARTS`].
+    fn different(&self, by: Part) -> Vec<usize> {
+        // The glyphs of each part, and where they are from its first one, to a quarter of a pixel.
+        let mut looks: Vec<Vec<(usize, [i32; 2])>> = vec![Vec::new(); self.count(by)];
+        let mut firsts = vec![None; looks.len()];
+        for letter in &self.letters {
+            let part = letter.part(by);
+            let first: [f32; 2] = *firsts[part].get_or_insert(letter.origin);
+            let from =
+                [0, 1].map(|axis| ((letter.origin[axis] - first[axis]) * 4.0).round() as i32);
+            looks[part].push((letter.drawn, from));
+        }
+        let mut seen = HashSet::new();
+        (0..looks.len())
+            .filter(|&part| seen.insert(&looks[part]))
+            .take(SHEET_PARTS)
+            .collect()
+    }
+
     /// The middle of each part, which it turns and grows about.
     fn middles(&self, by: Part) -> Vec<[f32; 2]> {
         let mut boxes = vec![[f32::MAX, f32::MIN, f32::MAX, f32::MIN]; self.count(by)];
@@ -236,6 +271,121 @@ impl Letters {
             .map(|[x0, x1, y0, y1]| [(x0 + x1) / 2.0, (y0 + y1) / 2.0])
             .collect()
     }
+}
+
+/// The parts of a block, each drawn by itself in a cell of its own, of `columns` by `rows` cells that fill the picture.
+pub struct Sheet {
+    pub rgba: Vec<u8>,
+    pub columns: u32,
+    pub rows: u32,
+    /// The em the parts are drawn at, in pixels.
+    pub em: f32,
+}
+
+/// The most cells a side of a sheet has.
+const SHEET_SIDE: usize = 16;
+/// The most different parts of a sheet; the text's others are left out.
+const SHEET_PARTS: usize = 64;
+
+/// The different parts `by` of `block`, as large as a picture of `width` by `height` pixels takes them; `None` when there
+/// is nothing to draw. Only the text, the font, the colour, the alignment and the spaces of the block count.
+pub fn sheet(block: &Block<'_>, by: Part, (width, height): (u32, u32)) -> Option<Sheet> {
+    let block = Block {
+        size: height as f32 / 4.0,
+        centre: [0.0; 2],
+        rotation: 0.0,
+        ..block.clone()
+    };
+    let laid = letters(&font(block.family, block.style), &block);
+    let boxes = laid.boxes(by);
+    let shown = laid.different(by);
+    let widest = |from: usize| {
+        let sides = shown
+            .iter()
+            .map(|&part| boxes[part][from + 2] - boxes[part][from]);
+        sides.fold(0.0, f32::max)
+    };
+    let (wide, tall) = (widest(0), widest(1));
+    if shown.is_empty() || wide <= 0.0 || tall <= 0.0 {
+        return None;
+    }
+    // The cells that show the parts larger, and are nearer to their shape.
+    let (mut best, mut columns, mut rows) = (0.0, 1, 1);
+    for across in 1..=SHEET_SIDE {
+        for down in shown.len().div_ceil(across)..=SHEET_SIDE {
+            let fits = [
+                width as f32 / across as f32 / wide,
+                height as f32 / down as f32 / tall,
+            ];
+            let grown = fits[0].min(fits[1]);
+            let score = grown * grown / fits[0].max(fits[1]);
+            if score > best {
+                (best, columns, rows) = (score, across, down);
+            }
+        }
+    }
+    let cell = [width as f32 / columns as f32, height as f32 / rows as f32];
+    let margin = (cell[0].min(cell[1]) * 0.04).max(2.0);
+    let grown = ((cell[0] - 2.0 * margin) / wide)
+        .min((cell[1] - 2.0 * margin) / tall)
+        .max(1e-3);
+    let em = (block.size * grown).max(1.0);
+    let grown = em / block.size;
+    let middle = |n: usize| {
+        [
+            ((n % columns) as f32 + 0.5) * cell[0],
+            ((n / columns) as f32 + 0.5) * cell[1],
+        ]
+    };
+    let mut rgba = rasterise_parts(
+        &Block {
+            size: em,
+            ..block.clone()
+        },
+        (width, height),
+        by,
+        |parts| {
+            let mut poses = vec![
+                Pose {
+                    opacity: 0.0,
+                    ..Pose::default()
+                };
+                parts
+            ];
+            for (n, &part) in shown.iter().enumerate() {
+                let ([x, y], [x0, y0, x1, y1]) = (middle(n), boxes[part]);
+                if let Some(pose) = poses.get_mut(part) {
+                    *pose = Pose {
+                        shift: [
+                            (x - (x0 + x1) / 2.0 * grown) / em,
+                            (y - (y0 + y1) / 2.0 * grown) / em,
+                        ],
+                        ..Pose::default()
+                    };
+                }
+            }
+            poses
+        },
+    );
+    // The cells left over show the parts again, so none is empty.
+    let edge = |at: usize, side: usize| (at as f32 * cell[side]).round() as usize;
+    for n in shown.len()..columns * rows {
+        let from = n % shown.len();
+        let (left, top) = (edge(from % columns, 0), edge(from / columns, 1));
+        let (to_left, to_top) = (edge(n % columns, 0), edge(n / columns, 1));
+        let (wide, tall) = (cell[0] as usize, cell[1] as usize);
+        for row in 0..tall {
+            let start = ((top + row) * width as usize + left) * 4;
+            let to = ((to_top + row) * width as usize + to_left) * 4;
+            rgba.copy_within(start..start + wide * 4, to);
+        }
+    }
+    Some(Sheet {
+        rgba,
+        columns: columns as u32,
+        rows: rows as u32,
+        em,
+    })
 }
 
 /// How wide and tall `block` is, before it is turned.
