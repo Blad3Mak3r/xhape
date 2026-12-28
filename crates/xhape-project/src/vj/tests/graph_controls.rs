@@ -397,3 +397,39 @@ fn two_clips_of_one_graph_should_show_their_own_images() {
     crate::vj_graph::tidy(&mut project.vj);
     assert!(shown(&project, 0).is_empty());
 }
+
+#[test]
+fn a_new_value_of_a_graph_clip_should_keep_its_modulations() {
+    let (mut project, mut new_id) = vj_project();
+    let patch = graph("custom", PatchKind::Generator, Control::Toggle);
+    let (red, _) = keys(&patch);
+    project.vj.graphs.patches.push(patch);
+    two_clips(&mut project, &mut new_id);
+    let clip = project.vj.layers[0].clips[0].id.clone();
+    let field = format!("{}{red}", crate::vj_modulation::GENERATOR_FIELD);
+    run(
+        &mut project,
+        VjOp::SetModulation {
+            target: ModTarget::Clip {
+                clip: clip.clone(),
+                field: field.clone(),
+            },
+            modulation: Some(sine(0.0, 1.0)),
+        },
+        &mut new_id,
+    );
+    run(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip,
+            generator: Generator::Graph {
+                patch: "custom".into(),
+                values: [(red, 0.25)].into(),
+                media: Default::default(),
+            },
+        },
+        &mut new_id,
+    );
+    let modulated = &project.vj.layers[0].clips[0].modulation;
+    assert!(modulated.contains_key(&field), "{modulated:?}");
+}
