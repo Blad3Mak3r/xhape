@@ -66,6 +66,7 @@ const SAID: &[(&str, &str, bool)] = &[
         "error.nameTaken",
         false,
     ),
+    ("a layout has that name", "error.nameTaken", false),
     ("needs some text", "error.needsName", false),
     ("needs a name", "error.needsName", false),
     ("name is empty or too long", "error.needsName", false),

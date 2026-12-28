@@ -8631,6 +8631,10 @@ msgctxt "vj.layout.saveTitle"
 msgid "Save layout"
 msgstr "Guardar disposición"
 
+msgctxt "vj.layout.rename"
+msgid "Rename layout"
+msgstr "Renombrar disposición"
+
 msgctxt "vj.layout.delete"
 msgid "Delete layout"
 msgstr "Eliminar disposición"

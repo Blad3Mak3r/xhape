@@ -289,6 +289,7 @@ pub enum Run {
     NewMonitor(u8),
     Layout(u8),
     LayoutDelete(u8),
+    LayoutRename(u8),
     LayoutSave,
     LayoutReset,
     StopAll,
@@ -1289,8 +1290,8 @@ pub fn cue_output(output: &output::Menu, words: &[String]) -> Menu {
     }
 }
 
-/// The rows of the Layouts menu: the built-in layouts, the saved ones, saving the current one, deleting a saved one
-/// and putting the default back.
+/// The rows of the Layouts menu: the built-in layouts, the saved ones, saving the current one, renaming and
+/// deleting a saved one, and putting the default back.
 fn layout_rows(dock: &layout::Menu) -> Vec<Row> {
     let mut rows: Vec<Row> = dock
         .factory
@@ -1314,6 +1315,10 @@ fn layout_rows(dock: &layout::Menu) -> Vec<Row> {
         Row::item("vj.layout.save", None, Some(Run::LayoutSave)),
     ]);
     if !dock.saved.is_empty() {
+        rows.push(Row::heading(Label::Key("vj.layout.rename")));
+        for (at, (_, name)) in dock.saved.iter().enumerate() {
+            rows.push(named(at, name, Run::LayoutRename));
+        }
         rows.push(Row::heading(Label::Key("vj.layout.delete")));
         for (at, (_, name)) in dock.saved.iter().enumerate() {
             rows.push(named(at, name, Run::LayoutDelete));
