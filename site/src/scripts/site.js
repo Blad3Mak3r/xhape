@@ -18,6 +18,8 @@ const ES = {
   hero_vj_alt: "Interfaz VJ de Xhape con clips visuales, capas, monitores y efectos",
   hero_compare_label: "Comparar las vistas CUE y VJ",
   hero_compare_caption: "Arrastra el separador para explorar CUE y VJ.",
+  video_label: "Xhape en 55 segundos: el modo VJ, la línea de tiempo, Live y el control web",
+  video_play: "Ver el vídeo", video_caption: "Xhape en 55 segundos, con música.",
   h_modes: "Tres formas de trabajar. Dos modos.",
   mode_timeline: "Monta una línea de tiempo", mode_timeline_p: "Ordena audio, vídeo y cues con un mismo reloj de timecode.",
   mode_live: "Ejecuta los cues", mode_live_p: "Pulsa Ctrl+1 para Edit y Ctrl+2 para Live. En Live ves el cue en marcha, el que está en espera y cuánto falta para el siguiente.",
@@ -368,11 +370,25 @@ const fromBrowser = (navigator.language || "").toLowerCase().startsWith("es") ? 
 setLang(saved.get() || fromBrowser, false);
 
 // Keep the divider aligned with the native range input for mouse, touch and keyboard.
-const heroComparison = $("#hero-comparison");
-const heroRange = $(".hero-comparison-range", heroComparison);
-heroRange.addEventListener("input", () => {
-  heroComparison.style.setProperty("--position", `${heroRange.value}%`);
+const modeComparison = $("#mode-comparison");
+const modeRange = $(".mode-comparison-range", modeComparison);
+modeRange.addEventListener("input", () => {
+  modeComparison.style.setProperty("--position", `${modeRange.value}%`);
 });
+
+// The poster button replaces the native controls until the first play; without JavaScript they stay.
+(() => {
+  const video = $("#hero-video video");
+  const play = $(".hero-video-play");
+  video.controls = false;
+  play.hidden = false;
+  play.addEventListener("click", () => {
+    play.hidden = true;
+    video.controls = true;
+    video.focus();
+    video.play().catch(() => {});
+  });
+})();
 
 // Scroll schedules at most one frame; the panel stays flat without motion or JavaScript.
 (() => {

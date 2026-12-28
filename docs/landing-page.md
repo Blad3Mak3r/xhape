@@ -31,11 +31,12 @@ launching clips and mixing visuals on the fly. Each section links to its corresp
 | --- | --- |
 | `site/src/pages/index.astro` | The page and English strings, including the mode sections, download links and the inline signal path diagram. |
 | `site/src/styles/site.css` | The landing layout, dark palette, grid background and screenshot frames. |
-| `site/src/scripts/site.js` | Spanish translations, the EN/ES selector, the CUE/VJ image comparison and the demo clock. |
+| `site/src/scripts/site.js` | Spanish translations, the EN/ES selector, the hero video button, the CUE/VJ image comparison and the demo clock. |
 | `site/src/platform.js` | The stable download URLs and `detectPlatform`, shared by both pages and their scripts. |
 | `site/src/components/` | `GetButtons.astro` (the download buttons the landing adapts to the visitor's system) and `OsSprite.astro` (the OS icons as an SVG sprite). |
 | `site/src/pages/downloads.astro` | The downloads page: static links to the stable names, no API call. |
 | `site/public/img/` | Xhape screenshots and the Xhape symbol. The video guide uses copies of some screenshots in `docs/screenshots/`. |
+| `site/public/video/` | The 55 second video of the hero. Its poster is `site/public/img/video-poster.webp`. |
 | `site/public/fonts/` | Archivo (variable, latin), self-hosted, with its OFL licence. |
 
 The three version labels read the root package.json at build time. scripts/set-version.mjs updates that source
@@ -46,9 +47,11 @@ The version is read when the site is built, so the site is redeployed after each
 use the system detected from the user agent (Windows, Debian-like or Fedora-like Linux, macOS, else a single link to
 /downloads); macOS has no build, so it shows a note.
 
-The CUE/VJ comparison panel starts inclined by 20 degrees and turns face-on as it enters the viewport. Scroll moves
-the whole frame; the existing divider still compares the screenshots by mouse, touch and keyboard. It does not
-switch modes automatically. The frame is flat without JavaScript or when reduced motion is requested. Scroll and
+The hero shows a video of Xhape, served from the site itself: no third-party player and no autoplay. Only the poster
+loads with the page (`preload="none"`); the video downloads when the visitor plays it. Without JavaScript the browser's own
+controls show instead of the button. Its panel starts inclined by 20 degrees and turns face-on as it enters the viewport.
+The CUE/VJ comparison is in the modes section: its divider compares the screenshots by mouse, touch and keyboard, and it
+does not switch modes automatically. The frame is flat without JavaScript or when reduced motion is requested. Scroll and
 resize events schedule at most one animation frame, with panel work skipped while offscreen. The header narrows
 after scrolling and keeps the existing mobile navigation, language and download controls. The current near-black
 landing, Archivo headline, grid, CUE/VJ copy, real screenshots and their provenance remain the visual authority.
