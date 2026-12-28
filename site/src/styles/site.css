@@ -399,33 +399,77 @@ h1 {
 
   & figcaption { margin-inline: auto; }
 }
+.mode-figure {
+  max-width: 1080px;
+  margin: clamp(36px, 4vw, 56px) auto 0;
+
+  & figcaption { margin-inline: auto; text-align: center; }
+}
 .hero-frame {
   padding: clamp(5px, 0.8vw, 11px);
   border: 1px solid #3b4542;
   border-radius: clamp(8px, 1.25vw, 18px);
   background: #111615;
 }
-.hero-comparison {
+.hero-video {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: clamp(4px, 0.65vw, 10px);
+  background: var(--stage);
+
+  & video { display: block; width: 100%; height: 100%; }
+}
+/* The whole poster starts the video. The label sits high so it shows above the fold on a laptop. */
+.hero-video-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100%;
+  padding: 17% 0 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+
+  &[hidden] { display: none; }
+  & .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding-inline: 20px 26px;
+    border-radius: 999px;
+    background: var(--ink);
+    box-shadow: 0 6px 28px rgb(9 11 11 / 0.7);
+    color: var(--stage);
+    font: 700 1.0625rem/1 var(--ui);
+  }
+  &:hover .label { background: var(--phosphor); }
+  &:focus-visible { outline: 3px solid var(--phosphor); outline-offset: -3px; }
+}
+.mode-comparison {
   --position: 50%;
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   border-radius: clamp(4px, 0.65vw, 10px);
 
-  &:has(.hero-comparison-range:focus-visible) {
+  &:has(.mode-comparison-range:focus-visible) {
     outline: 3px solid var(--phosphor);
     outline-offset: 3px;
   }
 }
-.hero-comparison-image, .hero-comparison-cue {
+.mode-comparison-image, .mode-comparison-cue {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
-.hero-comparison-image { object-fit: cover; object-position: top center; }
-.hero-comparison-cue { clip-path: inset(0 calc(100% - var(--position)) 0 0); }
-.hero-comparison-label {
+.mode-comparison-image { object-fit: cover; object-position: top center; }
+.mode-comparison-cue { clip-path: inset(0 calc(100% - var(--position)) 0 0); }
+.mode-comparison-label {
   position: absolute;
   top: 12px;
   z-index: 1;
@@ -437,9 +481,9 @@ h1 {
   border-radius: 3px;
   pointer-events: none;
 }
-.hero-comparison-label-cue { left: 12px; }
-.hero-comparison-label-vj { right: 12px; }
-.hero-comparison-divider {
+.mode-comparison-label-cue { left: 12px; }
+.mode-comparison-label-vj { right: 12px; }
+.mode-comparison-divider {
   position: absolute;
   inset-block: 0;
   left: var(--position);
@@ -464,7 +508,7 @@ h1 {
     line-height: 1;
   }
 }
-.hero-comparison-range {
+.mode-comparison-range {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -698,7 +742,7 @@ figcaption { margin-block-start: 14px; font-size: 0.875rem; line-height: 1.5; co
   * { transition: none !important; }
 }
 
-/* The complete comparison turns face-on; its divider remains independently draggable. */
+/* The video panel turns face-on as it scrolls into view. */
 .hero-figure { perspective: 1400px; }
 .hero-frame { transform-origin: center center; }
 @media (prefers-reduced-motion: no-preference) {
