@@ -8823,6 +8823,10 @@ msgctxt "vj.transport.durationHint"
 msgid "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over."
 msgstr "Cuánto dura esta imagen o generador, en segundos: la longitud sobre la que corren la región, los cues, el bucle, el una vez y el tempo."
 
+msgctxt "vj.transport.autopilotHint"
+msgid "How long the layer's autopilot leaves this clip on, in seconds. The particles have no end: without autopilot they go on until another clip replaces them."
+msgstr "Cuánto deja puesto este clip el autopilot de la capa, en segundos. Las partículas no tienen final: sin autopilot siguen hasta que otro clip las sustituye."
+
 msgctxt "vj.transport.countdown"
 msgid "This clip lasts the time it counts down, set in Time below. Its speed and region are fixed."
 msgstr "Este clip dura el tiempo que cuenta, que se pone abajo en Tiempo. Su velocidad y su región son fijas."

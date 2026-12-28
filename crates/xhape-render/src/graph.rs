@@ -2320,7 +2320,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_rain_falls_and_meets_itself_after_a_whole_phase() {
+    fn gpu_rain_falls_and_meets_itself_after_many_phases() {
         let Ok(mut screen) = crate::Screen::offscreen() else {
             return;
         };
@@ -2336,8 +2336,9 @@ mod tests {
         let start = drawn(&[("size", 0.3), ("tilt", 0.0), ("sway", 0.0)]);
         assert!(lit(&start) > 50, "{} pixels lit", lit(&start));
         assert_ne!(drawn(&[("phase", 0.01)]), start);
-        assert_eq!(drawn(&[("phase", 1.0)]), start);
-        assert_eq!(drawn(&[("phase", -2.0)]), start);
+        assert_ne!(drawn(&[("phase", 1.0)]), start, "others fall");
+        assert_eq!(drawn(&[("phase", 256.0)]), start);
+        assert_eq!(drawn(&[("phase", -512.0)]), start);
         // A thick copy shows its rim beside its face.
         let thick = drawn(&[("thickness", 1.0)]);
         assert!(lit(&thick) > lit(&start), "{} pixels lit", lit(&thick));
@@ -2351,7 +2352,7 @@ mod tests {
         ] {
             let turned = drawn(&[(axis, most), ("phase", 0.0)]);
             assert_ne!(turned, thick, "{axis}");
-            assert_eq!(drawn(&[("phase", 1.0)]), turned, "{axis}");
+            assert_eq!(drawn(&[("phase", 256.0)]), turned, "{axis}");
             assert_eq!(drawn(&[(axis, 0.0), ("phase", 0.0)]), thick, "{axis}");
         }
         assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);

@@ -89,7 +89,7 @@ Each clip keeps its own image, so two Logo Rain clips can show two logos.
 | Depth | How much smaller, slower and dimmer the far copies are. At 0 they are all alike. |
 | Tilt | The most a copy is turned, in degrees, to either side. |
 | Sway | How much the copies swing as they fall. |
-| Turns X, Turns Y, Turns Z | How many times a copy turns round each axis in 20 seconds, as it falls, seen in perspective. X tumbles it head over heels, Y turns it round its own upright axis, like a revolving door, and Z spins it flat, like a wheel. They add up. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 it does not turn. |
+| Turns X, Turns Y, Turns Z | How many times a copy turns round each axis in 20 seconds at normal speed, as it falls, seen in perspective. X tumbles it head over heels, Y turns it round its own upright axis, like a revolving door, and Z spins it flat, like a wheel. They add up. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 it does not turn. |
 | Rock X, Rock Y | How far the copies rock to either side of those axes, up to edge-on. With **Turns X** and **Turns Y** at 0 a logo only rocks, so it always shows its front and can be read. For Z, **Tilt** and **Sway** do this. |
 | Thickness | How deep the copies are, as if the image were cut out of a plate: at the top, half as deep as the copy is high. |
 | Light | A lamp above, to the left and in front, which shades the copies as they turn and flashes on them. At 0 the faces keep the image's own colours and only the rim is darker. |
@@ -99,9 +99,9 @@ the copies anew, as each whole number is another movement. Thickness follows the
 without transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then
 **Density** and **Size**, if a 4K output with large copies falls behind.
 
-At normal speed the nearest copies take about four seconds from top to bottom. The clip's own **Speed** makes the rain
-faster or slower, and playing it backwards makes the copies rise. The rain meets itself after 20 seconds, the clip's
-default duration, so it loops with no jump. To colour or light up the logos, add effects to the clip as usual.
+The rain has no end and its clip has no transport: see [Clips made of particles](#clips-made-of-particles). At normal
+speed the nearest copies take about four seconds from top to bottom, and the clip's **Speed** makes the rain faster or
+slower. To colour or light up the logos, add effects to the clip as usual.
 
 To use the rain on something else, press **Edit a copy** in the Graph editor: the **Rain** node takes any image.
 
@@ -483,6 +483,19 @@ The sound only ever pushes them on, so they surge with each kick and never jump 
 sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
 moving, so changing either one moves them all to another place at once. Many big particles are drawn at a lower
 resolution, which their soft edges hide.
+
+### Clips made of particles
+
+Particles, [Logo Rain](#logo-rain) and any graph of your own with a **Rain** node go on for as long as their clip plays:
+they do not loop, end or start over. Their clip has no transport (strip, direction, region, cues) and nothing happens at
+an end. Two settings stay in the **Clip** section:
+
+- **Duration** is only how long the layer's [autopilot](vj-mode.md#autopilot) leaves the clip on. The cell then counts
+  down to the next clip. Without autopilot, or with no other clip to go to, the particles go on.
+- **Speed** makes them all faster or slower, and moving it never makes them jump.
+
+An envelope that follows the clip runs once in each Duration. A show saved before keeps the transport its clips had in
+the file, but only their speed and duration count.
 
 ### The sound they draw
 

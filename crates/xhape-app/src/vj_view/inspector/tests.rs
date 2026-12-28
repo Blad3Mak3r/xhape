@@ -1922,3 +1922,31 @@ fn a_graph_with_a_media_node_should_offer_the_images_of_the_show() {
     let (options, current, _) = image(&project);
     assert_eq!(options[current].word, Word::key("output.state.missing"));
 }
+
+#[test]
+fn a_clip_made_of_particles_should_have_a_speed_and_a_duration_but_no_transport() {
+    for generator in [
+        r#"{"kind":"particles"}"#,
+        r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+    ] {
+        let (mut project, _, clip) = strobe();
+        project.vj.layers[0].clips[0].generator = Some(serde_json::from_str(generator).unwrap());
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &State::default(), &focus);
+        let shown = |end: &str| rows.iter().any(|row| row.id == format!("{clip}/{end}"));
+        assert!(shown("duration") && shown("speed"), "{generator}");
+        for gone in [
+            "transport",
+            "strip",
+            "direction",
+            "region",
+            "cues",
+            "playback",
+        ] {
+            assert!(!shown(gone), "{generator}: {gone}");
+        }
+    }
+}

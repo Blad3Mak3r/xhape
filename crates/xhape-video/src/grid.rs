@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use xhape_project::VideoFit;
 use xhape_project::generator::Generator;
-use xhape_project::playhead::{Motion, Playhead, Tick};
+use xhape_project::playhead::{Playhead, Tick};
 use xhape_project::vj::{Autopilot, Blend, Playback, Side, Trigger, Vj};
 use xhape_project::vj_effects::active_effects;
 use xhape_project::vj_modulation::{Launch, Launches};
@@ -169,14 +169,21 @@ impl Default for GridPlay {
     }
 }
 
+/// The length a clip that flows is given, in seconds, as its playhead needs one: any will do, if it never changes.
+const FLOW: f64 = 1.0;
+/// How many loops of its graph a clip that flows plays before its time starts over: those of the Rain node
+/// (`RAIN_LOOPS`), 85 minutes of Logo Rain.
+const FLOW_LOOPS: f64 = 256.0;
+
 /// How many seconds a clip lasts, for `length` saying how long an asset's video is and whether it
-/// is a still image; a generator and a still image last the clip's duration.
+/// is a still image; a generator and a still image last the clip's duration, except one that has no end.
 fn clip_seconds(
+    vj: &Vj,
     clip: &xhape_project::vj::Clip,
     length: &dyn Fn(&str) -> Option<(f64, bool)>,
 ) -> Option<f64> {
     match &clip.generator {
-        Some(generator) if generator.is_endless() => None,
+        Some(generator) if generator.is_endless() || vj.flows(clip) => None,
         Some(_) => Some(f64::from(clip.duration)),
         None => length(&clip.asset)
             .map(|(seconds, still)| {
@@ -460,7 +467,7 @@ impl GridPlay {
         let over = transition(vj, layer, clip, leaving);
         let head = clip
             .and_then(|clip| vj.find_clip(clip))
-            .map(|(_, clip)| Playhead::launch(Motion::of(clip), tick));
+            .map(|(_, clip)| Playhead::launch(vj.motion(clip), tick));
         if clip.is_some() && before.and_then(|b| b.clip.as_deref()) == clip {
             self.playing.insert(
                 layer.to_owned(),
@@ -548,11 +555,17 @@ impl GridPlay {
                 let Some((_, clip)) = vj.find_clip(id) else {
                     continue;
                 };
-                let place = clip_seconds(clip, length).and_then(|seconds| {
-                    let place = head.at(tick, seconds)?;
-                    let region = head.motion().region;
-                    Some(((place as f32) - region.start) / region.span())
-                });
+                let place = if vj.flows(clip) {
+                    // It has no place of its own: an envelope over the clip runs once in its duration.
+                    let gone = tick.time.saturating_sub(at).as_secs_f64();
+                    Some((gone / f64::from(clip.duration)).fract() as f32)
+                } else {
+                    clip_seconds(vj, clip, length).and_then(|seconds| {
+                        let place = head.at(tick, seconds)?;
+                        let region = head.motion().region;
+                        Some(((place as f32) - region.start) / region.span())
+                    })
+                };
                 let launch = Launch {
                     seconds: at.as_secs_f64(),
                     beats,
@@ -688,7 +701,7 @@ impl GridPlay {
         now: impl Into<Tick>,
     ) -> Option<()> {
         let tick = now.into();
-        let (layer, _) = vj.find_clip(clip)?;
+        let (layer, found) = vj.find_clip(clip)?;
         let playing = self
             .playing
             .get(&layer.id)
@@ -696,7 +709,9 @@ impl GridPlay {
         if !playing {
             self.launch(vj, clip, tick);
         }
-        self.scrub(&layer.id, place, tick);
+        if !vj.flows(found) {
+            self.scrub(&layer.id, place, tick);
+        }
         Some(())
     }
 
@@ -706,7 +721,13 @@ impl GridPlay {
     /// of a still image or a generator is the clip's duration. A clip whose video is not known yet
     /// waits.
     pub fn follow(&mut self, vj: &Vj, tick: Tick, length: &dyn Fn(&str) -> Option<(f64, bool)>) {
-        let seconds = |clip: &xhape_project::vj::Clip| clip_seconds(clip, length);
+        let seconds = |clip: &xhape_project::vj::Clip| {
+            if vj.flows(clip) {
+                Some(FLOW)
+            } else {
+                clip_seconds(vj, clip, length)
+            }
+        };
         for (layer, launched) in &mut self.playing {
             let Some(layer) = vj.layers.iter().find(|l| &l.id == layer) else {
                 continue;
@@ -722,7 +743,7 @@ impl GridPlay {
                 let Some(clip) = layer.clips.iter().find(|c| c.id == id) else {
                     continue;
                 };
-                let motion = Motion::of(clip);
+                let motion = vj.motion(clip);
                 if motion != *head.motion()
                     && let Some(seconds) = seconds(clip)
                 {
@@ -756,15 +777,25 @@ impl GridPlay {
             let Some(clip) = layer.clips.iter().find(|c| &c.id == id) else {
                 continue;
             };
-            let Some(left) =
-                clip_seconds(clip, length).and_then(|seconds| head.pass_left(tick, seconds, bpm))
-            else {
+            let flows = vj.flows(clip);
+            let left = if flows {
+                let gone = tick.time.saturating_sub(launched.at).as_secs_f64();
+                Some(f64::from(clip.duration) - gone)
+            } else {
+                clip_seconds(vj, clip, length)
+                    .and_then(|seconds| head.pass_left(tick, seconds, bpm))
+            };
+            let Some(left) = left else {
                 continue;
             };
             let Some(next) = vj.autopilot_next(layer, id, autopilot_roll(&layer.id, launched.at))
             else {
                 continue;
             };
+            // Alone on its layer, a clip that flows goes on.
+            if flows && next.id == *id {
+                continue;
+            }
             // Only the end of the pass cuts these short: a count goes to zero, a clip on the tempo
             // starts on its beat, a clip that follows itself starts again with no transition, and
             // a clip still coming in would leave with a jump.
@@ -972,6 +1003,19 @@ impl GridPlay {
                     // A clock has no length either: its time is all that has gone by since the launch.
                     Some(generator) if generator.is_endless() => {
                         (elapsed.as_millis() as u64, VideoFit::Stretch)
+                    }
+                    Some(generator) if vj.flows(clip) => {
+                        let gone = head.phase(tick, FLOW) * FLOW;
+                        // A graph counts its time in 32 bits, which after some hours no longer tell a
+                        // frame from the next: it starts over after many of its loops, where they meet.
+                        let gone = match generator {
+                            Generator::Graph { patch, .. } => {
+                                let patch = vj.graphs.generator(patch)?;
+                                gone % (f64::from(patch.duration) * FLOW_LOOPS)
+                            }
+                            _ => gone,
+                        };
+                        ((gone * 1000.0) as u64, VideoFit::Stretch)
                     }
                     Some(_) => {
                         let place = head.at(tick, length)?;
@@ -1241,6 +1285,7 @@ pub fn frame_at(head: &Playhead, tick: Tick, rate: Rate, frames: u64, still: f64
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xhape_project::playhead::Motion;
     use xhape_project::vj::{Blend, Clip, Column, Deck, Layer as GridLayer, Playback};
 
     const RATE: Rate = Rate::new(25, 1);
@@ -1661,6 +1706,44 @@ mod tests {
     }
 
     #[test]
+    fn particles_should_flow_with_no_end_and_only_the_autopilot_count_their_duration() {
+        for generator in [
+            r#"{"kind":"particles"}"#,
+            r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+        ] {
+            let mut vj = grid();
+            let clip = &mut vj.layers[0].clips[1];
+            clip.generator = Some(serde_json::from_str(generator).unwrap());
+            clip.asset = String::new();
+            clip.duration = 3.0;
+            // What a show saved before may still hold of a transport.
+            clip.playback = Playback::Once;
+            clip.region.end = 0.5;
+            let mut play = GridPlay::default();
+            play.launch(&vj, "b", secs(0.0));
+            let frame = |vj: &Vj, play: &GridPlay, at| play.layers(vj, secs(at), &probe)[0].frame;
+            assert_eq!(frame(&vj, &play, 2.0), 2_000, "{generator}");
+            assert_eq!(frame(&vj, &play, 100.0), 100_000, "{generator}");
+
+            // Neither another duration nor another speed moves it from where it is.
+            vj.layers[0].clips[1].duration = 5.0;
+            vj.layers[0].clips[1].speed = 2.0;
+            play.follow(&vj, secs(100.0).into(), &|_| None);
+            assert_eq!(frame(&vj, &play, 100.0), 100_000, "{generator}");
+            assert_eq!(frame(&vj, &play, 101.0), 102_000, "{generator}");
+
+            vj.layers[0].autopilot = Autopilot::Next;
+            vj.layers[0].transition = 1.0;
+            play.launch(&vj, "b", secs(200.0));
+            assert!(!play.autopilot(&vj, secs(203.9), 0.0, &|_| None));
+            let mut alone = vj.clone();
+            alone.layers[0].clips.retain(|clip| clip.id == "b");
+            assert!(!play.autopilot(&alone, secs(210.0), 0.0, &|_| None));
+            assert!(play.autopilot(&vj, secs(204.0), 0.0, &|_| None));
+        }
+    }
+
+    #[test]
     fn a_countdown_should_stay_at_its_end_and_its_pass_be_over() {
         let mut vj = grid();
         let clip = &mut vj.layers[0].clips[1];
@@ -1724,7 +1807,7 @@ mod tests {
         live.playback = Playback::Once;
         let mut play = GridPlay::default();
         play.launch(&vj, "b", secs(0.0));
-        assert_eq!(clip_seconds(&vj.layers[0].clips[1], &|_| None), None);
+        assert_eq!(clip_seconds(&vj, &vj.layers[0].clips[1], &|_| None), None);
         // Past its duration, a clip that plays once would have ended.
         assert_eq!(play.layers(&vj, secs(100.0), &probe).len(), 1);
         // Its picture has a shape of its own: it is sized as a video's.

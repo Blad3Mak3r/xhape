@@ -559,31 +559,7 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         ));
     }
     if timed && !countdown {
-        let clip_id = id.clone();
-        out.push(
-            Row::numbers(
-                format!("{id}/duration"),
-                Word::key("vj.transport.duration"),
-                vec![
-                    Number::new(
-                        Word::raw("⏱"),
-                        f64::from(clip.duration),
-                        (0.1, 3600.0),
-                        10.0,
-                        move |value| {
-                            Some(VjOp::ClipDuration {
-                                clip: clip_id.clone(),
-                                value: value as f32,
-                            })
-                        },
-                    )
-                    .unit("s", 1)
-                    .step(1.0)
-                    .by_ratio(),
-                ],
-            )
-            .hint(Word::key("vj.transport.durationHint")),
-        );
+        out.push(duration(clip, "vj.transport.durationHint"));
     }
     let clip_id = id.clone();
     out.push(
@@ -617,6 +593,59 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     out
 }
 
+fn duration(clip: &Clip, hint: &'static str) -> Row {
+    let clip_id = clip.id.clone();
+    Row::numbers(
+        format!("{}/duration", clip.id),
+        Word::key("vj.transport.duration"),
+        vec![
+            Number::new(
+                Word::raw("⏱"),
+                f64::from(clip.duration),
+                (0.1, 3600.0),
+                10.0,
+                move |value| {
+                    Some(VjOp::ClipDuration {
+                        clip: clip_id.clone(),
+                        value: value as f32,
+                    })
+                },
+            )
+            .unit("s", 1)
+            .step(1.0)
+            .by_ratio(),
+        ],
+    )
+    .hint(Word::key(hint))
+}
+
+fn speed(clip: &Clip) -> Row {
+    let clip_id = clip.id.clone();
+    Row::numbers(
+        format!("{}/speed", clip.id),
+        Word::key("vj.transport.speed"),
+        vec![
+            Number::new(
+                Word::raw("×"),
+                f64::from(clip.speed),
+                (f64::from(MIN_SPEED), f64::from(MAX_SPEED)),
+                1.0,
+                move |value| {
+                    Some(VjOp::ClipSpeed {
+                        clip: clip_id.clone(),
+                        value: value as f32,
+                    })
+                },
+            )
+            .unit("×", 2)
+            .step(0.05)
+            .mapped(Target::ClipSpeed {
+                clip: clip.id.clone(),
+            }),
+        ],
+    )
+}
+
 /// How fast the clip plays and which part of it: what a countdown, which lasts its time, does not have.
 fn pace(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
     let id = clip.id.clone();
@@ -638,29 +667,8 @@ fn pace(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             )]),
         ));
     }
-    let clip_id = id.clone();
     let beats = matches!(clip.tempo, Tempo::Beats { .. });
-    let mut speed = Row::numbers(
-        format!("{id}/speed"),
-        Word::key("vj.transport.speed"),
-        vec![
-            Number::new(
-                Word::raw("×"),
-                f64::from(clip.speed),
-                (f64::from(MIN_SPEED), f64::from(MAX_SPEED)),
-                1.0,
-                move |value| {
-                    Some(VjOp::ClipSpeed {
-                        clip: clip_id.clone(),
-                        value: value as f32,
-                    })
-                },
-            )
-            .unit("×", 2)
-            .step(0.05)
-            .mapped(Target::ClipSpeed { clip: id.clone() }),
-        ],
-    );
+    let mut speed = speed(clip);
     if beats {
         speed = speed.hint(Word::key("vj.transport.speedOff"));
     }
@@ -806,8 +814,9 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     // Heard and not seen: it has nothing to size, place or put effects on.
     let sound = video.is_some_and(VideoAsset::is_sound);
     let endless = clip.generator.as_ref().is_some_and(Generator::is_endless);
+    let flows = vj.flows(clip);
     let mut out = Vec::new();
-    if !endless {
+    if !endless && !flows {
         let heavy = state.heavy.contains(&clip.asset);
         out.extend(transport(clip, clip.generator.is_some() || still, heavy));
     }
@@ -917,7 +926,10 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         )
         .hint(Word::key("vj.clip.timecodeHint")),
     );
-    if !endless {
+    if flows {
+        out.push(duration(clip, "vj.transport.autopilotHint"));
+        out.push(speed(clip));
+    } else if !endless {
         let clip_id = id.clone();
         let (playbacks, icons): (&[_], &'static [_]) = if clip.is_countdown() {
             (&COUNTDOWN_PLAYBACKS, &["hold", "play-once", "loop"])

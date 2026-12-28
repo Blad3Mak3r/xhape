@@ -704,7 +704,7 @@ its nodes, `inputs` as `{ node, input, name }` (a member input no inner edge fee
 refused if a patch would become invalid. An exported `.xhapegraph` keeps the groups but drops their `macro` link.
 
 A generator graph's `duration` gives new clips their initial length in seconds, from 0.1 to 3600. When absent it
-defaults to 10 seconds. A placed clip stores its own duration independently. Effect and mixer patches ignore this field.
+defaults to 10 seconds. A placed clip stores its own duration independently. For a clip made of particles (`particles`, or a graph with a `rain` node) that is only how long the autopilot leaves it on, and its `direction`, `tempo`, `region`, `cues` and `playback` are kept but do nothing. Effect and mixer patches ignore this field.
 
 A graph generator clip stores `{ "kind": "graph", "patch": "…", "values"?: { key: number }, "media"?: { node: asset } }` as its generator. The patch ID names either a
 generator in `graphs.patches` or a bundled preset with an ID under `builtin/`. A missing patch leaves the clip offline

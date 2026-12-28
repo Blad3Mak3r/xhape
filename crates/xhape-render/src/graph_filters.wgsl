@@ -119,6 +119,8 @@ fn trails_image(tex: texture_2d<f32>, past: texture_2d<f32>, uv: vec2f, decay: f
 }
 
 const RAIN_LAYERS = 4u;
+// How many phases go by before the same copies fall again.
+const RAIN_LOOPS = 256.0;
 // How far the eye is from a copy, in copies high.
 const RAIN_EYE = 4.0;
 // The most places a ray looks for the picture inside the plate.
@@ -270,12 +272,13 @@ fn rain_lit(c: vec4f, level: f32, shine: f32, light: f32) -> vec4f {
 
 // Copies of the picture falling, each `size` of the output, in layers from the nearest to the
 // farthest. A layer is a grid of columns that fall at their own speed, with a drop in `density` of
-// the cells. `phase` 1 is a whole number of rows for every column and of swings for every drop, and
-// the rows repeat after it, so the rain meets itself there. `turns` is how many times a copy
+// the cells. `phase` 1 is a whole number of rows for every column and of swings for every drop, so
+// each goes on from there; the rows repeat after RAIN_LOOPS of them, where the rain meets itself. `turns` is how many times a copy
 // turns round each axis in a phase, about, and `rock` how far it rocks about the first two. They, `thickness` and `light` stand
 // the copies in space (see `rain_copy`); at 0 they are flat pictures.
 fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32, turns: vec3f, rock: vec2f, thickness: f32, light: f32) -> vec4f {
     let turn = fract(phase);
+    let fallen = phase - RAIN_LOOPS * floor(phase / RAIN_LOOPS);
     let at = vec2f(uv.x * p.b.w, uv.y);
     let far = clamp(depth, 0.0, 1.0);
     var sum = vec4f(0.0);
@@ -296,10 +299,11 @@ fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f
             let column = floor(x) + f32(i);
             let own = rain_hash(vec3f(column, seed, 3.0));
             let rows = max(round(5.0 * near * (0.8 + 0.5 * own.x) / cell.y), 1.0);
-            let y = at.y / cell.y - turn * rows + own.y;
+            let y = at.y / cell.y - fallen * rows + own.y;
+            let lap = rows * RAIN_LOOPS;
             for (var j = -1; j <= 1; j++) {
                 let row = floor(y) + f32(j);
-                let dice = rain_hash(vec3f(column, row - rows * floor(row / rows), seed + 11.0));
+                let dice = rain_hash(vec3f(column, row - lap * floor(row / lap), seed + 11.0));
                 if dice.x >= density {
                     continue;
                 }
