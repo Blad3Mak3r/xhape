@@ -55,6 +55,7 @@ blends as other sources.
 | Kaleido Bloom | Coral stars and mint gems folded into an eight-part mandala | 15 s |
 | Glow Rings | Neon cyan and magenta rings flowing out from the centre, with a soft glow from a Bloom filter | 8 s |
 | Feedback Tunnel | A turning star that flashes on the beat and flies out as a tunnel of its own echoes (a Feedback filter) | 20 s |
+| Logo Rain | Copies of an image, such as a logo, falling at several depths, turning in 3D, over a transparent background (see [Logo Rain](#logo-rain)) | 20 s |
 | Shader Plasma | A slow plasma of overlapping sine waves in shifting colours, written as one Shader node; its colour shift and scale are controls | 12 s |
 
 In the graph editor, **New clip duration (s)** sets the starting duration of each clip you place from that generator
@@ -68,6 +69,41 @@ nodes read the show clock and audio modulation. Graph pictures are rendered on t
 removed stays in its cell and is marked offline. Its picture returns when that graph is restored.
 
 See the [Graph editor guide](vj-graph-editor.md) to copy presets, edit nodes and preview a graph.
+
+### Logo Rain
+
+Rains copies of one image. It is made for logos: a PNG with transparency or an SVG falls cut out over the layers below,
+and an image without transparency falls as whole rectangles.
+
+1. Drag **Logo Rain** from **Graph generators** to a cell and select the clip.
+2. In the clip inspector, pick the **Image** among the media of the show, or press **Import image…** to add a file.
+   Until then the clip shows nothing; its thumbnail uses Xhape's symbol to show the movement. A video works too, and
+   plays in every copy.
+
+Each clip keeps its own image, so two Logo Rain clips can show two logos.
+
+| Control | What it does |
+| --- | --- |
+| Size | The size of the nearest copies, as a share of the output. |
+| Density | How many copies there are, from none to a full sky. |
+| Depth | How much smaller, slower and dimmer the far copies are. At 0 they are all alike. |
+| Tilt | The most a copy is turned, in degrees, to either side. |
+| Sway | How much the copies swing as they fall. |
+| Turns X, Turns Y, Turns Z | How many times a copy turns round each axis in 20 seconds at normal speed, as it falls, seen in perspective. X tumbles it head over heels, Y turns it round its own upright axis, like a revolving door, and Z spins it flat, like a wheel. They add up. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 it does not turn. |
+| Rock X, Rock Y | How far the copies rock to either side of those axes, up to edge-on. With **Turns X** and **Turns Y** at 0 a logo only rocks, so it always shows its front and can be read. For Z, **Tilt** and **Sway** do this. |
+| Thickness | How deep the copies are, as if the image were cut out of a plate: at the top, half as deep as the copy is high. |
+| Light | A lamp above, to the left and in front, which shades the copies as they turn and flashes on them. At 0 the faces keep the image's own colours and only the rim is darker. |
+
+With every **Turns** and **Rock**, **Thickness** and **Light** at 0 the copies are flat pictures. Moving **Turns** on air places
+the copies anew, as each whole number is another movement. Thickness follows the transparency of the image, so an image
+without transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then
+**Density** and **Size**, if a 4K output with large copies falls behind.
+
+The rain has no end and its clip has a transport of its own: see [Clips made of particles](#clips-made-of-particles). At normal
+speed the nearest copies take about four seconds from top to bottom, the clip's **Speed** makes the rain faster or
+slower, and its **Direction** makes the copies rise. To colour or light up the logos, add effects to the clip as usual.
+
+To use the rain on something else, press **Edit a copy** in the Graph editor: the **Rain** node takes any image.
 
 ## Solid Color · `solid`
 
@@ -443,10 +479,27 @@ and faster. They move by themselves, and [the sound](#the-sound-they-draw) pushe
 | Sound push | 0 to 2 | 0.5 | How much faster they go with that band at full, in compositions a second. |
 | Sound growth | 0 to 200% | 100% | How much bigger they get with that band at full. |
 
-The sound only ever pushes them on, so they surge with each kick and never jump back. With Speed at 0 they wait for the
-sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
+The sound only ever pushes them the way they go, so they surge with each kick and never jump back. With
+Speed at 0 they wait for the sound. **Speed** and **Sound push** cannot be modulated or mapped: where a particle is comes from how long it has been
 moving, so changing either one moves them all to another place at once. Many big particles are drawn at a lower
 resolution, which their soft edges hide.
+
+### Clips made of particles
+
+Particles, [Logo Rain](#logo-rain) and any graph of your own with a **Rain** node go on for as long as their clip plays:
+they do not loop, end or start over. Their **Transport** has no strip, region or cues, and nothing happens at
+an end. It has three settings:
+
+- **Duration** is only how long the layer's [autopilot](vj-mode.md#autopilot) leaves the clip on. The cell then counts
+  down to the next clip. Without autopilot, or with no other clip to go to, the particles go on.
+- **Speed** makes them all faster or slower, and moving it never makes them jump.
+- **Direction** has the buttons of any clip, which here move the generator: backwards makes the rain rise and Particles
+  go against their Flow, pause holds them still and forwards lets them go on. They turn round where they are, with no
+  jump, and the sound pushes Particles the way they go. Random slices cannot be chosen, as there is nothing to cut.
+  A pause does not stop the autopilot, which counts the Duration all the same.
+
+An envelope that follows the clip runs once in each Duration. A show saved before keeps the transport its clips had in
+the file, but only their speed, duration and direction count, and one in random slices plays forwards.
 
 ### The sound they draw
 

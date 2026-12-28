@@ -329,7 +329,7 @@ const STANDARD: [&str; 16] = [
 ];
 
 /// The words of the graphs built in.
-const GRAPH_WORDS: [(&str, &str); 23] = [
+const GRAPH_WORDS: [(&str, &str); 24] = [
     ("builtin/line-weave", "vj.generator.lineWeave"),
     ("builtin/chromatic-drift", "vj.generator.chromaticDrift"),
     ("builtin/radial-rings", "vj.generator.radialRings"),
@@ -347,6 +347,7 @@ const GRAPH_WORDS: [(&str, &str); 23] = [
     ("builtin/kaleido-bloom", "vj.generator.kaleidoBloom"),
     ("builtin/glow-rings", "vj.generator.glowRings"),
     ("builtin/feedback-tunnel", "vj.generator.feedbackTunnel"),
+    ("builtin/logo-rain", "vj.generator.logoRain"),
     ("builtin/shader-plasma", "vj.generator.shaderPlasma"),
     ("builtin/wipe", "vj.mixer.wipe"),
     ("builtin/noise-dissolve", "vj.mixer.noiseDissolve"),
@@ -405,6 +406,7 @@ pub fn generators(vj: &Vj) -> Vec<Entry> {
             Generator::Graph {
                 patch: patch.id.clone(),
                 values: Default::default(),
+                media: Default::default(),
             },
             graph_word(&patch.id, &patch.name),
         )

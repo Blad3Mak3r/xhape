@@ -336,7 +336,9 @@ the end of the pass when:
 A clip is always let in before it leaves: when **T** is more than half of the pass, the next transition starts once the
 one running ends, or at the end of the pass if that comes first.
 
-A pass is one trip through the clip's region: a video's end, or a still image's or a generator's **Duration**. With
+A pass is one trip through the clip's region: a video's end, or a still image's or a generator's **Duration**. A clip
+[made of particles](vj-generators.md#clips-made-of-particles) has no end, and gives way once it has been on for its
+Duration, whatever its speed; alone on its layer it goes on without starting again. With
 **Loop** the layer moves on at the end of each pass, with **Once** when the clip ends, with ping-pong after the full trip
 there and back, and with a beat **Tempo** at the end of its beats. A paused clip never ends. A layer with an autopilot
 shows a small **AP** badge in its strip. Launching a clip by hand still works; stopping the layer (**X** or the eject

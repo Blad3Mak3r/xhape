@@ -47,6 +47,8 @@ const TEXT_WIDTH: u32 = 1920;
 pub struct Moment<'a> {
     /// How long ago the clip was launched.
     pub elapsed: Duration,
+    /// How many seconds particles have flowed, in place of `elapsed`: less than 0 once they went backwards for longer.
+    pub flowed: Option<f64>,
     /// How long the clip lasts, which an animated text leaves at the end of; zero for what has no end.
     pub length: Duration,
     /// The beats the grid's clock has counted, which a text block's lines step on.
@@ -889,6 +891,7 @@ mod tests {
     pub(super) fn at(ms: u64) -> Moment<'static> {
         Moment {
             elapsed: Duration::from_millis(ms),
+            flowed: None,
             length: Duration::from_secs(10),
             beats: 0.0,
             size: (160, 90),

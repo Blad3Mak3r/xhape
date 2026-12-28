@@ -107,6 +107,7 @@ fn graph_duration_is_copied_at_placement_and_round_trips_independently() {
         generator: Generator::Graph {
             patch: patch.into(),
             values: Default::default(),
+            media: Default::default(),
         },
         layer: "g1".into(),
         column: column.into(),
@@ -177,7 +178,7 @@ fn bundled_graph_clips_and_a_custom_copy_survive_reopening_the_show() {
     let (mut project, mut new_id) = vj_project();
     project.videos.clear();
     let presets = generator_presets();
-    assert_eq!(presets.len(), 15);
+    assert_eq!(presets.len(), 16);
     for (index, preset) in presets.iter().enumerate() {
         run(
             &mut project,
@@ -185,9 +186,10 @@ fn bundled_graph_clips_and_a_custom_copy_survive_reopening_the_show() {
                 generator: Generator::Graph {
                     patch: preset.id.clone(),
                     values: Default::default(),
+                    media: Default::default(),
                 },
-                layer: format!("g{}", index / 5 + 1),
-                column: format!("g{}", index % 5 + 5),
+                layer: format!("g{}", index / 6 + 1),
+                column: format!("g{}", index % 6 + 5),
             },
             &mut new_id,
         );
@@ -201,6 +203,7 @@ fn bundled_graph_clips_and_a_custom_copy_survive_reopening_the_show() {
             generator: Generator::Graph {
                 patch: custom.id.clone(),
                 values: Default::default(),
+                media: Default::default(),
             },
             layer: "g3".into(),
             column: "g10".into(),

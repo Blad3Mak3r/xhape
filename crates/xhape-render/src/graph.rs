@@ -878,7 +878,7 @@ pub(crate) fn emit<'a>(
                 "return {name}_pixel(uv) * clamp({}, 0.0, 1.0);",
                 scalar("opacity")
             ),
-            Blur | Bloom | Edges | Sharpen | Feedback | Trails => match filter {
+            Blur | Bloom | Edges | Sharpen | Rain | Feedback | Trails => match filter {
                 Some((id, step)) if id == node.id => {
                     crate::graph_passes::filter_body(node.kind, step, &scalar)
                 }
@@ -1393,7 +1393,8 @@ mod tests {
         assert!(pixels.contains(&background));
         assert!(pixels.iter().any(|pixel| *pixel != background));
         let mut starting_frames = Vec::new();
-        for preset in presets {
+        // One that shows media is empty without it.
+        for preset in presets.iter().filter(|p| p.media_nodes().is_empty()) {
             let first = draw(&mut screen, preset, 0.0);
             let (pixels, _) = first.as_chunks::<4>();
             assert!(
@@ -2299,7 +2300,7 @@ mod tests {
     #[test]
     fn the_shaders_of_graphs_with_filters_validate_and_mixers_refuse_filters() {
         use NodeKind::*;
-        for kind in [Blur, Bloom, Edges, Sharpen, Feedback, Trails] {
+        for kind in [Blur, Bloom, Edges, Sharpen, Rain, Feedback, Trails] {
             validate_graph(&white_bar(Some(kind))).unwrap_or_else(|err| panic!("{kind:?}: {err}"));
             let mut effect = patch(PatchKind::Effect, &[InputA, kind], &[(0, 1, "image")]);
             effect.id = "effect".into();
@@ -2379,6 +2380,45 @@ mod tests {
             [0, 0, 0],
             "no edge inside the bar"
         );
+    }
+
+    #[test]
+    fn gpu_rain_falls_and_meets_itself_after_many_phases() {
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let mut rain = white_bar(Some(NodeKind::Rain));
+        let mut drawn = |values: &[(&str, f32)]| {
+            for (name, value) in values {
+                rain.nodes[2].values.insert((*name).into(), *value);
+            }
+            validate_graph(&rain).unwrap();
+            filter_frame(&mut screen, &rain, &BTreeMap::new(), (1, 0.0))
+        };
+        let lit = |frame: &[u8]| frame.chunks(4).filter(|pixel| pixel[0] > 128).count();
+        let start = drawn(&[("size", 0.3), ("tilt", 0.0), ("sway", 0.0)]);
+        assert!(lit(&start) > 50, "{} pixels lit", lit(&start));
+        assert_ne!(drawn(&[("phase", 0.01)]), start);
+        assert_ne!(drawn(&[("phase", 1.0)]), start, "others fall");
+        assert_eq!(drawn(&[("phase", 256.0)]), start);
+        assert_eq!(drawn(&[("phase", -512.0)]), start);
+        // A thick copy shows its rim beside its face.
+        let thick = drawn(&[("thickness", 1.0)]);
+        assert!(lit(&thick) > lit(&start), "{} pixels lit", lit(&thick));
+        // Copies that turn and rock come round to the same picture too.
+        for (axis, most) in [
+            ("turnsX", 3.0),
+            ("turnsY", 3.0),
+            ("turnsZ", 3.0),
+            ("rockX", 1.0),
+            ("rockY", 1.0),
+        ] {
+            let turned = drawn(&[(axis, most), ("phase", 0.0)]);
+            assert_ne!(turned, thick, "{axis}");
+            assert_eq!(drawn(&[("phase", 256.0)]), turned, "{axis}");
+            assert_eq!(drawn(&[(axis, 0.0), ("phase", 0.0)]), thick, "{axis}");
+        }
+        assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);
     }
 
     #[test]

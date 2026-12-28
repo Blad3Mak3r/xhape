@@ -249,9 +249,27 @@ fn waiting() -> Swatch {
     WAITING.clone()
 }
 
+/// What the Media nodes show in a sketch, which cannot open the files of the show: the side of a
+/// square picture of Xhape's own symbol, and its pixels.
+fn stand_in() -> &'static (u32, Vec<u8>) {
+    static SYMBOL: LazyLock<(u32, Vec<u8>)> = LazyLock::new(|| {
+        let side = SIZE.1 * 2;
+        let drawing = include_bytes!("../../../../branding/xhape-symbol.svg");
+        let pixels = xhape_svg::Svg::from_data(drawing).map_or_else(
+            |err| {
+                log::warn!("the sketches of media have no picture: {err}");
+                vec![0; (side * side * 4) as usize]
+            },
+            |svg| svg.rasterise(side, side, true),
+        );
+        (side, pixels)
+    });
+    &SYMBOL
+}
+
 fn graph(screen: &mut xhape_render::Screen, patch: &Patch, values: &Values) -> Option<Swatch> {
     use xhape_render::{
-        Blend, Effects, GraphSource, Item, Picture, Pixels, Post, Time, validate_graph,
+        Blend, Effects, GraphMedia, GraphSource, Item, Picture, Pixels, Post, Time, validate_graph,
     };
     validate_graph(patch)
         .inspect_err(|err| log::warn!("the graph {} has no picture: {err}", patch.id))
@@ -271,6 +289,19 @@ fn graph(screen: &mut xhape_render::Screen, patch: &Patch, values: &Values) -> O
         narrow: [0.6; 6],
     };
     screen.forget_capture_history();
+    let (side, symbol) = stand_in();
+    let media: Vec<GraphMedia<'_>> = patch
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Media)
+        .map(|node| GraphMedia {
+            node: &node.id,
+            id: 1,
+            width: *side,
+            height: *side,
+            pixels: Pixels::Rgba(symbol),
+        })
+        .collect();
     let mut picture = None;
     for frame in 1..=frames {
         let seconds = GRAPH_SECONDS - f64::from(frames - frame) / 30.0;
@@ -287,7 +318,7 @@ fn graph(screen: &mut xhape_render::Screen, patch: &Patch, values: &Values) -> O
                 patch,
                 values,
                 time,
-                media: &[],
+                media: &media,
             }),
             graph_effects: None,
             projection: None,
@@ -374,6 +405,7 @@ fn drawn(generator: &Generator) -> Swatch {
     }
     let sound = music();
     let moment = Moment {
+        flowed: None,
         // A countdown shows the whole of its time.
         elapsed: match generator {
             Generator::Countdown { .. } => Duration::ZERO,
@@ -599,6 +631,7 @@ mod tests {
         let missing = Generator::Graph {
             patch: "gone".into(),
             values: Values::default(),
+            media: Default::default(),
         };
         assert_eq!(swatch(&missing, &Library::default()), waiting());
     }
@@ -609,6 +642,7 @@ mod tests {
         let graph = |patch: &str| Generator::Graph {
             patch: patch.into(),
             values: Values::default(),
+            media: Default::default(),
         };
         let library = Library::default();
         assert_eq!(swatch(&graph("builtin/voronoi-cells"), &library), waiting());
@@ -657,6 +691,7 @@ mod tests {
             let generator = Generator::Graph {
                 patch: patch.id.clone(),
                 values: Values::default(),
+                media: Default::default(),
             };
             let sketch = finished(&generator, &Library::default());
             assert_ne!(sketch, waiting(), "{}", patch.id);

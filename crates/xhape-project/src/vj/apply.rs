@@ -417,12 +417,15 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
                 )));
             }
             let generator = generator.tidy();
-            // A modulation of a number the new kind of generator does not have goes with it.
-            clip.modulation.retain(|field, _| {
-                field
-                    .strip_prefix(crate::vj_modulation::GENERATOR_FIELD)
-                    .is_none_or(|name| generator.numbers().contains(&name))
-            });
+            // A modulation of a number the new kind of generator does not have goes with it; those
+            // of a graph's controls are for `vj_graph::tidy`, which knows the graph.
+            if !matches!(generator, Generator::Graph { .. }) {
+                clip.modulation.retain(|field, _| {
+                    field
+                        .strip_prefix(crate::vj_modulation::GENERATOR_FIELD)
+                        .is_none_or(|name| generator.numbers().contains(&name))
+                });
+            }
             let before = clip.is_countdown();
             clip.generator = Some(generator);
             clip.follow_time(before);

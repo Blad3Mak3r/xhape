@@ -501,6 +501,11 @@ const DIRECTIONS: [(Direction, &str); 4] = [
     (Direction::Random, "random"),
 ];
 
+/// The place of the random slices in `DIRECTIONS`.
+const RANDOM: usize = 3;
+
+const DIRECTION_ICONS: &[&str] = &["play-back", "pause", "play", "shuffle"];
+
 const PLAYBACKS: [(Playback, &str); 3] = [
     (Playback::Loop, "loop"),
     (Playback::Once, "once"),
@@ -559,62 +564,99 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         ));
     }
     if timed && !countdown {
-        let clip_id = id.clone();
-        out.push(
-            Row::numbers(
-                format!("{id}/duration"),
-                Word::key("vj.transport.duration"),
-                vec![
-                    Number::new(
-                        Word::raw("⏱"),
-                        f64::from(clip.duration),
-                        (0.1, 3600.0),
-                        10.0,
-                        move |value| {
-                            Some(VjOp::ClipDuration {
-                                clip: clip_id.clone(),
-                                value: value as f32,
-                            })
-                        },
-                    )
-                    .unit("s", 1)
-                    .step(1.0)
-                    .by_ratio(),
-                ],
-            )
-            .hint(Word::key("vj.transport.durationHint")),
-        );
+        out.push(duration(clip, "vj.transport.durationHint"));
     }
-    let clip_id = id.clone();
-    out.push(
-        segments(
-            format!("{id}/direction"),
-            "vj.transport.direction",
-            &keyed(
-                "vj.transport.direction",
-                if countdown {
-                    &COUNTDOWN_DIRECTIONS
-                } else {
-                    &DIRECTIONS
-                },
-            ),
-            clip.direction,
-            move |direction| VjOp::ClipDirection {
-                clip: clip_id.clone(),
-                direction,
-            },
-        )
-        .icons(if countdown {
-            &["pause", "play"]
-        } else {
-            &["play-back", "pause", "play", "shuffle"]
-        }),
-    );
+    out.push(if countdown {
+        direction(clip, clip.direction, &COUNTDOWN_DIRECTIONS).icons(&["pause", "play"])
+    } else {
+        direction(clip, clip.direction, &DIRECTIONS).icons(DIRECTION_ICONS)
+    });
     if !countdown {
         out.extend(pace(clip, timed, heavy));
     }
     out.push(cues(clip));
     out
+}
+
+fn duration(clip: &Clip, hint: &'static str) -> Row {
+    let clip_id = clip.id.clone();
+    Row::numbers(
+        format!("{}/duration", clip.id),
+        Word::key("vj.transport.duration"),
+        vec![
+            Number::new(
+                Word::raw("⏱"),
+                f64::from(clip.duration),
+                (0.1, 3600.0),
+                10.0,
+                move |value| {
+                    Some(VjOp::ClipDuration {
+                        clip: clip_id.clone(),
+                        value: value as f32,
+                    })
+                },
+            )
+            .unit("s", 1)
+            .step(1.0)
+            .by_ratio(),
+        ],
+    )
+    .hint(Word::key(hint))
+}
+
+/// The transport of a clip made of particles, which has no strip as it has no end: the same buttons turn its flow round
+/// or hold it, `now` being how it goes, and it has no slices to play at random.
+fn flow_transport(clip: &Clip, now: Direction) -> Vec<Row> {
+    vec![
+        section(&format!("{}/transport", clip.id), "vj.transport.title"),
+        duration(clip, "vj.transport.autopilotHint"),
+        direction(clip, now, &DIRECTIONS)
+            .icons(DIRECTION_ICONS)
+            .off(&[RANDOM]),
+        speed(clip),
+    ]
+}
+
+/// Which way the clip plays, `now` being the one shown as chosen.
+fn direction(clip: &Clip, now: Direction, ways: &[(Direction, &str)]) -> Row {
+    let clip_id = clip.id.clone();
+    segments(
+        format!("{}/direction", clip.id),
+        "vj.transport.direction",
+        &keyed("vj.transport.direction", ways),
+        now,
+        move |direction| VjOp::ClipDirection {
+            clip: clip_id.clone(),
+            direction,
+        },
+    )
+}
+
+fn speed(clip: &Clip) -> Row {
+    let clip_id = clip.id.clone();
+    Row::numbers(
+        format!("{}/speed", clip.id),
+        Word::key("vj.transport.speed"),
+        vec![
+            Number::new(
+                Word::raw("×"),
+                f64::from(clip.speed),
+                (f64::from(MIN_SPEED), f64::from(MAX_SPEED)),
+                1.0,
+                move |value| {
+                    Some(VjOp::ClipSpeed {
+                        clip: clip_id.clone(),
+                        value: value as f32,
+                    })
+                },
+            )
+            .unit("×", 2)
+            .step(0.05)
+            .mapped(Target::ClipSpeed {
+                clip: clip.id.clone(),
+            }),
+        ],
+    )
 }
 
 /// How fast the clip plays and which part of it: what a countdown, which lasts its time, does not have.
@@ -638,29 +680,8 @@ fn pace(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
             )]),
         ));
     }
-    let clip_id = id.clone();
     let beats = matches!(clip.tempo, Tempo::Beats { .. });
-    let mut speed = Row::numbers(
-        format!("{id}/speed"),
-        Word::key("vj.transport.speed"),
-        vec![
-            Number::new(
-                Word::raw("×"),
-                f64::from(clip.speed),
-                (f64::from(MIN_SPEED), f64::from(MAX_SPEED)),
-                1.0,
-                move |value| {
-                    Some(VjOp::ClipSpeed {
-                        clip: clip_id.clone(),
-                        value: value as f32,
-                    })
-                },
-            )
-            .unit("×", 2)
-            .step(0.05)
-            .mapped(Target::ClipSpeed { clip: id.clone() }),
-        ],
-    );
+    let mut speed = speed(clip);
     if beats {
         speed = speed.hint(Word::key("vj.transport.speedOff"));
     }
@@ -806,8 +827,11 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     // Heard and not seen: it has nothing to size, place or put effects on.
     let sound = video.is_some_and(VideoAsset::is_sound);
     let endless = clip.generator.as_ref().is_some_and(Generator::is_endless);
+    let flows = vj.flows(clip);
     let mut out = Vec::new();
-    if !endless {
+    if flows {
+        out.extend(flow_transport(clip, vj.motion(clip).direction));
+    } else if !endless {
         let heavy = state.heavy.contains(&clip.asset);
         out.extend(transport(clip, clip.generator.is_some() || still, heavy));
     }
@@ -917,7 +941,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         )
         .hint(Word::key("vj.clip.timecodeHint")),
     );
-    if !endless {
+    if !endless && !flows {
         let clip_id = id.clone();
         let (playbacks, icons): (&[_], &'static [_]) = if clip.is_countdown() {
             (&COUNTDOWN_PLAYBACKS, &["hold", "play-once", "loop"])
@@ -971,7 +995,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             &state.open,
             &state.cameras,
         );
-        settings.extend(graph::clip(vj, clip, state));
+        settings.extend(graph::clip(vj, videos, clip, state));
         if !settings.is_empty() {
             out.push(section(
                 &format!("{id}/generator-section"),

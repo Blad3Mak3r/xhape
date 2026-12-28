@@ -38,7 +38,7 @@ pub(super) fn hash(generator: &Generator, moment: Moment<'_>, hash: &mut impl Ha
         Generator::Particles {
             speed, band, push, ..
         } => {
-            ((travel(*speed, *push, sound.travel[*band as usize], moment) * 4096.0) as u64)
+            ((travel(*speed, *push, sound.travel[*band as usize], moment) * 4096.0) as i64)
                 .hash(hash);
             ((sound.levels[*band as usize] * 256.0) as u16).hash(hash);
         }
@@ -191,9 +191,14 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
     }
 }
 
+/// How many times particles have gone across before the launch, so that going backwards never comes to a time before
+/// the first: enough for years.
+const CROSSED: f64 = 4_294_967_296.0;
+
 /// How far particles have gone since the launch, in compositions: by themselves, and with the sound.
 fn travel(speed: f32, push: f32, heard: f64, moment: Moment<'_>) -> f64 {
-    moment.elapsed.as_secs_f64() * f64::from(speed) + heard * f64::from(push)
+    let seconds = moment.flowed.unwrap_or(moment.elapsed.as_secs_f64());
+    seconds * f64::from(speed) + heard * f64::from(push)
 }
 
 /// The spectrum in `bars` levels, each the loudest of the points it covers, times `gain`.
@@ -368,7 +373,7 @@ impl Swarm {
         // What it keeps for its whole life: the far ones are smaller and slower.
         let [depth, start, turn, other] = random(id, u64::MAX);
         let near = 0.4 + 0.6 * depth;
-        let gone = self.travel * f64::from(near) + f64::from(start);
+        let gone = self.travel * f64::from(near) + f64::from(start) + CROSSED;
         let radius = self.radius * near;
         if self.flow == ParticleFlow::Drift {
             // Two slow waves whose paces do not match, so it hardly ever takes the same way twice.
@@ -466,6 +471,7 @@ mod tests {
     fn at(sound: &Sound, millis: u64) -> Moment<'_> {
         Moment {
             elapsed: Duration::from_millis(millis),
+            flowed: None,
             length: Duration::ZERO,
             beats: 0.0,
             size: SIZE,
@@ -597,6 +603,37 @@ mod tests {
         let mut other = Sound::default();
         other.levels[1] = 1.0;
         assert_eq!(still.rgba, drawn(&particles, at(&other, 0)).rgba);
+    }
+
+    #[test]
+    fn particles_should_go_back_the_way_they_came_and_on_from_before_the_launch() {
+        let particles = generator(serde_json::json!({ "kind": "particles" }));
+        let quiet = Sound::default();
+        let gone = |seconds| {
+            let moment = Moment {
+                flowed: Some(seconds),
+                ..at(&quiet, 0)
+            };
+            drawn(&particles, moment)
+        };
+        assert_eq!(gone(2.0).rgba, drawn(&particles, at(&quiet, 2_000)).rgba);
+        assert_ne!(gone(-2.0).rgba, gone(0.0).rgba);
+        assert!(lit(&gone(-1000.0)) > 100);
+        // Across the launch they move as little as at any other time.
+        let swarm = |travel| Swarm {
+            count: 1,
+            radius: 0.01,
+            softness: 0.0,
+            flow: ParticleFlow::Up,
+            travel,
+            colours: Between([0; 3], [0; 3]),
+        };
+        let (before, after) = (
+            swarm(-0.001).particle(3, 1.8),
+            swarm(0.001).particle(3, 1.8),
+        );
+        assert_eq!(before.0, after.0);
+        assert!((0.0..0.01).contains(&(before.1 - after.1)));
     }
 
     #[test]

@@ -884,6 +884,7 @@ export global Words {
         if key == "vj.generator.kaleidoBloom" { return @tr("vj.generator.kaleidoBloom" => "Kaleido Bloom"); }
         if key == "vj.generator.glowRings" { return @tr("vj.generator.glowRings" => "Glow Rings"); }
         if key == "vj.generator.feedbackTunnel" { return @tr("vj.generator.feedbackTunnel" => "Feedback Tunnel"); }
+        if key == "vj.generator.logoRain" { return @tr("vj.generator.logoRain" => "Logo Rain"); }
         if key == "vj.generator.shaderPlasma" { return @tr("vj.generator.shaderPlasma" => "Shader Plasma"); }
         if key == "vj.generator.liveInput" { return @tr("vj.generator.liveInput" => "Live input"); }
         if key == "vj.generator.outline" { return @tr("vj.generator.outline" => "Outline"); }
@@ -1104,6 +1105,7 @@ export global Words {
         if key == "graph.node.bloom" { return @tr("graph.node.bloom" => "Bloom"); }
         if key == "graph.node.edges" { return @tr("graph.node.edges" => "Edge detect"); }
         if key == "graph.node.sharpen" { return @tr("graph.node.sharpen" => "Sharpen"); }
+        if key == "graph.node.rain" { return @tr("graph.node.rain" => "Rain"); }
         if key == "graph.node.feedback" { return @tr("graph.node.feedback" => "Feedback"); }
         if key == "graph.node.trails" { return @tr("graph.node.trails" => "Trails"); }
         if key == "graph.node.shader" { return @tr("graph.node.shader" => "Shader"); }
@@ -1188,6 +1190,16 @@ export global Words {
         if key == "graph.input.strength" { return @tr("graph.input.strength" => "Strength"); }
         if key == "graph.input.zoom" { return @tr("graph.input.zoom" => "Zoom"); }
         if key == "graph.input.decay" { return @tr("graph.input.decay" => "Decay"); }
+        if key == "graph.input.size" { return @tr("graph.input.size" => "Size"); }
+        if key == "graph.input.depth" { return @tr("graph.input.depth" => "Depth"); }
+        if key == "graph.input.tilt" { return @tr("graph.input.tilt" => "Tilt"); }
+        if key == "graph.input.sway" { return @tr("graph.input.sway" => "Sway"); }
+        if key == "graph.input.turnsX" { return @tr("graph.input.turnsX" => "Turns X"); }
+        if key == "graph.input.turnsY" { return @tr("graph.input.turnsY" => "Turns Y"); }
+        if key == "graph.input.turnsZ" { return @tr("graph.input.turnsZ" => "Turns Z"); }
+        if key == "graph.input.rockX" { return @tr("graph.input.rockX" => "Rock X"); }
+        if key == "graph.input.rockY" { return @tr("graph.input.rockY" => "Rock Y"); }
+        if key == "graph.input.light" { return @tr("graph.input.light" => "Light"); }
         if key == "graph.option.sine" { return @tr("graph.option.sine" => "Sine"); }
         if key == "graph.option.triangle" { return @tr("graph.option.triangle" => "Triangle"); }
         if key == "graph.option.sawUp" { return @tr("graph.option.sawUp" => "Saw up"); }
@@ -1871,6 +1883,7 @@ export global Words {
         if key == "vj.convert.action" { return @tr("vj.convert.action" => "Convert"); }
         if key == "vj.transport.heavyCodec" { return @tr("vj.transport.heavyCodec" => "This video is compressed for forward play only, so playing it backwards or fast is heavy and can stutter. A HAP copy of the video plays backwards and fast smoothly."); }
         if key == "vj.transport.durationHint" { return @tr("vj.transport.durationHint" => "How long this image or generator lasts, in seconds: the length the region, cues, loop, once and tempo run over."); }
+        if key == "vj.transport.autopilotHint" { return @tr("vj.transport.autopilotHint" => "How long the layer's autopilot leaves this clip on, in seconds. The particles have no end: without autopilot they go on until another clip replaces them."); }
         if key == "vj.transport.countdown" { return @tr("vj.transport.countdown" => "This clip lasts the time it counts down, set in Time below. Its speed and region are fixed."); }
         if key == "vj.transport.region" { return @tr("vj.transport.region" => "Region"); }
         return Words.label-vj-library(key);

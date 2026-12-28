@@ -342,6 +342,9 @@ impl VjEditor {
                 let path = path.clone();
                 self.load_lut(effect.clone(), || Some(path));
             }
+            Do::ImportGraphImage { clip, node } => {
+                self.import_graph_image(clip.clone(), node.clone());
+            }
             Do::OpenLutFolder => self.background(xhape_app::App::vj_lut_folder, |_, folder| {
                 let opened = folder
                     .map_err(|err| err.to_string())
@@ -372,6 +375,33 @@ impl VjEditor {
                     editor.data().set_message(editor.told(&err).into());
                 }
                 None => {}
+            },
+        );
+    }
+
+    /// Picks an image file, adds it to the media and shows it in the Media node `node` of the graph of `clip`, all
+    /// as one edit.
+    fn import_graph_image(self: &Rc<Self>, clip: String, node: String) {
+        let before = self.state.borrow().document.project().clone();
+        let project = before.clone();
+        self.background(
+            move |app| {
+                let path = rfd::FileDialog::new()
+                    .add_filter("Image", xhape_project::media::IMAGE_EXTENSIONS)
+                    .pick_file()?;
+                let state = app.vj_import_graph_image(project, &path, &clip, &node);
+                Some(state.map_err(|err| err.to_string()))
+            },
+            move |editor, state| {
+                let message = match state {
+                    None => return,
+                    Some(Ok(_)) if editor.state.borrow().document.project() != &before => {
+                        editor.say("prefs.importChanged")
+                    }
+                    Some(Ok(state)) => return editor.media_changed(state),
+                    Some(Err(err)) => editor.told(&err),
+                };
+                editor.data().set_message(message.into());
             },
         );
     }

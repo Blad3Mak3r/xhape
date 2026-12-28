@@ -95,7 +95,7 @@ Para crear patrones, añade **Anillos**, **Damero**, **Ondas**, **Espiral** o **
 
 ### Filtros y retroalimentación
 
-Un grafo sin filtros se dibuja en un solo paso, en el que cada nodo trabaja sobre un único píxel. Un **filtro** necesita a sus vecinos (**Desenfoque**, **Resplandor**, **Detección de bordes**, **Enfoque**) o los fotogramas anteriores (**Retroalimentación**, **Estelas**), así que el grafo se corta en cada uno: lo que lo alimenta se dibuja antes en una imagen propia, del tamaño de la salida, el filtro trabaja sobre ella y los nodos siguientes leen su imagen. Cada rama tiene su propio límite de muestras repetidas, así que un filtro también reinicia la cuenta.
+Un grafo sin filtros se dibuja en un solo paso, en el que cada nodo trabaja sobre un único píxel. Un **filtro** necesita a sus vecinos (**Desenfoque**, **Resplandor**, **Detección de bordes**, **Enfoque**, **Lluvia**) o los fotogramas anteriores (**Retroalimentación**, **Estelas**), así que el grafo se corta en cada uno: lo que lo alimenta se dibuja antes en una imagen propia, del tamaño de la salida, el filtro trabaja sobre ella y los nodos siguientes leen su imagen. Cada rama tiene su propio límite de muestras repetidas, así que un filtro también reinicia la cuenta.
 
 - Los filtros funcionan en generadores y efectos. El grafo del mezclador es de un solo paso por ahora, y Xhape rechaza un filtro allí con "filters are not available in mixer graphs yet".
 - Un grafo puede usar hasta 8 filtros que lleguen a su salida. Los nodos sueltos no cuentan.
@@ -144,6 +144,8 @@ Un grafo generador puede traer una imagen de fuera con tres nodos y tratarla com
 - **Medio** reproduce un vídeo, o muestra una imagen o un SVG, de los medios del proyecto (**Archivo → Medios…** los lista). Elígelo en el Inspector. **Velocidad** (1 es normal) y **Desfase** (segundos) fijan dónde está el vídeo en el tiempo del clip: reproduce el fotograma `(tiempo × velocidad + desfase)` y vuelve a empezar al terminar. Son números que fijas o expones como controles; no se pueden conectar.
 - **Entrada en vivo** muestra la imagen más reciente de una cámara, una capturadora o una fuente NDI o Spout, elegida en el Inspector. Se abre en el formato predeterminado del dispositivo, y un dispositivo que usan varios nodos o clips se abre una sola vez.
 - **Texto** dibuja un bloque de texto: el texto, su tamaño (una fracción de la altura de la imagen), color, alineación y fuente. Es el mismo bloque que el generador **Texto**, en el centro de la imagen y en negrita.
+
+Un clip puede mostrar otro archivo en cada nodo **Medio** de su grafo: elígelo como **Imagen** en el inspector del clip, o impórtalo allí. Hasta entonces el clip muestra lo que tiene el nodo, así que un mismo grafo sirve para muchos clips, cada uno con su imagen. **Lluvia de logotipos** funciona así.
 
 Cada uno tiene una entrada **Opacidad**, que puedes conectar, y la imagen se ajusta a la salida conservando su proporción, sin nada alrededor. Un archivo sin conexión, un medio que el proyecto ya no tiene o un dispositivo desconectado no muestran nada (una imagen transparente) y nunca dan error. El grafo guarda solo el id del medio o el nombre del dispositivo, así que un archivo `.xhapegraph` los conserva tal cual y no muestra nada en un proyecto que no tenga ese medio.
 
@@ -285,6 +287,7 @@ Los filtros no forman parte del grafo del mezclador: úsalos en generadores y ef
 | **Resplandor** | `bloom` | Imagen, Umbral, Radio, Intensidad | Devuelve a la imagen un brillo de lo que supera el Umbral (en la escala de los pasos de color), desenfocado según el Radio (un porcentaje de la altura, de 0 a 10) y con la Intensidad indicada. |
 | **Detección de bordes** | `edges` | Imagen, Fuerza | Dibuja los contornos de Imagen como luz blanca sobre transparente: un filtro Sobel sobre su brillo y su transparencia. Con Fuerza 1 un borde duro es blanco pleno; hasta 4 resalta los débiles. Usa Tinte o Mapa de degradado para darle color. |
 | **Enfoque** | `sharpen` | Imagen, Cantidad | Suma la diferencia entre Imagen y un desenfoque de un píxel, Cantidad veces. Con 0 Imagen queda como está. |
+| **Lluvia** | `rain` | Imagen, Fase, Tamaño, Densidad, Profundidad, Inclinación, Balanceo, Vueltas X, Vueltas Y, Vueltas Z, Vaivén X, Vaivén Y, Grosor, Luz | Dibuja muchas copias de Imagen cayendo sobre transparente. Fase es cuánto han caído: conéctale Tiempo a través de Multiplicar, y cada número entero es otro tramo de la misma lluvia, que sigue sin saltos y solo se repite después de 256. Un clip de un grafo con este nodo no tiene final (consulta [Clips made of particles](./vj-generators.md#clips-made-of-particles)). Tamaño es la fracción de la salida que ocupa una copia cercana, Densidad cuántas hay, Profundidad cuánto más pequeñas, lentas y tenues son las lejanas, Inclinación lo máximo que gira una copia, en grados, y Balanceo cuánto oscilan. Vueltas X, Y y Z son cuántas veces, más o menos, gira cada una sobre ese eje en una fase entera (de cabeza, sobre su eje vertical y en plano), Vaivén X e Y cuánto oscilan sobre él, Grosor las recorta de una plancha que sigue la transparencia de Imagen y Luz las sombrea; a 0, su valor inicial, las copias son planas. |
 
 ### Retroalimentación y estelas
 
@@ -319,7 +322,7 @@ Estos dos recuerdan lo que dibujaron en el fotograma anterior. Consulta [Filtros
 2. Selecciona **Instancias** y cambia **Columnas** de `16` a `8` para duplicar el espacio entre líneas. Comprueba el resultado en la previsualización.
 3. Cambia el nombre del borrador y pulsa **Aplicar grafo**. Tanto el original como tu generador aparecen en **Generadores → Generadores de grafo**. Arrastra tu versión a una celda para usarla.
 
-Prueba **Deriva cromática** para experimentar con el color. Sus cuatro nodos de **Color uniforme** alimentan dos nodos de **Degradado**. Cambia un color para verlo enseguida en la mezcla. La [referencia de generadores](./vj-generators.md#graph-graph) recoge los quince presets incluidos.
+Prueba **Deriva cromática** para experimentar con el color. Sus cuatro nodos de **Color uniforme** alimentan dos nodos de **Degradado**. Cambia un color para verlo enseguida en la mezcla. La [referencia de generadores](./vj-generators.md#graph-graph) recoge los dieciséis presets incluidos.
 
 ## Importar shaders ISF
 

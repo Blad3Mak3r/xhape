@@ -13,6 +13,7 @@ use xhape_project::playhead::Tick;
 use xhape_project::generator::{Background, Generator, LiveSource};
 use xhape_project::graph::{Library, NodeMedia, Patch};
 use xhape_project::vj::Vj;
+use xhape_project::vj_modulation::{Band, Sound};
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
@@ -132,14 +133,25 @@ fn belongs(key: &str, clip: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The graph `generator` draws, with the media its clip picked.
+fn clip_graph(graphs: &Library, generator: &Generator) -> Option<Patch> {
+    match generator {
+        Generator::Graph { patch, media, .. } => {
+            Some(graphs.generator(patch)?.clone().with_media(media))
+        }
+        _ => None,
+    }
+}
+
 /// The (key, asset id) of each media node of the graph clips of `clips` that shows a file.
 fn media_assets(graphs: &Library, clips: &[&xhape_project::vj::Clip]) -> Vec<(String, String)> {
     let mut assets = Vec::new();
     for clip in clips {
-        let Some(Generator::Graph { patch, .. }) = &clip.generator else {
-            continue;
-        };
-        for node in graphs.generator(patch).iter().flat_map(|p| p.media_nodes()) {
+        let graph = clip
+            .generator
+            .as_ref()
+            .and_then(|of| clip_graph(graphs, of));
+        for node in graph.iter().flat_map(Patch::media_nodes) {
             if let Some(NodeMedia::Asset { asset }) = &node.media {
                 assets.push((media_key(&clip.id, &node.id), asset.clone()));
             }
@@ -192,13 +204,15 @@ pub struct VideoDeck {
     /// vectors, only when the size it covers changes.
     svgs: HashMap<String, SvgClip>,
     /// Clips whose file could not be opened, kept so it is not retried on every call.
-    failed: HashMap<String, PathBuf>,
+    failed: HashMap<String, (String, PathBuf)>,
     /// The files of the clips that failed since they were last taken with [`Self::take_failures`].
     failures: Vec<PathBuf>,
     /// The last few pictures of each generator clip shown, made again only when it changes. More
     /// than one, so that screens asking a moment apart for a modulated generator, and the monitor
     /// and the screens, find the picture another of them made instead of making it again.
     generated: HashMap<String, VecDeque<Arc<Frame>>>,
+    /// How far the sound has pushed the particles of each clip shown, by clip id.
+    pushed: HashMap<String, Pushed>,
     /// The open live inputs by device name, one for all the clips that show the same device. A
     /// device is closed when no clip shown uses it.
     lives: HashMap<String, Live>,
@@ -212,6 +226,30 @@ pub struct VideoDeck {
     /// The last picture of each grid layer's video, by layer id, to show while the clip launched
     /// on it is still opening.
     held: HashMap<String, Shown>,
+}
+
+/// How far the sound has pushed the particles of a clip, in each band: always the way they go, which `Sound::travel`,
+/// that only grows, does not know.
+#[derive(Debug, Default)]
+struct Pushed {
+    /// The sound's travel when it was last asked.
+    heard: Option<[f64; Band::ALL.len()]>,
+    gone: [f64; Band::ALL.len()],
+}
+
+impl Pushed {
+    /// `sound` with the travel of these particles, which go forwards with `sign` 1, backwards with -1 and nowhere with 0.
+    fn by(&mut self, sound: &Sound, sign: f64) -> Sound {
+        let before = self.heard.replace(sound.travel).unwrap_or(sound.travel);
+        for ((gone, now), before) in self.gone.iter_mut().zip(sound.travel).zip(before) {
+            // Another source starts its travel again from 0, which moves nothing.
+            *gone += (now - before).max(0.0) * sign;
+        }
+        Sound {
+            travel: self.gone,
+            ..sound.clone()
+        }
+    }
 }
 
 /// An SVG clip: the drawing and the picture of it at the size it covers now.
@@ -469,6 +507,7 @@ impl VideoDeck {
             failed: HashMap::new(),
             failures: Vec::new(),
             generated: HashMap::new(),
+            pushed: HashMap::new(),
             lives: HashMap::new(),
             people: HashMap::new(),
             idle: VecDeque::new(),
@@ -562,17 +601,15 @@ impl VideoDeck {
     ) -> Vec<Shown> {
         self.generated
             .retain(|key, _| shown.iter().any(|layer| belongs(key, &layer.clip)));
-        let graph_of = |layer: &Layer| match &layer.generator {
-            Some(Generator::Graph { patch, .. }) => graphs.generator(patch),
-            _ => None,
-        };
+        self.pushed
+            .retain(|clip, _| shown.iter().any(|layer| &layer.clip == clip));
         // The devices the media nodes of the graphs shown read, asked for in the default format.
         let graph_devices: Vec<String> = shown
             .iter()
-            .filter_map(graph_of)
-            .flat_map(Patch::media_nodes)
-            .filter_map(|node| match &node.media {
-                Some(NodeMedia::Live { device }) => Some(device.clone()),
+            .filter_map(|layer| clip_graph(graphs, layer.generator.as_ref()?))
+            .flat_map(|graph| graph.nodes)
+            .filter_map(|node| match node.media {
+                Some(NodeMedia::Live { device }) => Some(device),
                 _ => None,
             })
             .collect();
@@ -606,6 +643,7 @@ impl VideoDeck {
                             whole.or_else(|| {
                                 let moment = Moment {
                                     elapsed: Duration::ZERO,
+                                    flowed: None,
                                     length: Duration::ZERO,
                                     beats: 0.0,
                                     size: (0, 0),
@@ -621,13 +659,18 @@ impl VideoDeck {
                         }
                     }
                     Some(generator) => {
+                        let pushed = layer.flow.map(|flow| {
+                            let pushed = self.pushed.entry(layer.clip.clone()).or_default();
+                            pushed.by(scene.sound, flow.sign)
+                        });
                         let moment = Moment {
                             elapsed: Duration::from_millis(layer.frame),
+                            flowed: layer.flow.map(|flow| flow.gone),
                             length: layer.length,
                             beats: layer.beats,
                             size,
                             outlines: scene.outlines,
-                            sound: scene.sound,
+                            sound: pushed.as_ref().unwrap_or(scene.sound),
                             clocks: scene.clocks,
                         };
                         self.generate(&layer.clip, generator, moment)
@@ -641,8 +684,8 @@ impl VideoDeck {
                     },
                 };
                 let (graph, media) = match &layer.generator {
-                    Some(Generator::Graph { patch, values }) => {
-                        let graph = graphs.generator(patch).cloned();
+                    Some(of @ Generator::Graph { values, .. }) => {
+                        let graph = clip_graph(graphs, of);
                         let media = graph
                             .as_ref()
                             .map(|graph| {
@@ -722,6 +765,7 @@ impl VideoDeck {
                         let scene = Scene::empty();
                         let moment = Moment {
                             elapsed: Duration::from_millis(millis),
+                            flowed: None,
                             length: Duration::ZERO,
                             beats,
                             size,
@@ -933,7 +977,9 @@ impl VideoDeck {
 
     /// Clips whose file failed to open, with the path tried, for Show check to report.
     pub fn failed(&self) -> impl Iterator<Item = (&str, &PathBuf)> {
-        self.failed.iter().map(|(clip, path)| (clip.as_str(), path))
+        self.failed
+            .iter()
+            .map(|(clip, (_, path))| (clip.as_str(), path))
     }
 
     /// The files that failed to open or to decode since the last call, for the app to tell. One that was not found is
@@ -942,9 +988,10 @@ impl VideoDeck {
         std::mem::take(&mut self.failures)
     }
 
-    fn fail(&mut self, clip: &str, path: PathBuf) {
+    fn fail(&mut self, (clip, asset): (&str, &str), path: PathBuf) {
         self.failures.push(path.clone());
-        self.failed.insert(clip.to_owned(), path);
+        self.failed
+            .insert(clip.to_owned(), (asset.to_owned(), path));
     }
 
     /// Opens a player for every clip that shows at `position` or starts within the preload window,
@@ -974,11 +1021,12 @@ impl VideoDeck {
     /// up to [`WARM_PLAYERS`] and for [`WARM_FOR`]. Nothing here waits for FFmpeg.
     fn keep_players(&mut self, near: &[(&str, &str)]) {
         self.close_cold(Instant::now());
+        // A clip that shows another file now is as good as another clip.
         let gone: Vec<String> = self
             .players
-            .keys()
-            .filter(|clip| !near.iter().any(|(id, _)| id == clip))
-            .cloned()
+            .iter()
+            .filter(|(clip, player)| !near.contains(&(clip, player.asset())))
+            .map(|(clip, _)| clip.clone())
             .collect();
         for clip in gone {
             if let Some(player) = self.players.remove(&clip) {
@@ -986,13 +1034,15 @@ impl VideoDeck {
             }
         }
         self.svgs
-            .retain(|clip, _| near.iter().any(|(id, _)| id == clip));
+            .retain(|clip, svg| near.contains(&(clip, &svg.asset)));
+        self.failed
+            .retain(|clip, (asset, _)| !near.iter().any(|(id, of)| id == clip && of != asset));
         for &(clip, asset) in near {
             if let Some(player) = self.players.get(clip) {
                 if player.state() == PlayerState::Failed
                     && let Some(player) = self.players.remove(clip)
                 {
-                    self.fail(clip, player.path().clone());
+                    self.fail((clip, asset), player.path().clone());
                     self.close(player);
                 }
                 continue;
@@ -1005,7 +1055,8 @@ impl VideoDeck {
                 continue;
             }
             let Some(path) = (self.resolve)(asset) else {
-                self.failed.insert(clip.to_owned(), PathBuf::new());
+                self.failed
+                    .insert(clip.to_owned(), (asset.to_owned(), PathBuf::new()));
                 continue;
             };
             if xhape_svg::is_svg(&path) {
@@ -1021,7 +1072,7 @@ impl VideoDeck {
                             },
                         );
                     }
-                    Err(_) => self.fail(clip, path),
+                    Err(_) => self.fail((clip, asset), path),
                 }
                 continue;
             }
@@ -1030,7 +1081,7 @@ impl VideoDeck {
                     self.players
                         .insert(clip.to_owned(), player.for_asset(asset));
                 }
-                Err(_) => self.fail(clip, path),
+                Err(_) => self.fail((clip, asset), path),
             }
         }
     }
@@ -1105,6 +1156,26 @@ impl Drop for VideoDeck {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_sound_should_push_particles_the_way_they_go_and_never_make_them_jump() {
+        let heard = |travel| Sound {
+            travel: [travel; Band::ALL.len()],
+            ..Sound::default()
+        };
+        let mut pushed = Pushed::default();
+        let mut gone = |travel, sign| pushed.by(&heard(travel), sign).travel[0];
+        assert_eq!(gone(50.0, 1.0), 0.0);
+        assert_eq!(gone(52.0, 1.0), 2.0);
+        assert_eq!(gone(52.0, -1.0), 2.0, "turning round moves nothing");
+        assert_eq!(gone(55.0, -1.0), -1.0);
+        assert_eq!(
+            gone(60.0, 0.0),
+            -1.0,
+            "nor does the sound while they are held"
+        );
+        assert_eq!(gone(0.0, -1.0), -1.0, "nor does another source");
+    }
+
+    #[test]
     fn idle_players_are_kept_by_count_and_by_picture_size() {
         let (hd, uhd) = (1920 * 1080, 3840 * 2160);
         assert!(!crowded(WARM_PLAYERS, WARM_PLAYERS as u64 * hd));
@@ -1160,6 +1231,7 @@ mod tests {
             clip: "clip".into(),
             asset: String::new(),
             frame: 0,
+            flow: None,
             generator: Some(generator),
             fit: Default::default(),
             opacity: 1.0,
@@ -1354,6 +1426,7 @@ mod tests {
         let layer = layer(Generator::Graph {
             patch: "graph".into(),
             values: Default::default(),
+            media: Default::default(),
         });
         let mut deck = VideoDeck::new(|_| None);
         let shown = deck.pictures(vec![layer], (1920, 1080), &graphs, Scene::empty());
@@ -1492,6 +1565,15 @@ mod tests {
         assert_eq!(deck.idle.len(), 1);
         deck.retry_failed();
         assert!(deck.idle.is_empty());
+    }
+
+    #[test]
+    fn a_clip_on_air_that_changes_its_file_closes_the_old_one() {
+        let mut deck = fixture_deck();
+        deck.players.insert("c".into(), VideoPlayer::pending("old"));
+        deck.keep_players(&[("c", "v1")]);
+        assert_eq!(deck.players["c"].asset(), "v1");
+        assert!(deck.idle.is_empty(), "the old one is not kept");
     }
 
     #[test]
