@@ -861,6 +861,15 @@ impl Shell {
         }
     }
 
+    /// The editor shows another timeline, or its timecode changed: the Preferences that are open say so.
+    pub(crate) fn timeline_changed(&self) {
+        if let Some(window) = self.preferences.borrow().as_ref() {
+            window
+                .global::<crate::ProjectOutputs>()
+                .invoke_project_changed();
+        }
+    }
+
     pub(crate) fn preferences(&self, page: Page) {
         let mut slot = self.preferences.borrow_mut();
         if slot.is_none() {

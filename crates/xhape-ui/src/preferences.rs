@@ -14,8 +14,10 @@ use xhape_app::{
     preferences::{AnalysisSource, Change, Locale, Microphone, Preferences, UNASSIGNED},
     web::{Mode, Role, WebView},
 };
+use xhape_core::FrameRate;
 use xhape_engine::control::{Feedback, TriggerKind};
 use xhape_engine::network::{self, NetworkInterface};
+use xhape_project::Autosave;
 
 mod web;
 
@@ -130,9 +132,20 @@ fn draw_pages(w: &Window, mode: Mode) {
     w.set_pages(ModelRc::from(list.as_slice()));
 }
 
+/// The rates in the order the list shows them.
+const RATES: [FrameRate; 4] = [
+    FrameRate::Fps24,
+    FrameRate::Fps25,
+    FrameRate::Fps2997Drop,
+    FrameRate::Fps30,
+];
+
 #[derive(Default, Clone)]
 struct Data {
     project_name: String,
+    /// The name of the active timeline and its timecode.
+    clock: Option<(String, xhape_project::TimecodeSettings)>,
+    autosave: Autosave,
     prefs: Preferences,
     snapshot_folder: String,
     recordings_folder: String,
@@ -410,10 +423,7 @@ impl Data {
             }
         };
         match page {
-            Page::Project => rows.push(owned(
-                field("project-name", t("projectName"), self.project_name.clone()),
-                &Default::default(),
-            )),
+            Page::Project => self.project_rows(w, &mut rows),
             Page::Device => {
                 let mut drivers = vec![t("default")];
                 drivers.extend(
@@ -1018,6 +1028,85 @@ pub(crate) fn timecode_op(
 }
 
 impl Data {
+    /// What the open project says of itself.
+    fn read_project(&mut self, app: &App) -> Result<(), String> {
+        let Some(doc) = app.project_document().map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        self.clock = app
+            .active_timeline(&doc.project)
+            .ok()
+            .map(|timeline| (timeline.name.clone(), timeline.timecode.clone()));
+        self.autosave = doc.project.autosave;
+        self.project_name = doc.project.name;
+        self.read_outputs(doc.project.output);
+        Ok(())
+    }
+
+    fn project_rows(&self, w: &Window, rows: &mut Vec<PreferenceRow>) {
+        let show = |row: PreferenceRow| PreferenceRow {
+            project: true,
+            signal: route("show", "", ""),
+            ..row
+        };
+        rows.push(show(PreferenceRow {
+            id: "project-name".into(),
+            label: label(w, "projectName"),
+            value: self.project_name.as_str().into(),
+            ..Default::default()
+        }));
+        if let Some((name, timecode)) = &self.clock {
+            let rates = RATES.map(|rate| word(w, crate::editor::rate_key(rate)));
+            let at = RATES.iter().position(|rate| *rate == timecode.frame_rate);
+            let mut rate = show(select(
+                "rate",
+                word(w, "project.frameRate"),
+                rates.into(),
+                at,
+                Default::default(),
+            ));
+            // The clock of a VJ show has no name; a timeline is named, as there can be others.
+            rate.group = match (self.mode, name.as_str()) {
+                (Some(Mode::Vj), _) => word(w, "vj.menu.timecode"),
+                (_, "") => word(w, "timeline.default"),
+                (_, name) => name.into(),
+            };
+            rate.detail = word(w, "project.frameRateNote");
+            rows.push(rate);
+            rows.push(show(PreferenceRow {
+                id: "start".into(),
+                label: word(w, "project.start"),
+                value: crate::editor::readout(timecode.start, timecode.frame_rate).into(),
+                short: true,
+                ..Default::default()
+            }));
+        }
+        let mut enabled = show(toggle(
+            "autosave",
+            word(w, "autosave.enabled"),
+            self.autosave.enabled,
+        ));
+        enabled.group = word(w, "autosave.group");
+        enabled.detail = word(w, "autosave.note");
+        rows.push(enabled);
+        if self.autosave.enabled {
+            let seconds = Autosave::INTERVALS.map(|n| {
+                w.global::<Words>()
+                    .invoke_label1("autosave.seconds".into(), n.to_string().into())
+            });
+            let at = Autosave::INTERVALS
+                .iter()
+                .position(|n| *n == self.autosave.interval_seconds);
+            rows.push(show(select(
+                "interval",
+                word(w, "autosave.interval"),
+                seconds.into(),
+                at,
+                Default::default(),
+            )));
+        }
+    }
+
     fn read_outputs(&mut self, out: xhape_project::ShowOutputs) {
         self.osc = out.osc;
         self.dmx = out.dmx;
@@ -1042,10 +1131,7 @@ impl Data {
             .map(|d| d.name)
             .collect();
         let driver = self.prefs.driver.clone();
-        if let Some(doc) = app.project_document().map_err(|e| e.to_string())? {
-            self.project_name = doc.project.name.clone();
-            self.read_outputs(doc.project.output);
-        }
+        self.read_project(app)?;
         let audio = app.devices_list_audio(driver.as_deref());
         self.default_channels = audio
             .iter()
@@ -1426,6 +1512,43 @@ fn update(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>, edit: Option<(Strin
     });
 }
 
+/// Changes the value `id` of the Project page: to `text`, or to the option at `index`.
+fn set_project<H: Host>(
+    editor: &std::rc::Rc<H>,
+    id: &str,
+    text: &str,
+    index: i32,
+) -> Result<(), String> {
+    let at = usize::try_from(index).unwrap_or_default();
+    let saved = editor.project().autosave;
+    match id {
+        "rate" => editor.retime(RATES.get(at).copied(), ""),
+        "start" => editor.retime(None, text),
+        "autosave" => editor.autosave(Autosave {
+            enabled: index == 1,
+            ..saved
+        }),
+        _ => editor.autosave(Autosave {
+            interval_seconds: *Autosave::INTERVALS.get(at).ok_or("prefs.invalid")?,
+            ..saved
+        }),
+    }
+}
+
+/// Shows the project as it is after an edit of the Project page, and says how it went.
+fn project_changed(w: &Window, app: &App, data: &Mutex<Data>, result: Result<(), String>) {
+    let mut state = data.lock().unwrap();
+    if let Err(err) = state.read_project(app) {
+        log::warn!("the project was not read: {err}");
+    }
+    state.draw(w);
+    w.set_failed(result.is_err());
+    w.set_notice(match result {
+        Ok(()) => label(w, "saveProject"),
+        Err(err) => crate::errors::told(&w.global::<Words>(), &err).into(),
+    });
+}
+
 pub fn create(
     app: Arc<App>,
     editor: Option<std::rc::Weak<crate::cue_editor::CueEditor>>,
@@ -1506,8 +1629,8 @@ pub fn create(
         match result {
             Ok(()) => {
                 let mut state = shared.lock().unwrap();
-                if let Ok(Some(doc)) = backend.project_document() {
-                    state.read_outputs(doc.project.output);
+                if let Err(err) = state.read_project(&backend) {
+                    log::warn!("the project was not read: {err}");
                 }
                 state.draw(&w);
                 w.set_failed(false);
@@ -1519,30 +1642,45 @@ pub fn create(
             }
         }
     });
-    let rename_data = data.clone();
-    let rename_weak = w.as_weak();
-    let rename_backend = app.clone();
+    let named = app.clone();
+    let shared = data.clone();
+    let weak = w.as_weak();
+    let (cue, vj) = (rename_owner.clone(), rename_vj.clone());
     output.on_rename(move |name| {
-        let Some(w) = rename_weak.upgrade() else {
-            return;
-        };
-        let result = if let Some(cue) = rename_owner.as_ref().and_then(|e| e.upgrade()) {
+        let Some(w) = weak.upgrade() else { return };
+        let result = if let Some(cue) = cue.as_ref().and_then(|e| e.upgrade()) {
             cue.rename_project(&name)
-        } else if let Some(vj) = rename_vj.as_ref().and_then(|e| e.upgrade()) {
+        } else if let Some(vj) = vj.as_ref().and_then(|e| e.upgrade()) {
             vj.rename_project(&name)
         } else {
             return;
         };
-        let mut state = rename_data.lock().unwrap();
-        if let Ok(Some(doc)) = rename_backend.project_document() {
-            state.project_name = doc.project.name;
+        project_changed(&w, &named, &shared, result);
+    });
+    let changed = app.clone();
+    let shared = data.clone();
+    let weak = w.as_weak();
+    output.on_project_changed(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let mut state = shared.lock().unwrap();
+        match state.read_project(&changed) {
+            Ok(()) => state.draw(&w),
+            Err(err) => log::warn!("the project was not read: {err}"),
         }
-        state.draw(&w);
-        w.set_failed(result.is_err());
-        w.set_notice(match result {
-            Ok(()) => label(&w, "saveProject"),
-            Err(err) => crate::errors::told(&w.global::<Words>(), &err).into(),
-        });
+    });
+    let backend = app.clone();
+    let shared = data.clone();
+    let weak = w.as_weak();
+    output.on_set(move |id, text, index| {
+        let Some(w) = weak.upgrade() else { return };
+        let result = if let Some(cue) = rename_owner.as_ref().and_then(|e| e.upgrade()) {
+            set_project(&cue, &id, &text, index)
+        } else if let Some(vj) = rename_vj.as_ref().and_then(|e| e.upgrade()) {
+            set_project(&vj, &id, &text, index)
+        } else {
+            return;
+        };
+        project_changed(&w, &backend, &shared, result);
     });
     let shared = data.clone();
     let weak = w.as_weak();

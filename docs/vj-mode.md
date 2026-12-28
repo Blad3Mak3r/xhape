@@ -479,6 +479,8 @@ Next to the tempo is the show's **timecode clock**. Its source is chosen with it
 Where LTC and MTC come in is chosen in Preferences > Inputs > Timecode. Click the tag to open that page. Xhape
 shows the incoming timecode; it does not chase it with its own transport.
 
+The frame rate and the start of Xhape's own clock are in **Preferences > Project**. Stop the clock to change them.
+
 ### Launching clips by timecode
 
 Type a timecode in **Launch at**, in the Clip inspector, and the clip launches when the clock passes it, whatever its

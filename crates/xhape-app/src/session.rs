@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
-use xhape_core::{Clock, ENGINE_RATE};
+use xhape_core::{Clock, ENGINE_RATE, Timecode};
 use xhape_project::{
     AudioAsset, BeatSegment, ClipOp, CueEdited, CueOp, Document, Extent, FrameRate, ItemOp,
     ItemsOp, Lengths, MarksOp, Project, ProjectError, ProjectMode, ProjectState, Result, Session,
@@ -354,6 +354,13 @@ impl App {
             s.update(project)?;
             s.set_timecode(frame_rate, start)
         })
+    }
+
+    /// Makes the active timeline count at `rate`. Its start goes on reading the same, or the nearest there is.
+    pub fn timeline_set_rate(&self, project: Project, rate: FrameRate) -> Result<ProjectState> {
+        let timecode = self.active_timeline(&project)?.timecode.clone();
+        let start = Timecode::from_frames(timecode.start, timecode.frame_rate).nearest_frames(rate);
+        self.timeline_set_timecode(project, rate, start)
     }
 
     /// Trims, fades or splits a clip of the active timeline at a frame of it; the answer is the

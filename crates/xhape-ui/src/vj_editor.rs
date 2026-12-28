@@ -295,11 +295,16 @@ impl Host for VjEditor {
     ) -> Result<(), String> {
         let state = answer.map_err(|e| e.to_string())?;
         if self.project().meta.id == state.project.meta.id {
-            self.state
-                .borrow_mut()
-                .document
-                .apply(state.project, state.active);
+            let retimed = {
+                let document = &mut self.state.borrow_mut().document;
+                let clock = document.clock();
+                document.apply(state.project, state.active);
+                document.clock() != clock
+            };
             self.after_edit();
+            if retimed {
+                self.routes_changed();
+            }
         }
         Ok(())
     }

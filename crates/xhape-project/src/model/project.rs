@@ -59,8 +59,11 @@ impl Default for Autosave {
 }
 
 impl Autosave {
+    /// The seconds between copies that can be chosen.
+    pub const INTERVALS: [u64; 3] = [15, 30, 60];
+
     pub fn validate(self) -> Result<()> {
-        if ![15, 30, 60].contains(&self.interval_seconds) {
+        if !Self::INTERVALS.contains(&self.interval_seconds) {
             return Err(ProjectError::Invalid(
                 "autosave interval must be 15, 30 or 60 seconds".into(),
             ));

@@ -990,6 +990,7 @@ impl CueEditor {
             .unwrap_or_else(PoisonError::into_inner) = None;
         self.live.borrow_mut().clear_state();
         self.live_asked.set(None);
+        self.with_shell(|shell| shell.timeline_changed());
         let feed = Arc::clone(&self.feed);
         self.open_newest(
             move |app| {

@@ -138,6 +138,16 @@ With **Per track**, an item that goes to another track leaves what comes after i
 
 The mode is remembered on this computer.
 
+## Several timelines, their rate and their start
+
+A show holds one or more timelines, one for each song or act, as tabs over the tracks. The **Timeline** menu adds,
+renames, moves and deletes them, and **Ctrl/Cmd+Page Up** and **Ctrl/Cmd+Page Down** go to the one before and after.
+Only one plays at a time, so you stop the show to change to another.
+
+Each timeline has its own frame rate (24, 25, 29.97 drop-frame or 30) and start timecode. Choose the timeline and set
+them in **Preferences > Project**. A new rate keeps what the start reads, and moves the clips and the events in time:
+their positions are frame counts. Both changes can be undone, and neither can be made while the show plays.
+
 ## Markers, regions and the tempo map
 
 Under the ruler is a lane for markers, regions and tempo changes. Everything in it is one step of undo and is kept in
