@@ -117,3 +117,65 @@ fn feedback_image(tex: texture_2d<f32>, past: texture_2d<f32>, uv: vec2f, amount
 fn trails_image(tex: texture_2d<f32>, past: texture_2d<f32>, uv: vec2f, decay: f32) -> vec4f {
     return max(tap(tex, uv, 0.0), old_frame(past, uv) * kept_share(decay, p.c.w));
 }
+
+const RAIN_LAYERS = 4u;
+
+fn rain_hash(at: vec3f) -> vec4f {
+    var q = fract(vec4f(at.xyzx) * vec4f(0.1031, 0.1030, 0.0973, 0.1099));
+    q += dot(q, q.wzxy + 33.33);
+    return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+
+// Copies of the picture falling, each `size` of the output, in layers from the nearest to the
+// farthest. A layer is a grid of columns that fall at their own speed, with a drop in `density` of
+// the cells. `phase` 1 is a whole number of rows for every column and of swings for every drop, and
+// the rows repeat after it, so the rain meets itself there.
+fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32) -> vec4f {
+    let turn = fract(phase);
+    let at = vec2f(uv.x * p.b.w, uv.y);
+    let far = clamp(depth, 0.0, 1.0);
+    var sum = vec4f(0.0);
+    for (var layer = 0u; layer < RAIN_LAYERS; layer++) {
+        let back = far * f32(layer) / f32(RAIN_LAYERS - 1u);
+        let near = 1.0 - 0.7 * back;
+        let drop = vec2f(p.b.w, 1.0) * clamp(size, 0.02, 0.6) * near;
+        // A cell is never smaller than half a diagonal of a drop, so that one turned any way only
+        // reaches the cells beside its own.
+        let cell = max(drop * vec2f(1.1, 1.2), vec2f(0.5 * length(drop)));
+        // The smaller a drop is, the smaller the copy of the picture it is read from.
+        let lod = clamp(-log2(drop.y) - 0.5, 0.0, p.c.z);
+        let seed = f32(layer) * 37.0;
+        let x = at.x / cell.x + rain_hash(vec3f(seed, 1.0, 7.0)).x;
+        for (var i = -1; i <= 1; i++) {
+            let column = floor(x) + f32(i);
+            let own = rain_hash(vec3f(column, seed, 3.0));
+            let rows = max(round(5.0 * near * (0.8 + 0.5 * own.x) / cell.y), 1.0);
+            let y = at.y / cell.y - turn * rows + own.y;
+            for (var j = -1; j <= 1; j++) {
+                let row = floor(y) + f32(j);
+                let dice = rain_hash(vec3f(column, row - rows * floor(row / rows), seed + 11.0));
+                if dice.x >= density {
+                    continue;
+                }
+                let more = rain_hash(vec3f(dice.yz * 91.0, seed + 23.0));
+                let swing = GRAPH_TAU * (turn * round(4.0 + 4.0 * more.x) + more.y);
+                let middle = 0.5 + 0.6 * (dice.yz - 0.5) + vec2f(0.15 * clamp(sway, 0.0, 1.0) * sin(swing), 0.0);
+                let away = (vec2f(x, y) - vec2f(column, row) - middle) * cell;
+                let angle = radians((dice.w * 2.0 - 1.0) * tilt + 20.0 * clamp(sway, 0.0, 1.0) * cos(swing));
+                let s = sin(angle);
+                let c = cos(angle);
+                let st = vec2f(c * away.x + s * away.y, c * away.y - s * away.x) / drop + 0.5;
+                // How far inside the picture this is, in pixels: its edge is smoothed over one.
+                let border = min(st, 1.0 - st) * drop * p.c.y;
+                let cover = clamp(min(border.x, border.y) + 0.5, 0.0, 1.0);
+                if cover > 0.0 {
+                    sum += tap(tex, st, lod) * (cover * (1.0 - 0.6 * back) * (1.0 - sum.a));
+                }
+            }
+        }
+        if sum.a > 0.995 {
+            break;
+        }
+    }
+    return sum;
+}

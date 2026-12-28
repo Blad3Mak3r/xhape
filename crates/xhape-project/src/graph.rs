@@ -17,7 +17,7 @@ pub use groups::{Group, GroupBox, Inlet, MacroTag, Outlet, Port, ScopeView, View
 pub use macros::{Macro, MacroInput};
 pub use presets::{effect_presets, generator_presets, mixer_presets};
 
-const MAX_NODES: usize = 64;
+pub(crate) const MAX_NODES: usize = 64;
 const MAX_PATCHES: usize = 64;
 const MAX_GROUPS: usize = 32;
 const MAX_MACROS: usize = 64;
@@ -534,6 +534,7 @@ pub enum NodeKind {
     Bloom,
     Edges,
     Sharpen,
+    Rain,
     Feedback,
     Trails,
     Shader,
@@ -1096,6 +1097,23 @@ impl NodeKind {
                 Image,
                 const { &[image("image"), bounded("amount", 1.0, 0.0, 4.0)] },
             ),
+            Rain => (
+                Image,
+                const {
+                    &[
+                        image("image"),
+                        scalar("phase", 0.0),
+                        bounded("size", 0.16, 0.02, 0.6),
+                        unit("density", 0.35),
+                        unit("depth", 0.6),
+                        Input {
+                            range: Some((0.0, 180.0)),
+                            ..discrete("tilt", 12.0, 1.0)
+                        },
+                        unit("sway", 0.3),
+                    ]
+                },
+            ),
             Feedback => (
                 Image,
                 const {
@@ -1146,7 +1164,7 @@ impl NodeKind {
             InputB => &[PatchKind::Mixer],
             Transition => &[PatchKind::Mixer],
             // Mixers draw in one pass for now.
-            Blur | Bloom | Edges | Sharpen | Feedback | Trails => {
+            Blur | Bloom | Edges | Sharpen | Rain | Feedback | Trails => {
                 &[PatchKind::Generator, PatchKind::Effect]
             }
             _ => &[],
@@ -1174,7 +1192,7 @@ impl NodeKind {
             | GradientMap => Category::Colour,
             Transform | Instances | Polar | Mirror | Kaleidoscope | Tile | Displace => Category::Uv,
             Over | Mix | Blend | Shader => Category::Compose,
-            Blur | Bloom | Edges | Sharpen => Category::Filters,
+            Blur | Bloom | Edges | Sharpen | Rain => Category::Filters,
             Feedback | Trails => Category::History,
             InputA | InputB | Media | LiveInput | Text => Category::Inputs,
         }
@@ -1190,7 +1208,10 @@ impl NodeKind {
     /// single shader the other nodes make.
     pub fn is_filter(self) -> bool {
         use NodeKind::*;
-        matches!(self, Blur | Bloom | Edges | Sharpen | Feedback | Trails)
+        matches!(
+            self,
+            Blur | Bloom | Edges | Sharpen | Rain | Feedback | Trails
+        )
     }
 
     /// A filter that keeps its last output to draw it again in the next frame.
@@ -1270,6 +1291,7 @@ impl NodeKind {
             Bloom,
             Edges,
             Sharpen,
+            Rain,
             Feedback,
             Trails,
             InputA,
@@ -1314,6 +1336,21 @@ impl Patch {
         self.order()
             .map(|order| order.into_iter().filter(|n| n.kind.is_media()).collect())
             .unwrap_or_default()
+    }
+
+    /// This graph with the Media nodes named in `media` showing those assets, as the clip that
+    /// keeps them draws it.
+    pub fn with_media(mut self, media: &BTreeMap<String, String>) -> Self {
+        for node in &mut self.nodes {
+            if node.kind == NodeKind::Media
+                && let Some(asset) = media.get(&node.id)
+            {
+                node.media = Some(NodeMedia::Asset {
+                    asset: asset.clone(),
+                });
+            }
+        }
+        self
     }
 
     /// Validates all connections and returns dependencies before consumers.
@@ -1677,7 +1714,7 @@ mod tests {
         for preset in generator_presets() {
             preset.order().unwrap();
         }
-        assert_eq!(generator_presets().len(), 15);
+        assert_eq!(generator_presets().len(), 16);
     }
 
     #[test]

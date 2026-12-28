@@ -5187,6 +5187,10 @@ msgctxt "graph.node.sharpen"
 msgid "Sharpen"
 msgstr "Enfoque"
 
+msgctxt "graph.node.rain"
+msgid "Rain"
+msgstr "Lluvia"
+
 msgctxt "graph.node.feedback"
 msgid "Feedback"
 msgstr "Retroalimentación"
@@ -5522,6 +5526,22 @@ msgstr "Zoom"
 msgctxt "graph.input.decay"
 msgid "Decay"
 msgstr "Desvanecimiento"
+
+msgctxt "graph.input.size"
+msgid "Size"
+msgstr "Tamaño"
+
+msgctxt "graph.input.depth"
+msgid "Depth"
+msgstr "Profundidad"
+
+msgctxt "graph.input.tilt"
+msgid "Tilt"
+msgstr "Inclinación"
+
+msgctxt "graph.input.sway"
+msgid "Sway"
+msgstr "Balanceo"
 
 msgctxt "graph.option.sine"
 msgid "Sine"
@@ -9438,6 +9458,10 @@ msgstr "Aros luminosos"
 msgctxt "vj.generator.feedbackTunnel"
 msgid "Feedback Tunnel"
 msgstr "Túnel de retroalimentación"
+
+msgctxt "vj.generator.logoRain"
+msgid "Logo Rain"
+msgstr "Lluvia de logotipos"
 
 msgctxt "vj.generator.shaderPlasma"
 msgid "Shader Plasma"

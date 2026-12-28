@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use super::{Control, Edge, ExposedInput, Node, NodeKind, Patch, PatchKind};
 
 pub fn generator_presets() -> &'static [Patch] {
-    static PRESETS: LazyLock<[Patch; 15]> = LazyLock::new(|| {
+    static PRESETS: LazyLock<[Patch; 16]> = LazyLock::new(|| {
         [
             line_weave(),
             chromatic_drift(),
@@ -20,6 +20,7 @@ pub fn generator_presets() -> &'static [Patch] {
             kaleido_bloom(),
             glow_rings(),
             feedback_tunnel(),
+            logo_rain(),
             shader_plasma(),
         ]
     });
@@ -731,6 +732,50 @@ fn feedback_tunnel() -> Patch {
             edge("ink", "output", "b"),
         ],
     }
+}
+
+/// Copies of one picture falling; each clip picks its own (`Generator::Graph::media`).
+fn logo_rain() -> Patch {
+    use NodeKind::*;
+    let mut patch = cycling(
+        "builtin/logo-rain",
+        "Logo Rain",
+        20.0,
+        vec![
+            node("logo", Media, 256.0, 245.0, &[]),
+            node(
+                "output",
+                Rain,
+                464.0,
+                48.0,
+                &[
+                    ("size", 0.16),
+                    ("density", 0.35),
+                    ("depth", 0.6),
+                    ("tilt", 12.0),
+                    ("sway", 0.3),
+                ],
+            ),
+        ],
+        vec![
+            edge("cycle", "output", "phase"),
+            edge("logo", "output", "image"),
+        ],
+    );
+    let number = |input: &str, name: &str, min, max| ExposedInput {
+        node: "output".into(),
+        input: input.into(),
+        name: name.into(),
+        control: Control::Number { min, max },
+    };
+    patch.exposed = vec![
+        number("size", "Size", 0.02, 0.6),
+        number("density", "Density", 0.0, 1.0),
+        number("depth", "Depth", 0.0, 1.0),
+        number("tilt", "Tilt", 0.0, 180.0),
+        number("sway", "Sway", 0.0, 1.0),
+    ];
+    patch
 }
 
 const PLASMA: &str = "\

@@ -261,7 +261,7 @@ impl<'a> Builder<'a> {
             this.pass(&numbers, Some((node, step, reads)), id, Ending::Light, to)
         };
         match node.kind {
-            NodeKind::Blur => {
+            NodeKind::Blur | NodeKind::Rain => {
                 self.mip(image);
                 draw(self, 0, vec![Read::Texture(image)], Target::Texture(out))?;
             }
@@ -400,6 +400,15 @@ pub(crate) fn filter_body(
         ),
         NodeKind::Edges => format!("return edges_image(pass_0, uv, {});", scalar("strength")),
         NodeKind::Sharpen => format!("return sharpen_image(pass_0, uv, {});", scalar("amount")),
+        NodeKind::Rain => format!(
+            "return rain_image(pass_0, uv, {}, {}, {}, {}, {}, {});",
+            scalar("phase"),
+            scalar("size"),
+            scalar("density"),
+            scalar("depth"),
+            scalar("tilt"),
+            scalar("sway"),
+        ),
         NodeKind::Feedback => format!(
             "return feedback_image(pass_0, pass_1, uv, {}, {}, {}, vec2f({}, {}));",
             scalar("amount"),
