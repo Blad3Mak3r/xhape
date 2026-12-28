@@ -89,14 +89,15 @@ Each clip keeps its own image, so two Logo Rain clips can show two logos.
 | Depth | How much smaller, slower and dimmer the far copies are. At 0 they are all alike. |
 | Tilt | The most a copy is turned, in degrees, to either side. |
 | Sway | How much the copies swing as they fall. |
-| Spin | How much the copies turn over in space, seen in perspective. Up to the middle they rock to either side; above it they turn over completely, and at the top they do it at an even pace. |
+| Turns | How many times a copy turns round its own upright axis in 20 seconds, as it falls, seen in perspective. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 they do not turn. |
+| Rock | How far the copies rock to either side of their upright axis, up to edge-on. With **Turns** at 0 a logo only rocks, so it always shows its front and can be read. |
 | Thickness | How deep the copies are, as if the image were cut out of a plate: at the top, half as deep as the copy is high. |
 | Light | A lamp above, to the left and in front, which shades the copies as they turn and flashes on them. At 0 the faces keep the image's own colours and only the rim is darker. |
 
-With **Spin**, **Thickness** and **Light** at 0 the copies are flat pictures. The side that faces you is always the
-front, so a logo is never read backwards. Thickness follows the transparency of the image, so an image without
-transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then **Density**
-and **Size**, if a 4K output with large copies falls behind.
+With **Turns**, **Rock**, **Thickness** and **Light** at 0 the copies are flat pictures. Moving **Turns** on air places
+the copies anew, as each whole number is another movement. Thickness follows the transparency of the image, so an image
+without transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then
+**Density** and **Size**, if a 4K output with large copies falls behind.
 
 At normal speed the nearest copies take about four seconds from top to bottom. The clip's own **Speed** makes the rain
 faster or slower, and playing it backwards makes the copies rise. The rain meets itself after 20 seconds, the clip's
@@ -240,7 +241,8 @@ they came: a text that comes in Up leaves upwards too.
 | Grow, Shrink | From nothing to its size, or from three times its size. As an exit they are **Shrink away** and **Grow away**. |
 | Pop | Grows a little past its size and comes back. |
 | Bounce | Falls into its place and bounces. |
-| Spin | Turns once while it grows. |
+| Turns | How many times a copy turns round its own upright axis in 20 seconds, as it falls, seen in perspective. Each copy goes at its own pace, up to a third faster or slower, and either way round. As with a real piece, its back shows the image the other way round. At 0 they do not turn. |
+| Rock | How far the copies rock to either side of their upright axis, up to edge-on. With **Turns** at 0 a logo only rocks, so it always shows its front and can be read. |
 | Flip | Turns about its upright axis, as a card. |
 | Scatter | Flies in from anywhere around. |
 | Scramble | Runs through other letters of the text before its own. |

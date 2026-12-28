@@ -2341,10 +2341,13 @@ mod tests {
         // A thick copy shows its rim beside its face.
         let thick = drawn(&[("thickness", 1.0)]);
         assert!(lit(&thick) > lit(&start), "{} pixels lit", lit(&thick));
-        // Turning copies come round to the same picture too.
-        let turned = drawn(&[("spin", 1.0), ("light", 1.0), ("phase", 0.0)]);
+        // Copies that turn and rock come round to the same picture too.
+        let turned = drawn(&[("turns", 3.0), ("light", 1.0), ("phase", 0.0)]);
         assert_ne!(turned, thick);
         assert_eq!(drawn(&[("phase", 1.0)]), turned);
+        let rocked = drawn(&[("turns", 0.0), ("rock", 1.0), ("phase", 0.0)]);
+        assert_ne!(rocked, turned);
+        assert_eq!(drawn(&[("phase", 1.0)]), rocked);
         assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);
     }
 
