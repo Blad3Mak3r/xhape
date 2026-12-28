@@ -501,6 +501,11 @@ const DIRECTIONS: [(Direction, &str); 4] = [
     (Direction::Random, "random"),
 ];
 
+/// The place of the random slices in `DIRECTIONS`.
+const RANDOM: usize = 3;
+
+const DIRECTION_ICONS: &[&str] = &["play-back", "pause", "play", "shuffle"];
+
 const PLAYBACKS: [(Playback, &str); 3] = [
     (Playback::Loop, "loop"),
     (Playback::Once, "once"),
@@ -510,12 +515,6 @@ const PLAYBACKS: [(Playback, &str); 3] = [
 /// A countdown only runs or waits, and never goes back.
 const COUNTDOWN_DIRECTIONS: [(Direction, &str); 2] =
     [(Direction::Pause, "pause"), (Direction::Forward, "forward")];
-
-/// Particles go one way or the other.
-const FLOW_DIRECTIONS: [(Direction, &str); 2] = [
-    (Direction::Reverse, "reverse"),
-    (Direction::Forward, "forward"),
-];
 
 /// An animated text can also stay once it is in.
 const TEXT_PLAYBACKS: [(Playback, &str); 4] = [
@@ -568,15 +567,9 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         out.push(duration(clip, "vj.transport.durationHint"));
     }
     out.push(if countdown {
-        direction(
-            clip,
-            clip.direction,
-            &COUNTDOWN_DIRECTIONS,
-            &["pause", "play"],
-        )
+        direction(clip, clip.direction, &COUNTDOWN_DIRECTIONS).icons(&["pause", "play"])
     } else {
-        let icons = &["play-back", "pause", "play", "shuffle"];
-        direction(clip, clip.direction, &DIRECTIONS, icons)
+        direction(clip, clip.direction, &DIRECTIONS).icons(DIRECTION_ICONS)
     });
     if !countdown {
         out.extend(pace(clip, timed, heavy));
@@ -611,13 +604,21 @@ fn duration(clip: &Clip, hint: &'static str) -> Row {
     .hint(Word::key(hint))
 }
 
+/// The transport of a clip made of particles, which has no strip as it has no end: the same buttons turn its flow round
+/// or hold it, `now` being how it goes, and it has no slices to play at random.
+fn flow_transport(clip: &Clip, now: Direction) -> Vec<Row> {
+    vec![
+        section(&format!("{}/transport", clip.id), "vj.transport.title"),
+        duration(clip, "vj.transport.autopilotHint"),
+        direction(clip, now, &DIRECTIONS)
+            .icons(DIRECTION_ICONS)
+            .off(&[RANDOM]),
+        speed(clip),
+    ]
+}
+
 /// Which way the clip plays, `now` being the one shown as chosen.
-fn direction(
-    clip: &Clip,
-    now: Direction,
-    ways: &[(Direction, &str)],
-    icons: &'static [&'static str],
-) -> Row {
+fn direction(clip: &Clip, now: Direction, ways: &[(Direction, &str)]) -> Row {
     let clip_id = clip.id.clone();
     segments(
         format!("{}/direction", clip.id),
@@ -629,7 +630,6 @@ fn direction(
             direction,
         },
     )
-    .icons(icons)
 }
 
 fn speed(clip: &Clip) -> Row {
@@ -829,7 +829,9 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
     let endless = clip.generator.as_ref().is_some_and(Generator::is_endless);
     let flows = vj.flows(clip);
     let mut out = Vec::new();
-    if !endless && !flows {
+    if flows {
+        out.extend(flow_transport(clip, vj.motion(clip).direction));
+    } else if !endless {
         let heavy = state.heavy.contains(&clip.asset);
         out.extend(transport(clip, clip.generator.is_some() || still, heavy));
     }
@@ -939,18 +941,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         )
         .hint(Word::key("vj.clip.timecodeHint")),
     );
-    if flows {
-        out.push(duration(clip, "vj.transport.autopilotHint"));
-        out.push(speed(clip));
-        // A show saved before may hold another direction, which plays forwards.
-        let now = vj.motion(clip).direction;
-        out.push(direction(
-            clip,
-            now,
-            &FLOW_DIRECTIONS,
-            &["play-back", "play"],
-        ));
-    } else if !endless {
+    if !endless && !flows {
         let clip_id = id.clone();
         let (playbacks, icons): (&[_], &'static [_]) = if clip.is_countdown() {
             (&COUNTDOWN_PLAYBACKS, &["hold", "play-once", "loop"])

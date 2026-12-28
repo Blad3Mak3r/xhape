@@ -59,7 +59,7 @@ pub struct Layer {
 pub struct Flow {
     /// How many seconds they have gone at the clip's speed, less those they went backwards.
     pub gone: f64,
-    /// Which way they go now: 1 forwards, -1 backwards.
+    /// Which way they go now: 1 forwards, -1 backwards, 0 while they are held.
     pub sign: f64,
 }
 

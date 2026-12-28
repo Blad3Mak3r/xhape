@@ -99,7 +99,7 @@ the copies anew, as each whole number is another movement. Thickness follows the
 without transparency becomes a rectangular plate. It is also what costs the graphics card most: lower it first, then
 **Density** and **Size**, if a 4K output with large copies falls behind.
 
-The rain has no end and its clip has no transport: see [Clips made of particles](#clips-made-of-particles). At normal
+The rain has no end and its clip has a transport of its own: see [Clips made of particles](#clips-made-of-particles). At normal
 speed the nearest copies take about four seconds from top to bottom, the clip's **Speed** makes the rain faster or
 slower, and its **Direction** makes the copies rise. To colour or light up the logos, add effects to the clip as usual.
 
@@ -487,17 +487,19 @@ resolution, which their soft edges hide.
 ### Clips made of particles
 
 Particles, [Logo Rain](#logo-rain) and any graph of your own with a **Rain** node go on for as long as their clip plays:
-they do not loop, end or start over. Their clip has no transport (strip, region, cues) and nothing happens at
-an end. Three settings stay in the **Clip** section:
+they do not loop, end or start over. Their **Transport** has no strip, region or cues, and nothing happens at
+an end. It has three settings:
 
 - **Duration** is only how long the layer's [autopilot](vj-mode.md#autopilot) leaves the clip on. The cell then counts
   down to the next clip. Without autopilot, or with no other clip to go to, the particles go on.
 - **Speed** makes them all faster or slower, and moving it never makes them jump.
-- **Direction** plays them backwards or forwards: the rain rises, and Particles go against their Flow. They turn round
-  where they are, with no jump, and the sound pushes Particles the way they go.
+- **Direction** has the buttons of any clip, which here move the generator: backwards makes the rain rise and Particles
+  go against their Flow, pause holds them still and forwards lets them go on. They turn round where they are, with no
+  jump, and the sound pushes Particles the way they go. Random slices cannot be chosen, as there is nothing to cut.
+  A pause does not stop the autopilot, which counts the Duration all the same.
 
 An envelope that follows the clip runs once in each Duration. A show saved before keeps the transport its clips had in
-the file, but only their speed, duration and direction count, and one paused or in random slices plays forwards.
+the file, but only their speed, duration and direction count, and one in random slices plays forwards.
 
 ### The sound they draw
 

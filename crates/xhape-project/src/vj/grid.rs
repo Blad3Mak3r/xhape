@@ -291,7 +291,7 @@ impl Vj {
 
     /// Whether `clip` flows: it is made of particles (the Particles generator, or a graph with a Rain node), which go on
     /// for as long as it plays. It has no end and no place to go back to, so its duration only tells the autopilot how
-    /// long to leave it on, and of its transport only the speed and whether it goes backwards count.
+    /// long to leave it on, and of its transport only the speed and the direction count.
     pub fn flows(&self, clip: &Clip) -> bool {
         match &clip.generator {
             Some(Generator::Particles { .. }) => true,
@@ -303,7 +303,7 @@ impl Vj {
         }
     }
 
-    /// How `clip` moves: by its transport or, when it [flows](Self::flows), one way or the other at its speed.
+    /// How `clip` moves: by its transport or, when it [flows](Self::flows), at its speed, forwards or backwards or held still.
     pub fn motion(&self, clip: &Clip) -> Motion {
         let motion = Motion::of(clip);
         if !self.flows(clip) {
@@ -312,8 +312,9 @@ impl Vj {
         Motion {
             speed: motion.speed,
             direction: match motion.direction {
-                Direction::Reverse => Direction::Reverse,
-                _ => Direction::Forward,
+                // It has no slices to play in another order.
+                Direction::Random => Direction::Forward,
+                direction => direction,
             },
             tempo: Tempo::Free,
             region: Region::default(),

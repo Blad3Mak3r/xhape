@@ -1924,7 +1924,7 @@ fn a_graph_with_a_media_node_should_offer_the_images_of_the_show() {
 }
 
 #[test]
-fn a_clip_made_of_particles_should_have_a_duration_a_speed_and_a_direction_but_no_transport() {
+fn the_transport_of_a_clip_made_of_particles_should_have_no_strip_nor_random_slices() {
     for generator in [
         r#"{"kind":"particles"}"#,
         r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
@@ -1937,11 +1937,18 @@ fn a_clip_made_of_particles_should_have_a_duration_a_speed_and_a_direction_but_n
         };
         let rows = of(&project, &State::default(), &focus);
         let shown = |end: &str| rows.iter().any(|row| row.id == format!("{clip}/{end}"));
-        for there in ["duration", "speed", "direction"] {
+        for there in ["transport", "duration", "direction", "speed"] {
             assert!(shown(there), "{generator}: {there}");
         }
-        for gone in ["transport", "strip", "region", "cues", "playback"] {
+        for gone in ["strip", "region", "cues", "playback"] {
             assert!(!shown(gone), "{generator}: {gone}");
         }
+        let direction = find(&rows, "/direction");
+        let picked = [0, 1, 2, 3].map(|at| match direction.pick(at) {
+            Some(VjOp::ClipDirection { direction, .. }) => Some(direction),
+            _ => None,
+        });
+        use xhape_project::vj::Direction::{Forward, Pause, Reverse};
+        assert_eq!(picked, [Some(Reverse), Some(Pause), Some(Forward), None]);
     }
 }

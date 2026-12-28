@@ -596,6 +596,8 @@ pub struct Row {
     pub map: Option<Target>,
     /// The icons that stand for the options of a segmented control, whose words are then tooltips; empty for words.
     pub icons: &'static [&'static str],
+    /// The options of a segmented control, by their place, that this row shows but cannot choose.
+    pub off: &'static [usize],
     /// The options of a select, by their place, that ask for something instead of being an edit.
     pub asks: Vec<(usize, Do)>,
 }
@@ -603,6 +605,11 @@ pub struct Row {
 impl Row {
     pub(crate) fn icons(mut self, icons: &'static [&'static str]) -> Self {
         self.icons = icons;
+        self
+    }
+
+    pub(crate) fn off(mut self, off: &'static [usize]) -> Self {
+        self.off = off;
         self
     }
 
@@ -615,6 +622,7 @@ impl Row {
             control,
             map: None,
             icons: &[],
+            off: &[],
             asks: Vec::new(),
         }
     }
@@ -672,6 +680,7 @@ impl Row {
     /// The edit of picking the option `at` of a segmented control or a select.
     pub fn pick(&self, at: usize) -> Option<VjOp> {
         match &self.control {
+            Control::Segments { .. } if self.off.contains(&at) => None,
             Control::Segments { pick, .. } | Control::Select { pick, .. } => pick(at),
             _ => None,
         }

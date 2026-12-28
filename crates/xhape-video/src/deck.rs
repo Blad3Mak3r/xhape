@@ -238,7 +238,7 @@ struct Pushed {
 }
 
 impl Pushed {
-    /// `sound` with the travel of these particles, which go forwards with `sign` 1 and backwards with -1.
+    /// `sound` with the travel of these particles, which go forwards with `sign` 1, backwards with -1 and nowhere with 0.
     fn by(&mut self, sound: &Sound, sign: f64) -> Sound {
         let before = self.heard.replace(sound.travel).unwrap_or(sound.travel);
         for ((gone, now), before) in self.gone.iter_mut().zip(sound.travel).zip(before) {
@@ -1167,6 +1167,11 @@ mod tests {
         assert_eq!(gone(52.0, 1.0), 2.0);
         assert_eq!(gone(52.0, -1.0), 2.0, "turning round moves nothing");
         assert_eq!(gone(55.0, -1.0), -1.0);
+        assert_eq!(
+            gone(60.0, 0.0),
+            -1.0,
+            "nor does the sound while they are held"
+        );
         assert_eq!(gone(0.0, -1.0), -1.0, "nor does another source");
     }
 

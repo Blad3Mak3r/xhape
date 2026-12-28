@@ -1750,7 +1750,7 @@ mod tests {
     }
 
     #[test]
-    fn particles_should_turn_round_where_they_are() {
+    fn particles_should_turn_round_and_wait_where_they_are() {
         use xhape_project::vj::Direction;
         for generator in [
             r#"{"kind":"particles"}"#,
@@ -1773,6 +1773,10 @@ mod tests {
                 // The rain goes on from the end of its time, where it meets itself.
                 None => assert_eq!(before.frame, 256 * 20_000 - 4_500),
             }
+            vj.layers[0].clips[1].direction = Direction::Pause;
+            play.follow(&vj, secs(12.0).into(), &|_| None);
+            let held = play.layers(&vj, secs(60.0), &probe).remove(0);
+            assert_eq!(held.frame, 8_000, "{generator}");
         }
     }
 
