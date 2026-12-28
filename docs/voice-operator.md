@@ -8,7 +8,8 @@ Project and track voice selectors can inherit from the next level.
 In Preferences > Audio > Voice operator, supply your ElevenLabs API key and load the voices on your account.
 Xhape stores the key in the system credential store (Windows Credential Manager, macOS Keychain, Linux
 Secret Service), or in memory for the current session when explicitly selected. It never includes the key
-in a project, preferences JSON or diagnostic export. Delete key removes the stored credential.
+in a project, preferences JSON or diagnostic export. Delete key removes the stored credential. The line under
+the key says whether there is one and where it is kept.
 Keys need speech generation and voice-reading permissions. Generating and regenerating use the user's
 ElevenLabs quota; Xhape neither supplies a key nor forwards requests through another server.
 
@@ -92,6 +93,8 @@ pending audition as well as one already playing.
 
 Preferences > Project > Keep inherited voices in this project pins the installation voice into the project
 without touching explicit track choices or regenerating audio. A missing inherited voice rejects the change.
+Turning it off makes the project follow the voice of the installation again. The setting is there when the project
+has an operator track that inherits its voice.
 This operation enters undo history.
 
 The order inspector's Pronunciation section holds optional text for ElevenLabs, for example a phonetic
@@ -119,9 +122,9 @@ restoring the old recording and trims.
 
 ## Resource and close protection
 
-The decoded audio cache retains at most 256 MiB using least-recently-used eviction. Clear decoded audio
-cache releases cache ownership only: active playback keeps its own buffers, and source recordings, archives,
-undo and recovery are preserved. This bounds retained cache memory, not total process memory or all buffers
+The decoded audio cache retains at most 256 MiB using least-recently-used eviction. Preferences >
+Audio > Voice operator shows its size, and Clear cache releases cache ownership only: active playback
+keeps its own buffers, and source recordings, archives, undo and recovery are preserved. This bounds retained cache memory, not total process memory or all buffers
 required by the currently playing timeline. No source recording is automatically deleted.
 
 New speech decoding is limited to ten minutes at the engine rate and a bounded native sample buffer.

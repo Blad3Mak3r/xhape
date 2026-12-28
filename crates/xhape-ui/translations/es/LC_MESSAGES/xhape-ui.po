@@ -52,8 +52,8 @@ msgid "Clearing this cache releases retained decoded buffers. Playing audio keep
 msgstr "Vaciar esta caché libera los buffers decodificados retenidos. El audio en reproducción conserva los suyos. Se mantienen las grabaciones originales, deshacer y recuperación."
 
 msgctxt "voice.clearCache"
-msgid "Clear decoded audio cache"
-msgstr "Vaciar caché de audio decodificado"
+msgid "Clear cache"
+msgstr "Vaciar caché"
 
 msgctxt "voice.closeGenerating"
 msgid "A recording is being prepared. Keep Xhape open and wait for it to finish before closing or changing projects."

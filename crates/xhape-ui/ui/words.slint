@@ -650,6 +650,11 @@ export global Words {
         if key == "voice.importRecording" { return @tr("voice.importRecording" => "Import recording…"); }
         if key == "voice.imported" { return @tr("voice.imported" => "Imported recording"); }
         if key == "voice.listen" { return @tr("voice.listen" => "Listen"); }
+        if key == "voice.section.cache" { return @tr("voice.section.cache" => "Cache"); }
+        if key == "voice.cacheNote" { return @tr("voice.cacheNote" => "Clearing this cache releases retained decoded buffers. Playing audio keeps its own buffers. Source recordings, undo and recovery are preserved."); }
+        if key == "voice.clearCache" { return @tr("voice.clearCache" => "Clear cache"); }
+        if key == "voice.freeze" { return @tr("voice.freeze" => "Keep inherited voices in this project"); }
+        if key == "voice.freezeNote" { return @tr("voice.freezeNote" => "Pins the current installation voice to this project. Explicit track voices stay selected; no audio is regenerated."); }
         if key == "voice.none" { return @tr("voice.none" => "No voice selected"); }
         if key == "voice.order" { return @tr("voice.order" => "Voice order"); }
         if key == "voice.orderType" { return @tr("voice.orderType" => "Voice order type"); }
@@ -2368,6 +2373,7 @@ export global Words {
     public pure function label1(key: string, value: string) -> string {
         if key == "autosave.seconds" { return @tr("autosave.seconds" => "{0} seconds", value); }
         if key == "prefs.web.code" { return @tr("prefs.web.code" => "Code {0}", value); }
+        if key == "voice.cacheSize" { return @tr("voice.cacheSize" => "Decoded audio cache: {0} MiB / 256 MiB", value); }
         if key == "voice.duration" { return @tr("voice.duration" => "{0} s", value); }
         if key == "graph.connected" { return @tr("graph.connected" => "Connected from {0}", value); }
         if key == "graph.copyName" { return @tr("graph.copyName" => "{0} (copy)", value); }

@@ -146,6 +146,8 @@ struct Data {
     /// The name of the active timeline and its timecode.
     clock: Option<(String, xhape_project::TimecodeSettings)>,
     autosave: Autosave,
+    /// Whether the project keeps a voice of its own; `None` when no track would use it.
+    keeps_voice: Option<bool>,
     prefs: Preferences,
     snapshot_folder: String,
     recordings_folder: String,
@@ -175,6 +177,15 @@ struct Data {
     d3d12: bool,
     filter: String,
     voices: Vec<(String, String)>,
+    /// The state of the provider key and the size of the audio cache, once the Voice page was opened.
+    voice: Option<VoiceFacts>,
+}
+
+#[derive(Clone)]
+struct VoiceFacts {
+    /// The key of its message.
+    key: String,
+    cache: String,
 }
 
 fn word(w: &Window, key: &str) -> SharedString {
@@ -332,6 +343,10 @@ impl Data {
         w.set_in_project(matches!(page, Page::Project | Page::Osc | Page::Video));
         w.set_shortcuts(page == Page::Keys);
         w.set_voices(page == Page::Voice);
+        w.set_key_status(match &self.voice {
+            Some(voice) => word(w, &voice.key),
+            None => Default::default(),
+        });
         w.set_web_page(page == Page::Web);
         let web = self.web.as_ref().filter(|_| page == Page::Web);
         web::draw_address(w, web);
@@ -876,6 +891,18 @@ impl Data {
                 ));
                 audio_route(&mut rows, "operator", t("operator"), p.operator.as_ref());
                 rows.push(self.input(w, "mic", p.microphone.as_ref()));
+                if let Some(voice) = &self.voice {
+                    rows.push(PreferenceRow {
+                        id: "clear-cache".into(),
+                        group: word(w, "voice.section.cache"),
+                        label: w
+                            .global::<Words>()
+                            .invoke_label1("voice.cacheSize".into(), voice.cache.as_str().into()),
+                        detail: word(w, "voice.cacheNote"),
+                        command: word(w, "voice.clearCache"),
+                        ..Default::default()
+                    });
+                }
             }
             Page::Keys => {
                 let mut group = "";
@@ -1038,6 +1065,9 @@ impl Data {
             .ok()
             .map(|timeline| (timeline.name.clone(), timeline.timecode.clone()));
         self.autosave = doc.project.autosave;
+        let kept = doc.project.voice.is_some();
+        self.keeps_voice =
+            (kept || xhape_project::operator::inherits_voice(&doc.project)).then_some(kept);
         self.project_name = doc.project.name;
         self.read_outputs(doc.project.output);
         Ok(())
@@ -1105,6 +1135,19 @@ impl Data {
                 Default::default(),
             )));
         }
+        if let Some(kept) = self.keeps_voice {
+            let mut voice = show(toggle("keep-voice", word(w, "voice.freeze"), kept));
+            voice.group = label(w, "page.voice");
+            voice.detail = word(w, "voice.freezeNote");
+            rows.push(voice);
+        }
+    }
+
+    fn read_voice(&mut self, app: &App, clear: bool) {
+        self.voice = Some(VoiceFacts {
+            key: app.voice_key_status(),
+            cache: app.voice_cache(clear),
+        });
     }
 
     fn read_outputs(&mut self, out: xhape_project::ShowOutputs) {
@@ -1167,6 +1210,9 @@ impl Data {
         let saved = graphics::state().saved;
         self.latency = saved.output_frame_latency;
         self.d3d12 = saved.d3d12_decode;
+        if self.voice.is_some() {
+            self.read_voice(app, false);
+        }
         Ok(())
     }
 
@@ -1187,6 +1233,11 @@ impl Data {
                 }
                 .map_err(|e| e.message_key())?;
                 self.voices.clear();
+                self.read_voice(app, false);
+                return Ok(());
+            }
+            "voice-facts" | "clear-cache" => {
+                self.read_voice(app, id == "clear-cache");
                 return Ok(());
             }
             "test-voice" => return app.voice_test_output(None).map_err(|e| e.message_key()),
@@ -1486,18 +1537,10 @@ fn update(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>, edit: Option<(Strin
                     if state.prefs.warning.is_some() {
                         w.set_failed(true);
                         w.set_notice(label(&w, "readWarning"));
-                    } else if let Some((id, _, index)) = edit {
+                    } else if let Some((id, ..)) = edit {
                         w.set_notice(match id.as_str() {
-                            "test-voice" | "list-voices" => Default::default(),
-                            "save-key" => word(
-                                &w,
-                                if index == 1 {
-                                    "voice.keySession"
-                                } else {
-                                    "voice.keySaved"
-                                },
-                            ),
-                            "delete-key" => word(&w, "voice.keyMissing"),
+                            "test-voice" | "list-voices" | "save-key" | "delete-key"
+                            | "voice-facts" | "clear-cache" => Default::default(),
                             _ => label(&w, "saved"),
                         });
                     }
@@ -1508,8 +1551,19 @@ fn update(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>, edit: Option<(Strin
                 }
             }
             state.draw(&w);
+            drop(state);
+            read_voice(&w, app, data);
         });
     });
+}
+
+/// Reads what the Voice page says of the key and the cache the first time it is shown: the system may ask to unlock
+/// its secure store, so not before.
+fn read_voice(w: &Window, app: Arc<App>, data: Arc<Mutex<Data>>) {
+    if w.get_page() == Page::Voice.index() && data.lock().unwrap().voice.is_none() {
+        let edit = ("voice-facts".to_owned(), String::new(), 0);
+        update(w, app, data, Some(edit));
+    }
 }
 
 /// Changes the value `id` of the Project page: to `text`, or to the option at `index`.
@@ -1524,6 +1578,7 @@ fn set_project<H: Host>(
     match id {
         "rate" => editor.retime(RATES.get(at).copied(), ""),
         "start" => editor.retime(None, text),
+        "keep-voice" => editor.keep_voice(index == 1),
         "autosave" => editor.autosave(Autosave {
             enabled: index == 1,
             ..saved
@@ -1700,6 +1755,8 @@ pub fn create(
             let mut state = shared.lock().unwrap();
             state.filter.clear();
             state.draw(&w);
+            drop(state);
+            read_voice(&w, learning.clone(), shared.clone());
         }
     });
     let weak = w.as_weak();
