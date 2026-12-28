@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use xhape_project::VideoFit;
 use xhape_project::generator::Generator;
+use xhape_project::graph::RAIN_SECONDS;
 use xhape_project::playhead::{Playhead, Tick};
 use xhape_project::vj::{Autopilot, Blend, Playback, Side, Trigger, Vj};
 use xhape_project::vj_effects::active_effects;
@@ -1017,6 +1018,9 @@ impl GridPlay {
                                 let patch = vj.graphs.generator(patch)?;
                                 gone.rem_euclid(f64::from(patch.duration) * FLOW_LOOPS)
                             }
+                            Generator::AnimatedText { .. } => {
+                                gone.rem_euclid(f64::from(RAIN_SECONDS) * FLOW_LOOPS)
+                            }
                             _ => gone,
                         };
                         ((gone * 1000.0) as u64, VideoFit::Stretch)
@@ -1716,6 +1720,7 @@ mod tests {
         for generator in [
             r#"{"kind":"particles"}"#,
             r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+            r#"{"kind":"animatedText","motion":"rain"}"#,
         ] {
             let mut vj = grid();
             let clip = &mut vj.layers[0].clips[1];
@@ -1755,6 +1760,7 @@ mod tests {
         for generator in [
             r#"{"kind":"particles"}"#,
             r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+            r#"{"kind":"animatedText","motion":"rain"}"#,
         ] {
             let mut vj = grid();
             let clip = &mut vj.layers[0].clips[1];

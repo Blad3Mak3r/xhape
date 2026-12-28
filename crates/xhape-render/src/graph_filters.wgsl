@@ -137,11 +137,25 @@ fn rain_hash(at: vec3f) -> vec4f {
     return fract((q.xxyz + q.yzzw) * q.zywx);
 }
 
-// The picture `tex` inside its own rectangle: its edge is smoothed over a pixel of a copy that is
+// The one of the pictures of `tex` a copy shows: `grid` says how many it has across and down, all of a size, `corner`
+// which it is, and `last` the smallest level that still tells it from the ones beside it.
+struct RainSheet {
+    corner: vec2f,
+    grid: vec2f,
+    last: f32,
+};
+
+// The picture at `st`, 0 to 1 of its own sides, read no nearer to its edge than what a pixel of `lod` takes in.
+fn rain_tap(tex: texture_2d<f32>, sheet: RainSheet, st: vec2f, lod: f32) -> vec4f {
+    let edge = min(0.5 * exp2(ceil(lod)) * sheet.grid / picture_pixels(), vec2f(0.5));
+    return tap(tex, (sheet.corner + clamp(st, edge, 1.0 - edge)) / sheet.grid, lod);
+}
+
+// The picture `sheet` of `tex` inside its own rectangle: its edge is smoothed over a pixel of a copy that is
 // `pixels` wide and high on the output.
-fn rain_picture(tex: texture_2d<f32>, st: vec2f, pixels: vec2f, lod: f32) -> vec4f {
+fn rain_picture(tex: texture_2d<f32>, sheet: RainSheet, st: vec2f, pixels: vec2f, lod: f32) -> vec4f {
     let border = min(st, 1.0 - st) * pixels;
-    return tap(tex, st, lod) * clamp(min(border.x, border.y) + 0.5, 0.0, 1.0);
+    return rain_tap(tex, sheet, st, lod) * clamp(min(border.x, border.y) + 0.5, 0.0, 1.0);
 }
 
 // How a copy stands in space. `stand` takes its own axes (across, down and away from us through
@@ -176,14 +190,16 @@ fn rain_stand(angle: vec3f) -> mat3x3f {
     return about_z * about_x * about_y;
 }
 
-// One copy seen from RAIN_EYE copies away, at `q` from its middle in copies high: the picture cut
+// One copy of the picture `sheet` of `tex`, seen from RAIN_EYE copies away (more for a wide one, whose ends would come
+// past the eye as it turns), at `q` from its middle in copies high: the picture cut
 // out of a plate. The ray of the pixel is taken to the plate, where it meets the face or enters by
 // the rim and walks through the plate until it finds the picture.
-fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod: f32) -> vec4f {
+fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, pixels: vec2f, lod: f32) -> vec4f {
     let aspect = pixels.x / pixels.y;
+    let away = RAIN_EYE * max(0.5 * aspect, 1.0);
     // A vector times the matrix goes the other way: from the output to the copy.
-    let eye = vec3f(0.0, 0.0, -RAIN_EYE) * pose.stand;
-    var ray = vec3f(q, RAIN_EYE) * pose.stand;
+    let eye = vec3f(0.0, 0.0, -away) * pose.stand;
+    var ray = vec3f(q, away) * pose.stand;
     ray = select(ray, vec3f(0.00001), abs(ray) < vec3f(0.00001));
     // Where the ray is inside the plate, which is a pixel wider for its smooth edge.
     let half_size = vec3f(0.5 * aspect, 0.5, pose.half_depth) + vec3f(1.0, 1.0, 0.0) / pixels.y;
@@ -197,13 +213,13 @@ fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod:
         return vec4f(0.0);
     }
     let shape = vec2f(aspect, 1.0);
-    let look = -normalize(vec3f(q, RAIN_EYE));
+    let look = -normalize(vec3f(q, away));
     let gleam = normalize(RAIN_LAMP + look);
     var face = vec4f(0.0);
     if enter.z >= start {
         // Seen at a slant the picture is narrower, so a smaller copy of it is read.
         let slant = max(abs(pose.stand[2].z), 0.1);
-        face = rain_picture(tex, (eye + ray * start).xy / shape + 0.5, pixels * slant, min(lod - 0.5 * log2(slant), p.c.z));
+        face = rain_picture(tex, sheet, (eye + ray * start).xy / shape + 0.5, pixels * slant, min(lod - 0.5 * log2(slant), sheet.last));
         let normal = -pose.stand[2] * sign(ray.z);
         let level = 0.3 + 0.7 * max(dot(normal, RAIN_LAMP), 0.0) / -RAIN_LAMP.z;
         let shine = pow(max(dot(normal, gleam), 0.0), 60.0);
@@ -217,25 +233,25 @@ fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod:
     // The walk reads small copies of the picture first: where one is empty, so is all it stands for,
     // and the ray jumps over it. Only next to the picture does it go a pixel at a time, except in
     // the last steps, which share what is left so that no ray stops half way.
-    let highest = min(lod + 5.0, p.c.z);
+    let highest = min(lod + 5.0, sheet.last);
     var level = min(lod + 2.0, highest);
     var gone = 0.0;
     var found = vec4f(0.0);
     var hit = vec2f(0.0);
     for (var i = 0u; i < RAIN_STEPS && gone <= run; i++) {
         let here = (eye + ray * mix(start, end, gone / run)).xy;
-        if level > lod && tap(tex, here / shape + 0.5, level).a > 0.002 {
+        if level > lod && rain_tap(tex, sheet, here / shape + 0.5, level).a > 0.002 {
             level = max(level - 1.0, lod);
             continue;
         }
         let rest = select(0.0, 2.0 * (run - gone) / f32(RAIN_STEPS - i), i >= RAIN_FINE_STEPS);
         let least = max(0.75 / pixels.y, rest);
         if level > lod {
-            gone += max(0.5 * exp2(level) / p.c.y, least);
+            gone += max(0.5 * exp2(level) * sheet.grid.y / p.c.y, least);
             level = min(level + 1.0, highest);
             continue;
         }
-        let c = rain_picture(tex, here / shape + 0.5, pixels, lod);
+        let c = rain_picture(tex, sheet, here / shape + 0.5, pixels, lod);
         if c.a > found.a {
             found = c;
             hit = here;
@@ -254,7 +270,7 @@ fn rain_copy(tex: texture_2d<f32>, q: vec2f, pose: RainPose, pixels: vec2f, lod:
     var slope = vec2f(0.0);
     for (var i = 0u; i < 4u; i++) {
         let to = array(vec2f(1.0, 0.0), vec2f(-1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, -1.0))[i];
-        slope -= to * rain_picture(tex, (hit + to * reach) / shape + 0.5, pixels, min(lod + 1.5, p.c.z)).a;
+        slope -= to * rain_picture(tex, sheet, (hit + to * reach) / shape + 0.5, pixels, min(lod + 1.5, sheet.last)).a;
     }
     slope = slope / max(length(slope), 0.0001);
     let normal = pose.stand * vec3f(slope, 0.0);
@@ -270,13 +286,17 @@ fn rain_lit(c: vec4f, level: f32, shine: f32, light: f32) -> vec4f {
     return vec4f(min(c.rgb * mix(1.0, level, share) + shine * share * c.a, vec3f(c.a)), c.a);
 }
 
-// Copies of the picture falling, each `size` of the output, in layers from the nearest to the
+// Copies of the pictures of `tex` falling, each one of the `grid` it holds and `size` of the output, in layers from the nearest to the
 // farthest. A layer is a grid of columns that fall at their own speed, with a drop in `density` of
 // the cells. `phase` 1 is a whole number of rows for every column and of swings for every drop, so
 // each goes on from there; the rows repeat after RAIN_LOOPS of them, where the rain meets itself. `turns` is how many times a copy
 // turns round each axis in a phase, about, and `rock` how far it rocks about the first two. They, `thickness` and `light` stand
 // the copies in space (see `rain_copy`); at 0 they are flat pictures.
-fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32, turns: vec3f, rock: vec2f, thickness: f32, light: f32) -> vec4f {
+fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32, turns: vec3f, rock: vec2f, thickness: f32, light: f32, pictures: vec2f) -> vec4f {
+    let grid = max(round(pictures), vec2f(1.0));
+    // A level where a picture is at least four pixels wide and high.
+    let sides = picture_pixels() / grid;
+    let last = clamp(log2(min(sides.x, sides.y)) - 2.0, 0.0, p.c.z);
     let turn = fract(phase);
     let fallen = phase - RAIN_LOOPS * floor(phase / RAIN_LOOPS);
     let at = vec2f(uv.x * p.b.w, uv.y);
@@ -287,12 +307,12 @@ fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f
     for (var layer = 0u; layer < RAIN_LAYERS; layer++) {
         let back = far * f32(layer) / f32(RAIN_LAYERS - 1u);
         let near = 1.0 - 0.7 * back;
-        let drop = vec2f(p.b.w, 1.0) * clamp(size, 0.02, 0.6) * near;
+        let drop = vec2f(p.b.w * grid.y / grid.x, 1.0) * clamp(size, 0.02, 0.6) * near;
         // A cell is never smaller than half a diagonal of a drop, so that one turned any way only
         // reaches the cells beside its own.
         let cell = max(drop * vec2f(1.1, 1.2), vec2f(0.5 * length(drop)));
         // The smaller a drop is, the smaller the copy of the picture it is read from.
-        let lod = clamp(-log2(drop.y) - 0.5, 0.0, p.c.z);
+        let lod = clamp(-log2(drop.y * grid.y) - 0.5, 0.0, last);
         let seed = f32(layer) * 37.0;
         let x = at.x / cell.x + rain_hash(vec3f(seed, 1.0, 7.0)).x;
         for (var i = -1; i <= 1; i++) {
@@ -322,8 +342,10 @@ fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f
                     0.25 * clamp(thickness, 0.0, 1.0),
                     light,
                 );
+                let picked = floor(rain_hash(vec3f(dice.wy * 57.0, seed + 59.0)).x * grid.x * grid.y);
+                let sheet = RainSheet(vec2f(picked % grid.x, floor(picked / grid.x)), grid, last);
                 let q = away / drop.y;
-                let copy = rain_copy(tex, q, pose, drop * p.c.y, lod) * (1.0 - hidden);
+                let copy = rain_copy(tex, sheet, q, pose, drop * p.c.y, lod) * (1.0 - hidden);
                 sum += copy * (1.0 - 0.6 * back);
                 hidden += copy.a;
             }

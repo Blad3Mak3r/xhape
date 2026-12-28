@@ -177,16 +177,10 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
         let side = [width, height][axis] as f32 + 2.0 * reach[axis];
         block.centre[axis] = along * side - reach[axis];
     }
-    let by = match by {
-        TextPart::Letter => Part::Letter,
-        TextPart::Word => Part::Word,
-        TextPart::Line => Part::Line,
-        TextPart::Block => Part::Block,
-    };
     frame(xhape_text::rasterise_parts(
         &block,
         (width, height),
-        by,
+        part(*by),
         |parts| {
             let turns = turns(*order, parts);
             (0..parts)
@@ -205,6 +199,15 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
                 .collect()
         },
     ))
+}
+
+pub(super) fn part(by: TextPart) -> Part {
+    match by {
+        TextPart::Letter => Part::Letter,
+        TextPart::Word => Part::Word,
+        TextPart::Line => Part::Line,
+        TextPart::Block => Part::Block,
+    }
 }
 
 /// When each of `parts` parts goes in `order`, from 0 for the first to 1 for the last.
@@ -343,7 +346,9 @@ fn moving(motion: TextMotion, part: usize, passes: f64, amount: f32, colour: [u8
         ..still
     };
     match motion {
+        // The GPU draws a text that rains (see [`super::rain`]).
         TextMotion::None
+        | TextMotion::Rain
         | TextMotion::ScrollLeft
         | TextMotion::ScrollRight
         | TextMotion::ScrollUp

@@ -289,12 +289,13 @@ impl Vj {
         })
     }
 
-    /// Whether `clip` flows: it is made of particles (the Particles generator, or a graph with a Rain node), which go on
+    /// Whether `clip` flows: it is made of particles (the Particles generator, an animated text that rains, or a graph with a Rain node), which go on
     /// for as long as it plays. It has no end and no place to go back to, so its duration only tells the autopilot how
     /// long to leave it on, and of its transport only the speed and the direction count.
     pub fn flows(&self, clip: &Clip) -> bool {
         match &clip.generator {
             Some(Generator::Particles { .. }) => true,
+            Some(text @ Generator::AnimatedText { .. }) => text.rains(),
             Some(Generator::Graph { patch, .. }) => self
                 .graphs
                 .generator(patch)

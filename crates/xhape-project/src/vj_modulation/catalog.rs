@@ -80,7 +80,7 @@ pub(crate) fn validate_map(
 }
 
 /// Each number of a generator with the value it starts at and where a new modulation of it starts.
-const GENERATOR_STARTS: [(&str, f32, (f32, f32)); 33] = [
+const GENERATOR_STARTS: [(&str, f32, (f32, f32)); 44] = [
     ("rate", 8.0, (1.0, 15.0)),
     ("width", 0.5, (0.1, 0.9)),
     ("angle", 0.0, (0.0, 360.0)),
@@ -114,6 +114,17 @@ const GENERATOR_STARTS: [(&str, f32, (f32, f32)); 33] = [
     ("stagger", 0.7, (0.0, 1.0)),
     ("amount", 1.0, (0.0, 2.0)),
     ("margin", 4.0, (0.0, 4.0)),
+    ("density", 0.35, (0.1, 0.8)),
+    ("depth", 0.6, (0.0, 1.0)),
+    ("tilt", 12.0, (0.0, 45.0)),
+    ("sway", 0.3, (0.0, 1.0)),
+    ("turnsX", 0.0, (0.0, 6.0)),
+    ("turnsY", 6.0, (0.0, 6.0)),
+    ("turnsZ", 0.0, (0.0, 6.0)),
+    ("rockX", 0.0, (0.0, 1.0)),
+    ("rockY", 0.0, (0.0, 1.0)),
+    ("thickness", 0.3, (0.0, 1.0)),
+    ("light", 0.6, (0.0, 1.0)),
 ];
 
 /// What the inspector draws its modulation controls from, as the effect catalogue is: the shapes,

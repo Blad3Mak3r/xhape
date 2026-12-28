@@ -9895,6 +9895,54 @@ msgctxt "vj.gen.motion.scrollDown"
 msgid "Scroll down"
 msgstr "Cruzar hacia abajo"
 
+msgctxt "vj.gen.density"
+msgid "Density"
+msgstr "Densidad"
+
+msgctxt "vj.gen.depth"
+msgid "Depth"
+msgstr "Profundidad"
+
+msgctxt "vj.gen.tilt"
+msgid "Tilt"
+msgstr "Inclinación"
+
+msgctxt "vj.gen.sway"
+msgid "Sway"
+msgstr "Balanceo"
+
+msgctxt "vj.gen.turnsX"
+msgid "Turns X"
+msgstr "Vueltas X"
+
+msgctxt "vj.gen.turnsY"
+msgid "Turns Y"
+msgstr "Vueltas Y"
+
+msgctxt "vj.gen.turnsZ"
+msgid "Turns Z"
+msgstr "Vueltas Z"
+
+msgctxt "vj.gen.rockX"
+msgid "Rock X"
+msgstr "Vaivén X"
+
+msgctxt "vj.gen.rockY"
+msgid "Rock Y"
+msgstr "Vaivén Y"
+
+msgctxt "vj.gen.thickness"
+msgid "Thickness"
+msgstr "Grosor"
+
+msgctxt "vj.gen.light"
+msgid "Light"
+msgstr "Luz"
+
+msgctxt "vj.gen.motion.rain"
+msgid "Rain"
+msgstr "Lluvia"
+
 msgctxt "vj.gen.background"
 msgid "Background"
 msgstr "Fondo"

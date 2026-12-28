@@ -130,7 +130,7 @@ impl VjEditor {
                         editor.window.invoke_focus_keys();
                     }
                     // The knob goes on being linked: the marks show the new link once the show is drawn.
-                    Picked::Link(op) => editor.edit(op),
+                    Picked::Link(op) => editor.edit(*op),
                     Picked::Nothing => {}
                 }
             }

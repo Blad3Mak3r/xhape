@@ -401,7 +401,7 @@ pub(crate) fn filter_body(
         NodeKind::Edges => format!("return edges_image(pass_0, uv, {});", scalar("strength")),
         NodeKind::Sharpen => format!("return sharpen_image(pass_0, uv, {});", scalar("amount")),
         NodeKind::Rain => format!(
-            "return rain_image(pass_0, uv, {}, {}, {}, {}, {}, {}, vec3f({}, {}, {}), vec2f({}, {}), {}, {});",
+            "return rain_image(pass_0, uv, {}, {}, {}, {}, {}, {}, vec3f({}, {}, {}), vec2f({}, {}), {}, {}, vec2f({}, {}));",
             scalar("phase"),
             scalar("size"),
             scalar("density"),
@@ -415,6 +415,8 @@ pub(crate) fn filter_body(
             scalar("rockY"),
             scalar("thickness"),
             scalar("light"),
+            scalar("columns"),
+            scalar("rows"),
         ),
         NodeKind::Feedback => format!(
             "return feedback_image(pass_0, pass_1, uv, {}, {}, {}, vec2f({}, {}));",

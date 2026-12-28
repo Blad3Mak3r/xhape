@@ -137,7 +137,7 @@ impl LiveRate {
 /// The `speed` and `push` of particles have their range here but are not in [`Generator::numbers`]:
 /// where a particle is comes from its speed times the time since the launch, so moving either one
 /// would throw them all about.
-pub const NUMBERS: [(&str, f32, f32, f32); 33] = [
+pub const NUMBERS: [(&str, f32, f32, f32); 44] = [
     ("rate", 0.01, MAX_RATE, 0.01),
     ("width", 0.01, 1.0, 0.01),
     ("angle", -360.0, 360.0, 0.1),
@@ -171,7 +171,29 @@ pub const NUMBERS: [(&str, f32, f32, f32); 33] = [
     ("stagger", 0.0, 1.0, 0.01),
     ("amount", 0.0, TEXT_AMOUNT, 0.01),
     ("margin", 0.0, QR_MARGIN, 1.0),
+    ("density", 0.0, 1.0, 0.01),
+    ("depth", 0.0, 1.0, 0.01),
+    ("tilt", 0.0, 180.0, 0.1),
+    ("sway", 0.0, 1.0, 0.01),
+    ("turnsX", 0.0, TEXT_TURNS, 1.0),
+    ("turnsY", 0.0, TEXT_TURNS, 1.0),
+    ("turnsZ", 0.0, TEXT_TURNS, 1.0),
+    ("rockX", 0.0, 1.0, 0.01),
+    ("rockY", 0.0, 1.0, 0.01),
+    ("thickness", 0.0, 1.0, 0.01),
+    ("light", 0.0, 1.0, 0.01),
 ];
+
+/// The most whole turns round an axis of a copy of a text that rains, in each loop of the rain.
+const TEXT_TURNS: f32 = 20.0;
+
+/// Whether the generator number `name` is a whole one.
+pub fn is_whole(name: &str) -> bool {
+    matches!(
+        name,
+        "echoes" | "bars" | "count" | "margin" | "turnsX" | "turnsY" | "turnsZ"
+    )
+}
 
 /// The range of the generator number `name`, whichever generator has it.
 pub fn number_range(name: &str) -> Option<(f32, f32)> {
@@ -309,6 +331,8 @@ pub enum TextMotion {
     ScrollRight,
     ScrollUp,
     ScrollDown,
+    /// Copies of the parts of the text fall all over the composition, with no end (see [`TextRain`]).
+    Rain,
 }
 
 impl TextMotion {
@@ -318,6 +342,80 @@ impl TextMotion {
             self,
             Self::ScrollLeft | Self::ScrollRight | Self::ScrollUp | Self::ScrollDown
         )
+    }
+}
+
+/// How the copies of a text that rains look, as the inputs of the Rain node of a graph with the same names. How big they
+/// are is the size of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TextRain {
+    pub density: f32,
+    pub depth: f32,
+    pub tilt: f32,
+    pub sway: f32,
+    pub turns_x: f32,
+    pub turns_y: f32,
+    pub turns_z: f32,
+    pub rock_x: f32,
+    pub rock_y: f32,
+    pub thickness: f32,
+    pub light: f32,
+}
+
+impl TextRain {
+    /// Each number with the name it has in a file and in a graph.
+    pub fn numbers(mut self) -> [(&'static str, f32); 11] {
+        const NAMES: [&str; 11] = [
+            "density",
+            "depth",
+            "tilt",
+            "sway",
+            "turnsX",
+            "turnsY",
+            "turnsZ",
+            "rockX",
+            "rockY",
+            "thickness",
+            "light",
+        ];
+        NAMES.map(|name| (name, self.number_mut(name).copied().unwrap_or_default()))
+    }
+
+    fn number_mut(&mut self, name: &str) -> Option<&mut f32> {
+        Some(match name {
+            "density" => &mut self.density,
+            "depth" => &mut self.depth,
+            "tilt" => &mut self.tilt,
+            "sway" => &mut self.sway,
+            "turnsX" => &mut self.turns_x,
+            "turnsY" => &mut self.turns_y,
+            "turnsZ" => &mut self.turns_z,
+            "rockX" => &mut self.rock_x,
+            "rockY" => &mut self.rock_y,
+            "thickness" => &mut self.thickness,
+            "light" => &mut self.light,
+            _ => return None,
+        })
+    }
+}
+
+impl Default for TextRain {
+    /// As Logo Rain.
+    fn default() -> Self {
+        Self {
+            density: 0.35,
+            depth: 0.6,
+            tilt: 12.0,
+            sway: 0.3,
+            turns_x: 0.0,
+            turns_y: 6.0,
+            turns_z: 0.0,
+            rock_x: 0.0,
+            rock_y: 0.0,
+            thickness: 0.3,
+            light: 0.6,
+        }
     }
 }
 
@@ -654,6 +752,7 @@ pub enum Generator {
     /// as a [`Generator::Text`]. The entrance takes the first `transition` seconds of the clip and the exit the last ones;
     /// `stagger` is how much the parts wait for one another, from all at once (0) to one after another (1). `motion` makes
     /// a pass every `cycle` beats, `amount` strong; the scrolls cross the composition in the length of the clip instead.
+    /// With the motion Rain it neither comes in nor leaves: copies of its parts fall as `rain` says.
     #[serde(rename_all = "camelCase")]
     AnimatedText {
         #[serde(default = "text")]
@@ -698,6 +797,8 @@ pub enum Generator {
         tracking: f32,
         #[serde(default)]
         leading: f32,
+        #[serde(flatten)]
+        rain: Box<TextRain>,
     },
     /// The QR code of `text`, a link or any other text, over a transparent background: `colour` squares on a `background`
     /// that goes `margin` squares past them. `size` is its side with the margin, as a fraction of the composition's height.
@@ -1020,6 +1121,17 @@ impl Generator {
         )
     }
 
+    /// Whether it is a text whose copies rain, which the GPU draws.
+    pub fn rains(&self) -> bool {
+        matches!(
+            self,
+            Self::AnimatedText {
+                motion: TextMotion::Rain,
+                ..
+            }
+        )
+    }
+
     /// The names of its numbers a modulation can move.
     pub fn numbers(&self) -> &'static [&'static str] {
         match self {
@@ -1044,6 +1156,17 @@ impl Generator {
                 "rotation",
                 "tracking",
                 "leading",
+                "density",
+                "depth",
+                "tilt",
+                "sway",
+                "turnsX",
+                "turnsY",
+                "turnsZ",
+                "rockX",
+                "rockY",
+                "thickness",
+                "light",
             ],
             Self::QrCode { .. } => &["size", "opacity", "positionX", "positionY"],
             Self::Countdown { .. } | Self::Clock { .. } => &[
@@ -1140,6 +1263,7 @@ impl Generator {
             (Self::AnimatedText { transition, .. }, "transition") => Some(transition),
             (Self::AnimatedText { stagger, .. }, "stagger") => Some(stagger),
             (Self::AnimatedText { amount, .. }, "amount") => Some(amount),
+            (Self::AnimatedText { rain, .. }, _) => rain.number_mut(name),
             (Self::QrCode { margin, .. }, "margin") => Some(margin),
             (Self::Particles { count, .. }, "count") => Some(count),
             (Self::Particles { particle_size, .. }, "particleSize") => Some(particle_size),
@@ -1296,7 +1420,7 @@ impl Generator {
                         && let Some(number) = self.number_mut(name)
                     {
                         *number = number.clamp(lo, hi);
-                        if matches!(name, "bars" | "count" | "margin") {
+                        if is_whole(name) {
                             *number = number.round();
                         }
                     }
@@ -1330,6 +1454,17 @@ impl Generator {
                 "rotation",
                 "tracking",
                 "leading",
+                "density",
+                "depth",
+                "tilt",
+                "sway",
+                "turnsX",
+                "turnsY",
+                "turnsZ",
+                "rockX",
+                "rockY",
+                "thickness",
+                "light",
             ],
             Self::QrCode { .. } => &["size", "margin", "opacity", "positionX", "positionY"],
             _ => self.numbers(),
@@ -1495,9 +1630,7 @@ impl Generator {
                 self.ranged_numbers().iter().all(|name| {
                     number_range(name).zip(copy.number_mut(name)).is_some_and(
                         |((lo, hi), number)| {
-                            (lo..=hi).contains(number)
-                                && (!matches!(*name, "bars" | "count" | "margin")
-                                    || number.fract() == 0.0)
+                            (lo..=hi).contains(number) && (!is_whole(name) || number.fract() == 0.0)
                         },
                     )
                 })
@@ -1508,7 +1641,7 @@ impl Generator {
             Ok(())
         } else {
             Err(ProjectError::Invalid(format!(
-                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes, and a spectrum 4 to 128 whole bars, a gap of 0 to 0.9 and a gain of 0.1 to 4, as a waveform, and 1 to 1000 particles, a size of 0.002 to 0.1, a softness of 0 to 1 and a speed, push and pulse of 0 to 2, and an animated text a transition of 0.05 to 10 s, a stagger of 0 to 1 and an amount of 0 to 2, and a QR code a margin of 0 to 10 whole squares",
+                "a generator needs a rate of 0 to {MAX_RATE}, a width of 0 to 1, an angle of -360 to 360, and a text block a size of {} to {}, an opacity of 0 to 1, a position of {} to {}, spacing of {} to {} and an advance of 0, 1, 2, 4, 8 or 16 beats, and an outline a line width of 1 to 200, a radius of 0 to 500, a fill, length and offset of 0 to 1, a cycle of 0.25 to 64 beats, and a chaser beats of 0.0625 to 16, a flash of 0.01 to 1, a fade of 0 to 1 and 0 to 8 echoes, and a spectrum 4 to 128 whole bars, a gap of 0 to 0.9 and a gain of 0.1 to 4, as a waveform, and 1 to 1000 particles, a size of 0.002 to 0.1, a softness of 0 to 1 and a speed, push and pulse of 0 to 2, and an animated text a transition of 0.05 to 10 s, a stagger of 0 to 1, an amount of 0 to 2 and a rain with a tilt of 0 to 180, up to {TEXT_TURNS} whole turns and the rest of 0 to 1, and a QR code a margin of 0 to 10 whole squares",
                 TEXT_SIZE.0,
                 TEXT_SIZE.1,
                 TEXT_POSITION.0,
@@ -1996,6 +2129,23 @@ mod tests {
         let long = "x".repeat(MAX_ANIMATED_TEXT + 1);
         assert!(
             made(serde_json::json!({ "text": long }))
+                .validate()
+                .is_err()
+        );
+        // One that rains has the settings of the rain beside its own.
+        let rain = made(serde_json::json!({
+            "motion": "rain", "density": 3.0, "turnsX": 2.4, "tilt": 45.0
+        }))
+        .tidy();
+        assert!(rain.rains() && rain.validate().is_ok() && !plain.rains());
+        let json = serde_json::to_value(&rain).unwrap();
+        assert_eq!(
+            ["density", "turnsX", "tilt", "light"].map(|name| json[name].as_f64().unwrap() as f32),
+            [1.0, 2.0, 45.0, 0.6]
+        );
+        assert_eq!(serde_json::from_value::<Generator>(json).unwrap(), rain);
+        assert!(
+            made(serde_json::json!({ "turnsX": 2.4 }))
                 .validate()
                 .is_err()
         );

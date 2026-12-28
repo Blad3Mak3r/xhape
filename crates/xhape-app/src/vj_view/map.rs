@@ -108,7 +108,7 @@ pub enum Picked {
     /// The control waits for a source.
     Learn,
     /// A knob being linked took the control: the edit that links it.
-    Link(VjOp),
+    Link(Box<VjOp>),
     /// A knob is being linked and cannot drive this control.
     Nothing,
 }
@@ -219,13 +219,13 @@ impl MapMode {
     pub fn pick(&mut self, target: Target) -> Picked {
         if let Some((scope, knob)) = &self.linking {
             return if linkable(&target) {
-                Picked::Link(VjOp::DashboardLink {
+                Picked::Link(Box::new(VjOp::DashboardLink {
                     scope: scope.clone(),
                     knob: *knob,
                     target,
                     min: None,
                     max: None,
-                })
+                }))
             } else {
                 Picked::Nothing
             };
@@ -779,13 +779,13 @@ mod tests {
         let target = Target::LayerOpacity { layer: "l".into() };
         assert_eq!(
             mode.pick(target.clone()),
-            Picked::Link(VjOp::DashboardLink {
+            Picked::Link(Box::new(VjOp::DashboardLink {
                 scope: Scope::Composition,
                 knob: 2,
                 target,
                 min: None,
                 max: None,
-            })
+            }))
         );
         assert_eq!(mode.pick(Target::Blackout), Picked::Nothing);
         assert!(mode.learn.is_none());

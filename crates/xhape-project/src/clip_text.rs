@@ -92,6 +92,9 @@ impl ClipText {
         if !crate::vj::is_colour(&self.colour) {
             return refused("needs a colour like #rrggbb".into());
         }
+        if self.motion == TextMotion::Rain {
+            return refused("cannot rain, as it has an end".into());
+        }
         if !self.size.is_finite() || !self.transition.is_finite() {
             return refused("needs a number as its size and its transition".into());
         }
@@ -136,6 +139,7 @@ impl ClipText {
             rotation: 0.0,
             tracking: 0.0,
             leading: 0.0,
+            rain: Box::default(),
         }
     }
 }
