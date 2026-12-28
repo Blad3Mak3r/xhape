@@ -247,6 +247,11 @@ pub enum Do {
         effect: String,
         path: PathBuf,
     },
+    /// Picks an image file and shows it in a Media node of the graph of a clip.
+    ImportGraphImage {
+        clip: String,
+        node: String,
+    },
     /// Shows the folder of the LUT library.
     OpenLutFolder,
     /// Lists only the mappings of this kind of source.

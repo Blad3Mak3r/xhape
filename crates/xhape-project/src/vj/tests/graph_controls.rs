@@ -43,6 +43,7 @@ fn two_clips(project: &mut Project, new_id: &mut impl FnMut() -> String) {
             generator: Generator::Graph {
                 patch: patch.into(),
                 values: Default::default(),
+                media: Default::default(),
             },
             layer: "g1".into(),
             column: column.into(),
@@ -111,6 +112,7 @@ fn two_clips_of_one_graph_keep_their_own_values_in_range() {
         generator: Generator::Graph {
             patch: "custom".into(),
             values: values.map(|(k, v)| (k.clone(), v)).into(),
+            media: Default::default(),
         },
     };
     let (a, b) = {
@@ -350,4 +352,48 @@ fn a_range_that_shrinks_brings_the_stored_modulation_with_it() {
     crate::vj_graph::tidy(&mut project.vj);
     let m = &project.vj.layers[0].clips[0].modulation[&format!("generator.{red}")];
     assert_eq!((m.min, m.max), (0.0, 1.0));
+}
+
+#[test]
+fn two_clips_of_one_graph_should_show_their_own_images() {
+    use crate::graph::{NodeMedia, generator_presets};
+    let (mut project, mut new_id) = vj_project();
+    let mut patch = generator_presets()
+        .iter()
+        .find(|patch| patch.id == "builtin/logo-rain")
+        .unwrap()
+        .clone();
+    patch.id = "custom".into();
+    project.vj.graphs.patches.push(patch.clone());
+    two_clips(&mut project, &mut new_id);
+    let clip = project.vj.layers[0].clips[0].clone();
+    let generator = clip.generator.clone().unwrap().showing("logo", "v1");
+    run(
+        &mut project,
+        VjOp::ClipGenerator {
+            clip: clip.id,
+            generator,
+        },
+        &mut new_id,
+    );
+    project.validate().unwrap();
+    let shown = |project: &Project, at: usize| {
+        let clip = &project.vj.layers[0].clips[at];
+        clip.graph_media().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&project, 0), ["v1"]);
+    assert!(shown(&project, 1).is_empty());
+    let read = serde_json::from_value(serde_json::to_value(&project).unwrap()).unwrap();
+    assert_eq!(shown(&read, 0), ["v1"], "kept in the file");
+
+    let drawn = patch.with_media(&[("logo".to_owned(), "v1".to_owned())].into());
+    let logo = drawn.nodes.iter().find(|node| node.id == "logo").unwrap();
+    assert_eq!(logo.media, Some(NodeMedia::Asset { asset: "v1".into() }));
+
+    // A Media node the graph no longer has takes the image with it.
+    project.vj.graphs.patches[0]
+        .nodes
+        .retain(|node| node.id != "logo");
+    crate::vj_graph::tidy(&mut project.vj);
+    assert!(shown(&project, 0).is_empty());
 }

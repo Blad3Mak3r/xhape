@@ -299,6 +299,15 @@ impl Clip {
         matches!(self.generator, Some(Generator::Countdown { .. }))
     }
 
+    /// The assets it shows in the Media nodes of its graph.
+    pub fn graph_media(&self) -> impl Iterator<Item = &str> {
+        let media = match &self.generator {
+            Some(Generator::Graph { media, .. }) => Some(media),
+            _ => None,
+        };
+        media.into_iter().flatten().map(|(_, asset)| asset.as_str())
+    }
+
     /// Fits the transport to the generator the clip has now, `before` telling whether it was a countdown until now:
     /// a countdown lasts the time it counts, and a clip that becomes one, or stops being one, starts from the
     /// transport of a new clip.

@@ -82,6 +82,7 @@ not reopen that approach.
 | F24 | QR code generator. | A QR code had to be made elsewhere and imported as a picture. | A code made from a typed text, with its colours, margin and correction (`xhape-video/src/generate/qr.rs`). | done (this PR) |
 | F25 | Chroma key, luma key and LUT effects. | The keys were only nodes of the Graph editor, and there was no way to use a `.cube` look. | Three effects like any other: the keys are colour steps of the effects program that take cover away, and a LUT is a pass of its own whose table the show keeps (`xhape-project/src/lut.rs`), loaded from any file or picked from the library, the `LUTs` folder of the app's data (`xhape-app/src/luts.rs`). | done (this PR) |
 | F26 | Effects for a silhouette. | The people cut out of a live input could only be shown over the layers below. | Neon Outline and Silhouette Trail, effects of any picture with transparent parts, run in passes of their own (`xhape-render/src/silhouette.rs`); a layer mask by the shape of the other layer, whatever its colours; and a blurred background for People only, made on the CPU from the picture the model sees (`xhape-cutout`). | done (this PR) |
+| F27 | Rain of logos. | A graph could show an image, but only one, the same in every clip, and nothing could rain it. | A Rain filter node and the Logo Rain graph generator; each clip picks its own image for the Media nodes of its graph, in the inspector. | done (this PR) |
 
 ## 3. Performance
 

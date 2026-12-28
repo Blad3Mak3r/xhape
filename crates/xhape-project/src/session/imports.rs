@@ -9,6 +9,7 @@ use super::{ProjectState, Session, timeline_mut};
 use crate::archive::AssetSource;
 use crate::dropped::{self, Dropped, MediaKind, Staged};
 use crate::error::{ProjectError, Result};
+use crate::generator::Generator;
 use crate::model::{
     AUDIO_DIR, AudioAsset, MediaLink, Track, TrackKind, VIDEO_DIR, VideoAsset, VideoClip,
     check_asset_path, check_video_path,
@@ -321,8 +322,15 @@ impl Session {
                 .layers
                 .iter_mut()
                 .flat_map(|layer| &mut layer.clips);
-            for clip in grid.filter(|clip| clip.asset == asset) {
-                clip.asset.clone_from(&id);
+            for clip in grid {
+                if clip.asset == asset {
+                    clip.asset.clone_from(&id);
+                }
+                if let Some(Generator::Graph { media, .. }) = &mut clip.generator {
+                    for shown in media.values_mut().filter(|shown| **shown == asset) {
+                        shown.clone_from(&id);
+                    }
+                }
             }
             Ok(())
         })?;

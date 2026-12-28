@@ -971,7 +971,7 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
             &state.open,
             &state.cameras,
         );
-        settings.extend(graph::clip(vj, clip, state));
+        settings.extend(graph::clip(vj, videos, clip, state));
         if !settings.is_empty() {
             out.push(section(
                 &format!("{id}/generator-section"),

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::Result;
 use crate::generator::Generator;
-use crate::graph::Library;
+use crate::graph::{Library, NodeKind};
 use crate::vj::{LayerMixer, Vj};
 use crate::vj_effects::{Effect, EffectKind};
 use crate::vj_mapping::Knob;
@@ -135,8 +135,19 @@ pub fn tidy(vj: &mut Vj) {
         }
         for clip in &mut layer.clips {
             tidy_effects(&graphs, &mut clip.effects);
-            if let Some(Generator::Graph { patch, values }) = &mut clip.generator {
+            if let Some(Generator::Graph {
+                patch,
+                values,
+                media,
+            }) = &mut clip.generator
+            {
                 fit(&graphs, patch, values);
+                if let Some(graph) = graphs.generator(patch) {
+                    media.retain(|id, _| {
+                        let node = graph.nodes.iter().find(|node| node.id == *id);
+                        node.is_some_and(|node| node.kind == NodeKind::Media)
+                    });
+                }
                 keep_numbers(&graphs, patch, &mut clip.modulation, GENERATOR_FIELD);
             }
         }

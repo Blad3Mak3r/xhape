@@ -55,6 +55,7 @@ blends as other sources.
 | Kaleido Bloom | Coral stars and mint gems folded into an eight-part mandala | 15 s |
 | Glow Rings | Neon cyan and magenta rings flowing out from the centre, with a soft glow from a Bloom filter | 8 s |
 | Feedback Tunnel | A turning star that flashes on the beat and flies out as a tunnel of its own echoes (a Feedback filter) | 20 s |
+| Logo Rain | Copies of an image, such as a logo, falling at several depths over a transparent background (see [Logo Rain](#logo-rain)) | 20 s |
 | Shader Plasma | A slow plasma of overlapping sine waves in shifting colours, written as one Shader node; its colour shift and scale are controls | 12 s |
 
 In the graph editor, **New clip duration (s)** sets the starting duration of each clip you place from that generator
@@ -68,6 +69,32 @@ nodes read the show clock and audio modulation. Graph pictures are rendered on t
 removed stays in its cell and is marked offline. Its picture returns when that graph is restored.
 
 See the [Graph editor guide](vj-graph-editor.md) to copy presets, edit nodes and preview a graph.
+
+### Logo Rain
+
+Rains copies of one image. It is made for logos: a PNG with transparency or an SVG falls cut out over the layers below,
+and an image without transparency falls as whole rectangles.
+
+1. Drag **Logo Rain** from **Graph generators** to a cell and select the clip.
+2. In the clip inspector, pick the **Image** among the media of the show, or press **Import image…** to add a file.
+   Until then the clip shows nothing; its thumbnail uses Xhape's symbol to show the movement. A video works too, and
+   plays in every copy.
+
+Each clip keeps its own image, so two Logo Rain clips can show two logos.
+
+| Control | What it does |
+| --- | --- |
+| Size | The size of the nearest copies, as a share of the output. |
+| Density | How many copies there are, from none to a full sky. |
+| Depth | How much smaller, slower and dimmer the far copies are. At 0 they are all alike. |
+| Tilt | The most a copy is turned, in degrees, to either side. |
+| Sway | How much the copies swing as they fall. |
+
+At normal speed the nearest copies take about four seconds from top to bottom. The clip's own **Speed** makes the rain
+faster or slower, and playing it backwards makes the copies rise. The rain meets itself after 20 seconds, the clip's
+default duration, so it loops with no jump. To colour or light up the logos, add effects to the clip as usual.
+
+To use the rain on something else, press **Edit a copy** in the Graph editor: the **Rain** node takes any image.
 
 ## Solid Color · `solid`
 

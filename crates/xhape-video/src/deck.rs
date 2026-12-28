@@ -132,14 +132,25 @@ fn belongs(key: &str, clip: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The graph `generator` draws, with the media its clip picked.
+fn clip_graph(graphs: &Library, generator: &Generator) -> Option<Patch> {
+    match generator {
+        Generator::Graph { patch, media, .. } => {
+            Some(graphs.generator(patch)?.clone().with_media(media))
+        }
+        _ => None,
+    }
+}
+
 /// The (key, asset id) of each media node of the graph clips of `clips` that shows a file.
 fn media_assets(graphs: &Library, clips: &[&xhape_project::vj::Clip]) -> Vec<(String, String)> {
     let mut assets = Vec::new();
     for clip in clips {
-        let Some(Generator::Graph { patch, .. }) = &clip.generator else {
-            continue;
-        };
-        for node in graphs.generator(patch).iter().flat_map(|p| p.media_nodes()) {
+        let graph = clip
+            .generator
+            .as_ref()
+            .and_then(|of| clip_graph(graphs, of));
+        for node in graph.iter().flat_map(Patch::media_nodes) {
             if let Some(NodeMedia::Asset { asset }) = &node.media {
                 assets.push((media_key(&clip.id, &node.id), asset.clone()));
             }
@@ -641,8 +652,8 @@ impl VideoDeck {
                     },
                 };
                 let (graph, media) = match &layer.generator {
-                    Some(Generator::Graph { patch, values }) => {
-                        let graph = graphs.generator(patch).cloned();
+                    Some(of @ Generator::Graph { values, .. }) => {
+                        let graph = clip_graph(graphs, of);
                         let media = graph
                             .as_ref()
                             .map(|graph| {
@@ -1354,6 +1365,7 @@ mod tests {
         let layer = layer(Generator::Graph {
             patch: "graph".into(),
             values: Default::default(),
+            media: Default::default(),
         });
         let mut deck = VideoDeck::new(|_| None);
         let shown = deck.pictures(vec![layer], (1920, 1080), &graphs, Scene::empty());
