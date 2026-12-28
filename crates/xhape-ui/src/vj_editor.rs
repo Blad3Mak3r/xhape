@@ -185,6 +185,9 @@ pub struct VjEditor {
     state: RefCell<State>,
     feed: Arc<Feed>,
     timer: Timer,
+    /// The words said so far, by key: the inspector says hundreds each time a value moves, and finding one in
+    /// `ui/words.slint` compares the key with all of them. Emptied when the language may have changed.
+    said: RefCell<HashMap<String, String>>,
     /// A controller moved values that the window does not show yet.
     moved: Cell<bool>,
     /// The pictures of graphs drawn when the window last took them.
@@ -408,6 +411,7 @@ impl VjEditor {
     pub(crate) fn update_keys(&self, mut actions: Vec<xhape_project::keymap::ActionView>) {
         actions.extend(xhape_project::vj_mapping::vj_keys());
         let keys = Keys::new(&actions);
+        self.said.borrow_mut().clear();
         self.state.borrow_mut().menu_state = None;
         self.state.borrow_mut().keys = keys;
         self.refresh();
@@ -466,6 +470,7 @@ impl VjEditor {
             }),
             feed: Arc::default(),
             timer: Timer::default(),
+            said: RefCell::default(),
             moved: Cell::default(),
             sketches: Cell::new(sketch::arrivals()),
             file_drag: RefCell::default(),
@@ -524,10 +529,16 @@ impl VjEditor {
     // ---- What is shown ----
 
     fn say(&self, key: &str) -> String {
-        self.window
+        if let Some(said) = self.said.borrow().get(key) {
+            return said.clone();
+        }
+        let said = self
+            .window
             .global::<Words>()
             .invoke_label(key.into())
-            .to_string()
+            .to_string();
+        self.said.borrow_mut().insert(key.to_owned(), said.clone());
+        said
     }
 
     /// The words an error is shown with, which the log keeps as it came.
