@@ -23,22 +23,20 @@ pub(super) fn key(state: &VoiceState) -> Result<String> {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeyStatus {
-    configured: bool,
-    session_only: bool,
-}
-
 impl App {
-    pub fn voice_key_status(&self) -> KeyStatus {
-        KeyStatus {
-            configured: key(&self.voice).is_ok(),
-            session_only: *self
-                .voice
-                .session_only
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
+    /// The key of the message that says whether there is a provider key and where it is kept. It may ask the
+    /// system's secure store, which can take a while.
+    pub fn voice_key_status(&self) -> String {
+        let session_only = *self
+            .voice
+            .session_only
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match key(&self.voice) {
+            Ok(_) if session_only => "voice.keySession".into(),
+            Ok(_) => "voice.keySaved".into(),
+            Err(Error::MissingKey) => "voice.keyMissing".into(),
+            Err(err) => err.message_key(),
         }
     }
 

@@ -274,6 +274,7 @@ impl VjEditor {
             | Run::NewMonitor(_)
             | Run::Layout(_)
             | Run::LayoutDelete(_)
+            | Run::LayoutRename(_)
             | Run::LayoutSave
             | Run::LayoutReset => self.dock_menu(run),
             Run::SaveTemplate => self.save_template(),

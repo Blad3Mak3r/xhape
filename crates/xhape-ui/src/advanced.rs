@@ -22,8 +22,8 @@ use xhape_app::vj_view::advanced::{
     Row, RowKind, Stage, Switch, TreeRow, Word,
 };
 use xhape_core::FrameRate;
-use xhape_project::ProjectState;
 use xhape_project::mapping::{Fixture, MappingOp, Point, ScreenOp, Size, VideoScreen};
+use xhape_project::{OperatorOp, ProjectState};
 
 use crate::monitors::{self, Stream};
 use crate::windowing::{self, WindowPresentation};
@@ -168,6 +168,24 @@ pub(crate) trait Host: Sized + 'static {
             .backend()
             .project_set_autosave(project, autosave.enabled, seconds);
         self.apply_output(answer)
+    }
+
+    /// Pins the voice of this installation to the project, or lets the project follow the installation again.
+    fn keep_voice(self: &Rc<Self>, keep: bool) -> Result<(), String> {
+        if !self.accepts_project_input() {
+            return Err(self.native_stop_message());
+        }
+        let project = self.project().clone();
+        let answer = if keep {
+            self.backend().operator_freeze(project)
+        } else {
+            let op = OperatorOp::SetVoice {
+                track_id: None,
+                voice: None,
+            };
+            self.backend().operator_edit(project, op)
+        };
+        self.apply_output(Ok(answer.map_err(|err| err.message_key())?))
     }
 
     /// Changes the timecode of the active timeline: the rate it counts at, or the start typed as `start`.

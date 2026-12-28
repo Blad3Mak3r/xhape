@@ -379,6 +379,22 @@ impl VjEditor {
 
     /// A row of the Panels, New monitor or Layouts menu of the View menu.
     pub(super) fn dock_menu(self: &Rc<Self>, run: Run) {
+        let ask = match run {
+            Run::LayoutSave => Some(Ask::save_layout()),
+            Run::LayoutRename(at) => {
+                let dock = self.dock.borrow();
+                let state = dock.state.as_ref();
+                state
+                    .and_then(|state| state.saved.get(usize::from(at)))
+                    .map(Ask::rename_layout)
+            }
+            _ => None,
+        };
+        if ask.is_some() {
+            self.presets.borrow_mut().ask = ask;
+            self.sync_presets();
+            return;
+        }
         let op = {
             let dock = self.dock.borrow();
             let Some(state) = dock.state.as_ref() else {
@@ -410,17 +426,11 @@ impl VjEditor {
                 }
                 Run::LayoutDelete(at) => saved(at).map(Op::Delete),
                 Run::LayoutReset => Some(Op::Reset),
-                Run::LayoutSave => None,
                 _ => None,
             }
         };
-        match (op, run) {
-            (Some(op), _) => self.dock_apply(op),
-            (None, Run::LayoutSave) => {
-                self.presets.borrow_mut().ask = Some(Ask::save_layout());
-                self.sync_presets();
-            }
-            _ => {}
+        if let Some(op) = op {
+            self.dock_apply(op);
         }
     }
 

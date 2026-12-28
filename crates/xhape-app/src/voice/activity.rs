@@ -32,6 +32,7 @@ impl App {
         )
     }
 
+    /// Pins the voice of this installation to the project, for the tracks that inherit one.
     pub fn operator_freeze(&self, project: Project) -> Result<ProjectState> {
         project.validate().map_err(|_| Error::InvalidInput)?;
         let local = self.local_voice()?;

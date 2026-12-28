@@ -51,6 +51,8 @@ export component PreferencesWindow inherits BaseWindow {
     in property <int> learn-action;
     in property <bool> shortcuts;
     in property <bool> voices;
+    /// Whether there is a key of the voice provider, and where it is kept.
+    in property <string> key-status;
     in property <bool> web-page;
     /// Where the web remote is opened, while it listens, and the same as a QR code.
     in property <string> web-url;
@@ -147,6 +149,7 @@ export component PreferencesWindow inherits BaseWindow {
                             spacing: Theme.space-md;
                             Field {
                                 label: @tr("voice.apiKey" => "ElevenLabs API key");
+                                note: root.key-status;
                                 HorizontalLayout {
                                 spacing: Theme.space-sm;
                                 Rectangle {

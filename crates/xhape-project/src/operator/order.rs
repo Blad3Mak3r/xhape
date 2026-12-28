@@ -95,14 +95,18 @@ pub fn effective_voice<'a>(
     }
 }
 
-/// Pin inherited installation choices while leaving explicit project/track overrides intact.
-pub fn freeze_voices(project: &mut Project, local: Option<&str>) -> Result<()> {
-    let needs_voice = project
+/// Whether some operator track has no voice of its own.
+pub fn inherits_voice(project: &Project) -> bool {
+    project
         .timelines
         .iter()
         .flat_map(|t| &t.tracks)
-        .any(|t| matches!(&t.kind, TrackKind::Operator { voice: None, .. }));
-    if needs_voice && project.voice.is_none() {
+        .any(|t| matches!(&t.kind, TrackKind::Operator { voice: None, .. }))
+}
+
+/// Pin inherited installation choices while leaving explicit project/track overrides intact.
+pub fn freeze_voices(project: &mut Project, local: Option<&str>) -> Result<()> {
+    if inherits_voice(project) && project.voice.is_none() {
         let voice = local.ok_or_else(|| ProjectError::Invalid("missing inherited voice".into()))?;
         validate_voice(Some(voice))?;
         project.voice = Some(voice.to_owned());
@@ -164,6 +168,7 @@ mod tests {
             },
         )
         .unwrap();
+        assert!(inherits_voice(&p));
         let before = p.clone();
         assert!(freeze_voices(&mut p, None).is_err());
         assert_eq!(p, before);
