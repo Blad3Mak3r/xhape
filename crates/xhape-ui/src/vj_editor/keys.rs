@@ -312,7 +312,24 @@ impl VjEditor {
             | Run::Follow
             | Run::Rail(_)
             | Run::Normalise
-            | Run::GoToTimeline(_) => {}
+            | Run::GoToTimeline(_)
+            | Run::StepTimeline(_)
+            | Run::AddTimeline
+            | Run::RenameTimeline
+            | Run::DeleteTimeline
+            | Run::MoveTimeline(_)
+            | Run::AddTrack(_)
+            | Run::AddNote
+            | Run::RenameTrack
+            | Run::MuteTrack
+            | Run::MoveTrack(_)
+            | Run::DeleteTrack
+            | Run::AddMarker
+            | Run::AddRegion
+            | Run::StepMarker(_)
+            | Run::ToggleInspector
+            | Run::Setlists
+            | Run::CheckShow => {}
         }
     }
 }

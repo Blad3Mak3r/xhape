@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Icon, IconButton, Button, ButtonVariant, Field, ContextMenu, Select, LampToggle, Fader, LevelMeter, TextField, MenuEntry, MenuPanel, TabItem, Lamp, LampState, TipBubble, KeyPress, Keyboard } from "widgets.slint";
 import { ConfirmDialog } from "dialogs.slint";
 import { InspectorBody, InspectorRow } from "inspector.slint";
+import { ShowData } from "show.slint";
 
 // The timeline of the cue editor (C2, C3, C6). Rust (`xhape_ui::timeline`, over `xhape_app::timeline_view`) works out
 // everything it shows: where each tick, mark and clip is in content pixels, which clips are in view and the pictures
@@ -226,6 +227,7 @@ export global TimelineData {
     // The rows of the SELECTION panel, when it has them; and whether it is open.
     in property <[InspectorRow]> inspector;
     in-out property <bool> inspector-open: true;
+    callback toggle-inspector();
     callback inspector-committed(string, string);
     callback inspector-picked(string, int);
     callback inspector-pressed(string, bool);
@@ -1128,8 +1130,7 @@ component TimelineBar inherits Rectangle {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 12px;
-        // The setlists button: C5.
-        IconButton { icon: "list"; tooltip: @tr("show.workspace" => "Setlists"); enabled: false; y: (parent.height - self.height) / 2; width: 42px; height: 30px; }
+        IconButton { icon: "list"; tooltip: @tr("show.workspace" => "Setlists"); clicked => { ShowData.manage(); } y: (parent.height - self.height) / 2; width: 42px; height: 30px; }
         Rectangle {
             horizontal-stretch: 1;
             min-width: 140px;
@@ -1139,12 +1140,22 @@ component TimelineBar inherits Rectangle {
                 alignment: start;
                 spacing: 4px;
                 // The tabs give way when the strip is short, so the add and list buttons stay whole beside them.
-                Rectangle {
+                strip := Rectangle {
                     preferred-width: tabs-row.preferred-width;
                     max-width: tabs-row.preferred-width;
                     min-width: 0px;
                     clip: true;
-                    tabs-row := TimelineTabs { x: 0; y: 0; width: self.preferred-width; tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } menu(x, y) => { root.menu(x, y); } }
+                    private property <length> shift;
+                    // Moves the tabs just enough to have the active one in view.
+                    function reveal() {
+                        self.shift = min(self.shift, root.current * TimelineData.tab-w);
+                        self.shift = max(self.shift, (root.current + 1) * TimelineData.tab-w - self.width);
+                        self.shift = max(0px, min(self.shift, tabs-row.preferred-width - self.width));
+                    }
+                    private property <int> current: root.current;
+                    changed current => { self.reveal(); }
+                    changed width => { self.reveal(); }
+                    tabs-row := TimelineTabs { x: -strip.shift; y: 0; width: self.preferred-width; tabs: root.tabs; current: root.current; picked(i) => { root.picked(i); } menu(x, y) => { root.menu(x, y); } }
                 }
                 TimelineButtons { }
             }
@@ -1657,7 +1668,7 @@ export component InspectorShell inherits Rectangle {
         height: 42px;
         icon: root.open ? "chevron-right" : "chevron-left";
         tooltip: root.open ? @tr("inspector.collapse" => "Collapse the inspector") : @tr("inspector.expand" => "Expand the inspector");
-        clicked => { TimelineData.inspector-open = !TimelineData.inspector-open; }
+        clicked => { TimelineData.toggle-inspector(); }
     }
     if root.open: Text {
         x: Theme.inspector-rail-w + 12px;

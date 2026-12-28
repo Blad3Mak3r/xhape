@@ -78,6 +78,7 @@ export component PreferencesWindow inherits BaseWindow {
     function change(row: PreferenceRow, text: string) {
         if !row.project { root.edit(row.id, text, -1); return; }
         if row.id == "project-name" { ProjectOutputs.rename(text); return; }
+        if row.signal.kind == "show" { ProjectOutputs.set(row.id, text, -1); return; }
         root.draft = row.signal;
         if row.id == "name" { root.draft.name = text; }
         else if row.id == "host" { root.draft.host = text; }
@@ -88,6 +89,7 @@ export component PreferencesWindow inherits BaseWindow {
     function pick(row: PreferenceRow, n: int) {
         if n == row.current { return; }
         if row.id == "driver" { root.driver-index = n; root.confirm = "driver"; }
+        else if row.signal.kind == "show" { ProjectOutputs.set(row.id, "", n); }
         else if row.project { root.draft = row.signal; root.draft.sacn = n == 1; ProjectOutputs.change(root.draft, false); }
         else { root.edit(row.id, "", n); }
     }
@@ -303,7 +305,8 @@ export component PreferencesWindow inherits BaseWindow {
                                 Checkbox {
                                     text: row.label; checked: row.current == 1; enabled: !root.busy;
                                     toggled(on) => {
-                                        if row.project { ProjectOutputs.change(row.signal, !on); }
+                                        if row.signal.kind == "show" { ProjectOutputs.set(row.id, "", on ? 1 : 0); }
+                                        else if row.project { ProjectOutputs.change(row.signal, !on); }
                                         else { root.edit(row.id, "", on ? 1 : 0); }
                                     }
                                 }

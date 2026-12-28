@@ -6,4 +6,8 @@ export global ProjectOutputs {
     /// Adds the route, or changes the one with its id; with `true`, removes it.
     callback change(ProjectRoute, bool);
     callback rename(string);
+    /// A value that is typed (its text) or chosen from a list (its place) in the Project page.
+    callback set(string, string, int);
+    /// The editor changed the project: its values are read again.
+    callback project-changed();
 }

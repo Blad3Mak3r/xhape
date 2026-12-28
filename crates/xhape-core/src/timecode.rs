@@ -182,6 +182,16 @@ impl Timecode {
         .ok()
     }
 
+    /// The frame count of what it reads at `rate`, or of the nearest frame when that rate has no such number.
+    pub fn nearest_frames(mut self, rate: FrameRate) -> u64 {
+        self.frames = self.frames.min(rate.nominal_fps() - 1);
+        self.to_frames(rate).unwrap_or_else(|_| {
+            // Frames 0 and 1 of a minute that drops them.
+            self.frames = 2;
+            self.to_frames(rate).unwrap_or_default()
+        })
+    }
+
     pub fn display(self, rate: FrameRate) -> String {
         let separator = if rate.is_drop_frame() { ';' } else { ':' };
         format!(
@@ -346,6 +356,18 @@ mod tests {
         assert_eq!(parse("1000000", FrameRate::Fps25), Some(90_000));
         assert_eq!(parse("1:10", FrameRate::Fps25), Some(35));
         assert_eq!(parse(" 1.10 ", FrameRate::Fps25), Some(35));
+    }
+
+    #[test]
+    fn nearest_frames_should_keep_what_a_timecode_reads_at_another_rate() {
+        let hour = Timecode::from_frames(90_000, FrameRate::Fps25);
+        assert_eq!(hour.nearest_frames(FrameRate::Fps30), 108_000);
+        assert_eq!(hour.nearest_frames(FrameRate::Fps2997Drop), 107_892);
+        let last = Timecode::from_frames(29, FrameRate::Fps30);
+        assert_eq!(last.nearest_frames(FrameRate::Fps24), 23);
+        // 00:01:00:00 is a number that drop-frame skips.
+        let minute = Timecode::from_frames(1_500, FrameRate::Fps25);
+        assert_eq!(minute.nearest_frames(FrameRate::Fps2997Drop), 1_800);
     }
 
     #[test]

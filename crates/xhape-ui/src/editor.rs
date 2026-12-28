@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use slint::{ModelRc, VecModel};
-use xhape_app::timeline_view::edit::GridStep;
+use xhape_app::timeline_view::edit::{GridStep, NewTrack};
 use xhape_app::timeline_view::rails;
 use xhape_app::vj_view::{layout, output, presets};
 use xhape_core::{FrameRate, Timecode};
@@ -243,6 +243,28 @@ pub enum Run {
     Rail(u8),
     /// A timeline chosen from the list beside the tabs: its index.
     GoToTimeline(u8),
+    /// The timeline before or after (true) the active one.
+    StepTimeline(bool),
+    AddTimeline,
+    /// What the Timeline menu does to the active timeline; it moves one place to the left or the right (true).
+    RenameTimeline,
+    DeleteTimeline,
+    MoveTimeline(bool),
+    AddTrack(NewTrack),
+    AddNote,
+    /// What the Track menu does to the track that is selected; it moves one place up or down (true).
+    RenameTrack,
+    MuteTrack,
+    MoveTrack(bool),
+    DeleteTrack,
+    /// A marker at the playhead, a region over the items selected, and the marker before or after (true).
+    AddMarker,
+    AddRegion,
+    StepMarker(bool),
+    ToggleInspector,
+    /// The dialogs of the setlists and of the check of the show.
+    Setlists,
+    CheckShow,
     /// The VJ screen: a new VJ show, and the rows of its menus.
     NewVj,
     /// A new cue show, which opens in the cue editor.
@@ -361,6 +383,15 @@ impl Run {
             "delete" => Self::Delete,
             "deselect" => Self::Deselect,
             "split" => Self::Split,
+            "addNote" => Self::AddNote,
+            "renameTrack" => Self::RenameTrack,
+            "addMarker" => Self::AddMarker,
+            "addRegion" => Self::AddRegion,
+            "previousMarker" => Self::StepMarker(false),
+            "nextMarker" => Self::StepMarker(true),
+            "previousTimeline" => Self::StepTimeline(false),
+            "nextTimeline" => Self::StepTimeline(true),
+            "toggleInspector" => Self::ToggleInspector,
             "toggleSnap" => Self::ToggleSnap,
             "cycleRipple" => Self::CycleRipple,
             "zoomIn" => Self::ZoomIn,
@@ -422,7 +453,7 @@ impl Row {
         .ticked(active)
     }
 
-    /// A row whose screen is not ported yet.
+    /// A row that cannot be chosen.
     fn later(label: &'static str, action: Option<&'static str>) -> Self {
         Self::item(label, action, None)
     }
@@ -570,18 +601,37 @@ pub struct MenuState {
     pub prepared: bool,
     /// The names of the timelines and whether each is the active one.
     pub timelines: Vec<(String, bool)>,
+    /// The track the Track menu acts on.
+    pub track: Option<TrackMenu>,
+    pub inspector: bool,
 }
 
-/// The menus of the bar for a cue show, as `src/components/menus.ts` lists them. The comments name the item of
-/// `plans/slint-migration.md` that gives a disabled row its action.
+/// The track that is selected, or that of the item selected.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackMenu {
+    pub name: String,
+    pub muted: bool,
+    pub locked: bool,
+    pub first: bool,
+    pub last: bool,
+}
+
+/// The menus of the bar for a cue show.
 pub fn menus(s: &MenuState) -> Vec<Menu> {
     let locked = s.show_locked;
     let one = s.timelines.len() < 2;
-    let active = s
-        .timelines
-        .iter()
-        .find(|(_, active)| *active)
-        .map(|(name, _)| name.clone());
+    let at = s.timelines.iter().position(|(_, active)| *active);
+    let named = |name: &str| {
+        if name.is_empty() {
+            Label::Key("timeline.default")
+        } else {
+            Label::Raw(name.to_owned())
+        }
+    };
+    let track = s.track.as_ref();
+    // Live only follows the show, and the timelines wait until it stops.
+    let fixed = locked || s.live;
+    let held = locked || s.playing || s.prepared;
     vec![
         Menu {
             title: "menu.file",
@@ -648,52 +698,92 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
         },
         Menu {
             title: "menu.track",
-            // C2 and C3: tracks and their clips.
             rows: vec![
                 Row::heading(Label::Key("menu.section.add")),
-                Row::later("menu.addSong", Some("importAudio")),
-                Row::later("menu.addNote", Some("addNote")),
-                Row::later("voice.addTrack", None),
-                Row::later("menu.addMidiTrack", None),
-                Row::later("menu.addOscTrack", None),
-                Row::later("menu.addDmxTrack", None),
+                Row::item(
+                    "menu.addSong",
+                    Some("importAudio"),
+                    Some(Run::ImportFiles(false)),
+                )
+                .off(fixed || s.playing),
+                Row::item("menu.addNote", Some("addNote"), Some(Run::AddNote)).off(fixed),
+                Row::item("voice.addTrack", None, Some(Run::AddTrack(NewTrack::Voice))).off(fixed),
+                Row::item(
+                    "menu.addMidiTrack",
+                    None,
+                    Some(Run::AddTrack(NewTrack::Midi)),
+                )
+                .off(fixed),
+                Row::item("menu.addOscTrack", None, Some(Run::AddTrack(NewTrack::Osc))).off(fixed),
+                Row::item("menu.addDmxTrack", None, Some(Run::AddTrack(NewTrack::Dmx))).off(fixed),
                 Row::rule(),
-                Row::heading(Label::Key("menu.noTrack")),
-                Row::later("menu.renameTrack", Some("renameTrack")),
-                Row::later("menu.muteTrack", None),
-                Row::later("menu.moveTrackUp", None),
-                Row::later("menu.moveTrackDown", None),
-                Row::later("menu.deleteTrack", None),
+                Row::heading(
+                    track.map_or(Label::Key("menu.noTrack"), |t| Label::Raw(t.name.clone())),
+                ),
+                Row::item(
+                    "menu.renameTrack",
+                    Some("renameTrack"),
+                    Some(Run::RenameTrack),
+                )
+                .off(fixed || track.is_none()),
+                Row::item(
+                    if track.is_some_and(|t| t.muted) {
+                        "menu.unmuteTrack"
+                    } else {
+                        "menu.muteTrack"
+                    },
+                    None,
+                    Some(Run::MuteTrack),
+                )
+                .off(fixed || track.is_none()),
+                Row::item("menu.moveTrackUp", None, Some(Run::MoveTrack(false)))
+                    .off(fixed || track.is_none_or(|t| t.first)),
+                Row::item("menu.moveTrackDown", None, Some(Run::MoveTrack(true)))
+                    .off(fixed || track.is_none_or(|t| t.last)),
+                Row::item("menu.deleteTrack", None, Some(Run::DeleteTrack))
+                    .off(fixed || track.is_none_or(|t| t.locked)),
             ],
         },
         Menu {
             title: "menu.timeline",
-            // C2: the strip of timelines; the backend operations (`timeline_*`) exist.
             rows: vec![
-                Row::later("menu.timeline.new", None),
+                Row::item("menu.timeline.new", None, Some(Run::AddTimeline)).off(held || s.live),
                 Row::rule(),
-                Row::heading(active.map_or(Label::Key("timeline.default"), Label::Raw)),
-                Row::later("menu.timeline.rename", None),
-                Row::later("menu.timeline.delete", None),
+                Row::heading(named(at.map_or("", |at| &s.timelines[at].0))),
+                Row::item("menu.timeline.rename", None, Some(Run::RenameTimeline))
+                    .off(held || s.live),
+                Row::item("menu.timeline.delete", None, Some(Run::DeleteTimeline))
+                    .off(held || s.live || one),
                 Row::rule(),
-                Row::later("timeline.moveLeft", None),
-                Row::later("timeline.moveRight", None),
+                Row::item("timeline.moveLeft", None, Some(Run::MoveTimeline(false)))
+                    .off(held || s.live || at.is_none_or(|at| at == 0)),
+                Row::item("timeline.moveRight", None, Some(Run::MoveTimeline(true)))
+                    .off(held || s.live || at.is_none_or(|at| at + 1 == s.timelines.len())),
                 Row::rule(),
-                Row::later("menu.timeline.previous", Some("previousTimeline")),
-                Row::later("menu.timeline.next", Some("nextTimeline")),
+                Row::item(
+                    "menu.timeline.previous",
+                    Some("previousTimeline"),
+                    Some(Run::StepTimeline(false)),
+                )
+                .off(held || at.is_none_or(|at| at == 0)),
+                Row::item(
+                    "menu.timeline.next",
+                    Some("nextTimeline"),
+                    Some(Run::StepTimeline(true)),
+                )
+                .off(held || at.is_none_or(|at| at + 1 == s.timelines.len())),
                 Row::submenu(
                     "menu.timeline.goTo",
                     s.timelines
                         .iter()
-                        .map(|(name, active)| {
-                            let mut row =
-                                Row::new(MenuKind::Item, Label::Raw(name.clone())).ticked(*active);
-                            row.run = None;
-                            row
+                        .enumerate()
+                        .map(|(i, (name, active))| Row {
+                            label: named(name),
+                            ..Row::timeline(String::new(), i, *active)
                         })
                         .collect(),
                 )
-                .off(one),
+                .off(held || one),
             ],
         },
         Menu {
@@ -706,16 +796,19 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                     .ticked(s.live)
                     .off(s.playing && !s.live),
                 Row::rule(),
-                // C2: the timeline surface; C5: the setlists workspace.
-                Row::later("menu.view.timeline", None).ticked(!s.live),
-                Row::later("show.workspace", None),
+                Row::item("show.workspace", None, Some(Run::Setlists)).off(locked),
                 Row::rule(),
                 Row::item("timeline.zoomIn", Some("zoomIn"), Some(Run::ZoomIn)),
                 Row::item("timeline.zoomOut", Some("zoomOut"), Some(Run::ZoomOut)),
                 Row::item("menu.zoomFit", Some("zoomFit"), Some(Run::ZoomFit)),
                 Row::rule(),
-                // C4: the inspector; C2: follow and snap.
-                Row::later("inspector.legend", Some("toggleInspector")).ticked(true),
+                Row::item(
+                    "inspector.legend",
+                    Some("toggleInspector"),
+                    Some(Run::ToggleInspector),
+                )
+                .ticked(s.inspector)
+                .off(s.live),
                 Row::item("timeline.follow", None, Some(Run::Follow)).ticked(s.edit.follow),
                 Row::submenu("context.snap", snap_rows(&s.edit)),
             ],
@@ -739,16 +832,34 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
                     Some(Run::SecondForward),
                 ),
                 Row::rule(),
-                // C2: markers and regions.
-                Row::later("marks.menu.addMarkerAtPlayhead", Some("addMarker")),
-                Row::later("marks.menu.previousMarker", Some("previousMarker")),
-                Row::later("marks.menu.nextMarker", Some("nextMarker")),
-                Row::later("marks.menu.regionFromSelection", Some("addRegion")),
+                Row::item(
+                    "marks.menu.addMarkerAtPlayhead",
+                    Some("addMarker"),
+                    Some(Run::AddMarker),
+                )
+                .off(fixed),
+                Row::item(
+                    "marks.menu.previousMarker",
+                    Some("previousMarker"),
+                    Some(Run::StepMarker(false)),
+                )
+                .off(s.live),
+                Row::item(
+                    "marks.menu.nextMarker",
+                    Some("nextMarker"),
+                    Some(Run::StepMarker(true)),
+                )
+                .off(s.live),
+                Row::item(
+                    "marks.menu.regionFromSelection",
+                    Some("addRegion"),
+                    Some(Run::AddRegion),
+                )
+                .off(fixed || !s.edit.has_selection),
                 Row::rule(),
-                // C5: the show check and the MIDI panic.
-                Row::later("check.title", None),
+                Row::item("check.title", None, Some(Run::CheckShow)).off(s.playing),
                 Row::rule(),
-                Row::later("panic.label", Some("panic")),
+                Row::item("panic.label", Some("panic"), Some(Run::Panic)),
             ],
         },
         Menu {
@@ -1916,6 +2027,66 @@ mod tests {
         assert_eq!(run_of(&m, 1, 0, -1), Some(Run::Undo));
         assert_eq!(run_of(&m, 1, 1, -1), None);
         assert_eq!(run_of(&m, 99, 0, -1), None);
+    }
+
+    #[test]
+    fn every_action_of_the_keymap_should_do_something() {
+        for action in xhape_project::keymap::ACTIONS {
+            assert!(Run::of_action(action.id).is_some(), "{}", action.id);
+        }
+    }
+
+    #[test]
+    fn every_row_of_the_menus_should_do_something() {
+        let rows = |row: &Row| std::iter::once(row.clone()).chain(row.sub.clone());
+        let idle = MenuState {
+            timelines: vec![("One".into(), false), (String::new(), true)],
+            track: Some(TrackMenu::default()),
+            ..MenuState::default()
+        };
+        for row in menus(&idle)
+            .iter()
+            .flat_map(|m| m.rows.iter().flat_map(rows))
+        {
+            assert!(
+                row.kind != MenuKind::Item || row.run.is_some(),
+                "{:?} has no function",
+                row.label
+            );
+        }
+    }
+
+    #[test]
+    fn the_track_and_timeline_menus_should_wait_for_what_they_act_on() {
+        let on = |s: &MenuState, menu: usize, run: Run| {
+            let menus = menus(s);
+            let mut rows = menus[menu]
+                .rows
+                .iter()
+                .flat_map(|r| [r].into_iter().chain(&r.sub));
+            !rows.find(|r| r.run == Some(run)).unwrap().is_off()
+        };
+        let one = state();
+        assert!(on(&one, 2, Run::AddTrack(NewTrack::Osc)));
+        assert!(!on(&one, 2, Run::RenameTrack), "no track is selected");
+        assert!(!on(&one, 3, Run::DeleteTimeline), "it is the only one");
+        let mut two = MenuState {
+            timelines: vec![("A".into(), true), ("B".into(), false)],
+            track: Some(TrackMenu {
+                first: true,
+                ..TrackMenu::default()
+            }),
+            ..state()
+        };
+        assert!(on(&two, 2, Run::RenameTrack));
+        assert!(!on(&two, 2, Run::MoveTrack(false)), "it is the first one");
+        assert!(on(&two, 2, Run::MoveTrack(true)));
+        assert!(on(&two, 3, Run::StepTimeline(true)));
+        assert!(!on(&two, 3, Run::StepTimeline(false)));
+        assert!(on(&two, 3, Run::GoToTimeline(1)));
+        two.playing = true;
+        assert!(!on(&two, 3, Run::StepTimeline(true)), "the show plays");
+        assert!(on(&two, 5, Run::Panic));
     }
 
     #[test]

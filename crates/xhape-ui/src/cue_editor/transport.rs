@@ -107,7 +107,7 @@ impl CueEditor {
             )
         };
         let feed = Arc::clone(&self.feed);
-        self.background(
+        self.open_newest(
             move |app| {
                 let info = open_output(app, &project, &active, live, &feed, None)?;
                 app.send_transport(command).map_err(|err| err.to_string())?;

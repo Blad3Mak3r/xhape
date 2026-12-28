@@ -21,6 +21,7 @@ use xhape_app::vj_view::advanced::{
     Advanced, After, Body, Canvas, Context, Handle, Mode, Navigation, Number, Outcome, Request,
     Row, RowKind, Stage, Switch, TreeRow, Word,
 };
+use xhape_core::FrameRate;
 use xhape_project::ProjectState;
 use xhape_project::mapping::{Fixture, MappingOp, Point, ScreenOp, Size, VideoScreen};
 
@@ -153,6 +154,48 @@ pub(crate) trait Host: Sized + 'static {
         }
         let project = self.project().clone();
         let answer = self.backend().project_rename(project, name);
+        self.apply_output(answer)
+    }
+
+    /// Whether the recovery copy is saved by itself, and every how many seconds: they travel with the project.
+    fn autosave(self: &Rc<Self>, autosave: xhape_project::Autosave) -> Result<(), String> {
+        if !self.accepts_project_input() {
+            return Err(self.native_stop_message());
+        }
+        let project = self.project().clone();
+        let seconds = autosave.interval_seconds.to_string();
+        let answer = self
+            .backend()
+            .project_set_autosave(project, autosave.enabled, seconds);
+        self.apply_output(answer)
+    }
+
+    /// Changes the timecode of the active timeline: the rate it counts at, or the start typed as `start`.
+    fn retime(self: &Rc<Self>, rate: Option<FrameRate>, start: &str) -> Result<(), String> {
+        let output = self.backend().output();
+        if !self.accepts_project_input()
+            || xhape_app::transport::is_playing(output)
+            || xhape_app::transport::show_reader(output)
+                .is_some_and(|reader| reader.show().is_some())
+        {
+            return Err(self.native_stop_message());
+        }
+        let project = self.project().clone();
+        let answer = match rate {
+            Some(rate) => self.backend().timeline_set_rate(project, rate),
+            None => {
+                let now = self
+                    .backend()
+                    .active_timeline(&project)
+                    .map_err(|err| err.to_string())?;
+                let rate = now.timecode.frame_rate;
+                let start = self
+                    .backend()
+                    .parse_timecode(start, rate)
+                    .ok_or("prefs.invalid")?;
+                self.backend().timeline_set_timecode(project, rate, start)
+            }
+        };
         self.apply_output(answer)
     }
 

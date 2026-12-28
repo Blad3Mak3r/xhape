@@ -9,23 +9,23 @@ impl VjEditor {
             let message = self.told("show.error.gridLocked");
             return self.data().set_message(message.into());
         }
-        self.step_document(|document| {
-            if undo {
-                document.undo();
-            } else {
-                document.redo();
-            }
-        });
+        let playing = self.playing();
+        let mut refused = false;
+        self.step_document(|document| refused = !document.step_clock(undo, playing));
+        if refused {
+            self.data().set_message(self.told("prefs.stop").into());
+        }
     }
 
     pub(super) fn step_document(self: &Rc<Self>, step: impl FnOnce(&mut Document)) {
-        let (project, shared) = {
+        let (project, shared, clock) = {
             let mut state = self.state.borrow_mut();
+            let clock = state.document.clock();
             let graphs = state.document.project().vj.graphs.clone();
             step(&mut state.document);
             let project = state.document.project().clone();
             let shared = xhape_app::history::shared_edits(&graphs, &project.vj.graphs);
-            (project, shared)
+            (project, shared, clock)
         };
         self.after_edit();
         // The backend keeps the project the window shows.
@@ -38,8 +38,14 @@ impl VjEditor {
                 }
                 Ok(active)
             },
-            |editor, synced: xhape_project::Result<String>| match synced {
-                Ok(active) => editor.state.borrow_mut().document.set_active(active),
+            move |editor, synced: xhape_project::Result<String>| match synced {
+                Ok(active) => {
+                    editor.state.borrow_mut().document.set_active(active);
+                    // The output that is open counts the old timecode.
+                    if editor.state.borrow().document.clock() != clock {
+                        editor.routes_changed();
+                    }
+                }
                 Err(err) => log::warn!("the project was not synced: {err}"),
             },
         );
