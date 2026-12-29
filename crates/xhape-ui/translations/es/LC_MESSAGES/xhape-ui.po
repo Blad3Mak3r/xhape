@@ -10951,6 +10951,14 @@ msgctxt "vj.effect.strobe.hint"
 msgid "Flashes the picture or blacks it out in time."
 msgstr "Destella o apaga la imagen a ritmo."
 
+msgctxt "vj.effect.pulse"
+msgid "Pulse"
+msgstr "Pulso"
+
+msgctxt "vj.effect.pulse.hint"
+msgid "Hits the picture on every beat with a zoom, a flash and a blur."
+msgstr "Golpea la imagen en cada pulso del tempo con un zoom, un destello y un desenfoque."
+
 msgctxt "vj.effect.slide"
 msgid "Slide"
 msgstr "Deslizar"
@@ -11302,6 +11310,10 @@ msgstr "Destello"
 msgctxt "vj.effect.param.mode.blackout"
 msgid "Blackout"
 msgstr "Apagón"
+
+msgctxt "vj.effect.pulse.amount"
+msgid "Strength"
+msgstr "Fuerza"
 
 msgctxt "vj.effect.feedback.amount"
 msgid "Feedback (per 1/60 s)"

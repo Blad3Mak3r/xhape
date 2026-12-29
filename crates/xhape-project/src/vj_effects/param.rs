@@ -238,6 +238,21 @@ pub(super) fn kind(
     }
 }
 
+/// `spec` with its pace starting synced to the tempo instead of free.
+pub(super) fn on_beats(mut spec: EffectSpec) -> EffectSpec {
+    for param in &mut spec.params {
+        if let ParamSpec::Choice {
+            key: "sync",
+            default,
+            ..
+        } = param
+        {
+            *default = "beats";
+        }
+    }
+    spec
+}
+
 /// A number setting counted in `unit`.
 pub(super) fn num_in(
     key: &'static str,

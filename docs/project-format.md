@@ -612,6 +612,7 @@ What a cycle is depends on the effect and is given below; at `rate` 0 a free eff
 | stylise | `noise` | `amount` 0 to 1 (0.25), `size` 0 to 1 (0.1), `animated` (new grain 24 times a second) |
 | stylise | `scanlines` | paced; `count` 2 to 540 (120), `intensity` 0 to 1 (0.5); the lines scroll one line a cycle |
 | time | `strobe` | paced; `colour` (`#ffffff`), `duty` 0.02 to 1 of each cycle (0.25), `mode` `flash` or `blackout` |
+| time | `pulse` | paced, starting on `beats`; `amount` 0 to 1 (0.5): at the start of a cycle the picture is `0.3 * amount` larger, `amount` brighter (times its light) and has a zoom blur of `0.6 * amount`, all falling to nothing by its end with the cube of what is left of the cycle |
 | time | `slide` | paced; `x`, `y` -4 to 4 pictures a cycle (0.25, 0), `wrap` (true goes round; false lets the picture leave and come back) |
 | time | `roll` | paced; `jitter` 0 to 1 (0.2); the picture rolls up one picture a cycle, like a TV out of vertical hold |
 | feedback | `feedback` | **composition only**; `amount` 0 to 1 (0.6), `zoom` 0.5 to 2 (1.02), `rotate` -180 to 180 degrees a second (0), `x`, `y` -1 to 1 of the frame a second (0), `hue` -180 to 180 degrees a second (0), `blend` `mix`, `add` or `lighten` |
