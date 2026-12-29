@@ -85,10 +85,10 @@ pub struct GroupLook {
     pub effects_wet: f32,
 }
 
-/// A mixer graph (by id) mixing the two clips of a transition.
+/// A mixer graph mixing the two clips of a transition, with the layer's values of its controls.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransitionMix {
-    pub patch: String,
+    pub mixer: xhape_project::vj::LayerMixer,
     /// 0 to 1: what the graph's Transition node gives.
     pub progress: f32,
 }

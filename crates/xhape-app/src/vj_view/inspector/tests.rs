@@ -1710,6 +1710,13 @@ fn graphs_show() -> (Project, String, String) {
                 values: Default::default(),
             }),
         },
+        VjOp::LayerTransitionMixer {
+            layer: layer.clone(),
+            mixer: Some(LayerMixer {
+                patch: "mix".into(),
+                values: Default::default(),
+            }),
+        },
         VjOp::GroupLayers {
             layers: vec![layer.clone()],
         },
@@ -1765,6 +1772,7 @@ fn each_owner_of_a_graph_should_keep_its_own_values_of_the_controls_it_exposes()
         (Tab::Clip, "/generator", "gen", true),
         (Tab::Clip, effect.as_str(), "fx", true),
         (Tab::Layer, "/mixer", "mix", true),
+        (Tab::Layer, "/transitionMixer", "mix", false),
         (Tab::Group, "/mixer", "mix", false),
     ] {
         let (number, toggle) = exposed_rows(&project, tab, under, patch);

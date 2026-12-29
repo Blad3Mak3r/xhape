@@ -152,6 +152,7 @@ pub(super) fn preview_grid(
     layer.mask_layer = None;
     layer.route_only = false;
     layer.transition_mixer = None;
+    layer.transition_values.clear();
     layer.transition = 0.0;
     layer.crossfade = None;
     layer.bypass = false;

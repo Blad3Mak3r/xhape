@@ -152,6 +152,10 @@ pub(super) fn rewrite(
             layer: layer(id)?,
             name: name.clone(),
         },
+        T::LayerTransitionMixer { layer: id, name } => T::LayerTransitionMixer {
+            layer: layer(id)?,
+            name: name.clone(),
+        },
         T::GroupMixer { group: id, name } => T::GroupMixer {
             group: group(id)?,
             name: name.clone(),
@@ -228,6 +232,7 @@ pub(crate) fn kind_of(target: &Target) -> Kind {
         | T::LayerOpacity { .. }
         | T::LayerTransition { .. }
         | T::LayerMixer { .. }
+        | T::LayerTransitionMixer { .. }
         | T::LayerDashboard { .. } => Kind::Layer,
         _ => Kind::Plain,
     }

@@ -242,6 +242,18 @@ pub fn target_word(vj: &Vj, videos: &[VideoAsset], target: &Target) -> Word {
                 Word::raw(control.map_or(name.as_str(), |c| c.name.as_str())),
             )
         }
+        Target::LayerTransitionMixer { layer, name } => {
+            let control = vj
+                .layers
+                .iter()
+                .find(|l| &l.id == layer)
+                .and_then(|l| l.transition_mixer.as_ref())
+                .and_then(|patch| vj.graphs.control(patch, name));
+            of(
+                layer_named(vj, layer),
+                Word::raw(control.map_or(name.as_str(), |c| c.name.as_str())),
+            )
+        }
         Target::GroupMixer { group, name } => {
             let control = vj
                 .group(group)

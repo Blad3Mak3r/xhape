@@ -352,6 +352,11 @@ pub enum Target {
         layer: String,
         name: String,
     },
+    /// A control of the mixer graph of a layer's transitions.
+    LayerTransitionMixer {
+        layer: String,
+        name: String,
+    },
     /// A control of the mixer graph of a group.
     GroupMixer {
         group: String,
@@ -410,6 +415,7 @@ impl Target {
             | Self::EffectParam { .. }
             | Self::GeneratorNumber { .. }
             | Self::LayerMixer { .. }
+            | Self::LayerTransitionMixer { .. }
             | Self::GroupMixer { .. }
             | Self::Dashboard { .. }
             | Self::LayerDashboard { .. }
@@ -441,6 +447,12 @@ impl Target {
                 .find(|l| l.id == *layer)
                 .and_then(|l| l.mixer.as_ref())
                 .is_some_and(|mixer| vj.graphs.control(&mixer.patch, name).is_some()),
+            Self::LayerTransitionMixer { layer, name } => vj
+                .layers
+                .iter()
+                .find(|l| l.id == *layer)
+                .and_then(|l| l.transition_mixer.as_ref())
+                .is_some_and(|patch| vj.graphs.control(patch, name).is_some()),
             Self::GroupMixer { group, name } => vj
                 .group(group)
                 .and_then(|g| g.mixer.as_ref())
@@ -505,6 +517,12 @@ impl Target {
                 let mixer = vj.layers.iter().find(|l| l.id == *layer)?.mixer.as_ref()?;
                 vj.graphs
                     .control(&mixer.patch, name)
+                    .map(ExposedInput::range)
+            }
+            Self::LayerTransitionMixer { layer, name } => {
+                let layer = vj.layers.iter().find(|l| l.id == *layer)?;
+                vj.graphs
+                    .control(layer.transition_mixer.as_ref()?, name)
                     .map(ExposedInput::range)
             }
             Self::GroupMixer { group, name } => {

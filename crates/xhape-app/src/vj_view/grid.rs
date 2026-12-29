@@ -324,7 +324,10 @@ pub fn transition_edit(layer: &Layer, row: &BlendRow) -> Option<VjOp> {
         },
         BlendRow::Mixer { id: mixer, .. } => VjOp::LayerTransitionMixer {
             layer: id,
-            mixer: Some(mixer.clone()),
+            mixer: Some(xhape_project::vj::LayerMixer {
+                patch: mixer.clone(),
+                values: Default::default(),
+            }),
         },
     })
 }

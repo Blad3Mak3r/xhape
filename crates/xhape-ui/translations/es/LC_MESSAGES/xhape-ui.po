@@ -12023,6 +12023,10 @@ msgctxt "vj.map.target.layerMixer"
 msgid "Layer mixer control"
 msgstr "Control del mezclador de capa"
 
+msgctxt "vj.map.target.layerTransitionMixer"
+msgid "Transition mixer control"
+msgstr "Control del mezclador de transición"
+
 msgctxt "vj.map.target.groupMixer"
 msgid "Group mixer control"
 msgstr "Control del mezclador de grupo"
