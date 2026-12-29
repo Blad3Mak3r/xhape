@@ -77,14 +77,23 @@ impl App {
     /// Applies `change`, saves, and announces the new preferences.
     pub fn preferences_change(&self, change: Change) -> Result<Preferences, String> {
         let path = file(&self.paths);
-        let mut guard = self
-            .preferences
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        // A change of a route asks the audio driver for its devices, which can take seconds, and every window reads the
+        // preferences: it is made on a copy, again when another change came first.
+        let (mut guard, mut next) = loop {
+            let read = self.read_preferences(Clone::clone);
+            let revision = read.revision;
+            let mut next = read;
+            next.apply(change.clone())?;
+            let guard = self
+                .preferences
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if guard.as_ref().is_some_and(|now| now.revision == revision) {
+                break (guard, next);
+            }
+        };
         let current = guard.get_or_insert_with(|| load(&path));
-        let mut next = current.clone();
-        next.apply(change)?;
         next.warning = None;
         save(&path, &next)?;
         next.revision = current.revision + 1;
