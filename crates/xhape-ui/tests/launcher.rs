@@ -212,3 +212,19 @@ fn the_faintest_ink_should_be_readable_as_small_text() {
         assert!(ratio >= 4.5, "ink-faint on {name} is {ratio:.2}");
     }
 }
+
+#[test]
+fn a_window_should_follow_the_reduced_motion_of_the_system() {
+    use i_slint_backend_testing::set_motion_preference;
+    use i_slint_core::MotionPreference;
+    use xhape_ui::Theme;
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    xhape_ui::apply_theme!(welcome);
+    let theme = welcome.global::<Theme>();
+    assert!(!theme.invoke_reduced_motion());
+    set_motion_preference(MotionPreference::Reduced);
+    assert!(theme.invoke_reduced_motion());
+    set_motion_preference(MotionPreference::NoPreference);
+    assert!(!theme.invoke_reduced_motion());
+}

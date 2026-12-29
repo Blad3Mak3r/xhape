@@ -316,7 +316,7 @@ The Graphics page of Preferences holds a hardware-acceleration switch and, on Wi
 - **Do** keep the dot-matrix cell on whole device pixels.
 - **Do** put every user-facing string through i18n (English and Spanish) and test layouts with the longer Spanish text.
 - **Do** keep monospace to measurement and tabular numerals on all time values.
-- **Do** keep the existing themed selection, caret, neutral focus line, scrollbars and reduced-motion handling on new surfaces.
+- **Do** keep the existing themed selection, caret, neutral focus line, scrollbars and reduced-motion handling on new surfaces. An `animate` stops by itself when the system asks for less motion; what moves with `animation-tick()` asks `Theme.reduced-motion()`. The filling bar of a held button and the preview of the item under the pointer in the VJ library still move: they inform, or are content.
 
 ### Don't:
 - **Don't** use rounded cards, soft shadows, blur or glow.

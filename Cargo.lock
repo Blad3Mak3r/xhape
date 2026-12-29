@@ -8924,6 +8924,7 @@ dependencies = [
  "cargo-packager-updater",
  "embed-resource",
  "i-slint-backend-testing",
+ "i-slint-core",
  "image",
  "log",
  "open",

@@ -20,6 +20,8 @@ pub mod media;
 pub mod memory;
 pub mod messages;
 pub mod modulation;
+#[cfg(target_os = "linux")]
+pub mod motion;
 pub mod osc_api;
 pub mod paths;
 pub mod preferences;

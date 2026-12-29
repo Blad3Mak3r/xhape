@@ -86,6 +86,10 @@ export global Theme {
     out property <int> weight-semibold: 600;
     out property <int> weight-bold: 700;
 
+    // Whether the system asks for less motion. An `animate` then stops by itself: this is for what moves with
+    // `animation-tick()`. Set by `apply_theme!`, and what reads it follows a change of the setting.
+    pure callback reduced-motion() -> bool;
+
     // Motion: the durations of the CSS transitions (`--ease` is `Motion.ease`).
     out property <duration> duration-fast: 120ms;
     out property <duration> duration-fade: 400ms;
