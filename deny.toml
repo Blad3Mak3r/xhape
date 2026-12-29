@@ -1,0 +1,6 @@
+# `cargo deny check advisories`: CI fails, and so does a release, when a dependency has a known vulnerability.
+# When there is no fixed version yet, name the advisory in `ignore` with the reason it can wait.
+[advisories]
+# A crate that nobody maintains is not a vulnerability: it must not stop a release.
+unmaintained = "none"
+ignore = []
