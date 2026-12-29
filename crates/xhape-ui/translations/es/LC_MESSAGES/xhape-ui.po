@@ -10284,8 +10284,8 @@ msgid "Beats per pass"
 msgstr "Tiempos por pasada"
 
 msgctxt "vj.gen.scope"
-msgid "Slices"
-msgstr "Slices"
+msgid "Slices mode"
+msgstr "Modo de slices"
 
 msgctxt "vj.gen.scope.together"
 msgid "Together"
@@ -10378,6 +10378,10 @@ msgstr "Slices"
 msgctxt "vj.gen.slicesAll"
 msgid "All slices"
 msgstr "Todos los slices"
+
+msgctxt "vj.gen.slicesGone"
+msgid "Deleted slices"
+msgstr "Slices eliminados"
 
 msgctxt "vj.gen.slicesNone"
 msgid "No slices yet. Slices are made in Advanced Output."

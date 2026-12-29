@@ -147,7 +147,7 @@ fn words_of(row: &Row) -> Vec<&Word> {
             found.extend(head.count.as_ref());
         }
         Control::Buttons(buttons) => found.extend(buttons.iter().map(|b| &b.label)),
-        Control::Menu { title, items } => {
+        Control::Menu { title, items, .. } => {
             found.push(title);
             found.extend(items.iter().map(|i| &i.word));
         }

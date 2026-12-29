@@ -988,13 +988,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         );
     }
     if let Some(generator) = &clip.generator {
-        let mut settings = generator_rows(
-            clip,
-            generator,
-            &Rc::new(vj.master_colours.clone()),
-            &state.open,
-            &state.cameras,
-        );
+        let mut settings =
+            generator_rows(clip, generator, &Rc::new(vj.master_colours.clone()), state);
         settings.extend(graph::clip(vj, videos, clip, state));
         if !settings.is_empty() {
             out.push(section(

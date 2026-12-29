@@ -1994,3 +1994,98 @@ fn a_text_that_rains_should_show_the_settings_of_the_rain_and_not_those_of_its_p
     assert_eq!(shown("rain"), ([true; 4], [false; 6], true));
     assert_eq!(shown("wave"), ([false; 4], [true; 6], true));
 }
+
+#[test]
+fn an_outline_and_a_chaser_should_choose_their_slices() {
+    let screen = |id: &str, name: &str, slices: &[&str]| {
+        let slices: Vec<_> = slices
+            .iter()
+            .map(|slice| {
+                serde_json::json!({
+                    "id": slice, "name": slice.to_uppercase(),
+                    "input": { "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0 },
+                    "corners": [{"x":0.0,"y":0.0},{"x":1.0,"y":0.0},{"x":1.0,"y":1.0},{"x":0.0,"y":1.0}],
+                })
+            })
+            .collect();
+        serde_json::from_value(
+            serde_json::json!({ "id": id, "name": name, "enabled": true, "slices": slices }),
+        )
+        .unwrap()
+    };
+    let one = vec![screen("main", "Wall", &["full", "left", "right"])];
+    // The title and the items (their words and ticks) of the row, and the slices left by pressing item `at`.
+    let row = |kind: &str, slices: &[&str], screens: &[VideoScreen], at: usize| {
+        let (mut project, _, clip) = strobe();
+        project.vj.layers[0].clips[0].generator =
+            serde_json::from_value(serde_json::json!({ "kind": kind, "slices": slices })).unwrap();
+        let state = State {
+            screens: screens.to_vec(),
+            ..State::default()
+        };
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &state, &focus);
+        let row = find(&rows, "/generator/slices");
+        let Control::Menu {
+            title,
+            items,
+            ticks: true,
+        } = &row.control
+        else {
+            panic!("a list of ticks");
+        };
+        let Do::Edit(VjOp::ClipGenerator { generator, .. }) = row.press(at, false) else {
+            panic!("a tick edits the generator");
+        };
+        let (Generator::Outline { slices, .. } | Generator::Chaser { slices, .. }) = generator
+        else {
+            panic!("the same generator");
+        };
+        let items: Vec<_> = items.iter().map(|i| (i.word.clone(), i.on)).collect();
+        (title.clone(), items, slices)
+    };
+    let every = Word::key("vj.gen.slicesAll");
+    for kind in ["outline", "chaser"] {
+        let (title, items, slices) = row(kind, &[], &one, 2);
+        assert_eq!(title, every);
+        assert_eq!(
+            items,
+            [
+                (every.clone(), true),
+                (Word::raw("FULL"), false),
+                (Word::raw("LEFT"), false),
+                (Word::raw("RIGHT"), false),
+            ]
+        );
+        assert_eq!(slices, ["left"]);
+        let (title, _, slices) = row(kind, &["left", "gone"], &one, 3);
+        assert_eq!(title, Word::join(vec![Word::raw("LEFT")], ", "));
+        assert_eq!(slices, ["left", "right"], "what is gone is dropped");
+        assert!(row(kind, &["left"], &one, 2).2.is_empty(), "back to all");
+        assert!(row(kind, &["left", "right"], &one, 0).2.is_empty());
+        assert_eq!(
+            row(kind, &["gone"], &one, 1).0,
+            Word::key("vj.gen.slicesGone")
+        );
+    }
+    let two = [one[0].clone(), screen("b", "Floor", &["strip"])];
+    assert_eq!(
+        row("outline", &[], &two, 4).1[4].0,
+        Word::raw("Floor · STRIP")
+    );
+
+    let (mut project, _, clip) = strobe();
+    project.vj.layers[0].clips[0].generator =
+        serde_json::from_value(serde_json::json!({ "kind": "outline" })).unwrap();
+    let focus = Focus {
+        clip: Some(&clip),
+        layer: None,
+    };
+    let rows = of(&project, &State::default(), &focus);
+    let row = find(&rows, "/generator/slices");
+    assert!(matches!(row.control, Control::Note));
+    assert_eq!(row.label, Word::key("vj.gen.slicesNone"));
+}

@@ -446,7 +446,7 @@ slices of screens that are off are skipped, and with no slices nothing is drawn.
 | Mirror | on / off | off | Also draws the motion mirrored. |
 | Beats per pass | 0.25 to 64 | 4 | How many beats one pass of the motion takes. |
 | Slices mode | Together, Chase by slice | Together | Whether every slice moves at once, or one slice at a time. |
-| Slices | the project's slices | all | The slices to outline, grouped by screen. None chosen draws all of them. |
+| Slices | the project's slices | all | The slices to outline, ticked in a list, with their screen when several have slices. **All slices** draws every one. |
 
 **Motion** animates the line over the beat clock of the grid, one pass every *Beats per pass*:
 
@@ -479,7 +479,7 @@ skipped, and with no slices nothing is drawn.
 | Echoes | 0 to 8, whole | 0 | How many previous steps stay lit, each dimmer than the one after it. |
 | Pattern | Forward, Backward, Ping pong, Random, Odd even, All | Forward | The order the slices are lit in. |
 | Order | List, Left to right, Top to bottom | List | How the slices are numbered for the chase. |
-| Slices | the project's slices | all | The slices to chase, grouped by screen. None chosen chases all of them. |
+| Slices | the project's slices | all | The slices to chase, ticked in a list, with their screen when several have slices. **All slices** chases every one. |
 
 Patterns: **Forward** goes through the slices and starts again, **Backward** goes the other way, **Ping pong** goes
 there and back, **Random** lights every slice once in a shuffled order, round after round, never the same one twice

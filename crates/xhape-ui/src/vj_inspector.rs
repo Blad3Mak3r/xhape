@@ -354,8 +354,12 @@ fn slint_row(row: &Row, say: &Say<'_>) -> (VjParam, String) {
             param.on = *on;
             sig.push_str(&on.to_string());
         }
-        Control::Menu { title, items } => {
-            param.kind = 11;
+        Control::Menu {
+            title,
+            items,
+            ticks,
+        } => {
+            param.kind = if *ticks { 10 } else { 11 };
             let title = text(title, say);
             let list: Vec<MenuEntry> = items
                 .iter()
@@ -562,6 +566,7 @@ impl InspectorView {
             let state = State {
                 tab: *tab,
                 heavy: heavy.clone(),
+                screens: project.output.screens.clone(),
                 ..self.state.clone()
             };
             let first = rows.len();

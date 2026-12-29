@@ -698,6 +698,7 @@ pub(super) fn rows(vj: &Vj, videos: &[VideoAsset], state: &State) -> Vec<Row> {
                         act: Do::Filter(*filter),
                     })
                     .collect(),
+                ticks: false,
             },
         ),
     ];
@@ -724,6 +725,7 @@ pub(super) fn rows(vj: &Vj, videos: &[VideoAsset], state: &State) -> Vec<Row> {
                     act: Do::ControllerPreset(*controller),
                 })
                 .collect(),
+            ticks: false,
         },
     ));
     let osc = vj.osc_feedback.join(", ");
@@ -898,7 +900,7 @@ mod tests {
             panic!("a switch")
         };
         assert!(*on && *act == Do::MapMode);
-        let Control::Menu { title, items } = &find(&rows, "filter").control else {
+        let Control::Menu { title, items, .. } = &find(&rows, "filter").control else {
             panic!("a menu")
         };
         assert_eq!(*title, Word::key("vj.mappings.filter.dmx"));

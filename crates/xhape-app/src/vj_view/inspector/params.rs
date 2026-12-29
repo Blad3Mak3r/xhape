@@ -12,13 +12,14 @@ use xhape_project::generator::{
     self, ClockTime, LiveSource, SpectrumStyle, TextEntrance, TextMotion,
 };
 use xhape_project::lut::Lut;
+use xhape_project::mapping::VideoScreen;
 use xhape_project::vj::{Clip, Effect, Generator, MasterColour, ModTarget, Modulation, Vj, VjOp};
 use xhape_project::vj_effects::{EffectKind, ParamSpec};
 use xhape_project::vj_mapping::{ColourOwner, Target};
 
 use super::colour;
 use super::modulation::{self, Range, beat_label};
-use super::{Choice, Control, Number, Row, Setter, Word};
+use super::{Choice, Control, Do, MenuItem, Number, Row, Setter, State, Word};
 
 /// A number a setting takes.
 pub(super) struct NumSpec {
@@ -711,8 +712,8 @@ pub(super) fn effect_rows(
                 format!("{}/load", effect.id),
                 Word::raw(""),
                 Control::Buttons(vec![
-                    super::Button::text("", load, super::Do::LoadLut(effect.id.clone())),
-                    super::Button::text("", Word::key("vj.lut.folder"), super::Do::OpenLutFolder),
+                    super::Button::text("", load, Do::LoadLut(effect.id.clone())),
+                    super::Button::text("", Word::key("vj.lut.folder"), Do::OpenLutFolder),
                 ]),
             ),
         );
@@ -738,7 +739,7 @@ fn list_library(row: &mut Row, effect: &str, library: &[LutFile]) {
         }
         row.asks.push((
             options.len(),
-            super::Do::UseLut {
+            Do::UseLut {
                 effect: effect.to_owned(),
                 path: file.path.clone(),
             },
@@ -750,22 +751,92 @@ fn list_library(row: &mut Row, effect: &str, library: &[LutFile]) {
     }
 }
 
+/// The slices an outline or a chaser draws, as ticks: every one of them while none is chosen.
+fn slices_row(owner: &Owner<'_>, chosen: &[String], screens: &[VideoScreen]) -> Row {
+    let id = format!("{}/slices", owner.id());
+    let several = screens.iter().filter(|s| !s.slices.is_empty()).count() > 1;
+    let all: Vec<(&str, String)> = screens
+        .iter()
+        .flat_map(|screen| screen.slices.iter().map(move |slice| (screen, slice)))
+        .map(|(screen, slice)| {
+            let name = if several {
+                format!("{} · {}", screen.name, slice.name)
+            } else {
+                slice.name.clone()
+            };
+            (slice.id.as_str(), name)
+        })
+        .collect();
+    if all.is_empty() {
+        return Row::note(id, Word::key("vj.gen.slicesNone"));
+    }
+    let (settings, make) = (owner.settings(), owner.maker());
+    let edit = |slices: Vec<&str>| {
+        let mut next = settings.clone();
+        next.insert("slices".into(), Value::from(slices));
+        make(next).map_or(Do::Nothing, Do::Edit)
+    };
+    let is_on = |slice: &str| chosen.iter().any(|id| id == slice);
+    let on: Vec<Word> = all
+        .iter()
+        .filter(|(slice, _)| is_on(slice))
+        .map(|(_, name)| Word::raw(name))
+        .collect();
+    let title = if chosen.is_empty() {
+        Word::key("vj.gen.slicesAll")
+    } else if on.is_empty() {
+        Word::key("vj.gen.slicesGone")
+    } else {
+        Word::join(on, ", ")
+    };
+    let mut items = vec![MenuItem {
+        word: Word::key("vj.gen.slicesAll"),
+        on: chosen.is_empty(),
+        act: edit(Vec::new()),
+    }];
+    items.extend(all.iter().map(|(slice, name)| {
+        MenuItem {
+            word: Word::raw(name),
+            on: is_on(slice),
+            // The chosen slices that are no longer in the show go with the first change.
+            act: edit(
+                all.iter()
+                    .map(|(other, _)| *other)
+                    .filter(|other| is_on(other) != (other == slice))
+                    .collect(),
+            ),
+        }
+    }));
+    Row::new(
+        id,
+        owner.label("slices"),
+        Control::Menu {
+            title,
+            items,
+            ticks: true,
+        },
+    )
+}
+
 /// The settings of a generator clip, as rows.
 pub(super) fn generator_rows(
     clip: &Clip,
     generator: &Generator,
     masters: &Rc<Vec<MasterColour>>,
-    open: &HashSet<String>,
-    cameras: &[(String, String)],
+    state: &State,
 ) -> Vec<Row> {
+    let cameras = &state.cameras;
     let owner = Owner::Generator(clip, generator);
     let mut rows = rows(
         &owner,
         &generator_specs(generator, cameras),
         false,
         masters,
-        open,
+        &state.open,
     );
+    if let Generator::Outline { slices, .. } | Generator::Chaser { slices, .. } = generator {
+        rows.push(slices_row(&owner, slices, &state.screens));
+    }
     // NDI asks for this link wherever it is chosen.
     let ndi = |device: &str| matches!(LiveSource::of(device), LiveSource::Ndi(_));
     if let Generator::LiveInput { device, .. } = generator
@@ -777,7 +848,7 @@ pub(super) fn generator_rows(
             Control::Buttons(vec![super::Button::text(
                 "ndi.video",
                 Word::raw("ndi.video"),
-                super::Do::Web("ndi"),
+                Do::Web("ndi"),
             )]),
         ));
     }
