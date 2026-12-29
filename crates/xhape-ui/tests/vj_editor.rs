@@ -183,6 +183,8 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
     }));
     let path = show(&app, folder.path());
     app.pending_open().set(path.clone());
+    // What a key does to the show reaches the window as an event.
+    xhape_ui::events::bridge(&app);
     app.control_start();
     let shell = Shell::install(Arc::clone(&app));
     shell.start().unwrap();
