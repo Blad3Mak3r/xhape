@@ -119,11 +119,11 @@ impl States {
         self.kept
             .entry(key)
             .and_modify(|state| {
-                if !state.fits(program, size) {
-                    *state = State::new(gpu, program, size, 0);
+                if !state.fits(program, size, &[]) {
+                    *state = State::new(gpu, program, size, &[], 0);
                 }
             })
-            .or_insert_with(|| State::new(gpu, program, size, 0))
+            .or_insert_with(|| State::new(gpu, program, size, &[], 0))
     }
 
     /// An effect that was not drawn in the frame lets go of what it kept.
