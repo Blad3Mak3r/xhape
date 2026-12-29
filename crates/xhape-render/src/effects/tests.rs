@@ -624,6 +624,39 @@ fn a_strobe_should_be_on_for_its_duty_of_each_cycle() {
 }
 
 #[test]
+fn a_pulse_should_hit_on_every_beat_and_settle_back() {
+    let at = |amount, beats: f64| {
+        let mut kind = named("pulse");
+        let K::Pulse { amount: own, .. } = &mut kind else {
+            unreachable!()
+        };
+        *own = amount;
+        build_at(
+            &[kind],
+            Time {
+                seconds: 0.3,
+                beats,
+            },
+        )
+    };
+    // It starts synced: on the beat it is larger, smeared and brighter, whatever the seconds say.
+    let hit = at(0.5, 4.0);
+    assert_eq!((hit.uv, hit.sample, hit.colour), (1, 1, 1));
+    assert_eq!(hit.uv_steps()[0].p[0], 1.15);
+    assert_eq!(hit.sample_steps()[0].p[..3], [0.15, 0.5, 0.5]);
+    close(
+        hit.rgb_of([0.1, 0.2, 0.4], [0.5; 2], SQUARE),
+        [0.15, 0.3, 0.6],
+    );
+    // It falls through the beat and the next one hits the same.
+    let zoom = |beats| at(0.5, beats).uv_steps()[0].p[0];
+    assert!(zoom(4.0) > zoom(4.2) && zoom(4.2) > zoom(4.6) && zoom(4.99) < 1.001);
+    assert_eq!(hit, at(0.5, 5.0));
+    // With no strength it changes nothing.
+    assert!(at(0.0, 4.0).is_identity());
+}
+
+#[test]
 fn a_pace_should_count_seconds_or_beats() {
     let free = Pace {
         sync: Sync::Free,
