@@ -6,6 +6,13 @@ on:
     # A successful run on the migration base seeds caches visible to its PRs.
     branches: [main, native-ui]
   workflow_dispatch:
+  # release.yml runs it on the commit of the version before it publishes.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check
+        required: true
+        type: string
 
 # A newer push to the same PR or branch makes the older run pointless.
 concurrency:
@@ -26,6 +33,8 @@ jobs:
       public-site: ${{ steps.changes.outputs.public-site }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - name: Detect public site changes
         id: changes
         shell: bash
@@ -51,8 +60,21 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
 
-      - name: Slint catalogue
-        run: node --test scripts/slint-i18n.test.mjs
+      # The Slint catalogue, and the scripts that the release runs.
+      - name: Scripts
+        run: node --test scripts/*.test.mjs
+
+  # Known vulnerabilities in Cargo.lock. deny.toml says what counts.
+  advisories:
+    name: Security advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories
 
   # The public site: Astro landing and VitePress docs, assembled as one Pages artifact.
   docs:
@@ -62,6 +84,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -88,6 +112,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/linux-deps
         with:
           native-only: 'true'
@@ -139,6 +165,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         timeout-minutes: 4
