@@ -178,7 +178,7 @@ fn bundled_graph_clips_and_a_custom_copy_survive_reopening_the_show() {
     let (mut project, mut new_id) = vj_project();
     project.videos.clear();
     let presets = generator_presets();
-    assert_eq!(presets.len(), 16);
+    assert_eq!(presets.len(), 17);
     for (index, preset) in presets.iter().enumerate() {
         run(
             &mut project,

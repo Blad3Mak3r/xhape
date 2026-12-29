@@ -123,9 +123,8 @@ const RAIN_LAYERS = 4u;
 const RAIN_LOOPS = 256.0;
 // How far the eye is from a copy, in copies high.
 const RAIN_EYE = 4.0;
-// The most places a ray looks for the picture inside the plate.
+// The most places a ray looks for the picture inside the plate of a copy.
 const RAIN_STEPS = 128u;
-const RAIN_FINE_STEPS = 96u;
 // How bright the rim of a copy is with no light, next to its face.
 const RAIN_RIM = 0.45;
 // Where the light comes from: above, to the left and in front.
@@ -190,11 +189,22 @@ fn rain_stand(angle: vec3f) -> mat3x3f {
     return about_z * about_x * about_y;
 }
 
-// One copy of the picture `sheet` of `tex`, seen from RAIN_EYE copies away (more for a wide one, whose ends would come
+// What a pixel sees of a plate: its face and, behind it, its rim, both with no light on them, and
+// at which points, 0 to 1 of the sides of the picture.
+struct PlateView {
+    face: vec4f,
+    face_normal: vec3f,
+    face_at: vec2f,
+    rim: vec4f,
+    rim_at: vec2f,
+};
+
+// The picture `sheet` of `tex`, seen from RAIN_EYE copies away (more for a wide one, whose ends would come
 // past the eye as it turns), at `q` from its middle in copies high: the picture cut
 // out of a plate. The ray of the pixel is taken to the plate, where it meets the face or enters by
 // the rim and walks through the plate until it finds the picture.
-fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, pixels: vec2f, lod: f32) -> vec4f {
+fn plate_view(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, pixels: vec2f, lod: f32, steps: u32) -> PlateView {
+    var view = PlateView();
     let aspect = pixels.x / pixels.y;
     let away = RAIN_EYE * max(0.5 * aspect, 1.0);
     // A vector times the matrix goes the other way: from the output to the copy.
@@ -210,25 +220,20 @@ fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, p
     let start = max(enter.z, max(enter.x, enter.y));
     let end = min(leave.z, min(leave.x, leave.y));
     if end < start {
-        return vec4f(0.0);
+        return view;
     }
     let shape = vec2f(aspect, 1.0);
-    let look = -normalize(vec3f(q, away));
-    let gleam = normalize(RAIN_LAMP + look);
-    var face = vec4f(0.0);
     if enter.z >= start {
         // Seen at a slant the picture is narrower, so a smaller copy of it is read.
         let slant = max(abs(pose.stand[2].z), 0.1);
-        face = rain_picture(tex, sheet, (eye + ray * start).xy / shape + 0.5, pixels * slant, min(lod - 0.5 * log2(slant), sheet.last));
-        let normal = -pose.stand[2] * sign(ray.z);
-        let level = 0.3 + 0.7 * max(dot(normal, RAIN_LAMP), 0.0) / -RAIN_LAMP.z;
-        let shine = pow(max(dot(normal, gleam), 0.0), 60.0);
-        face = rain_lit(face, level, shine, pose.light);
+        view.face_at = (eye + ray * start).xy / shape + 0.5;
+        view.face = rain_picture(tex, sheet, view.face_at, pixels * slant, min(lod - 0.5 * log2(slant), sheet.last));
+        view.face_normal = -pose.stand[2] * sign(ray.z);
     }
     let path = ray.xy * (end - start);
     let run = length(path);
-    if face.a > 0.99 || run * pixels.y < 0.25 {
-        return face;
+    if view.face.a > 0.99 || run * pixels.y < 0.25 {
+        return view;
     }
     // The walk reads small copies of the picture first: where one is empty, so is all it stands for,
     // and the ray jumps over it. Only next to the picture does it go a pixel at a time, except in
@@ -238,13 +243,13 @@ fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, p
     var gone = 0.0;
     var found = vec4f(0.0);
     var hit = vec2f(0.0);
-    for (var i = 0u; i < RAIN_STEPS && gone <= run; i++) {
+    for (var i = 0u; i < steps && gone <= run; i++) {
         let here = (eye + ray * mix(start, end, gone / run)).xy;
-        if level > lod && rain_tap(tex, sheet, here / shape + 0.5, level).a > 0.002 {
+        if level > lod && rain_tap(tex, sheet, here / shape + 0.5, level).a > 0.0 {
             level = max(level - 1.0, lod);
             continue;
         }
-        let rest = select(0.0, 2.0 * (run - gone) / f32(RAIN_STEPS - i), i >= RAIN_FINE_STEPS);
+        let rest = select(0.0, 2.0 * (run - gone) / f32(steps - i), i >= steps * 3u / 4u);
         let least = max(0.75 / pixels.y, rest);
         if level > lod {
             gone += max(0.5 * exp2(level) * sheet.grid.y / p.c.y, least);
@@ -263,20 +268,52 @@ fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, p
         level = min(lod + 1.0, highest);
     }
     if found.a <= 0.0 {
+        return view;
+    }
+    view.rim = found;
+    view.rim_at = hit / shape + 0.5;
+    return view;
+}
+
+// Where the picture ends around `at`, looking `reach` pixels away in `count` places: outwards, and 0 where it goes on
+// all around.
+fn outline_slope(tex: texture_2d<f32>, sheet: RainSheet, at: vec2f, pixels: vec2f, reach: f32, count: u32, lod: f32) -> vec2f {
+    var slope = vec2f(0.0);
+    for (var i = 0u; i < count; i++) {
+        let angle = GRAPH_TAU * f32(i) / f32(count);
+        let to = vec2f(cos(angle), sin(angle));
+        slope -= to * rain_picture(tex, sheet, at + to * reach / pixels, pixels, min(lod, sheet.last)).a;
+    }
+    return slope * 2.0 / f32(count);
+}
+
+// Where the rim of a plate that stands as `stand` looks to, from its slope.
+fn rim_normal(stand: mat3x3f, slope: vec2f) -> vec3f {
+    return stand * vec3f(slope / max(length(slope), 0.0001), 0.0);
+}
+
+// The way from the pixel at `q` of a copy `pixels` wide and high to the eye.
+fn plate_look(q: vec2f, pixels: vec2f) -> vec3f {
+    return -normalize(vec3f(q, RAIN_EYE * max(0.5 * pixels.x / pixels.y, 1.0)));
+}
+
+// One copy of the rain (see `plate_view`) under its lamp.
+fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, pixels: vec2f, lod: f32) -> vec4f {
+    let view = plate_view(tex, sheet, q, pose, pixels, lod, RAIN_STEPS);
+    let gleam = normalize(RAIN_LAMP + plate_look(q, pixels));
+    var face = view.face;
+    if face.a > 0.0 {
+        let level = 0.3 + 0.7 * max(dot(view.face_normal, RAIN_LAMP), 0.0) / -RAIN_LAMP.z;
+        let shine = pow(max(dot(view.face_normal, gleam), 0.0), 60.0);
+        face = rain_lit(face, level, shine, pose.light);
+    }
+    if view.rim.a <= 0.0 {
         return face;
     }
-    // The rim looks to where the picture ends.
-    let reach = 3.0 / pixels.y;
-    var slope = vec2f(0.0);
-    for (var i = 0u; i < 4u; i++) {
-        let to = array(vec2f(1.0, 0.0), vec2f(-1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, -1.0))[i];
-        slope -= to * rain_picture(tex, sheet, (hit + to * reach) / shape + 0.5, pixels, min(lod + 1.5, sheet.last)).a;
-    }
-    slope = slope / max(length(slope), 0.0001);
-    let normal = pose.stand * vec3f(slope, 0.0);
+    let normal = rim_normal(pose.stand, outline_slope(tex, sheet, view.rim_at, pixels, 3.0, 4u, lod + 1.5));
     let lit = 0.15 + 0.75 * max(dot(normal, RAIN_LAMP), 0.0);
     let shine = 0.25 * pow(max(dot(normal, gleam), 0.0), 20.0);
-    let rim = rain_lit(vec4f(found.rgb * RAIN_RIM, found.a), lit / RAIN_RIM, shine, pose.light);
+    let rim = rain_lit(vec4f(view.rim.rgb * RAIN_RIM, view.rim.a), lit / RAIN_RIM, shine, pose.light);
     return face + rim * (1.0 - face.a);
 }
 
@@ -355,4 +392,76 @@ fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f
         }
     }
     return sum;
+}
+
+// How much bigger a hit at full makes the piece of Extrude, with all its punch.
+const EXTRUDE_PUNCH = 0.5;
+// How far from its edge the face of the piece starts to round off, in pieces high.
+const EXTRUDE_BEVEL = 0.012;
+// As RAIN_STEPS, for a piece that may be as wide as the output.
+const EXTRUDE_STEPS = 320u;
+// How far around a point the piece looks for where its outline goes, in pixels of the output, and in how many places.
+const EXTRUDE_REACH = 5.0;
+const EXTRUDE_AROUND = 12u;
+// Where the two lamps of Extrude are: to the right, a little above and in front; the other one is its reflection.
+const EXTRUDE_LAMP = vec3f(0.864, -0.21, -0.457);
+
+// A lamp of `hue` degrees, white with no `saturation`.
+fn lamp_colour(hue: f32, saturation: f32) -> vec3f {
+    let wheel = abs(fract(vec3f(hue / 360.0) + vec3f(0.0, 2.0, 1.0) / 3.0) * 6.0 - 3.0) - 1.0;
+    return mix(vec3f(1.0), clamp(wheel, vec3f(0.0), vec3f(1.0)), clamp(saturation, 0.0, 1.0));
+}
+
+// Premultiplied light `c` of a surface looking to `normal`, seen from `look`: `front` of its own light, and
+// what the lamps to the `left` and `right` throw on it. They leave a little of their colour on a black surface too.
+fn extrude_lit(c: vec4f, normal: vec3f, look: vec3f, front: f32, left: vec3f, right: vec3f) -> vec4f {
+    let to_left = EXTRUDE_LAMP * vec3f(-1.0, 1.0, 1.0);
+    let thrown = left * max(dot(normal, to_left), 0.0) + right * max(dot(normal, EXTRUDE_LAMP), 0.0);
+    let shine = left * pow(max(dot(normal, normalize(to_left + look)), 0.0), 40.0)
+        + right * pow(max(dot(normal, normalize(EXTRUDE_LAMP + look)), 0.0), 40.0);
+    return vec4f(min(c.rgb * front + (c.rgb + 0.08 * c.a) * thrown + 0.6 * c.a * shine, vec3f(c.a)), c.a);
+}
+
+// The picture of `tex` as one thick piece in the middle, `size` of the output high, lit from both sides. `phase` 1 is
+// `turns` whole turns round each axis and some whole swings of `rock`, a share of a quarter turn, so it meets itself.
+// `hit`, 0 to 1, is the blow of the music: `punch` is how much bigger it makes the piece, and `follow` how much of the
+// light of the sides, `side`, waits for it.
+fn extrude_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, turns: vec3f, rock: vec2f, thickness: f32, hit: f32, punch: f32, front: f32, side: f32, follow: f32, hues: vec2f, saturation: f32) -> vec4f {
+    let blow = clamp(hit, 0.0, 1.0);
+    let high = clamp(size, 0.02, 2.0) * (1.0 + EXTRUDE_PUNCH * clamp(punch, 0.0, 1.0) * blow);
+    let pixels = vec2f(p.b.w, 1.0) * high * p.c.y;
+    let whole = vec2f(textureDimensions(tex));
+    let last = clamp(log2(min(whole.x, whole.y)) - 2.0, 0.0, f32(textureNumLevels(tex) - 1u));
+    let lod = clamp(log2(whole.y / pixels.y) - 0.5, 0.0, last);
+    let turn = GRAPH_TAU * fract(phase);
+    let rocking = 0.25 * GRAPH_TAU * clamp(rock, vec2f(0.0), vec2f(1.0)) * sin(turn * vec2f(4.0, 3.0));
+    let half_depth = 0.25 * clamp(thickness, 0.0, 1.0);
+    let pose = RainPose(rain_stand(turn * round(turns) + vec3f(rocking, 0.0)), half_depth, 0.0);
+    let sheet = RainSheet(vec2f(0.0), vec2f(1.0), last);
+    let q = (uv - 0.5) * vec2f(p.b.w, 1.0) / high;
+    let view = plate_view(tex, sheet, q, pose, pixels, lod, EXTRUDE_STEPS);
+    if view.face.a + view.rim.a <= 0.0 {
+        return vec4f(0.0);
+    }
+    let look = plate_look(q, pixels);
+    let level = 1.5 * clamp(side, 0.0, 1.0) * mix(1.0, blow, clamp(follow, 0.0, 1.0));
+    let left = level * lamp_colour(hues.x, saturation);
+    let right = level * lamp_colour(hues.y, saturation);
+    let own = clamp(front, 0.0, 1.0);
+    var face = view.face;
+    if face.a > 0.0 {
+        // The edge of a thick face rounds off, so the lamps draw its outline.
+        let reach = max(EXTRUDE_BEVEL * pixels.y, 1.0);
+        let slope = 1.5 * smoothstep(0.0, 0.04, half_depth)
+            * outline_slope(tex, sheet, view.face_at, pixels, reach, EXTRUDE_AROUND, lod + max(log2(reach) - 1.0, 0.0));
+        face = extrude_lit(face, normalize(view.face_normal + pose.stand * vec3f(slope, 0.0)), look, own, left, right);
+    }
+    if view.rim.a <= 0.0 {
+        return face;
+    }
+    // Where the walk stopped just short of the picture, the rim is as solid as beside it.
+    let solid = view.rim * min(2.0, 1.0 / max(view.rim.a, 0.0001));
+    let slope = outline_slope(tex, sheet, view.rim_at, pixels, EXTRUDE_REACH, EXTRUDE_AROUND, lod + 1.0);
+    let rim = extrude_lit(vec4f(solid.rgb * RAIN_RIM, solid.a), rim_normal(pose.stand, slope), look, own, 1.6 * left, 1.6 * right);
+    return face + rim * (1.0 - face.a);
 }

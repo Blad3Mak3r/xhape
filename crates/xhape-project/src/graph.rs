@@ -537,6 +537,7 @@ pub enum NodeKind {
     Edges,
     Sharpen,
     Rain,
+    Extrude,
     Feedback,
     Trails,
     Shader,
@@ -619,6 +620,14 @@ const fn turns(name: &'static str) -> Input {
     Input {
         range: Some((0.0, 40.0)),
         ..discrete(name, 0.0, 1.0)
+    }
+}
+
+/// A place on the colour wheel, in degrees.
+const fn hue(name: &'static str, value: f32) -> Input {
+    Input {
+        range: Some((0.0, 360.0)),
+        ..discrete(name, value, 1.0)
     }
 }
 
@@ -1133,6 +1142,30 @@ impl NodeKind {
                     ]
                 },
             ),
+            Extrude => (
+                Image,
+                const {
+                    &[
+                        image("image"),
+                        scalar("phase", 0.0),
+                        bounded("size", 0.6, 0.02, 2.0),
+                        turns("turnsX"),
+                        turns("turnsY"),
+                        turns("turnsZ"),
+                        unit("rockX", 0.0),
+                        unit("rockY", 0.0),
+                        unit("thickness", 0.4),
+                        unit("hit", 0.0),
+                        unit("punch", 0.3),
+                        unit("light", 0.5),
+                        unit("sideLight", 0.8),
+                        unit("follow", 0.0),
+                        hue("leftHue", 190.0),
+                        hue("rightHue", 320.0),
+                        unit("saturation", 0.8),
+                    ]
+                },
+            ),
             Feedback => (
                 Image,
                 const {
@@ -1183,7 +1216,7 @@ impl NodeKind {
             InputB => &[PatchKind::Mixer],
             Transition => &[PatchKind::Mixer],
             // Mixers draw in one pass for now.
-            Blur | Bloom | Edges | Sharpen | Rain | Feedback | Trails => {
+            Blur | Bloom | Edges | Sharpen | Rain | Extrude | Feedback | Trails => {
                 &[PatchKind::Generator, PatchKind::Effect]
             }
             _ => &[],
@@ -1211,7 +1244,7 @@ impl NodeKind {
             | GradientMap => Category::Colour,
             Transform | Instances | Polar | Mirror | Kaleidoscope | Tile | Displace => Category::Uv,
             Over | Mix | Blend | Shader => Category::Compose,
-            Blur | Bloom | Edges | Sharpen | Rain => Category::Filters,
+            Blur | Bloom | Edges | Sharpen | Rain | Extrude => Category::Filters,
             Feedback | Trails => Category::History,
             InputA | InputB | Media | LiveInput | Text => Category::Inputs,
         }
@@ -1222,6 +1255,12 @@ impl NodeKind {
         matches!(self, NodeKind::Media | NodeKind::LiveInput | NodeKind::Text)
     }
 
+    /// It answers the levels of the sound, so the sound has to be analysed.
+    pub fn hears(self) -> bool {
+        use NodeKind::*;
+        matches!(self, Bass | Mid | Treble | Level)
+    }
+
     /// A filter: it reads its image at more than one point, or remembers the frames before, so
     /// the picture it reads is drawn first, in a pass of its own, and it is not part of the
     /// single shader the other nodes make.
@@ -1229,7 +1268,7 @@ impl NodeKind {
         use NodeKind::*;
         matches!(
             self,
-            Blur | Bloom | Edges | Sharpen | Rain | Feedback | Trails
+            Blur | Bloom | Edges | Sharpen | Rain | Extrude | Feedback | Trails
         )
     }
 
@@ -1311,6 +1350,7 @@ impl NodeKind {
             Edges,
             Sharpen,
             Rain,
+            Extrude,
             Feedback,
             Trails,
             InputA,
@@ -1733,7 +1773,7 @@ mod tests {
         for preset in generator_presets() {
             preset.order().unwrap();
         }
-        assert_eq!(generator_presets().len(), 16);
+        assert_eq!(generator_presets().len(), 17);
     }
 
     #[test]

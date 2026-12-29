@@ -261,7 +261,7 @@ impl<'a> Builder<'a> {
             this.pass(&numbers, Some((node, step, reads)), id, Ending::Light, to)
         };
         match node.kind {
-            NodeKind::Blur | NodeKind::Rain => {
+            NodeKind::Blur | NodeKind::Rain | NodeKind::Extrude => {
                 self.mip(image);
                 draw(self, 0, vec![Read::Texture(image)], Target::Texture(out))?;
             }
@@ -417,6 +417,25 @@ pub(crate) fn filter_body(
             scalar("light"),
             scalar("columns"),
             scalar("rows"),
+        ),
+        NodeKind::Extrude => format!(
+            "return extrude_image(pass_0, uv, {}, {}, vec3f({}, {}, {}), vec2f({}, {}), {}, {}, {}, {}, {}, {}, vec2f({}, {}), {});",
+            scalar("phase"),
+            scalar("size"),
+            scalar("turnsX"),
+            scalar("turnsY"),
+            scalar("turnsZ"),
+            scalar("rockX"),
+            scalar("rockY"),
+            scalar("thickness"),
+            scalar("hit"),
+            scalar("punch"),
+            scalar("light"),
+            scalar("sideLight"),
+            scalar("follow"),
+            scalar("leftHue"),
+            scalar("rightHue"),
+            scalar("saturation"),
         ),
         NodeKind::Feedback => format!(
             "return feedback_image(pass_0, pass_1, uv, {}, {}, {}, vec2f({}, {}));",

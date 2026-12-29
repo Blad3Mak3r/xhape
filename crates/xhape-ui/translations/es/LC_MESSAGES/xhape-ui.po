@@ -5191,6 +5191,10 @@ msgctxt "graph.node.rain"
 msgid "Rain"
 msgstr "Lluvia"
 
+msgctxt "graph.node.extrude"
+msgid "Extrude"
+msgstr "Extrusión"
+
 msgctxt "graph.node.feedback"
 msgid "Feedback"
 msgstr "Retroalimentación"
@@ -5566,6 +5570,30 @@ msgstr "Vaivén Y"
 msgctxt "graph.input.light"
 msgid "Light"
 msgstr "Luz"
+
+msgctxt "graph.input.hit"
+msgid "Hit"
+msgstr "Golpe"
+
+msgctxt "graph.input.punch"
+msgid "Punch"
+msgstr "Pegada"
+
+msgctxt "graph.input.sideLight"
+msgid "Side lights"
+msgstr "Luces laterales"
+
+msgctxt "graph.input.follow"
+msgid "Follow the hit"
+msgstr "Seguir el golpe"
+
+msgctxt "graph.input.leftHue"
+msgid "Left hue (°)"
+msgstr "Tono izquierdo (°)"
+
+msgctxt "graph.input.rightHue"
+msgid "Right hue (°)"
+msgstr "Tono derecho (°)"
 
 msgctxt "graph.option.sine"
 msgid "Sine"
@@ -9498,6 +9526,10 @@ msgstr "Túnel de retroalimentación"
 msgctxt "vj.generator.logoRain"
 msgid "Logo Rain"
 msgstr "Lluvia de logotipos"
+
+msgctxt "vj.generator.logo3d"
+msgid "3D Logo"
+msgstr "Logotipo 3D"
 
 msgctxt "vj.generator.shaderPlasma"
 msgid "Shader Plasma"
