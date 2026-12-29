@@ -65,6 +65,7 @@ impl VideoOutputs {
                             document: document.into(),
                             screen: route.id.clone(),
                             live: Mutex::default(),
+                            revival: Mutex::default(),
                             error: Mutex::default(),
                             pattern: Arc::clone(&self.pattern),
                             controls: Arc::clone(&self.controls),
@@ -85,8 +86,40 @@ impl VideoOutputs {
         if document.is_none() {
             self.release_live();
         }
+        self.apply(app, document, wanted.into_iter().zip(routes), displays);
+    }
+
+    /// Starts again the outputs whose drawing panicked, once it is their time. The others are left as they are:
+    /// one the user closed stays closed.
+    pub(super) fn revive(
+        &self,
+        app: &App,
+        document: Option<&str>,
+        routes: &[Route],
+        displays: &[(Display, Monitor)],
+        now: Instant,
+    ) {
+        let due: Vec<_> = {
+            let outputs = self.outputs.lock().unwrap_or_else(PoisonError::into_inner);
+            routes
+                .iter()
+                .filter_map(|route| Some((outputs.get(&route.id)?, route)))
+                .filter(|(output, _)| output.due(now))
+                .map(|(output, route)| (Arc::clone(output), route))
+                .collect()
+        };
+        self.apply(app, document, due, displays);
+    }
+
+    fn apply<'a>(
+        &self,
+        app: &App,
+        document: Option<&str>,
+        wanted: impl IntoIterator<Item = (Arc<VideoOutput>, &'a Route)>,
+        displays: &[(Display, Monitor)],
+    ) {
         let session = app.session().clone();
-        for (output, route) in wanted.into_iter().zip(routes) {
+        for (output, route) in wanted {
             if self.closing.load(Ordering::Relaxed)
                 || session
                     .lock()
@@ -338,6 +371,8 @@ pub fn restore(app: &Weak<App>) {
         if new_document || wanted != routes || next_screens != screens {
             outputs.sync(&app, next_document, wanted, &available);
             screens = next_screens;
+        } else {
+            outputs.revive(&app, next_document, wanted, &available, Instant::now());
         }
         if let Some(next_routes) = next_routes {
             routes = next_routes;

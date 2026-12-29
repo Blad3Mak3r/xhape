@@ -33,6 +33,8 @@ The picture follows the transport frame by frame. It is black while stopped, bef
 tracks overlap, the upper track covers the lower one wherever its picture is; around a clip that does not fill the
 composition, the track below shows.
 
+If drawing a screen fails during a show, Xhape opens that output again by itself. The other screens go on.
+
 ### Texts and effects
 
 A video track also holds [texts](timeline-editing.md#text), over the videos and with their own entrance and exit, and any

@@ -85,7 +85,7 @@ pub(crate) fn instance_for(window: &Arc<dyn crate::Window>) -> wgpu::Instance {
 
 impl Compositor {
     /// The one in use on `adapter` that can draw on `surface`, or a new one, whose errors go to
-    /// `errors`. One whose device was lost is not used again.
+    /// `errors`. One whose device was lost, or whose drawing panicked halfway, is not used again.
     pub(crate) fn open(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
@@ -99,6 +99,7 @@ impl Compositor {
         let found = open.iter().filter_map(Weak::upgrade).find(|compositor| {
             let gpu = &compositor.gpu;
             !gpu.lost.load(std::sync::atomic::Ordering::Relaxed)
+                && !compositor.composer.is_poisoned()
                 && gpu.adapter.get_info() == info
                 && surface.is_none_or(|surface| gpu.adapter.is_surface_supported(surface))
         });

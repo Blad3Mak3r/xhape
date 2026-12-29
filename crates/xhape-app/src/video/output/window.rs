@@ -7,16 +7,51 @@ impl VideoOutput {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some(mut live) = live {
-            live.stop.store(true, Ordering::Relaxed);
-            if let Some(thread) = live.thread.take() {
-                let _ = thread.join();
-            }
-            if let Surface::Window(window) = live.surface {
-                self.windows.forget(window.label());
-                window.close();
-            }
+        if let Some(live) = live {
+            self.end(live);
         }
+    }
+
+    fn end(&self, mut live: Live) {
+        live.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = live.thread.take() {
+            let _ = thread.join();
+        }
+        if let Surface::Window(window) = live.surface {
+            self.windows.forget(window.label());
+            window.close();
+        }
+    }
+
+    /// Whether its drawing panicked and it is time to start it again: at once when it had drawn for a while, later
+    /// and later when it fails over and over.
+    pub(super) fn due(&self, now: Instant) -> bool {
+        let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut revival = self.revival.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(live) = live.as_ref().filter(|live| live.broken()) else {
+            revival.at = None;
+            return false;
+        };
+        let Revival { pace, at } = &mut *revival;
+        let lived = now.saturating_duration_since(live.since);
+        let due = now >= *at.get_or_insert_with(|| now + pace.lost_after(lived));
+        if due {
+            *at = None;
+        }
+        due
+    }
+
+    fn take_broken(&self) -> Option<Live> {
+        self.live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|live| live.broken())
+    }
+
+    /// What was broken could not start again: it is kept, to be tried later.
+    fn keep_broken(&self, mut live: Live) {
+        live.since = Instant::now();
+        *self.live.lock().unwrap_or_else(PoisonError::into_inner) = Some(live);
     }
 
     /// Reopens only when the connected display or fullscreen mode changes, or its thread broke down.
@@ -48,9 +83,16 @@ impl VideoOutput {
                 return;
             }
         }
+        // The window of one that broke goes on covering its display until there is another.
+        let broken = self.take_broken();
         self.close();
         let name = &route.name;
         let result = self.open(app, display, monitor, route, fullscreen);
+        match broken {
+            Some(broken) if result.is_err() => self.keep_broken(broken),
+            Some(broken) => self.end(broken),
+            None => {}
+        }
         if let Err(err) = &result {
             log::warn!(
                 "video output {name} could not open on {}: {err}",
@@ -120,9 +162,27 @@ impl VideoOutput {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .is_some_and(|live| live.display == *display && live.name == *name);
+            .is_some_and(|live| live.display == *display && live.name == *name && !live.broken());
         if sending {
             return;
+        }
+        // One that broke goes on with its source, so the programs that show it need not look for another.
+        if let Some(broken) = self.take_broken() {
+            if broken.display == *display && broken.name == *name {
+                let result = self.start_render(app, broken.surface.clone(), display, name, false);
+                match &result {
+                    Ok(()) => log::info!("video output {name} sent through {display} again"),
+                    Err(err) => {
+                        log::warn!(
+                            "video output {name} could not be sent through {display}: {err}"
+                        );
+                        self.keep_broken(broken);
+                    }
+                }
+                *self.error.lock().unwrap_or_else(PoisonError::into_inner) = result.err();
+                return;
+            }
+            self.end(broken);
         }
         self.close();
         // Where it cannot be sent the status says so (`missing`), which is not an error.
@@ -334,6 +394,7 @@ impl VideoOutput {
             name: name.to_owned(),
             stop,
             thread: Some(thread),
+            since: Instant::now(),
             gpu_errors,
             fullscreen,
             frames,
@@ -366,7 +427,10 @@ impl VideoOutput {
             .filter(|live| !live.stop.load(Ordering::Relaxed))
             .map_or((false, None), |live| {
                 if live.broken() {
-                    return (false, Some("the output stopped: its drawing failed".into()));
+                    return (
+                        false,
+                        Some("its drawing failed: it is starting again".into()),
+                    );
                 }
                 let error = live
                     .gpu_errors
