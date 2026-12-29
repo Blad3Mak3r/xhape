@@ -8,7 +8,7 @@ use xhape_audio::{ENGINE_RATE, SharedAudio};
 use xhape_engine::cues::CueList;
 use xhape_project::{AudioAsset, Project, ProjectError, Timeline};
 
-use crate::audio::load;
+use crate::audio::{load, reader};
 use crate::{App, SharedSession};
 
 /// The samples (at the engine rate) of an asset's audio, found the cheapest way: the audio already
@@ -21,26 +21,22 @@ pub fn samples_of(session: &SharedSession, audio: &SharedAudio, asset: &AudioAss
     })
 }
 
-/// The samples of an asset's audio when they are known without decoding it.
+/// The samples of an asset's audio when they are known without decoding it. It can read the show's file.
 pub(crate) fn known_samples(
     session: &SharedSession,
     audio: &SharedAudio,
     asset: &AudioAsset,
 ) -> Option<u64> {
-    if let Some(decoded) = audio.get(&asset.id) {
-        return u64::try_from(decoded.frames()).ok();
+    if let Some(frames) = audio.frames(&asset.id) {
+        return Some(frames);
     }
-    let stored = session
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .preview(asset);
-    stored
-        .ok()
-        .flatten()
-        .map(|preview| samples_of_seconds(preview.duration_seconds))
+    let preview = reader(session, asset).preview().ok().flatten()?;
+    let samples = samples_of_seconds(preview.duration_seconds);
+    audio.remember_frames(&asset.id, samples);
+    Some(samples)
 }
 
-fn samples_of_seconds(seconds: f64) -> u64 {
+pub(crate) fn samples_of_seconds(seconds: f64) -> u64 {
     // Never negative or NaN: a stored length is only a number from a file.
     (seconds.max(0.0) * f64::from(ENGINE_RATE)).round() as u64
 }

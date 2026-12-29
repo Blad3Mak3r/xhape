@@ -71,7 +71,7 @@ pub fn plan_collect(
     };
     for e in entries(project) {
         match e.link {
-            Some(link) if !is_file(&link.path) => plan.skipped += 1,
+            Some(link) if !is_file(Path::new(&link.path)) => plan.skipped += 1,
             Some(link) => {
                 let from = PathBuf::from(&link.path);
                 if from.parent() == Some(folder.as_path()) {
@@ -243,7 +243,7 @@ mod tests {
         fs::remove_file(&wav).unwrap();
         session.update(saved).unwrap();
 
-        let plan = session.media_collect_plan().unwrap();
+        let plan = session.media_collect_plan().unwrap()().unwrap();
         let mut last = 0;
         let placed = plan.run(|done| last = done).unwrap();
         let state = session.media_collect_apply(&placed).unwrap();
@@ -264,14 +264,14 @@ mod tests {
         let mut unsaved = Session::default();
         unsaved.new_project("New", FrameRate::Fps25);
         assert!(matches!(
-            unsaved.media_collect_plan(),
+            unsaved.media_collect_plan().map(|_| ()),
             Err(ProjectError::Invalid(code)) if code == "media.error.unsaved"
         ));
 
         let (mut session, project, _) = linked_show(&dir);
         session.update(project).unwrap();
         fs::remove_file(dir.path().join("media/Clip.mp4")).unwrap();
-        let plan = session.media_collect_plan().unwrap();
+        let plan = session.media_collect_plan().unwrap()().unwrap();
         assert_eq!((plan.jobs.len(), plan.skipped), (1, 1));
     }
 
@@ -285,7 +285,7 @@ mod tests {
         let xhape_file = dir.path().join("show.xhape");
         let embedded = session.save(&project, &xhape_file).unwrap();
         session.update(embedded.clone()).unwrap();
-        let plan = session.media_collect_plan().unwrap();
+        let plan = session.media_collect_plan().unwrap()().unwrap();
         let placed = plan.run(|_| {}).unwrap();
         let collected = session.media_collect_apply(&placed).unwrap();
         session.save(&collected.project, &xhape_file).unwrap();

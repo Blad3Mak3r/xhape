@@ -14,6 +14,8 @@ pub struct AudioCache {
 #[derive(Debug, Default)]
 struct Entries {
     items: HashMap<String, (Arc<Decoded>, u64)>,
+    /// How many samples each asset lasts, kept when its audio is let go.
+    frames: HashMap<String, u64>,
     tick: u64,
     bytes: usize,
 }
@@ -53,8 +55,18 @@ impl AudioCache {
         self.insert(&key, Arc::clone(&audio));
         audio
     }
+    /// How many samples the asset lasts at the engine rate, once it was decoded or its waveform read.
+    pub fn frames(&self, asset_id: &str) -> Option<u64> {
+        self.lock().frames.get(asset_id).copied()
+    }
+    pub fn remember_frames(&self, asset_id: &str, frames: u64) {
+        self.lock().frames.insert(asset_id.to_owned(), frames);
+    }
     pub fn insert(&self, asset_id: &str, decoded: Arc<Decoded>) {
         let mut entries = self.lock();
+        entries
+            .frames
+            .insert(asset_id.to_owned(), decoded.frames() as u64);
         if let Some((old, _)) = entries.items.remove(asset_id) {
             entries.bytes -= old.samples.len() * size_of::<i16>();
         }
@@ -146,7 +158,9 @@ mod tests {
         assert!(cache.get("second").is_some());
         assert_eq!(playing.samples, vec![0; 4]);
         assert_eq!(cache.retained_bytes(), 16);
+        assert_eq!(cache.frames("playing"), Some(2), "its length is kept");
         cache.clear();
+        assert_eq!(cache.frames("playing"), None);
         assert_eq!(cache.retained_bytes(), 0);
         assert_eq!(playing.frames(), 2);
     }

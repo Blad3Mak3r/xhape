@@ -87,7 +87,9 @@ pub use model::{
     VideoAsset, VideoClip, VideoFit, db_at, gain_at_height, gain_height, straightened,
 };
 pub use preview::{AudioStamp, Preview};
-pub use session::{Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup};
+pub use session::{
+    AudioReader, Document, ProjectState, SaveSnapshot, Session, VideoExtract, VideoLookup,
+};
 pub use speed::Speed;
 pub use tempo_map::{BarBeat, BeatSegment, TempoMap};
 pub use video_clips::VideoClipOp;

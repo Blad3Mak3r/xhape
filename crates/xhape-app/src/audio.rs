@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
+use crate::cues::samples_of_seconds;
 use crate::progress::Stage;
 use crate::{App, SharedSession};
 use xhape_audio::{
@@ -11,8 +12,8 @@ use xhape_audio::{
 };
 use xhape_core::Clock;
 use xhape_project::{
-    AudioAsset, AudioStamp, CLIP_MAX_DB, ItemOp, Preview, Project, ProjectError, ProjectState,
-    Speed, TrackKind, VideoAsset,
+    AudioAsset, AudioReader, AudioStamp, CLIP_MAX_DB, ItemOp, Preview, Project, ProjectError,
+    ProjectState, Speed, TrackKind, VideoAsset,
 };
 
 /// The decoded audio of `asset`, decoding it the first time and remembering it afterwards.
@@ -30,21 +31,25 @@ pub fn load(
     Ok(decoded)
 }
 
+/// What reads `asset` with the session released.
+pub(crate) fn reader(session: &SharedSession, asset: &AudioAsset) -> AudioReader {
+    session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .audio_reader(asset)
+}
+
 /// Decodes `asset`, returning the stamp of the bytes it was decoded from.
 fn decode_asset(
     session: &SharedSession,
     asset: &AudioAsset,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(AudioStamp, Decoded), AudioError> {
-    // The lock is held only to read the bytes, never while decoding.
-    let (bytes, stamp) = {
-        let session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        let bytes = session.asset_bytes(asset)?;
-        let stamp = session
-            .stamp_of(asset, Some(&bytes))
-            .unwrap_or_else(|| AudioStamp::of(&bytes));
-        (bytes, stamp)
-    };
+    let reader = reader(session, asset);
+    let bytes = reader.bytes()?;
+    let stamp = reader
+        .stamp(Some(&bytes))
+        .unwrap_or_else(|| AudioStamp::of(&bytes));
     let extension = Path::new(&asset.file)
         .extension()
         .and_then(|extension| extension.to_str());
@@ -59,8 +64,8 @@ fn analyze(
     asset: &AudioAsset,
     progress: &mut dyn FnMut(f32),
 ) -> Result<Preview, AudioError> {
-    let lock = || session.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(preview) = lock().preview(asset)? {
+    if let Some(preview) = reader(session, asset).preview()? {
+        cache.remember_frames(&asset.id, samples_of_seconds(preview.duration_seconds));
         return Ok(preview);
     }
     let (stamp, decoded) = decode_asset(session, asset, progress)?;
@@ -72,7 +77,10 @@ fn analyze(
     };
     // Playback will want the samples soon, so keep them rather than decode twice.
     cache.insert(&asset.id, Arc::new(decoded));
-    lock().remember_preview(asset, stamp, preview.clone());
+    session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remember_preview(asset, stamp, preview.clone());
     Ok(preview)
 }
 

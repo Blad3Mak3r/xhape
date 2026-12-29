@@ -47,20 +47,39 @@ fn asset_key(asset: &VideoAsset) -> Option<String> {
     asset.link.as_ref().and_then(|link| key(&link.path))
 }
 
-/// Save the explicit preparation before applying the project edit.
-pub(crate) fn remember(paths: &Paths, asset: &VideoAsset) -> Result<()> {
+/// Keeps the tempos given to `assets` for the next projects, on a thread: it looks at their files, and the edit that gave
+/// them is made on the UI thread.
+pub(crate) fn remember(paths: &Paths, assets: Vec<VideoAsset>) {
+    if assets.is_empty() {
+        return;
+    }
+    let path = file(paths);
+    let spawned = std::thread::Builder::new()
+        .name("xhape-tempos".into())
+        .spawn(move || {
+            for asset in &assets {
+                if let Err(err) = write(&path, asset) {
+                    log::warn!("the tempo of {} was not kept: {err}", asset.name);
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("the tempos were not kept: {err}");
+    }
+}
+
+fn write(path: &Path, asset: &VideoAsset) -> Result<()> {
     let Some(key) = asset_key(asset) else {
         return Ok(());
     };
-    let path = file(paths);
     let _guard = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut tempos = read(&path)?;
+    let mut tempos = read(path)?;
     if let Some(bpm) = asset.bpm {
         tempos.insert(key, bpm);
     } else {
         tempos.remove(&key);
     }
-    save(&path, &tempos)
+    save(path, &tempos)
 }
 
 /// Read before an import changes the project, so an unreadable library cannot leave a partial edit.

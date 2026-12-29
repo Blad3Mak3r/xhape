@@ -116,7 +116,10 @@ fn preview_should_survive_saving_as_another_file() {
     let (mut session, project) = imported_project(&dir);
     let asset = &project.assets[0];
     session.remember_preview(asset, AudioStamp::of(AUDIO_BYTES), sample_preview());
-    assert_eq!(session.preview(asset).unwrap(), Some(sample_preview()));
+    assert_eq!(
+        session.audio_reader(asset).preview().unwrap(),
+        Some(sample_preview())
+    );
 
     let original = dir.path().join("show.xhape");
     session.save(&project, &original).unwrap();
@@ -127,7 +130,10 @@ fn preview_should_survive_saving_as_another_file() {
 
     let mut from_copy = Session::default();
     from_copy.open(&copy).unwrap();
-    assert_eq!(from_copy.preview(asset).unwrap(), Some(sample_preview()));
+    assert_eq!(
+        from_copy.audio_reader(asset).preview().unwrap(),
+        Some(sample_preview())
+    );
 }
 
 #[test]
@@ -140,7 +146,7 @@ fn preview_should_be_dropped_when_the_audio_it_was_made_from_is_not_the_saved_au
 
     session.save(&project, &path).unwrap();
 
-    assert_eq!(session.preview(asset).unwrap(), None);
+    assert_eq!(session.audio_reader(asset).preview().unwrap(), None);
 }
 
 #[test]
@@ -148,5 +154,8 @@ fn preview_should_be_none_for_an_imported_file_nobody_analysed() {
     let dir = TempDir::new().unwrap();
     let (session, project) = imported_project(&dir);
 
-    assert_eq!(session.preview(&project.assets[0]).unwrap(), None);
+    assert_eq!(
+        session.audio_reader(&project.assets[0]).preview().unwrap(),
+        None
+    );
 }

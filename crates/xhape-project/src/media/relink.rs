@@ -58,7 +58,7 @@ fn relink_by_name(project: &mut Project, files: &HashMap<String, PathBuf>) -> us
 /// other offline media found by name in the same folder. Returns how many it linked, `id` included.
 pub fn relink(project: &mut Project, id: &str, file: &Path) -> Result<usize> {
     let file = std::path::absolute(file)?;
-    if !file.is_file() {
+    if !is_file(&file) {
         return Err(ProjectError::Invalid(format!(
             "not a file: {}",
             file.display()
@@ -85,6 +85,7 @@ pub fn relink(project: &mut Project, id: &str, file: &Path) -> Result<usize> {
 /// Looks for the offline media by file name in `folder` and the folders under it, the shallowest
 /// match first. Returns how many it found and how many are still offline.
 pub fn search_folder(project: &mut Project, folder: &Path) -> Result<(usize, usize)> {
+    reach(folder)?;
     if !folder.is_dir() {
         return Err(ProjectError::Invalid(format!(
             "not a folder: {}",
@@ -155,9 +156,9 @@ mod tests {
         write_file(&dir.path().join("new"), "clip.MP4", b"clip");
         let id = session.document().unwrap().project.assets[0].id.clone();
 
-        let (state, count) = session
-            .media_relink(&id, &dir.path().join("new").join("song.wav"))
-            .unwrap();
+        let mut linked = session.document().unwrap().project;
+        let count = relink(&mut linked, &id, &dir.path().join("new").join("song.wav")).unwrap();
+        let state = session.media_links(&linked).unwrap();
 
         assert_eq!(count, 2);
         assert_eq!(list(&state.project).missing, 0);
@@ -166,11 +167,11 @@ mod tests {
     #[test]
     fn relink_should_refuse_a_file_of_another_kind() {
         let dir = TempDir::new().unwrap();
-        let (mut session, project, _) = linked_show(&dir);
-        session.update(project.clone()).unwrap();
+        let (_, mut project, _) = linked_show(&dir);
         let image = write_file(dir.path(), "logo.png", b"png");
 
-        let result = session.media_relink(&project.assets[0].id, &image);
+        let id = project.assets[0].id.clone();
+        let result = relink(&mut project, &id, &image);
 
         assert!(matches!(result, Err(ProjectError::Invalid(code)) if code == "media.error.kind"));
     }
@@ -178,15 +179,14 @@ mod tests {
     #[test]
     fn search_folder_should_relink_by_name_in_subfolders_and_report_the_rest() {
         let dir = TempDir::new().unwrap();
-        let (mut session, project, _) = linked_show(&dir);
-        session.update(project).unwrap();
+        let (_, mut project, _) = linked_show(&dir);
         fs::remove_dir_all(dir.path().join("media")).unwrap();
         write_file(&dir.path().join("drive/a/b"), "SONG.wav", b"song");
         write_file(&dir.path().join("drive/.hidden"), "Clip.mp4", b"clip");
 
-        let (state, found, left) = session.media_search(&dir.path().join("drive")).unwrap();
+        let (found, left) = search_folder(&mut project, &dir.path().join("drive")).unwrap();
 
         assert_eq!((found, left), (1, 1));
-        assert_eq!(list(&state.project).missing, 1);
+        assert_eq!(list(&project).missing, 1);
     }
 }

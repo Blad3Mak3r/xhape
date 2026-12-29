@@ -11,12 +11,13 @@ use xhape_core::{Clock, ENGINE_RATE, Timecode};
 use xhape_project::{
     AudioAsset, BeatSegment, ClipOp, CueEdited, CueOp, Document, Extent, FrameRate, ItemOp,
     ItemsOp, Lengths, MarksOp, Project, ProjectError, ProjectMode, ProjectState, Result, Session,
-    TempoMap, marker_step,
+    TempoMap, VideoAsset, marker_step,
 };
 
+use xhape_project::media::reach;
 use xhape_project::vj_mapfile::{Controller, MapFile};
 
-use crate::cues::known_samples;
+use crate::video::files::VideoProbe;
 use crate::{App, Event, transport, vj_media_tempos};
 
 pub type SharedSession = Arc<Mutex<Session>>;
@@ -421,10 +422,17 @@ impl App {
     /// How long the media of the clips of the active timeline lasts, in frames of it, for those
     /// that play all of their media. What cannot be read counts as lasting nothing.
     pub(crate) fn clip_lengths(&self) -> Result<Lengths> {
-        self.lengths_by(|asset| self.samples_of(asset))
+        self.lengths_by(
+            |asset| self.samples_of(asset),
+            |video| self.video_probes.probe(&self.session, video, false).ok(),
+        )
     }
 
-    fn lengths_by(&self, samples_of: impl Fn(&AudioAsset) -> Option<u64>) -> Result<Lengths> {
+    fn lengths_by(
+        &self,
+        samples_of: impl Fn(&AudioAsset) -> Option<u64>,
+        probe: impl Fn(&VideoAsset) -> Option<VideoProbe>,
+    ) -> Result<Lengths> {
         let (audio_assets, videos, rate) = self
             .session
             .lock()
@@ -440,34 +448,36 @@ impl App {
             }
         }
         for video in videos {
-            if let Some(frames) = self
-                .video_probes
-                .timeline_frames(&self.session, &video, rate)
-            {
-                lengths.video.insert(video.id, frames);
+            if let Some(probe) = probe(&video) {
+                lengths.video.insert(video.id, probe.timeline_frames(rate));
             }
         }
         Ok(lengths)
     }
 
     /// Makes `edit`, which can move clips of the active timeline of `project` over each other, and gives those the crossfade
-    /// they need. A song whose length is not known yet lasts nothing here: an edit never waits for one to be decoded.
+    /// they need. A song or video whose length is not known yet lasts nothing here: an edit never waits for a file.
     pub(crate) fn crossfaded(
         &self,
         project: Project,
         edit: impl FnOnce(Project) -> Result<ProjectState>,
     ) -> Result<ProjectState> {
-        let known = |asset: &AudioAsset| known_samples(&self.session, &self.audio, asset);
+        let known = || {
+            self.lengths_by(
+                |asset| self.audio.frames(&asset.id),
+                |video| self.video_probes.probed(&video.id),
+            )
+        };
         let before = self.run(|s| {
             s.update(project.clone())?;
             Ok(s.active_timeline_copy())
         })?;
-        let mut lengths = self.lengths_by(known)?;
+        let mut lengths = known()?;
         let state = edit(project)?;
         let Some(before) = before else {
             return Ok(state);
         };
-        let after = self.lengths_by(known)?;
+        let after = known()?;
         lengths.audio.extend(after.audio);
         lengths.video.extend(after.video);
         self.run(|s| s.crossfade(&before, &lengths))
@@ -613,6 +623,7 @@ impl App {
     /// Registers an audio file; the returned asset is for the frontend to add to its project.
     pub fn project_import_audio(&self, path: &Path) -> Result<AudioAsset> {
         log::info!("importing audio {}", path.display());
+        reach(path)?;
         self.run(|s| s.import_audio(path))
     }
 
@@ -626,8 +637,8 @@ impl App {
         at: u64,
     ) -> Result<ProjectState> {
         log::info!("importing video {}", path.display());
+        check_video(path)?;
         self.run(|s| {
-            check_video(path)?;
             s.update(project)?;
             s.import_video(path, at)
         })
@@ -644,6 +655,7 @@ impl App {
         column: Option<&str>,
     ) -> Result<ProjectState> {
         log::info!("importing video {} into the grid", path.display());
+        reach(path)?;
         self.run(|s| {
             let tempos = vj_media_tempos::load(&self.paths)?;
             s.update(project.clone())?;
@@ -656,8 +668,8 @@ impl App {
     /// the test card's logo. FFmpeg reads it first, like [`Self::project_import_video`].
     pub fn project_import_image(&self, project: Project, path: &Path) -> Result<ProjectState> {
         log::info!("importing image {}", path.display());
+        check_video(path)?;
         self.run(|s| {
-            check_video(path)?;
             s.sync(project)?;
             s.import_media(path)
         })
@@ -684,6 +696,13 @@ impl App {
         let graph = ops
             .iter()
             .any(|op| matches!(op, xhape_project::VjOp::SetGraphParameter { .. }));
+        let tempos: Vec<String> = ops
+            .iter()
+            .filter_map(|op| match op {
+                xhape_project::VjOp::SetVideoBpm { asset, .. } => Some(asset.clone()),
+                _ => None,
+            })
+            .collect();
         let state = self.run(|s| {
             if let Some(project) = project {
                 s.update(project)?;
@@ -692,18 +711,14 @@ impl App {
                     .unwrap_or_else(PoisonError::into_inner)
                     .replay(s);
             }
-            for op in &ops {
-                if let xhape_project::VjOp::SetVideoBpm { asset, .. } = op
-                    && let Some(mut prepared) = s.vj_project().cloned()
-                {
-                    xhape_project::vj::apply(&mut prepared, op.clone(), String::new)?;
-                    if let Some(video) = prepared.videos.iter().find(|video| video.id == *asset) {
-                        vj_media_tempos::remember(&self.paths, video)?;
-                    }
-                }
-            }
             s.edit_vj_all(ops)
         })?;
+        let timed = state
+            .project
+            .videos
+            .iter()
+            .filter(|v| tempos.contains(&v.id));
+        vj_media_tempos::remember(&self.paths, timed.cloned().collect());
         crate::modulation::wake();
         self.vj_refresh_sound();
         if graph {
@@ -724,8 +739,8 @@ impl App {
         node: &str,
     ) -> Result<ProjectState> {
         log::info!("importing image {} into a graph", path.display());
+        check_video(path)?;
         self.run(|s| {
-            check_video(path)?;
             s.update(project)?;
             let added = s.import_media(path)?.project;
             let generator = added
@@ -801,11 +816,10 @@ impl App {
     pub fn vj_mappings_export(&self, project: Project, path: &str) -> Result<()> {
         self.run(|s| {
             s.update(project)?;
-            let text = s.export_vj_mappings()?;
-            fs::write(path, text)?;
-            log::info!("mappings exported to {path}");
-            Ok(())
+            s.export_vj_mappings()
         })
+        .and_then(|text| Ok(fs::write(path, text)?))
+        .inspect(|()| log::info!("mappings exported to {path}"))
     }
 
     /// What reading a `.xhapemap` file or a controller preset would do to the VJ grid: how much resolves and which
@@ -815,8 +829,8 @@ impl App {
         project: Project,
         from: &MapSource,
     ) -> Result<xhape_project::vj_mapfile::ImportPlan> {
+        let file = from.read()?;
         self.run(|s| {
-            let file = from.read()?;
             s.sync(project)?;
             s.plan_vj_mappings(&file)
         })
@@ -831,8 +845,8 @@ impl App {
         from: &MapSource,
         choice: &xhape_project::vj_mapfile::ImportChoice,
     ) -> Result<MappingsImported> {
+        let file = from.read()?;
         self.run(|s| {
-            let file = from.read()?;
             s.sync(project)?;
             let (state, report) = s.import_vj_mappings(&file, choice)?;
             log::info!(
@@ -929,6 +943,7 @@ impl App {
 /// Opens a video with FFmpeg and logs what it is; a file it cannot decode is refused with the
 /// reason.
 pub fn check_video(path: &Path) -> Result<()> {
+    reach(path)?;
     let info = xhape_video::info(path)
         .map_err(|err| ProjectError::Invalid(format!("{}: {err}", path.display())))?;
     log::info!(
