@@ -10,7 +10,7 @@ pub struct ProgrammeDevice {
 impl ProgrammeDevice {
     /// Whether the device is there to be opened.
     pub fn is_present(&self) -> bool {
-        devices::open_audio(&self.hint, self.driver.as_deref()).is_some()
+        devices::output_name(&self.hint, self.driver.as_deref()).is_some()
     }
 }
 
@@ -145,14 +145,20 @@ impl Output {
             lost: shared.lost_flag(),
             retry: false,
         };
-        let (audio_thread, audio) = spawn_stream("xhape-audio", Arc::clone(&stop), watch, {
-            let shared = Arc::clone(&shared);
-            let mut once = Some((spec, message_rx));
-            move || {
-                let (spec, messages) = once.take().ok_or(OutputError::NotRunning)?;
-                open_stream(spec, messages, Arc::clone(&shared), Arc::clone(&beat))
-            }
-        })?;
+        let (audio_thread, audio) = spawn_stream(
+            "xhape-audio",
+            &master.device_hint,
+            Arc::clone(&stop),
+            watch,
+            {
+                let shared = Arc::clone(&shared);
+                let mut once = Some((spec, message_rx));
+                move || {
+                    let (spec, messages) = once.take().ok_or(OutputError::NotRunning)?;
+                    open_stream(spec, messages, Arc::clone(&shared), Arc::clone(&beat))
+                }
+            },
+        )?;
 
         let mut branches = Branches::default();
         let mut secondary_warnings = Vec::new();
@@ -162,7 +168,13 @@ impl Output {
         let mut cues = CueRoutes::new(clock, Arc::clone(&shared), Arc::clone(&stop));
         let mut cue_warnings = Vec::new();
         let cue_info = if fire_cues {
-            cues.apply(timeline, &output.osc, &output.dmx, &mut cue_warnings)
+            cues.apply(
+                timeline,
+                &output.osc,
+                &output.dmx,
+                CuePorts::default(),
+                &mut cue_warnings,
+            )
         } else {
             Vec::new()
         };
@@ -319,18 +331,28 @@ impl Output {
         }
     }
 
+    /// The MIDI ports [`Self::set_events`] would open for `timeline`.
+    pub fn missing_ports(&self, timeline: &Timeline) -> Vec<MidiPortRef> {
+        if self.fire_cues {
+            self.cues.missing_ports(timeline)
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Follows an edit of the cue tracks while the show runs: the schedules are replaced, carrying
-    /// on from the position, and a port or destination that is new is opened now. Returns the
-    /// reasons for those that could not be.
+    /// on from the position, and a destination that is new is opened now, or taken from `ports`.
+    /// Returns the reasons for those that could not be.
     pub fn set_events(
         &mut self,
         timeline: &Timeline,
         osc: &[OscDestination],
         dmx: &[xhape_project::DmxDestination],
+        ports: CuePorts,
     ) -> Vec<String> {
         let mut warnings = Vec::new();
         if self.fire_cues {
-            self.cues.apply(timeline, osc, dmx, &mut warnings);
+            self.cues.apply(timeline, osc, dmx, ports, &mut warnings);
         }
         warnings
     }
@@ -419,7 +441,7 @@ impl Drop for Output {
         self.branches.shut_all();
         for handle in self.threads.drain(..).chain(self.cues.threads.drain(..)) {
             handle.thread().unpark();
-            let _ = handle.join();
+            join_within(handle, CLOSING);
         }
         if let Some(plan) = self.reader.shared.show_plan.get() {
             plan.execution_lock.store(false, Ordering::Release);

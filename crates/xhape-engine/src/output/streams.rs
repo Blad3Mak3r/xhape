@@ -5,8 +5,12 @@ use super::*;
 /// platform, so it is created, played and dropped on that one thread. The same thread notices a
 /// stream that is lost without an error and, when `watch.retry`, opens it again when the device
 /// comes back.
+///
+/// `device` is the name for the error when it does not open within [`PATIENCE`]; the thread then closes the stream if it
+/// does open later.
 pub(super) fn spawn_stream<I: Send + 'static>(
     name: &str,
+    device: &str,
     stop: Arc<AtomicBool>,
     watch: Watch,
     mut open: impl FnMut() -> Result<(cpal::Stream, I), OutputError> + Send + 'static,
@@ -23,7 +27,9 @@ pub(super) fn spawn_stream<I: Send + 'static>(
                     return;
                 }
             };
-            let _ = ready_tx.send(Ok(info));
+            if ready_tx.send(Ok(info)).is_err() {
+                return;
+            }
             let base = Instant::now();
             let mut stream = Some(stream);
             let mut supervisor = Supervisor::new(base.elapsed(), watch.retry);
@@ -52,14 +58,14 @@ pub(super) fn spawn_stream<I: Send + 'static>(
             drop(stream);
         })
         .map_err(|err| OutputError::Stream(err.to_string()))?;
-    match ready_rx.recv() {
+    match ready_rx.recv_timeout(PATIENCE) {
         Ok(Ok(info)) => Ok((thread, info)),
         Ok(Err(err)) => {
-            let _ = thread.join();
+            join_within(thread, CLOSING);
             Err(err)
         }
-        Err(_) => {
-            let _ = thread.join();
+        Err(RecvTimeoutError::Timeout) => Err(OutputError::DeviceSilent(device.to_owned())),
+        Err(RecvTimeoutError::Disconnected) => {
             Err(OutputError::Stream("the audio thread stopped".into()))
         }
     }
@@ -81,7 +87,8 @@ pub(super) fn spawn_follower(
         retry: true,
     };
     let (shared, lost) = (Arc::clone(shared), Arc::clone(lost));
-    spawn_stream(name, Arc::clone(stop), watch, move || {
+    let device = spec.device_hint.clone();
+    spawn_stream(name, &device, Arc::clone(stop), watch, move || {
         open_ltc_stream(
             spec.clone(),
             Arc::clone(&shared),

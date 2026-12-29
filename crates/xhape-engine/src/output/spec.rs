@@ -80,9 +80,7 @@ impl ClickSpec {
 /// Whether two device name hints open the same audio device. Different hints can: an empty one is
 /// the system's default output, and names match loosely.
 pub(super) fn same_device(driver: Option<&str>, a: &str, b: &str) -> bool {
-    let name = |hint: &str| {
-        devices::open_audio(hint, driver).and_then(|device| devices::device_name(&device))
-    };
+    let name = |hint: &str| devices::output_name(hint, driver);
     a == b || matches!((name(a), name(b)), (Some(a), Some(b)) if a == b)
 }
 

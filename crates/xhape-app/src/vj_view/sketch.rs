@@ -10,7 +10,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use xhape_core::FrameRate;
 use xhape_project::generator::{Clocks, Generator, WaveformStyle};
@@ -144,15 +144,9 @@ pub fn stop() {
     };
     let Some(worker) = worker else { return };
     // A driver that hangs must not keep the app from closing.
-    let asked = Instant::now();
-    while !worker.is_finished() {
-        if asked.elapsed() > STOP {
-            log::warn!("the pictures of the graphs did not stop in time");
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
+    if xhape_core::patience::join_within(worker, STOP).is_none() {
+        log::warn!("the pictures of the graphs did not stop in time");
     }
-    let _ = worker.join();
 }
 
 /// How many sketches the thread has finished: when it changes, a cell that was waiting has its picture.
@@ -600,6 +594,7 @@ fn shrunk(rgba: &[u8], (w, h): (u32, u32)) -> Swatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn of(json: &str) -> Swatch {
         drawn(&serde_json::from_str(json).expect("a generator"))

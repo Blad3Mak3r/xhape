@@ -16,6 +16,7 @@ use super::output::{self as video_output, GridSources, Pace, Stage};
 use crate::watch::Changes;
 use crate::{App, SharedSession};
 use serde::Serialize;
+use xhape_core::patience::{CLOSING, join_within};
 use xhape_engine::analysis::{self, Ring};
 use xhape_project::{Project, ProjectState};
 use xhape_render::Screen;
@@ -150,16 +151,6 @@ struct Job {
 /// it is no longer a VJ show.
 fn project_gone(started_in: &str, now: &str, vj: bool) -> bool {
     !vj || started_in != now
-}
-
-/// Waits up to `limit` for `handle`; `false` when it did not finish in time (the thread is left to run).
-fn join_within<T: Send + 'static>(handle: JoinHandle<T>, limit: Duration) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        let _ = handle.join();
-        let _ = tx.send(());
-    });
-    rx.recv_timeout(limit).is_ok()
 }
 
 struct Sources {
@@ -350,7 +341,7 @@ impl App {
         };
         active.stop.store(true, Ordering::Relaxed);
         let path = active.path.clone();
-        if join_within(active.thread, Duration::from_secs(3)) {
+        if join_within(active.thread, CLOSING).is_some() {
             log::info!("recording finished at exit: {}", path.display());
         } else {
             log::warn!(
@@ -608,14 +599,6 @@ mod tests {
         assert!(project_gone("a", "a", false));
         assert!(project_gone("a", "b", true));
         assert!(project_gone("a", "", false));
-    }
-
-    #[test]
-    fn joining_should_give_up_after_the_limit() {
-        let quick = thread::spawn(|| ());
-        assert!(join_within(quick, Duration::from_secs(2)));
-        let slow = thread::spawn(|| thread::sleep(Duration::from_millis(500)));
-        assert!(!join_within(slow, Duration::from_millis(20)));
     }
 
     #[test]

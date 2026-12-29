@@ -119,7 +119,7 @@ impl Drop for OscServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(worker) = self.thread.take() {
-            let _ = worker.join();
+            xhape_core::patience::join_within(worker, xhape_core::patience::CLOSING);
         }
     }
 }

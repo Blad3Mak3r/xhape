@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
+use xhape_core::patience;
 use xhape_engine::output::PositionReader;
 use xhape_engine::transport::TransportState;
 use xhape_project::Timeline;
@@ -396,9 +397,10 @@ impl App {
         self.video_record_shutdown();
         self.video_output.close_all();
         crate::vj::live_sound::keep(&[]);
-        match xhape_ndi::close() {
-            0 => log::info!("closed"),
-            left => log::warn!("closed with {left} NDI connections still ending"),
+        match patience::ask("the NDI runtime", patience::PATIENCE, xhape_ndi::close) {
+            Some(0) => log::info!("closed"),
+            Some(left) => log::warn!("closed with {left} NDI connections still ending"),
+            None => log::warn!("closed without NDI, which does not answer"),
         }
     }
 

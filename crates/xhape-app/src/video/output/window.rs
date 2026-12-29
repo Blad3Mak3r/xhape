@@ -15,7 +15,7 @@ impl VideoOutput {
     fn end(&self, mut live: Live) {
         live.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = live.thread.take() {
-            let _ = thread.join();
+            patience::join_within(thread, patience::PATIENCE);
         }
         if let Surface::Window(window) = live.surface {
             self.windows.forget(window.label());

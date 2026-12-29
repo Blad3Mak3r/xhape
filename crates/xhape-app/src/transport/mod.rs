@@ -16,6 +16,8 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use xhape_core::patience;
+use xhape_engine::cue_routes::CuePorts;
 use xhape_engine::cues::{CueList, LiveState, SharedCues};
 use xhape_engine::mixer::{self, Programme, TrackPeak};
 use xhape_engine::output::{Output, OutputError, OutputInfo, Position, Reconfigured};

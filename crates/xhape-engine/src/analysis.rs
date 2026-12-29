@@ -17,6 +17,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
+use xhape_core::patience::{CLOSING, PATIENCE, join_within};
 use xhape_project::vj_modulation::{Band, Bands, NARROW_EDGES, SPECTRUM, Sound, WAVE};
 
 use crate::recording::{self, Error as DeviceError};
@@ -520,7 +521,9 @@ impl InputTap {
             failed,
             thread: Some(thread),
         };
-        started.recv().unwrap_or(Err(DeviceError::Device))?;
+        started
+            .recv_timeout(PATIENCE)
+            .unwrap_or(Err(DeviceError::Device))?;
         Ok(tap)
     }
 
@@ -535,7 +538,7 @@ impl Drop for InputTap {
         self.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
-            let _ = thread.join();
+            join_within(thread, CLOSING);
         }
     }
 }

@@ -14,6 +14,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+use xhape_core::patience::{CLOSING, PATIENCE, ask, join_within};
 
 const BLOCK: usize = 512;
 const MAX_SECONDS: u64 = 3600;
@@ -49,6 +50,15 @@ pub(crate) fn host(driver: Option<&str>) -> Result<cpal::Host, Error> {
 }
 
 pub fn inputs(driver: Option<&str>) -> Result<Vec<Input>, Error> {
+    let driver = driver.map(str::to_owned);
+    ask(&format!("audio inputs {driver:?}"), PATIENCE, move || {
+        crate::devices::join_mta();
+        read_inputs(driver.as_deref())
+    })
+    .unwrap_or(Err(Error::Device))
+}
+
+fn read_inputs(driver: Option<&str>) -> Result<Vec<Input>, Error> {
     Ok(host(driver)?
         .input_devices()
         .map_err(|_| Error::Device)?
@@ -116,7 +126,7 @@ impl Capture {
             writer: Some(writer),
             path,
         };
-        match started.recv().unwrap_or(Err(Error::Capture)) {
+        match started.recv_timeout(PATIENCE).unwrap_or(Err(Error::Device)) {
             Ok(()) => Ok(capture),
             Err(error) => {
                 capture.cancel();
@@ -145,7 +155,9 @@ impl Capture {
     pub fn finish(mut self) -> Result<Vec<u8>, Error> {
         self.shared.stop.store(true, Ordering::Release);
         if let Some(writer) = self.writer.take() {
-            writer.join().map_err(|_| Error::Capture)??;
+            join_within(writer, PATIENCE)
+                .ok_or(Error::Capture)?
+                .map_err(|_| Error::Capture)??;
         }
         std::fs::read(&self.path).map_err(|_| Error::Storage)
     }
@@ -153,7 +165,7 @@ impl Capture {
     pub fn cancel(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
         if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
+            join_within(writer, CLOSING);
         }
         let _ = std::fs::remove_file(&self.path);
     }

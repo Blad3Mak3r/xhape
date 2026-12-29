@@ -29,6 +29,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use xhape_core::patience;
 use xhape_engine::control::{
     Binding, ControlAction, Feedback, KeyMsg, MidiTrigger, action_for, dedup, marker_target,
     osc_action, seek_target,
@@ -207,7 +208,7 @@ impl Drop for Running {
         self.artnet = None;
         self.keys = None;
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            patience::join_within(worker, patience::CLOSING);
         }
     }
 }
@@ -224,6 +225,8 @@ struct Engine {
 #[derive(Default)]
 pub struct Control {
     engine: Mutex<Engine>,
+    /// Held while the inputs are replaced, which can take seconds: the window's keys go through `engine`.
+    applying: Mutex<()>,
     /// The next trigger is the one to learn: it is told to the window instead of executed.
     learning: Arc<AtomicBool>,
     /// The target of a VJ mapping the next control touched is to be learned for (see

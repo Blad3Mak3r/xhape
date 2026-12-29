@@ -19,7 +19,8 @@ impl MidiWrite for MidiOut {
 
 /// Connects to the MIDI output port a project's name hint refers to, the `index`-th one of that
 /// name. Returns the port's position in the system's list, its name and the connection. The error
-/// is a message for the user, since a missing port is not fatal.
+/// is a message for the user, since a missing port is not fatal. A service that takes longer than [`PATIENCE`] is an
+/// error too, at once for the next ports until it answers.
 pub(crate) fn connect_midi(
     hint: &str,
     index: usize,
@@ -29,6 +30,14 @@ pub(crate) fn connect_midi(
         // No position in the system's list is this one.
         return Ok((usize::MAX, hint.to_owned(), MidiOut::Virtual(VirtualOut)));
     }
+    let (hint, client) = (hint.to_owned(), client.to_owned());
+    ask("a MIDI output", PATIENCE, move || {
+        open_port(&hint, index, &client)
+    })
+    .unwrap_or_else(|| Err(devices::MIDI_SILENT.into()))
+}
+
+fn open_port(hint: &str, index: usize, client: &str) -> Result<(usize, String, MidiOut), String> {
     let output =
         midir::MidiOutput::new(client).map_err(|err| format!("MIDI is unavailable: {err}"))?;
     let ports: Vec<(String, midir::MidiOutputPort)> = output

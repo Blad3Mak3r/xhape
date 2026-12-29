@@ -4667,6 +4667,10 @@ msgctxt "graph.discard"
 msgid "Discard"
 msgstr "Descartar"
 
+msgctxt "graph.saving"
+msgid "Checking and saving the graph…"
+msgstr "Comprobando y guardando el grafo…"
+
 msgctxt "graph.unsaved"
 msgid "Draft changes"
 msgstr "Cambios en borrador"
@@ -12994,6 +12998,18 @@ msgstr "Detén antes la grabación del micrófono."
 msgctxt "error.midi.gone"
 msgid "The MIDI port is not connected."
 msgstr "El puerto MIDI no está conectado."
+
+msgctxt "transport.opening"
+msgid "Opening the audio device…"
+msgstr "Abriendo el dispositivo de audio…"
+
+msgctxt "error.audio.silent"
+msgid "The audio device does not answer. Check that it is connected and choose it again in Preferences."
+msgstr "El dispositivo de audio no responde. Comprueba que está conectado y vuelve a elegirlo en Preferencias."
+
+msgctxt "error.midi.silent"
+msgid "The MIDI service of this computer does not answer."
+msgstr "El servicio MIDI de este ordenador no responde."
 
 msgctxt "error.midi.none"
 msgid "MIDI is not available on this computer."

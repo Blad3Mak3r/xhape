@@ -3,6 +3,7 @@ use crate::devices::{AudioDevice, MidiPort, find_by_name};
 use cpal::traits::DeviceTrait;
 use serde::Serialize;
 use std::collections::HashSet;
+use xhape_core::patience::{PATIENCE, ask};
 use xhape_core::{Clock, ENGINE_RATE};
 use xhape_project::{
     AudioAsset, OscDestination, OutputConfig, Project, TrackKind, UNASSIGNED_DEVICE, VoiceStatus,
@@ -71,19 +72,26 @@ pub struct Report {
     pub issues: Vec<Issue>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct RouteCheck {
     pub available: bool,
     pub ltc_conflict: bool,
 }
 
 /// Query capabilities only; an available device still needs a real sound check.
+/// A driver that does not answer has no device available.
 pub fn probe(output: &OutputConfig) -> RouteCheck {
+    let output = output.clone();
+    ask("the operator's output", PATIENCE, move || {
+        crate::devices::join_mta();
+        look(&output)
+    })
+    .unwrap_or_default()
+}
+
+fn look(output: &OutputConfig) -> RouteCheck {
     let Some(route) = &output.operator else {
-        return RouteCheck {
-            available: false,
-            ltc_conflict: false,
-        };
+        return RouteCheck::default();
     };
     let device = crate::devices::open_audio(&route.device_name, output.driver.as_deref());
     let needed = route.channels.iter().copied().max().unwrap_or(0);

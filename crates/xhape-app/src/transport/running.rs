@@ -221,7 +221,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         self.stop_lanes.store(true, Ordering::Relaxed);
         for lane in self.lanes.drain(..) {
-            let _ = lane.join();
+            patience::join_within(lane, patience::CLOSING);
         }
     }
 }

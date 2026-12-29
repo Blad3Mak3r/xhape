@@ -17,8 +17,9 @@ use midir::{Ignore, MidiInput};
 
 use crate::artnet::{ARTNET_PORT, DmxFrame, parse_art_dmx};
 use crate::control::{ControlAction, KeyMsg, MidiMsg, OscMessage, decode_midi_message, decode_osc};
-use crate::devices::{DeviceError, find_by_name, list_midi_inputs};
+use crate::devices::{DeviceError, MIDI_SILENT, find_by_name, list_midi_inputs};
 use crate::virtual_port;
+use xhape_core::patience::{CLOSING, PATIENCE, ask, join_within};
 use xhape_project::vj_mapping::{Command, Target};
 
 const MIDI_CLIENT_NAME: &str = "Xhape control";
@@ -106,11 +107,25 @@ pub(crate) fn open_input(
     index: usize,
     client_name: &str,
     ignore: Ignore,
-    mut on: impl FnMut(&[u8]) + Send + 'static,
+    on: impl FnMut(&[u8]) + Send + 'static,
 ) -> Result<(String, Box<dyn Send>), ListenError> {
     if hint == virtual_port::NAME && virtual_port::is_ready() {
         return Ok((hint.to_owned(), Box::new(virtual_port::listen(on))));
     }
+    let (hint, client_name) = (hint.to_owned(), client_name.to_owned());
+    ask("a MIDI input", PATIENCE, move || {
+        open_input_port(&hint, index, &client_name, ignore, on)
+    })
+    .unwrap_or_else(|| Err(ListenError::Unavailable(MIDI_SILENT.into())))
+}
+
+fn open_input_port(
+    hint: &str,
+    index: usize,
+    client_name: &str,
+    ignore: Ignore,
+    mut on: impl FnMut(&[u8]) + Send + 'static,
+) -> Result<(String, Box<dyn Send>), ListenError> {
     let mut client =
         MidiInput::new(client_name).map_err(|err| ListenError::Unavailable(err.to_string()))?;
     client.ignore(ignore);
@@ -215,7 +230,7 @@ impl Drop for OscListener {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            join_within(thread, CLOSING);
         }
     }
 }
@@ -318,7 +333,7 @@ impl Drop for ArtnetListener {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            join_within(thread, CLOSING);
         }
     }
 }

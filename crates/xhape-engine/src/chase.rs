@@ -16,6 +16,7 @@ use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use midir::Ignore;
 use serde::Serialize;
 use xhape_core::Timecode;
+use xhape_core::patience::{CLOSING, PATIENCE, join_within};
 use xhape_project::FrameRate;
 
 use crate::control_in::{ListenError, open_input};
@@ -372,7 +373,9 @@ impl LtcReader {
             failed,
             thread: Some(thread),
         };
-        started.recv().unwrap_or(Err(DeviceError::Device))?;
+        started
+            .recv_timeout(PATIENCE)
+            .unwrap_or(Err(DeviceError::Device))?;
         Ok(reader)
     }
 
@@ -387,7 +390,7 @@ impl Drop for LtcReader {
         self.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
-            let _ = thread.join();
+            join_within(thread, CLOSING);
         }
     }
 }
