@@ -363,12 +363,15 @@ const GRAPH_WORDS: [(&str, &str); 28] = [
     ("builtin/kaleido-mirror", "vj.graphEffect.kaleidoMirror"),
 ];
 
+/// The key of the words of a built-in graph.
+pub fn graph_key(id: &str) -> Option<&'static str> {
+    let (_, key) = GRAPH_WORDS.iter().find(|(patch, _)| *patch == id)?;
+    Some(key)
+}
+
 /// The words of a graph: its key when it is built in, else the name it was given.
 pub fn graph_word(id: &str, name: &str) -> Word {
-    GRAPH_WORDS
-        .iter()
-        .find(|(patch, _)| *patch == id)
-        .map_or_else(|| Word::raw(name), |(_, key)| Word::key(*key))
+    graph_key(id).map_or_else(|| Word::raw(name), Word::key)
 }
 
 fn generator_of(kind: &str) -> Option<Generator> {

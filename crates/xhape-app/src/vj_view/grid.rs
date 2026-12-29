@@ -265,7 +265,7 @@ pub fn blend_rows(graphs: &Library, current: &[&str]) -> Vec<(BlendRow, Option<S
                     id: mixer.id.clone(),
                     name: mixer.name.clone(),
                 },
-                None,
+                super::library::graph_key(&mixer.id).map(str::to_owned),
             )
         }));
         for id in missing {
