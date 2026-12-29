@@ -56,6 +56,7 @@ blends as other sources.
 | Glow Rings | Neon cyan and magenta rings flowing out from the centre, with a soft glow from a Bloom filter | 8 s |
 | Feedback Tunnel | A turning star that flashes on the beat and flies out as a tunnel of its own echoes (a Feedback filter) | 20 s |
 | Logo Rain | Copies of an image, such as a logo, falling at several depths, turning in 3D, over a transparent background (see [Logo Rain](#logo-rain)) | 20 s |
+| 3D Logo | An image, such as a logo, as one thick piece that turns in the middle, hit and lit from its sides by the bass, over a transparent background (see [3D Logo](#_3d-logo)) | 20 s |
 | Shader Plasma | A slow plasma of overlapping sine waves in shifting colours, written as one Shader node; its colour shift and scale are controls | 12 s |
 
 In the graph editor, **New clip duration (s)** sets the starting duration of each clip you place from that generator
@@ -104,6 +105,38 @@ speed the nearest copies take about four seconds from top to bottom, the clip's 
 slower, and its **Direction** makes the copies rise. To colour or light up the logos, add effects to the clip as usual.
 
 To use the rain on something else, press **Edit a copy** in the Graph editor: the **Rain** node takes any image.
+
+### 3D Logo
+
+Shows one image as a single thick piece in the middle of the composition. It turns, jumps with the kick, and a lamp on
+each side lights it with the bass. It is made for logos: a PNG with transparency or an SVG is cut out along its outline,
+and an image without transparency becomes a rectangular plate. It does not open 3D models.
+
+1. Drag **3D Logo** from **Graph generators** to a cell and select the clip.
+2. In the clip inspector, pick the **Image** among the media of the show, or press **Import image…** to add a file.
+   Until then the clip shows nothing; its thumbnail uses Xhape's symbol. A video works too.
+
+Each clip keeps its own image.
+
+| Control | What it does |
+| --- | --- |
+| Size | The size of the piece. At 1 the image fits the composition, as any other clip. |
+| Turns X, Turns Y, Turns Z | How many whole turns it gives round each axis in 20 seconds at normal speed: head over heels, round its upright axis like a revolving door, and flat like a wheel. As with a real piece, its back shows the image the other way round. |
+| Rock X, Rock Y | How far it rocks to either side of those axes, up to edge-on. With the **Turns** at 0 a logo only rocks, so it always shows its front and can be read. |
+| Thickness | How deep the piece is: at the top, half as deep as the composition is high. At 0 it is a flat picture. |
+| Punch | How much bigger a full blow of the bass makes it: at the top, half as big again. |
+| Front light | How bright the image's own colours are without the lamps. At 0 only the lamps light it. |
+| Side lights | How bright the two lamps are. |
+| Follow the bass | How much of the light of the lamps waits for the bass. At 0 they are steady; at 1 they are off until it hits. |
+| Left hue, Right hue | The colour of each lamp, in degrees round the colour wheel: 0 is red, 120 green and 240 blue. |
+| Saturation | How strong those colours are. At 0 both lamps are white. |
+
+The bass is that of [the sound the generators draw](#the-sound-they-draw), which is analysed while the clip is in the
+grid. To follow the drums of another band, press **Edit a copy** in the Graph editor and connect **Mid**, **Treble** or
+**Audio level** in place of **Bass**.
+
+Its loop of 20 seconds has no jump. **Thickness** is what costs the graphics card most: lower it first, then **Size**, if
+a 4K output falls behind. How detailed the logo is hardly counts, as the piece is not made of polygons.
 
 ## Solid Color · `solid`
 
@@ -535,7 +568,8 @@ the file, but only their speed, duration and direction count, and one in random 
 Spectrum, Waveform and Particles draw the sound chosen in Preferences on the **Audio analysis** page: the show's own
 sound, which is the sound of its clips (the default), or a channel of an audio input. To follow a DJ or a band, bring
 their sound in through an input and choose it there. With the source off, or in silence, the spectrum is empty, the wave
-is flat and the particles move by themselves. Xhape listens while the show has one of these clips, playing or not.
+is flat and the particles move by themselves. Xhape listens while the show has one of these clips, or a graph that reads
+the sound, such as [3D Logo](#_3d-logo), playing or not.
 
 ## Live input · `liveInput`
 
