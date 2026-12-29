@@ -329,7 +329,7 @@ const STANDARD: [&str; 16] = [
 ];
 
 /// The words of the graphs built in.
-const GRAPH_WORDS: [(&str, &str); 23] = [
+const GRAPH_WORDS: [(&str, &str); 24] = [
     ("builtin/line-weave", "vj.generator.lineWeave"),
     ("builtin/chromatic-drift", "vj.generator.chromaticDrift"),
     ("builtin/radial-rings", "vj.generator.radialRings"),
@@ -352,6 +352,7 @@ const GRAPH_WORDS: [(&str, &str); 23] = [
     ("builtin/wipe", "vj.mixer.wipe"),
     ("builtin/noise-dissolve", "vj.mixer.noiseDissolve"),
     ("builtin/circle-reveal", "vj.mixer.circleReveal"),
+    ("builtin/brush-strokes", "vj.mixer.brushStrokes"),
     ("builtin/soft-glow", "vj.graphEffect.softGlow"),
     ("builtin/echo-trails", "vj.graphEffect.echoTrails"),
     ("builtin/rgb-split", "vj.graphEffect.rgbSplit"),

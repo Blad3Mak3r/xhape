@@ -52,8 +52,8 @@ msgid "Clearing this cache releases retained decoded buffers. Playing audio keep
 msgstr "Vaciar esta caché libera los buffers decodificados retenidos. El audio en reproducción conserva los suyos. Se mantienen las grabaciones originales, deshacer y recuperación."
 
 msgctxt "voice.clearCache"
-msgid "Clear decoded audio cache"
-msgstr "Vaciar caché de audio decodificado"
+msgid "Clear cache"
+msgstr "Vaciar caché"
 
 msgctxt "voice.closeGenerating"
 msgid "A recording is being prepared. Keep Xhape open and wait for it to finish before closing or changing projects."
@@ -8675,6 +8675,10 @@ msgctxt "vj.layout.saveTitle"
 msgid "Save layout"
 msgstr "Guardar disposición"
 
+msgctxt "vj.layout.rename"
+msgid "Rename layout"
+msgstr "Renombrar disposición"
+
 msgctxt "vj.layout.delete"
 msgid "Delete layout"
 msgstr "Eliminar disposición"
@@ -9334,6 +9338,10 @@ msgstr "Disolución con ruido"
 msgctxt "vj.mixer.circleReveal"
 msgid "Circle Reveal"
 msgstr "Revelado circular"
+
+msgctxt "vj.mixer.brushStrokes"
+msgid "Brush Strokes"
+msgstr "Brochazos"
 
 msgctxt "vj.graphEffect.softGlow"
 msgid "Soft Glow"

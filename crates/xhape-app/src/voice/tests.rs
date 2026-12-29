@@ -387,6 +387,18 @@ fn attaching_preserves_anchor_and_rejects_stale_edits_without_losing_the_job() {
 }
 
 #[test]
+fn a_key_for_this_session_should_be_told_apart_from_a_saved_one() {
+    let scratch = tempfile::tempdir().unwrap();
+    let app = App::new(crate::Paths {
+        data: scratch.path().join("data"),
+        logs: scratch.path().join("logs"),
+        cache: scratch.path().join("cache"),
+    });
+    app.voice_key_set("a key".into(), true).unwrap();
+    assert_eq!(app.voice_key_status(), "voice.keySession");
+}
+
+#[test]
 fn an_error_should_name_its_message_by_the_code_of_the_provider_when_it_has_one() {
     assert_eq!(Error::Stopped.message_key(), "voice.error.stopped");
     let provider = Error::Provider {

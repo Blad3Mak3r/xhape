@@ -1753,7 +1753,7 @@ mod tests {
                 assert!(library.control(&preset.id, &field.key()).is_some());
             }
         }
-        assert_eq!(mixer_presets().len(), 3);
+        assert_eq!(mixer_presets().len(), 4);
     }
 
     #[test]

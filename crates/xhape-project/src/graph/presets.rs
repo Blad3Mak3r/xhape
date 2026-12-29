@@ -1008,8 +1008,8 @@ fn kaleido_mirror() -> Patch {
 /// at 1, so they show the layer whole). Each shows the incoming picture over the outgoing one
 /// through a mask that the Transition node grows from nothing to everything.
 pub fn mixer_presets() -> &'static [Patch] {
-    static PRESETS: LazyLock<[Patch; 3]> =
-        LazyLock::new(|| [wipe(), noise_dissolve(), circle_reveal()]);
+    static PRESETS: LazyLock<[Patch; 4]> =
+        LazyLock::new(|| [wipe(), noise_dissolve(), circle_reveal(), brush_strokes()]);
     &*PRESETS
 }
 
@@ -1146,5 +1146,20 @@ fn shade(uv: vec2f, size: vec2f, time: f32, a: f32, b: f32, c: f32, d: f32, e: f
             mask_control("d", "Centre Y", 0.0, 1.0),
         ],
         &[("a", 0.1), ("b", 0.5), ("d", 0.5)],
+    )
+}
+
+fn brush_strokes() -> Patch {
+    reveal(
+        "builtin/brush-strokes",
+        "Brush Strokes",
+        include_str!("brush_strokes.wgsl"),
+        vec![
+            mask_control("a", "Strokes", 2.0, 16.0),
+            mask_control("b", "Angle", -90.0, 90.0),
+            mask_control("d", "Dryness", 0.0, 1.0),
+            mask_control("e", "Paint", 0.0, 1.0),
+        ],
+        &[("a", 6.0), ("b", -12.0), ("d", 0.5), ("e", 0.6)],
     )
 }

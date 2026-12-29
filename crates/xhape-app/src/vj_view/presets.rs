@@ -6,6 +6,7 @@ use serde_json::Value;
 use xhape_project::Project;
 use xhape_project::Result;
 use xhape_project::vj::EffectTarget;
+use xhape_project::vj_layout::{SavedInfo, State};
 use xhape_project::vj_presets::{EffectPreset, TemplateInfo};
 
 use super::inspector::Word;
@@ -179,6 +180,7 @@ pub enum Subject {
     RenameTemplate(String),
     /// The layout of the dock, kept under the name.
     SaveLayout,
+    RenameLayout(String),
 }
 
 /// A question for a name: the words of its title and key, and what the text starts as.
@@ -195,8 +197,8 @@ pub struct Ask {
 pub struct Outcome {
     pub presets: Option<Vec<EffectPreset>>,
     pub templates: Option<Vec<TemplateInfo>>,
-    /// The layouts, after one was saved.
-    pub layout: Option<xhape_project::vj_layout::State>,
+    /// The layouts, after one was saved or renamed.
+    pub layout: Option<State>,
     /// The key and the name of what was saved, for the status line.
     pub saved: Option<(&'static str, String)>,
 }
@@ -247,6 +249,15 @@ impl Ask {
         }
     }
 
+    pub fn rename_layout(layout: &SavedInfo) -> Self {
+        Self {
+            subject: Subject::RenameLayout(layout.id.clone()),
+            title: "vj.layout.rename",
+            confirm: "vj.preset.rename",
+            value: layout.name.clone(),
+        }
+    }
+
     /// Whether `name` can answer: it holds something besides spaces.
     pub fn accepts(name: &str) -> bool {
         !name.trim().is_empty()
@@ -276,6 +287,10 @@ impl Ask {
             Subject::SaveLayout => Outcome {
                 layout: Some(app.vj_layout_save(name.trim())?),
                 saved: Some(("vj.layout.saved", name.trim().to_owned())),
+                ..Outcome::default()
+            },
+            Subject::RenameLayout(id) => Outcome {
+                layout: Some(app.vj_layout_rename(id, name)?),
                 ..Outcome::default()
             },
         })

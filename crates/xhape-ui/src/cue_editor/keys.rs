@@ -408,6 +408,7 @@ impl CueEditor {
             | Run::NewMonitor(_)
             | Run::Layout(_)
             | Run::LayoutDelete(_)
+            | Run::LayoutRename(_)
             | Run::LayoutSave
             | Run::LayoutReset
             | Run::StopAll

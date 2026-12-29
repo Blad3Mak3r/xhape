@@ -1350,6 +1350,15 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].name, "Stage left");
         assert!(ask.run(&app, &project, "   ").is_err());
+
+        let rename = Ask::rename_layout(&saved[0]);
+        assert_eq!(rename.value, "Stage left");
+        let renamed = rename.run(&app, &project, "Stage right").unwrap();
+        let now = renamed.layout.unwrap().saved;
+        assert_eq!(
+            (now[0].id.as_str(), now[0].name.as_str()),
+            (saved[0].id.as_str(), "Stage right")
+        );
     }
 
     #[test]
