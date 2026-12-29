@@ -1,6 +1,6 @@
 # VJ effects
 
-An effect changes the picture of a clip, a layer, a group or the whole composition. Xhape has 44 built-in effects in nine categories,
+An effect changes the picture of a clip, a layer, a group or the whole composition. Xhape has 45 built-in effects in nine categories,
 listed here as the **Effects** tab of the media browser groups them. For the rest of VJ mode see the
 [VJ mode guide](vj-mode.md); for the pictures Xhape makes itself see [VJ generators](vj-generators.md).
 
@@ -67,7 +67,7 @@ wave, a step of a glitch).
 | Rate | 0 to 30 Hz | Cycles a second when Sync is Free. 0 stands still. |
 | Cycle (beats) | 1/4, 1/2, 1, 2, 4, 8 or 16 beats | Length of one cycle when Sync is Beats. |
 
-Every animated effect below starts on Free. Its starting Rate and Cycle are given in its entry.
+Every animated effect below starts on Free, except [Pulse](#pulse-pulse), which starts on Beats. Its starting Rate and Cycle are given in its entry.
 
 ### Graph · `graph`
 
@@ -523,6 +523,18 @@ Flashes the picture or blacks it out in time.
 | On time | 2 to 100% | 25% | Share of each cycle that the strobe is on. |
 | Mode | Flash, Blackout | Flash | Flash shows the colour, Blackout shows black. |
 | Pace | | Free, 4 Hz, 1/2 beat | One cycle is one flash. |
+
+### Pulse · `pulse`
+
+Hits the picture on every beat: it jumps larger, flashes and smears outwards from its centre, then settles back before the
+next one. One setting drives the three.
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Strength | 0 to 100% | 50% | How hard it hits. At 100% the picture grows by 30%, doubles its light and takes a Zoom Blur of 60%. 0 changes nothing. |
+| Pace | | Beats, 2 Hz, 1 beat | One cycle is one hit, and the picture takes the whole cycle to settle back. |
+
+A Cycle of 1/2 beat hits twice a beat, and 4 beats once a bar of 4/4.
 
 ### Slide · `slide`
 
