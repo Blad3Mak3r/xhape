@@ -1008,8 +1008,18 @@ fn kaleido_mirror() -> Patch {
 /// at 1, so they show the layer whole). Each shows the incoming picture over the outgoing one
 /// through a mask that the Transition node grows from nothing to everything.
 pub fn mixer_presets() -> &'static [Patch] {
-    static PRESETS: LazyLock<[Patch; 4]> =
-        LazyLock::new(|| [wipe(), noise_dissolve(), circle_reveal(), brush_strokes()]);
+    static PRESETS: LazyLock<[Patch; 8]> = LazyLock::new(|| {
+        [
+            wipe(),
+            noise_dissolve(),
+            circle_reveal(),
+            brush_strokes(),
+            ink_spread(),
+            burning_paper(),
+            shattered_glass(),
+            digital_glitch(),
+        ]
+    });
     &*PRESETS
 }
 
@@ -1042,6 +1052,58 @@ fn reveal(
             edge("mask", "output", "a"),
             edge("from", "output", "b"),
         ],
+        output: "output".into(),
+        comments: Vec::new(),
+        groups: Vec::new(),
+        exposed,
+    }
+}
+
+/// A change that touches both pictures: the same shader draws each, `h` telling it which (1 is the
+/// incoming one), and what is left of the outgoing one lies under the other. As in [`reveal`] `c` is
+/// the progress. A control drives the shader twice, so each is a Number node (its id is the input).
+fn two_sided(id: &str, name: &str, code: &str, controls: &[(&str, &str, f32, f32, f32)]) -> Patch {
+    let side = |id: &str, y: f32, h: f32| {
+        let mut side = node(id, NodeKind::Shader, 464.0, y, &[("h", h)]);
+        side.code = Some(code.into());
+        side
+    };
+    let mut nodes = vec![
+        node("from", NodeKind::InputA, 256.0, 48.0, &[]),
+        node("to", NodeKind::InputB, 256.0, 450.0, &[]),
+        node("progress", NodeKind::Transition, 256.0, 250.0, &[]),
+        side("leaving", 48.0, 0.0),
+        side("arriving", 450.0, 1.0),
+        node("output", NodeKind::Over, 680.0, 250.0, &[]),
+    ];
+    let mut edges = vec![
+        edge("from", "leaving", "source"),
+        edge("to", "arriving", "source"),
+        edge("progress", "leaving", "c"),
+        edge("progress", "arriving", "c"),
+        edge("arriving", "output", "a"),
+        edge("leaving", "output", "b"),
+    ];
+    let mut exposed = Vec::new();
+    for (row, &(input, name, value, min, max)) in controls.iter().enumerate() {
+        let y = 48.0 + 120.0 * row as f32;
+        nodes.push(node(input, NodeKind::Scalar, 48.0, y, &[("value", value)]));
+        edges.push(edge(input, "leaving", input));
+        edges.push(edge(input, "arriving", input));
+        exposed.push(ExposedInput {
+            node: input.into(),
+            input: "value".into(),
+            name: name.into(),
+            control: Control::Number { min, max },
+        });
+    }
+    Patch {
+        id: id.into(),
+        name: name.into(),
+        kind: PatchKind::Mixer,
+        duration: 1.0,
+        nodes,
+        edges,
         output: "output".into(),
         comments: Vec::new(),
         groups: Vec::new(),
@@ -1161,5 +1223,63 @@ fn brush_strokes() -> Patch {
             mask_control("e", "Paint", 0.0, 1.0),
         ],
         &[("a", 6.0), ("b", -12.0), ("d", 0.5), ("e", 0.6)],
+    )
+}
+
+fn ink_spread() -> Patch {
+    reveal(
+        "builtin/ink-spread",
+        "Ink Spread",
+        include_str!("ink_spread.wgsl"),
+        vec![
+            mask_control("a", "Drops", 1.0, 24.0),
+            mask_control("b", "Tendrils", 0.0, 1.0),
+            mask_control("d", "Ink", 0.0, 1.0),
+            mask_control("e", "Bleed", 0.0, 1.0),
+        ],
+        &[("a", 7.0), ("b", 0.6), ("d", 0.7), ("e", 0.25)],
+    )
+}
+
+fn burning_paper() -> Patch {
+    two_sided(
+        "builtin/burning-paper",
+        "Burning Paper",
+        include_str!("burning_paper.wgsl"),
+        &[
+            ("a", "Angle", 270.0, 0.0, 360.0),
+            ("b", "Raggedness", 0.6, 0.0, 1.0),
+            ("d", "Scorch", 0.4, 0.0, 1.0),
+            ("e", "Embers", 0.7, 0.0, 1.0),
+        ],
+    )
+}
+
+fn shattered_glass() -> Patch {
+    two_sided(
+        "builtin/shattered-glass",
+        "Shattered Glass",
+        include_str!("shattered_glass.wgsl"),
+        &[
+            ("a", "Pieces", 7.0, 2.0, 24.0),
+            ("b", "Impact X", 0.5, 0.0, 1.0),
+            ("d", "Impact Y", 0.45, 0.0, 1.0),
+            ("e", "Force", 0.6, 0.0, 1.0),
+            ("f", "Shine", 0.6, 0.0, 1.0),
+        ],
+    )
+}
+
+fn digital_glitch() -> Patch {
+    two_sided(
+        "builtin/digital-glitch",
+        "Digital Glitch",
+        include_str!("digital_glitch.wgsl"),
+        &[
+            ("a", "Blocks", 18.0, 4.0, 64.0),
+            ("b", "Shift", 0.5, 0.0, 1.0),
+            ("d", "Colour split", 0.5, 0.0, 1.0),
+            ("e", "Speed", 14.0, 0.0, 30.0),
+        ],
     )
 }

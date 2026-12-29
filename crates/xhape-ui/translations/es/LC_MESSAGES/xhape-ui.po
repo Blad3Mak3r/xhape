@@ -9343,6 +9343,22 @@ msgctxt "vj.mixer.brushStrokes"
 msgid "Brush Strokes"
 msgstr "Brochazos"
 
+msgctxt "vj.mixer.inkSpread"
+msgid "Ink Spread"
+msgstr "Tinta"
+
+msgctxt "vj.mixer.burningPaper"
+msgid "Burning Paper"
+msgstr "Papel quemado"
+
+msgctxt "vj.mixer.shatteredGlass"
+msgid "Shattered Glass"
+msgstr "Cristal roto"
+
+msgctxt "vj.mixer.digitalGlitch"
+msgid "Digital Glitch"
+msgstr "Glitch digital"
+
 msgctxt "vj.graphEffect.softGlow"
 msgid "Soft Glow"
 msgstr "Brillo suave"
