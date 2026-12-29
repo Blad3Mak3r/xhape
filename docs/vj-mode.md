@@ -4,7 +4,7 @@ VJ mode turns Xhape into a clip launcher for video, in the manner of a media ser
 layers mixed into one composition, and that composition sent to your screens. This page is the overview. The details
 are in three reference pages:
 
-- [VJ effects](vj-effects.md): all 44 effects, their settings and the effect stacks.
+- [VJ effects](vj-effects.md): all 45 effects, their settings and the effect stacks.
 - [VJ generators](vj-generators.md): the clips Xhape draws itself, with the Text Block in depth, and the Live input for a camera, a capture card, or an NDI or Spout source.
 - [VJ blend modes](vj-blend-modes.md): all 29 ways a layer mixes with what is below.
 
@@ -226,7 +226,7 @@ Each layer has a header with:
 | **A** | **Audio**: the level of the sound of the layer's clips. |
 | **V** | **Video**: the opacity of the layer over the layers below. |
 | **T** | **Transition** time, 0 to 10 s. 0 is a cut. |
-| Transition mode | How the new clip mixes with the old one while the transition runs: **Alpha** (the default, a crossfade: the new clip fades in over the old one) or any of the 29 [blend modes](vj-blend-modes.md#transitions-with-a-blend-mode), in the same grouped menu as the layer's blend, or a [mixer graph](vj-graph-editor.md#mix-a-layer-a-group-or-a-transition) (Wipe, Noise Dissolve, Circle Reveal, Brush Strokes or your own) under **Graph mixers**. |
+| Transition mode | How the new clip mixes with the old one while the transition runs: **Alpha** (the default, a crossfade: the new clip fades in over the old one) or any of the 29 [blend modes](vj-blend-modes.md#transitions-with-a-blend-mode), in the same grouped menu as the layer's blend, or a [mixer graph](vj-graph-editor.md#mix-a-layer-a-group-or-a-transition) (Wipe, Noise Dissolve, Circle Reveal, Brush Strokes, Ink Spread, Burning Paper, Shattered Glass, Digital Glitch or your own) under **Graph mixers**, whose controls then show in the Layer inspector. |
 | Any fader | **Right-click** a fader (M, A, V or T, on a layer or a group) to bring it back to its default: full for M, A and V, 0 (a cut) for T. It is one undo step. The faders of the inspector do the same with their own default. |
 | Side A / B | Which side of the crossfader the layer is on. |
 | Fold arrow | Folds the layer to a thin row. It keeps playing; the fold is saved with the show. |

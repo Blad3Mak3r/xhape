@@ -6,7 +6,6 @@ resolver = "3"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true
 
 # Keep release optimizations for interactive testing, but reuse local compilation

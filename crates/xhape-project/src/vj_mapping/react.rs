@@ -201,6 +201,15 @@ pub fn value_op(vj: &Vj, target: &Target, value: f32) -> Option<VjOp> {
                 mixer: Some(mixer),
             }
         }
+        Target::LayerTransitionMixer { layer, name } => {
+            let found = vj.layers.iter().find(|l| l.id == *layer)?;
+            let mut mixer = found.transition_graph()?;
+            mixer.values.insert(name.clone(), value);
+            VjOp::LayerTransitionMixer {
+                layer: layer.clone(),
+                mixer: Some(mixer),
+            }
+        }
         Target::GroupMixer { group, name } => {
             let mut mixer = vj.group(group)?.mixer.clone()?;
             mixer.values.insert(name.clone(), value);

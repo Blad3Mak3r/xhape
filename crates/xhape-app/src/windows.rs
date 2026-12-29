@@ -139,7 +139,7 @@ impl App {
     }
 
     /// The window that replaces the launcher: the welcome window, or straight the editor when the
-    /// OS asked Xhape to open a file and no recovery is waiting.
+    /// OS asked Xhape to open a file and neither a recovery nor a crash to tell of is waiting.
     pub fn window_after_launcher(&self) -> Result<AfterLauncher, String> {
         let recoveries = xhape_project::recovery::list(self.recovery_dir());
         // Even an unreadable record is offered for discard. Failure to read the directory is nonfatal.
@@ -158,8 +158,12 @@ impl App {
 
     /// The project Xhape opens by itself at launch and its name: the file the system asked for, or
     /// else the project used last when the preference is on. `None` when recovery records are
-    /// waiting (the welcome window offers them) or nothing readable is there.
+    /// waiting (the welcome window offers them), when the last session was interrupted (it says so, and what was open may
+    /// be what failed) or nothing readable is there.
     pub fn launch_target(&self) -> Option<(PathBuf, String)> {
+        if crate::diagnostics::crash::last().is_some() {
+            return None;
+        }
         let recoveries = xhape_project::recovery::list(self.recovery_dir());
         if recoveries.is_ok_and(|entries| !entries.is_empty()) {
             return None;

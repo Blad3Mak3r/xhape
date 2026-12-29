@@ -113,16 +113,13 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             vj.layer_mut(&layer)?.mixer = mixer;
         }
         VjOp::LayerTransitionMixer { layer, mixer } => {
-            if let Some(id) = &mixer
-                && vj.graphs.mixer(id).is_none()
-            {
-                return Err(crate::graph::invalid(
-                    "the mixer graph is not in the project",
-                ));
-            }
+            let mixer = crate::vj_graph::checked_mixer(&vj.graphs, mixer)?;
             let layer = vj.layer_mut(&layer)?;
             layer.transition_random = layer.transition_random && mixer.is_none();
-            layer.transition_mixer = mixer;
+            (layer.transition_mixer, layer.transition_values) = match mixer {
+                Some(LayerMixer { patch, values }) => (Some(patch), values),
+                None => Default::default(),
+            };
         }
         VjOp::LayerTransition { layer, value } => {
             vj.layer_mut(&layer)?.transition = level(value / MAX_TRANSITION)? * MAX_TRANSITION;
@@ -136,6 +133,7 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
             layer.transition_effect = effect;
             layer.transition_random = random;
             layer.transition_mixer = None;
+            layer.transition_values.clear();
         }
         VjOp::LayerCrossfade { layer, side } => vj.layer_mut(&layer)?.crossfade = side,
         VjOp::LayerAutopilot { layer, mode } => vj.layer_mut(&layer)?.autopilot = mode,

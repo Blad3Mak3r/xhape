@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.start_recovery()?;
     app.start_background();
     xhape_app::diagnostics::start(&app.paths().logs);
+    end_with_the_ui_thread();
     log::info!("{}", xhape_app::graphics::describe());
     // The fonts a text block can use, read before the first one is drawn.
     xhape_text::warm();
@@ -52,6 +53,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::run_event_loop()?;
     app.quit();
     xhape_ui::end()
+}
+
+/// Ends the process when the calling thread panics, once the panic is logged. The other threads outlive theirs, but the
+/// app cannot go on without its UI, and unwinding it could leave the process running with no window (see
+/// [`xhape_ui::end`]). The autosave stays, to be offered at the next start.
+fn end_with_the_ui_thread() {
+    let ui = std::thread::current().id();
+    let logged = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        logged(info);
+        if std::thread::current().id() == ui {
+            xhape_app::diagnostics::crash::note_panic(info);
+            std::process::abort();
+        }
+    }));
 }
 
 /// wgpu 30, as `xhape-render`: the compositor opens the device and the UI renders on it, so the monitors are textures

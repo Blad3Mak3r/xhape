@@ -1419,6 +1419,10 @@ export global Words {
         if key == "vj.mixer.noiseDissolve" { return @tr("vj.mixer.noiseDissolve" => "Noise Dissolve"); }
         if key == "vj.mixer.circleReveal" { return @tr("vj.mixer.circleReveal" => "Circle Reveal"); }
         if key == "vj.mixer.brushStrokes" { return @tr("vj.mixer.brushStrokes" => "Brush Strokes"); }
+        if key == "vj.mixer.inkSpread" { return @tr("vj.mixer.inkSpread" => "Ink Spread"); }
+        if key == "vj.mixer.burningPaper" { return @tr("vj.mixer.burningPaper" => "Burning Paper"); }
+        if key == "vj.mixer.shatteredGlass" { return @tr("vj.mixer.shatteredGlass" => "Shattered Glass"); }
+        if key == "vj.mixer.digitalGlitch" { return @tr("vj.mixer.digitalGlitch" => "Digital Glitch"); }
         if key == "vj.gen.device" { return @tr("vj.gen.device" => "Device"); }
         if key == "vj.gen.deviceDefault" { return @tr("vj.gen.deviceDefault" => "Default camera"); }
         if key == "vj.gen.deviceNone" { return @tr("vj.gen.deviceNone" => "Choose a device"); }
@@ -1695,6 +1699,7 @@ export global Words {
         if key == "vj.effect.noise" { return @tr("vj.effect.noise" => "Film Grain"); }
         if key == "vj.effect.scanlines" { return @tr("vj.effect.scanlines" => "Scanlines"); }
         if key == "vj.effect.strobe" { return @tr("vj.effect.strobe" => "Strobe"); }
+        if key == "vj.effect.pulse" { return @tr("vj.effect.pulse" => "Pulse"); }
         if key == "vj.effect.slide" { return @tr("vj.effect.slide" => "Slide"); }
         if key == "vj.effect.roll" { return @tr("vj.effect.roll" => "Roll"); }
         if key == "vj.effect.feedback" { return @tr("vj.effect.feedback" => "Feedback"); }
@@ -1779,6 +1784,7 @@ export global Words {
         if key == "vj.effect.param.mode.flash" { return @tr("vj.effect.param.mode.flash" => "Flash"); }
         if key == "vj.effect.param.mode.blackout" { return @tr("vj.effect.param.mode.blackout" => "Blackout"); }
         if key == "vj.effect.feedback.amount" { return @tr("vj.effect.feedback.amount" => "Feedback (per 1/60 s)"); }
+        if key == "vj.effect.pulse.amount" { return @tr("vj.effect.pulse.amount" => "Strength"); }
         if key == "vj.effect.feedback.zoom" { return @tr("vj.effect.feedback.zoom" => "Zoom (per 1/60 s)"); }
         if key == "vj.effect.feedback.rotate" { return @tr("vj.effect.feedback.rotate" => "Rotate (°/s)"); }
         if key == "vj.effect.feedback.xy" { return @tr("vj.effect.feedback.xy" => "Drift (per s)"); }
@@ -1823,6 +1829,7 @@ export global Words {
         if key == "vj.map.target.effectParam" { return @tr("vj.map.target.effectParam" => "Setting"); }
         if key == "vj.map.target.generatorNumber" { return @tr("vj.map.target.generatorNumber" => "Generator number"); }
         if key == "vj.map.target.layerMixer" { return @tr("vj.map.target.layerMixer" => "Layer mixer control"); }
+        if key == "vj.map.target.layerTransitionMixer" { return @tr("vj.map.target.layerTransitionMixer" => "Transition mixer control"); }
         if key == "vj.map.target.groupMixer" { return @tr("vj.map.target.groupMixer" => "Group mixer control"); }
         return Words.label-vj-inspector-3(key);
     }
@@ -1989,6 +1996,7 @@ export global Words {
         if key == "vj.effect.noise.hint" { return @tr("vj.effect.noise.hint" => "Adds noise, still or moving."); }
         if key == "vj.effect.scanlines.hint" { return @tr("vj.effect.scanlines.hint" => "Dark lines across the picture, like a monitor."); }
         if key == "vj.effect.strobe.hint" { return @tr("vj.effect.strobe.hint" => "Flashes the picture or blacks it out in time."); }
+        if key == "vj.effect.pulse.hint" { return @tr("vj.effect.pulse.hint" => "Hits the picture on every beat with a zoom, a flash and a blur."); }
         if key == "vj.effect.slide.hint" { return @tr("vj.effect.slide.hint" => "Scrolls the picture without stopping."); }
         if key == "vj.effect.roll.hint" { return @tr("vj.effect.roll.hint" => "Rolls the picture like a TV out of vertical hold."); }
         if key == "vj.effect.feedback.hint" { return @tr("vj.effect.feedback.hint" => "Draws the last frame again, zoomed and turned: tunnels and spirals. Composition only."); }

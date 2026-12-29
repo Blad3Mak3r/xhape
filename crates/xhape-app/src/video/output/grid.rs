@@ -562,15 +562,10 @@ pub(crate) fn items<'a>(
                 let effects = xhape_render::Effects::new(&look.effects, time);
                 let graph_effects = stack_effects(&look.effects, library, time, look.effects_wet);
                 let mixer = mixer_source(library, look.mixer.as_ref(), 1.0);
-                let transition = look.transition.as_ref().and_then(|mix| {
-                    static NO_VALUES: std::collections::BTreeMap<String, f32> =
-                        std::collections::BTreeMap::new();
-                    Some(xhape_render::MixerSource {
-                        patch: library?.mixer(&mix.patch)?,
-                        values: &NO_VALUES,
-                        progress: mix.progress,
-                    })
-                });
+                let transition = look
+                    .transition
+                    .as_ref()
+                    .and_then(|mix| mixer_source(library, Some(&mix.mixer), mix.progress));
                 hides &= graph_effects.is_none()
                     && mixer.is_none()
                     && look.blend == xhape_project::vj::Blend::Alpha
@@ -697,15 +692,7 @@ pub(crate) fn routed_items<'a>(
         let opacity = transition.map_or(1.0, |look| look.opacity);
         let transition = transition
             .and_then(|look| look.transition.as_ref())
-            .and_then(|mix| {
-                static NO_VALUES: std::collections::BTreeMap<String, f32> =
-                    std::collections::BTreeMap::new();
-                Some(xhape_render::MixerSource {
-                    patch: library?.mixer(&mix.patch)?,
-                    values: &NO_VALUES,
-                    progress: mix.progress,
-                })
-            });
+            .and_then(|mix| mixer_source(library, Some(&mix.mixer), mix.progress));
         inputs[index] = Some((
             [source, mask],
             Item::Route {

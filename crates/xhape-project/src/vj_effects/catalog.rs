@@ -349,6 +349,12 @@ pub fn catalog() -> &'static [EffectSpec] {
                 ],
                 Some((4.0, 0.5)),
             ),
+            on_beats(kind(
+                "pulse",
+                "time",
+                vec![num("amount", 0.0, 1.0, 0.01, 0.5)],
+                Some((2.0, 1.0)),
+            )),
             kind(
                 "slide",
                 "time",

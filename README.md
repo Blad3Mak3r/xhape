@@ -79,7 +79,7 @@ Launch clips by hand, mix layers into one composition and send it to your screen
 
 ### Visuals
 
-- **44 built-in effects** in nine categories (colour, key, silhouette, distort, blur and edges, glitch, stylise, time and feedback),
+- **45 built-in effects** in nine categories (colour, key, silhouette, distort, blur and edges, glitch, stylise, time and feedback),
   on a clip, a layer, a group or the whole composition, with solo, dry/wet and saved presets.
   See [VJ effects](docs/vj-effects.md).
 - **17 generators**: solid colour, strobe, gradient, colour bars, noise, text block, animated text, countdown, clock,
@@ -370,7 +370,7 @@ Xhape is in early development (`0.14.1`).
 | Available today | Not built yet |
 | --- | --- |
 | **VJ:** clip grid with layers, groups and decks, quantized launch | **CUE:** chasing an external timecode |
-| **VJ:** 44 effects, 17 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
+| **VJ:** 45 effects, 17 generators, 29 blend modes and the Graph editor | macOS support (deferred) |
 | **VJ:** BPM bar, Ableton Link, MIDI clock, map mode with LED and OSC feedback | |
 | **VJ:** clips launched by timecode, image sequences, envelopes with keyframes | |
 | **VJ:** Advanced Output with slices, mesh warping, soft edges, masks and LED pixel mapping; recording | |

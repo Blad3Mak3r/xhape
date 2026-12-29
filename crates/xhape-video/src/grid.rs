@@ -1144,19 +1144,20 @@ impl GridPlay {
     /// The mixer graph of the transition running on `layer`, when it has one that is in the
     /// project and the transition is not random: it mixes the clip leaving (none when the layer
     /// comes in from nothing) with the one arriving, outside a group.
-    fn graph_transition<'a>(
-        vj: &'a Vj,
-        layer: &'a xhape_project::vj::Layer,
+    fn graph_transition(
+        vj: &Vj,
+        layer: &xhape_project::vj::Layer,
         launched: &Launched,
         now: Duration,
-    ) -> Option<&'a str> {
+    ) -> Option<xhape_project::vj::LayerMixer> {
         let id = layer.transition_mixer.as_deref()?;
         (!layer.transition_random
             && layer.group.is_none()
             && launched.clip.is_some()
             && launched.fading(now).is_some()
             && vj.graphs.mixer(id).is_some())
-        .then_some(id)
+        .then(|| layer.transition_graph())
+        .flatten()
     }
 
     /// How the layers whose transition mixes two clips are drawn `now`: each mix is drawn over
@@ -1175,8 +1176,8 @@ impl GridPlay {
                     opacity: self.level(vj, layer),
                     blend: layer.blend,
                     mixer: layer.mixer.clone(),
-                    transition: graph.map(|patch| crate::layers::TransitionMix {
-                        patch: patch.to_owned(),
+                    transition: graph.map(|mixer| crate::layers::TransitionMix {
+                        mixer,
                         progress: launched.fading(now).map_or(1.0, |fade| fade.progress(now)),
                     }),
                     effects: Vec::new(),
@@ -1353,6 +1354,7 @@ mod tests {
             transition: 0.0,
             transition_effect: Blend::Alpha,
             transition_mixer: None,
+            transition_values: Default::default(),
             transition_random: false,
             autopilot: Autopilot::Off,
             crossfade,
@@ -2141,7 +2143,7 @@ mod tests {
         assert_eq!(shown[0].group.as_deref(), Some("transition:l1"));
         let looks = play.transition_looks(&vj, secs(0.5));
         let mix = looks[0].transition.as_ref().unwrap();
-        assert_eq!(mix.patch, "builtin/wipe");
+        assert_eq!(mix.mixer.patch, "builtin/wipe");
         assert!((mix.progress - 0.25).abs() < 1e-3);
 
         play.launch(&vj, "b", secs(10.0));

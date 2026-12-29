@@ -113,6 +113,7 @@ fn layer(id: &str, clips: Vec<Clip>) -> Layer {
         transition: 2.0,
         transition_effect: Default::default(),
         transition_mixer: None,
+        transition_values: Default::default(),
         transition_random: false,
         autopilot: Default::default(),
         crossfade: Some(Side::A),
@@ -372,6 +373,7 @@ fn items_should_mix_a_layer_and_a_transition_with_their_graphs_and_keep_what_is_
     }
     vj.layers[0].transition = 2.0;
     vj.layers[0].transition_mixer = Some("builtin/wipe".into());
+    vj.layers[0].transition_values = [("mask.a".to_owned(), 90.0)].into();
     let mut play = GridPlay::default();
     play.launch(&vj, "a", tick);
     play.launch(&vj, "c", tick);
@@ -406,6 +408,7 @@ fn items_should_mix_a_layer_and_a_transition_with_their_graphs_and_keep_what_is_
     assert_eq!(group.pictures.len(), 2);
     let transition = group.transition.expect("a graph transition");
     assert_eq!(transition.patch.id, "builtin/wipe");
+    assert_eq!(transition.values["mask.a"], 90.0, "the layer's own value");
     assert!((transition.progress - 0.5).abs() < 1e-3);
     assert!(above.mixer.is_none());
 

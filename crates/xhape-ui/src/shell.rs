@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use slint::winit_030::{WinitWindowAccessor, winit::monitor::MonitorHandle};
 use slint::{ComponentHandle, Model, ModelRc, PlatformError, VecModel};
 use xhape_app::App;
+use xhape_app::diagnostics::crash;
 use xhape_app::history::Document;
 use xhape_app::session::ProjectRevision;
 use xhape_app::startup::{Step, StepId, StepState};
@@ -614,6 +615,16 @@ impl Shell {
             .restore_recovery(id.to_string()));
         forward!(on_open_original, |shell, id| shell
             .open_original(id.to_string()));
+        if let Some(crash) = crash::last() {
+            welcome::set_crash(&welcome, &crash);
+        }
+        forward!(on_save_report, |shell| shell.save_report());
+        welcome.on_report_crash(|| {
+            if let Some(crash) = crash::last() {
+                links::report(&crash);
+            }
+        });
+        welcome.on_dismiss_crash(crash::dismiss);
         show(&welcome).map_err(|err| err.to_string())?;
         windowing::place(&welcome, monitor, WindowPresentation::Above);
         self.windows.borrow_mut().welcome = Some(welcome);
@@ -696,8 +707,46 @@ impl Shell {
 
     /// Asks for a show with the file dialog and opens it.
     fn pick_and_open(self: &Rc<Self>) {
+        self.ask_for_file(
+            rfd::FileDialog::new().add_filter("Xhape", &["xhape"]),
+            |_, dialog| dialog.pick_file(),
+            |shell, picked| match picked {
+                Some(path) => shell.open_editor(Some(path), false, None, None),
+                None => shell.set_welcome_busy(false),
+            },
+        );
+    }
+
+    /// Asks where to save the report of the session that was interrupted, and says where it went.
+    fn save_report(self: &Rc<Self>) {
+        self.ask_for_file(
+            rfd::FileDialog::new()
+                .add_filter("Zip", &["zip"])
+                .set_file_name("xhape-diagnostics.zip"),
+            |app, dialog| {
+                let path = dialog.save_file()?;
+                Some(app.diagnostics_export(&path).map(|()| path))
+            },
+            |shell, saved| {
+                shell.set_welcome_busy(false);
+                if let (Some(saved), Some(welcome)) = (saved, &shell.windows.borrow().welcome) {
+                    welcome.set_report_failed(saved.is_err());
+                    let path =
+                        saved.map_or_else(|_| String::new(), |path| path.display().to_string());
+                    welcome.set_report_path(path.into());
+                }
+            },
+        );
+    }
+
+    /// Shows `dialog` over the welcome window, which is busy meanwhile. `pick` runs on another thread.
+    fn ask_for_file<T: Send + 'static>(
+        self: &Rc<Self>,
+        dialog: rfd::FileDialog,
+        pick: impl FnOnce(&App, rfd::FileDialog) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
         self.set_welcome_busy(true);
-        let dialog = rfd::FileDialog::new().add_filter("Xhape", &["xhape"]);
         let windows = self.windows.borrow();
         let Some(welcome) = &windows.welcome else {
             return;
@@ -709,16 +758,13 @@ impl Shell {
         #[cfg(target_os = "linux")]
         windowing::set_gtk_picker_open(welcome.window(), true);
         self.background(
-            move |_| dialog.pick_file(),
+            move |app| pick(app, dialog),
             |shell, picked| {
                 #[cfg(target_os = "linux")]
                 if let Some(welcome) = &shell.windows.borrow().welcome {
                     windowing::set_gtk_picker_open(welcome.window(), false);
                 }
-                match picked {
-                    Some(path) => shell.open_editor(Some(path), false, None, None),
-                    None => shell.set_welcome_busy(false),
-                }
+                done(shell, picked);
             },
         );
     }

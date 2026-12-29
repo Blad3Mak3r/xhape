@@ -1909,6 +1909,74 @@ mod tests {
         }
     }
 
+    /// The last step to the clean picture must not be seen, wherever the controls are.
+    #[test]
+    fn gpu_built_in_mixers_leave_and_arrive_without_a_jump() {
+        use crate::{Group, Item};
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        let post = crate::Post::default().with_mixer_clock(
+            crate::Time::default(),
+            120.0,
+            Bands::default(),
+        );
+        let mut tag = 0;
+        let new = [
+            "ink-spread",
+            "burning-paper",
+            "shattered-glass",
+            "digital-glitch",
+        ];
+        for id in new {
+            let preset = xhape_project::graph::mixer_presets()
+                .iter()
+                .find(|preset| preset.id.ends_with(id))
+                .expect("a built-in mixer");
+            let ends = preset.exposed.iter().flat_map(|field| {
+                let (min, max) = field.range();
+                [min, max].map(|value| BTreeMap::from([(field.key(), value)]))
+            });
+            for values in std::iter::once(BTreeMap::new()).chain(ends) {
+                let mut unlike = |progress, colour: [u8; 4]| {
+                    tag += 1;
+                    let group = Group {
+                        route: None,
+                        pictures: vec![solid(1, &red, None), solid(2, &blue, None)],
+                        graph_effects: None,
+                        opacity: 1.0,
+                        blend: crate::Blend::Alpha,
+                        mixer: None,
+                        transition: Some(crate::MixerSource {
+                            patch: preset,
+                            values: &values,
+                            progress,
+                        }),
+                        effects: crate::Effects::default(),
+                    };
+                    let _ = screen.capture(&[Item::Group(group)], (64, 36), &post, tag);
+                    let frame = screen.capture_finish().pop().unwrap().rgba;
+                    let far = |p: &&[u8]| p.iter().zip(colour).any(|(a, b)| a.abs_diff(b) > 24);
+                    frame.chunks(4).filter(far).count()
+                };
+                let few = 64 * 36 / 25;
+                for (progress, colour) in [(0.0, red), (1.0, blue)] {
+                    assert_eq!(unlike(progress, colour), 0, "{id} {values:?} at {progress}");
+                }
+                for (progress, colour) in [(0.002, red), (0.998, blue)] {
+                    let count = unlike(progress, colour);
+                    assert!(
+                        count <= few,
+                        "{id} {values:?} at {progress}: {count} pixels"
+                    );
+                }
+                let changed = unlike(0.5, red);
+                assert!(changed > few, "{id} {values:?} half way: {changed} pixels");
+            }
+        }
+    }
+
     #[test]
     fn every_built_in_mixer_is_a_graph_the_renderer_accepts() {
         for preset in xhape_project::graph::mixer_presets() {

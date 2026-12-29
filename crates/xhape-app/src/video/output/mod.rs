@@ -140,6 +140,14 @@ struct Live {
     gpu: xhape_hardware::Gpu,
 }
 
+impl Live {
+    /// Its thread ended without being told to: it panicked.
+    fn broken(&self) -> bool {
+        !self.stop.load(Ordering::Relaxed)
+            && self.thread.as_ref().is_some_and(JoinHandle::is_finished)
+    }
+}
+
 /// The window of one screen.
 struct VideoOutput {
     document: String,

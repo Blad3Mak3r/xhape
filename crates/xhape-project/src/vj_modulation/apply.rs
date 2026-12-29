@@ -76,6 +76,11 @@ impl Vj {
                 .chain(self.groups.iter().map(|g| &g.mixer))
                 .flatten()
                 .any(|mixer| graph(self.graphs.mixer(&mixer.patch)))
+            || self
+                .layers
+                .iter()
+                .filter_map(|l| l.transition_mixer.as_deref())
+                .any(|id| graph(self.graphs.mixer(id)))
     }
 
     /// Whether an effect of the grid follows the silhouette of a picture, which only the GPU draws.

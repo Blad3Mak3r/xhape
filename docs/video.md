@@ -352,7 +352,7 @@ the clip's scale (dragging one moves the output live: `effectParams` through `vj
 animated effects choose between a rate in Hz and a cycle in beats of the show's tempo. A clip's stack applies first,
 from the top down, then its layer's, so a layer's effects also reach both clips while a transition runs.
 
-The 39 effects of a clip or a layer, by category (settings and ranges are in [the format](project-format.md#vj-effects) and, for operators, in [VJ effects](vj-effects.md)):
+The 40 effects of a clip or a layer, by category (settings and ranges are in [the format](project-format.md#vj-effects) and, for operators, in [VJ effects](vj-effects.md)):
 
 - **Colour:** brightness, contrast, saturation, hue, tint, invert, levels, colorize (gradient map), solarize, LUT.
 - **Key:** chroma key, luma key.
@@ -361,7 +361,7 @@ The 39 effects of a clip or a layer, by category (settings and ranges are in [th
 - **Blur & edges:** blur, radial blur, zoom blur.
 - **Glitch:** shift glitch, twitch, RGB split.
 - **Stylise:** posterize, threshold, edge detect, vignette, film grain, scanlines.
-- **Time:** strobe, slide, roll (vertical hold).
+- **Time:** strobe, pulse, slide, roll (vertical hold).
 
 The catalogue of kinds, settings, ranges and defaults is `xhape_project::vj_effects::catalog()`; the interface gets it from
 `vj_effect_catalog` and holds no range of its own. The ops are `addEffect`, `removeEffect`, `moveEffect`, `effectParams`,
@@ -380,7 +380,7 @@ most 32 steps a picture, 16 pictures: 33 KB of uniform), in three stages that ke
    blurs add in quadrature, up to a full blur); RGB split, and the colour offsets of shift glitch, pull the red and the
    blue to either side; edge detect looks at the result with a Sobel filter and shows only the edges, or adds them.
 3. **What colour:** the colour steps apply first to last. Consecutive affine ones (brightness, contrast, saturation, hue,
-   tint, invert, a lit strobe, a twitch's flash of light) fold into one 3x4 matrix on linear light; posterize, threshold,
+   tint, invert, a lit strobe, the flash of a twitch or a pulse) fold into one 3x4 matrix on linear light; posterize, threshold,
    colorize, solarize, levels, vignette, noise and scanlines run in their place, on a gamma 2.2 scale where it matters. The keys run here too and also take cover
    away.
 

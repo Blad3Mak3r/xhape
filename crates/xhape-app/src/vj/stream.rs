@@ -257,7 +257,13 @@ fn load_next(tracks: &mut HashMap<String, Track>, now: Instant, budget: usize) -
     let Some(track) = tracks.get_mut(&id) else {
         return false;
     };
-    if let Err(err) = read_block(track, block) {
+    // One broken file must not silence the others, which this thread reads too.
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_block(track, block)))
+        .map_or_else(
+            |_| Err("its decoder panicked".to_owned()),
+            |read| read.map_err(|err| err.to_string()),
+        );
+    if let Err(err) = read {
         if track.retry.is_none() {
             log::warn!(
                 "could not read the sound of {}: {err}",

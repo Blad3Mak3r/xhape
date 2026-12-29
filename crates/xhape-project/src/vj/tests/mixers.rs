@@ -104,7 +104,7 @@ fn a_mixer_from_before_is_not_in_the_file_and_one_set_survives_a_round_trip() {
     );
     let op = VjOp::LayerTransitionMixer {
         layer: "g1".into(),
-        mixer: Some("builtin/circle-reveal".into()),
+        mixer: mixer("builtin/circle-reveal", &[("mask.b", 0.2)]),
     };
     run(&mut project, op, &mut new_id);
     let json = serde_json::to_string(&project.vj).unwrap();
@@ -114,20 +114,22 @@ fn a_mixer_from_before_is_not_in_the_file_and_one_set_survives_a_round_trip() {
         back.layers[0].transition_mixer.as_deref(),
         Some("builtin/circle-reveal")
     );
+    assert_eq!(back.layers[0].transition_values["mask.b"], 0.2);
 }
 
 #[test]
 fn a_transition_mixer_is_a_mixer_graph_and_a_blend_takes_it_away() {
     let (mut project, mut new_id) = vj_project();
-    let transition = |mixer: Option<&str>| VjOp::LayerTransitionMixer {
+    let transition = |patch: Option<&str>| VjOp::LayerTransitionMixer {
         layer: "g1".into(),
-        mixer: mixer.map(Into::into),
+        mixer: patch.and_then(|patch| mixer(patch, &[("mask.a", 45.0)])),
     };
     for bad in ["builtin/line-weave", "missing"] {
         assert!(apply(&mut project, transition(Some(bad)), &mut new_id).is_err());
     }
     run(&mut project, transition(Some(WIPE)), &mut new_id);
     assert_eq!(project.vj.layers[0].transition_mixer.as_deref(), Some(WIPE));
+    assert_eq!(project.vj.layers[0].transition_values["mask.a"], 45.0);
     // Picking a blend (or the random one) for the transition leaves the graph.
     let op = VjOp::LayerTransitionEffect {
         layer: "g1".into(),
@@ -136,6 +138,7 @@ fn a_transition_mixer_is_a_mixer_graph_and_a_blend_takes_it_away() {
     };
     run(&mut project, op, &mut new_id);
     assert!(project.vj.layers[0].transition_mixer.is_none());
+    assert!(project.vj.layers[0].transition_values.is_empty());
     assert!(project.vj.layers[0].transition_random);
     // And the graph takes the random one away.
     run(&mut project, transition(Some(WIPE)), &mut new_id);
@@ -274,4 +277,43 @@ fn a_mixer_control_is_mapped_modulated_and_linked_like_a_clip_graph_control() {
             .iter()
             .all(|knob| knob.links.is_empty())
     );
+}
+
+#[test]
+fn a_transition_mixer_control_is_mapped_apart_from_the_layer_mixer_and_goes_with_it() {
+    let (mut project, mut new_id) = vj_project();
+    run(&mut project, set("g1", mixer(WIPE, &[])), &mut new_id);
+    let op = VjOp::LayerTransitionMixer {
+        layer: "g1".into(),
+        mixer: mixer(WIPE, &[("mask.b", 0.4)]),
+    };
+    run(&mut project, op, &mut new_id);
+    let angle = Target::LayerTransitionMixer {
+        layer: "g1".into(),
+        name: "mask.a".into(),
+    };
+    assert_eq!(angle.range(&project.vj), Some((0.0, 360.0)));
+    let op = VjOp::AddMapping {
+        source: Source::Osc {
+            address: "/angle".into(),
+        },
+        target: angle.clone(),
+    };
+    run(&mut project, op, &mut new_id);
+    let op = crate::vj_mapping::value_op(&project.vj, &angle, 120.0).unwrap();
+    run(&mut project, op, &mut new_id);
+    let layer = &project.vj.layers[0];
+    assert_eq!(layer.transition_values["mask.a"], 120.0);
+    assert_eq!(layer.transition_values["mask.b"], 0.4, "the others stay");
+    assert!(layer.mixer.as_ref().unwrap().values.is_empty());
+
+    let op = VjOp::LayerTransitionEffect {
+        layer: "g1".into(),
+        effect: Blend::Add,
+        random: false,
+    };
+    run(&mut project, op, &mut new_id);
+    assert!(!angle.exists(&project.vj));
+    let mappings = &project.vj.mappings;
+    assert!(mappings.iter().all(|m| m.target != angle || m.parked));
 }

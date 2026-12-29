@@ -14,8 +14,8 @@
 //!    red and blue pulled apart by the RGB split and the glitches' colour offsets, and with the
 //!    edge detect looking at the result. Their order does not matter: they combine.
 //! 3. **What colour.** The colour steps apply from the first to the last, on linear light.
-//!    Consecutive affine ones (brightness, contrast, saturation, hue, tint, invert, a lit strobe, a
-//!    twitch's flash) fold into one matrix; posterize, threshold, colorize, solarize, levels,
+//!    Consecutive affine ones (brightness, contrast, saturation, hue, tint, invert, a lit strobe, the
+//!    flash of a twitch or a pulse) fold into one matrix; posterize, threshold, colorize, solarize, levels,
 //!    vignette, noise and scanlines run in their place, and so do the keys, which also take cover
 //!    away.
 //!
@@ -47,7 +47,8 @@ pub use walk::*;
 mod tests;
 
 /// Most steps a picture's program holds: two full stacks of 16, one step each. A twitch can take two
-/// (its jump and its flash) and the blurs together one, so a program past this leaves its last out.
+/// (its jump and its flash), a pulse three (its zoom, its blur and its flash) and the blurs together
+/// one, so a program past this leaves its last out.
 pub const MAX_STEPS: usize = 32;
 /// The numbers of one step in the shader: its kind, seed, phase and index, then its settings.
 pub const STEP_FLOATS: usize = 16;

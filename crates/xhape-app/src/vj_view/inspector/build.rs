@@ -1196,6 +1196,7 @@ fn layer(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Ve
         &transition_pick,
         move |row| grid::transition_edit(&own, row),
     ));
+    out.extend(graph::transition(vj, layer, state));
     let layer_id = id.clone();
     out.push(
         segments(

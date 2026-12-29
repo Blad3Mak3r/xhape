@@ -320,6 +320,11 @@ pub(crate) fn drive(vj: &mut Vj, target: &Target, value: f32) {
                 mixer.values.insert(name.clone(), value);
             }
         }
+        Target::LayerTransitionMixer { layer, name } => {
+            if let Ok(l) = vj.layer_mut(layer) {
+                l.transition_values.insert(name.clone(), value);
+            }
+        }
         Target::GroupMixer { group, name } => {
             if let Ok(g) = vj.group_mut(group)
                 && let Some(mixer) = &mut g.mixer

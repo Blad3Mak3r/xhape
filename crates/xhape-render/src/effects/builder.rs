@@ -285,6 +285,17 @@ impl Builder {
                     self.affine(scale_and_add(0.0, on));
                 }
             }
+            EffectKind::Pulse { amount, pace } => {
+                let c = paced(pace);
+                // All of it on the beat, half gone a fifth of the cycle later, none at its end.
+                let hit = amount * (1.0 - (c - c.floor()) as f32).powi(3);
+                if hit > 0.0 {
+                    self.uv.push(Step::new(ZOOM, seed, &[1.0 + 0.3 * hit]));
+                    self.sample
+                        .push(Step::new(ZOOM_BLUR, seed, &[0.3 * hit, 0.5, 0.5]));
+                    self.affine(scale_and_add(1.0 + hit, [0.0; 3]));
+                }
+            }
             // The affine colour effects went through `matrix`, and a LUT has a pass of its own.
             _ => {}
         }

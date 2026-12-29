@@ -265,7 +265,7 @@ pub fn blend_rows(graphs: &Library, current: &[&str]) -> Vec<(BlendRow, Option<S
                     id: mixer.id.clone(),
                     name: mixer.name.clone(),
                 },
-                None,
+                super::library::graph_key(&mixer.id).map(str::to_owned),
             )
         }));
         for id in missing {
@@ -324,7 +324,10 @@ pub fn transition_edit(layer: &Layer, row: &BlendRow) -> Option<VjOp> {
         },
         BlendRow::Mixer { id: mixer, .. } => VjOp::LayerTransitionMixer {
             layer: id,
-            mixer: Some(mixer.clone()),
+            mixer: Some(xhape_project::vj::LayerMixer {
+                patch: mixer.clone(),
+                values: Default::default(),
+            }),
         },
     })
 }

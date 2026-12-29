@@ -316,6 +316,13 @@ pub enum EffectKind {
         #[serde(flatten)]
         pace: Pace,
     },
+    /// Hits the picture at the start of each cycle with a zoom, a flash and a zoom blur, all as
+    /// strong as `amount` 0 to 1 says, and lets it settle back by the end.
+    Pulse {
+        amount: f32,
+        #[serde(flatten)]
+        pace: Pace,
+    },
     /// Draws the previous output again under (or over) the new frame, zoomed by `zoom` and turned
     /// by `rotate` degrees a second, moved by `x` and `y` of its size a second and its hue turned
     /// by `hue` degrees a second: tunnels and spirals. `amount` is the share of the old frame kept
@@ -547,7 +554,7 @@ mod tests {
     #[test]
     fn every_kind_should_start_with_its_defaults_and_be_valid() {
         let names: Vec<&str> = EffectKind::names().collect();
-        assert_eq!(names.len(), 44);
+        assert_eq!(names.len(), 45);
         for name in &names {
             let kind = EffectKind::default_of(name).unwrap();
             assert_eq!(kind.name(), *name);
