@@ -227,6 +227,11 @@ is drawn under it, which cross-fades them. With no slices the
 composition is fitted to the window keeping its shape, with black around it. It is black while the
 transport is stopped, before a clip and after it. A GPU error is kept for the setup page to show and never panics.
 
+If a render thread panics all the same, `xhape-video-screens` starts that output again by itself (`VideoOutputs::revive`):
+at once when it had drawn for 10 s, else after 1 s, then 2, 4 and at most 8 while it goes on failing. A screen gets a new
+window and the old one covers the display until then; one sent through NDI or Spout keeps its source. An output that the
+user closed stays closed, and a shared composition that panicked halfway is not used by the new screen.
+
 ### One composition for every screen
 
 The windows, the screens sent through NDI or Spout and the recording show the same composition, so it is drawn once and

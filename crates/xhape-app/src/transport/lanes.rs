@@ -2,7 +2,8 @@ use super::*;
 use crate::Event;
 
 /// How long a lost device is left alone before it is looked for. It outlives the outputs, so that a
-/// device that opens and fails at once, over and over, is tried less and less often.
+/// device that opens and fails at once, over and over, is tried less and less often. A video output
+/// whose drawing fails is started again at the same pace.
 #[derive(Default)]
 pub(crate) struct ReopenPace {
     wait: Duration,
@@ -10,7 +11,7 @@ pub(crate) struct ReopenPace {
 
 impl ReopenPace {
     /// The wait for a device lost after working for `lived`.
-    pub(super) fn lost_after(&mut self, lived: Duration) -> Duration {
+    pub(crate) fn lost_after(&mut self, lived: Duration) -> Duration {
         self.wait = if lived >= DEVICE_STEADY {
             Duration::ZERO
         } else {

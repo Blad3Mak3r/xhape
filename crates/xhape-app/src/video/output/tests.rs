@@ -602,3 +602,151 @@ fn a_group_in_a_group_should_mix_alone_and_then_in_the_outer_one() {
     both(&half, None, [127, 0, 128]);
     both(&half, Some("a"), [0, 0, 128]);
 }
+
+/// A window that nothing can be drawn on.
+struct NoSurface(String);
+
+impl xhape_render::rwh::HasWindowHandle for NoSurface {
+    fn window_handle(
+        &self,
+    ) -> Result<xhape_render::rwh::WindowHandle<'_>, xhape_render::rwh::HandleError> {
+        Err(xhape_render::rwh::HandleError::Unavailable)
+    }
+}
+
+impl xhape_render::rwh::HasDisplayHandle for NoSurface {
+    fn display_handle(
+        &self,
+    ) -> Result<xhape_render::rwh::DisplayHandle<'_>, xhape_render::rwh::HandleError> {
+        Err(xhape_render::rwh::HandleError::Unavailable)
+    }
+}
+
+impl OutputWindow for NoSurface {
+    fn label(&self) -> &str {
+        &self.0
+    }
+    fn set_title(&self, _title: &str) {}
+    fn size(&self) -> (u32, u32) {
+        (16, 9)
+    }
+    fn close(&self) {}
+}
+
+/// Counts the windows asked for.
+#[derive(Default)]
+struct Asked(std::sync::atomic::AtomicUsize);
+
+impl Windowing for Asked {
+    fn monitors(&self) -> Vec<Monitor> {
+        Vec::new()
+    }
+    fn open(&self, spec: &WindowSpec) -> Result<Arc<dyn OutputWindow>, String> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Ok(Arc::new(NoSurface(spec.label.clone())))
+    }
+    fn run_on_main(&self, job: Box<dyn FnOnce() + Send>) -> Result<(), String> {
+        job();
+        Ok(())
+    }
+}
+
+#[test]
+fn an_output_whose_drawing_panicked_should_be_opened_again_by_itself() {
+    let (_dir, app) = crate::testing::vj_app();
+    let asked = Arc::new(Asked::default());
+    app.set_windowing(asked.clone());
+    let opened = || asked.0.load(Ordering::Relaxed);
+    let document = app
+        .session()
+        .lock()
+        .unwrap()
+        .document_id()
+        .map(str::to_owned);
+    let route = |id: &str| outputs::Route {
+        id: id.into(),
+        name: id.into(),
+        display: "d".into(),
+        fullscreen: None,
+        index: 0,
+    };
+    let routes = [route("broken"), route("closed")];
+    let monitor = Monitor {
+        id: "d".into(),
+        main: false,
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scale: 1.0,
+    };
+    let displays = [(display("d"), monitor)];
+    let outputs = app.video_output();
+    let output = |id: &str, live| {
+        let output = Arc::new(VideoOutput {
+            document: document.clone().unwrap(),
+            screen: id.into(),
+            live: Mutex::new(live),
+            revival: Mutex::default(),
+            error: Mutex::default(),
+            pattern: Arc::default(),
+            controls: Arc::default(),
+            deck: Arc::default(),
+            frame: Arc::default(),
+            stage: Arc::default(),
+            windows: Arc::default(),
+        });
+        let mut all = outputs.outputs.lock().unwrap();
+        all.insert(id.into(), Arc::clone(&output));
+        output
+    };
+    let thread = thread::spawn(|| {});
+    while !thread.is_finished() {
+        thread::yield_now();
+    }
+    let start = Instant::now();
+    let broken = Live {
+        surface: Surface::Window(Arc::new(NoSurface("old".into()))),
+        display: "d".into(),
+        name: "broken".into(),
+        stop: Arc::default(),
+        thread: Some(thread),
+        since: start,
+        gpu_errors: Default::default(),
+        fullscreen: true,
+        frames: Arc::default(),
+        gpu: xhape_hardware::Gpu {
+            name: String::new(),
+            vendor: 0,
+            device: 0,
+        },
+    };
+    let output_broken = output("broken", Some(broken));
+    output("closed", None);
+    let revive = |after: u64| {
+        let now = start + Duration::from_secs(after);
+        outputs.revive(&app, document.as_deref(), &routes, &displays, now);
+    };
+
+    revive(60);
+    assert_eq!(opened(), 1, "at once, and only the one that broke");
+    let (open, error) = output_broken.state();
+    assert!(
+        !open && error.is_some(),
+        "the new window could not be drawn on"
+    );
+    // It failed again just now: it waits a second, and then two.
+    revive(0);
+    assert_eq!(opened(), 1);
+    revive(2);
+    assert_eq!(opened(), 2, "it is not given up");
+    revive(0);
+    revive(1);
+    assert_eq!(opened(), 2);
+    revive(4);
+    assert_eq!(opened(), 3);
+
+    output_broken.close();
+    revive(60);
+    assert_eq!(opened(), 3, "closed, it stays closed");
+}

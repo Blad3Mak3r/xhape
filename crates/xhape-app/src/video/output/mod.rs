@@ -13,7 +13,7 @@
 
 use super::files::{SharedProbes, VideoProbes};
 use super::windowing::{LABEL_PREFIX, Monitor, OutputWindow, WindowSpec, Windowing};
-use crate::transport::SharedOutput;
+use crate::transport::{ReopenPace, SharedOutput};
 use crate::{App, SharedSession};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -131,6 +131,8 @@ struct Live {
     name: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// When it opened, or when starting it again last failed.
+    since: Instant,
     /// The last error the GPU reported while drawing.
     gpu_errors: xhape_render::Errors,
     /// The window covers its display.
@@ -148,11 +150,19 @@ impl Live {
     }
 }
 
+/// When an output whose drawing panicked starts again.
+#[derive(Default)]
+struct Revival {
+    pace: ReopenPace,
+    at: Option<Instant>,
+}
+
 /// The window of one screen.
 struct VideoOutput {
     document: String,
     screen: String,
     live: Mutex<Option<Live>>,
+    revival: Mutex<Revival>,
     error: Mutex<Option<String>>,
     pattern: Arc<AtomicBool>,
     controls: Arc<Controls>,
